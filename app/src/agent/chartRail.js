@@ -1174,8 +1174,10 @@ export function finalBoard(plan, host) {
 // except the top-right one with AMD" sets no symbol aside. `nearExclusion`: a word in the first few after a cue but not in its list
 // ("except maybe ZQD") — the gate ASKS about a symbol it writes there, never guesses.
 // (built on first use: spatialCheck and this module import each other, so XO_PREFIX is not there yet when this file loads)
+// (the SYMBOL reader's own cue, never #988's chart reading: "change this chart to anything but ZQD" — `ANY_BUT`)
+const ANY_BUT = String.raw`\banything\s+(?:but|except|other\s+than|besides)\s+`
 let symCue = null
-const SYM_CUE = () => (symCue = symCue || new RegExp(String.raw`${XO_PREFIX.source}|\b(?:not|neither|nor)\s+`, 'gi'))
+const SYM_CUE = () => (symCue = symCue || new RegExp(String.raw`${ANY_BUT}|${XO_PREFIX.source}|\b(?:not|neither|nor)\s+`, 'gi'))
 const SYM_ITEM = String.raw`\$?[A-Za-z][A-Za-z0-9]{0,5}(?:\.[A-Za-z0-9]{1,2})?`
 const SYM_SEP = String.raw`(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s*&\s*|\s+(?:and|or|nor)\s+)`
 const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?![A-Za-z0-9.])`, 'i')

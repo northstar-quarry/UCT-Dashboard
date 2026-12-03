@@ -206,6 +206,47 @@ describe('a symbol the words set aside is never written — through the panel', 
       expect(JSON.stringify(next)).not.toMatch(/Left out|couldn['’]?t tell/)
     }, 60000)
 
+    // "anything but X" — the symbol reader's own cue. chart.setSymbol on the CLICKED chart, no other chart named: the chart rail has
+    // nothing to ask, so the gate alone stands between the plan and the board (gate off → ZQD is written: the master repro)
+    it('S: "change this chart to anything but ZQD" (clicked chart) — a plan setting ZQD is caught by the gate; a plan setting ZQC applies', async () => {
+      for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = mountOne()
+        p.st.envelopes.push((body) => p.env(disp, [{ action: 'chart.setSymbol', target: chartRef(body, 'QQQ'), args: { symbol: 'ZQD' } }]))
+        const reply = await m.say('change this chart to anything but ZQD')
+        expect(reply, p.transcript()).toContain('Left out ZQD, as you asked. That leaves nothing to change')
+        await pressApplies()
+        expect(written(m, 'ZQD'), p.transcript()).toBe(false)
+        expect(m.board.state.groupSyms['N:w0']).toBe('QQQ')
+      }
+      fresh()
+      const m = mountOne()
+      p.st.envelopes.push((body) => p.env('apply', [{ action: 'chart.setSymbol', target: chartRef(body, 'QQQ'), args: { symbol: 'ZQC' } }]))
+      const reply = await m.say('change this chart to anything but ZQD')
+      expect(reply, p.transcript()).not.toMatch(/Left out|couldn['’]?t tell/)
+      expect(m.board.state.groupSyms['N:w0'], p.transcript()).toBe('ZQC')
+    }, 60000)
+
+    it('S: "anything except ZQD or ZQF" — both set aside (addCharts), the rest proposed and charted on Apply', async () => {
+      const m = mountOne()
+      p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
+      const reply = await m.say('chart four new tickers, anything except ZQD or ZQF')
+      expect(reply, p.transcript()).toContain('Left out ZQD and ZQF, as you asked.')
+      await pressApplies()
+      expect(written(m, 'ZQD') || written(m, 'ZQF'), p.transcript()).toBe(false)
+      expect(written(m, 'ZQC') && written(m, 'ZQE'), p.transcript()).toBe(true)
+    }, 60000)
+
+    it('C: "anything but" that is not an exclusion — "I\'ll take anything but let\'s start with ZQD": ZQD is never silently dropped', async () => {
+      const m = mountOne()
+      p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ['ZQD'], timeframe: null, chart_type: null, exact: null } }]))
+      const reply = await m.say("I'll take anything but let's start with ZQD")
+      // never a silent drop: either ZQD lands, or the member is asked / told
+      if (!written(m, 'ZQD')) expect(reply, p.transcript()).toMatch(/Left out ZQD|couldn['’]?t tell/)
+      expect(reply, p.transcript()).not.toContain('Left out ZQD')                         // (today: not read as an exclusion at all)
+      expect(written(m, 'ZQD'), p.transcript()).toBe(true)
+    }, 60000)
+
     it('C: a NEW sentence does not set aside — "chart ZQE and ZQF, but not ZQC. Also add ZQD": ZQC left out, ZQD charted', async () => {
       const m = mountOne()
       p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
