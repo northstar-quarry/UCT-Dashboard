@@ -29,7 +29,7 @@ from api.services import data_catalogue as cat
 from api.services import definition_conversation as dc
 from api.services import named_indicators as ni
 from tests.test_door_variety_rule_classes_dec2 import N, S, back, call, create, marker, one, op, patch, refused_by
-from tests.test_p2_truth_server import conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
+from tests.test_p2_truth_server import conv, emits, empty_view, env, model, out, view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -158,6 +158,259 @@ def test_every_checked_library_formula_passes_so_the_named_gate_and_this_one_nev
         for o in e["outputs"]:
             assert refused_by(dc.check_yes_no_conditions, patch(create([{"key": "x", "label": "x", "tree": o["tree"]}],
                                                                        placement="pane"))) is None, (e["id"], o["key"])
+
+
+# ── 1b. (review of #3809) what the gate typed as untyped, and what it typed as a number ──
+
+DOWN = op("<", S("close"), S("open"))
+PRICE_LINE = {"key": "priceLine", "label": "SMA 20", "tree": call("sma", S("close"), N(20))}
+COUNT_OUT = {"key": "cnt", "label": "Bars since up", "tree": call("barssince", UP, N(50))}
+BOOL_OUT = {"key": "bullish", "label": "Bullish", "tree": op("&&", UP, op(">", S("close"), call("sma", S("close"), N(50))))}
+ON = {"key": "on", "label": "Use it", "type": "bool", "default": True}
+
+
+def _sig(tree, *others, inputs=None):
+    """One create: the outputs ``others`` and a signal ``sig`` reading them by key."""
+    return patch(create([*others, {"key": "sig", "label": "Signal", "tree": tree}], inputs=inputs))
+
+
+def _dr(ticker):
+    return {"type": "sym", "value": ticker, "args": [S("close")]}
+
+
+@pytest.mark.parametrize("envelope", [
+    _sig(op("&&", S("priceLine"), UP), PRICE_LINE),                                       # an output holding a price
+    _sig(op("&&", S("cnt"), UP), COUNT_OUT),                                              # an output holding a count
+    _sig(op("&&", op("?:", S("on"), S("priceLine"), N(1)), UP), PRICE_LINE, inputs=[ON]),  # ... in one arm of a ?:
+    _sig(op("&&", back(1, S("cnt")), UP), COUNT_OUT),                                     # ... a bar back
+    _sig(op("||", DOWN, S("mid")), PRICE_LINE,                                            # through a chain of keys
+         {"key": "mid", "label": "Mid", "tree": S("priceLine")}),
+    _sig(op("!", S("cnt")), COUNT_OUT),                                                   # under !
+    _sig(op("?:", S("cnt"), N(1), N(0)), COUNT_OUT),                                      # as a ?: condition
+])
+def test_GAP1_an_output_read_by_its_key_is_typed_as_its_tree(envelope):
+    """(review of #3809, gap 1) an output key was a 0/1 to the resolver whatever it held: ``priceLine && up`` over an
+    SMA passed. A key is now the tree it names."""
+    got = refused_by(dc.check_yes_no_conditions, envelope)
+    assert got is not None and got.gate == GATE, envelope
+    assert "must be a yes/no" in got.detail
+
+
+def test_GAP1_a_view_output_read_by_its_key_is_typed_as_its_tree():
+    working = view(1, [out("priceLine", call("sma", S("close"), N(20)), label="SMA 20")], name="SMA")
+    add = patch({"op": "add_output", "key": "sig", "label": "Signal", "tree": op("&&", S("priceLine"), UP)})
+    got = refused_by(dc.check_yes_no_conditions, add, working)
+    assert got is not None and got.gate == GATE
+    # this change's own tree for the key comes first: the same key re-written as a yes/no passes
+    both = patch({"op": "set_output_tree", "output": "priceLine", "tree": UP},
+                 {"op": "add_output", "key": "sig", "label": "Signal", "tree": op("&&", S("priceLine"), UP)})
+    assert refused_by(dc.check_yes_no_conditions, both, working) is None
+    # CONTROL: a view's yes/no output passes
+    bool_view = view(1, [out("bullish", BOOL_OUT["tree"], label="Bullish")], name="B")
+    add = patch({"op": "add_output", "key": "sig", "label": "Signal", "tree": op("&&", S("bullish"), UP)})
+    assert refused_by(dc.check_yes_no_conditions, add, bool_view) is None
+
+
+def test_GAP1_a_marker_or_a_colour_state_on_a_key_holding_a_count_is_refused():
+    got = refused_by(dc.check_yes_no_conditions, patch(create([COUNT_OUT, {"key": "sig", "label": "S", "tree": S("cnt")}]),
+                                                       marker("sig")))
+    assert got is not None and got.gate == GATE and "marker" in got.detail
+    working = view(1, [out("cnt", COUNT_OUT["tree"], label="Count")], name="Count")
+    got = refused_by(dc.check_yes_no_conditions, patch(marker("cnt")), working)     # a marker added on a view's count
+    assert got is not None and got.gate == GATE and "marker" in got.detail
+    coloured = patch(create([COUNT_OUT, PRICE_LINE]), {"op": "set_color_states", "output": "priceLine",
+                                                       "states": [{"when": S("cnt"), "color": "#089981"}],
+                                                       "otherwise": "#f23645"})
+    got = refused_by(dc.check_yes_no_conditions, coloured)
+    assert got is not None and "colour state" in got.detail
+    # CONTROLS: a marker on a key holding a yes/no, on a view's yes/no, and a pivot's price read by its key
+    assert refused_by(dc.check_yes_no_conditions, patch(create([BOOL_OUT, {"key": "sig", "label": "S",
+                                                                           "tree": S("bullish")}]), marker("sig"))) is None
+    bool_view = view(1, [out("bullish", BOOL_OUT["tree"], label="Bullish")], name="B")
+    assert refused_by(dc.check_yes_no_conditions, patch(marker("bullish")), bool_view) is None
+    pivot = {"key": "ph", "label": "Pivot", "tree": call("pivothigh", S("high"), N(5), N(5))}
+    assert refused_by(dc.check_yes_no_conditions, patch(create([pivot, {"key": "sig", "label": "S", "tree": S("ph")}]),
+                                                        marker("sig"))) is None
+
+
+@pytest.mark.parametrize("envelope", [
+    _sig(op("&&", S("bullish"), UP), BOOL_OUT),                                           # a yes/no output key
+    _sig(op("&&", op("?:", S("on"), S("bullish"), N(1)), UP), BOOL_OUT, inputs=[ON]),      # ... or 1, by a setting
+    _sig(op("&&", back(1, S("bullish")), UP), BOOL_OUT),                                  # ... a bar back
+    _sig(op("&&", S("on"), UP), inputs=[ON]),                                             # a setting
+    _sig(op("&&", op("!", S("on")), UP), inputs=[ON]),                                    # !setting
+    # a setting named like an output is the setting's (a member's 0/1)
+    patch(create([{"key": "on", "label": "On", "tree": call("sma", S("close"), N(20))},
+                  {"key": "sig", "label": "S", "tree": op("&&", S("on"), UP)}], inputs=[ON])),
+    # a cycle of keys (refused by the schema elsewhere) never loops here: untyped, it passes
+    patch(create([{"key": "a", "label": "A", "tree": op("&&", S("b"), UP)},
+                  {"key": "b", "label": "B", "tree": op("&&", S("a"), UP)}])),
+])
+def test_GAP1_CONTROL_a_yes_no_output_key_a_setting_and_a_cycle_pass(envelope):
+    assert refused_by(dc.check_yes_no_conditions, envelope) is None, envelope
+
+
+def _chain(depth):
+    """``sig = k1 && up``, ``k1 = k2``, ..., ``k<depth> = barssince(up, 50)``: a count ``depth`` keys away."""
+    outs = [{"key": f"k{i}", "label": f"K{i}", "tree": S(f"k{i + 1}")} for i in range(1, depth)]
+    outs.append({"key": f"k{depth}", "label": "Count", "tree": call("barssince", UP, N(50))})
+    return patch(create([*outs, {"key": "sig", "label": "S", "tree": op("&&", S("k1"), UP)}]))
+
+
+def test_GAP1_a_chain_of_keys_is_followed_as_far_as_one_indicator_holds_outputs():
+    assert dc._OUTPUT_KEY_DEPTH == 16                                     # the view's maxOutputs: no real chain is cut
+    got = refused_by(dc.check_yes_no_conditions, _chain(dc._OUTPUT_KEY_DEPTH))
+    assert got is not None and got.gate == GATE
+    assert refused_by(dc.check_yes_no_conditions, _chain(dc._OUTPUT_KEY_DEPTH + 1)) is None   # past the cap: untyped
+
+
+def test_GAP1_a_cycle_of_keys_is_followed_once_round_never_to_the_cap(monkeypatch):
+    """``a`` reads ``b`` and ``b`` reads ``a`` (the schema refuses the cycle elsewhere): the walk stops at the first key
+    already on its path, not after ``_OUTPUT_KEY_DEPTH`` turns."""
+    outputs = {"a": op("&&", S("b"), UP), "b": op("&&", S("a"), UP)}
+    calls = []
+    real = dc._typed_for_yes_no
+
+    def counted(node, *rest):
+        calls.append(node)
+        return real(node, *rest)
+
+    monkeypatch.setattr(dc, "_typed_for_yes_no", counted)
+    dc._typed_for_yes_no(S("a"), outputs)
+    followed = [n for n in calls if any(n is t for t in outputs.values())]
+    assert len(followed) == 2, len(followed)                             # a's tree, b's tree, then a again: untyped
+
+
+@pytest.mark.parametrize("tree", [
+    call("nz", back(1, UP), N(0)),                                                        # nz(cond[1], 0)
+    call("nz", back(1, UP), N(1)),
+    call("max", UP, DOWN),                                                                # max of two yes/no
+    call("min", UP, DOWN),                                                                # min of two yes/no
+    call("valuewhen", UP, op(">", S("volume"), N(0)), N(0)),                              # a past yes/no
+    call("valuewhenOccurrence", UP, op(">", S("volume"), N(0)), N(1)),
+    call("boolNaWithheld", UP, S("close")),                                               # the yes/no, masked
+])
+def test_GAP2_CONTROL_a_function_handing_back_one_of_its_yes_no_values_is_a_yes_no(tree):
+    """(review of #3809, gap 2) these were refused (only the ``!= 0`` repair recovered them), and each is correct as
+    written: the answer is one of its yes/no values."""
+    assert refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", tree, UP))) is None, tree
+    assert refused_by(dc.check_yes_no_conditions, patch(create([{"key": "s", "label": "S", "tree": tree}]),
+                                                        marker("s"))) is None, tree
+
+
+@pytest.mark.parametrize("tree", [
+    call("nz", S("close"), N(0)),                                                         # a price, or 0
+    call("nz", back(1, UP), N(5)),                                                        # a yes/no, or 5
+    call("max", UP, S("close")),                                                          # the larger of a yes/no and a price
+    call("min", call("barssince", UP, N(50)), N(1)),                                      # a count, capped
+    call("valuewhen", UP, S("close"), N(0)),                                              # a past price
+    call("valuewhenOccurrence", UP, S("high"), N(1)),
+    call("boolNaWithheld", S("close"), UP),                                               # a price, masked by a yes/no
+])
+def test_GAP2_a_function_handing_back_a_number_is_still_refused(tree):
+    got = refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", tree, UP)))
+    assert got is not None and got.gate == GATE, tree
+
+
+@pytest.mark.parametrize("ticker", ["EV-FOR-D0", "COT:A6:COMM", "FRED:BAMLC0A0CM", "ECON:USCORECPINSA", "SCR:BETA"])
+def test_GAP3_a_bare_numeric_data_read_is_refused(ticker):
+    """(review of #3809, gap 3) every data read was a 0/1 to the resolver: ``sym('EV-FOR-D0', close) && close > open``
+    passed. Only a screener read (typed by the table's own column: ``SCR:BETA`` is a number) or a financial read whose
+    catalog unit is a flag may be a 1 / 0."""
+    assert ticker in dc.formula_data_reads()
+    assert dc._catalog_field_unit(dc.formula_data_reads()[ticker].get("field")) != dc.FLAG_UNIT
+    got = refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", _dr(ticker), UP)))
+    assert got is not None and got.gate == GATE, ticker
+    # CONTROL: the comparison the words mean passes
+    assert refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", op(">", _dr(ticker), N(0)), UP))) is None
+
+
+@pytest.mark.parametrize("ticker", ["SCR:STAGE2", "SCR:STAGE4", "SCR:PATTERN_ENGINE_VCP", "SCR:INDEX_SP500",
+                                    "MY:OWN_ENTRIES", "EV-FUM-D0"])
+def test_GAP3_CONTROL_a_screener_flag_and_a_journal_series_pass(ticker):
+    """(review of #3816, F1) and ``EV-FUM-D0``, the UCT 20 membership: a financial read whose catalog unit is a flag."""
+    assert refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", _dr(ticker), UP))) is None, ticker
+
+
+LATCH2 = call("accum2", N(0), N(300), N(0), N(0), op("?:", UP, N(1), op("?:", DOWN, N(0), S("state1"))), S("state2"))
+
+
+@pytest.mark.parametrize("tree", [
+    op(">", S("close"), call("sma", S("close"), N(20))),                                  # a comparison
+    call("crossOver", S("close"), call("sma", S("close"), N(20))),                        # a cross
+    S("showSignals"),                                                                     # a setting
+    op("!", S("showSignals")),                                                            # !setting
+    op("?:", UP, N(1), N(0)),                                                             # cond ? 1 : 0
+    _dr("SCR:STAGE2"),                                                                    # a screener flag
+    call("accum", N(0), op("?:", UP, N(1), op("?:", DOWN, N(0), S("self"))), N(300)),      # a latch
+    LATCH2,                                                                               # a latch of two states
+    S("sessionfirst"),                                                                    # a clock yes/no
+    S("nr7"),                                                                             # a screener yes/no scalar
+    {"type": "ltf", "value": "5", "args": [UP]},                                          # ltf(cond)
+    {"type": "sym", "value": "SPY", "args": [UP]},                                        # sym('SPY', cond)
+])
+def test_CONTROL_every_yes_no_the_gate_must_never_refuse(tree):
+    assert refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", tree, BAND))) is None, tree
+    assert refused_by(dc.check_yes_no_conditions, one("Signal", op("?:", tree, N(1), N(0)))) is None, tree
+
+
+def test_CONTROL_a_marker_on_a_value_where_else_blank_passes():
+    where_low = op("?:", UP, S("low"), op("/", N(0), N(0)))                              # cond ? low : 0/0
+    assert refused_by(dc.check_yes_no_conditions, patch(create([{"key": "m", "label": "M", "tree": where_low}]),
+                                                        marker("m"))) is None
+    assert refused_by(dc.check_yes_no_conditions, patch(create([{"key": "m", "label": "M", "tree": where_low},
+                                                                {"key": "s", "label": "S", "tree": S("m")}]),
+                                                        marker("s"))) is None
+
+
+def test_LIBRARY_every_entry_built_whole_passes():
+    """Every checked library entry, built as the library writes it (all its outputs under their own keys, its params
+    as settings): 0 refusals, so the named-formula gate and this one never disagree."""
+    refused = []
+    entries = ni.entries()
+    for e in entries:
+        outs = [{"key": o["key"], "label": o["key"], "tree": o["tree"]} for o in e["outputs"]]
+        inputs = [{"key": p["key"], "label": p["key"], "type": "int", "default": p.get("default")}
+                  for p in e.get("params") or [] if isinstance(p, dict) and p.get("key")]
+        if refused_by(dc.check_yes_no_conditions, patch(create(outs, placement="pane", inputs=inputs))) is not None:
+            refused.append(e["id"])
+    assert len(entries) >= 79 and refused == [], refused
+
+
+def test_AT_THE_DOOR_the_view_reaches_the_gate(conv, clean_env, model):
+    """The door hands the view to the gate. (Reads of another output's key inside a tree are inlined by ``mend``
+    before the gate runs; a marker ADDED on a view's existing output is not, and master let a marker on a view's count
+    through.) The arrow on the count is repaired to the comparison the words mean."""
+    working = view(1, [out("cnt", call("barssince", UP, N(50)), label="Bars since up", type_="value")], name="Count")
+    first = patch(marker("cnt"), reply="Adds an arrow on the up bars.")
+    second = patch({"op": "add_output", "key": "upNow", "label": "Up bar", "tree": op("==", S("cnt"), N(0))},
+                   marker("upNow"), reply="Adds an arrow on the up bars.")
+    first["baseRevision"] = second["baseRevision"] = 1
+    client = model([emits(first), emits(second)])
+    r = conv.converse("add an arrow on the up bars", user_id="u1", view=working, chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("diagnostic"))
+    assert r["usage"]["repair_gate"] == GATE
+
+
+def test_AT_THE_DOOR_a_value_keeping_function_over_yes_no_is_built_first_time(conv, clean_env, model):
+    """(gap 2) ``nz(up[1], 0) && up`` was refused on every attempt (a HARD gate that misjudges dead-ends a correct
+    build); it is built on the first."""
+    built = patch(create([{"key": "sig", "label": "Two up bars", "tree": op("&&", call("nz", back(1, UP), N(0)), UP)}]),
+                  reply="Marks a second up bar in a row.")
+    client = model([emits(built)])
+    r = conv.converse("mark two up bars in a row", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("diagnostic"))
+
+
+def test_AT_THE_DOOR_a_bare_event_read_is_repaired_to_the_comparison(conv, clean_env, model):
+    """(gap 3) a bare numeric data read under && passed at the door; it is repaired."""
+    first = patch(create([{"key": "sig", "label": "S", "tree": op("&&", _dr("EV-FOR-D0"), UP)}]), reply="Marks it.")
+    second = patch(create([{"key": "sig", "label": "S", "tree": op("&&", op(">", _dr("EV-FOR-D0"), N(0)), UP)}]),
+                   reply="Marks it.")
+    client = model([emits(first), emits(second)])
+    r = conv.converse("mark up bars while the read is above zero", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("diagnostic"))
+    assert r["usage"]["repair_gate"] == GATE
 
 
 def test_THE_GATE_is_hard_with_a_sentence_of_its_own():
