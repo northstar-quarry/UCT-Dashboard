@@ -150,41 +150,54 @@ def with_pane_note(reply: str, source: Any) -> str:
     return reply
 
 
-# ⭐⭐ (2026-12-02, variety set dev V144) THE REPLY SAYS WHAT THE PROGRAM DRAWS, AND NOTHING IT DOES NOT. A divergence
-# finder declared `pane: 'price'` with two markers and dashed lines between pivots, and its reply ended "RSI itself is
-# drawn in its own pane below with the 30 and 70 levels": the program had no RSI output, no level and one pane. Every
-# pane, line or level the reply claims must be in the program's declared `pane`, `outputs` (a drawn line or histogram,
-# an `hline`) or a number it writes; a claim that is not is sent back once, and on the last attempt (a WORDING gate,
-# soft) the sentence is cut and the door says what the program draws.
+# ⭐⭐ (2026-12-02, variety set dev V144) THE REPLY NEVER CONTRADICTS WHAT THE PROGRAM DECLARES. A divergence finder
+# declared `pane: 'price'` with two markers, and its reply ended "RSI itself is drawn in its own pane below with the 30
+# and 70 levels": no pane of its own and no level. Only claims the program's declarations can CONTRADICT are checked,
+# and only four kinds (review of #3798: a reader of indicator names over-reached both ways):
+#   * a pane of its own against `pane: 'price'` (the reverse, "over the candles" on `pane: 'own'`, is said by the door
+#     after the reply: `with_pane_note`);
+#   * a histogram, when no output has type 'histogram';
+#   * a signal line, when the program declares fewer than two line outputs;
+#   * a level at N, when no `hline` output has price N.
+# A contradicted claim is sent back once; on the last attempt (a WORDING gate, soft) that sentence alone is cut and the
+# door says what the program draws. Nothing else in the reply is touched.
 #
-# ⛔ READ ONLY THE WORDS ABOUT THE CLAIM. A pane claim is the words that place the drawing ("in its own pane"); a level
-# claim is the numbers the level words name; a line claim is an indicator's name as the subject of "drawn" / "plotted"
-# or the object of "draws" / "plots". An offer, a condition or a denial in the clause before the claim ("if you want
-# RSI in its own pane, ask"; "it is not drawn in a separate pane") is no claim.
+# ⛔ READ ONLY THE WORDS ABOUT THE CLAIM. A claim is a keyword in a clause that says the program draws it (draws, plots,
+# shows, includes, displays, adds, has, "with its X and Y", or "X is drawn"). An offer, a condition or a denial in that
+# clause before the keyword ("you can drag it to its own pane", "if you like, I can add a signal line", "open the
+# settings to add levels", "it is not drawn in a separate pane") is no claim. The program's own name speaks for it
+# ("MACD Histogram" may say histogram).
 REPLY_FIDELITY_GATE = "js:reply-fidelity"
 _OWN_PANE_CLAIM = re.compile(
     r"\b(?:in|into|on)\s+(?:its|their|a|an|the)\s+(?:own|separate|new|lower|second)\s+(?:pane|panel|window|sub-?chart)\b"
     r"|\b(?:pane|panel|sub-?chart)\s+below\b|\bsub-?pane\b|\blower\s+pane\b", re.I)
+_HISTOGRAM = re.compile(r"\bhistograms?\b", re.I)
+_SIGNAL_LINE = re.compile(r"\bsignal\s+lines?\b", re.I)
 _NUM = r"\d+(?:\.\d+)?"
 _LEVEL_CLAIM = re.compile(
-    r"\b(?:levels?|guide\s*lines?|guides?|horizontal\s+lines?|lines?)\s+(?:at|of)\s+(" + _NUM
+    r"\b(?:levels?|guide\s*lines?|horizontal\s+lines?)\s+(?:at|of)\s+(" + _NUM
     + r"(?:\s*(?:,|and|&|/|or)\s*" + _NUM + r")*)"
-    r"|\b(" + _NUM + r"(?:\s*(?:,|and|&|/)\s*" + _NUM + r")+)\s+(?:levels?|guide\s*lines?|lines?)\b", re.I)
-_FAMILIES = (r"rsi|macd|stochastic|stoch|cci|mfi|adx|atr|obv|vwap|cmf|roc|momentum|williams\s*%r|signal\s+line|"
-             r"histogram|bollinger\s+bands?|moving\s+average|ema|sma")
-_DRAWN_AS_SUBJECT = re.compile(
-    r"\b(" + _FAMILIES + r")\b(?:\s*\(\s*\d+\s*\))?\s+(?:itself\s+|line\s+|values?\s+)?(?:is|are)\s+(?:also\s+)?"
-    r"(?:drawn|plotted|shown|displayed)\b", re.I)
-_DRAWN_AS_OBJECT = re.compile(
-    r"\b(?:draws?|plots?)\s+(?:the\s+|an?\s+)?(?:\d+[- ](?:bar|period|day|length)\s+)?(" + _FAMILIES + r")\b"
-    r"(?!\s*(?:\(\s*\d+\s*\)\s*)?(?:divergences?|cross(?:es|overs?)?|signals?|values?|readings?|pivots?|-based|based))",
-    re.I)
+    r"|\b(" + _NUM + r"(?:\s*(?:,|and|&|/)\s*" + _NUM + r")*)\s+(?:levels?|guide\s*lines?)\b", re.I)
+#: a clause says the program draws something
+_DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
+                        r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
 #: an offer, a condition or a denial in the clause before a claim
-_NOT_A_CLAIM = re.compile(r"\b(?:if|would|could|can|may|might|want|wish|ask|not|never|no|without|instead|rather)\b"
-                          r"|n['’]t\b", re.I)
-_CLAIM_CLAUSE_START = re.compile(r"[,;:—–(]|\s-\s|\b(?:but|and|while|so)\b", re.I)
-#: the output types that draw a line or bars of their own
-_DRAWN_TYPES = frozenset({"line", "histogram", "candles", "area"})
+_NOT_A_CLAIM = re.compile(
+    r"\b(?:if|would|could|can|may|might|want|wish|like|ask|prefer|not|never|no|without|instead|rather|drag|move|"
+    r"settings?|option(?:al|ally)?)\b|n['’]t\b", re.I)
+#: a denial in the clause after the keyword
+_DENIED_AFTER = re.compile(r"\b(?:is|are|was|were|be)\s+(?:not|never)\b|n['’]t\b|\bno\s+longer\b", re.I)
+#: where a clause starts and ends inside a sentence ("and" never ends one: "with its signal line and histogram")
+_CLAUSE_EDGE = re.compile(r"[,;:—–()]|\s-\s|\b(?:but|so|while|because|although|though|whereas)\b", re.I)
+#: a sentence ends at . ! or ? followed by whitespace or the end of the text, never between digits ("1.5")
+_SENTENCE = re.compile(r"\S.*?(?:[.!?](?=\s|$)|$)", re.S)
+
+
+def sentences_of(text: Any) -> List[Tuple[int, int, str]]:
+    """``(start, end, sentence)`` of each sentence of ``text`` (ends at [.!?] before whitespace or the end)."""
+    if not isinstance(text, str):
+        return []
+    return [(m.start(), m.end(), m.group(0)) for m in _SENTENCE.finditer(text) if m.group(0).strip()]
 
 
 def _block(source: str, at: int) -> str:
@@ -234,59 +247,60 @@ def declared_outputs(source: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def _claim_stands(sentence: str, start: int) -> bool:
-    """A claim at ``sentence[start]`` stands unless the clause before it offers, conditions or denies it."""
-    head = sentence[:start]
-    starts = [m.end() for m in _CLAIM_CLAUSE_START.finditer(head)]
-    return not _NOT_A_CLAIM.search(head[starts[-1]:] if starts else head)
+def _program_name(source: str) -> str:
+    m = re.search(r"\bname\s*:\s*(['\"`])((?:(?!\1).){0,120})\1", source)
+    return m.group(2).lower() if m else ""
 
 
-def _family_drawn(family: str, outputs: List[Dict[str, Any]]) -> bool:
-    words = re.sub(r"\s+", " ", family.lower()).strip()
-    first = words.split(" ")[0].replace("%r", "")
-    for o in outputs:
-        if o["type"] not in _DRAWN_TYPES:
-            continue
-        said = f"{o['key']} {o['label']}".lower()
-        if words in said or (first and re.search(r"(?<![a-z])" + re.escape(first), said)):
-            return True
-    return False
+def _clause(sentence: str, at: int) -> Tuple[str, str]:
+    """``(before, whole)``: the clause holding ``sentence[at]``, the words before that point and the whole clause."""
+    starts = [m.end() for m in _CLAUSE_EDGE.finditer(sentence, 0, at)]
+    start = starts[-1] if starts else 0
+    nxt = _CLAUSE_EDGE.search(sentence, at)
+    end = nxt.start() if nxt else len(sentence)
+    return sentence[start:at], sentence[start:end]
 
 
-def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, str]]:
-    """Each sentence of ``reply`` that claims a pane, a line or a level the program does not declare, as
-    ``{sentence, why}``, or []. A program whose shape cannot be read (no ``outputs``) is never judged."""
+def _claimed(sentence: str, at: int) -> bool:
+    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?"""
+    before, whole = _clause(sentence, at)
+    after = whole[len(before):]
+    return (bool(_DRAW_VERB.search(whole)) and not _NOT_A_CLAIM.search(before)
+            and not _DENIED_AFTER.search(after))           # "a histogram is not drawn"
+
+
+def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
+    """Each sentence of ``reply`` with a claim the program's declarations contradict, as ``{start, end, sentence,
+    why}``, or []. A program whose outputs cannot be read is never judged."""
     if not isinstance(reply, str) or not isinstance(source, str) or not reply.strip():
         return []
     outputs = declared_outputs(source)
     if not outputs:
         return []
     pane = declared_pane(source)
+    name = _program_name(source)
+    types = [o["type"] for o in outputs]
     hlines = {o["price"] for o in outputs if o["type"] == "hline" and o["price"] is not None}
-    literals = {float(n) for n in re.findall(r"(?<![\w.#])(" + _NUM + r")(?![\w.])", source)}
-    problems: List[Dict[str, str]] = []
-    for s in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", reply):
-        sentence = s.group(0).strip()
-        if not sentence:
-            continue
+    problems: List[Dict[str, Any]] = []
+    for start, end, sentence in sentences_of(reply):
         whys: List[str] = []
-        claim = _OWN_PANE_CLAIM.search(sentence)
-        if claim and pane == "price" and _claim_stands(sentence, claim.start()):
-            whys.append("declares pane: 'price', so everything it draws is over the candles, in no pane of its own")
+        own = _OWN_PANE_CLAIM.search(sentence)
+        if own and pane == "price" and _claimed(sentence, own.start()):
+            whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
+        hist = _HISTOGRAM.search(sentence)
+        if hist and "histogram" not in types and "histogram" not in name and _claimed(sentence, hist.start()):
+            whys.append("declares no histogram output")
+        signal = _SIGNAL_LINE.search(sentence)
+        if signal and types.count("line") < 2 and "signal" not in name and _claimed(sentence, signal.start()):
+            whys.append("declares no second line for a signal line")
         for lv in _LEVEL_CLAIM.finditer(sentence):
-            if not _claim_stands(sentence, lv.start()):
+            if not _claimed(sentence, lv.start()):
                 continue
-            nums = [float(n) for n in re.findall(_NUM, lv.group(1) or lv.group(2) or "")]
-            missing = [n for n in nums if n not in hlines and n not in literals]
+            missing = [float(n) for n in re.findall(_NUM, lv.group(1) or lv.group(2) or "") if float(n) not in hlines]
             if missing:
-                whys.append("draws no level at " + " or ".join(f"{n:g}" for n in missing)
-                            + " (no hline output and no such number in the program)")
-        for rx in (_DRAWN_AS_SUBJECT, _DRAWN_AS_OBJECT):
-            for fam in rx.finditer(sentence):
-                if _claim_stands(sentence, fam.start()) and not _family_drawn(fam.group(1), outputs):
-                    whys.append(f"declares no {fam.group(1)} line among its outputs")
+                whys.append("declares no hline at " + " or ".join(f"{n:g}" for n in missing))
         if whys:
-            problems.append({"sentence": sentence, "why": "; ".join(dict.fromkeys(whys))})
+            problems.append({"start": start, "end": end, "sentence": sentence, "why": "; ".join(dict.fromkeys(whys))})
     return problems
 
 
@@ -297,9 +311,9 @@ def drawn_line(source: Any) -> str:
              "hline": "a level", "candles": "candles", "line": "a line", "area": "an area"}
     parts = []
     for o in outputs[:6]:
-        name = (o["label"] or o["key"]).strip()
+        label = (o["label"] or o["key"]).strip()
         at = f" at {o['price']:g}" if o["type"] == "hline" and o["price"] is not None else ""
-        parts.append(f"{name} ({kinds.get(o['type'], o['type'])}{at})")
+        parts.append(f"{label} ({kinds.get(o['type'], o['type'])}{at})")
     src = source if isinstance(source, str) else ""
     calls = [w for w, rx in (("lines", r"\bbar\s*\.\s*line\s*\("), ("labels", r"\bbar\s*\.\s*label\s*\("),
                              ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
@@ -311,24 +325,27 @@ def drawn_line(source: Any) -> str:
 
 
 def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
-    """``(reply, cut)``: the reply with each sentence `reply_fidelity_problems` names taken out and `drawn_line` said
-    after it, when any was."""
+    """``(reply, cut)``: the reply with ONLY each contradicted sentence taken out (with the space after it), and
+    `drawn_line` said after it, when any was. Every other character of the reply is kept as written."""
     problems = reply_fidelity_problems(reply, source)
     if not problems:
         return reply, False
     out = reply
-    for p in problems:
-        out = out.replace(p["sentence"], " ")
-    out = re.sub(r"\s+([,.;!?])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
+    for p in sorted(problems, key=lambda x: x["start"], reverse=True):
+        end = p["end"]
+        while end < len(out) and out[end] in " \t":
+            end += 1
+        out = out[:p["start"]] + out[end:]
+    out = out.rstrip()
     line = drawn_line(source)
-    return (f"{out} {line}".strip() if line else out), True
+    return (f"{out} {line}" if out and line else (out or line)), True
 
 
-def reply_fidelity_repair(problems: List[Dict[str, str]]) -> str:
-    """The repair a reply that claims what its program does not draw is sent back with."""
+def reply_fidelity_repair(problems: List[Dict[str, Any]]) -> str:
+    """The repair a reply that contradicts its program is sent back with."""
     said = " ".join(f"The reply says \"{p['sentence'][:200]}\", but the program {p['why']}." for p in problems[:3])
-    return (f"[js:reply-fidelity] {said} Either draw what the reply says (declare it in outputs, an hline, or set "
-            "pane), or take that sentence out: the reply says only what the program draws.")
+    return (f"[js:reply-fidelity] {said} Either draw what the reply says (declare the output, the hline or the pane), or "
+            "take that sentence out: the reply says only what the program draws.")
 
 
 def reads_problem(source: str) -> Optional[str]:
@@ -648,15 +665,6 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get("source"), source)):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
-            # ⭐⭐ (2026-12-02, variety set) a decline blamed on the CHART'S symbol (a fund with no earnings) is sent back
-            # once: the program is for every chart (`definition_conversation.CHART_SYMBOL_RULE`)
-            blamed = declined and any(h["kind"] == "chart-symbol" for h in dconv.false_refusals(
-                {"disposition": "unsupported", "reply": reply}, None, chart))
-            if blamed and extra_state["attempts"] < MAX_CALLS:
-                trace["js"]["chart_symbol"] = True
-                messages = _with_repair(messages, tool_use_id, answer,
-                                        "[js:chart-symbol] " + dconv.FALSE_REFUSAL_REPAIRS["chart-symbol"])
-                continue
             if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())

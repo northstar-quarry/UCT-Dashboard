@@ -676,9 +676,6 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
         "nothing was offered to apply"),
-    # ⭐⭐ (2026-12-02, variety set dev V042 / V012 / V048) a refusal of what this door builds (a WORDING gate: soft)
-    "envelope:false-refusal": (
-        "the assistant kept saying that something UCT builds could not be built, so nothing was offered to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -3951,178 +3948,6 @@ def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
     raise ttm_refused
 
 
-# ⭐⭐ (2026-12-02, variety set dev V042 / V012 / V048, and a sealed run) A REFUSAL OF WHAT THIS DOOR BUILDS.
-# Graded false refusals, each of a capability the door has: VWAP's deviation bands called "not a formula" (vwapAnchorDev
-# draws them); dotted guide lines called impossible because the Levels box has one style (a constant line with
-# lineStyle dotted draws them); RSI refused on a MACD pane as "one placement per indicator" (a pane holds another pane
-# reading); and a reusable indicator refused because of the CURRENT chart's symbol. The instructions now say each
-# (`VWAP_BANDS_RULE`, `STYLED_LEVEL_RULE`, `SAME_PANE_RULE`, `CHART_SYMBOL_RULE`); this gate is the rail when the model
-# says it anyway. A WORDING gate (`SOFT_GATES`): attempts before the last get the repair (how to build it); on the last
-# the false sentences are cut and the door says what can be built, never nothing.
-#
-# ⛔ PER-WORD RULES OVER-REACH BOTH WAYS. Each rule reads ONE sentence, and only a sentence that names the capability AND
-# says it cannot be done: a word of impossibility elsewhere in the reply, an offer ("if you'd like dotted lines, ask"),
-# a denial ("it is not impossible"), a change that already built it, or another indicator's bands is never read as one.
-FALSE_REFUSAL_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":false-refusal"))
-#: words that say a thing cannot be done, read inside ONE sentence
-_CANNOT = re.compile(
-    r"\b(?:can(?:no|['’])t|can\s+not|cannot|couldn['’]t|impossible|unable\s+to|no\s+way\s+to"
-    r"|(?:is|are)n['’]t\s+(?:possible|available|supported|expressible|buildable)"
-    r"|(?:is|are)\s+not\s+(?:possible|available|supported|expressible|buildable|a\s+formula)"
-    r"|not\s+expressible|won['’]t\s+(?:draw|add|build|work|hold)"
-    r"|(?:there['’]?s|there\s+is|has|have)\s+no\s+(?:\w+\s+){0,2}(?:option|setting|style|way)"
-    r"|(?:only\s+)?(?:one|a\s+single)\s+fixed\s+style|only\s+(?:one|a\s+single)\s+style)", re.I)
-#: an offer, a condition or a denial right before the words about the capability: never a refusal of it
-_NOT_A_REFUSAL = re.compile(
-    r"\b(?:if\s+you|would\s+you|do\s+you|want|wish|say\s+the\s+word|just\s+ask|not\s+impossible|no\s+longer)\b", re.I)
-#: VWAP's bands, named as VWAP's: "VWAP's standard deviation bands", "the bands around the VWAP" (another indicator's
-#: bands in a sentence that also says VWAP are not VWAP's)
-_BAND = r"(?:bands?|deviations?|std\.?\s*devs?|stdevs?|sd|sigmas?|σ)"
-_VWAP_BANDS = re.compile(
-    r"\bvwaps?(?:['’]s)?\s+(?:[\w.+/-]+\s+){0,4}?" + _BAND + r"(?!\w)"
-    r"|\b" + _BAND + r"\s+(?:[\w.+/-]+\s+){0,3}?(?:around|of|on|for|from)\s+(?:the\s+|a\s+|its\s+|this\s+)?"
-    r"(?:session\s+|anchored\s+|weekly\s+)?vwaps?\b", re.I)
-_STYLE_WORD = re.compile(r"\b(?:dotted|dashed|dash(?:es)?|dots?)\b", re.I)
-_LEVEL_WORD = re.compile(r"\b(?:levels?|lines?|guides?)\b", re.I)
-_ONE_PLACE = re.compile(
-    r"\b(?:draws?\s+in\s+one\s+place|one\s+place(?:ment)?|(?:one|a\s+single)\s+pane|one\s+placement"
-    r"|separate\s+(?:sub-?chart|pane)|sub-?chart\s+below)\b", re.I)
-_PANE_FAMILY = re.compile(
-    r"\b(?:rsi|macd|stoch\w*|cci|mfi|adx|atr|obv|williams|roc|momentum|oscillators?|tsi|cmf|ppo|trix|aroon)\b", re.I)
-_PRICE_WORDS = re.compile(r"\b(?:price\s+(?:chart|pane)|candles?|moving\s+averages?|ema|sma|bollinger|vwap|overlay)\b",
-                          re.I)
-_SYMBOL_LACKS = (r"(?:is\s+an?\s+(?:etf|fund|index|exchange[- ]traded\s+fund)|(?:is|are)\s+not\s+an?\s+(?:stock|company)"
-                 r"|(?:is|are)n['’]t\s+an?\s+(?:stock|company)|(?:has|have)\s+no|(?:does|do)n['’]t\s+have"
-                 r"|(?:does|do)\s+not\s+have|lacks?|reports?\s+no|carries\s+no)")
-
-
-def _sentences(text: Any) -> List[str]:
-    raw = text.get("untrusted_text") if isinstance(text, Mapping) else text
-    return [s.strip() for s in re.findall(r"[^.!?]*[.!?]+|[^.!?]+$", raw or "") if s.strip()] if isinstance(raw, str) \
-        else []
-
-
-#: where a clause starts inside a sentence ("..., but there's no dotted option")
-_CLAUSE_START = re.compile(r"[,;:—–(]|\s-\s|\b(?:but|so|and|because|while)\b", re.I)
-
-
-def _refuses(sentence: str) -> bool:
-    """Does ``sentence`` say something cannot be done, in a clause of its own? Only the words of the clause that says
-    it are read: a word of impossibility with no offer, condition or denial between the clause's start and it ("if
-    you can't see the dotted lines" offers; "but there's no dotted option" refuses)."""
-    for cue in _CANNOT.finditer(sentence):
-        head = sentence[:cue.start()]
-        starts = [m.end() for m in _CLAUSE_START.finditer(head)]
-        clause = head[starts[-1]:] if starts else head
-        if not _NOT_A_REFUSAL.search(clause + sentence[cue.start():cue.end()]):
-            return True
-    return False
-
-
-def _view_placement(view: Any) -> Optional[str]:
-    d = view.get("definition") if isinstance(view, Mapping) else None
-    p = d.get("placement") if isinstance(d, Mapping) else None
-    return p if isinstance(p, str) else None
-
-
-def _builds_call(envelope: Mapping[str, Any], name: str) -> bool:
-    return any(n.get("type") == "call" and n.get("name") == name for _w, t in _trees_of(envelope) for n in _walk(t))
-
-
-def _sets_line_style(envelope: Mapping[str, Any]) -> bool:
-    return any(isinstance(o, Mapping) and o.get("op") == "set_style" and o.get("lineStyle") not in (None, "solid")
-               for o in envelope.get("ops") or [])
-
-
-def false_refusals(envelope: Mapping[str, Any], view: Any = None, chart: Any = None) -> List[Dict[str, str]]:
-    """The sentences of an answer that refuse what this door builds, each ``{kind, sentence}``, or []. Read only off
-    an answer that builds nothing (``unsupported``, ``answer``, ``clarify``): a change is judged by what it builds."""
-    if not isinstance(envelope, Mapping) or envelope.get("disposition") in (None, "change"):
-        return []
-    sym = str(chart.get("sym") or "").strip().upper() if isinstance(chart, Mapping) else ""
-    # (the chart's own ticker is read as written, in capitals: "IT" is a ticker, "it" is not)
-    subject = (r"(?:" + (r"(?-i:" + re.escape(sym) + r")|" if re.fullmatch(r"[A-Z][A-Z0-9.]{0,9}", sym) else "")
-               + r"this\s+(?:chart['’]s\s+)?(?:symbol|ticker)|an?\s+(?:etf|fund|index)(?:\s+like\s+[A-Z.]+)?"
-               r"|etfs|funds|indexes|indices)")
-    lacks = re.compile(r"(?<![\w.])" + subject + r"(?:['’]s?)?,?\s+(?:\w+\s+){0,2}" + _SYMBOL_LACKS + r"\b",
-                       re.I)
-    out: List[Dict[str, str]] = []
-    texts = [envelope.get("reply")] + [q.get("text") for q in envelope.get("questions") or [] if isinstance(q, Mapping)]
-    for sentence in (s for t in texts for s in _sentences(t)):
-        hit = None
-        if _VWAP_BANDS.search(sentence) and _refuses(sentence):
-            hit = "vwap-bands"
-        elif _STYLE_WORD.search(sentence) and _LEVEL_WORD.search(sentence) and _refuses(sentence):
-            hit = "styled-level"
-        elif (_ONE_PLACE.search(sentence) and _PANE_FAMILY.search(sentence) and not _PRICE_WORDS.search(sentence)
-              and _view_placement(view) == "pane" and _refuses(sentence)):
-            hit = "same-pane"
-        else:
-            # (the symbol named as the SUBJECT of what it lacks: "SPY is an ETF", "this symbol has no earnings")
-            owns = lacks.search(sentence)
-            if owns and envelope.get("disposition") == "unsupported" and not _NOT_A_REFUSAL.search(
-                    sentence[:owns.start()]):
-                hit = "chart-symbol"
-        if hit == "vwap-bands" and _builds_call(envelope, "vwapAnchorDev"):
-            hit = None
-        if hit == "styled-level" and _sets_line_style(envelope):
-            hit = None
-        if hit:
-            out.append({"kind": hit, "sentence": sentence})
-    return out
-
-
-#: what the model is told to do instead, by kind
-FALSE_REFUSAL_REPAIRS: Mapping[str, str] = {
-    "vwap-bands": (
-        "VWAP's standard-deviation bands ARE a formula here: the line vwapAnchor((high + low + close) / 3, sessionfirst, "
-        "volume) and each band that line plus or minus the multiple times vwapAnchorDev((high + low + close) / 3, "
-        "sessionfirst, volume) (weekfirst / monthfirst for a weekly / monthly anchor). Build them as a change, with "
-        "the VWAP line rebuilt on the same price and anchor, and say what was built."),
-    "styled-level": (
-        "A level in a style the Levels box lacks is a CONSTANT LINE: one add_output per level with tree "
-        "{\"type\":\"num\",\"value\":<the level>} and set_style lineStyle dotted (or dashed), with those values taken "
-        "out of set_levels. Build it as a change and say what was built."),
-    "same-pane": (
-        "This indicator draws in its own pane, and another pane reading can share it: add its outputs with add_output "
-        "(they share the pane's one scale: say so in `reply`, and that it can be its own indicator instead). Build it "
-        "as a change; never refuse it as one placement per indicator."),
-    "chart-symbol": (
-        "An indicator is built for every chart, not only this one: build it from its logic as asked, and say in "
-        "`reply` that on this chart's symbol it draws nothing (or what that symbol lacks) until it is opened on a "
-        "symbol that has the data. Never refuse it because of the chart's current symbol."),
-}
-#: what the member is told on the last attempt, by kind, after the false sentences are cut
-FALSE_REFUSAL_NOTES: Mapping[str, str] = {
-    "vwap-bands": ("VWAP's standard-deviation bands can be built here as a formula, from the VWAP's own "
-                   "volume-weighted deviation since its anchor: ask for them again and they will be added."),
-    "styled-level": ("Dotted or dashed guide lines can be built as constant lines of their own: ask for them again and "
-                     "they will be added."),
-    "same-pane": ("Another pane reading can be added to this indicator's pane, sharing its scale: ask for it again and "
-                  "it will be added."),
-    "chart-symbol": ("This indicator can be built for any chart: on this chart's symbol it would draw nothing where "
-                     "that data is missing. Ask for it again and it will be built."),
-}
-
-
-def check_false_refusals(envelope: Mapping[str, Any], view: Any = None, chart: Any = None) -> None:
-    """⭐⭐ (2026-12-02, variety set) An answer that refuses what this door builds (`false_refusals`) is refused with how
-    to build it. A WORDING gate (`SOFT_GATES`): on the LAST attempt the refusing sentences are cut (a refusal blamed
-    on the chart's symbol keeps its words: they are true of the symbol) and the door's line says what can be built."""
-    hits = false_refusals(envelope, view, chart)
-    if not hits:
-        return
-    kinds = list(dict.fromkeys(h["kind"] for h in hits))
-    detail = " ".join(f"The reply says \"{h['sentence'][:160]}\", but UCT builds that." for h in hits[:2])
-    refused = _Refused(
-        "envelope:false-refusal", detail + " " + " ".join(FALSE_REFUSAL_REPAIRS[k] for k in kinds),
-        soft={"cut": [h["sentence"] for h in hits if h["kind"] != "chart-symbol"],
-              "note": " ".join(FALSE_REFUSAL_NOTES[k] for k in kinds)})
-    if _soft_refusal(refused):
-        return
-    raise refused
-
-
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
     """A change whose reply asks whether to build something else instead, or says what it built would all be one line,
     is refused: either build what the reply describes and say what was built, or ask with `questions` and no ops."""
@@ -4393,8 +4218,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns", "no-data-build", "ttm-quarter",
-                                               "false-refusal"))
+                                               "reply-disowns", "no-data-build", "ttm-quarter"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -7194,19 +7018,55 @@ _PART_NOUN = (r"(?:signal\s+lines?|signals?|arrows?|markers?|alerts?|labels?|cro
 _COMPOUND_PART = re.compile(_PART_JOINER + r"(?:[\w.%/-]+\s+){0,3}?(" + _PART_NOUN + r")\b", re.I)
 
 
+#: ⭐⭐ (review of #3798) WHAT A BUILT-IN DRAWS BEYOND THE WORDS OF ITS NAME AND ITS `what`, by entry id: a part named
+#: here is the built-in's own ("UCT RS Exit Warnings with markers": its warnings ARE markers; "Bollinger %B with levels
+#: at 0 and 1": it draws those levels). Words, stemmed as `_part_stem` stems them.
+BUILT_IN_PARTS: Mapping[str, Tuple[str, ...]] = {
+    "builtin_uct_rs_exit_warnings": ("marker", "signal", "label", "arrow", "dot"),
+    "builtin_bollinger_percent_b": ("level", "line"),
+    "rs_phases": ("shade", "background", "highlight", "zone"),
+    "mansfield_relative_strength": ("level", "line"),
+}
+
+
+def _part_stem(word: str) -> str:
+    """One stem per part word: shade / shaded / shading are one part, and a plural is its singular."""
+    w = word.lower()
+    return "shade" if w.startswith("shad") else w.rstrip("s")
+
+
+def _built_in_parts(entry: Any) -> set:
+    """The stems of what a built-in draws: the words of its names, its setting, its `what`, and `BUILT_IN_PARTS`."""
+    e = entry if isinstance(entry, Mapping) else {}
+    b = named_indicators.built_in(e) or {}
+    setting = named_indicators.built_in_setting(e) or {}
+    own = " ".join(str(x) for x in (e.get("name"), b.get("name"), b.get("what"), setting.get("label")) if x)
+    return {_part_stem(w) for w in re.findall(r"[A-Za-z]+", own)} | set(BUILT_IN_PARTS.get(e.get("id"), ()))
+
+
+def _beyond_built_in(words: str, parts: set) -> bool:
+    """Do the part words name something the built-in does not draw? ("at" says nothing; "lines at" is the line part.)"""
+    stems = {_part_stem(w) for w in re.findall(r"[A-Za-z]+", words)} - {"at"}
+    return bool(stems) and not stems & parts
+
+
 def asks_more_than_built_in(message: Any, entry: Any) -> bool:
-    """Does the request join a PART to a built-in's name that the built-in does not draw? (`_COMPOUND_PART`)"""
+    """Does the request join a PART to a built-in's name that the built-in does not draw? (`_COMPOUND_PART`, read
+    against `_built_in_parts`: what the built-in itself draws keeps the built-in)."""
     if not isinstance(message, str):
         return False
-    b = named_indicators.built_in(entry) or {}
-    setting = named_indicators.built_in_setting(entry) or {}
-    own = " ".join(str(x) for x in ((entry or {}).get("name"), b.get("name"), setting.get("label")) if x).lower()
-    own_stems = {w.rstrip("s") for w in re.findall(r"[a-z]+", own)}
-    for m in _COMPOUND_PART.finditer(message):
-        stems = {w.rstrip("s") for w in re.findall(r"[a-z]+", m.group(1).lower())}
-        if not stems & own_stems:
-            return True
-    return False
+    parts = _built_in_parts(entry)
+    return any(_beyond_built_in(m.group(1), parts) for m in _COMPOUND_PART.finditer(message))
+
+
+def customises_beyond_built_in(message: Any, entry: Any) -> bool:
+    """Does the request change how the built-in is DRAWN in a way it does not draw itself? A level or a shade the
+    built-in draws ("Bollinger %B with levels at 0 and 1", "RS Phases with shading") is its own; a colour, a style or a
+    histogram is the member's own (`customises_presentation`, read per word)."""
+    if not isinstance(message, str):
+        return False
+    parts = _built_in_parts(entry)
+    return any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:
@@ -11423,7 +11283,7 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             is_built_in = named_indicators.built_in(first) is not None
             # (a built-in asked for with its look changed is not offered: it is the member's own, built by the
             # script turn -- `customised_built_in`)
-            customised = is_built_in and (customises_presentation(message)
+            customised = is_built_in and (customises_beyond_built_in(message, first)   # (#3798 review) a look it lacks
                                           or asks_more_than_built_in(message, first))   # (variety set) a compound ask
             return {"refusal": {"ok": False, "gate": NAMED_BUILT_IN_GATE if is_built_in else NAMED_UNCHECKED_GATE,
                                 "reason": named_indicators.their_number(message, first, False) or named_indicators.way_forward(first),
@@ -12650,11 +12510,6 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=attempts >= MAX_MODEL_CALLS, softened=ttm_softened)   # with its note (#3751)
             if ttm_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
-            fr_softened: List[str] = []                         # never a refusal of what this door builds (variety
-            envelope = fail_soft(envelope, check_false_refusals, view, chart,   # set V042 / V012 / V048): soft
-                                 final=attempts >= MAX_MODEL_CALLS, softened=fr_softened)
-            if fr_softened:
-                trace["softened"] = ",".join(x for x in (trace.get("softened"), *fr_softened) if x)
             if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked

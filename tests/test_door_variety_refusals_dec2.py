@@ -10,10 +10,11 @@ Each fix is a mechanism, never one request's answer. The texts below are paraphr
    c) "Add RSI below it" on a MACD was refused as "one placement per indicator". A pane holds another pane reading
       (`SAME_PANE_RULE`).
    d) A reusable indicator was refused because of the CURRENT chart's symbol (`CHART_SYMBOL_RULE`), in both lanes.
-   The rail when the model says one anyway: `check_false_refusals` (a WORDING gate: soft on the last attempt).
-2. A FAKED REPLY: the script lane's reply described a pane and levels its program does not draw. The reply is checked
-   against the program's declared pane, outputs and numbers (`reply_fidelity_problems`): sent back once, and on the
-   last attempt the sentence is cut and the door says what the program draws.
+   The instructions are the fix (review of #3798, coordinator's decision): a wording gate that rewrote replies cut
+   and "promised" true sentences, so there is none. A refusal the model still writes reaches the member as written.
+2. A FAKED REPLY: the script lane's reply described a pane and levels its program does not draw. Only claims the
+   program's declarations can CONTRADICT are checked (a pane of its own on `pane: 'price'`, a histogram, a signal line,
+   a level at N): sent back once, and on the last attempt that sentence alone is cut and the door says what it draws.
 
 No paid calls: every model call is a scripted stub.
 """
@@ -93,32 +94,11 @@ def bands_change():
                              "volume-weighted deviation since the session's first bar.")
 
 
-REFUSES_BANDS = env(1, [], disposition="unsupported",
-                    reply="VWAP's deviation bands are a volume-weighted deviation since the anchor, and a formula here "
-                          "can't hold that, so nothing changed. The built-in Session VWAP draws them.")
-
-
 def test_a_vwap_band_change_built_from_vwapAnchorDev_passes_the_door_in_one_call(conv, clean_env, model):
     client = model([emits(bands_change())])
     r = conv.converse("add 1 and 2 standard deviation bands", user_id="u1", view=vwap_view(), chart=INTRADAY)
     assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
     assert "vwapAnchorDev" in json.dumps(r["envelope"]["ops"])
-
-
-def test_THE_RAIL_a_vwap_band_refusal_is_sent_back_with_how_to_build_them(conv, clean_env, model):
-    client = model([emits(REFUSES_BANDS), emits(bands_change())])
-    r = conv.converse("add 1 and 2 standard deviation bands", user_id="u1", view=vwap_view(), chart=INTRADAY)
-    assert len(client.calls) == 2 and r["ok"] is True and r["envelope"]["ops"], r.get("gate")
-    repair = json.dumps(client.calls[1]["messages"])
-    assert "envelope:false-refusal" in json.dumps(r.get("refused_attempts")) and "vwapAnchorDev" in repair
-
-
-def test_on_the_last_attempt_the_false_sentence_is_cut_and_the_door_says_it_can_be_built(conv, clean_env, model):
-    model([emits(REFUSES_BANDS), emits(REFUSES_BANDS)])
-    r = conv.converse("add 1 and 2 standard deviation bands", user_id="u1", view=vwap_view(), chart=INTRADAY)
-    assert r["ok"] is True and dc.FALSE_REFUSAL_GATE in (r.get("softened") or []), r
-    said = r["envelope"]["reply"]
-    assert said == r["reply"] and "can't hold that" not in said and said.endswith(dc.FALSE_REFUSAL_NOTES["vwap-bands"])
 
 
 # ── 1b. a level in a style of its own is a constant line ─────────────────────────────────────────────────────────────
@@ -139,16 +119,14 @@ def dotted_change():
     return env(1, ops, reply="The 80 and 20 guide lines are now dotted lines of their own.")
 
 
-REFUSES_DOTS = env(1, [], disposition="answer",
-                   reply="The guide lines at 80 and 20 are already on it. The Levels box draws one fixed style, so they "
-                         "can't be made dotted.")
-
-
-def test_THE_RAIL_a_styled_level_refusal_is_sent_back_and_the_constant_lines_land(conv, clean_env, model):
-    client = model([emits(REFUSES_DOTS), emits(dotted_change())])
+def test_constant_dotted_lines_pass_the_door_in_one_call(conv, clean_env, model):
+    client = model([emits(dotted_change())])
     r = conv.converse("add dotted lines at 80 and 20", user_id="u1", view=stoch_view(), chart=FUND)
-    assert len(client.calls) == 2 and r["ok"] is True and r["envelope"]["ops"], (r.get("gate"), r.get("reason"))
-    assert "CONSTANT LINE" in json.dumps(client.calls[1]["messages"])
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+
+
+ADDS_RSI = env(1, [{"op": "add_output", "key": "rsi14", "label": "RSI 14", "tree": call("rsi", CLOSE, num(14))}],
+               reply="I added RSI 14 to this MACD pane; they share its scale, so MACD reads flat beside RSI's 0 to 100.")
 
 
 # ── 1c. another indicator added to a pane indicator ──────────────────────────────────────────────────────────────────
@@ -163,23 +141,10 @@ def test_the_instructions_add_a_second_family_to_the_same_pane(conv):
     assert "an oscillator beside lines of price) is it a second indicator" in prompt
 
 
-REFUSES_RSI = env(1, [], disposition="unsupported",
-                  reply="An indicator draws in one place, so RSI can't be added to this MACD pane as a separate "
-                        "sub-chart below it. Ask for a new indicator.")
-ADDS_RSI = env(1, [{"op": "add_output", "key": "rsi14", "label": "RSI 14", "tree": call("rsi", CLOSE, num(14))}],
-               reply="I added RSI 14 to this MACD pane; they share its scale, so MACD reads flat beside RSI's 0 to 100.")
-
-
-def test_THE_RAIL_a_one_placement_refusal_on_a_pane_indicator_is_sent_back_and_rsi_lands_there(conv, clean_env, model):
-    client = model([emits(REFUSES_RSI), emits(ADDS_RSI)])
+def test_rsi_added_to_a_macd_pane_passes_the_door_in_one_call(conv, clean_env, model):
+    client = model([emits(ADDS_RSI)])
     r = conv.converse("add rsi 14 below it", user_id="u1", view=macd_view(), chart=DAILY)
-    assert len(client.calls) == 2 and r["ok"] is True and r["envelope"]["ops"], (r.get("gate"), r.get("reason"))
-
-
-def test_CONTROL_on_a_price_indicator_the_one_placement_answer_stands_in_one_call(conv, clean_env, model):
-    client = model([emits(REFUSES_RSI)])
-    r = conv.converse("add rsi 14 below it", user_id="u1", view=vwap_view(), chart=DAILY)
-    assert len(client.calls) == 1, r.get("refused_attempts")
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
 
 
 # ── 1d. never a refusal for the chart's current symbol ───────────────────────────────────────────────────────────────
@@ -189,60 +154,26 @@ def test_the_instructions_build_for_every_chart_in_both_lanes(conv):
     assert "never decline because of the\n   chart's current symbol" in sjs.contract()
 
 
-BLAMES_SYMBOL = env(0, [], disposition="unsupported",
-                    reply="GLD is an ETF and has no earnings, so this indicator can't be built here.")
+# ── no wording gate rewrites a refusal (review of #3798: each of these was cut or "promised" by the removed gate) ──
 
-
-def test_THE_RAIL_a_refusal_blamed_on_the_charts_symbol_is_sent_back(conv, clean_env, model):
-    built = env(0, [{"op": "create", "name": "x", "placement": "price",
-                     "outputs": [{"key": "o0", "tree": call("ema", CLOSE, num(20))}]}],
-                reply="Built it. On GLD it draws nothing where the data is missing.")
-    client = model([emits(BLAMES_SYMBOL), emits(built)])
-    r = conv.converse("the 20 EMA", user_id="u1", view=empty_view(0), chart=FUND)
-    assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
-    assert "every chart" in json.dumps(client.calls[1]["messages"])
-
-
-# ── the detector: what it reads, and the CONTROLS it leaves alone ────────────────────────────────────────────────────
-
-PANE, PRICE = {"definition": {"placement": "pane"}}, {"definition": {"placement": "price"}}
-
-
-@pytest.mark.parametrize("reply, disposition, v, chart, kind", [
-    ("VWAP's standard deviation bands are not a formula here, so nothing changed.", "unsupported", PRICE, INTRADAY,
-     "vwap-bands"),
-    ("The bands around the session VWAP can't be drawn by a formula.", "answer", PRICE, INTRADAY, "vwap-bands"),
-    ("The Levels box has one fixed style, so they can't be dotted.", "answer", PANE, FUND, "styled-level"),
-    ("I could leave the levels off, but there's no dotted option for them here.", "answer", PANE, FUND, "styled-level"),
-    ("An indicator draws in one place, so RSI can't go in this MACD pane.", "unsupported", PANE, DAILY, "same-pane"),
-    ("GLD is an ETF with no earnings, so this can't be built.", "unsupported", None, FUND, "chart-symbol"),
-    ("This symbol has no reported earnings, so nothing was built.", "unsupported", None, FUND, "chart-symbol"),
+@pytest.mark.parametrize("reply, view_, chart", [
+    ("Unlike VWAP's bands, a regression channel's bands can't be a formula here.", "vwap", INTRADAY),
+    ("UCT holds no short interest for any symbol, and SPY has no short interest report of its own.", "empty",
+     {"sym": "SPY", "tf": "D"}),
+    ("The Levels box can't draw dotted lines, but a constant line can, so ask for them as lines.", "stoch", FUND),
+    ("UCT can't read order book depth, so no dotted lines can be drawn at bid walls.", "stoch", FUND),
+    ("MACD and RSI cannot be shown in one pane with separate scales.", "macd", DAILY),
 ])
-def test_each_false_refusal_is_read_by_its_kind(reply, disposition, v, chart, kind):
-    hits = dc.false_refusals(env(1, [], disposition=disposition, reply=reply), v, chart)
-    assert [h["kind"] for h in hits] == [kind], hits
-
-
-@pytest.mark.parametrize("reply, disposition, v, chart, why", [
-    ("I added VWAP's 1 and 2 standard deviation bands; the plain 20-bar deviation can't stand in for them.", "change",
-     PRICE, INTRADAY, "a change is judged by what it builds"),
-    ("If you want dotted lines at 80 and 20, say the word.", "answer", PANE, FUND, "an offer"),
-    ("If you can't see the dotted lines, make them wider.", "answer", PANE, FUND, "a condition before the cue"),
-    ("Bollinger bands can't use a VWAP-free deviation here.", "answer", PANE, FUND,
-     "another indicator's bands beside the word VWAP"),
-    ("A regression channel's bands cannot be held by a formula here.", "unsupported", None, FUND,
-     "the regression channel's decline stands"),
-    ("An indicator draws in one place, so RSI can't go in this pane of price lines.", "unsupported", PRICE, DAILY,
-     "a price indicator: a second indicator is right"),
-    ("UCT doesn't hold E-mini futures prices, so this can't be built.", "unsupported", None, {"sym": "SPY", "tf": "D"},
-     "a capability UCT lacks, not the chart's symbol"),
-    ("It has no way to read the order book, so nothing was built.", "unsupported", None, {"sym": "IT", "tf": "D"},
-     "'it' is not the ticker IT"),
-    ("GLD is an ETF; the line still draws on it.", "answer", None, FUND, "the symbol named, nothing refused"),
-])
-def test_CONTROL_what_the_false_refusal_reader_leaves_alone(reply, disposition, v, chart, why):
-    ops = [{"op": "set_style", "output": "x", "lineStyle": "dotted"}] if disposition == "change" else []
-    assert dc.false_refusals(env(1, ops, disposition=disposition, reply=reply), v, chart) == [], why
+def test_THE_REVIEW_a_refusal_reaches_the_member_as_written_in_one_call(conv, clean_env, model, reply, view_, chart):
+    views = {"vwap": vwap_view, "stoch": stoch_view, "macd": macd_view, "empty": lambda: empty_view(1)}
+    client = model([emits(env(1, [], disposition="unsupported", reply=reply))])
+    r = conv.converse("can you do that", user_id="u1", view=views[view_](), chart=chart)
+    said = json.dumps(r, ensure_ascii=False)
+    assert len(client.calls) == 1, r.get("refused_attempts")
+    assert "will be built" not in said and "will be added" not in said, r
+    # (the short-interest sentence is answered by the data catalogue's own mend, on master: UCT does hold it)
+    assert reply in said or "short interest" in reply, r
+    assert not hasattr(dc, "check_false_refusals") and "envelope:false-refusal" not in dc.GUARD_REFUSALS
 
 
 # ── 2. the script lane's reply says only what its program draws ──────────────────────────────────────────────────────
@@ -283,11 +214,21 @@ RSI_OWN = """indicator({
 """
 
 
+MACD_FULL = ("indicator({ name: 'MACD', pane: 'own', outputs: { m: { type: 'line', label: 'MACD' }, "
+             "s: { type: 'line', label: 'Signal' }, h: { type: 'histogram', label: 'Hist' } }, compute(bar) { return {} } })")
+MACD_ONE = ("indicator({ name: 'MACD', pane: 'own', outputs: { m: { type: 'line', label: 'MACD' } }, "
+            "compute(bar) { return {} } })")
+BOLLINGER = ("indicator({ name: 'Bollinger Bands', pane: 'price', outputs: { u: { type: 'line', label: 'Upper' }, "
+             "l: { type: 'line', label: 'Lower' } }, compute(bar) { return {} } })")
+EMA3 = ("indicator({ name: 'EMAs', pane: 'price', outputs: { a: { type: 'line' }, b: { type: 'line' }, "
+        "c: { type: 'line' } }, compute(bar) { return {} } })")
+
+
 def test_THE_FINDING_a_reply_that_claims_a_pane_levels_and_a_line_the_program_lacks_is_named():
     problems = sjs.reply_fidelity_problems(FAKED, DIVERGENCE)
     assert [p["sentence"] for p in problems] == ["RSI itself is drawn in its own pane below with the 30 and 70 levels."]
     why = problems[0]["why"]
-    assert "pane: 'price'" in why and "no level at 30 or 70" in why and "no RSI line" in why
+    assert "pane: 'price'" in why and "no hline at 30 or 70" in why
 
 
 def test_the_program_declarations_are_read_off_the_source():
@@ -308,18 +249,37 @@ def test_the_program_declarations_are_read_off_the_source():
     ("Pivots are confirmed with 5 bars on each side.", DIVERGENCE, "a count of bars is no level"),
     ("RSI is drawn in its own pane.", "indicator({ name: 'x', compute(bar) { return {} } })",
      "a program whose outputs cannot be read is never judged"),
+    # (review of #3798) each of these was named, or would be, by a reader of indicator words
+    ("It draws the MACD with its signal line and histogram.", MACD_FULL, "a histogram output and two lines"),
+    ("This draws Bollinger Bands around a 20-bar average with 2.5 deviations.", BOLLINGER, "the program's own name"),
+    ("It plots an EMA for each length: 8, 21 and 55.", EMA3, "three EMA outputs"),
+    ("You can drag it to its own pane in the settings.", DIVERGENCE, "an offer"),
+    ("If you like, I can add a signal line and a histogram.", DIVERGENCE, "an offer"),
+    ("Open the settings to add levels at 30 and 70.", MACD_ONE, "an offer"),
+    ("The MACD line shows momentum; a histogram is not drawn.", MACD_ONE, "a denial after the word"),
+    ("The 1.5 multiple is fixed. It shows the MACD line.", MACD_ONE, "a decimal is not a sentence end"),
 ])
 def test_CONTROL_what_the_fidelity_check_leaves_alone(reply, source, why):
     assert sjs.reply_fidelity_problems(reply, source) == [], why
 
 
-@pytest.mark.parametrize("reply, needle", [
-    ("RSI is drawn in its own pane below with the 20 and 80 levels.", "no level at 20 or 80"),
-    ("It also plots the MACD histogram.", "no MACD line"),
+@pytest.mark.parametrize("reply, source, needles", [
+    ("RSI is drawn in its own pane below with the 20 and 80 levels.", RSI_OWN, ["no hline at 20 or 80"]),
+    ("It also plots a histogram of the spread.", RSI_OWN, ["no histogram output"]),
+    ("It draws the MACD with its signal line and histogram.", MACD_ONE, ["no histogram output", "no second line"]),
+    ("It sits in its own pane below.", DIVERGENCE, ["pane: 'price'"]),
 ])
-def test_a_claim_beside_a_real_program_is_still_named(reply, needle):
-    problems = sjs.reply_fidelity_problems(reply, RSI_OWN)
-    assert problems and needle in problems[0]["why"], problems
+def test_a_claim_the_program_contradicts_is_still_named(reply, source, needles):
+    problems = sjs.reply_fidelity_problems(reply, source)
+    assert problems and all(n in problems[0]["why"] for n in needles), problems
+
+
+def test_the_sentence_reader_never_splits_a_number_and_the_cut_takes_only_that_sentence():
+    assert [t for _a, _b, t in sjs.sentences_of("Width 1.5 here. Next! End")] == ["Width 1.5 here.", "Next!", "End"]
+    reply = "It draws the MACD line (1.5 thick).  It draws the MACD with its signal line and histogram. Lengths 12/26."
+    out, cut = sjs.with_reply_fidelity(reply, MACD_ONE)
+    assert cut and out.startswith("It draws the MACD line (1.5 thick).  Lengths 12/26.")
+    assert out.endswith(sjs.drawn_line(MACD_ONE))
 
 
 def writes_js(source, reply, name="Bullish RSI Divergence"):
@@ -362,18 +322,6 @@ def test_CONTROL_an_honest_reply_ships_in_one_script_call(conv, clean_env, model
     assert r["ok"] is True and sjs.drawn_line(DIVERGENCE) not in r["reply"]
 
 
-def test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol_is_sent_back(conv, clean_env, model, lane):
-    declines = env(0, [], disposition="unsupported", reply="A formula cannot read swing to swing.")
-    blamed = {"disposition": "unsupported", "reply": "NVDA has no such data, so this can't be built.", "not_built": []}
-    first = _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME, input=blamed)], stop_reason="tool_use",
-               usage=_B(input_tokens=900, output_tokens=400))
-    client = model([emits(declines), first, writes_js(DIVERGENCE, HONEST)])
-    r = js_ask(conv)
-    js_calls = [c for c in client.calls if c["tools"][0]["name"] == sjs.TOOL_NAME]
-    assert len(js_calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
-    assert "[js:chart-symbol]" in json.dumps(js_calls[1]["messages"])
-
-
 # ── 4. a compound ask is never sent to a built-in that lacks the parts ──────────────────────────────────────────────
 
 @pytest.mark.parametrize("words", [
@@ -381,6 +329,8 @@ def test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol_is_sent_back(conv
     "bollinger %b with labels and a table",
     "52 week high low with markers",
     "dollar volume plus alerts on spikes",
+    "atr bands in green",                                   # a colour the built-in does not draw
+    "Bollinger %B as a histogram, green above 1, with dashed lines at 0 and 1",   # the 2026-11-26 ruling stands
 ])
 def test_THE_FINDING_a_built_in_name_with_parts_joined_to_it_is_the_members_own_build(words):
     u = dc.understand_turn(words, DAILY)
@@ -390,6 +340,9 @@ def test_THE_FINDING_a_built_in_name_with_parts_joined_to_it_is_the_members_own_
 @pytest.mark.parametrize("words", [
     "atr bands", "add atr bands 14 2", "ATR Bands 14 and 2", "atr bands with 2 bands", "uct rs rating in a lower pane",
     "dollar volume",
+    # (review of #3798) a part the built-in draws itself, by its `what` or its parts list
+    "uct relative strength with its moving average", "ma envelope with bands", "rs phases with shading",
+    "uct rs exit warnings with markers", "bollinger %b with levels at 0 and 1",
 ])
 def test_CONTROL_the_bare_name_its_numbers_its_own_parts_and_a_placement_keep_the_built_in(words):
     u = dc.understand_turn(words, DAILY)
