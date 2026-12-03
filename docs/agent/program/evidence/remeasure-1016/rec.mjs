@@ -10,7 +10,7 @@ const vit = (f) => { if (!f) return null; const V = JSON.parse(readFileSync(f, '
   for (const r of V.testResults) { const base = r.name.split(String.fromCharCode(92)).join('/').split('/').pop(); const st = r.assertionResults.map(a => a.status); m.set(base, { pass: st.filter(x => x === 'passed').length, fail: st.filter(x => x === 'failed').length }) } return m }
 const T = cfg.trees.map(t => ({ ...t, doc: docRows(t.doc), rc: t.recount ? JSON.parse(readFileSync(t.recount, 'utf8')) : null, cls: t.cls ? JSON.parse(readFileSync(t.cls, 'utf8')) : {}, vit: vit(t.vitest) }))
 // a doc-VERIFIED row the recount's reader could not match: every test FILE its citation names ran in that tree's run, all passed
-const filesOk = (t, id) => { const ev = t.doc[id]?.ev || ''; const names = [...new Set((ev.match(/[A-Za-z][\w.-]*?\.(?:outcome\.)?test\.jsx?|[a-z][A-Za-z]+\.outcome|agent[A-Z][A-Za-z]+/g) || []))]
+const filesOk = (t, id) => { const ev = t.doc[id]?.ev || ''; const names = [...new Set((ev.match(/[A-Za-z][\w.-]*?\.(?:outcome\.)?test\.jsx?|\b[a-z][A-Za-z]+\.outcome\b|\bagent[A-Z][A-Za-z]+\b/g) || []))]
   if (!names.length || !t.vit) return false
   return names.every(n => { const hits = [...t.vit.entries()].filter(([b]) => b === n || b.startsWith(n.replace(/\.test\.jsx?$/, '') + '.test.') || b.startsWith(n + '.')); return hits.length && hits.every(([, v]) => v.pass > 0 && v.fail === 0) }) }
 const M = T[0]

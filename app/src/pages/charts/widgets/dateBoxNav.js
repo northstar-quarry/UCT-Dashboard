@@ -20,6 +20,17 @@ import { isTradingDay } from '../../../lib/marketClock/sessionCalendar.js'
 const DAY_MS = 86_400_000
 const isoUtc = (ms) => new Date(ms).toISOString().slice(0, 10)
 
+/**
+ * (the date layer; review of #3722, F4) The `anchorFromView` a layer's chart is given. Following the widget (`forced`
+ * null): the widget's date's own `fromView`. FORCED to a date: true when that date is the one the member's own pan or zoom
+ * last set (`viewKey`), so the old front a date flip holds at that date keeps the very props it drew with, and the press
+ * renders no chart. `anchorKey`: the widget's `date|width` (null: the present).
+ */
+export function anchorFromViewFor(forced, anchorKey, viewDate, viewKey) {
+  if (forced == null) return anchorKey && viewDate?.fromView ? true : undefined
+  return viewKey != null && forced === viewKey ? true : undefined
+}
+
 /** Does `tf` count its bars in dated (D/W/M) periods? */
 export function isDatedTf(tf) {
   try { return isDateTf(fetchTf(String(tf))) } catch { return isDateTf(String(tf)) }
@@ -87,9 +98,21 @@ export function createDateBoxNav({ meta, stepPane, setDate, getDate, tf, present
     if (day >= presentDay(m)) { setDate(null); return }
     setDate(fromView ? { date: day, width, fromView: true } : { date: day, width })
   }
+  const anchorFor = (ms) => {
+    if (!Number.isFinite(ms)) return undefined
+    const day = isoUtc(ms)
+    if (!day) return undefined
+    const m = read()
+    if (day >= presentDay(m)) return null
+    return { date: day, width: spanOf(m) }
+  }
   return {
     /** Go to date: a calendar date (ChartDateNav parseDate: UTC midnight). */
-    goToDate: (ms) => { if (Number.isFinite(ms)) anchorAt(isoUtc(ms), spanOf(read())) },
+    goToDate: (ms) => { const a = anchorFor(ms); if (a === undefined) return; setDate(a) },
+    /** ⭐ (2026-12-02, the date layer) WHAT Go WOULD SET for this date, without setting it: { date, width }, null (the date
+     *  is the present or later: the date goes), or undefined (no date). goToDate sets exactly this, so a hidden chart
+     *  prepared from it is prepared at the very anchor the press gives. */
+    anchorFor: (ms) => anchorFor(ms),
     /** a year: its last day at the right edge, a year of bars across (W 52, M 12; D 252; intraday the member's span) */
     goToYear: (y) => {
       if (!Number.isFinite(y)) return

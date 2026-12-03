@@ -280,7 +280,7 @@ test('the store hold holds the rows around the selection and deepens the next tw
   globalThis.__uctStoreWarmers = {
     prefetchBarsToIDB: () => {}, prefetchAllTimeframes: () => {}, prefetchListAllTimeframes: () => {},
     warmMemFromIDB: () => {}, prefetchBars: () => {}, prefetchBarOnIntent: () => {}, prewarmVisibleList: () => {},
-    createNeighborHold: () => ({ set: (syms, tf, opts) => sets.push({ syms: [...syms], tf, deep: opts?.deep ? [...opts.deep] : null }), clear: () => {} }),
+    createNeighborHold: () => ({ set: (syms, tf, opts) => sets.push({ syms: [...syms], tf, deep: opts?.deep ? [...opts.deep] : null, deepAwaited: opts?.deepAwaited ? [...opts.deepAwaited] : null }), clear: () => {} }),
   }
   try {
     hub.sym = 'CCC'
@@ -290,7 +290,9 @@ test('the store hold holds the rows around the selection and deepens the next tw
     const s = sets[sets.length - 1]
     expect(s.tf).toBe('5')
     expect(s.syms).toEqual(expect.arrayContaining(['DDD', 'EEE', 'BBB']))
-    expect(s.deep).toEqual(['DDD', 'EEE'])
+    // (review of #3710, F2) the two rows the hidden layers prepare first (the next row, the row behind), waited on; then the row after
+    expect(s.deep).toEqual(['DDD', 'BBB', 'EEE'])
+    expect(s.deepAwaited).toEqual(['DDD', 'BBB'])
   } finally {
     delete globalThis.__uctStoreWarmers
   }

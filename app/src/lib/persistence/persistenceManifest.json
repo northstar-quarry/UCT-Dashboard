@@ -2027,6 +2027,39 @@
       ]
     },
     {
+      "key": "uct.barsLayoutMigrate",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart cache upkeep progress",
+      "files": [
+        "app/src/lib/barsLayoutMigrate.js"
+      ]
+    },
+    {
+      "key": "uct.barsLayoutMigrate.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart cache upkeep switch",
+      "files": [
+        "app/src/lib/barsLayoutMigrate.js"
+      ]
+    },
+    {
+      "key": "uct.barspack.layoutVersion",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Daily market data update marker",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
       "key": "uct.barspack.deltaProgress",
       "store": "localStorage",
       "scope": "device-local",

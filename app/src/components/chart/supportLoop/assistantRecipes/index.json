@@ -104,6 +104,20 @@
    "file": "gap-zones.pine"
   },
   {
+   "id": "fair-value-gaps",
+   "title": "Fair value gaps, box until filled",
+   "asks": [
+    "fair value gap",
+    "fair value gaps",
+    "fvg",
+    "fvgs",
+    "price imbalance"
+   ],
+   "shows": "the three-bar gap: bullish when this bar's low is above the high two bars back (the box runs from high[2] up to low), bearish mirrored; it is known on the third bar. ⛔ THE BAR THAT COMPLETES A GAP IS NEVER ITS OWN FILL: the open gaps are tested for a fill BEFORE this bar's gap is added (a touch test of `low <= top` on the creation bar is always true, because the top IS this bar's low). Each open box's right edge follows the bars; a bullish gap is filled when a LATER low reaches its bottom (high[2]), a bearish one when a later high reaches its top, and the box then stops at the fill bar. For a first-touch reading, test the top instead of the bottom, still on later bars only",
+   "chart": "daily",
+   "file": "fair-value-gaps.pine"
+  },
+  {
    "id": "regression-channel",
    "title": "Linear regression channel with its own deviation",
    "asks": [

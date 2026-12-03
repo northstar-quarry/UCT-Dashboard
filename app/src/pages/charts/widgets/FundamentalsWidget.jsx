@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import SymbolSearch from '../../../components/chart/SymbolSearch'
 import useEarningsTable from '../../../hooks/useEarningsTable'
 import useFundamentalSnapshot from '../../../hooks/useFundamentalSnapshot'
@@ -14,6 +14,9 @@ import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalT
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [FUNDAMENTALS_SETTINGS_KEY]
 import { tagAppTheme } from '../../../components/chart/chartThemes'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -151,13 +154,17 @@ export default function FundamentalsWidget({
   // an embed must never reach it). journalDoor=false inside embeds.
   frozen = null, readOnly = false, journalDoor = true,
 }) {
-  const { groupSyms, setGroupSym } = useWorkspace()
-  const sym = frozen?.symbol || groupSyms?.[color] || null
+  // (2026-12-02, zero-network item 6) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym), as
+  // News and Options Flow take it: read through useWorkspace's getter, this widget re-rendered and refetched
+  // inside the press's task, in front of the charts' frame. Only the setter comes from useWorkspace now.
+  const { setGroupSym } = useWorkspace()
+  const linkedSym = useLinkedSym(color)
+  const sym = frozen?.symbol || linkedSym || null
   const { data: liveData } = useEarningsTable(frozen ? null : sym)
   const data = frozen?.data ?? liveData
 
   // ── Fundamentals appearance settings (⚙ panel) — mirrors the watchlist's ──
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   // Uncustomized (no saved pref) → the DEFAULTS FOR THE CURRENT APP THEME (light →
   // white canvas + dark text), so the ⚙ swatches and the surface follow the theme.
@@ -175,7 +182,7 @@ export default function FundamentalsWidget({
   }, [fwSettings, setPref, placedTheme])
   const resetSettings = useCallback(() => {
     setPref(FUNDAMENTALS_SETTINGS_KEY, JSON.stringify(fundamentalsDefaultsForTheme(placedTheme)))
-  }, [setPref, prefs])
+  }, [setPref, placedTheme])
   const fwStyle = useMemo(() => fundamentalsStyleVars(fwSettings), [fwSettings])
   // Canvas-matched palette for the settings panel itself (same mechanism as the
   // chart/watchlist popup menus).

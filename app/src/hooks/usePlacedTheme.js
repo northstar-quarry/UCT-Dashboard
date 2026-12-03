@@ -1,5 +1,8 @@
 import { createContext, useContext, useRef } from 'react'
 import usePreferences from './usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 
 /**
  * The frozen app theme a workspace widget resolves its DEFAULT appearance from.
@@ -20,7 +23,7 @@ export const PlacedThemeContext = createContext(null)
  */
 export default function usePlacedTheme(stamped = null) {
   const ctx = useContext(PlacedThemeContext)
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const frozen = useRef(null)
   if (frozen.current == null && prefs?.theme) frozen.current = prefs.theme
   return stamped || ctx || frozen.current || prefs?.theme || null

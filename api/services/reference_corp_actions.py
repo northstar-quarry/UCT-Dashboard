@@ -59,7 +59,7 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
-def fetch_confirmed_splits_strict(from_iso: str, to_iso: str) -> list[dict[str, Any]]:
+def fetch_confirmed_splits_strict(from_iso: str, to_iso: str, timeout: float | None = None) -> list[dict[str, Any]]:
     """Every stock split with an execution date in [from_iso, to_iso], full
     detail, straight from Massive's own reference feed — which IS the
     confirmation; there is no separate detection stage for a vendor's own
@@ -76,6 +76,9 @@ def fetch_confirmed_splits_strict(from_iso: str, to_iso: str) -> list[dict[str, 
 
     TERM-022: reads through `massive_adapter` (one client, one budget, typed
     errors; past 20 pages it raises rather than return a truncated window).
+
+    `timeout` (seconds, per page): None keeps the adapter's own default for every existing caller. A caller on a
+    thread nothing else can free (the seed build) passes one: a timed-out page raises like any other failure.
     """
     from api.services import massive_adapter
 
@@ -85,6 +88,7 @@ def fetch_confirmed_splits_strict(from_iso: str, to_iso: str) -> list[dict[str, 
             params={"execution_date.gte": from_iso, "execution_date.lte": to_iso, "limit": 1000},
             data_class="reference", activity="reference_corp_actions.fetch_confirmed_splits",
             max_pages=20,  # same bound as the retired reader
+            **({"timeout": float(timeout)} if timeout is not None else {}),
         ).value
     except Exception as e:
         raise CorpActionsUnavailable(f"Massive /v3/reference/splits failed: {type(e).__name__}") from e

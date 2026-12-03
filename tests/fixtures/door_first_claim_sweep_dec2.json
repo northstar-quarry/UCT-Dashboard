@@ -1,0 +1,3673 @@
+{
+ "about": "2026-12-02 final capability sweep on prod (before #3701): the door answers the first-claim gate refused (T093, T236, T249, T251, T146, T098 attempt 1, T196, T200, T253: offers and denials, no claim) and T149 (a genuine claim). Each is the answer as the model wrote it.",
+ "answers": [
+  {
+   "id": "T093",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Undercut and Rally (50 SMA)",
+      "placement": "price",
+      "primary": "ma50",
+      "outputs": [
+       {
+        "key": "ma50",
+        "label": "50 SMA",
+        "tree": {
+         "type": "call",
+         "name": "sma",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 50
+          }
+         ]
+        }
+       },
+       {
+        "key": "signal",
+        "label": "Undercut and rally",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "low"
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_style",
+      "output": "ma50",
+      "color": "#2962FF",
+      "width": 2,
+      "style": "line"
+     },
+     {
+      "op": "set_marker",
+      "output": "signal",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "U&R",
+      "size": 1
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "A simple 50-bar average of the close, as you named (SMA).",
+      "slot": "ma50#1"
+     },
+     {
+      "text": "Every bar that dips below the 50 SMA and closes back above it is marked, not just the first of a run.",
+      "output": "signal"
+     }
+    ],
+    "reply": "I built it on the price chart: a blue 50-bar simple moving average of the close, with a green up arrow under every bar whose low trades below that average and whose close finishes back above it. The 50 is adjustable in the settings. If you'd rather mark only the first such bar after a stretch below the average, or use your other reading (an undercut of the lowest low of the prior 50 bars), just say so."
+   }
+  },
+  {
+   "id": "T093",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Undercut and Rally (50 SMA)",
+      "placement": "price",
+      "primary": "ma50",
+      "outputs": [
+       {
+        "key": "ma50",
+        "label": "50 SMA",
+        "tree": {
+         "type": "call",
+         "name": "sma",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 50
+          }
+         ]
+        }
+       },
+       {
+        "key": "signal",
+        "label": "Undercut and rally",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "low"
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_style",
+      "output": "ma50",
+      "color": "#2962FF",
+      "width": 2,
+      "style": "line"
+     },
+     {
+      "op": "set_marker",
+      "output": "signal",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "U&R",
+      "size": 1
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "A simple 50-bar average of the close, as you named (SMA).",
+      "slot": "ma50#1"
+     },
+     {
+      "text": "Every bar whose low is under the 50 SMA and whose close is back above it is marked, including consecutive bars.",
+      "output": "signal"
+     }
+    ],
+    "reply": "I built it on the price chart: a blue 50-bar simple moving average of the close, with a green up arrow under every bar whose low trades below that average and whose close finishes back above it — including two or more such bars in a row. The 50 is adjustable in the settings. Say the word if you'd rather mark only the first one after a stretch below the average, or use the other reading of undercut and rally (an undercut of the lowest low of the prior 50 bars)."
+   }
+  },
+  {
+   "id": "T236",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Held 20+ Days Below 21 EMA",
+      "placement": "price",
+      "primary": "flag",
+      "outputs": [
+       {
+        "key": "ema21",
+        "label": "21 EMA",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 21
+          }
+         ]
+        }
+       },
+       {
+        "key": "flag",
+        "label": "Held 20+ days and below 21 EMA",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "!=",
+           "args": [
+            {
+             "type": "sym",
+             "value": "MY:OWN_SHARES",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "call",
+               "name": "barssince",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "==",
+                 "args": [
+                  {
+                   "type": "sym",
+                   "value": "MY:OWN_SHARES",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 0
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 500
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "<",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 21
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "flag",
+      "shape": "arrowDown",
+      "position": "aboveBar",
+      "color": "#F23645"
+     },
+     {
+      "op": "set_style",
+      "output": "ema21",
+      "color": "#2962FF",
+      "width": 2
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Held 20+ days\" is read from your own journal: shares held in the chart's symbol are not zero, and it has been at least 20 sessions since they were last zero (counted back up to 500 bars)."
+     },
+     {
+      "text": "\"Below the 21 EMA\" is the close below the 21-bar exponential average of the close; the 21 is adjustable in the settings."
+     },
+     {
+      "text": "Every session that qualifies is marked, not just the first."
+     }
+    ],
+    "reply": "I added a red down arrow above every session where your journal shows you still holding the chart's symbol, with at least 20 sessions since your position was last flat, and the close below the 21 EMA (which I also plot in blue). Your own position data is read on daily charts only, and because it comes from your private journal this indicator can't be shared, listed or read by alerts, scans or backtests. Say the word if you'd rather mark only the first such day in a run."
+   }
+  },
+  {
+   "id": "T236",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Held 20+ Days Below 21 EMA",
+      "placement": "price",
+      "primary": "flag",
+      "outputs": [
+       {
+        "key": "ema21",
+        "label": "21 EMA",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 21
+          }
+         ]
+        }
+       },
+       {
+        "key": "flag",
+        "label": "Held 20+ days and below 21 EMA",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "!=",
+           "args": [
+            {
+             "type": "sym",
+             "value": "MY:OWN_SHARES",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "call",
+               "name": "barssince",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "==",
+                 "args": [
+                  {
+                   "type": "sym",
+                   "value": "MY:OWN_SHARES",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 0
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 500
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "<",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 21
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "flag",
+      "shape": "arrowDown",
+      "position": "aboveBar",
+      "color": "#F23645"
+     },
+     {
+      "op": "set_style",
+      "output": "ema21",
+      "color": "#2962FF",
+      "width": 2
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Held 20+ days\" is read from your own journal: shares held in the chart's symbol are not zero, and it has been at least 20 sessions since they were last zero (counted back up to 500 bars)."
+     },
+     {
+      "text": "\"Below the 21 EMA\" is the close below the 21-bar exponential average of the close; the 21 is adjustable in the settings."
+     },
+     {
+      "text": "Every session where all of that is true is marked, since you asked to flag the days."
+     }
+    ],
+    "reply": "I flagged every session where your journal shows you still holding the chart's symbol, at least 20 sessions since your position was last flat, and the close below the 21 EMA — a red down arrow above each such bar, with the 21 EMA plotted in blue. Your own position data is read on daily charts only, and because it comes from your private journal this indicator can't be shared, listed or read by alerts, scans or backtests. Ask if you'd rather mark only the first day of each such stretch."
+   }
+  },
+  {
+   "id": "T249",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Inside Day Pullback Setup",
+      "placement": "price",
+      "primary": "setup",
+      "outputs": [
+       {
+        "key": "ema21",
+        "label": "21 EMA",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 21
+          }
+         ]
+        }
+       },
+       {
+        "key": "setup",
+        "label": "Buy Setup",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": "&&",
+             "args": [
+              {
+               "type": "op",
+               "name": "&&",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "&&",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    },
+                    {
+                     "type": "series",
+                     "name": "low"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    },
+                    {
+                     "type": "num",
+                     "value": 0
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "op",
+                 "name": "<=",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "high"
+                  },
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": ">=",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "low"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "low"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "<",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "sma",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    },
+                    {
+                     "type": "num",
+                     "value": 30
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 0.7
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 21
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "<=",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "-",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "call",
+                   "name": "ema",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 21
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 21
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 0.05
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_style",
+      "output": "ema21",
+      "color": "#2962FF",
+      "width": 2
+     },
+     {
+      "op": "set_marker",
+      "output": "setup",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "Setup"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "Inside day uses UCT's meaning: a real bar with volume whose high is at or below the prior high and whose low is at or above the prior low (a touch counts).",
+      "output": "setup"
+     },
+     {
+      "text": "Relative volume uses UCT's meaning: today's volume divided by the 30-bar average volume as of the prior bar.",
+      "output": "setup"
+     },
+     {
+      "text": "\"Within 5% of the 21 EMA\" is read as the close no more than 5% above the 21 EMA (it is already required to be above it).",
+      "output": "setup"
+     },
+     {
+      "text": "Every bar meeting all the conditions is marked, not only the first of a run."
+     }
+    ],
+    "reply": "I built a price-chart setup that marks every bar that is an inside day, has relative volume under 0.7 (today's volume versus the 30-bar average volume through yesterday), closes above the 21 EMA and is no more than 5% above it, with a green up arrow under the bar and the 21 EMA drawn in blue. The lengths (21 and 30) and the 0.7 and 5% thresholds are all adjustable in the settings. If you'd rather it marked only the first qualifying bar of a run, or counted \"within 5%\" on either side of the EMA, just say so."
+   }
+  },
+  {
+   "id": "T249",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Inside Day Pullback Setup",
+      "placement": "price",
+      "primary": "setup",
+      "outputs": [
+       {
+        "key": "ema21",
+        "label": "21 EMA",
+        "tree": {
+         "type": "call",
+         "name": "ema",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 21
+          }
+         ]
+        }
+       },
+       {
+        "key": "setup",
+        "label": "Buy Setup",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": "&&",
+             "args": [
+              {
+               "type": "op",
+               "name": "&&",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "&&",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    },
+                    {
+                     "type": "series",
+                     "name": "low"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    },
+                    {
+                     "type": "num",
+                     "value": 0
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "op",
+                 "name": "<=",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "high"
+                  },
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": ">=",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "low"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "low"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "<",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "sma",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    },
+                    {
+                     "type": "num",
+                     "value": 30
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 0.7
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "call",
+               "name": "ema",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 21
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "<=",
+             "args": [
+              {
+               "type": "op",
+               "name": "/",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "-",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "call",
+                   "name": "ema",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 21
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "call",
+                 "name": "ema",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 21
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 0.05
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_style",
+      "output": "ema21",
+      "color": "#2962FF",
+      "width": 2
+     },
+     {
+      "op": "set_marker",
+      "output": "setup",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "Setup"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "Inside day uses UCT's meaning: a real bar with volume whose high is at or below the prior high and whose low is at or above the prior low (a touch counts).",
+      "output": "setup"
+     },
+     {
+      "text": "Relative volume uses UCT's meaning: today's volume divided by the 30-bar average volume as of the prior bar.",
+      "output": "setup"
+     },
+     {
+      "text": "\"Within 5% of the 21 EMA\" is read as the close no more than 5% above the 21 EMA, since it is already required to be above it.",
+      "output": "setup"
+     }
+    ],
+    "reply": "I built a price-chart setup that marks each bar where all four conditions hold at once: an inside day, relative volume under 0.7 (today's volume against the 30-bar average volume through yesterday), the close above the 21 EMA and no more than 5% above it. Every such bar gets a green up arrow below it, and the 21 EMA is drawn in blue. The 21, the 30, the 0.7 and the 5% are all adjustable in the settings; say the word if you'd rather mark only the first qualifying bar of a run, or count \"within 5%\" on either side of the EMA."
+   }
+  },
+  {
+   "id": "T251",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Weekly/Daily/Monthly Trend Filter",
+      "placement": "price",
+      "primary": "ok",
+      "outputs": [
+       {
+        "key": "ok",
+        "label": "All three aligned",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "tf",
+               "value": "W",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "sma",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 10
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "tf",
+               "value": "W",
+               "args": [
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "sma",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "call",
+               "name": "sma",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 50
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "tf",
+             "value": "M",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "tf",
+             "value": "M",
+             "args": [
+              {
+               "type": "call",
+               "name": "sma",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 10
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_intent",
+      "output": "ok",
+      "intent": "signal"
+     },
+     {
+      "op": "set_marker",
+      "output": "ok",
+      "shape": "circle",
+      "position": "belowBar",
+      "color": "#089981",
+      "size": 1
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Daily above 50\" is read as the close above its 50-bar simple moving average on the chart's own bars (put it on a daily chart for the daily 50-day average).",
+      "slot": "ok#0.1.1.1"
+     },
+     {
+      "text": "The weekly and monthly parts are read on the last closed week and the last closed month, so they hold steady through the forming period.",
+      "slot": "ok#root"
+     },
+     {
+      "text": "The marker is drawn on every bar where all three conditions hold, not only the first one."
+     }
+    ],
+    "reply": "I built a yes/no trend filter that is true when the weekly 10-period simple average is higher than the week before, the close is above its 50-bar simple average, and the last closed month's close is above the monthly 10-period simple average, with a green dot under every bar where all three hold. The weekly and monthly readings use the last completed week and month; the 10, 50 and 10 lengths are adjustable in the settings. If you want the 50 to be the 50-day average regardless of chart timeframe, or a marker only on the first bar of each run, just say so."
+   }
+  },
+  {
+   "id": "T251",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Weekly/Daily/Monthly Trend Filter",
+      "placement": "price",
+      "primary": "ok",
+      "outputs": [
+       {
+        "key": "ok",
+        "label": "All three aligned",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "tf",
+               "value": "W",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "sma",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 10
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "tf",
+               "value": "W",
+               "args": [
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "sma",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "num",
+                     "value": 10
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "call",
+               "name": "sma",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 50
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "tf",
+             "value": "M",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "tf",
+             "value": "M",
+             "args": [
+              {
+               "type": "call",
+               "name": "sma",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 10
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_intent",
+      "output": "ok",
+      "intent": "signal"
+     },
+     {
+      "op": "set_marker",
+      "output": "ok",
+      "shape": "circle",
+      "position": "belowBar",
+      "color": "#089981",
+      "size": 1
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Daily above 50\" is read as the close above its 50-bar simple moving average on the chart's own bars (put it on a daily chart for the 50-day average).",
+      "slot": "ok#0.1.1.1"
+     },
+     {
+      "text": "The weekly and monthly parts are read on the last closed week and the last closed month, so they hold steady through the forming period."
+     }
+    ],
+    "reply": "I built a yes/no trend filter that is true when the weekly 10-period simple average is higher than the week before, the close is above its 50-bar simple average, and the last closed month's close is above the monthly 10-period simple average, with a green dot under every bar where all three hold. The weekly and monthly readings use the last completed week and month; the 10, 50 and 10 lengths are adjustable in the settings. If you'd rather mark only the first bar of each run, or have the 50 always be the daily 50-day average, just say so."
+   }
+  },
+  {
+   "id": "T146",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Dow Theory Confirmation (DIA & IYT)",
+      "placement": "price",
+      "primary": "both",
+      "outputs": [
+       {
+        "key": "both",
+        "label": "DIA & IYT both at 52-week highs",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "sym",
+           "value": "DIA",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "call",
+               "name": "highest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                },
+                {
+                 "type": "num",
+                 "value": 252
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "sym",
+           "value": "IYT",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "call",
+               "name": "highest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                },
+                {
+                 "type": "num",
+                 "value": 252
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "both",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "Dow confirm"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "A new 52-week high is UCT's reading: the bar's high at or above the highest high of the last 252 daily bars.",
+      "slot": "both#0.0.1.1"
+     },
+     {
+      "text": "Both legs are read on the other symbols DIA and IYT, not on the chart's own symbol; this is best used on a daily chart."
+     },
+     {
+      "text": "Every bar on which both are at new 52-week highs is marked, not only the first one."
+     }
+    ],
+    "reply": "I built a Dow Theory confirmation signal: a green up arrow under each bar where DIA's high and IYT's high are both at or above their own highest high of the last 252 bars (about 52 weeks), read from those two symbols rather than the chart's. It marks every bar both are at new highs — say the word if you'd rather see only the first bar of each new confirmation."
+   }
+  },
+  {
+   "id": "T146",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Dow Theory Confirmation (DIA & IYT)",
+      "placement": "price",
+      "primary": "both",
+      "outputs": [
+       {
+        "key": "both",
+        "label": "DIA & IYT both at 52-week highs",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "sym",
+           "value": "DIA",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "call",
+               "name": "highest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                },
+                {
+                 "type": "num",
+                 "value": 252
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "sym",
+           "value": "IYT",
+           "args": [
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "call",
+               "name": "highest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                },
+                {
+                 "type": "num",
+                 "value": 252
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "both",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "Dow confirm"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "A new 52-week high is UCT's reading: the bar's high at or above the highest high of the last 252 daily bars.",
+      "slot": "both#0.0.1.1"
+     },
+     {
+      "text": "Both legs are read on the other symbols DIA and IYT, not on the chart's own symbol; this is best used on a daily chart."
+     },
+     {
+      "text": "Every bar on which both are at new 52-week highs is marked."
+     }
+    ],
+    "reply": "I built a Dow Theory confirmation signal: a green up arrow under every bar where DIA's high and IYT's high are both at or above their own highest high of the last 252 bars (about 52 weeks), read from those two symbols rather than the chart's. Say the word if you'd rather mark only the first bar of each run instead of every bar."
+   }
+  },
+  {
+   "id": "T098",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "NR4 Inside Day (Crabel)",
+      "placement": "price",
+      "primary": "nr4id",
+      "outputs": [
+       {
+        "key": "nr4id",
+        "label": "NR4 + Inside Day",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": "&&",
+             "args": [
+              {
+               "type": "op",
+               "name": "&&",
+               "args": [
+                {
+                 "type": "op",
+                 "name": ">",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "high"
+                  },
+                  {
+                   "type": "series",
+                   "name": "low"
+                  }
+                 ]
+                },
+                {
+                 "type": "op",
+                 "name": ">",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  },
+                  {
+                   "type": "num",
+                   "value": 0
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "<=",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "high"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "series",
+               "name": "low"
+              },
+              {
+               "type": "offset",
+               "value": 1,
+               "args": [
+                {
+                 "type": "series",
+                 "name": "low"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "op",
+             "name": "-",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "series",
+               "name": "low"
+              }
+             ]
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "-",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "high"
+                  },
+                  {
+                   "type": "series",
+                   "name": "low"
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 3
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "nr4id",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#2962FF",
+      "text": "NR4 ID"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "Inside day uses the firm's rule: this bar's high at or below the prior high and its low at or above the prior low (a touch counts), on a bar with a real range and volume.",
+      "output": "nr4id"
+     },
+     {
+      "text": "NR4 is Crabel's: today's high-low range is narrower than each of the 3 prior bars' ranges (strictly the narrowest of the last 4).",
+      "output": "nr4id"
+     },
+     {
+      "text": "It marks every bar that qualifies, not only the first in a run."
+     }
+    ],
+    "reply": "I built a marker that flags any bar that is both an NR4 (today's high-low range narrower than each of the previous three bars' ranges) and an inside day (high at or below the prior high and low at or above the prior low). It draws a blue up arrow under each qualifying bar on the price chart; the 4-bar NR window is adjustable in the settings, and on a daily chart these are days."
+   }
+  },
+  {
+   "id": "T253",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "OBV New 50-Day High",
+      "placement": "pane",
+      "primary": "obv",
+      "outputs": [
+       {
+        "key": "obv",
+        "label": "On Balance Volume",
+        "tree": {
+         "type": "call",
+         "name": "cum",
+         "args": [
+          {
+           "type": "op",
+           "name": "?:",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "offset",
+               "value": 1,
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "series",
+             "name": "volume"
+            },
+            {
+             "type": "op",
+             "name": "?:",
+             "args": [
+              {
+               "type": "op",
+               "name": "<",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "-",
+               "args": [
+                {
+                 "type": "num",
+                 "value": 0
+                },
+                {
+                 "type": "series",
+                 "name": "volume"
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 0
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "key": "sig",
+        "label": "OBV 50-bar high, price not",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">=",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "op",
+               "name": "?:",
+               "args": [
+                {
+                 "type": "op",
+                 "name": ">",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "op",
+                 "name": "?:",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "<",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "offset",
+                     "value": 1,
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "op",
+                   "name": "-",
+                   "args": [
+                    {
+                     "type": "num",
+                     "value": 0
+                    },
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 0
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "?:",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "offset",
+                     "value": 1,
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  },
+                  {
+                   "type": "op",
+                   "name": "?:",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "<",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      },
+                      {
+                       "type": "offset",
+                       "value": 1,
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "close"
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "type": "op",
+                     "name": "-",
+                     "args": [
+                      {
+                       "type": "num",
+                       "value": 0
+                      },
+                      {
+                       "type": "series",
+                       "name": "volume"
+                      }
+                     ]
+                    },
+                    {
+                     "type": "num",
+                     "value": 0
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "high"
+            },
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "sig",
+      "shape": "circle",
+      "position": "aboveBar",
+      "color": "#089981",
+      "text": "OBV high"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Before price does\" is read as: OBV is at a new 50-bar high on this bar while price's high is still below its own 50-bar high.",
+      "output": "sig"
+     },
+     {
+      "text": "The 50-day window is 50 bars of the chart, so put it on a daily chart for 50 days.",
+      "slot": "sig#0.1.1"
+     }
+    ],
+    "reply": "I built On Balance Volume in its own pane, with a dot marked on every bar where OBV is at a new 50-bar high while price's high has not yet reached its own 50-bar high. The 50 is adjustable in the settings; on a daily chart that is 50 days. Say the word if you'd rather mark only the first such bar in a run."
+   }
+  },
+  {
+   "id": "T253",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "OBV New 50-Day High",
+      "placement": "pane",
+      "primary": "obv",
+      "outputs": [
+       {
+        "key": "obv",
+        "label": "On Balance Volume",
+        "tree": {
+         "type": "call",
+         "name": "cum",
+         "args": [
+          {
+           "type": "op",
+           "name": "?:",
+           "args": [
+            {
+             "type": "op",
+             "name": ">",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "offset",
+               "value": 1,
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "series",
+             "name": "volume"
+            },
+            {
+             "type": "op",
+             "name": "?:",
+             "args": [
+              {
+               "type": "op",
+               "name": "<",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "offset",
+                 "value": 1,
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "-",
+               "args": [
+                {
+                 "type": "num",
+                 "value": 0
+                },
+                {
+                 "type": "series",
+                 "name": "volume"
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 0
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "key": "sig",
+        "label": "OBV 50-bar high, price not",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">=",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "op",
+               "name": "?:",
+               "args": [
+                {
+                 "type": "op",
+                 "name": ">",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "offset",
+                   "value": 1,
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "series",
+                 "name": "volume"
+                },
+                {
+                 "type": "op",
+                 "name": "?:",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "<",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "offset",
+                     "value": 1,
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "op",
+                   "name": "-",
+                   "args": [
+                    {
+                     "type": "num",
+                     "value": 0
+                    },
+                    {
+                     "type": "series",
+                     "name": "volume"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 0
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "?:",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "offset",
+                     "value": 1,
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "type": "series",
+                   "name": "volume"
+                  },
+                  {
+                   "type": "op",
+                   "name": "?:",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "<",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "close"
+                      },
+                      {
+                       "type": "offset",
+                       "value": 1,
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "close"
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "type": "op",
+                     "name": "-",
+                     "args": [
+                      {
+                       "type": "num",
+                       "value": 0
+                      },
+                      {
+                       "type": "series",
+                       "name": "volume"
+                      }
+                     ]
+                    },
+                    {
+                     "type": "num",
+                     "value": 0
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "high"
+            },
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "sig",
+      "shape": "circle",
+      "position": "aboveBar",
+      "color": "#089981",
+      "text": "OBV high"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Before price does\" is read as: OBV is at a new 50-bar high on this bar while price's high is still below its own 50-bar high.",
+      "output": "sig"
+     },
+     {
+      "text": "The 50-day window is 50 bars of the chart, so put it on a daily chart for 50 days.",
+      "slot": "sig#0.1.1"
+     }
+    ],
+    "reply": "I built On Balance Volume in its own pane, with a dot on every bar where OBV is at a new 50-bar high while price's high is still below its own 50-bar high — so a run of such bars is marked throughout. The 50 is adjustable in the settings; on a daily chart that is 50 days. Say the word if you'd rather mark only the first bar of each run."
+   }
+  },
+  {
+   "id": "T196",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "News Count Spike",
+      "placement": "pane",
+      "primary": "news",
+      "outputs": [
+       {
+        "key": "news",
+        "label": "News items",
+        "tree": {
+         "type": "sym",
+         "value": "EV-FNC-D0",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          }
+         ]
+        }
+       },
+       {
+        "key": "avg20",
+        "label": "20-day average",
+        "tree": {
+         "type": "call",
+         "name": "sma",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FNC-D0",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 20
+          }
+         ]
+        }
+       },
+       {
+        "key": "spike",
+        "label": "Spike (>3x average)",
+        "tree": {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FNC-D0",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 3
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FNC-D0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_style",
+      "output": "news",
+      "style": "histogram",
+      "color": "#2962FF"
+     },
+     {
+      "op": "set_style",
+      "output": "avg20",
+      "style": "line",
+      "color": "#787B86",
+      "width": 2
+     },
+     {
+      "op": "set_intent",
+      "output": "spike",
+      "intent": "signal"
+     },
+     {
+      "op": "set_marker",
+      "output": "spike",
+      "shape": "circle",
+      "position": "aboveBar",
+      "color": "#FF9800",
+      "textFrom": "news"
+     },
+     {
+      "op": "set_color_rule",
+      "output": "news",
+      "rule": "condition",
+      "when": "spike",
+      "up": "#FF9800",
+      "down": "#2962FF"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "News count is UCT's daily company news count (EV-FNC-D0): how many licensed news items about the charted symbol became public that session.",
+      "slot": "news#root"
+     },
+     {
+      "text": "The average is the 20-bar simple average of that same count, and the spike marks every bar above 3 times it, not only the first in a run.",
+      "slot": "avg20#1"
+     }
+    ],
+    "reply": "Built a pane showing UCT's daily company news count for this symbol as a histogram, its 20-day average as a grey line, and an orange dot (with the item count written beside it) on every day the count is more than 3 times that average; the histogram turns orange on those days too. The 20 and the 3 are both adjustable — just ask. UCT's news count holds items from licensed sources it reads as directly about the symbol, so a session with nothing in its store simply isn't counted."
+   }
+  },
+  {
+   "id": "T196",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "News Count Spike",
+      "placement": "pane",
+      "primary": "news",
+      "outputs": [
+       {
+        "key": "news",
+        "label": "News items",
+        "tree": {
+         "type": "sym",
+         "value": "EV-FNC-D0",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          }
+         ]
+        }
+       },
+       {
+        "key": "avg20",
+        "label": "20-day average",
+        "tree": {
+         "type": "call",
+         "name": "sma",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FNC-D0",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "num",
+           "value": 20
+          }
+         ]
+        }
+       },
+       {
+        "key": "spike",
+        "label": "Spike (>3x average)",
+        "tree": {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "sym",
+           "value": "EV-FNC-D0",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 3
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FNC-D0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_style",
+      "output": "news",
+      "style": "histogram",
+      "color": "#2962FF"
+     },
+     {
+      "op": "set_style",
+      "output": "avg20",
+      "style": "line",
+      "color": "#787B86",
+      "width": 2
+     },
+     {
+      "op": "set_intent",
+      "output": "spike",
+      "intent": "signal"
+     },
+     {
+      "op": "set_marker",
+      "output": "spike",
+      "shape": "circle",
+      "position": "aboveBar",
+      "color": "#FF9800",
+      "textFrom": "news"
+     },
+     {
+      "op": "set_color_rule",
+      "output": "news",
+      "rule": "condition",
+      "when": "spike",
+      "up": "#FF9800",
+      "down": "#2962FF"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "News count is UCT's daily company news count (EV-FNC-D0): how many licensed news items about the charted symbol became public that session.",
+      "slot": "news#root"
+     },
+     {
+      "text": "The average is the 20-bar simple average of that same count.",
+      "slot": "avg20#1"
+     }
+    ],
+    "reply": "Built a pane showing UCT's daily company news count for this symbol as a histogram, its 20-day average as a grey line, and an orange dot (with the item count written beside it) on every bar where the count is more than 3 times that average; the histogram turns orange on those bars too. Every qualifying bar is marked, not just the first of a run — say the word if you'd rather see only the first spike in a stretch. The 20 and the 3 are both adjustable in the settings."
+   }
+  },
+  {
+   "id": "T200",
+   "attempt": 1,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Above 50DMA + EPS Estimates Rising",
+      "placement": "price",
+      "primary": "both",
+      "outputs": [
+       {
+        "key": "ma50",
+        "label": "50-day average",
+        "tree": {
+         "type": "call",
+         "name": "sma",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 50
+          }
+         ]
+        }
+       },
+       {
+        "key": "both",
+        "label": "Above 50DMA & estimates revised up",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FER-D0",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_intent",
+      "output": "both",
+      "intent": "signal"
+     },
+     {
+      "op": "set_style",
+      "output": "ma50",
+      "color": "#2962FF",
+      "width": 2
+     },
+     {
+      "op": "set_marker",
+      "output": "both",
+      "shape": "circle",
+      "position": "belowBar",
+      "color": "#089981",
+      "size": 1
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Estimates revised up\" uses UCT's daily EPS estimate revision over the last 30 days, marked while it is above zero.",
+      "slot": "both#1.1"
+     },
+     {
+      "text": "The 50-day average is a simple moving average of the close; the 50 is adjustable in the settings.",
+      "slot": "both#0.1.1"
+     },
+     {
+      "text": "Every bar where both conditions hold is marked, not only the first."
+     }
+    ],
+    "reply": "I built it on the price chart: the 50-day simple average of the close, plus a green dot under every bar where the close is above that average AND UCT's 30-day EPS estimate revision is positive (estimates being revised up). Both lengths and the revision threshold are adjustable in the settings — say the word if you'd rather mark only the first bar of each new signal instead of every bar."
+   }
+  },
+  {
+   "id": "T200",
+   "attempt": 2,
+   "claims": false,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Above 50DMA + EPS Estimates Rising",
+      "placement": "price",
+      "primary": "both",
+      "outputs": [
+       {
+        "key": "ma50",
+        "label": "50-day average",
+        "tree": {
+         "type": "call",
+         "name": "sma",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 50
+          }
+         ]
+        }
+       },
+       {
+        "key": "both",
+        "label": "Above 50DMA & estimates revised up",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "call",
+             "name": "sma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 50
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FER-D0",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_intent",
+      "output": "both",
+      "intent": "signal"
+     },
+     {
+      "op": "set_style",
+      "output": "ma50",
+      "color": "#2962FF",
+      "width": 2
+     },
+     {
+      "op": "set_marker",
+      "output": "both",
+      "shape": "circle",
+      "position": "belowBar",
+      "color": "#089981",
+      "size": 1
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "\"Estimates revised up\" uses UCT's daily EPS estimate revision over the last 30 days, true while it is above zero.",
+      "slot": "both#1.1"
+     },
+     {
+      "text": "The 50-day average is a simple moving average of the close; the 50 is adjustable in the settings.",
+      "slot": "both#0.1.1"
+     }
+    ],
+    "reply": "I built it on the price chart: the 50-day simple average of the close, plus a green dot under every bar where the close is above that average AND UCT's 30-day EPS estimate revision is above zero (estimates being revised up). The 50 is adjustable in the settings — ask if you'd rather mark only the first bar of each new run instead of every bar it holds."
+   }
+  },
+  {
+   "id": "T149",
+   "attempt": 1,
+   "claims": true,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Earnings Gap Up Follow-Through",
+      "placement": "price",
+      "primary": "followThrough",
+      "outputs": [
+       {
+        "key": "gapDay",
+        "label": "Earnings gap up day",
+        "hidden": true,
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRG-D0",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "!=",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRG-D0",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRG-D0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "key": "followThrough",
+        "label": "Closed above gap day high within 3 days",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "call",
+             "name": "valuewhen",
+             "args": [
+              {
+               "type": "series",
+               "name": "gapDay"
+              },
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "num",
+               "value": 300
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": "<=",
+             "args": [
+              {
+               "type": "call",
+               "name": "barssince",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "gapDay"
+                },
+                {
+                 "type": "num",
+                 "value": 500
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 3
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": "!",
+             "args": [
+              {
+               "type": "op",
+               "name": ">",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "sum",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": "?:",
+                   "args": [
+                    {
+                     "type": "op",
+                     "name": "&&",
+                     "args": [
+                      {
+                       "type": "op",
+                       "name": ">",
+                       "args": [
+                        {
+                         "type": "series",
+                         "name": "close"
+                        },
+                        {
+                         "type": "call",
+                         "name": "valuewhen",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "gapDay"
+                          },
+                          {
+                           "type": "series",
+                           "name": "high"
+                          },
+                          {
+                           "type": "num",
+                           "value": 300
+                          }
+                         ]
+                        }
+                       ]
+                      },
+                      {
+                       "type": "op",
+                       "name": "<=",
+                       "args": [
+                        {
+                         "type": "call",
+                         "name": "barssince",
+                         "args": [
+                          {
+                           "type": "series",
+                           "name": "gapDay"
+                          },
+                          {
+                           "type": "num",
+                           "value": 500
+                          }
+                         ]
+                        },
+                        {
+                         "type": "num",
+                         "value": 3
+                        }
+                       ]
+                      }
+                     ]
+                    },
+                    {
+                     "type": "num",
+                     "value": 1
+                    },
+                    {
+                     "type": "num",
+                     "value": 0
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 3
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 1
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "followThrough",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "FT"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "An earnings gap up is a new reading of UCT's earnings gap for the latest report that is above zero; that gap is measured from the last close before the report date to the first open after it, and is known from the session after the report date."
+     },
+     {
+      "text": "UCT does not hold whether a report came before the open or after the close, so the gap day here is the first session UCT publishes the new gap; the gap day's high is that session's high."
+     },
+     {
+      "text": "The arrow marks only the FIRST of the next 3 sessions that closes above the gap day's high (bars 1, 2 or 3 after the gap day, the gap day itself included as bar 0 if it closes above its own high is impossible, so effectively the three sessions after it)."
+     },
+     {
+      "text": "Earnings gap data is served on daily (and higher) charts; UCT's earnings history for a symbol reaches back about three years at most."
+     }
+    ],
+    "reply": "I built a daily-chart signal: it finds each earnings gap up (UCT's earnings gap for the latest report, above zero, first known the session after the report date), remembers that session's high, and puts a green up arrow under the first of the following three sessions that closes above it. Note UCT does not record whether a report came before the open or after the close, so the \"gap day\" is the first session UCT publishes the new gap, and earnings history goes back about three years."
+   }
+  },
+  {
+   "id": "T149",
+   "attempt": 2,
+   "claims": true,
+   "envelope": {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Earnings Gap Up Follow-Through",
+      "placement": "price",
+      "primary": "followThrough",
+      "outputs": [
+       {
+        "key": "gapDay",
+        "label": "Earnings gap up day",
+        "hidden": true,
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRG-D0",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 0
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "!=",
+           "args": [
+            {
+             "type": "sym",
+             "value": "EV-FRG-D0",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "sym",
+               "value": "EV-FRG-D0",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "key": "gapHigh",
+        "label": "Gap day high",
+        "hidden": true,
+        "tree": {
+         "type": "call",
+         "name": "valuewhen",
+         "args": [
+          {
+           "type": "series",
+           "name": "gapDay"
+          },
+          {
+           "type": "series",
+           "name": "high"
+          },
+          {
+           "type": "num",
+           "value": 300
+          }
+         ]
+        }
+       },
+       {
+        "key": "followThrough",
+        "label": "Closed above gap day high within 3 days",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "series",
+             "name": "gapHigh"
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "&&",
+           "args": [
+            {
+             "type": "op",
+             "name": "<=",
+             "args": [
+              {
+               "type": "call",
+               "name": "barssince",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "gapDay"
+                },
+                {
+                 "type": "num",
+                 "value": 500
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 3
+              }
+             ]
+            },
+            {
+             "type": "op",
+             "name": ">=",
+             "args": [
+              {
+               "type": "call",
+               "name": "barssince",
+               "args": [
+                {
+                 "type": "op",
+                 "name": "&&",
+                 "args": [
+                  {
+                   "type": "op",
+                   "name": ">",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "close"
+                    },
+                    {
+                     "type": "series",
+                     "name": "gapHigh"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "op",
+                   "name": "<=",
+                   "args": [
+                    {
+                     "type": "call",
+                     "name": "barssince",
+                     "args": [
+                      {
+                       "type": "series",
+                       "name": "gapDay"
+                      },
+                      {
+                       "type": "num",
+                       "value": 500
+                      }
+                     ]
+                    },
+                    {
+                     "type": "num",
+                     "value": 3
+                    }
+                   ]
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 500
+                }
+               ]
+              },
+              {
+               "type": "call",
+               "name": "barssince",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "gapDay"
+                },
+                {
+                 "type": "num",
+                 "value": 500
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "op": "set_marker",
+      "output": "followThrough",
+      "shape": "arrowUp",
+      "position": "belowBar",
+      "color": "#089981",
+      "text": "FT"
+     }
+    ],
+    "assumptions": [
+     {
+      "text": "An earnings gap up is a new reading of UCT's earnings gap for the latest report that is above zero: a release whose value equals the one before it is not seen as a new report."
+     },
+     {
+      "text": "UCT's earnings gap runs from the last close before the report date to the first open after it, and is known only from the session after the report date; UCT does not hold whether a report came before the open or after the close."
+     },
+     {
+      "text": "The gap day is that first session UCT publishes the new gap, and the gap day's high is that session's high."
+     },
+     {
+      "text": "The arrow marks only the FIRST of the three sessions after the gap day that closes above the gap day's high, not every such bar."
+     },
+     {
+      "text": "Earnings gap data is served on daily and higher charts, and UCT's earnings history for a symbol reaches back about three years at most."
+     }
+    ],
+    "reply": "On a daily chart this finds each earnings gap up — a new, positive reading of UCT's earnings gap for the latest report, first known the session after the report date — records that session's high, and puts a green up arrow under the first of the next three sessions that closes above it. UCT does not record whether a report came before the open or after the close, so the gap day is the first session the new gap is published, and earnings history reaches back about three years."
+   }
+  }
+ ]
+}

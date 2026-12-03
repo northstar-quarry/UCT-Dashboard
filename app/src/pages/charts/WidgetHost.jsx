@@ -1,4 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
+import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
 import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
 import { PanelSlotContext } from './panelSlot'
@@ -148,6 +149,23 @@ function WidgetLoadRetry({ type, retry }) {
   )
 }
 
+// ⚡ (2026-12-02, the timeframe press) ONE stable function per name for the host's life, each calling the newest render's
+// handler of that name (an absent handler stays absent). The integrated chart header's chrome (WidgetChromeContext) is
+// cloned from this host's header, whose handlers were fresh closures every render, so every board render (a timeframe
+// press's after-paint layout write included) handed every chart on the board a new chrome value and re-rendered its
+// widget and its pane(s) (cloud rig 46967344880: part of ~130 ms of board-wide render a press at 4x CPU). Event-style
+// handlers only: their identity never changes.
+function makeLatestFns() {
+  const fns = {}
+  const calls = {}
+  return (name, fn) => {
+    if (typeof fn !== 'function') return fn
+    fns[name] = fn
+    if (!calls[name]) calls[name] = (...args) => fns[name](...args)
+    return calls[name]
+  }
+}
+
 // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: Options Flow re-rendered its whole tape, ~70 ms of Intl time
 // formatting, inside EVERY timeframe press, and every other widget with it) THE BODY RE-RENDERS FOR ITS OWN PROPS ONLY.
 // A timeframe press writes the chart widget's opts, a new board layout renders every host, and each host handed its body
@@ -188,7 +206,11 @@ const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOpts
   )
 })
 
-export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
+// ⚡ (2026-12-02, speed rig 46922771273) THE HOST RE-RENDERS FOR ITS OWN PROPS ONLY (memo, below the function). The board's
+// grid hands each host the same closures every time it is built (ChartsWorkspace `cellHandlersFor`) and the same widget
+// object while that widget is unchanged, so a sibling's edit, a save and a timeframe press of another chart re-render
+// neither this host's chrome nor its body. Context (the workspace, the theme) and the host's own state still do.
+function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
   // In-canvas float (pop the widget onto another widget). onFloat = grid mode;
   // floating + onDock/floatTabTargets/onFloatToTab/onHeaderDragStart = while floating.
   onFloat, floating = false, onDock, floatTabTargets = [], onFloatToTab, onHeaderDragStart,
@@ -380,29 +402,30 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     return () => { ro.disconnect(); mo?.disconnect() }
   }, [slotEl, rowKey])
   const uctSurface = useBodySurface(bodyRef, uct && !(integratedChartHeader && !floating && active.type === 'chart' && !(Array.isArray(tabList) && tabList.length > 1)), `${active.type}|${mounted}`)
+  const [latest] = useState(makeLatestFns)
   const header = (
     <WidgetHeader
       label={TYPE_LABEL[active.type] || active.type}
       color={active.color}
-      onColorChange={handleActiveColorChange}
-      onRemove={onRemove}
-      onPopOut={onPopOut}
+      onColorChange={latest('onColorChange', handleActiveColorChange)}
+      onRemove={latest('onRemove', onRemove)}
+      onPopOut={latest('onPopOut', onPopOut)}
       atBottom={headerAtBottom}
       style={uct && uctSurface ? { ...(headerStyle || {}), '--uct-head-bg': uctSurface } : headerStyle}
       addMenuTheme={addMenuTheme}
       tabs={tabList}
       activeIndex={active.index}
-      onSelectTab={handleSelectTab}
-      onCloseTab={handleCloseTab}
-      onRenameTab={handleRenameTab}
-      onMoveTab={handleMoveTab}
-      onAddTab={handleAddTab}
-      onFloat={onFloat}
+      onSelectTab={latest('onSelectTab', handleSelectTab)}
+      onCloseTab={latest('onCloseTab', handleCloseTab)}
+      onRenameTab={latest('onRenameTab', handleRenameTab)}
+      onMoveTab={latest('onMoveTab', handleMoveTab)}
+      onAddTab={latest('onAddTab', handleAddTab)}
+      onFloat={latest('onFloat', onFloat)}
       floating={floating}
-      onDock={onDock}
+      onDock={latest('onDock', onDock)}
       floatTabTargets={floatTabTargets}
-      onFloatToTab={onFloatToTab}
-      onHeaderDragStart={onHeaderDragStart}
+      onFloatToTab={latest('onFloatToTab', onFloatToTab)}
+      onHeaderDragStart={latest('onHeaderDragStart', onHeaderDragStart)}
       look={uct ? 'uct' : null}
       slotRef={uct ? setSlotEl : null}
       ctrlSlotRef={uct ? setCtrlSlotEl : null}
@@ -427,13 +450,20 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     mark('data-uct-merged', mergedOn)   // (`.widgetMerged` on this root: the merged board's square corners)
     return () => { try { item.removeAttribute('data-uct-frame'); item.removeAttribute('data-uct-merged') } catch { /* gone */ } }
   }, [uctFramed, mergedOn])
-  const integratedChrome = integrated
+  const integratedChromeNow = integrated
     ? {
         left: cloneElement(header, { part: 'dot' }),
         right: cloneElement(header, { part: 'controls' }),
         dragHandleClass: 'charts-widget-drag-handle',
       }
     : null
+  // ⚡ (2026-12-02) a chrome that shows the same thing (its handlers are the stable ones above) IS the last one: the
+  // integrated chart re-renders for its own widget, its colour, its tabs, never for a sibling's edit
+  const chromeHeldRef = useRef(null)
+  const integratedChrome = integratedChromeNow && chromeHeldRef.current && sameStructure(chromeHeldRef.current, integratedChromeNow)
+    ? chromeHeldRef.current
+    : integratedChromeNow
+  chromeHeldRef.current = integratedChrome
   // Integrated chart header on a DARK canvas: chrome text in the site's own white /
   // light grey instead of the canvas-derived warm greys. (No canvas known = the dark default.)
   const canvasRgb = chrome?.canvas ? parseColor(chrome.canvas) : null
@@ -549,3 +579,5 @@ export default function WidgetHost({ widget, onRemove, onColorChange, onOptsChan
     </PlacedThemeContext.Provider>,
   )
 }
+
+export default memo(WidgetHost)

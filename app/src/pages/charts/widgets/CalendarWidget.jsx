@@ -17,6 +17,9 @@ import { buildCalendarCapture, calendarCaptureSettings } from './captures/calend
 import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalToast'
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -278,7 +281,7 @@ export default function CalendarWidget({ color, opts, onOptsChange, journalDoor 
   }, [selectedSym, selectSym])
 
   // ── Appearance settings (⚙) ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(
     () => calendarCaptureSettings(opts?.settings, placedTheme),
