@@ -32885,6 +32885,76 @@
     "RLX",
     "PFBC"
    ]
+  },
+  {
+   "id": "cloud/47031788468-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T04:02:50+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JBGS",
+    "YETI",
+    "USB",
+    "EDU",
+    "CLS",
+    "MLAB",
+    "NECB",
+    "GVA",
+    "VOXR",
+    "INFY",
+    "URG",
+    "DCBO",
+    "SFL"
+   ],
+   "reused": [
+    "JBGS",
+    "YETI",
+    "USB",
+    "EDU",
+    "CLS",
+    "MLAB",
+    "NECB",
+    "GVA",
+    "VOXR",
+    "INFY",
+    "URG",
+    "DCBO",
+    "SFL"
+   ]
+  },
+  {
+   "id": "cloud/47031788468-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T04:02:50+00:00",
+   "source": "cloud",
+   "tickers": [
+    "E",
+    "DDOG",
+    "MEOH",
+    "BALL",
+    "SYNA",
+    "SNDL",
+    "GBDC",
+    "NCDL",
+    "AU",
+    "ACTG",
+    "MUR",
+    "CSHR",
+    "KNF"
+   ],
+   "reused": [
+    "E",
+    "DDOG",
+    "MEOH",
+    "BALL",
+    "SYNA",
+    "SNDL",
+    "GBDC",
+    "NCDL",
+    "AU",
+    "ACTG",
+    "MUR",
+    "CSHR",
+    "KNF"
+   ]
   }
  ]
 }
