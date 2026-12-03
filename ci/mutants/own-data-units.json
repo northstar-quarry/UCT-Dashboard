@@ -132,8 +132,8 @@
       "id": "OU-15",
       "mutant": "the unit gate fails soft on the last attempt",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))\n",
-      "to": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\", \"own-data-not-a-price\"))\n",
+      "from": "                                               \"reply-timeframe\"))\n",
+      "to": "                                               \"reply-timeframe\", \"own-data-not-a-price\"))\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_it_is_a_HARD_gate",
       "expectRed": "test_it_is_a_HARD_gate"
     },
