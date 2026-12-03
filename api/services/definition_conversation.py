@@ -4337,18 +4337,91 @@ def holds_on_two_bars_in_a_row(tree: Any, inputs: Optional[Mapping[str, float]] 
     return None if held is None else any(a and b for a, b in zip(held, held[1:]))
 
 
-def _is_flip(tree: Any) -> bool:
-    """``X != offset 1 of X`` (either way round): the bar X changes, a two-way transition."""
-    if not (isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") == "!="
+def _shifted_on(node: Any, settings: Any = ()) -> Tuple[Any, bool]:
+    """``(node read one bar later, every read of it was shifted)``: each offset of the tree comes one bar nearer (an
+    offset of 1 goes), and the flag is False when a price or series read stood under no offset (that read was not
+    shifted). A setting's name is no read: ``ema(offset 1 of close, len)`` is ``ema(close, len)`` one bar back."""
+    if not isinstance(node, Mapping):
+        return node, True
+    if node.get("type") == "offset":
+        n, inner = _offset_bars(node), (node.get("args") or [None])[0]
+        if n < 1:
+            return node, False
+        return (inner, True) if n == 1 else ({**node, "value": n - 1}, True)
+    if node.get("type") in ("series", "sym") and node.get("name") not in settings:
+        return node, False
+    if isinstance(node.get("args"), list) and node["args"]:
+        pairs = [_shifted_on(a, settings) for a in node["args"]]
+        return {**node, "args": [p[0] for p in pairs]}, all(p[1] for p in pairs)
+    return node, True
+
+
+def _same_tree(a: Any, b: Any) -> bool:
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _is_flip(tree: Any, settings: Any = ()) -> bool:
+    """``X != X one bar back`` (either way round): the bar X changes, a two-way transition. X one bar back is
+    ``offset 1 of X`` or X with EVERY read shifted one bar (⭐⭐ re-review of 2026-12-02, N3: ``(close > ema(close, 3))
+    != (offset 1 of close > offset 1 of ema(close, 3))``, ``(close > close[1]) != (close[1] > close[2])``); a side
+    with any read left on this bar is no shift of the other."""
+    if not (isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") in ("!=", "^", "xor")
             and len(tree.get("args") or []) == 2):
         return False
     a, b = tree["args"]
     for now, then in ((a, b), (b, a)):
-        if (isinstance(then, Mapping) and then.get("type") == "offset" and _offset_bars(then) == 1
-                and json.dumps((then.get("args") or [None])[0], sort_keys=True, default=str)
-                == json.dumps(now, sort_keys=True, default=str)):
+        if _same_tree(now, then):
+            continue
+        on, every = _shifted_on(then, settings)
+        if every and _same_tree(on, now):
             return True
     return False
+
+
+#: ⭐⭐ (re-review of 2026-12-02, U1) the calls that are a crossing on their own bar
+_CROSSING_CALLS = frozenset({"crossOver", "crossUnder", "crossover", "crossunder", "cross"})
+
+
+def _conjuncts(tree: Any) -> List[Any]:
+    if isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") == "&&":
+        return [c for a in tree.get("args") or [] for c in _conjuncts(a)]
+    return [tree]
+
+
+def _is_level_state(node: Any) -> bool:
+    """A comparison of values read on this bar only (``rsi < 30``, ``close < sma(close, 20)``): it says how things
+    stand, never that anything changed."""
+    return (isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") in ("<", ">", "<=", ">=")
+            and not any(n.get("type") == "offset" or (n.get("type") == "call" and n.get("name") in _CROSSING_CALLS)
+                        for n in _walk(node)))
+
+
+def _is_transition_shaped(node: Any, settings: Any = ()) -> bool:
+    """A conjunct that pins the bar something changes: a crossing, a flip, a NOT (``!(offset 1 of X)``), a read of
+    earlier bars only (``rsi[1] <= rsi[2]``: it was not rising), or a break of a window held one bar back."""
+    if not isinstance(node, Mapping):
+        return False
+    if any(n.get("type") == "call" and n.get("name") in _CROSSING_CALLS for n in _walk(node)):
+        return True
+    if _is_flip(node, settings) or (node.get("type") == "op" and node.get("name") == "!"):
+        return True
+    if _reads_only_before(node):
+        return True
+    if node.get("type") == "op" and node.get("name") in ("<", ">", "<=", ">="):
+        for arg in node.get("args") or []:
+            got = _window_extreme(arg)
+            if got is not None and not got[3]:
+                return True
+    return False
+
+
+def _is_state_by_shape(tree: Any, settings: Any = ()) -> bool:
+    """⭐⭐ (re-review of 2026-12-02, U1) ``A && B`` holding a level state (``rsi < 30``) and no conjunct that pins a
+    change is a state, however rarely it holds: "turns up from below 30" built as ``rsi < 30 && rsi > rsi[1]`` is
+    every rising bar below 30. The run share is the fallback for every other shape."""
+    parts = _conjuncts(tree)
+    return (len(parts) > 1 and any(_is_level_state(p) for p in parts)
+            and not any(_is_transition_shaped(p, settings) for p in parts))
 
 
 #: A condition is read as a state when more than this share of the bars it holds on sit in runs of two or more.
@@ -4360,7 +4433,8 @@ def reads_as_state(tree: Any, inputs: Optional[Mapping[str, float]] = None) -> O
 
     * ``A || B`` is judged one branch at a time: every branch a transition is a transition ("every time MACD crosses
       its signal", crossOver || crossUnder, is true on two bars in a row when a cross up is followed by a cross down);
-    * ``X != offset 1 of X`` ("the trend flips") is a transition;
+    * ``X != offset 1 of X`` ("the trend flips"), or X against itself with every read one bar back, is a transition;
+    * ``A && B`` with a level state and no conjunct pinning a change is a state (`_is_state_by_shape`, U1);
     * otherwise the probe: a state holds mostly in runs (more than `STATE_RUN_SHARE` of its true bars sit in runs of
       two or more); a transition holds on single bars, with at most the odd pair."""
     if isinstance(tree, Mapping) and tree.get("type") == "op" and tree.get("name") == "||":
@@ -4368,8 +4442,11 @@ def reads_as_state(tree: Any, inputs: Optional[Mapping[str, float]] = None) -> O
         if any(v is True for v in verdicts):
             return True
         return False if verdicts and all(v is False for v in verdicts) else None
-    if _is_flip(tree):
+    settings = frozenset(inputs or {})
+    if _is_flip(tree, settings):
         return False
+    if _is_state_by_shape(tree, settings):
+        return True
     held = _probe_column(tree, inputs)
     if held is None:
         return None
@@ -4611,7 +4688,9 @@ def check_within_windows(envelope: Mapping[str, Any], message: Any, chart: Any) 
     in the last / previous / past N bars" (⭐⭐ review of 2026-12-02, H3: the span, so ``offset 1 of barssince(X) < 6``
     under "5" is held too; the member's words only, never the reply's or an assumption's paraphrase; "no more than /
     at most / within N bars ago" is the member's own inclusive count, not a window). Not held: a comparison inside a
-    checked library output (`_library_nodes`: Hikkake's "within three periods" is ``barssince(setup, 4) <= 3``).
+    checked library output (`_library_nodes`: Hikkake's "within three periods" is ``barssince(setup, 4) <= 3``), and
+    (⭐⭐ re-review of 2026-12-02, N1) a span that is ITSELF a count the member said: "up over the last 2 days and it
+    crossed within the last 3 bars" is ``barssince(cross) < 3``, the 3, not the 2 plus one.
 
     HARD (structural): a window one bar longer than the one said is a different number of bars on every bar."""
     if envelope.get("disposition") not in (None, "change"):
@@ -4624,8 +4703,8 @@ def check_within_windows(envelope: Mapping[str, Any], message: Any, chart: Any) 
         library = _library_nodes(tree, sorted(defaults))
         for node, back, value, span in within_windows(tree, defaults):
             n = span - 1
-            if n not in said or id(node) in library:
-                continue
+            if n not in said or span in said or id(node) in library:
+                continue                       # (re-review N1) a span the member said is that window, not this one
             raise _Refused(
                 "envelope:within-off-by-one",
                 f"{where}: `{_formula_said(node)}` spans {span} bars ("

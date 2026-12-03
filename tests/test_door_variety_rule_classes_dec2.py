@@ -630,6 +630,128 @@ def test_REVIEW_M2_the_script_lanes_contract_says_the_breakout_rule():
     assert "bar.past('hi20', 1)" in text and "can never be true" in text
 
 
+# ── re-review of 2026-12-02: three narrow over-reaches (N1, N2, N3) and a rare state (U1) ──
+
+CROSS20 = call("crossOver", S("close"), call("sma", S("close"), N(20)))
+
+
+@pytest.mark.parametrize("message, n", [
+    ("up over the last 2 days and it crossed the 20 SMA within the last 3 bars", 3),
+    ("crossed within the last 10 bars, and closed higher in the last 9 days", 10),
+])
+def test_REREVIEW_N1_a_span_the_member_said_is_that_window_not_another_plus_one(message, n):
+    # two counts said, one of them one less than the other: the build of the larger one is right
+    assert dc.within_counts_said([message], CHART) == {n - 1, n}
+    right = within(op("<", call("barssince", CROSS20, N(50)), N(n)))
+    assert refused_by(dc.check_within_windows, right, message, CHART) is None
+    # CONTROL: one bar too many over the larger count is still refused
+    wrong = within(op("<=", call("barssince", CROSS20, N(50)), N(n)))
+    assert refused_by(dc.check_within_windows, wrong, message, CHART).gate == WITHIN_GATE
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.ta.highest('high', 20) * 0.9",
+    "bar.close > bar.ta.highest('high', 20) - 2 * bar.ta.atr(14)",
+    "bar.close > bar.ta.highest('high', 20) - 0.5",
+    "bar.close > bar.ta.highest('high', 20) / 1.02",
+    "1 + bar.close > bar.ta.highest('high', 20)",
+])
+def test_REREVIEW_N2_a_level_scaled_off_the_window_can_be_crossed_and_passes(test):
+    assert js.shape_problem(BREAK_SCRIPT.replace("TEST", test)) is None
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.ta.highest('high', 20) && bar.volume > 0",
+    "(bar.close > bar.ta.highest('high', 20))",
+])
+def test_REREVIEW_N2_CONTROL_the_bare_window_beside_other_code_is_still_refused(test):
+    assert "INCLUDES this bar" in (js.shape_problem(BREAK_SCRIPT.replace("TEST", test)) or "")
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.past(bar.ta.highest('high', 20), 1)",
+    "bar.close > bar.past(bar.close, 1)",
+    "bar.close > bar.past(bar.close + bar.open, 1)",
+])
+def test_REREVIEW_N2_bar_past_of_a_value_worked_out_now_is_refused_with_the_bar_set_repair(test):
+    problem = js.shape_problem(BREAK_SCRIPT.replace("TEST", test))
+    assert problem and "by its NAME" in problem and "bar.set('lvl'," in problem
+
+
+@pytest.mark.parametrize("test", [
+    "bar.close > bar.past('hi20', 1)",
+    "bar.close > bar.past(close, 1)",
+    "bar.close > bar.past(bar.input.src, 2)",
+    "bar.close > 1 // bar.past(bar.ta.highest('high', 20), 1)",
+])
+def test_REREVIEW_N2_CONTROL_bar_past_of_a_series_name_passes(test):
+    assert js.shape_problem(BREAK_SCRIPT.replace("TEST", test)) is None
+
+
+def test_REREVIEW_N2_the_contract_says_bar_past_reads_a_name():
+    text = (ROOT / "api/data/script_lane_contract.md").read_text(encoding="utf-8")
+    assert "`bar.past` reads a series by its NAME" in text
+
+
+def _one_back(node):
+    """``node`` with every read one bar back (an offset per price read, deeper offsets one more)."""
+    if node.get("type") == "series":
+        return back(1, node)
+    if node.get("type") == "offset":
+        return dict(node, value=node["value"] + 1)
+    return dict(node, args=[_one_back(a) for a in node.get("args") or []]) if node.get("args") else node
+
+
+@pytest.mark.parametrize("tree", [
+    op(">", S("close"), call("ema", S("close"), N(3))),
+    op(">", S("close"), call("ema", S("close"), N(5))),
+    op(">", S("close"), call("ema", S("close"), N(8))),
+    op(">", S("close"), call("sma", S("close"), N(10))),
+    op(">", S("close"), call("sma", S("close"), N(20))),
+    op(">", S("close"), back(1, S("close"))),
+])
+def test_REREVIEW_N3_a_flip_written_with_every_read_one_bar_back_is_a_transition(tree):
+    flip = op("!=", tree, _one_back(tree))
+    assert dc._is_flip(flip) and dc._is_flip(op("!=", _one_back(tree), tree))
+    assert dc.reads_as_state(flip) is False
+    assert refused_by(dc.check_event_words, turn_patch(flip, label="Flip"), "mark when it flips") is None
+
+
+def test_REREVIEW_N3_CONTROL_a_side_with_a_read_left_on_this_bar_is_no_flip():
+    above = op(">", S("close"), call("ema", S("close"), N(3)))
+    half = op(">", back(1, S("close")), call("ema", S("close"), N(3)))       # the average was NOT put back
+    assert not dc._is_flip(op("!=", above, half))
+    assert not dc._is_flip(op("!=", above, above))                            # never true: no flip
+
+
+RSI = call("rsi", S("close"), N(14))
+
+
+@pytest.mark.parametrize("message, tree", [
+    ("mark when rsi turns up from below 30", op("&&", op("<", RSI, N(30)), op(">", RSI, back(1, RSI)))),
+    ("mark when it turns up below the 20 sma",
+     op("&&", op(">", S("close"), back(1, S("close"))), op("<", S("close"), call("sma", S("close"), N(20))))),
+])
+def test_REREVIEW_U1_a_rare_state_is_still_a_state(message, tree):
+    assert dc.reads_as_state(tree) is True
+    assert refused_by(dc.check_event_words, turn_patch(tree), message).gate == EVENT_GATE
+
+
+@pytest.mark.parametrize("tree", [
+    # the turn: rising now and not rising the bar before (a read of earlier bars only)
+    op("&&", op("&&", op("<", RSI, N(30)), op(">", RSI, back(1, RSI))), op("<=", back(1, RSI), back(2, RSI))),
+    # a crossing beside a level
+    op("&&", CROSS20, op(">", S("volume"), call("sma", S("volume"), N(50)))),
+    # X && !(X a bar back)
+    op("&&", op("<", RSI, N(30)), op("!", back(1, op("<", RSI, N(30))))),
+    # a break of the window held a bar back, beside a level
+    op("&&", op(">", S("close"), back(1, call("highest", S("high"), N(20)))),
+       op(">", S("volume"), call("sma", S("volume"), N(50)))),
+])
+def test_REREVIEW_U1_CONTROL_a_conjunct_that_pins_the_change_is_no_state_by_shape(tree):
+    assert not dc._is_state_by_shape(tree)
+    assert dc.reads_as_state(tree) is not True
+
 # ── at the door ───────────────────────────────────────────────────────────────
 
 CHART = {"sym": "AAPL", "tf": "D"}

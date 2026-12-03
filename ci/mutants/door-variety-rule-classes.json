@@ -159,7 +159,7 @@
       "id": "VR-18",
       "mutant": "X != offset 1 of X (the trend flips) is judged by its runs and refused as a state",
       "file": "api/services/definition_conversation.py",
-      "from": "    if _is_flip(tree):\n        return False\n",
+      "from": "    if _is_flip(tree, settings):\n        return False\n",
       "to": "    if False:\n        return False\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_H1\"",
       "expectRed": "test_REVIEW_H1"
@@ -222,8 +222,8 @@
       "id": "VR-25",
       "mutant": "a comparison inside a checked library recipe (Hikkake) is refused as one bar too many",
       "file": "api/services/definition_conversation.py",
-      "from": "            if n not in said or id(node) in library:\n",
-      "to": "            if n not in said:\n",
+      "from": "            if n not in said or span in said or id(node) in library:\n",
+      "to": "            if n not in said or span in said:\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_H3_a_checked_library\"",
       "expectRed": "test_REVIEW_H3_a_checked_library"
     },
@@ -307,6 +307,96 @@
       "to": "|spans?)\\b\", re.I)",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_H2_a_method_named\"",
       "expectRed": "test_REVIEW_H2_a_method_named"
+    },
+    {
+      "id": "VR-35",
+      "mutant": "a span the member said is refused as another count plus one",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if n not in said or span in said or id(node) in library:\n",
+      "to": "            if n not in said or id(node) in library:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N1_a_span_the_member_said\"",
+      "expectRed": "test_REREVIEW_N1_a_span_the_member_said"
+    },
+    {
+      "id": "VR-36",
+      "mutant": "a level scaled off the window (* 0.9, - 0.5) is refused as a break against this bar",
+      "file": "api/services/script_js_conversation.py",
+      "from": "(['\\\"])(\\w+)\\4\\s*,\\s*([^()]*?)\\s*\\)(?=\\s*(?:[)\\]};,:]|&&|\\|\\||\\?|$))\", re.M)",
+      "to": "(['\\\"])(\\w+)\\4\\s*,\\s*([^()]*?)\\s*\\)\", re.M)",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N2_a_level_scaled_off_the_window\"",
+      "expectRed": "test_REREVIEW_N2_a_level_scaled_off_the_window"
+    },
+    {
+      "id": "VR-37",
+      "mutant": "a price that is one term of a sum is refused as the side of a break",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if before and before[-1] in \"+-*/%\":\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N2_a_level_scaled_off_the_window\"",
+      "expectRed": "test_REREVIEW_N2_a_level_scaled_off_the_window"
+    },
+    {
+      "id": "VR-38",
+      "mutant": "bar.past of a value worked out on this bar is never refused",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    breakout = _breakout_problem(no_comments, code) or _past_value_problem(no_comments, code)\n",
+      "to": "    breakout = _breakout_problem(no_comments, code)\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N2_bar_past_of_a_value\"",
+      "expectRed": "test_REREVIEW_N2_bar_past_of_a_value"
+    },
+    {
+      "id": "VR-39",
+      "mutant": "bar.past of a series name is refused as a value worked out now",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if not first or _JS_PAST_NAME.fullmatch(first):\n",
+      "to": "        if not first:\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N2_CONTROL_bar_past_of_a_series_name\"",
+      "expectRed": "test_REREVIEW_N2_CONTROL_bar_past_of_a_series_name"
+    },
+    {
+      "id": "VR-40",
+      "mutant": "a flip with every read one bar back is not read as a flip",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if every and _same_tree(on, now):\n",
+      "to": "        if _same_tree(now, then.get(\"args\", [None])[0] if then.get(\"type\") == \"offset\" else None):\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N3_a_flip_written\"",
+      "expectRed": "test_REREVIEW_N3_a_flip_written"
+    },
+    {
+      "id": "VR-41",
+      "mutant": "a side with a read left on this bar counts as a shift of the other",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if every and _same_tree(on, now):\n",
+      "to": "        if _same_tree(on, now):\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_N3_CONTROL\"",
+      "expectRed": "test_REREVIEW_N3_CONTROL"
+    },
+    {
+      "id": "VR-42",
+      "mutant": "an && of a level state and no change is left to the run share",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if _is_state_by_shape(tree, settings):\n        return True\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_U1_a_rare_state\"",
+      "expectRed": "test_REREVIEW_U1_a_rare_state"
+    },
+    {
+      "id": "VR-43",
+      "mutant": "a conjunct reading only earlier bars (it was not rising) does not pin the change",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if _reads_only_before(node):\n        return True\n    if node.get(\"type\") == \"op\" and node.get(\"name\") in (\"<\", \">\", \"<=\", \">=\"):\n        for arg in node.get(\"args\") or []:\n            got = _window_extreme(arg)\n",
+      "to": "    if node.get(\"type\") == \"op\" and node.get(\"name\") in (\"<\", \">\", \"<=\", \">=\"):\n        for arg in node.get(\"args\") or []:\n            got = _window_extreme(arg)\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_U1_CONTROL\"",
+      "expectRed": "test_REREVIEW_U1_CONTROL"
+    },
+    {
+      "id": "VR-44",
+      "mutant": "a break of the window held a bar back does not pin the change",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if got is not None and not got[3]:\n                return True\n    return False\n",
+      "to": "            pass\n    return False\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REREVIEW_U1_CONTROL\"",
+      "expectRed": "test_REREVIEW_U1_CONTROL"
     }
   ]
 }

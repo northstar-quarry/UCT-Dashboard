@@ -398,9 +398,16 @@ _PAST_AHEAD_RX = re.compile(r"\bbar\s*\.\s*past\s*\(\s*[^,()]+,\s*-\s*(\d+(?:\.\
 #: bar.ta.highest('high', 20)`` never fires (no close is above its own bar's high), and ``bar.high > bar.ta.highest(
 #: 'high', 20)`` neither (no value is above itself). The mirror for a break below the lowest low. The formula lane's
 #: `check_breakout_windows`, for the literal comparison only (a window kept in a variable first is not read here).
+#: ⭐⭐ (re-review of 2026-12-02, N2) only when the window IS the whole right side: ``bar.ta.highest('high', 20) * 0.9``,
+#: ``- 2 * bar.ta.atr(14)``, ``- 0.5`` and ``/ 1.02`` are levels below the window, which a close can be above.
 _JS_BREAK_RX = re.compile(
     r"\bbar\s*\.\s*(close|open|high|low|volume|hl2|hlc3|ohlc4)\s*(>|<)\s*bar\s*\.\s*ta\s*\.\s*(highest|lowest)\s*\(\s*"
-    r"(['\"])(\w+)\4\s*,\s*([^()]*?)\s*\)")
+    r"(['\"])(\w+)\4\s*,\s*([^()]*?)\s*\)(?=\s*(?:[)\]};,:]|&&|\|\||\?|$))", re.M)
+#: ⭐⭐ (re-review of 2026-12-02, N2) ``bar.past(<a call or a sum>, k)``: the prelude's ``__at`` hands a NUMBER back as
+#: it is, so ``bar.past(bar.ta.highest('high', 20), 1)`` is this bar's window, never the one a bar back. A series is
+#: read back by its NAME: a quoted name, a bare name (``close``, ``src``) or a setting (``bar.input.src``).
+_JS_PAST_RX = re.compile(r"\bbar\s*\.\s*past\s*\(")
+_JS_PAST_NAME = re.compile(r"""(['"`])\w+\1|[A-Za-z_$][\w$]*|bar\s*\.\s*input\s*\.\s*[A-Za-z_$][\w$]*""")
 #: The prices never above (below) the window's own price on the same bar.
 _JS_NEVER_ABOVE = {"high": {"high", "close", "open", "low", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
                    "close": {"close"}}
@@ -442,10 +449,40 @@ def _code_views(source: str) -> Tuple[str, str]:
     return "".join(no_comments), "".join(code)
 
 
+def _past_value_problem(no_comments: str, code: str) -> Optional[str]:
+    """``bar.past`` handed a value worked out on this bar (a call, a sum, ``bar.close``) instead of a series name."""
+    for m in _JS_PAST_RX.finditer(code):
+        args, depth, start, j = [], 0, m.end(), m.end()
+        while j < len(code):
+            c = code[j]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}" and depth:
+                depth -= 1
+            elif (c == "," or c in ")]}") and not depth:
+                args.append(no_comments[start:j].strip())
+                start = j + 1
+                if c != ",":
+                    break
+            j += 1
+        first = args[0] if args else ""
+        if not first or _JS_PAST_NAME.fullmatch(first):
+            continue
+        k = args[1] if len(args) > 1 and args[1] else "1"
+        return (f"`bar.past({first}, {k})` hands bar.past a value worked out on THIS bar, and bar.past reads the "
+                f"history of a series by its NAME ('close', or one kept with bar.set), so this is this bar's value, "
+                f"not the value {k} bar(s) back. Keep it first with bar.set('lvl', {first}) and read "
+                f"bar.past('lvl', {k}); draw any line of that level from bar.past('lvl', {k}) too.")
+    return None
+
+
 def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
     for m in _JS_BREAK_RX.finditer(no_comments):
         if code[m.start():m.start() + 3] != "bar":
             continue                                   # inside a string
+        before = code[:m.start()].rstrip()
+        if before and before[-1] in "+-*/%":
+            continue                                   # (re-review N2) the price is one term of a sum, not the side
         price, way, fn, source, length = m.group(1), m.group(2), m.group(3), m.group(5), m.group(6) or "N"
         if (way == ">") != (fn == "highest"):
             continue
@@ -478,7 +515,7 @@ def shape_problem(source: Any) -> Optional[str]:
         return (f"{ahead.group(0)} counts {ahead.group(1)} bars AHEAD: bar.past(source, k) reads k bars BACK (1 is the "
                 f"bar before, never negative, no look-ahead); {ahead.group(1)} bars ago is bar.past(source, "
                 f"{ahead.group(1)})")
-    breakout = _breakout_problem(no_comments, code)
+    breakout = _breakout_problem(no_comments, code) or _past_value_problem(no_comments, code)
     if breakout:
         return breakout
     data = declared_data(source)
