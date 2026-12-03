@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "AI edits ANY indicator (2026-12-02): gap 1 (a follow-up after a script answer carries the working script and the lanes EDIT it), gap 2 (a saved Pine-runtime or JavaScript indicator opens as the working script and saves as its next version), gap 3 (the inspector's plain-words bar goes through the Modify door), and the dev-set extras (a pasted strategy says it is one; a program in its own pane never claims its drawings are over the candles), and the review of #3762 (H1 the carrier ends and a new indicator is not an edit, H2 fail-soft repairs, M3 no formula surface over a script, L4 undo is a stack, L5-L11) and its re-review (R2-1 a build verb over the script's own words is its edit; over words nothing recognises it is asked). Every rule, broken once, must turn its rail red.",
+ "about": "AI edits ANY indicator (2026-12-02): gap 1 (a follow-up after a script answer carries the working script and the lanes EDIT it), gap 2 (a saved Pine-runtime or JavaScript indicator opens as the working script and saves as its next version), gap 3 (the inspector's plain-words bar goes through the Modify door), and the dev-set extras (a pasted strategy says it is one; a program in its own pane never claims its drawings are over the candles), and the review of #3762 (H1 the carrier ends and a new indicator is not an edit, H2 fail-soft repairs, M3 no formula surface over a script, L4 undo is a stack, L5-L11) and its re-review (R2-1 a build verb over the script's own words is its edit; over words nothing recognises it is asked) and R3 (the script's name points at it; a shared word alone, beside another indicator's name, is asked; message strings are no vocabulary). Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "AE-1",
@@ -267,8 +267,8 @@
    "id": "AE-30",
    "mutant": "H1: a truly ambiguous follow-up is guessed to be an edit (a paid call) instead of asked",
    "file": "api/services/definition_conversation.py",
-   "from": "        return CARRIED_ASK\n",
-   "to": "        return CARRIED_EDIT\n",
+   "from": "        return CARRIED_ASK\n    except Exception:",
+   "to": "        return CARRIED_EDIT\n    except Exception:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "truly_ambiguous"
   },
@@ -456,8 +456,8 @@
    "id": "AE-51",
    "mutant": "R2-1(a): a word of the working script's own vocabulary (pivot, zigzag) is no reference to it",
    "file": "api/services/definition_conversation.py",
-   "from": "        names_it = bool(_vocab_words(words) & _script_name_words(prior))",
-   "to": "        names_it = False",
+   "from": "        if not refers and said & its_words:",
+   "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "own_words_is_its_edit"
   },
@@ -496,6 +496,51 @@
    "to": "            return CARRIED_ASK",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "recognised_indicator_stays_a_new_one"
+  },
+  {
+   "id": "AE-56",
+   "mutant": "R3-1: the language's own words are stopped in the script's NAME (a \"Session High Low\" has no vocabulary)",
+   "file": "api/services/definition_conversation.py",
+   "from": "titles)) if w not in _NAME_STOP}",
+   "to": "titles)) if w not in _NAME_STOP and w not in _VOCAB_STOP}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "own_name_point_at_it"
+  },
+  {
+   "id": "AE-57",
+   "mutant": "R3-2: every string of the script is its vocabulary, alert and label messages included",
+   "file": "api/services/definition_conversation.py",
+   "from": "                elif _CAPTION_CALL.match(call):",
+   "to": "                else:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "shared_word_alone"
+  },
+  {
+   "id": "AE-58",
+   "mutant": "R3-2: a JavaScript input's or output's title (`label:`) is not the script's vocabulary",
+   "file": "api/services/definition_conversation.py",
+   "from": "_JS_FIELD = re.compile(r\"\\b(name|label)",
+   "to": "_JS_FIELD = re.compile(r\"\\b(name)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "shared_word_alone"
+  },
+  {
+   "id": "AE-59",
+   "mutant": "R3-2: a shared word alone that also names another indicator is an edit, not asked",
+   "file": "api/services/definition_conversation.py",
+   "from": "                return CARRIED_ASK\n            refers = True",
+   "to": "                pass\n            refers = True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "shared_word_alone"
+  },
+  {
+   "id": "AE-60",
+   "mutant": "R3-1: the script's own name is no pointer at it",
+   "file": "api/services/definition_conversation.py",
+   "from": "        names_it = bool(said & its_names)",
+   "to": "        names_it = False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "own_name_point_at_it"
   }
  ]
 }

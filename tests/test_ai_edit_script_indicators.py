@@ -400,6 +400,75 @@ def test_the_scripts_vocabulary_is_its_names_and_titles_compared_singular(conv):
     assert conv._script_name_words({"lane": "js", "source": RANGE_JS, "name": "Range %"}) >= {"range"}
 
 
+# (re-review of #3762, R3) whose words count: the script's NAME and titles point at it; message strings never do
+
+SESSION_HL = """//@version=5
+indicator("Session High Low", overlay=true)
+sh = ta.highest(high, 20)
+sl = ta.lowest(low, 20)
+plot(sh, "High", color=color.green)
+plot(sl, "Low", color=color.red)
+"""
+BREAKOUT = """//@version=5
+indicator("Breakout Finder", overlay=true)
+len = input.int(50, "Average length")
+ma = ta.sma(close, len)
+rising = ma > ma[1]
+breakout = close > ta.highest(high, 20)[1] and close > ma and rising
+plot(ma, "Moving average", color=color.blue)
+plotshape(breakout, "Breakout", shape.triangleup, location.belowbar)
+alertcondition(breakout, "Breakout", "Price closed above the moving average and the trend is up")
+"""
+SESSION_VWAP_JS = """indicator({
+  name: 'Session VWAP',
+  pane: 'price',
+  inputs: { mult: { type: 'float', default: 2, label: 'Width' } },
+  outputs: {
+    vwap: { type: 'line', label: 'VWAP', color: '#2962ff' },
+    upper: { type: 'line', label: 'Upper band', color: '#787b86' },
+  },
+  compute(bar, input) {
+    if (bar.isNew) bar.label('t', bar.time, bar.high, 'Trend flips above here')
+    return { vwap: bar.close, upper: bar.close * (1 + input.mult / 100) }
+  },
+})
+"""
+CARRIED_SHL = {"lane": "pine", "source": SESSION_HL, "name": "Session High Low"}
+CARRIED_BREAKOUT = {"lane": "pine", "source": BREAKOUT, "name": "Breakout Finder"}
+CARRIED_SVWAP = {"lane": "js", "source": SESSION_VWAP_JS, "name": "Session VWAP"}
+
+
+@pytest.mark.parametrize("words", ["show the session high as a dashed line", "plot the high in orange",
+                                   "draw the session low thicker", "plot the highs as dots"])
+def test_the_words_of_the_scripts_own_name_point_at_it_even_when_they_are_the_languages(conv, words):
+    assert conv.carried_intent(words, CARRIED_SHL, CHART) == conv.CARRIED_EDIT
+
+
+@pytest.mark.parametrize("carried,words", [
+    (CARRIED_BREAKOUT, "plot the 50 day moving average"), (CARRIED_BREAKOUT, "show the trend template"),
+    (CARRIED_BREAKOUT, "plot price above the 200 day"), (CARRIED_SVWAP, "show bollinger bands"),
+    (CARRIED_SVWAP, "draw keltner channel bands"), (CARRIED_SVWAP, "show the trend template")])
+def test_a_shared_word_alone_is_never_an_edit_of_the_script(conv, carried, words):
+    assert conv.carried_intent(words, carried, CHART) == conv.CARRIED_ASK
+
+
+@pytest.mark.parametrize("carried,words", [(CARRIED_SVWAP, "make the upper band wider"),
+                                           (CARRIED_BREAKOUT, "make the breakout markers bigger")])
+def test_explicit_pointers_and_the_scripts_name_still_edit(conv, carried, words):
+    assert conv.carried_intent(words, carried, CHART) == conv.CARRIED_EDIT
+
+
+def test_the_vocabulary_takes_names_and_titles_never_message_strings(conv):
+    names, words = conv._script_vocabulary(CARRIED_SHL)
+    assert names >= {"session", "high", "low"}
+    names, words = conv._script_vocabulary(CARRIED_BREAKOUT)
+    assert names >= {"breakout", "finder"} and words >= {"moving", "average"}
+    assert not (names | words) & {"trend", "closed", "above"}
+    names, words = conv._script_vocabulary(CARRIED_SVWAP)
+    assert names >= {"session", "vwap"} and words >= {"upper", "band"}
+    assert not (names | words) & {"trend", "flip"}
+
+
 def test_a_built_in_by_name_after_a_script_is_never_a_paid_edit_of_that_script(conv, clean_env, model, lane):
     client = model([emits(env(0, [], disposition="answer", reply="The RSI is offered below."))])
     r = ask(conv, "show the 14 day RSI", script=CARRIED, snippets=SNIPPETS)

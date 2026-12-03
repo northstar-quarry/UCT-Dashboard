@@ -10853,7 +10853,14 @@ _VOCAB_STOP = frozenset({
 _ASSIGNED = re.compile(r"(?m)^[ \t]*(?:(?:var|varip|const|let|float|int|bool|string|color|series|simple)[ \t]+)*"
                        r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::=|=(?![=>]))")
 _OBJECT_KEY = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*\{")
-_STRING = re.compile(r"\"([^\"\n]{1,80})\"|'([^'\n]{1,80})'")
+#: (re-review R3-2) a call's opening, a call's close, or a string, scanned along one Pine line
+_CALL_TOKEN = re.compile(r"([A-Za-z_][\w.]*)?[ \t]*\(|\)|\"([^\"\n]{0,80})\"|'([^'\n]{0,80})'")
+#: the Pine calls whose strings are the script's OWN name and title
+_TITLE_CALL = re.compile(r"^(?:indicator|study|strategy)$")
+#: the Pine calls whose strings title an input or a plot (never an alert's or a label's message)
+_CAPTION_CALL = re.compile(r"^(?:input(?:\.\w+)?|plot\w*|hline|fill|bgcolor|barcolor)$")
+#: a JavaScript program's own name (`name: '...'`) and an input's or output's title (`label: '...'`)
+_JS_FIELD = re.compile(r"\b(name|label)[ \t]*:[ \t]*(?:\"([^\"\n]{1,80})\"|'([^'\n]{1,80})')")
 
 
 def _singular(word: str) -> str:
@@ -10873,15 +10880,53 @@ def _vocab_words(text: str) -> set:
     return {_singular(w) for w in re.findall(r"[a-z][a-z0-9]{2,}", (whole + " " + spaced).lower())}
 
 
-def _script_name_words(prior: Mapping[str, Any]) -> set:
-    """⭐ (re-review of #3762, R2-1) THE WORKING SCRIPT'S OWN VOCABULARY, compared singular: its name, the names it
-    assigns (Pine `x = ...` / `var x`, JavaScript `const x`), its object keys (outputs) and the words of its strings
-    (title, input and plot titles, labels). "show the pivots as triangles" points at a script that assigns `pivot`;
-    the language's own words (`plot`, `close`, `input`) never count."""
+def _script_strings(source: str) -> Tuple[List[str], List[str]]:
+    """(re-review R3-2) the strings of a script that NAME it (Pine `indicator("...")`, JavaScript `name: '...'`) and
+    the strings that title its inputs and plots (Pine `input*(...)`/`plot*(...)`/`hline`/`fill`, JavaScript
+    `label: '...'`). An alert's or a label's MESSAGE ("Price closed above the moving average") is neither."""
+    titles: List[str] = []
+    captions: List[str] = []
+    for line in source.splitlines():
+        calls: List[str] = []
+        for m in _CALL_TOKEN.finditer(line):
+            tok = m.group(0)
+            if tok == ")":
+                if calls:
+                    calls.pop()
+            elif m.group(2) is not None or m.group(3) is not None:
+                call = calls[-1] if calls else ""
+                text = m.group(2) if m.group(2) is not None else m.group(3)
+                if _TITLE_CALL.match(call):
+                    titles.append(text)
+                elif _CAPTION_CALL.match(call):
+                    captions.append(text)
+            else:
+                calls.append(m.group(1) or "")
+    for field, a, b in _JS_FIELD.findall(source):
+        (titles if field == "name" else captions).append(a or b)
+    return titles, captions
+
+
+def _script_vocabulary(prior: Mapping[str, Any]) -> Tuple[set, set]:
+    """⭐ (re-review of #3762, R2-1 / R3) THE WORKING SCRIPT'S OWN WORDS, compared singular, as two sets.
+    NAMES: the words of its name and declared title ("Session High Low" is session, high, low). Saying one points at
+    the script as plainly as "it" does; the language's own words are NOT stopped here (R3-1: a "Session High Low"
+    is about the high and the low). WORDS: its input and plot titles, the names it assigns (Pine `x = ...` /
+    `var x`, JavaScript `const x`) and its object keys (outputs); identifiers and keys lose the language's own words
+    (`plot`, `close`, `input`), titles keep them. Message strings (alerts, labels) are in neither (R3-2)."""
     source = str(prior.get("source") or "")
-    text = " ".join([str(prior.get("name") or "")] + _ASSIGNED.findall(source) + _OBJECT_KEY.findall(source)
-                    + [a or b for a, b in _STRING.findall(source)])
-    return {w for w in _vocab_words(text) if w not in _NAME_STOP and w not in _VOCAB_STOP}
+    titles, captions = _script_strings(source)
+    names = {w for w in _vocab_words(" ".join([str(prior.get("name") or "")] + titles)) if w not in _NAME_STOP}
+    plumbing = {w for w in _vocab_words(" ".join(_ASSIGNED.findall(source) + _OBJECT_KEY.findall(source)))
+                if w not in _NAME_STOP and w not in _VOCAB_STOP}
+    words = {w for w in _vocab_words(" ".join(captions)) if w not in _NAME_STOP} | plumbing
+    return names, words - names
+
+
+def _script_name_words(prior: Mapping[str, Any]) -> set:
+    """Every word of the working script's own vocabulary (`_script_vocabulary`, both sets)."""
+    names, words = _script_vocabulary(prior)
+    return names | words
 
 
 def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
@@ -10901,9 +10946,10 @@ def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
-    is the working artifact. EDIT: the words point at the script or a part of it, open by changing something, are a bare
-    setting, use the script's own vocabulary or an edit cue ("instead", "only"), or ask a question (answered about the
-    script). NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
+    is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
+    it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
+    (input and plot titles, identifiers) when they name nothing else, or ask a question (answered about the script).
+    ASK, too, when the script's own words are the only pointer AND the words name another indicator. NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
     (`_names_another_indicator`) that does not point at this script. ASK: anything else, a build verb over words nothing
     recognises included: the member is asked which they mean, with no call. Never raises (EDIT when it cannot tell)."""
     try:
@@ -10912,10 +10958,18 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         words = message.strip()
         if _NEW_CUE.search(words):
             return CARRIED_NEW
-        names_it = bool(_vocab_words(words) & _script_name_words(prior))
+        said = _vocab_words(words)
+        its_names, its_words = _script_vocabulary(prior)
+        names_it = bool(said & its_names)
         refers = bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
         if _BARE_SETTING.match(words) or undo_ask(words):
             return CARRIED_EDIT
+        if not refers and said & its_words:
+            # (re-review R3-2) a word the script uses, and nothing else pointing at it: when the words ALSO name
+            # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
+            if _names_another_indicator(words, chart, can_add):
+                return CARRIED_ASK
+            refers = True
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
             return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK
