@@ -23,7 +23,7 @@ import { planOps, collectTargets, prepareOps } from './executor'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry } from './runtime'
 import { _resetScreenerCache, loadSaved, loadMeta } from './capabilities/screener'
-import { canonSpec, STALE_EDIT } from './capabilities/savedScreens'
+import { canonSpec, STALE_EDIT, UNDO_STALE } from './capabilities/savedScreens'
 import { makeBoard } from './__fixtures__/board'
 import { _resetAgentConfig } from './agentClient'
 
@@ -477,6 +477,67 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(u.ok).toBe(false)
     expect(u.reason).toMatch(/Nothing was undone\.$/)
     expect(u.reason).not.toMatch(/may have been restored|could not be reversed/)
+  })
+
+  // ── C4: the store gives keys back in ITS order (Postgres jsonb sorts them its own way), and a different order on each
+  // read: a definition is the same definition whatever its key order, at every depth (canonSpec sorts at every depth) ──
+  it('the server returns each stored spec with its object keys REORDERED (every depth, a new order per read): the edit saves and reads back as proposed; Undo is offered and restores', async () => {
+    let n = 0
+    const reorder = (v, k) => (Array.isArray(v) ? v.map(x => reorder(x, k))
+      : v && typeof v === 'object' ? (() => { const ks = Object.keys(v); const r = k % ks.length; return Object.fromEntries([...ks.slice(r), ...ks.slice(0, r)].reverse().map(x => [x, reorder(v[x], k + 1)])) })() : v)
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      const r = await real(url, init)
+      if ((init.method || 'GET').toUpperCase() !== 'GET' || String(url) !== '/api/screener/saved-screens') return r
+      const b = await r.json(); n += 1
+      return json({ ...b, saved: b.saved.map(s => ({ ...s, spec: reorder(s.spec, n) })) })
+    })
+    const { host, env, p } = await edited()
+    const res = await commitPlan(host, p, { env })
+    expect(text(res)).not.toMatch(/didn't save as proposed|changed since/)
+    expect(res.ok).toBe(true)
+    expect(server.saved[0].spec.filters).toEqual(EDITED)
+    expect(res.undo).not.toBe(null)                                               // Undo is offered
+    const u = await undoEntry(host, res.undo)
+    expect(JSON.stringify(u)).not.toMatch(/didn't save as proposed|changed after I saved it|changed since/)
+    expect(u.ok).toBe(true)
+    expect(canonSpec(server.saved[0].spec)).toBe(canonSpec(MOMENTUM))
+    expect(n).toBeGreaterThanOrEqual(4)                                           // the reorder really ran on the reads that matter
+  })
+
+  // ── C2 (current behaviour, pinned as it is): the screen is RENAMED in another tab ──
+  it('renamed in another tab BEFORE Apply: the compare-and-set refuses (nothing written); the new name stays', async () => {
+    const { host, env, p } = await edited()
+    server.saved[0].name = 'Renamed Elsewhere'
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(false)
+    expect(res.failed[0].say).toBe(STALE_EDIT('Momentum Scan'))
+    expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(0)
+    expect(server.saved[0]).toMatchObject({ name: 'Renamed Elsewhere', spec: MOMENTUM })
+  })
+  it('renamed in another tab AFTER the compare-and-set read, before the PUT lands: the PUT carries only {spec}, so the new name stays; the edit is told saved', async () => {
+    const { host, env, p } = await edited()
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      if ((init.method || 'GET').toUpperCase() === 'PUT') server.saved[0].name = 'Renamed Elsewhere'   // lands inside the one round trip
+      return real(url, init)
+    })
+    const res = await commitPlan(host, p, { env })
+    const put = writes().filter(c => c[0] === 'PUT')
+    expect(put).toHaveLength(1)
+    expect(Object.keys(put[0][2])).toEqual(['spec'])
+    expect(server.saved[0].name).toBe('Renamed Elsewhere')                       // the other tab's rename is never overwritten
+    expect(server.saved[0].spec.filters).toEqual(EDITED)
+    // what the member is told: the edit succeeded (the read-back compares the definition, not the name), Undo offered
+    expect(res.ok).toBe(true)
+    expect(res.undo).not.toBe(null)
+    expect(text(res)).not.toMatch(/didn't save as proposed|changed since/)
+    // ...and that Undo is then refused by its own guard (the name is part of its fingerprint): nothing is put back over it
+    await loadSaved({ force: true })
+    const u = await undoEntry(host, res.undo)
+    expect(u.ok).toBe(false)
+    expect(u.reason).toBe(UNDO_STALE('Momentum Scan'))
+    expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(1)
   })
 })
 
