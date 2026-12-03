@@ -87,8 +87,8 @@
       "id": "VR-10",
       "mutant": "a histogram output does not answer a histogram claim",
       "file": "api/services/script_js_conversation.py",
-      "from": "        if hist and \"histogram\" not in types and ",
-      "to": "        if hist and ",
+      "from": "        if (hist and \"histogram\" not in types and ",
+      "to": "        if (hist and ",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
       "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
     },
@@ -98,8 +98,8 @@
       "file": "api/services/script_js_conversation.py",
       "from": " if float(n) not in hlines]",
       "to": " if False]",
-      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_reply_that_claims",
-      "expectRed": "test_THE_FINDING_a_reply_that_claims"
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_a_claim_the_program_contradicts",
+      "expectRed": "test_a_claim_the_program_contradicts"
     },
     {
       "id": "VR-12",
@@ -132,8 +132,8 @@
       "id": "VR-15",
       "mutant": "a part the built-in already draws is read as a new part",
       "file": "api/services/definition_conversation.py",
-      "from": "    return bool(stems) and not stems & parts\n",
-      "to": "    return bool(stems)\n",
+      "from": "        return stems[0] not in words_set\n",
+      "to": "        return True\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name",
       "expectRed": "test_CONTROL_the_bare_name"
     },
@@ -150,13 +150,85 @@
       "id": "VR-17",
       "mutant": "any presentation word sends a built-in away, even one it draws itself",
       "file": "api/services/definition_conversation.py",
-      "from": "    return any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))",
-      "to": "    return bool(_PRESENTATION_WORDS.search(message))",
+      "from": "    return (any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))",
+      "to": "    return (bool(_PRESENTATION_WORDS.search(message))",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name",
       "expectRed": "test_CONTROL_the_bare_name"
     },
     {
       "id": "VR-18",
+      "mutant": "a threshold that is crossed or used is read as a drawn level or signal line (re-review M1-a)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    return bool(_READ_NOT_DRAWN.search(whole))\n",
+      "to": "    return False\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_THE_REVIEW_M1_a_threshold",
+      "expectRed": "test_CONTROL_THE_REVIEW_M1_a_threshold"
+    },
+    {
+      "id": "VR-19",
+      "mutant": "a price-pane program is judged on levels (re-review M1-b)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    judge_levels = pane != \"price\" and not any(",
+      "to": "    judge_levels = not any(",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_THE_REVIEW_M1_on_a_price_pane",
+      "expectRed": "test_CONTROL_THE_REVIEW_M1_on_a_price_pane"
+    },
+    {
+      "id": "VR-20",
+      "mutant": "a price-pane program is judged on signal lines (re-review M1-b)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "(signal and pane != \"price\" and types.count",
+      "to": "(signal and types.count",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_THE_REVIEW_M1_on_a_price_pane",
+      "expectRed": "test_CONTROL_THE_REVIEW_M1_on_a_price_pane"
+    },
+    {
+      "id": "VR-21",
+      "mutant": "the repair asks a price pane to declare an hline (re-review M1-b)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "Take that sentence out, or change the program so it really draws what the",
+      "to": "Declare the hline or the pane, or change the program so it really draws what the",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_THE_REVIEW_M1_on_a_price_pane",
+      "expectRed": "test_CONTROL_THE_REVIEW_M1_on_a_price_pane"
+    },
+    {
+      "id": "VR-22",
+      "mutant": "a count of levels is read as a level at that number (re-review L1)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "+ r\")+)\\s+(?:levels?|guide\\s*lines?)\\b\"",
+      "to": "+ r\")*)\\s+(?:levels?|guide\\s*lines?)\\b\"",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
+    },
+    {
+      "id": "VR-23",
+      "mutant": "an hline price that is not a number reads as no hline (re-review L2)",
+      "file": "api/services/script_js_conversation.py",
+      "from": " and not any(o[\"type\"] == \"hline\" and o[\"price\"] is None for o in outputs)",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
+    },
+    {
+      "id": "VR-24",
+      "mutant": "the member's own level numbers keep the built-in (re-review L3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if any(float(n) not in own for n in",
+      "to": "        if False and any(float(n) not in own for n in",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_built_in_name_with_parts",
+      "expectRed": "test_THE_FINDING_a_built_in_name_with_parts"
+    },
+    {
+      "id": "VR-25",
+      "mutant": "a phrase is matched by one shared word ('line') (re-review L3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return not any(seq[i:i + n] == stems for i in range(len(seq) - n + 1))",
+      "to": "    return not set(stems) & words_set",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_built_in_name_with_parts",
+      "expectRed": "test_THE_FINDING_a_built_in_name_with_parts"
+    },
+    {
+      "id": "VR-26",
       "mutant": "a removal-only follow-up loses the library title again (class 3)",
       "file": "app/src/components/chart/builder/authoring/derivedName.js",
       "from": " && !onlyRemovedOutputs(model, before) && ",
@@ -165,7 +237,7 @@
       "expectRed": "THE FINDING"
     },
     {
-      "id": "VR-19",
+      "id": "VR-27",
       "mutant": "an edit of the maths keeps the library title (the 2026-11-18 ruling broken)",
       "file": "app/src/components/chart/builder/authoring/derivedName.js",
       "from": "  return rows.length > 0 && rows.every(",

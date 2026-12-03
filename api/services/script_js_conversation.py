@@ -174,10 +174,19 @@ _OWN_PANE_CLAIM = re.compile(
 _HISTOGRAM = re.compile(r"\bhistograms?\b", re.I)
 _SIGNAL_LINE = re.compile(r"\bsignal\s+lines?\b", re.I)
 _NUM = r"\d+(?:\.\d+)?"
+#: "levels at 30 and 70", "levels, at 30 and 70", or "the 30 and 70 levels" (two numbers or more: "2 levels" and "3
+#: levels" are a COUNT, never a level at 2 or 3: re-review of #3798, L1)
 _LEVEL_CLAIM = re.compile(
-    r"\b(?:levels?|guide\s*lines?|horizontal\s+lines?)\s+(?:at|of)\s+(" + _NUM
+    r"\b(?:levels?|guide\s*lines?|horizontal\s+lines?),?\s+(?:at|of)\s+(" + _NUM
     + r"(?:\s*(?:,|and|&|/|or)\s*" + _NUM + r")*)"
-    r"|\b(" + _NUM + r"(?:\s*(?:,|and|&|/)\s*" + _NUM + r")*)\s+(?:levels?|guide\s*lines?)\b", re.I)
+    r"|\b(" + _NUM + r"(?:\s*(?:,|and|&|/)\s*" + _NUM + r")+)\s+(?:levels?|guide\s*lines?)\b", re.I)
+#: ⭐⭐ (re-review of #3798, M1) A THRESHOLD THAT IS READ IS NOT A LINE THAT IS DRAWN: "crosses above its 30 level",
+#: "crosses its signal line", "the histogram flips", "uses RSI 14 with levels of 30 and 70 to decide". A clause that
+#: crosses, flips, uses or decides with the keyword reads it; it claims nothing drawn. ("pane below" is no reading.)
+_READ_NOT_DRAWN = re.compile(
+    r"\b(?:cross(?:es|ed|ing)?|crossovers?|flip(?:s|ped|ping)?|turns?|uses?|used|using|decides?|deciding|"
+    r"compares?|compared|comparing|tests?|tested|triggers?)\b"
+    r"|\b(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
 #: a clause says the program draws something
 _DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
                         r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
@@ -269,6 +278,12 @@ def _claimed(sentence: str, at: int) -> bool:
             and not _DENIED_AFTER.search(after))           # "a histogram is not drawn"
 
 
+def _read_not_drawn(sentence: str, at: int) -> bool:
+    """Is the keyword at ``sentence[at]`` a threshold the program READS (crossed, flipped, used to decide)?"""
+    _before, whole = _clause(sentence, at)
+    return bool(_READ_NOT_DRAWN.search(whole))
+
+
 def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
     """Each sentence of ``reply`` with a claim the program's declarations contradict, as ``{start, end, sentence,
     why}``, or []. A program whose outputs cannot be read is never judged."""
@@ -281,6 +296,10 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
     name = _program_name(source)
     types = [o["type"] for o in outputs]
     hlines = {o["price"] for o in outputs if o["type"] == "hline" and o["price"] is not None}
+    # (re-review L2) an hline whose price is not a number in the source (a setting, a list) cannot be read: no level
+    # claim is judged then. (M1-b) A price-pane program is judged on its pane only for levels and signal lines: a
+    # level or a signal line it names over the candles is a threshold it reads far more often than a line it draws.
+    judge_levels = pane != "price" and not any(o["type"] == "hline" and o["price"] is None for o in outputs)
     problems: List[Dict[str, Any]] = []
     for start, end, sentence in sentences_of(reply):
         whys: List[str] = []
@@ -288,13 +307,15 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
         if own and pane == "price" and _claimed(sentence, own.start()):
             whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
         hist = _HISTOGRAM.search(sentence)
-        if hist and "histogram" not in types and "histogram" not in name and _claimed(sentence, hist.start()):
+        if (hist and "histogram" not in types and "histogram" not in name and _claimed(sentence, hist.start())
+                and not _read_not_drawn(sentence, hist.start())):
             whys.append("declares no histogram output")
         signal = _SIGNAL_LINE.search(sentence)
-        if signal and types.count("line") < 2 and "signal" not in name and _claimed(sentence, signal.start()):
+        if (signal and pane != "price" and types.count("line") < 2 and "signal" not in name
+                and _claimed(sentence, signal.start()) and not _read_not_drawn(sentence, signal.start())):
             whys.append("declares no second line for a signal line")
-        for lv in _LEVEL_CLAIM.finditer(sentence):
-            if not _claimed(sentence, lv.start()):
+        for lv in _LEVEL_CLAIM.finditer(sentence) if judge_levels else ():
+            if not _claimed(sentence, lv.start()) or _read_not_drawn(sentence, lv.start()):
                 continue
             missing = [float(n) for n in re.findall(_NUM, lv.group(1) or lv.group(2) or "") if float(n) not in hlines]
             if missing:
@@ -344,8 +365,9 @@ def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
 def reply_fidelity_repair(problems: List[Dict[str, Any]]) -> str:
     """The repair a reply that contradicts its program is sent back with."""
     said = " ".join(f"The reply says \"{p['sentence'][:200]}\", but the program {p['why']}." for p in problems[:3])
-    return (f"[js:reply-fidelity] {said} Either draw what the reply says (declare the output, the hline or the pane), or "
-            "take that sentence out: the reply says only what the program draws.")
+    # (re-review M1-b) never "declare the hline / the pane": on a price pane that is a line at a price of 30
+    return (f"[js:reply-fidelity] {said} Take that sentence out, or change the program so it really draws what the "
+            "sentence says: the reply says only what the program draws.")
 
 
 def reads_problem(source: str) -> Optional[str]:

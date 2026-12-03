@@ -7284,19 +7284,47 @@ def _part_stem(word: str) -> str:
     return "shade" if w.startswith("shad") else w.rstrip("s")
 
 
-def _built_in_parts(entry: Any) -> set:
-    """The stems of what a built-in draws: the words of its names, its setting, its `what`, and `BUILT_IN_PARTS`."""
+#: ⭐⭐ (re-review of #3798, L3) the levels a built-in draws itself, by entry id: "levels at 0.2 and 0.8" on %B are the
+#: member's own numbers (a custom build), "levels at 0 and 1" are the built-in's
+BUILT_IN_LEVELS: Mapping[str, Tuple[float, ...]] = {
+    "builtin_bollinger_percent_b": (0.0, 1.0),
+    "mansfield_relative_strength": (0.0,),
+}
+_LEVELS_AT = re.compile(r"\b(?:levels?|lines?|guide\s*lines?)\s+(?:at|of)\s+(-?\d+(?:\.\d+)?(?:\s*(?:,|and|&|/|or)\s*"
+                        r"-?\d+(?:\.\d+)?)*)", re.I)
+
+
+def _built_in_parts(entry: Any) -> Tuple[List[str], set]:
+    """What a built-in draws: the stems of its names, its setting and its `what` IN ORDER (a phrase of several words is
+    matched whole against them), and every one of those stems with `BUILT_IN_PARTS` as a set (one word)."""
     e = entry if isinstance(entry, Mapping) else {}
     b = named_indicators.built_in(e) or {}
     setting = named_indicators.built_in_setting(e) or {}
     own = " ".join(str(x) for x in (e.get("name"), b.get("name"), b.get("what"), setting.get("label")) if x)
-    return {_part_stem(w) for w in re.findall(r"[A-Za-z]+", own)} | set(BUILT_IN_PARTS.get(e.get("id"), ()))
+    seq = [_part_stem(w) for w in re.findall(r"[A-Za-z]+", own)]
+    return seq, set(seq) | set(BUILT_IN_PARTS.get(e.get("id"), ()))
 
 
-def _beyond_built_in(words: str, parts: set) -> bool:
-    """Do the part words name something the built-in does not draw? ("at" says nothing; "lines at" is the line part.)"""
-    stems = {_part_stem(w) for w in re.findall(r"[A-Za-z]+", words)} - {"at"}
-    return bool(stems) and not stems & parts
+def _beyond_built_in(words: str, parts: Tuple[List[str], set]) -> bool:
+    """Do the part words name something the built-in does not draw? One word is looked up; a phrase ("signal line",
+    "trend line") must appear WHOLE in what the built-in draws, never by one shared word ("line"). "at" says nothing."""
+    seq, words_set = parts
+    stems = [_part_stem(w) for w in re.findall(r"[A-Za-z]+", words) if w.lower() != "at"]
+    if not stems:
+        return False
+    if len(stems) == 1:
+        return stems[0] not in words_set
+    n = len(stems)
+    return not any(seq[i:i + n] == stems for i in range(len(seq) - n + 1))
+
+
+def _numbers_beyond_built_in(message: str, entry: Any) -> bool:
+    """Does the request name levels at numbers the built-in does not draw ("levels at 0.2 and 0.8" on %B)?"""
+    own = set(BUILT_IN_LEVELS.get((entry or {}).get("id") if isinstance(entry, Mapping) else None, ()))
+    for m in _LEVELS_AT.finditer(message):
+        if any(float(n) not in own for n in re.findall(r"-?\d+(?:\.\d+)?", m.group(1))):
+            return True
+    return False
 
 
 def asks_more_than_built_in(message: Any, entry: Any) -> bool:
@@ -7305,7 +7333,8 @@ def asks_more_than_built_in(message: Any, entry: Any) -> bool:
     if not isinstance(message, str):
         return False
     parts = _built_in_parts(entry)
-    return any(_beyond_built_in(m.group(1), parts) for m in _COMPOUND_PART.finditer(message))
+    return (any(_beyond_built_in(m.group(1), parts) for m in _COMPOUND_PART.finditer(message))
+            or _numbers_beyond_built_in(message, entry))
 
 
 def customises_beyond_built_in(message: Any, entry: Any) -> bool:
@@ -7315,7 +7344,8 @@ def customises_beyond_built_in(message: Any, entry: Any) -> bool:
     if not isinstance(message, str):
         return False
     parts = _built_in_parts(entry)
-    return any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))
+    return (any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))
+            or _numbers_beyond_built_in(message, entry))
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:

@@ -214,6 +214,10 @@ RSI_OWN = """indicator({
 """
 
 
+MARKERS = ("indicator({ name: 'Cross marks', pane: '%s', outputs: { up: { type: 'marker', label: 'Cross up', "
+           "position: 'below' } }, compute(bar) { return {} } })")
+RSI_SETTING_LEVEL = ("indicator({ name: 'RSI', pane: 'own', inputs: { ob: { type: 'float', default: 70 } }, outputs: { "
+                     "rsi: { type: 'line' }, ob: { type: 'hline', price: OB } }, compute(bar) { return {} } })")
 MACD_FULL = ("indicator({ name: 'MACD', pane: 'own', outputs: { m: { type: 'line', label: 'MACD' }, "
              "s: { type: 'line', label: 'Signal' }, h: { type: 'histogram', label: 'Hist' } }, compute(bar) { return {} } })")
 MACD_ONE = ("indicator({ name: 'MACD', pane: 'own', outputs: { m: { type: 'line', label: 'MACD' } }, "
@@ -228,7 +232,7 @@ def test_THE_FINDING_a_reply_that_claims_a_pane_levels_and_a_line_the_program_la
     problems = sjs.reply_fidelity_problems(FAKED, DIVERGENCE)
     assert [p["sentence"] for p in problems] == ["RSI itself is drawn in its own pane below with the 30 and 70 levels."]
     why = problems[0]["why"]
-    assert "pane: 'price'" in why and "no hline at 30 or 70" in why
+    assert "pane: 'price'" in why                      # (a price pane is judged on its pane: re-review M1-b)
 
 
 def test_the_program_declarations_are_read_off_the_source():
@@ -258,9 +262,41 @@ def test_the_program_declarations_are_read_off_the_source():
     ("Open the settings to add levels at 30 and 70.", MACD_ONE, "an offer"),
     ("The MACD line shows momentum; a histogram is not drawn.", MACD_ONE, "a denial after the word"),
     ("The 1.5 multiple is fixed. It shows the MACD line.", MACD_ONE, "a decimal is not a sentence end"),
+    # (re-review L1) a count of levels is a count, never a level at 2 or 3
+    ("It draws 2 levels, at 30 and 70.", RSI_OWN, "the count is no price; 30 and 70 are declared"),
+    ("It shows 3 levels.", RSI_OWN, "a count"),
+    # (re-review L2) an hline whose price is a setting cannot be read: no level claim is judged
+    ("It draws levels at 80 and 20.", RSI_SETTING_LEVEL, "an hline price that is not a number"),
 ])
 def test_CONTROL_what_the_fidelity_check_leaves_alone(reply, source, why):
     assert sjs.reply_fidelity_problems(reply, source) == [], why
+
+
+# (re-review of #3798, M1) a threshold or a crossed line is READ, never a drawn level or signal line: on marker
+# programs over the candles AND in their own pane
+CROSSES = [
+    "It marks each bar where RSI crosses above its 30 level.",
+    "A marker is drawn when RSI crosses back above the 30 level.",
+    "It marks crosses of RSI with the oversold level at 30.",
+    "A marker shows where the MACD crosses its signal line.",
+    "Markers mark each bar where MACD crosses above its 9-bar signal line.",
+    "It marks bullish crosses of the MACD and its signal line on the candles.",
+    "It marks where the MACD histogram flips from negative to positive.",
+    "It uses RSI 14 with levels of 30 and 70 to decide a cross.",
+]
+
+
+@pytest.mark.parametrize("pane", ["price", "own"])
+@pytest.mark.parametrize("reply", CROSSES)
+def test_CONTROL_THE_REVIEW_M1_a_threshold_read_is_not_a_line_drawn(reply, pane):
+    assert sjs.reply_fidelity_problems(reply, MARKERS % pane) == [], (pane, reply)
+
+
+def test_CONTROL_THE_REVIEW_M1_on_a_price_pane_no_level_or_signal_line_is_judged_and_the_repair_never_asks_for_one():
+    for reply in ("Levels at 30 and 70 are shown.", "It draws a signal line too."):
+        assert sjs.reply_fidelity_problems(reply, MARKERS % "price") == [], reply
+    repair = sjs.reply_fidelity_repair([{"sentence": "x", "why": "y"}])
+    assert "hline" not in repair and "pane" not in repair
 
 
 @pytest.mark.parametrize("reply, source, needles", [
@@ -330,6 +366,10 @@ def test_CONTROL_an_honest_reply_ships_in_one_script_call(conv, clean_env, model
     "52 week high low with markers",
     "dollar volume plus alerts on spikes",
     "atr bands in green",                                   # a colour the built-in does not draw
+    # (re-review L3) the member's own numbers, and a phrase matched whole (never by the shared word "line")
+    "bollinger %b with levels at 0.2 and 0.8",
+    "chaikin oscillator with a signal line",
+    "uct relative strength with a trend line",
     "Bollinger %B as a histogram, green above 1, with dashed lines at 0 and 1",   # the 2026-11-26 ruling stands
 ])
 def test_THE_FINDING_a_built_in_name_with_parts_joined_to_it_is_the_members_own_build(words):
