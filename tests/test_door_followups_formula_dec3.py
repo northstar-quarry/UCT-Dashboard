@@ -176,7 +176,8 @@ def _prior(text, tree=None):
 
 def test_ITEM3_the_previous_one_with_no_value_named_is_no_earlier_value():
     for text in ("The previous one is replaced.", "The previous ones are removed.",
-                 "The line replaces the previous one."):                 # (re-review H1) a thing of the chart
+                 "The line replaces the previous one.",                  # (re-review H1) a thing of the chart
+                 "The new box replaces the previous one."):              # (delta check) a drawn thing
         assert not dc.says_a_prior_value(text)
         assert refused_by(dc.check_prior_reads, _prior(text), "levels", ft.DAILY) is None
 
@@ -238,6 +239,8 @@ def test_ITEM4_a_paraphrased_average_ask_never_lets_a_count_of_changes_through(m
 def test_ITEM4_an_explicit_count_of_changes_wins_over_the_word_release():
     assert rc.refused(SAYS_CHANGES, message="the 3 changes before the last release") is None
     assert rc.refused(SAYS_CHANGES, message="average of the last 3 changes over the past 12 months") is None
+    # (delta check of #3806) CONTROL: "most recent" between the count and "changes" is still a count of changes
+    assert rc.refused(SAYS_CHANGES, message="average of the 3 most recent changes over the past 12 months") is None
     # CONTROLS: the Sahm rule never; releases without a count of changes still refused
     assert rc.refused(SAYS_CHANGES, message="sahm rule: the 3 changes before the last release") is not None
     assert rc.refused(SAYS_CHANGES, message="average of the last 3 releases") is not None

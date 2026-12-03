@@ -2507,7 +2507,9 @@ _PRIOR_NOT_A_VALUE = frozenset((
     # (re-review of #3791, N2) the indicator's own parts and the conversation's, never a bar's value
     "indicator", "indicators", "study", "name", "chart", "attempt", "example", "plot", "default", "defaults", "formula",
     "style", "instruction", "instructions", "rule", "arrow", "output", "alert", "marker", "label", "knowledge",
-    "behaviour", "behavior", "conversation", "script"))
+    "behaviour", "behavior", "conversation", "script",
+    # (delta check of #3806) drawn things of the chart: "the new box replaces the previous one"
+    "box", "signal", "drawing", "object"))
 #: the unit of an earlier word: "the prior day" is itself the earlier bar; "the prior day's X" is about X
 _PRIOR_UNITS = frozenset(("day", "days", "session", "sessions", "bar", "bars", "candle", "candles", "week", "weeks",
                           "month", "months", "period", "periods"))
@@ -3515,7 +3517,9 @@ _ASKS_RELEASES = re.compile(
 #: (re-review M2) only the reads counted: "(the) (last) 3 changes", no word between the count and "changes" ("the 2
 #: biggest moves", "one month moves" and "two different values" count nothing the build reads)
 _ASKS_N_CHANGES = re.compile(
-    r"\b(?:the\s+)?(?:(?:last|latest|past|previous|prior)\s+)?" + _N_WORD + r"\s+changes\b", re.I)
+    r"\b(?:the\s+)?(?:(?:last|latest|past|previous|prior)\s+)?" + _N_WORD
+    # (delta check of #3806) "the 3 most recent changes", "3 latest changes": still only the changes counted
+    + r"\s+(?:most\s+recent\s+|latest\s+|last\s+)?changes\b", re.I)
 #: A member's request for the figure's CHANGES.
 _ASKS_CHANGES = re.compile(r"\bchang(?:e|es|ed)\b|\bmov(?:e|es|ed)\b|\bdifferent\s+values?\b", re.I)
 _CHANGE_WORD = r"(?:chang(?:e|es|ed)|mov(?:e|es|ed)|different\s+values?)"
