@@ -328,6 +328,106 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(server.saved[0].spec.filters).toEqual([{ key: 'price', op: 'gt', min: 99 }])
     expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(1)
   })
+
+  // ── A WRITE THAT LANDED is never called "nothing changed": the read-back after a successful PUT can fail (GET 5xx or the
+  // network), and a PUT that never got an answer may still have been written. An HTTP error ANSWER stays a clean failure. ──
+  const EDITED = [{ key: 'adr_pct', op: 'gt', min: 5 }, { key: 'price', op: 'gt', min: 50 }]
+  const UNCONFIRMED_SAVE = "“Momentum Scan” was saved, but I couldn't read it back to confirm it. Open it in the Screener to check."
+  const UNCONFIRMED_UNDO = "“Momentum Scan” was restored, but I couldn't read it back to confirm it. Open it in the Screener to check."
+  const MAYBE_SAVED = '“Momentum Scan” may have been saved — I lost the connection before UCT confirmed it. Open it in the Screener to check.'
+  const MAYBE_RESTORED = '“Momentum Scan” may have been restored — I lost the connection before UCT confirmed it. Open it in the Screener to check.'
+  // the harness server, with ONE fault armed: `afterPut` fails the next GET after a successful PUT; `put` fails the next PUT
+  const arm = (fault) => {
+    const real = globalThis.fetch
+    let armed = true; let putDone = false
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      const m = (init.method || 'GET').toUpperCase(); const u = String(url)
+      if (armed && m === 'PUT' && fault.put) {
+        armed = false
+        if (fault.put === 'http500') { calls.push([m, u, JSON.parse(init.body)]); return json({ detail: 'boom' }, 500) }
+        if (fault.put === 'networkAfterWrite') await real(url, init)          // the server wrote; the answer never arrived
+        throw new TypeError('Failed to fetch')
+      }
+      if (armed && m === 'GET' && putDone && u === '/api/screener/saved-screens') {
+        armed = false; calls.push([m, u, null])
+        if (fault.afterPut === 'network') throw new TypeError('Failed to fetch')
+        return json({ detail: 'upstream' }, 502)
+      }
+      const r = await real(url, init)
+      if (m === 'PUT' && r.ok) putDone = true
+      return r
+    })
+  }
+  const edited = async () => {
+    await run('7', [F('price', 'gt', 50)])
+    return plan([op('7')])
+  }
+  const text = (res) => JSON.stringify(res)
+
+  it.each(['http502', 'network'])('READ-BACK fails once after a successful PUT (%s): the screen WAS saved — the member is told so, never "nothing was left changed"; no Undo', async (how) => {
+    const { host, env, p } = await edited()
+    arm({ afterPut: how })
+    const res = await commitPlan(host, p, { env })
+    expect(server.saved[0].spec.filters).toEqual(EDITED)                          // the write landed
+    expect(res.ok).toBe(false)
+    expect(res.undo).toBe(null)
+    expect(text(res)).not.toMatch(/nothing was left changed/i)
+    expect(String(res.failed[0].say).startsWith(UNCONFIRMED_SAVE)).toBe(true)
+    expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(1)
+  })
+  it.each(['http502', 'network'])('Undo: READ-BACK fails once after the restoring PUT (%s): the screen WAS restored — told so, never "Nothing was undone."', async (how) => {
+    const { host, env, p } = await edited()
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(true)
+    arm({ afterPut: how })
+    const u = await undoEntry(host, res.undo)
+    expect(server.saved[0].spec).toEqual(MOMENTUM)                                // the restore landed
+    expect(u.ok).toBe(false)
+    expect(u.reason).not.toMatch(/Nothing was undone/i)
+    expect(u.reason.startsWith(UNCONFIRMED_UNDO)).toBe(true)
+    expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(2)
+  })
+  it.each([['the server wrote', 'networkAfterWrite', EDITED], ['the server never saw it', 'network', MOMENTUM.filters]])('the PUT gets NO answer (network reject; %s): ambiguous — "may have been saved", never "nothing was left changed"; no Undo', async (_w, fault, after) => {
+    const { host, env, p } = await edited()
+    arm({ put: fault })
+    const res = await commitPlan(host, p, { env })
+    expect(server.saved[0].spec.filters).toEqual(after)
+    expect(res.ok).toBe(false)
+    expect(res.undo).toBe(null)
+    expect(text(res)).not.toMatch(/nothing was left changed/i)
+    expect(String(res.failed[0].say).startsWith(MAYBE_SAVED)).toBe(true)
+  })
+  it('the PUT is ANSWERED with HTTP 500: a clean failure — nothing was left changed, the screen as it was', async () => {
+    const { host, env, p } = await edited()
+    arm({ put: 'http500' })
+    const res = await commitPlan(host, p, { env })
+    expect(server.saved[0].spec).toEqual(MOMENTUM)
+    expect(res.ok).toBe(false)
+    expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
+    expect(text(res)).not.toMatch(/may have been saved|could not be reversed/)
+  })
+  it.each([['the server wrote', 'networkAfterWrite', MOMENTUM.filters], ['the server never saw it', 'network', EDITED]])('Undo: the restoring PUT gets NO answer (network reject; %s): "may have been restored", never "Nothing was undone."', async (_w, fault, after) => {
+    const { host, env, p } = await edited()
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(true)
+    arm({ put: fault })
+    const u = await undoEntry(host, res.undo)
+    expect(server.saved[0].spec.filters).toEqual(after)
+    expect(u.ok).toBe(false)
+    expect(u.reason).not.toMatch(/Nothing was undone/i)
+    expect(u.reason.startsWith(MAYBE_RESTORED)).toBe(true)
+  })
+  it('Undo: the restoring PUT is ANSWERED with HTTP 500: a clean failure — "Nothing was undone.", the edit stays', async () => {
+    const { host, env, p } = await edited()
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(true)
+    arm({ put: 'http500' })
+    const u = await undoEntry(host, res.undo)
+    expect(server.saved[0].spec.filters).toEqual(EDITED)
+    expect(u.ok).toBe(false)
+    expect(u.reason).toMatch(/Nothing was undone\.$/)
+    expect(u.reason).not.toMatch(/may have been restored|could not be reversed/)
+  })
 })
 
 // ── the BROWSER twin of tests/test_uct_agent_args_live_shapes.py (the agentW11RepairA pattern): the same list, one file ──
