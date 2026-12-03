@@ -55,29 +55,6 @@ export function registerMember(scope, group, id, member) {
 }
 
 /**
- * (2026-11-28, the 'stale' refusal; review of #3082) BEFORE A PRESS IS DECIDED, bring the members' stale shadows
- * current, ALL OR NONE: every member is asked first (`member.freshenWould(sym)`: refused 'stale' now, and a flip once
- * current: 'freshen'; a flip as it is: 'flip'), and only when EVERY member flips (as it is or once current) does each
- * stale one run `member.freshen(sym)` (its shadow's
- * waiting re-render, in this task). The group's decision is all-or-nothing, so freshening some members and not others
- * would pay for re-renders and still take the round. A member without the methods answers no. Returns whether it ran.
- */
-export function freshenGroup(scope, group, sym) {
-  if (!scope || !group || !sym) return false
-  const members = _groupsOf(scope).get(group)
-  if (!members || !members.size) return false
-  const need = []
-  for (const m of members.values()) {
-    let w = false
-    try { w = typeof m.freshenWould === 'function' ? m.freshenWould(sym) : false } catch { w = false }
-    if (w !== 'flip' && w !== 'freshen') return false   // one member would not flip: freshen none
-    if (w === 'freshen') need.push(m)
-  }
-  for (const m of need) { try { m.freshen(sym) } catch { /* the decision below refuses what is still stale */ } }
-  return need.length > 0
-}
-
-/**
  * ⭐ (2026-11-21, the cold switch) START EVERY MEMBER'S DEVICE READ NOW, in the key press, before the decision
  * and before any chart renders the request (`member.prime(sym)`, optional; a throw is ignored). A copy the device
  * client already holds lands synchronously, so the decision can show it in this task; otherwise the read is in
@@ -124,14 +101,10 @@ export function observeGroupSwitches(observer) { _observer = observer || null }
 /** THE KEY PRESS, in the order it must run (the board's setGroupSym calls this one function): every member's
  *  device read starts (primeGroup), THEN the group decides (decideGroupShow), so a copy the device already holds
  *  can be shown in this task. Returns the decision's answer. */
-// `freshen` false: a write that is not a press (a deep link applied from an effect): no stale shadow is brought current
-export function beginGroupSwitch(scope, group, sym, { freshen = true } = {}) {
+export function beginGroupSwitch(scope, group, sym) {
   const o = scope && group && sym ? _observer : null
   if (o) { try { o.press(scope, group, sym, _groupsOf(scope).get(group) || null) } catch { /* a measurement only */ } }
   primeGroup(scope, group, sym)
-  // (2026-11-28, the 'stale' refusal) the members' stale shadows are brought current first, all or none (freshenGroup),
-  // so the decision below (and the render's) sees the passes they just reported
-  if (freshen) freshenGroup(scope, group, sym)
   const decided = decideGroupShow(scope, group, sym)
   if (o && decided) { try { o.decided(group, sym) } catch { /* a measurement only */ } }
   return decided

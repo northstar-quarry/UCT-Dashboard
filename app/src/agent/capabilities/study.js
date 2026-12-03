@@ -12,7 +12,7 @@
 // Registered ONLY when /config says `study: true` (UCT_AGENT_STUDY=1 and this admin listed, S4-1) AND the server
 // serves both kinds: for every other caller the manifest is byte for byte what it was. No fast path, no word list: the
 // model chooses these through the catalog (planner v2's `history` domain tool lists them; the phrase freeze is unchanged).
-import { registerCapability } from '../capabilities'
+import { registerCapability, registerDomainGate } from '../capabilities'
 import * as agentClient from '../agentClient'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
@@ -38,6 +38,12 @@ export function studyArmed() {
   try { return studyServed() === true } catch { return false }
 }
 
+// the `study` domain's gate (capabilities.js registerDomainGate): study.* REGISTERED and armed. While it reads true, a
+// capability's fixed decline words for a limitation that studies lift (`yields: { to: 'study' }`, e.g. history.afterEvent's
+// breadth / earnings line) are never used, and discovery's planned historical topics count as delivered (2026-12-02 live:
+// an armed admin's study question was declined as not available / planned)
+registerDomainGate('study', () => registered && studyArmed())
+
 const NO_TURN = "I couldn't run that: this needs the Agent's turn, which wasn't available."
 
 /** The member's view of one shown table (present.page: {columns: [{key, type, unit}], rows: [{key: value}]}). */
@@ -45,6 +51,19 @@ function tableOf(t) {
   if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) return null
   const cols = t.columns.filter(c => c && typeof c.key === 'string').map(c => ({ key: c.key, label: c.key }))
   return { columns: cols, rows: t.rows.slice(0, MAX_TABLE_ROWS).map(r => Object.fromEntries(cols.map(c => [c.key, r?.[c.key] ?? null]))) }
+}
+
+/** The symbols a plan ACTUALLY reads, in plan order: every series reference's `key.symbol` and every step's `args.symbols`.
+ *  The planner may stand an ETF in for an index ("the S&P 500" -> SPY, study/guide.py RULE), so the member's answer always
+ *  names what was studied (2026-12-02 review F2). Value-free: tickers the model wrote, never a market value. */
+export function symbolsStudied(plan) {
+  const out = []
+  const add = (s) => { if (typeof s === 'string' && /^[A-Z][A-Z0-9.]{0,9}$/.test(s) && !out.includes(s)) out.push(s) }
+  for (const n of Array.isArray(plan?.nodes) ? plan.nodes : []) {
+    for (const ref of Object.values(n?.in && typeof n.in === 'object' ? n.in : {})) add(ref?.key?.symbol)
+    for (const s of Array.isArray(n?.args?.symbols) ? n.args.symbols : []) add(s)
+  }
+  return out
 }
 
 /** study.run: ONE isolated read; the member's answer plus the value-free refs of the stored results. */
@@ -60,7 +79,8 @@ export async function answerStudy(args) {
     return `${why}. No figure is stated.`
   }
   const a = env.data.answer
-  const lines = [a.header, a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
+  const studied = symbolsStudied(plan)
+  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
   const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
   const table = tableOf((a.tables || [])[0])
   return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), studyRefs }

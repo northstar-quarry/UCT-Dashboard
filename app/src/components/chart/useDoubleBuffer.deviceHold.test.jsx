@@ -6,7 +6,7 @@
 //      hidden chart's own key, as a read only (`peekOnly`)
 //   H2 'stale': refused 'device-hold', the normal switch; never a flip
 //   H3 'ext-hours': refused the same way
-//   H4 the press's own early look (flipReady.freshenWould) agrees: it never promises a flip the press refuses
+//   H4 the handoff's early look (flipReady.flipReadyFor) agrees: it never promises a flip the press refuses
 //   H5 the rule throwing is no refusal and no crash (a proof never costs a press)
 //   H6 nothing asked when the press is refused before (no hidden layer on the row)
 //   (the rule itself, on the real store: data/barStore/prefetch.tailDevice.test.js T3)
@@ -37,7 +37,7 @@ const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const { __resetTfHabitForTests } = await import('./tfHabit')
-const { freshenWould } = await import('./flipReady')
+const { flipReadyFor } = await import('./flipReady')
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -51,7 +51,7 @@ let panes
 let last = null
 const SCOPE = {}, MEMBER = {}
 function Widget(props) {
-  const v = useDoubleBuffer({ eligible: true, tf: '5', tfBar: ['5', '60', 'D'], layers: 4, settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
+  const v = useDoubleBuffer({ eligible: true, tf: '5', tfBar: ['5', '60', 'D'], settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
   React.useLayoutEffect(() => { last = v })
   return null
 }
@@ -112,9 +112,9 @@ describe('useDoubleBuffer: a flip asks the device rule the switch asks', () => {
 
   it('H4 the early look agrees: no flip promised while the copy is held back', () => {
     ready()
-    expect(freshenWould(MEMBER, 'CCC'), 'CONTROL').toBe('flip')
+    expect(flipReadyFor(MEMBER, 'CCC'), 'CONTROL').toBe(true)
     HOLD.answer = 'stale'
-    expect(freshenWould(MEMBER, 'CCC')).toBe(false)
+    expect(flipReadyFor(MEMBER, 'CCC')).toBe(false)
   })
 
   it('H5 the rule throwing is no refusal', () => {
