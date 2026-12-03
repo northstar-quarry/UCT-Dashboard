@@ -327,7 +327,8 @@ def test_an_unreadable_catalogue_is_an_empty_one(monkeypatch, tmp_path):
         monkeypatch.undo()
         for cached in (names._file, names.catalogue, names._spellings):
             cached.cache_clear()
-    assert len(names.catalogue()) >= 90    # (lane L1, 2026-12-01: fifteen rows joined the checked library)
+    # (lane L1, 2026-12-01: fifteen rows joined the checked library; 2026-12-03, checked smoothing recipes: six more)
+    assert len(names.catalogue()) >= 85
 
 
 # ═══ 4. the weekly owner report ══════════════════════════════════════════════
