@@ -51,7 +51,15 @@ CHUNK = 150
 ENTRY_RULE = "next_session_close"
 #: Classification facts taken from TODAY's row (they rarely change; the receipt says they are today's).
 STATIC_COLUMNS = ("security_type", "is_etf", "sector", "industry", "exchange", "country", "ipo_date", "company",
-                  "theme", "is_leveraged")
+                  "theme", "is_leveraged",
+                  # owner 12-03 (Earnings Momentum never ran on a past day): today's flags, disclosed (OPTIONS_NOTE)
+                  "optionable", "shortable")
+OPTIONS_NOTE = "Optionable and shortable are today's flags, not that day's."
+#: Columns that exist only DURING a live session (live_tier). On a past day they are blank, exactly as after the
+#: close, so a typed group that falls back from them (saved_screens._live_volume_or_nightly: "live volume when there
+#: is any, last session's otherwise") reads that day's full-session value -- the screen's own after-hours meaning.
+#: A plain criterion on one of them is still refused (it would only ever be blank).
+LIVE_SESSION_BLANK = frozenset({"rvol_live"})
 #: Columns `build_row` stamps from the wall clock or from today's side data: never history.
 TODAY_ONLY = frozenset({
     "ticker", "snapshot_date", "built_at", "bars_asof", "pt_upside_pct", "pattern_entry_dist_pct",
@@ -208,10 +216,38 @@ def refusals(spec: dict, history_columns) -> list:
     from . import filters as scr_filters
     cols = set(history_columns or ())
     out = []
+    # typed (AND / OR) groups (owner 12-03: 52-Week Breakout on Volume never ran on a past day): every leaf is a
+    # criterion like any other; a live-session-only column inside a group is blank, as after the close
     if (spec or {}).get("logic"):
-        out.append({"key": "logic", "label": "Typed criteria", "reason": "typed (AND / OR) criteria can't be run on a past day yet"})
+        from . import logic as _logic
+        if not _logic.is_enabled():
+            out.append({"key": "logic", "label": "Typed criteria", "reason": _logic.DISABLED_SENTENCE})
+        else:
+            for leaf in _logic.leaves(spec["logic"]):
+                meta = scr_filters.FILTERS.get(leaf.get("key"))
+                if not meta:
+                    out.append({"key": leaf.get("key"), "label": leaf.get("key"), "reason": "unknown criterion"})
+                    continue
+                need = [meta["column"]]
+                if leaf.get("other"):
+                    other = scr_filters.FILTERS.get(leaf["other"])
+                    need.append(other["column"] if other else leaf["other"])
+                if [c for c in need if c not in cols and c not in LIVE_SESSION_BLANK]:
+                    out.append({"key": leaf.get("key"), "label": meta.get("label") or leaf.get("key"),
+                                "reason": "we hold no history of it yet, so it can't be measured on a past day"})
+    # a ranked scan (UCT 50): the screener's own weighted percentile over that day's rows, when every criterion has
+    # history
     if (spec or {}).get("rank"):
-        out.append({"key": "rank", "label": "Ranking", "reason": "a ranked scan reads ratings we hold no history of"})
+        from . import ranking
+        try:
+            rank = ranking.parse(spec["rank"])
+        except Exception as e:                                         # noqa: BLE001
+            rank = None
+            out.append({"key": "rank", "label": "Ranking", "reason": str(e) or "the ranking could not be read"})
+        for c in (rank or {}).get("criteria") or []:
+            if c["column"] not in cols:
+                out.append({"key": c.get("key") or c["column"], "label": c.get("label") or c["column"],
+                            "reason": "we hold no history of it yet, so it can't be ranked on a past day"})
     for f in (spec or {}).get("filters") or []:
         key = f.get("key")
         if key in UNSUPPORTED_KEYS:
@@ -294,32 +330,76 @@ def _closes(tickers: list, sessions: list) -> dict:
     return out
 
 
-def evaluate(spec: dict, rows: dict) -> list:
-    """The tickers that pass the scan's filters, in its sort order: the screener's OWN WHERE
-    (`query.build_where`) over an in-memory `screener_rows` holding just the columns the scan reads."""
-    from . import query, filters as scr_filters
-    want = []
-    for f in (spec or {}).get("filters") or []:
+def spec_columns(spec: dict) -> list:
+    """Every screener column a scan READS, in first-seen order: its flat criteria (and their `other` sides), the
+    leaves of its typed groups, its rank criteria and its sort key."""
+    from . import filters as scr_filters
+    spec = spec or {}
+    leaves = list(spec.get("filters") or [])
+    if spec.get("logic"):
+        from . import logic as _logic
+        leaves += _logic.leaves(spec["logic"])
+    out = []
+
+    def add(col):
+        if col and col not in out:
+            out.append(col)
+    for f in leaves:
         for k in (f.get("key"), f.get("other")):
             m = scr_filters.FILTERS.get(k) if k else None
-            if m and m["column"] not in want:
-                want.append(m["column"])
-    sort = (spec or {}).get("sort") or {}
+            if m:
+                add(m["column"])
+    if spec.get("rank"):
+        from . import ranking
+        try:
+            for c in (ranking.parse(spec["rank"]) or {}).get("criteria") or []:
+                add(c["column"])
+        except Exception:                                              # noqa: BLE001
+            pass
+    sort = spec.get("sort") or {}
+    if sort.get("key"):
+        add(scr_filters.FILTERS.get(sort["key"], {}).get("column"))
+    return out
+
+
+def evaluate(spec: dict, rows: dict) -> list:
+    """The tickers that pass the scan, in its order: the screener's OWN WHERE (`query.build_where`, and for typed
+    groups `logic.to_sql` over the same) on an in-memory `screener_rows` holding just the columns the scan reads.
+    A ranked scan (`rank`) keeps the rows holding every rank criterion and orders them by the screener's own
+    weighted percentile (`ranking.score_expr`) over that day's matches, top N."""
+    from . import query, filters as scr_filters
+    spec = spec or {}
+    cols = ["ticker", *[c for c in spec_columns(spec) if c != "ticker"]]
+    sort = spec.get("sort") or {}
     sort_col = scr_filters.FILTERS.get(sort.get("key"), {}).get("column") if sort.get("key") else None
-    if sort_col and sort_col not in want:
-        want.append(sort_col)
-    cols = ["ticker", *[c for c in want if c != "ticker"]]
     mem = sqlite3.connect(":memory:")
     try:
         mem.execute(f"CREATE TABLE screener_rows ({', '.join(_q(c) for c in cols)})")
         data = json.dumps([[t, *[_sql_val(r.get(c)) for c in cols[1:]]] for t, r in rows.items()])
         picks = ", ".join(f"json_extract(value, '$[{i}]')" for i in range(len(cols)))
         mem.execute(f"INSERT INTO screener_rows SELECT {picks} FROM json_each(?)", (data,))
-        where, params = query.build_where((spec or {}).get("filters") or [], None, None, conn=mem)
-        order = (f" ORDER BY {_q(sort_col)} IS NULL, {_q(sort_col)} {'ASC' if sort.get('dir') == 'asc' else 'DESC'}"
-                 if sort_col else "")
-        # `build_where` hands back " WHERE …" (or "" for no filters), ready to append
-        raw = _one_step(mem, f"SELECT json_group_array(ticker) FROM (SELECT ticker FROM screener_rows{where or ''}{order})", params)
+        where, params = query.build_where(spec.get("filters") or [], None, None, conn=mem)
+        where = where or ""
+        if spec.get("logic"):
+            from . import logic as _logic
+            group_sql, group_params = _logic.to_sql(spec["logic"], lambda leaf: query.build_where([leaf], None, None, conn=mem))
+            where = f"{where}{' AND ' if where.strip() else ' WHERE '}{group_sql}"
+            params = [*params, *group_params]
+        rank = None
+        if spec.get("rank"):
+            from . import ranking
+            rank = ranking.parse(spec["rank"])
+        if rank:
+            extra = ranking.completeness_clauses(rank, _q)
+            where = f"{where}{' AND ' if where.strip() else ' WHERE '}{' AND '.join(extra)}"
+            inner = f"SELECT ticker, {ranking.score_expr(rank, _q)} AS _score FROM screener_rows{where}"
+            sql = f"SELECT json_group_array(ticker) FROM (SELECT ticker FROM ({inner}) ORDER BY _score DESC, ticker LIMIT {int(rank['top_n'])})"
+        else:
+            order = (f" ORDER BY {_q(sort_col)} IS NULL, {_q(sort_col)} {'ASC' if sort.get('dir') == 'asc' else 'DESC'}"
+                     if sort_col else "")
+            # `build_where` hands back " WHERE …" (or "" for no filters), ready to append
+            sql = f"SELECT json_group_array(ticker) FROM (SELECT ticker FROM screener_rows{where}{order})"
+        raw = _one_step(mem, sql, params)
     finally:
         mem.close()
     return json.loads(raw) if raw else []
@@ -359,7 +439,8 @@ def run(spec: dict, requested) -> dict:
         "notes": [
             f"Screened on {ymd_text(session)}'s data (published the next morning), entered at {ymd_text(entry)}'s "
             "close; every later return is measured from that entry.",
-            "Screened values are at that day's close; prices and volumes as traded that day.",
+            "Screened values are at that day's close. Filters read prices and volumes as traded that day; the table "
+            "shows them split-adjusted, like the chart.",
             "Fundamentals are what SEC filings had made public by that day's close." if sess.source == "backfill" else "As the screener measured it that night.",
             STATICS_NOTE,
             "Only stocks still listed today are included.",
@@ -370,15 +451,9 @@ def run(spec: dict, requested) -> dict:
     if sess.source == "backfill":
         receipt["notes"].extend(_rebuilt_notes(spec))
     # the rows the filter reads: the session's columns, today's statics, the IPO age as of that day
-    need = set()
-    for f in (spec or {}).get("filters") or []:
-        for k in (f.get("key"), f.get("other")):
-            m = scr_filters.FILTERS.get(k) if k else None
-            if m:
-                need.add(m["column"])
-    srt = scr_filters.FILTERS.get(((spec or {}).get("sort") or {}).get("key") or "", {}).get("column")
-    if srt:
-        need.add(srt)
+    need = set(spec_columns(spec))
+    if need & {"optionable", "shortable"}:
+        receipt["notes"].append(OPTIONS_NOTE)
     rows = {}
     for t in sess.tickers:
         r = {}
@@ -406,11 +481,17 @@ def run(spec: dict, requested) -> dict:
     horizons = {name: (cal[n - 1] if len(cal) >= n else None) for name, n in FORWARD}
     newest_day = latest_bar if latest_bar and latest_bar > entry else None
     closes = _closes(shown, [session, entry, *[d for d in horizons.values() if d], *([newest_day] if newest_day else [])])
+    # ⭐ owner 12-03: the table shows prices on the CHART's basis (split-adjusted, what the replayed chart draws);
+    # the filter above read them as traded that day. Each row's own ratio (the chart's close / the archived close)
+    # rescales its dollar levels and share counts for display only.
+    from .asof_backfill import PRICE_LEVEL_COLUMNS, SHARE_COUNT_COLUMNS
     out_rows = []
     for t in shown:
         base = closes.get((t, entry))                                  # the entry: T+1's close
-        screened = closes.get((t, session))
-        rec = {"ticker": t, "close_then": sess.value("price", t),       # as traded that day
+        screened = closes.get((t, session))                            # that day's close, as charted
+        traded = sess.value("price", t)
+        ratio = (screened / traded) if (screened and traded) else None
+        rec = {"ticker": t, "close_then": screened if screened else traded,
                "entry_session": ymd_text(entry),
                "entry_move_pct": round((base / screened - 1) * 100, 2) if (base and screened) else None}
         for c in need | {"price", "chg_pct_1d"}:
@@ -421,6 +502,10 @@ def run(spec: dict, requested) -> dict:
             else:
                 v = (statics.get(t) or {}).get(c)
             if v is not None:
+                if ratio and isinstance(v, (int, float)) and c in PRICE_LEVEL_COLUMNS:
+                    v = v * ratio
+                elif ratio and isinstance(v, (int, float)) and c in SHARE_COUNT_COLUMNS:
+                    v = v / ratio
                 rec[c] = v
         if (statics.get(t) or {}).get("company"):
             rec["company"] = statics[t]["company"]

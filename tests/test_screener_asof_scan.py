@@ -59,7 +59,8 @@ def test_a2_refused_by_name():
         {"key": "list", "op": "in", "values": ["user:1"]},
     ], "rank": {"criteria": [{"key": "uct_composite"}]}}, cols)
     keys = [r["key"] for r in got]
-    assert keys == ["rank", "rs_rank", "adr_pct_1w", "list"]
+    # a ranked scan is refused by the CRITERION it cannot rank on (owner 12-03: ranking itself now runs)
+    assert keys == ["uct_composite", "rs_rank", "adr_pct_1w", "list"]
     assert all(r["reason"] for r in got)
     assert asof_scan.refusals({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}]}, cols) == []
 
@@ -201,7 +202,10 @@ def test_a7_a_past_day_is_a_read(monkeypatch):
     assert r["session"] == "2024-11-27" and r["market_closed"] is True
     assert r["total"] == 1
     row = r["rows"][0]
-    assert row["ticker"] == "AAA" and row["close_then"] == 10.0 and row["company"] == "Aaa Inc"
+    # owner 12-03: the table shows the CHART's price (AAA split 2-for-1 later: traded 10, charted 5); the filter read
+    # the traded one
+    assert row["ticker"] == "AAA" and row["close_then"] == 5.0 and row["company"] == "Aaa Inc"
+    assert row["price"] == pytest.approx(5.0)
     assert row["fwd_1w"] == pytest.approx(20.0)                         # 5 sessions after the Nov 29 entry = Dec 6
     assert row["fwd_1m"] is None                                         # that session has not happened in the fake calendar
     assert row["since_pct"] == pytest.approx(50.0)                       # from the entry close, 5.5 -> 8.25
@@ -251,9 +255,13 @@ def test_a12_the_receipt_says_when_the_data_was_public_and_when_it_entered(monke
     named = {"sector": "Sector", "industry": "industry", "theme": "theme", "company": "company name",
              "security_type": "type", "is_etf": "type", "is_leveraged": "type", "exchange": "exchange",
              "country": "country", "ipo_date": "IPO date"}
-    assert set(named) == set(asof_scan.STATIC_COLUMNS)
+    # optionable / shortable (owner 12-03) are disclosed by their own sentence, added whenever a scan reads them (a15)
+    flags = {"optionable": "Optionable", "shortable": "shortable"}
+    assert set(named) | set(flags) == set(asof_scan.STATIC_COLUMNS)
     for col, word in named.items():
         assert word in asof_scan.STATICS_NOTE, col
+    for col, word in flags.items():
+        assert word in asof_scan.OPTIONS_NOTE, col
 
 
 def test_a8_point_in_time_fundamentals_and_rs_changes():
@@ -346,3 +354,56 @@ def test_a10_a_past_day_uses_the_charts_own_daily_series(monkeypatch):
     got = S._bars_upto("HCC", 20170415)
     assert [b["t"] for b in got] == [20170413, 20170414, 20170415] and got[0]["c"] == 10.0
     assert seen[0] == ("D", "HCC")
+
+
+
+# ── owner 12-03: the prebuilt scans that never ran on a past day ──────────────────────────────────────────────────
+
+_VOL_GROUP = {"any": [{"key": "rvol_live", "op": "gte", "min": 1.5},
+                      {"all": [{"none": [{"key": "rvol_live", "op": "gte", "min": 0}]},
+                               {"key": "vol_ratio", "op": "gte", "min": 1.5}]}]}
+
+
+def test_a13_a_typed_group_runs_and_a_live_only_column_is_blank_as_after_the_close(monkeypatch):
+    """52-Week Breakout on Volume: "live volume when there is any, last session's otherwise". On a past day the live
+    column is blank (as after the close), so the group reads that day's full-session vol_ratio."""
+    monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "1")
+    spec = {"filters": [{"key": "new_52w_high", "op": "eq", "value": 1}], "logic": _VOL_GROUP,
+            "sort": {"key": "vol_ratio", "dir": "desc"}}
+    cols = {"new_52w_high", "vol_ratio"}
+    assert asof_scan.refusals(spec, cols) == []
+    rows = {"AAA": {"new_52w_high": 1, "vol_ratio": 2.0}, "BBB": {"new_52w_high": 1, "vol_ratio": 1.2},
+            "CCC": {"new_52w_high": 0, "vol_ratio": 3.0}, "DDD": {"new_52w_high": 1, "vol_ratio": 1.6}}
+    assert asof_scan.evaluate(spec, rows) == ["AAA", "DDD"]
+    # CONTROL: a plain criterion on the live-only column alone is still refused (it would only ever be blank)
+    got = asof_scan.refusals({"filters": [{"key": "rvol_live", "op": "gte", "min": 2}]}, cols)
+    assert [r["key"] for r in got] == ["rvol_live"]
+    # a leaf the session lacks inside a group is refused by name
+    bad = {"filters": [], "logic": {"any": [{"key": "pe_fwd", "op": "lte", "max": 20}]}}
+    assert [r["key"] for r in asof_scan.refusals(bad, cols)] == ["pe_fwd"]
+
+
+def test_a13b_typed_groups_stay_refused_while_the_grammar_is_off(monkeypatch):
+    monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "0")
+    got = asof_scan.refusals({"filters": [], "logic": _VOL_GROUP}, {"vol_ratio"})
+    assert [r["key"] for r in got] == ["logic"]
+
+
+def test_a14_a_ranked_scan_takes_the_top_n_by_the_screeners_own_percentile():
+    """UCT 50 = the top 50 by uct_composite: the screener's weighted percentile over that day's rows."""
+    spec = {"filters": [], "rank": {"criteria": [{"key": "uct_composite"}], "top_n": 2}}
+    assert asof_scan.refusals(spec, {"uct_composite"}) == []
+    rows = {"AAA": {"uct_composite": 50}, "BBB": {"uct_composite": 90}, "CCC": {"uct_composite": None},
+            "DDD": {"uct_composite": 70}}
+    assert asof_scan.evaluate(spec, rows) == ["BBB", "DDD"]          # a row without the criterion is not ranked
+
+
+def test_a15_optionable_is_todays_flag_and_says_so(monkeypatch):
+    """Earnings Momentum never ran on a past day (Optionable had no history): it is today's flag, like the sector."""
+    _fake_run(monkeypatch)
+    monkeypatch.setattr(asof_scan, "_today_statics",
+                        lambda: {"AAA": {"sector": "Tech", "optionable": 1}, "BBB": {"sector": "Energy", "optionable": 0}})
+    r = asof_scan.run({"filters": [{"key": "adr_pct", "op": "gte", "min": 1},
+                                   {"key": "optionable", "op": "eq", "value": 1}]}, "2024-11-27")
+    assert not r.get("refused") and [x["ticker"] for x in r["rows"]] == ["AAA"]
+    assert asof_scan.OPTIONS_NOTE in r["notes"]
