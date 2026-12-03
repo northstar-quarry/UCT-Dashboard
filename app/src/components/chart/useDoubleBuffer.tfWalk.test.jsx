@@ -15,7 +15,11 @@
 //   W4  change-date mode: no timeframe is held for a walk (a timeframe press never flips there)
 //   W7  (rig 46990435020) a typed name published BEFORE the walk started (a selection leaves it standing 15 s) does not
 //       end the walk order: the tf press is the newer intent (red before: the rows at the current tf were staged)
-//   W7b (control, #3713 F1) a name typed AFTER the walk started still leads, at a later clock
+//   W7b (control, #3713 F1) a name typed AFTER the walk started still leads, at a later clock (three timeframes fill the
+//       walk order, so only a LEADING name is held at all)
+//   W7d ...and at the SAME ms as the press that started the walk (it counts as after)
+//   W7c (review of #3785) a name older than the walk is not issued URGENTLY by a publish to the front (the list
+//       republished, the pointer's row) ahead of the walk's timeframes: the publish gate reads the plan's rule
 //   W8  a plan made under a standing typed name is made again once, at the name's expiry
 //   W8b (control) no typed name: no expiry re-plan
 //   W8c one timer per widget however many names are published; the unmount clears it
@@ -261,20 +265,41 @@ describe('useDoubleBuffer: the timeframe walk', () => {
     } finally { sp.mockRestore() }
   })
 
-  it('W7b (control, #3713 F1) a name typed AFTER the walk started still leads', () => {
+  it.each([['W7b', 2000], ['W7d', 0]])('%s (control, #3713 F1) a name typed after the walk started (+%i ms) still leads', (_n, later) => {
+    let clock = 1_800_000_000_000
+    const sp = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    try {
+      noteTfPress('W', '5'); noteTfPress('W', '5'); noteTfPress('W', '60')   // (W5b) three timeframes fill the walk order
+      const h = start(4)
+      settle()
+      pressTf(h, 'W')
+      settle()
+      expect(held(), 'NON-VACUITY: no row in the walk order').toEqual(['BBB@5', 'BBB@60', 'BBB@D'])
+      clock += later
+      act(() => { nf.publishTypedNext('BBB', 'EEE') })
+      expect(held(), 'the keystroke moved a layer to the typed name').toContain('EEE@W')
+      settle()
+      expect(held(), 'and the plan under it is the typed order').toContain('EEE@W')
+    } finally { sp.mockRestore() }
+  })
+
+  it.each([['the list republished', () => centre('BBB')], ['the pointer row', () => act(() => { nf.publishHoverNext('BBB', 'DDD') })]])('W7c (review of #3785) a name older than the walk, a publish to the front (%s): never issued urgently ahead of the walk', (_n, publish) => {
     let clock = 1_800_000_000_000
     const sp = vi.spyOn(Date, 'now').mockImplementation(() => clock)
     try {
       const h = start(4)
       settle()
-      pressTf(h, 'W')
-      settle()
-      expect(held()).toEqual(['BBB@60', 'BBB@D', 'CCC@W'])
-      clock += 2000
       act(() => { nf.publishTypedNext('BBB', 'EEE') })
-      expect(held(), 'the keystroke moved a layer to the typed name').toContain('EEE@W')
       settle()
-      expect(held(), 'and the plan under it is the typed order').toContain('EEE@W')
+      expect(held(), 'NON-VACUITY: the name stands and leads before the walk').toContain('EEE@D')
+      clock += 3000
+      h.rerender(<Widget sym="BBB" tf="W" layers={4} />)   // the press; its walk re-target waits for the paint
+      expect(nf.typedNextFor('BBB'), 'NON-VACUITY: the name still stands').toBe('EEE')
+      publish()                                          // ...and a publish lands first
+      expect(held(), 'the stale name was issued in the publish task').not.toContain('EEE@W')
+      flush()
+      settle()
+      expect(held()).toEqual(['BBB@60', 'BBB@D', 'EEE@W'])
     } finally { sp.mockRestore() }
   })
 

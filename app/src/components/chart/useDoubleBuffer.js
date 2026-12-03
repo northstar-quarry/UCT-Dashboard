@@ -984,15 +984,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // (the timeframe walk) never in change-date mode: no timeframe target is named there at all (`habit` above)
       // ⛔ (review of #3713, F1) A TYPED CANDIDATE ENDS THE WALK ORDER: the member is typing a symbol, and the typed name
       // must lead the targets (the urgent re-target below prepares it in the keystroke's task)
-      const typedSym = typedNextFor(f)
+      const typed = typedLeadsFor(f, b)
+      const typedSym = typed.sym
       // ⭐ (2026-12-02, rig 46990435020: B's first-lap 1h press refused 4 of 4, 920-1522 ms) ...BUT ONLY A NAME TYPED AFTER
       // THE WALK STARTED. A selection leaves its typed name standing for TYPED_NEXT_MS (ChartPane, re-check of #3723), so a
       // member who typed X on S, went to X and came back to S, then walked S's timeframes within 15 s, had the rows at the
       // current timeframe staged instead of the next timeframe. The timeframe press is the newer intent: with a name
       // published BEFORE the press that set `tfLeft` the walk order stands (the name is still the row ahead, after the
       // timeframes). A name published at or after it leads, as #3713 F1 rules (the same ms counts as after).
-      const typedAt = typedSym ? typedNextAt(f) : null
-      const typedLeads = !!typedSym && !(b.tfLeft && b.tfLeftAt != null && typedAt != null && typedAt < b.tfLeftAt)
+      // ⛔ (review of #3785) ONE RULE (typedLeadsFor), read here and by the publish gate below that runs the urgent re-target
+      const typedAt = typed.at
+      const typedLeads = typed.leads
       // ⭐ (2026-12-02) A TYPED NAME EXPIRES WITH NOTHING TO TELL: the plan made under it would stand until the next press or
       // publish. One re-plan at its expiry (one timer per widget: re-armed by each plan made under a standing name, cleared
       // by a plan made under none and by the effect's cleanup). The re-plan reads no name: the list or walk order.
@@ -1001,9 +1003,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       const listed = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current || typedLeads ? null : b.tfLeft ?? null)
       // ⭐ (2026-12-02, the date layer) THE DATE BEING TYPED: the front's symbol and timeframe at that date, on a widget
       // with three hidden layers, first in line (Go is the press being made). Never in change-date mode, never for the
-      // date the widget is already at, and (as the walk, #3713 F1) never while a symbol is typed: the typed names lead.
+      // date the widget is already at, and (as the walk, #3713 F1) never while a typed name LEADS (typedLeadsFor: a name
+      // older than the walk does not)
       const dd = dateDraftRef.current
-      const dateT = dateLayerOn() && n >= 3 && !typedSym && dd && !cutoffRef.current && dd !== (anchorRef.current || null) && anchorOfKey(dd) ? { sym: f, tf: ftf, anchor: dd } : null
+      const dateT = dateLayerOn() && n >= 3 && !typedLeads && dd && !cutoffRef.current && dd !== (anchorRef.current || null) && anchorOfKey(dd) ? { sym: f, tf: ftf, anchor: dd } : null
       const full = dateT ? [dateT, ...listed.slice(0, n - 1)] : listed
       if (heavy) {
         // keep the pane holding the one target (or the first holding anything); every other hidden pane goes
@@ -1140,7 +1143,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (c !== String(frontSym).toUpperCase()) return
       // a typed next symbol (publishTypedNext, each keystroke's top candidate): at once, in this task (outside the lane:
       // one layer, the press the member is typing); a list's rows: after the frame, through the lane, as before
-      if (typedNextFor(c) && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
+      // ⛔ (review of #3785) only a typed name that LEADS (typedLeadsFor, the rule run() plans by): a name older than the
+      // walk, still standing, is the row ahead after the timeframes, and a publish (a list republished, the pointer's
+      // row) re-plans through the lane like any other, never issuing that name urgently ahead of the walk's timeframes
+      if (typedLeadsFor(c, bufRef.current).leads && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
         if (pending) pending()
         pending = null
         // (typed top-2) the TOP candidate at once, in this task, as before. The second one never here: it is issued by
@@ -1295,6 +1301,17 @@ export const RETARGET_NEXT_MS = 700
 
 /** (2026-12-02) The press's stage clocks, ms before `now` (null: never): the hidden layer `s` last re-target issued (`sinceAsk`),
  *  committed (`sinceSet`), reported (`sinceReport`); the widget's re-target scheduled (`sinceSched`); the press before. */
+/** ⭐ (2026-12-02, rig 46990435020; review of #3785: ONE rule, read by the plan AND by the publish gate) The typed name
+ *  standing for front `f` (`sym`, published at `at`, Date.now clock) and whether it LEADS the plan: a name published BEFORE
+ *  the timeframe press that set the walk (`tfLeftAt`) does not (the press is the newer intent); one published at or after
+ *  it does (#3713 F1: the same ms counts as after); with no walk, any standing name leads. */
+export function typedLeadsFor(f, b) {
+  const sym = typedNextFor(f)
+  if (!sym) return { sym: null, at: null, leads: false }
+  const at = typedNextAt(f)
+  return { sym, at, leads: !(b && b.tfLeft && b.tfLeftAt != null && at != null && at < b.tfLeftAt) }
+}
+
 function clocks(t, s, now) {
   const ms = (v) => (v != null ? Math.round(now - v) : null)
   return { sinceSet: ms(t.set[s]), sinceReport: ms(t.report[s]), sinceAsk: ms(t.ask[s]), sinceSched: ms(t.sched), sincePress: ms(t.press) }
