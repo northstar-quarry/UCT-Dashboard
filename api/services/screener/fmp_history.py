@@ -1,0 +1,541 @@
+"""fmp_history — FMP's quarterly statements as the PRE-SEC point-in-time source of the screener history backfill.
+
+    python -m api.services.screener.fmp_history fetch [--tickers A,B] [--force] [--pause 0.12]
+
+WHY (owner 12-03): the SEC filings store (fundamentals_pit) has nothing before mid-2010 (XBRL phase-in), ~13% of
+tickers in mid-2011 and 60-70% from 2012, so every fundamentals column of a 2006-2011 archived session was empty.
+FMP's statements go back decades and carry a filing timestamp.
+
+MEASURED (feasibility probe 12-03, read-only, rates only):
+  • 116 of 150 tickers of the 2008-06-16 universe have >= 8 quarters ending before 2010-06-30, all with
+    `filingDate` / `acceptedDate`; ~16% of rows carry a PLACEHOLDER date (filed "on" the period end), every year.
+    Real filing lag after the period end: p10 29 d, p50 39 d, p90 73 d.
+  • vs the SEC store in 2012-2014 (83 tickers x 4 dates, same in_force timing), share within 2% / 10%:
+    assets 99/100, cash 97/97, equity 96/99, net income TTM 91/96, revenue TTM 90/96, shares (weighted basic vs
+    the cover count) 80/93, EPS TTM (sum of 4 quarters) 73/86.
+  • FMP per-share values and share counts are ALREADY on today's split basis (FMP/SEC ~1.0 for NVDA, AAPL, TSLA
+    across their later splits; no split-sized jump 2008 -> 2012). So these series are on the store's basis and
+    asof_backfill.as_traded converts them exactly like the SEC ones.
+
+WHAT:
+  fetch()   one trimmed JSON per ticker under DATA_DIR/fmp_hist/ (3 quarterly statements + dividends), resumable,
+            throttled, a receipt. Reads go through the adapter (fmp_client typed functions; it owns the key).
+  series()  the SEC store's series shape `[t_eff, value | None, 'YYYY-MM-DD' period end, method]`, ascending by
+            t_eff, for each store series FMP can honestly supply, with the fundamentals_pit METRICS formulas.
+  for_ticker() the checked series for one ticker (CIK check, seam check), and splice() the merge rule.
+
+⛔ TIMING. t_eff is the filing's `acceptedDate` (US/Eastern, the store's clock). A row whose filing date is within
+PLACEHOLDER_LAG_DAYS of its period end is a placeholder, not a filing: it is known at period end + 75 days
+(+90 for a fiscal year-end quarter) -- the measured p90 lag, so the row is not shown before it was public.
+
+⛔ SEC STAYS AUTHORITATIVE. Per series, FMP points are used only STRICTLY BEFORE the store's first point of that
+series (a GAP point counts: the store said "unknown" there on purpose). A series the store does not have for a
+ticker (or a ticker it does not know) takes FMP only before SEC_ERA_START.
+
+⚠️ RESTATEMENTS. FMP shows each period as LATEST restated, not as first reported: a pre-2010 value can carry a
+later restatement (look-ahead). The seam check bounds it per series (FMP vs the store's first value for the same
+period, > SEAM_MAX_OFF off -> that series is dropped for that ticker); a restatement only before the seam is not
+detectable and is the documented residual.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import logging
+import os
+import time
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+log = logging.getLogger(__name__)
+
+ET = ZoneInfo("America/New_York")
+DOC_VERSION = 1
+STATEMENT_LIMIT = 120             # quarters back from today: reaches ~2000, enough for 5-year growth from 2006
+DIVIDEND_LIMIT = 200
+PLACEHOLDER_LAG_DAYS = 5          # a filing date this close to the period end is FMP's placeholder, not a filing
+PLACEHOLDER_KNOWN_DAYS = 75       # ... known this long after a quarter end (measured p90 filing lag 73 d)
+PLACEHOLDER_KNOWN_DAYS_FY = 90    # ... or a fiscal year-end quarter's (the 10-K is due later)
+DATE_ONLY_HOUR_ET = 20            # a filing with no time of day is known after that day's close
+QUARTER_GAP_DAYS = (75, 125)      # fundamentals_pit.quarters.QUARTER_DAYS: consecutive quarter ends
+YEAR_BACK_DAYS = (358, 372)       # metrics.prior_quarter_end / avg_level: the quarter one fiscal year back
+SEAM_MAX_OFF = 0.10               # FMP vs the store's first value for the same period: further off -> drop series
+FRACTION_FLOOR = 0.05             # a growth / margin / return is compared relative to max(|sec|, this)
+SEC_ERA_START = datetime.datetime(2012, 1, 1, tzinfo=ET)   # FMP-only series stop here (no SEC point to splice at)
+METHOD = "fmp"
+GAP = "gap"
+
+#: trimmed fields per statement (period identity + the primitives below)
+COMMON = ("date", "period", "fiscalYear", "filingDate", "acceptedDate", "cik")
+FIELDS = {
+    "income": ("revenue", "grossProfit", "operatingIncome", "netIncome", "epsDiluted", "weightedAverageShsOut"),
+    "balance": ("totalStockholdersEquity", "totalAssets", "cashAndCashEquivalents"),
+    "cash": ("operatingCashFlow", "capitalExpenditure"),
+}
+DIV_FIELDS = ("date", "adjDividend", "declarationDate")
+
+#: store series -> how FMP builds it (kind, primitive[s])
+SERIES = {
+    "revenue_ttm": ("ttm", "revenue"),
+    "net_income_ttm": ("ttm", "net_income"),
+    "eps_diluted_ttm": ("ttm", "eps_diluted"),
+    "operating_cash_flow_ttm": ("ttm", "operating_cash_flow"),
+    "fcf_ttm": ("ttm", "fcf"),
+    "dividends_per_share_ttm": ("ttm", "dividends_per_share"),
+    "revenue_growth_yoy_q": ("q_growth", "revenue"),
+    "eps_growth_yoy_q": ("q_growth", "eps_diluted"),
+    "gross_margin_ttm": ("ttm_ratio", ("gross_profit", "revenue")),
+    "operating_margin_ttm": ("ttm_ratio", ("operating_income", "revenue")),
+    "net_margin_ttm": ("ttm_ratio", ("net_income", "revenue")),
+    "roe_ttm": ("ttm_over_avg", ("net_income", "equity")),
+    "roa_ttm": ("ttm_over_avg", ("net_income", "assets")),
+    "equity": ("instant", "equity"),
+    "assets": ("instant", "assets"),
+    "cash": ("instant", "cash"),
+    "shares_outstanding": ("instant", "shares"),
+}
+#: series whose values are fractions near zero (compared against an absolute floor at the seam)
+FRACTION_SERIES = {"revenue_growth_yoy_q", "eps_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm",
+                   "net_margin_ttm", "roe_ttm", "roa_ttm"}
+#: the anchor primitive whose newest period a series describes (metrics.METRICS' second element)
+ANCHOR = {"revenue_ttm": "revenue", "net_income_ttm": "net_income", "eps_diluted_ttm": "eps_diluted",
+          "operating_cash_flow_ttm": "operating_cash_flow", "fcf_ttm": "fcf",
+          "dividends_per_share_ttm": "dividends_per_share", "revenue_growth_yoy_q": "revenue",
+          "eps_growth_yoy_q": "eps_diluted", "gross_margin_ttm": "revenue", "operating_margin_ttm": "revenue",
+          "net_margin_ttm": "revenue", "roe_ttm": "net_income", "roa_ttm": "net_income", "equity": "equity",
+          "assets": "assets", "cash": "cash", "shares_outstanding": "shares"}
+
+
+# ── where ──────────────────────────────────────────────────────────────────────
+
+def root() -> str:
+    return os.path.join(os.environ.get("DATA_DIR") or "/data", "fmp_hist")
+
+
+def enabled() -> bool:
+    """Kill switch: SCREENER_HISTORY_FMP=0 turns the FMP fill off (the backfill then reads the SEC store only)."""
+    return os.environ.get("SCREENER_HISTORY_FMP", "1").strip() not in ("0", "false", "off", "")
+
+
+def active_root() -> Optional[str]:
+    """The cache directory when the fill is on AND the cache exists, else None (the backfill behaves as before)."""
+    if not enabled():
+        return None
+    r = root()
+    return r if os.path.isdir(r) else None
+
+
+def path_for(base: str, ticker: str) -> str:
+    safe = str(ticker).upper().replace("/", "_").replace("\\", "_")
+    return os.path.join(base, f"{safe}.json")
+
+
+def load(base: str, ticker: str) -> Optional[dict]:
+    try:
+        with open(path_for(base, ticker), encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and doc.get("v") == DOC_VERSION else None
+
+
+# ── fetch (worker, by hand) ───────────────────────────────────────────────────
+
+def _trim(rows, fields) -> list:
+    out = []
+    for r in rows if isinstance(rows, list) else ():
+        if isinstance(r, dict) and r.get("date"):
+            out.append({k: r.get(k) for k in fields if r.get(k) is not None})
+    return out
+
+
+def _adapter_getters() -> dict:
+    from api.services import fmp_client as fc
+    return {
+        "income": lambda t: fc.body_or_none(fc.get_income_statement, t, period="quarter", limit=STATEMENT_LIMIT, timeout=30),
+        "balance": lambda t: fc.body_or_none(fc.get_balance_sheet_statement, t, period="quarter", limit=STATEMENT_LIMIT, timeout=30),
+        "cash": lambda t: fc.body_or_none(fc.get_cash_flow_statement, t, period="quarter", limit=STATEMENT_LIMIT, timeout=30),
+        "dividends": lambda t: fc.body_or_none(fc.get_dividends, t, limit=DIVIDEND_LIMIT, timeout=30),
+    }
+
+
+def fetch_one(ticker: str, getters: dict, *, pause_s: float = 0.0, retries: int = 2, sleep=time.sleep) -> tuple:
+    """(doc | None, calls). None when any read failed (the ticker is fetched again next run); FMP answering
+    "nothing" ([]) is an answer and is stored."""
+    doc = {"v": DOC_VERSION, "symbol": ticker.upper(),
+           "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    calls = 0
+    for part in ("income", "balance", "cash", "dividends"):
+        body = None
+        for attempt in range(retries + 1):
+            calls += 1
+            body = getters[part](ticker)
+            if pause_s:
+                sleep(pause_s)
+            if body is not None:
+                break
+            sleep(min(30.0, 2.0 * (attempt + 1)))       # a 429 / budget denial / 5xx: back off, try again
+        if body is None:
+            return None, calls
+        doc[part] = _trim(body, DIV_FIELDS if part == "dividends" else COMMON + FIELDS[part])
+    return doc, calls
+
+
+def _write_atomic(path: str, doc: dict) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def fetch(tickers, base: Optional[str] = None, *, force: bool = False, pause_s: float = 0.12,
+          getters: Optional[dict] = None, sleep=time.sleep) -> dict:
+    """Fetch every ticker not yet cached (all with `force`). Resumable: a stored file is a finished ticker.
+    Logs and returns COUNTS only."""
+    base = base or root()
+    os.makedirs(base, exist_ok=True)
+    getters = getters or _adapter_getters()
+    started = time.time()
+    rc = {"requested": 0, "skipped_cached": 0, "fetched": 0, "empty": 0, "failed": 0, "calls": 0}
+    for i, t in enumerate(sorted({str(x).upper() for x in tickers if x})):
+        rc["requested"] += 1
+        p = path_for(base, t)
+        if not force and os.path.exists(p):
+            rc["skipped_cached"] += 1
+            continue
+        doc, calls = fetch_one(t, getters, pause_s=pause_s, sleep=sleep)
+        rc["calls"] += calls
+        if doc is None:
+            rc["failed"] += 1
+            continue
+        if not doc.get("income"):
+            rc["empty"] += 1
+        _write_atomic(p, doc)
+        rc["fetched"] += 1
+        if (i + 1) % 200 == 0:
+            log.info("[fmp-history] %d tickers seen, %d fetched, %d failed, %d calls", i + 1, rc["fetched"],
+                     rc["failed"], rc["calls"])
+    rc["seconds"] = round(time.time() - started, 1)
+    rc["finished_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    try:
+        _write_atomic(os.path.join(base, "_receipt.json"), rc)
+    except OSError:
+        log.warning("[fmp-history] receipt not written", exc_info=True)
+    return rc
+
+
+# ── the series (pure) ─────────────────────────────────────────────────────────
+
+def _day(s) -> Optional[datetime.date]:
+    try:
+        return datetime.date.fromisoformat(str(s)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def _num(v) -> Optional[float]:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    v = float(v)
+    return v if v == v and v not in (float("inf"), float("-inf")) else None
+
+
+def _at(d: datetime.date, hour: int = DATE_ONLY_HOUR_ET) -> float:
+    return datetime.datetime(d.year, d.month, d.day, hour, 0, tzinfo=ET).timestamp()
+
+
+def _fy_end(row: dict) -> bool:
+    return str(row.get("period") or "").upper() in ("Q4", "FY")
+
+
+def known_at(row: dict) -> Optional[float]:
+    """Unix seconds at which a statement row became public (see the module's TIMING note)."""
+    end = _day(row.get("date"))
+    if end is None:
+        return None
+    raw = row.get("acceptedDate") or row.get("filingDate")
+    filed = _day(raw)
+    if filed is None or (filed - end).days <= PLACEHOLDER_LAG_DAYS:
+        lag = PLACEHOLDER_KNOWN_DAYS_FY if _fy_end(row) else PLACEHOLDER_KNOWN_DAYS
+        return _at(end + datetime.timedelta(days=lag))
+    text = str(raw)
+    if len(text) > 10:
+        try:
+            t = datetime.datetime.fromisoformat(text.replace("T", " ")[:19])
+        except ValueError:
+            t = None
+        if t is not None and (t.hour, t.minute, t.second) != (0, 0, 0):
+            return t.replace(tzinfo=ET).timestamp()
+    return _at(filed)
+
+
+def primitives(doc: dict) -> dict:
+    """{primitive: {period_end(date): (value, known_ts)}} from a cached doc."""
+    out: dict = {}
+
+    def put(prim, end, v, ts):
+        if v is not None and ts is not None:
+            out.setdefault(prim, {})[end] = (v, ts)
+
+    inc_known = {}
+    for r in doc.get("income") or ():
+        end, ts = _day(r.get("date")), known_at(r)
+        if end is None or ts is None:
+            continue
+        inc_known[end] = ts
+        put("revenue", end, _num(r.get("revenue")), ts)
+        put("gross_profit", end, _num(r.get("grossProfit")), ts)
+        put("operating_income", end, _num(r.get("operatingIncome")), ts)
+        put("net_income", end, _num(r.get("netIncome")), ts)
+        put("eps_diluted", end, _num(r.get("epsDiluted")), ts)
+        sh = _num(r.get("weightedAverageShsOut"))
+        put("shares", end, sh if sh and sh > 0 else None, ts)
+    for r in doc.get("balance") or ():
+        end, ts = _day(r.get("date")), known_at(r)
+        if end is None or ts is None:
+            continue
+        put("equity", end, _num(r.get("totalStockholdersEquity")), ts)
+        put("assets", end, _num(r.get("totalAssets")), ts)
+        put("cash", end, _num(r.get("cashAndCashEquivalents")), ts)
+    for r in doc.get("cash") or ():
+        end, ts = _day(r.get("date")), known_at(r)
+        if end is None or ts is None:
+            continue
+        ocf, capex = _num(r.get("operatingCashFlow")), _num(r.get("capitalExpenditure"))
+        put("operating_cash_flow", end, ocf, ts)
+        # FCF = operating cash flow - capex (metrics' definition); FMP signs capex negative
+        put("fcf", end, (ocf - abs(capex)) if ocf is not None and capex is not None else None, ts)
+    # dividends per share per fiscal quarter: ex-dates in (previous quarter end, quarter end], known when that
+    # quarter's statements are (a payer only: a company with no dividend rows gets no series)
+    divs = [(d, v) for d, v in ((_day(x.get("date")), _num(x.get("adjDividend"))) for x in doc.get("dividends") or ())
+            if d is not None and v is not None]
+    if divs:
+        ends = sorted(inc_known)
+        for prev, end in zip(ends, ends[1:]):
+            if QUARTER_GAP_DAYS[0] <= (end - prev).days <= QUARTER_GAP_DAYS[1]:
+                put("dividends_per_share", end, sum(v for d, v in divs if prev < d <= end), inc_known[end])
+    return out
+
+
+def _window(qmap: dict, end: datetime.date, n: int = 4) -> Optional[list]:
+    ends = sorted(e for e in qmap if e <= end)
+    if len(ends) < n or ends[-1] != end:
+        return None
+    w = ends[-n:]
+    if not all(QUARTER_GAP_DAYS[0] <= (b - a).days <= QUARTER_GAP_DAYS[1] for a, b in zip(w, w[1:])):
+        return None
+    return w
+
+
+def _ttm(prims: dict, prim: str, end) -> Optional[tuple]:
+    q = prims.get(prim) or {}
+    w = _window(q, end)
+    if w is None:
+        return None
+    return sum(q[e][0] for e in w), max(q[e][1] for e in w)
+
+
+def _year_back(qmap: dict, end) -> Optional[datetime.date]:
+    for e in sorted(qmap, reverse=True):
+        if YEAR_BACK_DAYS[0] <= (end - e).days <= YEAR_BACK_DAYS[1]:
+            return e
+    return None
+
+
+def _value(prims: dict, series: str, end) -> Optional[tuple]:
+    """(value, known_ts) of a store series for the period ending `end`, or None when not derivable."""
+    kind, arg = SERIES[series]
+    if kind == "ttm":
+        return _ttm(prims, arg, end)
+    if kind == "instant":
+        return (prims.get(arg) or {}).get(end)
+    if kind == "q_growth":
+        q = prims.get(arg) or {}
+        cur = q.get(end)
+        p = _year_back(q, end)
+        if cur is None or p is None or q[p][0] <= 0:
+            return None
+        return cur[0] / q[p][0] - 1.0, max(cur[1], q[p][1])
+    if kind == "ttm_ratio":
+        num, den = _ttm(prims, arg[0], end), _ttm(prims, arg[1], end)
+        if num is None or den is None or den[0] == 0:
+            return None
+        return num[0] / den[0], max(num[1], den[1])
+    if kind == "ttm_over_avg":
+        num = _ttm(prims, arg[0], end)
+        lv = prims.get(arg[1]) or {}
+        cur = lv.get(end)
+        p = _year_back(lv, end)
+        if num is None or cur is None or p is None:
+            return None
+        avg = (cur[0] + lv[p][0]) / 2.0
+        if avg == 0:
+            return None
+        return num[0] / avg, max(num[1], cur[1], lv[p][1])
+    return None
+
+
+def _same(a: float, b: float) -> bool:
+    return a == b or abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b))
+
+
+def series(doc: dict, want=None) -> dict:
+    """{store series: points} in the store's shape, ascending by t_eff. Like series.build_series: one point when
+    a period becomes derivable (at the latest of its inputs' public instants), never a step back to an older
+    period, and a GAP point (value None) when the anchor's newest period is public but not derivable."""
+    prims = primitives(doc or {})
+    out = {}
+    for s in SERIES:
+        if want is not None and s not in want:
+            continue
+        anchor = prims.get(ANCHOR[s]) or {}
+        events = []
+        for end, (_v, a_ts) in anchor.items():
+            val = _value(prims, s, end)
+            if val is None:
+                events.append((a_ts, end, None))
+            else:
+                events.append((max(a_ts, val[1]), end, val[0]))
+        events.sort(key=lambda e: (e[0], e[1]))
+        pts: list = []
+        for ts, end, v in events:
+            last_end = _day(pts[-1][2]) if pts else None
+            if last_end is not None and end < last_end:
+                continue                                        # never step back to an older period
+            if v is None:
+                if pts and end > last_end and not (pts[-1][3] == GAP and last_end == end):
+                    pts.append([ts, None, end.isoformat(), GAP])
+                continue
+            if pts and last_end == end and pts[-1][1] is not None and _same(pts[-1][1], v):
+                continue
+            pts.append([ts, v, end.isoformat(), METHOD])
+        if any(p[1] is not None for p in pts):
+            out[s] = pts
+    return out
+
+
+# ── checks + the merge rule ───────────────────────────────────────────────────
+
+def doc_cik(doc: dict) -> Optional[int]:
+    """The single CIK every statement row names, or None (none named, or more than one: a reused ticker)."""
+    ciks = set()
+    for part in ("income", "balance", "cash"):
+        for r in doc.get(part) or ():
+            c = r.get("cik")
+            if c in (None, ""):
+                continue
+            try:
+                ciks.add(int(str(c)))
+            except ValueError:
+                return None
+    return ciks.pop() if len(ciks) == 1 else None
+
+
+def _off(fmp_v: float, sec_v: float, fraction: bool) -> float:
+    den = max(abs(sec_v), FRACTION_FLOOR) if fraction else abs(sec_v)
+    if den == 0:
+        return 0.0 if fmp_v == 0 else float("inf")
+    return abs(fmp_v - sec_v) / den
+
+
+def seam_ok(series_id: str, fmp_pts: list, sec_pts: list) -> bool:
+    """False when FMP's value for the period of the store's FIRST value is more than SEAM_MAX_OFF off it (a
+    restatement, a different definition or a different company). No comparable period: nothing to refuse."""
+    first = next((p for p in sec_pts or () if p[1] is not None), None)
+    if first is None:
+        return True
+    same = [p for p in fmp_pts if p[2] == str(first[2])[:10] and p[1] is not None]
+    if not same:
+        return True
+    return _off(float(same[-1][1]), float(first[1]), series_id in FRACTION_SERIES) <= SEAM_MAX_OFF
+
+
+def for_ticker(doc: Optional[dict], sec_metrics: dict, sec_cik, want=None, receipt: Optional[dict] = None) -> dict:
+    """The FMP series one ticker may use (before splicing): {} when there is no doc, the doc names no single CIK,
+    or the store knows the ticker under a different CIK; a series whose seam check fails is dropped."""
+    def note(k):
+        if receipt is not None:
+            receipt[k] = receipt.get(k, 0) + 1
+    if not doc:
+        return {}
+    c = doc_cik(doc)
+    if c is None:
+        note("cik_unknown")
+        return {}
+    if sec_cik not in (None, ""):
+        try:
+            if int(str(sec_cik)) != c:
+                note("cik_mismatch")
+                return {}
+        except ValueError:
+            note("cik_mismatch")
+            return {}
+    out = {}
+    for s, pts in series(doc, want).items():
+        if not seam_ok(s, pts, (sec_metrics or {}).get(s)):
+            note("seam_dropped")
+            continue
+        out[s] = pts
+    return out
+
+
+def splice(sec_metrics: dict, fmp_series: dict, cutoff: float = SEC_ERA_START.timestamp()) -> dict:
+    """Per series: FMP points STRICTLY BEFORE the store's first point of that series, then the store's points
+    unchanged. A series the store lacks takes FMP points before `cutoff` only. The store's dict is not mutated."""
+    out = dict(sec_metrics or {})
+    for s, pts in (fmp_series or {}).items():
+        sec = out.get(s) or []
+        bound = float(sec[0][0]) if sec else cutoff
+        pre = [p for p in pts if float(p[0]) < bound]
+        if pre and any(p[1] is not None for p in pre):
+            out[s] = pre + list(sec)
+    return out
+
+
+def merged(ticker: str, sec_metrics: dict, sec_cik, base: Optional[str], want=None,
+           receipt: Optional[dict] = None) -> dict:
+    """The series the backfill reads for one ticker: the store's, with FMP spliced in before it. `base` None (the
+    fill off or no cache) or no cached doc: the store's series, untouched."""
+    if not base:
+        return sec_metrics
+    doc = load(base, ticker)
+    if doc is None:
+        return sec_metrics
+    fmp = for_ticker(doc, sec_metrics, sec_cik, want, receipt)
+    if not fmp:
+        return sec_metrics
+    if receipt is not None:
+        receipt["spliced"] = receipt.get("spliced", 0) + 1
+    return splice(sec_metrics, fmp)
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────────
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="fmp_history")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fetch", help="cache FMP statements for the screener universe under DATA_DIR/fmp_hist")
+    f.add_argument("--tickers", default="", help="comma-separated (default: the screener universe)")
+    f.add_argument("--force", action="store_true")
+    f.add_argument("--pause", type=float, default=0.12, help="seconds after every FMP call")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # the shared response cache is for the app's repeat reads: 15k one-off history bodies would only churn it
+    os.environ["FMP_RESPONSE_CACHE"] = "0"
+    from api.services import fmp_client
+    if not fmp_client.is_configured():
+        print("FMP_API_KEY is not set in this shell (export it from the service env first)")
+        return 2
+    if a.tickers:
+        tickers = [t.strip() for t in a.tickers.split(",") if t.strip()]
+    else:
+        from . import screener_universe
+        tickers = sorted(set(screener_universe.symbols()))
+    rc = fetch(tickers, force=a.force, pause_s=a.pause)
+    print(json.dumps(rc))
+    return 0 if rc["failed"] == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

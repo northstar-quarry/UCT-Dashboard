@@ -1,0 +1,297 @@
+"""The screener history's pre-SEC fundamentals from FMP statements (api/services/screener/fmp_history.py).
+
+Synthetic fixtures only: every number below is made up."""
+from __future__ import annotations
+
+import datetime
+import json
+
+import pytest
+
+from api.services import group_stats_calc as G
+from api.services.fundamentals_pit import asof
+from api.services.screener import asof_backfill, fmp_history as F
+
+CIK = "0000001234"
+ENDS = ["2007-03-31", "2007-06-30", "2007-09-30", "2007-12-31",
+        "2008-03-31", "2008-06-30", "2008-09-30", "2008-12-31",
+        "2009-03-31", "2009-06-30", "2009-09-30", "2009-12-31"]
+
+
+def _acc(end: str, lag: int = 40, hhmmss: str = "16:30:00") -> str:
+    d = datetime.date.fromisoformat(end) + datetime.timedelta(days=lag)
+    return f"{d.isoformat()} {hhmmss}"
+
+
+def _doc(cik=CIK, placeholder_last=False, dividends=True):
+    inc, bal, cf = [], [], []
+    for i, end in enumerate(ENDS):
+        q = "Q4" if end.endswith("12-31") else f"Q{(i % 4) + 1}"
+        acc = _acc(end)
+        if placeholder_last and i == len(ENDS) - 1:
+            acc = f"{end} 00:00:00"
+        common = {"date": end, "period": q, "fiscalYear": end[:4], "filingDate": acc[:10], "acceptedDate": acc,
+                  "cik": cik}
+        inc.append({**common, "revenue": 100.0 + 10 * i, "grossProfit": 40.0 + 4 * i, "operatingIncome": 20.0 + i,
+                    "netIncome": 10.0 + i, "epsDiluted": 1.0 + 0.1 * i, "weightedAverageShsOut": 10.0})
+        bal.append({**common, "totalStockholdersEquity": 200.0 + 10 * i, "totalAssets": 500.0 + 20 * i,
+                    "cashAndCashEquivalents": 50.0})
+        cf.append({**common, "operatingCashFlow": 15.0, "capitalExpenditure": -5.0})
+    divs = [{"date": f"{y}-{m:02d}-15", "adjDividend": 0.25} for y in (2007, 2008, 2009) for m in (2, 5, 8, 11)]
+    return {"v": F.DOC_VERSION, "symbol": "TEST", "income": inc, "balance": bal, "cash": cf,
+            "dividends": divs if dividends else []}
+
+
+def _at(series, day: str):
+    d = datetime.date.fromisoformat(day)
+    return G.in_force(series, asof.close_utc(d).timestamp(), d)
+
+
+# ── formulas ────────────────────────────────────────────────────────────────
+
+def test_f1_builder_formulas_match_the_store_metrics():
+    s = F.series(_doc())
+    day = "2009-06-01"            # Q1-09 (index 8) public since 2009-05-10
+    assert _at(s["revenue_ttm"], day) == pytest.approx(sum(100 + 10 * i for i in range(5, 9)))
+    assert _at(s["net_income_ttm"], day) == pytest.approx(sum(10 + i for i in range(5, 9)))
+    assert _at(s["eps_diluted_ttm"], day) == pytest.approx(sum(1 + 0.1 * i for i in range(5, 9)))
+    assert _at(s["revenue_growth_yoy_q"], day) == pytest.approx(180 / 140 - 1)
+    assert _at(s["eps_growth_yoy_q"], day) == pytest.approx(1.8 / 1.4 - 1)
+    rev = sum(100 + 10 * i for i in range(5, 9))
+    assert _at(s["gross_margin_ttm"], day) == pytest.approx(sum(40 + 4 * i for i in range(5, 9)) / rev)
+    assert _at(s["operating_margin_ttm"], day) == pytest.approx(sum(20 + i for i in range(5, 9)) / rev)
+    assert _at(s["net_margin_ttm"], day) == pytest.approx(sum(10 + i for i in range(5, 9)) / rev)
+    ni = sum(10 + i for i in range(5, 9))
+    assert _at(s["roe_ttm"], day) == pytest.approx(ni / ((280 + 240) / 2))
+    assert _at(s["roa_ttm"], day) == pytest.approx(ni / ((660 + 580) / 2))
+    assert _at(s["equity"], day) == pytest.approx(280)
+    assert _at(s["assets"], day) == pytest.approx(660)
+    assert _at(s["cash"], day) == pytest.approx(50)
+    assert _at(s["shares_outstanding"], day) == pytest.approx(10)
+    assert _at(s["operating_cash_flow_ttm"], day) == pytest.approx(60)
+    assert _at(s["fcf_ttm"], day) == pytest.approx(40)            # OCF - |capex|, per quarter, then TTM
+    assert _at(s["dividends_per_share_ttm"], day) == pytest.approx(1.0)
+
+
+def test_f2_every_backfill_series_is_supplied():
+    from api.services.screener import fund_trends
+    want = set(asof_backfill.FUND_SERIES) | set(fund_trends.SERIES_NEEDED)
+    assert want <= set(F.SERIES)
+    assert set(F.series(_doc(), want)) == want
+
+
+def test_f3_no_dividend_rows_no_dividend_series():
+    assert "dividends_per_share_ttm" not in F.series(_doc(dividends=False))
+
+
+def test_f4_points_are_store_shaped_and_ascending():
+    for pts in F.series(_doc()).values():
+        ts = [p[0] for p in pts]
+        assert ts == sorted(ts)
+        for p in pts:
+            assert len(p) == 4 and isinstance(p[2], str) and p[3] in (F.METHOD, F.GAP)
+
+
+# ── timing: no look-ahead ───────────────────────────────────────────────────
+
+def test_t1_unknown_before_the_acceptance_instant():
+    s = F.series(_doc())
+    # the first TTM (period 2007-12-31) is accepted 2008-02-09 16:30 ET: after that day's close
+    assert _at(s["revenue_ttm"], "2008-02-08") is None
+    assert _at(s["revenue_ttm"], "2008-02-09") is None             # 16:30 ET is after the 16:00 close
+    assert _at(s["revenue_ttm"], "2008-02-11") == pytest.approx(100 + 110 + 120 + 130)
+
+
+def test_t2_a_placeholder_filing_date_waits_the_fiscal_year_lag():
+    s = F.series(_doc(placeholder_last=True))
+    # the 2009-12-31 row says it was filed on its period end: known only at +90 d (a Q4), 2010-03-31
+    before = _at(s["revenue_ttm"], "2010-03-30")
+    after = _at(s["revenue_ttm"], "2010-04-01")
+    assert before == pytest.approx(sum(100 + 10 * i for i in range(7, 11)))     # still the Q3-09 TTM
+    assert after == pytest.approx(sum(100 + 10 * i for i in range(8, 12)))
+
+
+def test_t3_known_at_rules():
+    row = {"date": "2008-03-31", "period": "Q1", "acceptedDate": "2008-03-31 00:00:00"}
+    assert F.known_at(row) == F._at(datetime.date(2008, 6, 14))
+    row = {"date": "2008-12-31", "period": "Q4", "filingDate": "2009-01-02"}
+    assert F.known_at(row) == F._at(datetime.date(2009, 3, 31))
+    row = {"date": "2008-03-31", "period": "Q1", "filingDate": "2008-05-01", "acceptedDate": "2008-05-01 00:00:00"}
+    assert F.known_at(row) == F._at(datetime.date(2008, 5, 1))      # date only: after that day's close
+    assert F.known_at({"date": "x"}) is None
+
+
+def test_t4_a_period_that_cannot_be_derived_is_a_gap_not_the_old_value():
+    d = _doc()
+    d["balance"] = [r for r in d["balance"] if r["date"] != "2008-12-31"]   # no equity a year before 2009-12-31
+    s = F.series(d)
+    assert _at(s["roe_ttm"], "2010-01-04") is not None                       # the Q3-09 value
+    assert _at(s["roe_ttm"], "2010-03-01") is None                           # 2009-12-31 filed, not derivable
+    assert s["roe_ttm"][-1][1] is None and s["roe_ttm"][-1][3] == F.GAP
+
+
+# ── CIK + seam checks ───────────────────────────────────────────────────────
+
+def test_c1_cik_mismatch_drops_the_ticker():
+    rc = {}
+    assert F.for_ticker(_doc(), {}, 9999, receipt=rc) == {}
+    assert rc == {"cik_mismatch": 1}
+    assert F.for_ticker(_doc(), {}, 1234) != {}
+    assert F.for_ticker(_doc(), {}, None) != {}                    # the store does not know it: FMP alone
+
+
+def test_c2_no_single_cik_drops_the_ticker():
+    d = _doc()
+    d["income"][0]["cik"] = "0000005555"                            # a reused ticker: two companies
+    rc = {}
+    assert F.for_ticker(d, {}, None, receipt=rc) == {} and rc == {"cik_unknown": 1}
+    d = _doc(cik=None)
+    assert F.for_ticker(d, {}, None) == {}
+
+
+def test_c3_seam_mismatch_drops_that_series_only():
+    fmp = F.series(_doc())
+    p = next(x for x in fmp["revenue_ttm"] if x[2] == "2009-12-31")
+    e = next(x for x in fmp["equity"] if x[2] == "2009-12-31")
+    sec = {"revenue_ttm": [[p[0] + 10, p[1] * 1.3, "2009-12-31", "fy"]],      # 30% off: refused
+           "equity": [[e[0] + 10, e[1] * 1.05, "2009-12-31", "inst"]]}       # 5% off: kept
+    rc = {}
+    out = F.for_ticker(_doc(), sec, 1234, receipt=rc)
+    assert "revenue_ttm" not in out and "equity" in out and rc == {"seam_dropped": 1}
+
+
+def test_c4_seam_on_a_fraction_uses_the_floor():
+    assert F.seam_ok("net_margin_ttm", [[0, 0.012, "2010-03-31", "fmp"]], [[1, 0.010, "2010-03-31", "x"]])
+    assert not F.seam_ok("net_margin_ttm", [[0, 0.20, "2010-03-31", "fmp"]], [[1, 0.10, "2010-03-31", "x"]])
+    assert F.seam_ok("equity", [[0, 5.0, "2010-03-31", "fmp"]], [[1, None, "2010-03-31", "gap"]])
+
+
+# ── the splice ──────────────────────────────────────────────────────────────
+
+def test_s1_fmp_only_strictly_before_the_first_sec_point():
+    fmp = F.series(_doc())
+    first = fmp["revenue_ttm"][3][0]
+    sec = {"revenue_ttm": [[first, 999.0, "2008-09-30", "x"], [first + 100, 998.0, "2008-12-31", "x"]]}
+    out = F.splice(sec, fmp)
+    pts = out["revenue_ttm"]
+    n_fmp = sum(1 for p in pts if p[3] in (F.METHOD, F.GAP))
+    assert all(p[0] < first for p in pts[:n_fmp])
+    assert pts[n_fmp:] == sec["revenue_ttm"]                          # the store's points untouched
+    assert [p[0] for p in pts] == sorted(p[0] for p in pts)
+    assert sec == {"revenue_ttm": [[first, 999.0, "2008-09-30", "x"], [first + 100, 998.0, "2008-12-31", "x"]]}
+
+
+def test_s2_a_sec_gap_point_is_the_seam_too():
+    fmp = F.series(_doc())
+    t = fmp["equity"][5][0]
+    out = F.splice({"equity": [[t, None, "2008-06-30", "gap"]]}, fmp)
+    assert all(p[0] < t for p in out["equity"][:-1]) and out["equity"][-1][3] == "gap"
+
+
+def test_s3_a_series_the_store_lacks_stops_at_the_sec_era():
+    out = F.splice({}, {"cash": [[F.SEC_ERA_START.timestamp() - 1, 1.0, "2011-09-30", "fmp"],
+                                 [F.SEC_ERA_START.timestamp() + 1, 2.0, "2011-12-31", "fmp"]]})
+    assert [p[1] for p in out["cash"]] == [1.0]
+
+
+# ── the backfill's read: kill switch + absent cache ─────────────────────────
+
+class _Store:
+    def __init__(self, arts):
+        self.arts = arts
+
+    def reader(self):
+        return (lambda t: (self.arts.get(t), t in self.arts)), (lambda: None), "test"
+
+
+def _sec_art():
+    t0 = datetime.datetime(2012, 3, 1, tzinfo=F.ET).timestamp()
+    return {"cik": 1234, "metrics": {"revenue_ttm": [[t0, 1.0, "2011-12-31", "x"]],
+                                     "equity": [[t0, 2.0, "2011-12-31", "x"]]}}
+
+
+@pytest.fixture
+def store(monkeypatch):
+    from api.services.screener import fund_trends
+    st = _Store({"TEST": _sec_art()})
+    monkeypatch.setattr(fund_trends, "artifact_reader", st.reader)
+    return st
+
+
+def _write_cache(tmp_path, doc=None):
+    base = tmp_path / "fmp_hist"
+    base.mkdir()
+    (base / "TEST.json").write_text(json.dumps(doc or _doc()), encoding="utf-8")
+    return base
+
+
+def test_k1_absent_cache_is_exactly_the_sec_store(store, monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SCREENER_HISTORY_FMP", raising=False)
+    assert F.active_root() is None
+    assert asof_backfill._w_fund_metrics(["TEST", "NOPE"]) == {"TEST": _sec_art()["metrics"]}
+
+
+def test_k2_kill_switch_ignores_a_present_cache(store, monkeypatch, tmp_path):
+    _write_cache(tmp_path)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SCREENER_HISTORY_FMP", "0")
+    assert F.active_root() is None
+    assert asof_backfill._w_fund_metrics(["TEST"]) == {"TEST": _sec_art()["metrics"]}
+
+
+def test_k3_with_a_cache_the_past_is_filled_and_sec_wins_after(store, monkeypatch, tmp_path):
+    _write_cache(tmp_path)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SCREENER_HISTORY_FMP", raising=False)
+    m = asof_backfill._w_fund_metrics(["TEST"])["TEST"]
+    sec = _sec_art()["metrics"]
+    assert m["revenue_ttm"][-1] == sec["revenue_ttm"][0]
+    assert _at(m["revenue_ttm"], "2009-06-01") is not None             # 2009: FMP
+    assert _at(m["revenue_ttm"], "2012-03-02") == 1.0                  # after the seam: the store
+    assert "cash" in m                                                # a series the store lacks: FMP to 2012
+
+
+def test_k4_a_ticker_the_store_lacks_gets_fmp_before_the_sec_era(store, monkeypatch, tmp_path):
+    base = _write_cache(tmp_path)
+    (base / "GONE.json").write_text(json.dumps(_doc()), encoding="utf-8")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    out = asof_backfill._w_fund_metrics(["GONE"])
+    assert set(out) == {"GONE"} and all(p[0] < F.SEC_ERA_START.timestamp() for v in out["GONE"].values() for p in v)
+
+
+def test_k5_fund_columns_fill_a_2009_session(store, monkeypatch, tmp_path):
+    _write_cache(tmp_path)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    m = asof_backfill._w_fund_metrics(["TEST"])["TEST"]
+    cols = asof_backfill.fund_columns(m, 20.0, 20090601)
+    for c in ("eps_ttm", "rev_growth", "gross_margin", "net_margin", "roe", "roa", "shares_outstanding", "pe_ttm",
+              "market_cap", "ps", "book_value_ps", "fcf_ps", "dividend_yield", "payout_ratio", "income_quality",
+              "asset_turnover"):
+        assert c in cols, c
+
+
+# ── fetch ───────────────────────────────────────────────────────────────────
+
+def test_x1_fetch_is_resumable_trims_and_counts(tmp_path):
+    calls = []
+
+    def getter(part):
+        def g(t):
+            calls.append((part, t))
+            if t == "BAD" and part == "cash":
+                return None
+            if part == "dividends":
+                return [{"date": "2008-02-15", "adjDividend": 0.1, "yield": 9, "extra": 1}]
+            return [{"date": "2008-03-31", "revenue": 1.0, "cik": CIK, "junk": "x", "acceptedDate": "2008-05-01 08:00:00"}]
+        return g
+    getters = {p: getter(p) for p in ("income", "balance", "cash", "dividends")}
+    rc = F.fetch(["ok", "BAD"], str(tmp_path), pause_s=0, getters=getters, sleep=lambda s: None)
+    assert rc["fetched"] == 1 and rc["failed"] == 1 and rc["requested"] == 2
+    doc = F.load(str(tmp_path), "OK")
+    assert "junk" not in doc["income"][0] and "yield" not in doc["dividends"][0]
+    assert not (tmp_path / "BAD.json").exists()
+    n = len(calls)
+    rc2 = F.fetch(["OK"], str(tmp_path), pause_s=0, getters=getters, sleep=lambda s: None)
+    assert rc2["skipped_cached"] == 1 and len(calls) == n
+    assert json.loads((tmp_path / "_receipt.json").read_text())["skipped_cached"] == 1

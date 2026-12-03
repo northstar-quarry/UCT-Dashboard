@@ -103,8 +103,9 @@ def as_traded(row: dict, factor) -> None:
 # ── worker-side steps ────────────────────────────────────────────────────────
 
 def _w_fund_metrics(tickers: list) -> dict:
-    """{TICKER: {series: points}} for the series the passes read, from the SEC store (one artifact read each)."""
-    from . import fund_trends
+    """{TICKER: {series: points}} for the series the passes read, from the SEC store (one artifact read each),
+    with FMP's statements spliced in BEFORE each series' first SEC point (fmp_history; SEC stays authoritative)."""
+    from . import fmp_history, fund_trends
     want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED)
     out = {}
     try:
@@ -112,6 +113,10 @@ def _w_fund_metrics(tickers: list) -> dict:
     except Exception:                                                  # noqa: BLE001
         log.warning("[asof-backfill] fundamentals store unavailable", exc_info=True)
         return out
+    # the pre-SEC fill: None when SCREENER_HISTORY_FMP=0 or the worker holds no cache -- then this is the SEC
+    # store alone, exactly as before
+    fmp_base = fmp_history.active_root()
+    fmp_rc: dict = {}
     try:
         for t in tickers:
             try:
@@ -120,6 +125,11 @@ def _w_fund_metrics(tickers: list) -> dict:
                 continue
             m = (art or {}).get("metrics") or {}
             keep = {k: v for k, v in m.items() if k in want and v}
+            if fmp_base:
+                try:
+                    keep = fmp_history.merged(t, keep, (art or {}).get("cik"), fmp_base, want, fmp_rc)
+                except Exception:                                      # noqa: BLE001
+                    fmp_rc["errors"] = fmp_rc.get("errors", 0) + 1
             if keep:
                 out[t] = keep
     finally:
@@ -127,6 +137,8 @@ def _w_fund_metrics(tickers: list) -> dict:
             close()
         except Exception:                                              # noqa: BLE001
             pass
+    if fmp_base:
+        log.info("[asof-backfill] FMP pre-SEC fill over %d tickers: %s", len(tickers), json.dumps(fmp_rc, sort_keys=True))
     return out
 
 
