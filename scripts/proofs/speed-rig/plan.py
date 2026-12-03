@@ -279,6 +279,12 @@ ACT_PASSES = [
     # options flow, all colour A). A/A pinned tf + arrow flips. Opt-in: the select must hold "real"
     ("score-owner-real-ab", [f"--board={BOARDS_DIR}/owner-board-1203.json", f"--user-def={BOARDS_DIR}/owner-insidebar-def.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR"], 13, 0, True),
     ("score-owner-real2-ab", [f"--board={BOARDS_DIR}/owner-board-1203.json", f"--user-def={BOARDS_DIR}/owner-insidebar-def.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR"], 13, 0, True),
+    # (2026-12-03 ~12:55Z) the real board's arrows are 15% <= 40 on the rig (the replica 92-95%): split it. A PLAIN trace of the
+    # arrow flips on the real board; the same board with its themes widget on its own tab (not the 501-row S&P 500 list);
+    # the real board without the user definition. Opt-in: the select must hold "realsplit"
+    ("score-owner-realtr-ab", [f"--board={BOARDS_DIR}/owner-board-1203.json", f"--user-def={BOARDS_DIR}/owner-insidebar-def.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR", "--score-trace-flip=plain"], 13, 0, True),
+    ("score-owner-realnosp-ab", [f"--board={BOARDS_DIR}/owner-board-1203-nosp.json", f"--user-def={BOARDS_DIR}/owner-insidebar-def.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR"], 13, 0, True),
+    ("score-owner-realnouser-ab", [f"--board={BOARDS_DIR}/owner-board-1203.json", "--drop-user=1", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR"], 13, 0, True),
     # (2026-12-03, the tf-menu builder: #3765 (b)+(d) revert A/B) the owner sweep with its timeframe step pinned to the same
     # three symbols on both sides (interactions.mjs --score-tf-syms), twice: the two passes run side by side in two lanes, so
     # ab_reps=2 gives 8 runs a side inside the lane timeout. Opt-in: the select must hold "tfpin"
@@ -402,7 +408,7 @@ DATE_EXTRA_X = 2
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
 #: (2026-12-02) interaction passes that run only when the select holds their keyword (the default ACT select stays as it was)
-ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest", "ACT-score-owner-tfpin-ab": "tfpin", "ACT-score-owner-tfpin2-ab": "tfpin", "ACT-score-owner-basetrace-ab": "basetrace", "ACT-score-owner-basetrace2-ab": "basetrace", "ACT-score-owner-flagab-ab": "flagab", "ACT-score-owner-flagab2-ab": "flagab", "ACT-score-owner-flagtr-ab": "flagtr", "ACT-score-owner-flagtr2-ab": "flagtr", "ACT-score-owner-arrowtr-ab": "arrowtr", "ACT-score-owner-arrowtr2-ab": "arrowtr", "ACT-score-owner-real-ab": "real", "ACT-score-owner-real2-ab": "real"}
+ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest", "ACT-score-owner-tfpin-ab": "tfpin", "ACT-score-owner-tfpin2-ab": "tfpin", "ACT-score-owner-basetrace-ab": "basetrace", "ACT-score-owner-basetrace2-ab": "basetrace", "ACT-score-owner-flagab-ab": "flagab", "ACT-score-owner-flagab2-ab": "flagab", "ACT-score-owner-flagtr-ab": "flagtr", "ACT-score-owner-flagtr2-ab": "flagtr", "ACT-score-owner-arrowtr-ab": "arrowtr", "ACT-score-owner-arrowtr2-ab": "arrowtr", "ACT-score-owner-real-ab": "real", "ACT-score-owner-real2-ab": "real", "ACT-score-owner-realtr-ab": "realsplit", "ACT-score-owner-realnosp-ab": "realsplit", "ACT-score-owner-realnouser-ab": "realsplit"}
 WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l"}
 
 
