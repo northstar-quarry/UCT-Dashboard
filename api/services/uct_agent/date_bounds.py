@@ -99,65 +99,133 @@ def check(dates: Any) -> Optional[str]:
 
 
 # ── the member's words: an explicit time bound ────────────────────────────────────────────────────────────────
+#
+# A CHECK, never a router: `stated_in` reads only explicit phrasings, and `plan_problem` only checks that the plan the
+# model wrote carries them. EVENT-anchored bounds ("since the 2020 low", "after the 2008 crash") are out of scope: they
+# name no date, so nothing is checked for them.
 
+_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10,
+           "nov": 11, "dec": 12}
 _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
           r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
 _YEAR = r"(?:19[5-9]\d|20\d\d)"
 _DATE = rf"(?:{_YEAR}-\d{{2}}(?:-\d{{2}})?|(?:{_MONTH}\.?\s+(?:\d{{1,2}}(?:st|nd|rd|th)?,?\s+)?)?{_YEAR})"
 _PREP = (r"(?:since|from|after|before|until|till|through|thru|prior\s+to|starting(?:\s+(?:in|from))?|"
-         r"beginning(?:\s+in)?|during|in|between|back\s+to|up\s+to|ending(?:\s+in)?|as\s+of)")
+         r"beginning(?:\s+in)?|during|in|back\s+to|up\s+to|ending(?:\s+in)?|as\s+of)")
 _NUM = r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)"
+_NOT_EVENT = r"(?!\s*(?:crash|low|high|peak|bottom|top))"
+#: (kind, pattern). kind says how the phrase's date(s) become required plan edges (`_expect`).
 _PATTERNS = (
-    re.compile(rf"\b{_PREP}\s+(?:the\s+(?:start|end|beginning)\s+of\s+)?{_DATE}\b(?!\s*(?:crash|low|high|peak|bottom|top))",
-               re.I),
-    re.compile(rf"\b(?:in|over|during|for|within|across)\s+the\s+(?:last|past|previous|prior)\s+(?:{_NUM}\s+)?"
-               r"(?:years?|months?|weeks?|sessions?|trading\s+days|days|decades?|quarters?)\b", re.I),
-    re.compile(rf"\b{_YEAR}\s*(?:-|–|to|through|thru)\s*{_YEAR}\b", re.I),
-    re.compile(r"\b(?:year[- ]to[- ]date|ytd)\b", re.I),
+    ("between", re.compile(rf"\bbetween\s+(?P<a>{_DATE})\s+and\s+(?P<b>{_DATE})\b{_NOT_EVENT}", re.I)),
+    ("range", re.compile(rf"\b(?P<a>{_YEAR})\s*(?:-|–|to|through|thru)\s*(?P<b>{_YEAR})\b", re.I)),
+    ("decade", re.compile(r"\b(?:in|during|over)\s+the\s+(?P<a>(?:19[5-9]|20\d)0)'?s\b", re.I)),
+    ("prefix", re.compile(rf"\b(?P<prep>pre|post)[- ]?(?P<a>{_YEAR})\b", re.I)),
+    ("prep", re.compile(rf"\b(?P<prep>{_PREP})\s+(?:the\s+(?:start|end|beginning)\s+of\s+)?(?P<a>{_DATE})\b{_NOT_EVENT}",
+                        re.I)),
+    ("relative", re.compile(rf"\b(?:in|over|during|for|within|across)\s+the\s+(?:last|past|previous|prior)\s+"
+                            rf"(?:{_NUM}\s+)?(?:years?|months?|weeks?|sessions?|trading\s+days|days|decades?|quarters?)\b",
+                            re.I)),
+    ("relative", re.compile(r"\b(?:year[- ]to[- ]date|ytd)\b", re.I)),
 )
+
+
+def _found(text: Any) -> list:
+    """[(phrase lower-cased, kind, match)] in order; a phrase inside a longer one found at the same place is dropped."""
+    if not isinstance(text, str) or not text:
+        return []
+    hits = [(m.start(), -len(m.group(0)), m.group(0).strip().lower(), kind, m)
+            for kind, rx in _PATTERNS for m in rx.finditer(text)]
+    out: list = []
+    for _s, _n, p, kind, m in sorted(hits, key=lambda h: (h[0], h[1])):
+        if not any(p in q for q, _k, _m in out):
+            out.append((p, kind, m))
+    return out
 
 
 def stated_in(text: Any) -> list:
     """The explicit time bounds in the member's words, as they wrote them (lower-cased), in order. [] when none."""
-    if not isinstance(text, str) or not text:
+    return [p for p, _k, _m in _found(text)]
+
+
+def _parse(v: str) -> Optional[tuple]:
+    """A stated date -> (year, month or None, day or None)."""
+    v = v.strip().lower()
+    p = abs_parts(v)
+    if p:
+        return p
+    m = re.match(rf"^(?P<mon>{_MONTH})\.?\s+(?:(?P<d>\d{{1,2}})(?:st|nd|rd|th)?,?\s+)?(?P<y>{_YEAR})$", v)
+    if not m:
+        return None
+    y, mo = int(m.group("y")), _MONTHS[m.group("mon")[:3]]
+    try:
+        d = int(m.group("d")) if m.group("d") else None
+        if d:
+            date(y, mo, d)
+    except ValueError:
+        return None
+    return y, mo, d
+
+
+_START = {"since", "from", "starting", "starting in", "starting from", "beginning", "beginning in", "back to", "as of"}
+_END_INCL = {"through", "thru", "ending", "ending in"}
+_END_EITHER = {"until", "till", "up to"}          # inclusive or not: the member's words don't say
+
+
+def _expect(kind: str, m) -> Optional[list]:
+    """The plan edges a stated phrase requires: [(side "lo" | "hi", {acceptable ISO dates})], [] for a relative phrase
+    (any bound will do), or None when its date cannot be read (then nothing is required beyond a bound)."""
+    if kind == "relative":
         return []
-    found = []
-    for rx in _PATTERNS:
-        for m in rx.finditer(text):
-            found.append((m.start(), m.group(0).strip().lower()))
-    out = []
-    for _s, p in sorted(found):
-        if not any(p in q or q in p for q in out):
-            out.append(p)
-    return out
-
-
-def _years(phrase: str) -> list:
-    return [int(y) for y in re.findall(_YEAR, phrase)]
+    if kind == "decade":
+        y = int(m.group("a"))
+        return [("lo", {f"{y}-01-01"}), ("hi", {f"{y + 9}-12-31"})]
+    a = _parse(m.group("a"))
+    if a is None:
+        return None
+    first, last = first_day(*a), last_day(*a)
+    if kind in ("between", "range"):
+        b = _parse(m.group("b"))
+        return None if b is None else [("lo", {first.isoformat()}), ("hi", {last_day(*b).isoformat()})]
+    prep = re.sub(r"\s+", " ", m.group("prep").lower())
+    if prep == "post" or prep == "after":
+        return [("lo", {(last + timedelta(days=1)).isoformat()})]
+    if prep in ("pre", "before", "prior to"):
+        return [("hi", {(first - timedelta(days=1)).isoformat()})]
+    if prep in ("in", "during"):
+        return [("lo", {first.isoformat()}), ("hi", {last.isoformat()})]
+    if prep in _END_INCL:
+        return [("hi", {last.isoformat()})]
+    if prep in _END_EITHER:
+        return [("hi", {last.isoformat(), (first - timedelta(days=1)).isoformat()})]
+    return [("lo", {first.isoformat()})]          # since / from / starting / beginning / back to / as of
 
 
 def plan_problem(plan: Any, text: Any) -> Optional[str]:
     """Why a study plan does not carry the bound the member stated (a sentence the model can act on), else None.
-    A stated absolute year must lie within a year of one of the plan's resolved edges (so "before 2010" = {"before":
-    "2010"} or {"to": "2009"} both pass; {"from": "2005"} for "since 2015" does not)."""
-    said = stated_in(text)
-    if not said:
+
+    Each stated date is compared with the plan's RESOLVED edge in its own direction, exactly (AUDIT-2 on #3819):
+    "since 2015" needs a start of 2015-01-01 ({"from": "2015"} or {"after": "2014"}), "before 2010" an end of
+    2009-12-31 ({"before": "2010"} or {"to": "2009"}), "during 2022" both edges, "after March 2020" a start of
+    2020-04-01. A RELATIVE side (-NY ...) never stands in for a stated date: it moves with today. A relative phrase
+    ("in the last 5 years") needs only some bound."""
+    found = _found(text)
+    if not found:
         return None
-    quoted = ", ".join(f'"{p}"' for p in said[:3])
+    quoted = ", ".join(f'"{p}"' for p, _k, _m in found[:3])
     dates = plan.get("dates") if isinstance(plan, dict) else None
     fix = ('Carry it as the plan\'s top-level "dates": {"from"|"after": D, "to"|"before": D} '
-           '(D = YYYY, YYYY-MM, YYYY-MM-DD or -NY/-NM/-NW/-NS), e.g. since 2015 = {"from": "2015"}; '
-           "UCT then enforces it on every step.")
+           '(D = YYYY, YYYY-MM, YYYY-MM-DD or -NY/-NM/-NW/-NS; a date the member named is written as that date, never '
+           'as -NY), e.g. since 2015 = {"from": "2015"}; UCT then enforces it on every step.')
     if not dates or check(dates):
         return f"The member's request limits the dates ({quoted}) but the study plan has no valid dates bound. {fix}"
     lo, hi = static(dates)
-    edges = [d.year for d in (lo, hi) if d]
-    rel = any(isinstance(v, str) and REL_RE.match(v) for v in dates.values())
-    for p in said:
-        for y in _years(p):
-            if not rel and not any(abs(e - y) <= 1 for e in edges):
-                return (f"The member's request limits the dates ({quoted}) but the plan's dates do not match "
-                        f"{y}. {fix}")
+    have = {"lo": lo.isoformat() if lo else None, "hi": hi.isoformat() if hi else None}
+    words = {"lo": "start", "hi": "end"}
+    for p, kind, m in found:
+        for side, ok in _expect(kind, m) or ():
+            if have[side] not in ok:
+                return (f"The member's request limits the dates (\"{p}\"): the plan's {words[side]} must be "
+                        f"{' or '.join(sorted(ok))}, but it is {have[side] or 'not a stated date'}. {fix}")
     return None
 
 
