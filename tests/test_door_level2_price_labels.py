@@ -130,3 +130,52 @@ def test_at_the_door_a_price_level_request_carries_no_impossible_data_note(conv,
                                    "plot the level 2 imbalance", "the level 2 quotes, with support marked"])
 def test_CONTROL_a_request_for_the_book_keeps_its_note(words):
     assert book_asked(words)
+
+
+# ── review of #3784: a decimal point, a pivot request with "mark L2", a Laguerre filter's stages ─────────────────────
+
+CROSS_CLAUSE = [("woodie pivots, mark L2", "L2"), ("fib at 0.618, mark level 2", "Level 2"),
+                ("fib at 0.618 mark level 2", "Level 2"), ("fib retracement, mark level 2", "Level 2")]
+
+
+@pytest.mark.parametrize("words,label", CROSS_CLAUSE)
+def test_REVIEW_3784_a_price_level_request_in_another_clause_is_no_book_request(words, label):
+    """A decimal point is no clause break, and a bare "L2" in a request that names a pivot or a fib anywhere asks for
+    the price level: the label lands (no hard refusal, last attempt included) and no lane is told the book is missing."""
+    assert not book_asked(words)
+    answer = labelled(call("ema", CLOSE, num(20)), label, placement="price", reply="Drew the level.")
+    dc.check_no_data_builds(answer, words)
+    assert dc.fail_soft(answer, dc.check_no_data_builds, words, final=True, softened=[])["ops"] == answer["ops"]
+
+
+LAGUERRE = ["laguerre rsi with gamma 0.5 using l0 l1 l2 l3", "Ehlers Laguerre filter (l2 stage)",
+            "//@version=5\nindicator('Laguerre RSI')\ng = input(0.5)\nl0 = 0.0\nl1 = 0.0\nl2 = 0.0\n"
+            "l2 := -g * l1 + nz(l1[1]) + g * nz(l2[1])\nplot(l2)",
+            "fit the trend with L2 regularization"]
+
+
+@pytest.mark.parametrize("words", LAGUERRE)
+def test_REVIEW_3784_an_l2_variable_or_norm_is_not_the_book(words):
+    assert not book_asked(words)
+    answer = labelled(call("ema", CLOSE, num(20)), "L2", placement="price", reply="Drew the L2 stage.")
+    dc.check_no_data_builds(answer, words)
+    assert data_catalogue.with_stand_in_line("Built.", data_catalogue.impossible_asked(words)) == "Built."
+
+
+@pytest.mark.parametrize("words", ["show level 2.", "level 2 quotes, with support marked", "market depth with support",
+                                   "plot the 20 EMA and the order book depth", "show level 2 at 0.5 opacity"])
+def test_REVIEW_3784_CONTROL_the_book_still_keeps_its_note(words):
+    assert book_asked(words)
+
+
+def test_REVIEW_3784_CONTROL_a_label_naming_the_book_is_still_a_fake_beside_laguerre_words():
+    answer = labelled(call("ema", CLOSE, num(20)), "L2 imbalance", placement="price", reply="Built.")
+    with pytest.raises(dc._Refused):
+        dc.check_no_data_builds(answer, "laguerre filter with l0 l1 l2 l3")
+
+
+def test_REVIEW_3784_a_decimal_point_does_not_split_a_reply_sentence_from_its_fib():
+    """"Level 2 at the 0.618 fib ..." is ONE clause: the fib names the level, so the sentence is no book claim."""
+    answer = labelled(call("ema", CLOSE, num(20)), "Fib 0.618", placement="price",
+                      reply="The pullback depth reaches level 2 at the 0.618 fib.")
+    dc.check_no_data_builds(answer, "draw the fib retracement")

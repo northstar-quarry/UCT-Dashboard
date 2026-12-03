@@ -471,11 +471,14 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
 # level 2 and level 3 of the pivots", "take profit at level 2"), or a stop, a line or a cross follows it.
 _PRICE_LEVEL_WORDS = r"support|resistance|pivots?|fib\w*|retracements?|camarilla|woodie|profit|targets?|rsi"
 _PRICE_LEVEL_AFTER = r"supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?"
-_CLAUSE_FREE = r"(?:(?!\b(?:" + _PRICE_LEVEL_WORDS + r")\b)[^,;.!?\n])"
-ORDER_BOOK_BARE = (r"(?:\A|(?<=[,;.!?\n]))" + _CLAUSE_FREE + r"*?"
+#: (#3784 review, 1) a period between two digits ("fib at 0.618") is a decimal point, not a clause break.
+_CLAUSE_BREAK = r"(?:[,;!?\n]|(?<!\d)\.|\.(?!\d))"
+_CLAUSE_START = r"(?:\A|(?<=[,;!?\n])|(?<=(?<!\d)\.)|(?<=\.)(?!\d))"
+_CLAUSE_FREE = r"(?:(?!\b(?:" + _PRICE_LEVEL_WORDS + r")\b)(?:[^,;.!?\n]|(?<=\d)\.(?=\d)))"
+ORDER_BOOK_BARE = (_CLAUSE_START + _CLAUSE_FREE + r"*?"
                    r"(?:\blevel[\s-]*(?:2|ii|two)|\bl2)\b"
                    r"(?![\s-]*(?:" + _PRICE_LEVEL_AFTER + r")\b)"
-                   + _CLAUSE_FREE + r"*(?=[,;.!?\n]|\Z)")
+                   + _CLAUSE_FREE + r"*(?=" + _CLAUSE_BREAK + r"|\Z)")
 ORDER_BOOK_STRONG = (
     r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
     r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
@@ -484,13 +487,36 @@ ORDER_BOOK_STRONG = (
 #: (N4c) a NAME, a LABEL or a reply sentence has no words of the member's around it: a bare "Level 2" / "L2" there is
 #: the book only beside one of these (or when the turn asked for the book). "Level 2" on a pivot line is a price level.
 _BOOK_WORD = r"\b(?:imbalance|pressure|flow|heat\w*|depth|book|quotes?|bids?|asks?|proxy)\b"
+#: (#3784 review, 3) an "l2" that is a VARIABLE or a NORM, never the book: a Laguerre stage beside its siblings ("l0 l1
+#: l2 l3", or anywhere a Laguerre filter is named), an assignment or an index ("l2 := ...", "l2[1]"), or the L2 norm of a fit ("L2 regularization").
+_L2_SIBLING = re.compile(r"\bl[013]\b|\blaguerre\b", re.I)
+_L2_VARIABLE = re.compile(
+    r"\bl2\b(?=\s*(?::?=(?!=)|\[)|\s+(?:regulari[sz]\w*|norm|penalty|loss|distance)\b)", re.I)
+
+
+def _mask_l2_index(text: Any) -> str:
+    """``text`` with every "l2" that is a variable, a stage index or a norm (never the book) written "l_2"."""
+    s = str(text or "")
+    if _L2_SIBLING.search(s):
+        return re.sub(r"\bl2\b", "l_2", s, flags=re.I)
+    return _L2_VARIABLE.sub("l_2", s)
+
+
+def book_asked(message: Any) -> bool:
+    """(#3784 review, 2) Whether the member's words ask for the order book: a STRONG book word, or a bare "level 2" /
+    "L2" in a request that names no price level anywhere ("woodie pivots, mark L2" asks for a pivot level)."""
+    s = _mask_l2_index(message)
+    if re.search(ORDER_BOOK_STRONG, s, re.I):
+        return True
+    return (bool(re.search(ORDER_BOOK_BARE, s, re.I))
+            and not re.search(r"\b(?:" + _PRICE_LEVEL_WORDS + r")\b", s, re.I))
 
 
 def presents(family: str, text: Any, asked: bool = False) -> bool:
     """Whether a NAME, a LABEL or a reply sentence presents ``family`` as what is drawn. The order book's bare "level
     2" / "L2" counts only beside a book word or when the turn asked for the book (``asked``); every other family is its
     regex."""
-    s = str(text or "")
+    s = _mask_l2_index(text)
     if family != "order_book":
         rx = next((r for fid, r, _real, _si in IMPOSSIBLE_FAMILIES if fid == family), None)
         return bool(rx and re.search(rx, s, re.I))
@@ -527,9 +553,12 @@ STAND_IN_RULE = (
 
 def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real, stand_in}]``: each family of data nobody holds here that the request asks for."""
-    s = str(text or "")
+    s = _mask_l2_index(text)
+    # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
+    # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
     return [{"id": fid, "real": real, "stand_in": stand_in}
-            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES if re.search(rx, s, re.I)]
+            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
+            if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
 
 
 #: A reply that already says what a stand-in does not do.

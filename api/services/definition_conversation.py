@@ -5225,10 +5225,12 @@ def check_no_data_builds(envelope: Mapping[str, Any], message: Any = None) -> No
     if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
         return
     from api.services import data_catalogue
-    asked = {f["id"] for f in data_catalogue.impossible_asked(message)}
+    asked = {f["id"] for f in data_catalogue.impossible_asked(message)}   # the book: `data_catalogue.book_asked`
     families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]
     reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
-    sentences = [m.group(0).strip() for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", reply) if m.group(0).strip()]
+    # (#3784 review) a decimal point ("the 0.618 fib") ends no sentence
+    sentences = [m.group(0).strip() for m in re.finditer(r"(?:[^.!?]|(?<=\d)\.(?=\d))*[.!?]+|[^.!?]+$", reply)
+                 if m.group(0).strip()]
     for fid, real in families:
         named = [x for x in _names_and_labels(envelope) if data_catalogue.presents(fid, x, fid in asked)]
         said = [s for s in sentences
