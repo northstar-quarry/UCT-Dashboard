@@ -4070,7 +4070,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
-              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]
+              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]
     out = dict(envelope)
     for _pass in range(3 if final else 1):
         before = out
@@ -5209,7 +5209,7 @@ def _names_and_labels(envelope: Mapping[str, Any]) -> List[str]:
     return [x for x in out if x]
 
 
-def check_no_data_builds(envelope: Mapping[str, Any]) -> None:
+def check_no_data_builds(envelope: Mapping[str, Any], message: Any = None) -> None:
     """⭐⭐ (2026-12-02, review of #3764, H1; re-review N4) A BUILD NEVER PRESENTS DATA NOBODY HOLDS AS WHAT IT DRAWS.
     The family with no stand-in (the order book: `data_catalogue.IMPOSSIBLE_FAMILIES`) is refused by name in every lane
     (`STAND_IN_RULE`); a line NAMED for it ("Order book imbalance" over a volume formula) is a fake. Judged on the BUILD,
@@ -5217,16 +5217,22 @@ def check_no_data_builds(envelope: Mapping[str, Any]) -> None:
     says the book is not held). Refused when an indicator name or a line label names that data, or a sentence of the
     reply presents it without saying it is not there. A named fake is refused outright; a reply that only says it is a
     WORDING gate: on the last attempt those sentences go and the honest line is said (`fail_soft`), so a valid
-    price-and-volume build is never killed."""
+    price-and-volume build is never killed.
+
+    ⭐⭐ (N4c) A name, a label or a sentence carries none of the member's words, so a bare "Level 2" / "L2" in it is the
+    book only beside a book word ("L2 imbalance") or when the turn asked for the book (``message``,
+    `data_catalogue.presents`): "Level 2" on a fib or a pivot line is a price level and builds as asked."""
     if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
         return
     from api.services import data_catalogue
-    families = [(rx, real) for _fid, rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]
+    asked = {f["id"] for f in data_catalogue.impossible_asked(message)}
+    families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]
     reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
     sentences = [m.group(0).strip() for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", reply) if m.group(0).strip()]
-    for rx, real in families:
-        named = [x for x in _names_and_labels(envelope) if re.search(rx, x, re.I)]
-        said = [s for s in sentences if re.search(rx, s, re.I) and not _NO_DATA_DENIED.search(s)]
+    for fid, real in families:
+        named = [x for x in _names_and_labels(envelope) if data_catalogue.presents(fid, x, fid in asked)]
+        said = [s for s in sentences
+                if data_catalogue.presents(fid, s, fid in asked) and not _NO_DATA_DENIED.search(s)]
         if not (named or said):
             continue
         what = f"the name or label {named[0]!r}" if named else f"the reply sentence {said[0]!r}"

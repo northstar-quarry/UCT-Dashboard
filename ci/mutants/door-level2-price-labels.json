@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Follow-up to #3764 (N4c): a bare Level 2 / L2 in a name, a label or a reply sentence is the order book only beside a book word or when the turn asked for the book, so a pivot's or a fib's level label builds; a request names a price level when its clause names a support, a resistance, a pivot (Camarilla, Woodie), a fib or retracement, a profit target or RSI before or after it. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "LP-1",
+      "mutant": "a bare Level 2 / L2 label counts with no book word and no ask: a pivot's label is a fake again",
+      "file": "api/services/data_catalogue.py",
+      "from": "    return bool(re.search(ORDER_BOOK_BARE, s, re.I)) and (asked or bool(re.search(_BOOK_WORD, s, re.I)))\n",
+      "to": "    return bool(re.search(ORDER_BOOK_BARE, s, re.I))\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_THE_FINDING_a_price_level_label_is_no_named_fake",
+      "expectRed": "test_THE_FINDING_a_price_level_label_is_no_named_fake"
+    },
+    {
+      "id": "LP-2",
+      "mutant": "what the turn asked for is ignored: a line called Level 2 on a request for the book ships",
+      "file": "api/services/data_catalogue.py",
+      "from": "    return bool(re.search(ORDER_BOOK_BARE, s, re.I)) and (asked or bool(re.search(_BOOK_WORD, s, re.I)))\n",
+      "to": "    return bool(re.search(ORDER_BOOK_BARE, s, re.I)) and (bool(re.search(_BOOK_WORD, s, re.I)))\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_N4c_when_the_turn_asked_for_the_book",
+      "expectRed": "test_REVIEW_N4c_when_the_turn_asked_for_the_book"
+    },
+    {
+      "id": "LP-3",
+      "mutant": "the turn's words never reach the gate at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]\n",
+      "to": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_N4c_at_the_door_the_turns_words_reach_the_gate",
+      "expectRed": "test_REVIEW_N4c_at_the_door_the_turns_words_reach_the_gate"
+    },
+    {
+      "id": "LP-4",
+      "mutant": "a Camarilla / Woodie pivot, a retracement, a profit target is no price level again",
+      "file": "api/services/data_catalogue.py",
+      "from": "_PRICE_LEVEL_WORDS = r\"support|resistance|pivots?|fib\\w*|retracements?|camarilla|woodie|profit|targets?|rsi\"\n",
+      "to": "_PRICE_LEVEL_WORDS = r\"support|resistance|pivots?|fib\\w*|rsi\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_THE_FINDING_a_level_two_named_as_a_price_level",
+      "expectRed": "test_THE_FINDING_a_level_two_named_as_a_price_level"
+    },
+    {
+      "id": "LP-5",
+      "mutant": "a price word AFTER level 2 in its clause no longer makes it a price level",
+      "file": "api/services/data_catalogue.py",
+      "from": "                   + _CLAUSE_FREE + r\"*(?=[,;.!?\\n]|\\Z)\")\n",
+      "to": "                   )\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_THE_FINDING_a_level_two_named_as_a_price_level",
+      "expectRed": "test_THE_FINDING_a_level_two_named_as_a_price_level"
+    },
+    {
+      "id": "LP-6",
+      "mutant": "a bare L2 is no longer the order book (an L2 heatmap loses its note)",
+      "file": "api/services/data_catalogue.py",
+      "from": "                   r\"(?:\\blevel[\\s-]*(?:2|ii|two)|\\bl2)\\b\"\n",
+      "to": "                   r\"(?:\\blevel[\\s-]*(?:2|ii|two))\\b\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_CONTROL_a_request_for_the_book_keeps_its_note",
+      "expectRed": "test_CONTROL_a_request_for_the_book_keeps_its_note"
+    },
+    {
+      "id": "LP-7",
+      "mutant": "an L2 proxy label is no longer a named fake",
+      "file": "api/services/data_catalogue.py",
+      "from": "_BOOK_WORD = r\"\\b(?:imbalance|pressure|flow|heat\\w*|depth|book|quotes?|bids?|asks?|proxy)\\b\"\n",
+      "to": "_BOOK_WORD = r\"\\b(?:imbalance|pressure|flow|heat\\w*|depth|book|quotes?|bids?|asks?)\\b\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_N4c_a_label_with_a_book_word",
+      "expectRed": "test_REVIEW_N4c_a_label_with_a_book_word"
+    }
+  ]
+}
