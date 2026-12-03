@@ -437,3 +437,31 @@ def test_FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim_and_is_named(reply
 ])
 def test_FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists_are_left_alone(reply, source):
     assert sjs.reply_fidelity_problems(reply, source) == [], reply
+
+
+# ── re-review of #3805, F1: a position word is a READ unless a draw verb comes just before it ──
+@pytest.mark.parametrize("reply", [
+    "Markers appear when RSI rises above or falls below its 30 and 70 levels.",
+    "It marks each bar where RSI falls below the 30 and 70 levels.",
+    "A marker shows when RSI breaks above the levels of 30 and 70.",
+    "A dot shows where RSI drops below its levels of 30 and 70.",
+    "A marker shows where RSI pushes through the 30 and 70 levels.",
+])
+def test_FOLLOWUP_F1_CONTROL_a_level_a_value_moves_past_is_read_never_a_drawn_level(reply):
+    """Master was quiet on each (a position word read the level); the first cut of #3805 named them. Quiet again."""
+    assert sjs.reply_fidelity_problems(reply, RSI_NO_LEVELS) == [], reply
+
+
+@pytest.mark.parametrize("reply", [
+    "A marker shows when the histogram goes positive.",
+    "It marks where the histogram rises above zero.",
+    "A marker appears with the histogram turning positive.",
+    "It marks each bar where the histogram changes sign.",
+])
+def test_FOLLOWUP_CONTROL_a_histogram_that_does_something_is_read(reply):
+    assert sjs.reply_fidelity_problems(reply, MARKERS % "price") == [], reply
+
+
+def test_FOLLOWUP_a_histogram_said_drawn_on_a_markers_program_is_still_named():
+    problems = sjs.reply_fidelity_problems("It also draws a histogram of the spread.", MARKERS % "price")
+    assert problems and "no histogram output" in problems[0]["why"]

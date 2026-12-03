@@ -184,14 +184,19 @@ _LEVEL_CLAIM = re.compile(
 #: ⭐⭐ (re-review of #3798, M1) A THRESHOLD THAT IS READ IS NOT A LINE THAT IS DRAWN: "crosses above its 30 level",
 #: "crosses its signal line", "the histogram flips", "uses RSI 14 with levels of 30 and 70 to decide". A clause that
 #: crosses, flips, uses or decides with the keyword reads it; it claims nothing drawn. ("pane below" is no reading.)
-#: ⭐ (follow-up review of #3799) a position word is a READ only after a verb of where a value IS ("closes above the
-#: 30 level", "is below the signal line", "stays over 70"), never after a draw verb ("is drawn below the MACD line",
-#: "plots RSI below the candles": where a line is DRAWN).
 _READ_NOT_DRAWN = re.compile(
     r"\b(?:cross(?:es|ed|ing)?|crossovers?|flip(?:s|ped|ping)?|turns?|decides?|deciding|"
-    r"compares?|compared|comparing|tests?|tested|triggers?)\b"
-    r"|\b(?:close[sd]?|closing|is|are|was|were|move[sd]?|moving|stays?|stayed|staying)\s+"
-    r"(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
+    r"compares?|compared|comparing|tests?|tested|triggers?)\b", re.I)
+#: ⭐ (follow-up review of #3799, and its re-review F1) a position word is a READ ("falls below its 30 and 70 levels",
+#: "breaks above the levels of 30 and 70", "pushes through the 30 and 70 levels") UNLESS a draw verb comes just before
+#: it ("is drawn below the MACD line", "are drawn over the candles", "plots RSI below the candles": where a line is
+#: DRAWN).
+_POSITION = re.compile(r"\b(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
+_PLACED_BY = re.compile(r"\b(?:draws?|drawn|plots?|plotted|shown|displayed|placed)\s+(?:[\w-]+\s+){0,2}$", re.I)
+#: (re-review of #3799, optional) a keyword that DOES something right after it is read, never drawn: "the histogram
+#: goes positive", "rises above zero", "turning positive", "changes sign"
+_DOES_RIGHT_AFTER = re.compile(r"\s+(?:goes|go|going|rises?|rising|turns?|turning|changes?|changing|moves?|moving)\b",
+                               re.I)
 #: "uses RSI 14 with levels of 30 and 70 to decide": a read, unless the keyword is said drawn right after it
 _READ_BY_USE = re.compile(r"\b(?:uses?|used|using)\b", re.I)
 #: ⭐ (follow-up review of #3799) the keyword is itself said to be DRAWN right after it: "its signal line, drawn in
@@ -321,6 +326,10 @@ def _read_not_drawn(sentence: str, at: int, end: Optional[int] = None) -> bool:
     _before, whole = _clause(sentence, at)
     if _READ_NOT_DRAWN.search(whole):
         return True
+    if end is not None and _DOES_RIGHT_AFTER.match(sentence, end):
+        return True                                     # "the histogram goes positive": what it does is read
+    if any(not _PLACED_BY.search(whole, 0, m.start()) for m in _POSITION.finditer(whole)):
+        return True                                     # "falls below its 30 level", never "drawn below the MACD"
     return bool(_READ_BY_USE.search(whole)) and not (end is not None and _DRAWN_RIGHT_AFTER.match(sentence, end))
 
 

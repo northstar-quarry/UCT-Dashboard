@@ -103,21 +103,21 @@
     },
     {
       "id": "FJ-12",
-      "mutant": "a position word reads after any word again (after drawn / plotted too)",
+      "mutant": "a position word reads even after a draw verb (master: 'drawn over the candles' is read)",
       "file": "api/services/script_js_conversation.py",
-      "from": "    r\"|\\b(?:close[sd]?|closing|is|are|was|were|move[sd]?|moving|stays?|stayed|staying)\\s+\"\n",
-      "to": "    r\"|\\b\"\n",
+      "from": "    if any(not _PLACED_BY.search(whole, 0, m.start()) for m in _POSITION.finditer(whole)):\n",
+      "to": "    if any(True for m in _POSITION.finditer(whole)):\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
       "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
     },
     {
       "id": "FJ-13",
-      "mutant": "CONTROL: a position word after `is` is no longer a read",
+      "mutant": "CONTROL F1: a position word is never a read (a level a value falls below reads as a drawn level)",
       "file": "api/services/script_js_conversation.py",
-      "from": "closing|is|are|was|were|",
-      "to": "closing|",
-      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_reads_offers\"",
-      "expectRed": "FOLLOWUP_CONTROL_reads_offers_denials_and_declared_lists"
+      "from": "    if any(not _PLACED_BY.search(whole, 0, m.start()) for m in _POSITION.finditer(whole)):\n        return True ",
+      "to": "    if False:\n        return True ",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_F1_CONTROL\"",
+      "expectRed": "FOLLOWUP_F1_CONTROL_a_level_a_value_moves_past_is_read"
     },
     {
       "id": "FJ-14",
@@ -235,6 +235,24 @@
       "to": "code)) < 1:\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_a_name_declared_twice\"",
       "expectRed": "FOLLOWUP_CONTROL_a_name_declared_twice_is_not_read"
+    },
+    {
+      "id": "FJ-27",
+      "mutant": "a draw verb two words back no longer places the position word ('plots RSI below the candles' is read)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "(?:[\\w-]+\\s+){0,2}$",
+      "to": "(?:[\\w-]+\\s+){0,0}$",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
+      "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
+    },
+    {
+      "id": "FJ-28",
+      "mutant": "CONTROL: a histogram that goes / rises / turns / changes is read as a drawn histogram",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if end is not None and _DOES_RIGHT_AFTER.match(sentence, end):\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL_a_histogram_that_does\"",
+      "expectRed": "FOLLOWUP_CONTROL_a_histogram_that_does_something_is_read"
     }
   ]
 }
