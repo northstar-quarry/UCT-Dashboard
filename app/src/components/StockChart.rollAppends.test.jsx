@@ -258,6 +258,17 @@ describe('a bucket roll appends (A1-A4)', () => {
     expect(range.to - range.from, 'non-vacuity: the whole history is on screen').toBeGreaterThan(n)
     const full = await perTick('full history')
     expect(dflt[0].split(',').filter((x) => x.startsWith('update:candle')).length, 'non-vacuity: the candle is written per tick').toBe(1)
-    expect(new Set([...dflt, ...full]).size, `one write set per tick, any view (${[...new Set([...dflt, ...full])].join(' | ')})`).toBe(1)
+    // ⚡ (2026-12-02, noop-pass) a write of the value the library already holds is no longer handed (chart/windowedChart.js
+    // rec.upd, chart/optionsCovered.js pointCovered), so a tick's set is "what changed": the rail is now that a full-history
+    // view never costs MORE writes than the default zoom, tick for tick, and the candle is written on every tick at both.
+    // (Measured: at full history the volume item handed each tick is the SAME value, so it is not written; master wrote that
+    // identical value every tick. That the volume handed there does not follow the tick is master's behaviour, unchanged.)
+    expect(dflt.every((x) => x === dflt[0]), `one write set per tick at the default zoom (${[...new Set(dflt)].join(' | ')})`).toBe(true)
+    const bag = (set) => set.split(',').reduce((m, k) => m.set(k, (m.get(k) || 0) + 1), new Map())
+    full.forEach((set, i) => {
+      const d = bag(dflt[i])
+      for (const [k, c] of bag(set)) expect(c, `full history tick ${i}: ${k} written no more than at the default zoom (${set} | ${dflt[i]})`).toBeLessThanOrEqual(d.get(k) || 0)
+      expect(set.split(',').filter((x) => x === 'update:candle').length, `full history tick ${i}: the candle is written`).toBe(1)
+    })
   }, 30_000)
 })
