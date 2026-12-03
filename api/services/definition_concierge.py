@@ -67,7 +67,9 @@ import logging
 import math
 import os
 import re
+import sys
 import threading
+import traceback
 from datetime import datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -3518,6 +3520,22 @@ def _repair_turns(messages: List[dict], msg: Any, tool_input: Optional[dict],
     return out
 
 
+def crash_site(exc: Optional[BaseException] = None) -> str:
+    """⭐⭐ (2026-12-03) WHERE A DOOR TURN RAISED, ON ONE LOG LINE: the exception's TYPE and its innermost frame
+    (``KeyError at door_shape_gates.py:85 in _bounds``), never its message, which can echo the member's words or the
+    model's answer. ⚰️ Prod splits a traceback into one log entry per line and interleaves them with other requests,
+    so the ERROR line of an internal:error carried no type and no frame; finding the exception meant fetching the
+    surrounding second of every line. Call it inside the ``except`` (no argument: the exception being handled)."""
+    exc = exc if exc is not None else sys.exc_info()[1]
+    if exc is None:
+        return "no exception"
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return type(exc).__name__
+    last = frames[-1]
+    return f"{type(exc).__name__} at {os.path.basename(last.filename)}:{last.lineno} in {last.name}"
+
+
 def _internal_error(stage: str, not_understood: Any,
                     understanding: Mapping[str, Any]) -> Dict[str, Any]:
     """⭐ P0 (2026-10-05) -- THE CONTROLLED ANSWER FOR A GENUINE BUG after the
@@ -3525,7 +3543,7 @@ def _internal_error(stage: str, not_understood: Any,
     HTTP 500 after the spend. ⛔ NOT SWALLOWED: the traceback is LOGGED at error
     level (call this only from inside an ``except``), and the gate names it as an
     internal fault, never as a refusal of the member's request."""
-    logger.exception("[concierge] unexpected failure at the %s stage", stage)
+    logger.exception("[concierge] unexpected failure at the %s stage: %s", stage, crash_site())
     return {"ok": False, "gate": "internal:error",
             "reason": REFUSALS["internal:error"],
             "not_understood": not_understood,
