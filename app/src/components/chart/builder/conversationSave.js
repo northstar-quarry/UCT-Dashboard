@@ -40,11 +40,16 @@ import { withLocalLineIdentities, servedLineIdentities } from '../engine/lineIde
  * decides), as a NEW definition: it never replaces one. Validated by the registry first.
  * @returns {Promise<{ok: true, created: true, row, storedDoc} | {ok: false, stage: 'validate'|'store', error: string}>}
  */
-export async function storeScriptDefinition(definition, { save = saveUserDefinition } = {}) {
+export async function storeScriptDefinition(definition, { save = saveUserDefinition, defId = null, baseVersion = null } = {}) {
   const { errors } = engineRegistry.validateUserDefinitions([definition])
   if (errors.length) return { ok: false, stage: 'validate', error: errors.join('; ') }
-  const res = await save(definition, null, null, null)
-  if (!res || !res.ok) return { ok: false, stage: 'store', error: (res && res.error) || 'The definition could not be saved.' }
+  // ⭐⭐ (2026-12-02) `defId` + `baseVersion`: a NEW VERSION of that saved script indicator (a PUT the store refuses when
+  // it moved on since it was opened, as every edit is), never a second indicator
+  const editing = typeof defId === 'string' && !!defId
+  const res = await save(definition, editing ? defId : null, null, editing && Number.isInteger(baseVersion) ? { baseVersion } : null)
+  if (!res || !res.ok) {
+    return { ok: false, stage: res && res.conflict ? 'conflict' : 'store', error: (res && res.error) || 'The definition could not be saved.' }
+  }
   const row = res.row || {}
   const storedDoc = withLocalLineIdentities({
     ...definition,
@@ -52,7 +57,7 @@ export async function storeScriptDefinition(definition, { save = saveUserDefinit
     ...(Number.isInteger(row.version) ? { version: row.version } : {}),
     compute: { ...definition.compute, ...(Number.isInteger(row.rev) ? { rev: row.rev } : {}) },
   }, null, servedLineIdentities(row))
-  return { ok: true, created: true, row, storedDoc }
+  return { ok: true, created: !editing, row, storedDoc }
 }
 
 /**
