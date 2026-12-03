@@ -4,6 +4,9 @@
 // reuses PeriodSortPanel.module.css so the two windows look identical.
 import { useState, useCallback } from 'react'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [WATCHLIST_SETTINGS_KEY]
 import { WATCHLIST_SETTINGS_KEY } from '../../watchlist/watchlistSettings'
 import EtfHoldingsResults from './EtfHoldingsResults'
 import UIcon from '../../../components/ui/UIcon'
@@ -34,7 +37,7 @@ export default function EtfHoldingsPanel({ sym, onClose, centerOn = null, themeV
   // for the session. Without a sink, Watchlists wrote every ⚙ edit made here to
   // the member's GLOBAL watchlist_settings, restyling every list they own.
   // The seed is unchanged: the host's look, else the member's own template.
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const [ownWlSettings, setOwnWlSettings] = useState(null)
   const persistWlSettings = useCallback((next) => setOwnWlSettings(next && typeof next === 'object' ? next : null), [])
   const wlSettingsOverride = ownWlSettings || wlOverride || parsePref(prefs?.[WATCHLIST_SETTINGS_KEY], null) || null

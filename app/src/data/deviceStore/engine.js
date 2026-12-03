@@ -69,12 +69,12 @@ import { isoOfYmd, nextSessionISO } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
-import { STORED_TFS, DERIVED_TFS } from './tfs'
+import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
-const NAME_RE = /^(1|5|15|30|60|D)\.(\d+)\.(pack|ok|prog)$/
+const NAME_RE = /^(1|5|15|30|60|D|W|M)\.(\d+)\.(pack|ok|prog)$/
 const packName = (tf, gen) => `${tf}.${gen}.pack`
 const okName = (tf, gen) => `${tf}.${gen}.ok`
 const progName = (tf, gen) => `${tf}.${gen}.prog`
@@ -141,7 +141,7 @@ function _asofMaxOf(index) {
   if (a && typeof a.length === 'number') for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]
   return m > 0 ? isoOfYmd(m) : null
 }
-const _emptyState = () => ({ v: 1, noRoom: null, bad: {} })
+const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
  *  out past its schedule counted from `nowMs` (this load): "no room" at most NO_ROOM_RETRY_MS, a bad pack at most its
@@ -150,8 +150,11 @@ function _stateOf(j, nowMs) {
   const out = _emptyState()
   const n = j?.noRoom
   if (n && Number.isFinite(n.until) && Number.isFinite(n.at)) out.noRoom = { ...n, until: Math.min(n.until, nowMs + NO_ROOM_RETRY_MS) }
+  for (const [tf, p] of Object.entries(j?.packNoRoom || {})) {
+    if (PACK_TFS.includes(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
+  }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
-    if (STORED_TFS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
+    if (FILE_TFS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
         && b.tries > 0 && (b.until === null || Number.isFinite(b.until))) {
       const wait = BAD_PACK_RETRY_MS[Math.min(b.tries, BAD_PACK_RETRY_MS.length) - 1]
       out.bad[tf] = { ...b, until: b.until === null ? null : Math.min(b.until, nowMs + wait) }
@@ -345,7 +348,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   }
   /** The ONE decision behind read() and why(): the columns, and the rule that decided them. */
   function _lookup(sym, tf) {
-    const from = DERIVED_TFS[tf]
+    // ⭐ W / M: THEIR OWN PACK when one is held (tfs.PACK_TFS, 2026-12-02): the rows as the file holds them, marked
+    // `pack` with the row's as-of session; the PAGE joins today's periods from its D copy (source.js). No pack held:
+    // the derivation below, which no door serves to a page any more (workerCore answers a W / M only when `pack`).
+    const from = PACK_TFS.includes(String(tf)) && live.has(String(tf)) ? null : DERIVED_TFS[tf]
     if (from) {
       const r = _lookup(sym, from)
       // the period in progress only when today's FORMING D bar is in the copy (forming.js): without it the
@@ -391,6 +397,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return { out: seed, why: 'seed-short' }
     }
     if (whole) seed.whole = true
+    if (PACK_TFS.includes(String(tf))) {
+      seed.pack = true
+      seed.asof = asof
+      return { out: seed, why: 'seed-only:pack' }
+    }
     if (!overlay) return { out: seed, why: 'seed-only:no-overlay' }
     // TODAY, to the last COMPLETE minute (live.js): appended only where the overlay vouches for every
     // bar and continues this symbol's window across exactly one night.
@@ -455,7 +466,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         return _scan(all)
       })()
-      for (const tf of STORED_TFS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
+      for (const tf of FILE_TFS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
       opening = Promise.all([listing, ...tfOpening.values()]).then(() => api.info())
       return opening
     },
@@ -463,7 +474,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** Resolves once the timeframe `tf` serves from (a derived W/M: its D) is open; opens the store if needed. */
     openTf(tf) {
       const o = api.open()
-      return tfOpening.get(DERIVED_TFS[tf] ?? String(tf)) || o
+      const own = tfOpening.get(String(tf))
+      const from = DERIVED_TFS[tf] ? tfOpening.get(DERIVED_TFS[tf]) : null
+      if (own && from) return Promise.all([own, from])
+      return own || from || o
     },
 
     /**
@@ -512,6 +526,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  likeliest to find no room, and a marker that stopped every timeframe held the intraday packs and their nightly
      *  deltas (tens of KB) for three days too. The intraday seed keeps flowing; D tries again when its marker expires. */
     ingestBlocked(tf) {
+      // a W / M pack's own "no room" blocks that pack alone (see _noRoom)
+      const own = PACK_TFS.includes(String(tf)) ? state.packNoRoom?.[String(tf)] : null
+      if (own && now() < own.until) return { status: 'no-room', ...own }
       const n = state.noRoom
       if (!n || !(now() < n.until)) return null
       if (n.tf === 'D' && String(tf) !== 'D') return null
@@ -537,7 +554,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  workerCore jitters the start of those (DOWNLOAD_JITTER_MS). A malformed entry counts as due (ingest refuses it). */
     due(manifest) {
       const out = []
-      for (const tf of STORED_TFS) {
+      for (const tf of FILE_TFS) {
         const e = manifest?.tfs?.[tf]
         if (!e) continue
         if (!_isCurrent(live.get(tf), { ...e, build: manifest.build })) out.push(tf)
@@ -546,10 +563,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
 
     has(sym, tf) {
-      const L = live.get(DERIVED_TFS[tf] ?? String(tf))
+      const L = live.get(String(tf)) || live.get(DERIVED_TFS[tf])
       return !!L && typeof sym === 'string' && L.index.row.has(sym.toUpperCase())
     },
-    buildOf(tf) { return live.get(DERIVED_TFS[tf] ?? String(tf))?.build ?? null },
+    buildOf(tf) { return (live.get(String(tf)) || live.get(DERIVED_TFS[tf]))?.build ?? null },
     info() {
       const tfs = {}
       for (const [tf, L] of live) tfs[tf] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
@@ -584,7 +601,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
       await api.setSplits(manifest)
       const out = []
-      for (const tf of STORED_TFS) {
+      for (const tf of FILE_TFS) {
         const e = manifest?.tfs?.[tf]
         if (!e) continue
         if (signal?.aborted) break
@@ -599,7 +616,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         // M5: after an intraday no-room the next timeframe would not fit either; after D's (the big one) it may
         const last = out[out.length - 1]
-        if (last?.status === 'no-room' && last.tf !== 'D') break
+        // (W / M come last and block nothing: a W without room still lets M try)
+        if (last?.status === 'no-room' && last.tf !== 'D' && !PACK_TFS.includes(last.tf)) break
       }
       return out
     },
@@ -614,7 +632,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
   function _checkEntry(entry) {
     const tf = String(entry?.tf)
-    if (!STORED_TFS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
+    if (!FILE_TFS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
         || !Number.isSafeInteger(entry.bytes) || entry.bytes <= PACK_TAIL_BYTES || !SHA_RE.test(entry.sha256 || '')) {
       throw new IngestError(`ingest: bad manifest entry for ${tf}`)
     }
@@ -644,6 +662,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** M5: the browser has no room (`why` 'headroom' | 'write'): recorded for NO_ROOM_RETRY_MS. The status to answer. */
   async function _noRoom(tf, why, extra = {}) {
     const at = now()
+    // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
+    if (PACK_TFS.includes(String(tf))) {
+      const rec = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
+      state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
+      await _saveState()
+      return { tf, status: 'no-room', why, until: rec.until, ...extra }
+    }
     state.noRoom = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
     await _saveState()
     return { tf, status: 'no-room', why, until: state.noRoom.until, ...extra }

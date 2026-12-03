@@ -58,6 +58,9 @@ vi.mock('../../../hooks/useRealtimePrices', () => ({
 }))
 
 import TradeExchangeNewsWidget from './TradeExchangeNewsWidget'
+import { __resetFirstSliceForTests } from './tradeExchangeNewsFirstSlice'
+import { beforeEach as _beforeEachSlice } from 'vitest'
+_beforeEachSlice(() => { __resetFirstSliceForTests() })
 
 const NOW = Date.now()
 const H = (seq, content, tickers = [], extra = {}) => ({ type: 'headline', epoch: 'e', seq, id: `id${seq}`,

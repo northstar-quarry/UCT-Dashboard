@@ -97,4 +97,33 @@ describe('the tail with the device store on', () => {
     hold.clear()
     w.store.dispose()
   })
+
+  it('T3 (the double buffer flip) peekOnly: the same refusal as the entry stands, and nothing else: no device read, no entry change; a current copy and a server answer hold nothing', async () => {
+    vi.setSystemTime(at(10, 1, 1))
+    const w = await boot(deviceHit(OPEN + 29 * 60))               // a minute short of 10:01: 'stale'
+    const k = w.pf.keyFor('DEV', '1')
+    await w.store.persist.refreshDevice(k)
+    expect(w.store.peek(k)?.source).toBe('device')
+    const dev0 = devCalls(w)
+    const snap0 = w.store.peek(k)
+    expect(w.pf.deviceHold('DEV', '1', { peekOnly: true })).toBe('stale')
+    await Promise.resolve()
+    expect(devCalls(w) - dev0, 'no device read').toBe(0)
+    expect(w.store.peek(k), 'the entry is untouched').toBe(snap0)
+    // CONTROL: the switch's own ask (no peekOnly) re-reads the device
+    expect(w.pf.deviceHold('DEV', '1')).toBe('stale')
+    await Promise.resolve(); await Promise.resolve()
+    expect(devCalls(w) - dev0, 'CONTROL: the switch asks the device for a newer copy').toBeGreaterThan(0)
+    // a key with no device rows, D/W/M and a window key hold nothing
+    expect(w.pf.deviceHold('OTH', '1', { peekOnly: true })).toBe(null)
+    expect(w.pf.deviceHold('DEV', 'D', { peekOnly: true })).toBe(null)
+    expect(w.pf.deviceHold('DEV', '1', { peekOnly: true, viewWindow: { to: OPEN } })).toBe(null)
+    // the server answers the key: the copy is no device copy any more
+    const asked = w.pf.askForDisplay('DEV', '1')
+    await w.server.drain()
+    await asked
+    if (w.store.peek(k)?.restSeen) expect(w.pf.deviceHold('DEV', '1', { peekOnly: true })).toBe(null)
+    expect(w.store.peek(k)?.restSeen, 'NON-VACUITY: the server answered').toBe(true)
+    w.store.dispose()
+  })
 })

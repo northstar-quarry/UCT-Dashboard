@@ -196,6 +196,11 @@ describe('useDoubleBuffer: a press is decided once', () => {
     const src = fs.readFileSync(path.resolve(import.meta.dirname, 'useDoubleBuffer.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
     expect(src.match(/if \(takeHold\(issuedRef\.current, j, tg, \(\) => holdFor\(j, tg, x\)\)\)/g)).toHaveLength(1)
     expect(src.match(/export function takeHold\(/g), 'CONTROL').toHaveLength(1)
+    // (hardening) a re-issue of the same row is COUNTED, and the heal waits only for holds as they stood when it armed
+    const again = { sym: 'SLOW', tf: 'D', ext: null, healing: true }
+    takeHold([again], 0, { sym: 'SLOW', tf: 'D' }, () => made)
+    expect(again.issues, 'a live re-target took this hold since').toBe(1)
+    expect(src.match(/issuedRef\.current\[i\] === armed\[i\]\.h && \(armed\[i\]\.h\.issues \|\| 0\) === armed\[i\]\.issues/g), 'the heal heals only holds unchanged since it armed').toHaveLength(1)
   })
 
   it('O2c the pass the old chart made WHILE held is the report it gets back (newer bars, never the stashed ones)', async () => {

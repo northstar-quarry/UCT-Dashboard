@@ -22,11 +22,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
+import { fetchFlow, forgetText, parsedOnce, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
   mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
@@ -121,15 +125,23 @@ function normCsv(r, i) {
 
 // Unified fetcher: branch on the URL so one SWR fetcher serves all three sources.
 async function flowFetcher(url) {
-  const r = await fetch(url)
+  const r = await fetchFlow(url)     // (a 400 to a `cols=` read falls back to the full read)
   if (!r.ok) throw new Error(`flow ${r.status}`)
   if (url.includes('/flow/ticker/')) {
     const text = await r.text()
-    return { kind: 'csv', rows: parseCSV(text) }
+    // (2026-12-02) an unchanged poll parses nothing and answers the SAME object (optionsFlowParsed.parsedOnce)
+    return parsedOnce(url, text, (t) => ({ kind: 'csv', rows: parseCSV(t) }))
   }
   const j = await r.json()
   if (url.includes('top-conviction')) return { kind: 'board', items: Array.isArray(j.items) ? j.items : [] }
   return { kind: 'alerts', alerts: Array.isArray(j.alerts) ? j.alerts : [], status: j.status || null }
+}
+
+// An answer's normalised print rows (tape / biggest). Called once per answer object (optionsFlowParsed.rowsOf).
+function normaliseAnswer(data) {
+  if (data.kind === 'alerts') return data.alerts.map(normAlert)
+  if (data.kind === 'csv') return data.rows.map(normCsv).filter(Boolean)
+  return []
 }
 
 const MIN_PREM_OPTS = [
@@ -169,7 +181,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     + (filters.type !== 'all' ? 1 : 0) + (filters.dir !== 'all' ? 1 : 0)
 
   // ── appearance settings (⚙) ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(
     () => mergeOptionsFlowWidgetSettings(opts?.settings ?? optionsFlowDefaultsForTheme(placedTheme)),
@@ -200,11 +212,16 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   // ── data source keyed by (scope, symbol, lead) ──
   const swrKey = useMemo(() => {
     if (scope === 'symbol') {
-      return symForScope ? `/api/flow/ticker/${symForScope}?source=stocks&days=1` : null
+      // (2026-12-02) only the columns the rows read (optionsFlowParsed.SYMBOL_COLS). `days=1` is NOT read by the route
+      // (it answers every retained day); left as it was: one day or all days is the owner's call, not a speed change
+      return symForScope ? `/api/flow/ticker/${symForScope}?source=stocks&days=1${SYMBOL_COLS_QUERY}` : null
     }
     if (lead === 'sentiment') return '/api/flow/top-conviction?limit=24'
     return `/api/live/massive/recent?limit=120&sort_by=${lead === 'biggest' ? 'premium' : 'recent'}`
   }, [scope, symForScope, lead])
+
+  // (review of #3734, N1) the text kept for an unchanged poll is dropped when this widget leaves the URL or unmounts
+  useEffect(() => () => { forgetText(swrKey) }, [swrKey])
 
   const { data, error, isLoading } = useMobileSWR(swrKey, flowFetcher, {
     refreshInterval: 12000,
@@ -213,12 +230,9 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   })
 
   // Normalized print rows (tape/biggest) + conviction board (sentiment).
-  const rows = useMemo(() => {
-    if (!data) return []
-    if (data.kind === 'alerts') return data.alerts.map(normAlert)
-    if (data.kind === 'csv') return data.rows.map(normCsv).filter(Boolean)
-    return []
-  }, [data])
+  // (2026-12-02, zero-network item 6) ...once per answer object: a symbol seen before comes back from the SWR cache as
+  // the same object, and its rows are not normalised again (optionsFlowParsed.rowsOf)
+  const rows = useMemo(() => rowsOf(data, normaliseAnswer), [data])
 
   const board = useMemo(() => (data?.kind === 'board' ? data.items : []), [data])
 

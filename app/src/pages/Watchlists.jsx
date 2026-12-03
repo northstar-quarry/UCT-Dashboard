@@ -228,7 +228,7 @@ import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
-import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily } from '../utils/barsWarm'
+import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
@@ -2348,9 +2348,29 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // the member is about to look at" meant in the first place. `allTickers` is
   // already exactly that: the visible window for a virtualized list, the whole list
   // for a short one.
+  // ⚡ (2026-12-02, the timeframe press) A TIMEFRAME CHANGE WARMS ONLY THE TIMEFRAME THAT IS NEW. A press on a linked
+  // chart changes `warmTfs` (every linked chart's timeframe), and this effect re-walked the visible list for EVERY
+  // timeframe in it, the unchanged ones included: 23 ms a press at 4x CPU on the owner's board (cloud rig 46967344880),
+  // after the frame, in front of the next input. Now a run for the same rows warms only the timeframes the previous run
+  // did not have (a timeframe left and come back to is new again, so it is re-warmed as before); a new row set (a list,
+  // scroll or tag change) warms every timeframe, as before.
+  // ⛔ (review of #3765) "WARMED" MEANS A WARMER RAN, AND WHICH ONE. A warm asked for while the kill switch was on warmed
+  // nothing, and a warm made before the chart chunk registered the store's warmers went to the LEGACY module, whose caches
+  // the flip refuses (barsWarm.js: first candles 118-229 ms on such rows). Before this cut the next press re-warmed and
+  // healed both; now neither is recorded as warmed: the set is kept only for the warmer module that ran it, and nothing
+  // is recorded while the switch is on.
+  const _listWarmedRef = useRef({ tickers: null, src: null, tfs: new Set() })
   useEffect(() => {
     if (!allTickers.length) return
-    for (const tf of warmTfs) prewarmVisibleList(allTickers, { chartTf: tf })
+    const w = _listWarmedRef.current
+    const src = warmers()
+    // the rows by CONTENT: a render that rebuilds the same rows (a hook answering a new array) is the same row set
+    const rowsKey = allTickers.join(',')
+    const had = w.tickers === rowsKey && w.src === src ? w.tfs : new Set()
+    for (const tf of warmTfs) if (!had.has(tf)) prewarmVisibleList(allTickers, { chartTf: tf })
+    w.tickers = rowsKey
+    w.src = src
+    w.tfs = listPrewarmDisabled() ? new Set() : new Set(warmTfs)
   }, [allTickers, warmTfs])
 
   // Same-frame scan paint: promote the ±6 arrow-nav neighbors' cached bars from
@@ -2467,7 +2487,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // registry's LRU took them first, and each came back a local copy asked for in full (2026-11-24 replay)
         // `live` (2026-11-25): the next rows the way the member is moving ride the bars stream as `ahead` pairs, so the
         // first press after a minute roll finds that row as current as the chart on screen (createNeighborHold `live`)
-        holds.get(id).set(around, tf, { deep: next, tail: [...next, ...scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
+        // (review of #3710, F2) the two rows the hidden layers prepare, the first ahead and the first behind, deepen FIRST and
+        // their lake load is waited on (createNeighborHold `deepAwaited`); the row after stays a background join
+        const behind1 = scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })
+        const prepared = [...new Set([next[0], ...behind1].filter(Boolean))]
+        const deepRows = [...new Set([...prepared, ...next])]
+        holds.get(id).set(around, tf, { deep: deepRows, deepAwaited: prepared, tail: [...next, ...behind1], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
       }
       warmMemFromIDB(around, tfs)
       // (2026-11-28, plan 1.7) the rows around: device + edge only (data/barStore/prefetch `edge`), never /api/bars

@@ -7,10 +7,11 @@
 //                       `urgent`: the member's own ask goes ahead of every background read (client.js, TWO LANES)
 // `rows` are the cache's row shape ({t,o,h,l,c,v}, t unix seconds), what the reducer's local-copy
 // action ingests. Only the keys the seed holds: 1/5/15/30/60 (the RTH session grid: '60e' is not in
-// the seed) and D, plus W and M DERIVED HERE from the D copy (zero-network PR 3.3, tfs.DEVICE_WM_FROM_FULL_D): the client
-// is asked for D, and resample.deriveServed answers W / M only from a WHOLE D copy whose period in progress is known
-// (anything else: null, and `why` names the rule). The worker is never asked for a W / M read (review of #2549 P2-L2).
-// With DEVICE_WM_FROM_FULL_D off, W / M are not served at all (every door answers null, 'tf', as for H1 of #2537).
+// the seed) and D, plus W and M FROM THEIR OWN PACKS (tfs.DEVICE_WM_FROM_PACKS, 2026-12-02): the client is asked for the
+// W / M pack's rows and, once a session has begun since that pack's as-of session, for the D copy too; and
+// resample.composeServed joins them (the pack's rows, the periods from the as-of one onward from the daily). Anything it
+// cannot vouch for answers null, and `why` names the rule. With DEVICE_WM_FROM_PACKS off, W / M are not served at all
+// (every door answers null, 'tf', as for H1 of #2537).
 // `formingT`: the time of the copy's last row when that row is the bucket IN PROGRESS (the copy's `forming`,
 // live.js / engine.js), else null. The store files that row as the developing bar whatever the clock says (M1).
 //
@@ -19,12 +20,13 @@
 // read waits for it.
 
 import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState } from './switch'
-import { SERVED_TFS, DERIVED_TFS } from './tfs'
-import { deriveServed } from './resample'
+import { SERVED_TFS, PACK_TFS } from './tfs'
+import { composeServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
 
 const _TFS = new Set(SERVED_TFS)
+const _PACK = new Set(PACK_TFS)
 
 let _clientP = null
 let _client = null
@@ -94,33 +96,37 @@ const _hit = (cols) => {
 
 /** A source over any client-shaped object ({peekBars, getBars}); `load` resolves it. `now`: W / M's clock (the period in
  *  progress, resample.periodKnown). */
-export function createDeviceSource({ load = _load, current = () => _client, now = () => Date.now(), tfs = _TFS } = {}) {
-  // ⭐ ONE DERIVATION PER D COPY AND MINUTE: the store peeks a held key on every warm and press, and a full-depth D copy
-  // is up to ~12,600 rows (a resample of it ~1-3 ms). The client's copies are frozen objects, so the D copy itself is
-  // the key; the answer is kept for the minute it was made in (the period rules move at most at a minute's edge).
-  const derived = new WeakMap()      // D cols → { [tf]: { minute, cols } }
-  /** W / M ('W', 'M') from the D columns the client answered, or the D columns themselves for any other tf. */
-  const _served = (cols, tf) => {
-    if (!DERIVED_TFS[tf]) return cols
-    if (!cols) return null
+export function createDeviceSource({ load = _load, current = () => _client, now = () => Date.now(), tfs = _TFS, packTfs = _PACK } = {}) {
+  // ⭐ ONE JOIN PER (PACK COPY, D COPY) AND MINUTE: the store peeks a held key on every warm and press. The client's
+  // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
+  // object and for the minute it was made in (the period rules move at most at a minute's edge).
+  const joined = new WeakMap()      // W / M pack cols → { minute, d, cols }
+  /** Does this W / M pack copy need the D copy now (a session has begun since its as-of session)? */
+  const _needsDaily = (w) => typeof w?.asof === 'string' && sessionBegunSince(w.asof, now())
+  /** The W / M the page gets from the pack copy `w` and the D copy `d` (resample.composeServed), or null. */
+  const _join = (w, d, tf) => {
+    if (!w) return null
     const at = now()
     const minute = Math.floor(at / 60_000)
-    let slot = null
-    try { slot = derived.get(cols) } catch { slot = null }
-    const hit = slot?.[tf]
-    if (hit && hit.minute === minute) return hit.cols
-    const out = deriveServed(cols, tf, at).cols
-    try { if (!slot) derived.set(cols, (slot = {})); slot[tf] = { minute, cols: out } } catch { /* not cacheable */ }
+    let hit = null
+    try { hit = joined.get(w) } catch { hit = null }
+    if (hit && hit.minute === minute && hit.d === d) return hit.cols
+    const out = composeServed(w, d, tf, at).cols
+    try { joined.set(w, { minute, d, cols: out }) } catch { /* not cacheable */ }
     return out
   }
-  /** The tf the client is asked for (W / M: their D). */
-  const _ask = (tf) => DERIVED_TFS[tf] ?? tf
   return {
     peek(sym, tf) {
-      if (!sym || !tfs.has(String(tf))) return null
+      const T = String(tf)
+      if (!sym || !tfs.has(T)) return null
       const c = current()
       if (!c) { load(); return null }
-      try { return _hit(_served(c.peekBars(sym, _ask(String(tf))), String(tf))) } catch { return null }
+      try {
+        if (!packTfs.has(T)) return _hit(c.peekBars(sym, T))
+        const w = c.peekBars(sym, T)
+        if (!w) return null
+        return _hit(_join(w, _needsDaily(w) ? c.peekBars(sym, 'D') : null, T))
+      } catch { return null }
     },
     // `newerThan`: a copy no newer than this `through` is not the answer (client.getBars; review of #2558, P4-L2)
     read(sym, tf, { urgent = false, newerThan = null } = {}) {
@@ -128,9 +134,25 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const newer = Number.isFinite(newerThan)
       const opts = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
       const T = String(tf)
+      if (!packTfs.has(T)) {
+        return Promise.resolve(current() || load())
+          .then((c) => (c ? (opts ? c.getBars(sym, T, opts) : c.getBars(sym, T)) : null))
+          .then((cols) => _hit(cols), () => null)
+      }
+      // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
+      // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
+      const lane = urgent === true ? { urgent: true } : null
       return Promise.resolve(current() || load())
-        .then((c) => (c ? (opts ? c.getBars(sym, _ask(T), opts) : c.getBars(sym, _ask(T))) : null))
-        .then((cols) => _hit(_served(cols, T)), () => null)
+        .then(async (c) => {
+          if (!c) return null
+          const w = await (lane ? c.getBars(sym, T, lane) : c.getBars(sym, T))
+          if (!w) return null
+          const d = _needsDaily(w) ? await (opts ? c.getBars(sym, 'D', opts) : c.getBars(sym, 'D')) : null
+          const cols = _join(w, d, T)
+          if (cols && newer && !(cols.through > newerThan)) return null
+          return _hit(cols)
+        })
+        .catch(() => null)
     },
     /** Diagnostics: the client's worker requests in flight (client.inFlight), 0 before it loaded. */
     inFlight() {
@@ -145,11 +167,12 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       return Promise.resolve(current() || load())
         .then(async (c) => {
           if (!c?.why) return 'no-client'
-          const w = await c.why(sym, _ask(T))
-          // W / M: the D copy's rule, then the derivation's (wm-shallow / wm-period) when the D copy is there
-          if (!DERIVED_TFS[T] || w !== 'ok' && !String(w || '').startsWith('seed-only')) return w
-          const d = await c.getBars(sym, _ask(T))
-          return d ? deriveServed(d, T, now()).why : w
+          const w = await c.why(sym, T)
+          // W / M: the pack copy's rule, then the join's (resample.composeServed) when the pack copy is there
+          if (!packTfs.has(T) || w !== 'ok' && !String(w || '').startsWith('seed-only')) return w
+          const p = await c.getBars(sym, T)
+          if (!p) return w
+          return composeServed(p, _needsDaily(p) ? await c.getBars(sym, 'D') : null, T, now()).why
         })
         .then((w) => w ?? 'no-engine', () => 'error')
     },

@@ -46,6 +46,10 @@
   "coppock_curve": {
    "1": "sha256:beefe7aca98b9f24d66da5211174dff401c6a224b5dc96a0a4e16b000b3c48b1"
   },
+  "darvas_box": {
+   "1": "sha256:20f72c3644459fc0b6dbd587973e962d002472f3b5597d4513442c8ca7d93529",
+   "2": "sha256:a9250a84f0d0bb070c08719ff5a54c6a7d9959d25f8c8645c5ddd7ec0a4944a7"
+  },
   "demark_pivot_points": {
    "1": "sha256:5c66724344c856a3c73b677f635cd6ec8ab7083b67428c7dae8484871163fb37"
   },
@@ -64,6 +68,10 @@
   "ease_of_movement": {
    "1": "sha256:d7955d5bcf6dcd462a5d5265d0d7e7682e633a2d5554e9ddf90aadb37bf0daea",
    "2": "sha256:ea75caf14350360abe768f0fd4c5fd67136bcb413e6ae950ee1dbdae16a62dae"
+  },
+  "ehlers_cyber_cycle": {
+   "1": "sha256:be6e98291a2d8947fb1315b060523006deaa4381e383feb1f3270012e7428c19",
+   "2": "sha256:4642ee7de7b75ebef42618ebf69a1b3c106941845ded54b537637a245893bb6e"
   },
   "elder_ray": {
    "1": "sha256:4e4b1dc5174c708d07affc689a6c199f3823352c9ae20c2fc8aaee746d4849dd"
@@ -86,8 +94,14 @@
   "guppy_multiple_moving_average": {
    "1": "sha256:a78df6b18acd00dd2a22ec8c79907ed18a63c0521abd8006cb9878d771c212e9"
   },
+  "heikin_ashi_trend": {
+   "1": "sha256:ecb9fb601c4459e7320db259c1cf556ebbbc9e63f221c27bab6291377763d6b1"
+  },
   "hikkake_pattern": {
    "1": "sha256:141a08f0dbfa1c22297f8d46a8635efec24c78673420c1028bdf50d4b3f30b6e"
+  },
+  "holy_grail_setup": {
+   "1": "sha256:23ecb5ec0807acbfe23912c62092935af8d7bbca195fcd220e5d6868ecce7df2"
   },
   "ichimoku_cloud": {
    "1": "sha256:22559c8e951c703fc0117057d4c594bdbdaf507f746540e6dc3ad648a4416806"
@@ -100,6 +114,9 @@
   },
   "inverse_fisher_rsi": {
    "1": "sha256:cd3a7d2dfd0073b05126093e0ea7c0673b6d62843a2c09a63bbfa87285136855"
+  },
+  "kalman_filter": {
+   "1": "sha256:67ff7170edc85a701b8aef7c72f0ad469fe6144da7c7dc8db4cc01ccc1bb1ce3"
   },
   "kaufman_adaptive_moving_average": {
    "1": "sha256:3438275e44468d8e2a2cca9417be7459712f1bd686eeaf4f27ce56c7a373e426"
@@ -158,6 +175,9 @@
   },
   "schaff_trend_cycle": {
    "1": "sha256:35a2fe74410b0dc568350570b2a58190544620a6062a0d75e4a88d0dc27add9b"
+  },
+  "smash_day_reversal": {
+   "1": "sha256:7ea7cdce8aff789497302a2e1d246c6675becb1eee052f506fd3f50ca9b6c09e"
   },
   "squeeze_momentum": {
    "1": "sha256:bcbe0ed27cb47a7a75aac0ce6b172e1e158dc8bdc1a6619db3780edde9e7f911"

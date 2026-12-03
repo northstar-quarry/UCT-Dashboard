@@ -10,6 +10,7 @@
 //   H4 IDB history segment: persist then hydrate gives back the series (up to the cap), the
 //      persisted depth never shrinks on a shallower later write, and a basis heal deletes it.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { chunkRowsOf } from '../data/barStore/testing/fakeIndexedDB'
 import { barsBeforeUrl as urlFor } from './prefetchBars'
 import {
   historyReachesTail, historyLagsTail, TAIL_ENTRY_MAX_BARS,
@@ -233,11 +234,12 @@ function installFakeIDB() {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
-// (2026-11-30) a segment may be stored CHUNKED (barsIDBChunks.js, layout 2): its rows, as a reader assembles them
+// (2026-11-30) a segment may be stored CHUNKED (barsIDBChunks.js, layouts 2 and 3): its rows, as a reader assembles them
+// (a chunk holds rows, or since layout 3 columns)
 const seg = (rows, key) => {
   const r = rows.get(key)
-  if (!r || r.layout !== 2 || Array.isArray(r.bars)) return r
-  return { ...r, bars: [].concat(...r.chunks.map((c) => rows.get(`${key}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)?.bars || [])) }
+  if (!r || !Array.isArray(r.chunks) || Array.isArray(r.bars)) return r
+  return { ...r, bars: [].concat(...r.chunks.map((c) => chunkRowsOf(rows.get(`${key}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)) || [])) }
 }
 describe('H4 IDB deep-history segment', () => {
   it('persist then hydrate = the series; the tail entry stays capped; depth never shrinks', async () => {

@@ -26,6 +26,9 @@ import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-r
 const ScanObjectCard = lazy(() => import('./ScanObjectCard'))
 
 const AIS_SETTINGS_KEY = 'aisearch_settings'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [AIS_SETTINGS_KEY]
 
 // Saved answers persist per-browser so a member can reopen a good answer later.
 const SAVED_KEY = 'uct.aisearch.saved'
@@ -552,7 +555,7 @@ export default function AiSearchWidget({
 
   // ── Basic appearance settings (⚙): canvas + text. Uncustomized → the DEFAULTS
   // FOR THE CURRENT APP THEME (light → white canvas + dark text). ──
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const aisSettings = useMemo(
     () => {
@@ -562,7 +565,7 @@ export default function AiSearchWidget({
       const eff = isLegacyBasicLightDefault(saved) ? null : saved
       return mergeBasicWidgetSettings(resolveGlobalPrefSettings(eff, placedTheme, basicDefaultsForTheme))
     },
-    [prefs, placedTheme],
+    [prefs?.[AIS_SETTINGS_KEY], placedTheme],
   )
   const [settingsOpen, setSettingsOpen] = useState(false)
   // ── Send this conversation to the Journal (the capture door — shared flow:
@@ -579,7 +582,7 @@ export default function AiSearchWidget({
     return v['--basic-canvas'] ? { ...v, background: v['--basic-canvas'] } : v
   }, [aisSettings])
   const patchSettings = useCallback((patch) => setPref(AIS_SETTINGS_KEY, JSON.stringify(tagAppTheme({ ...aisSettings, ...patch }, placedTheme))), [aisSettings, setPref, placedTheme])
-  const resetSettings = useCallback(() => setPref(AIS_SETTINGS_KEY, JSON.stringify(basicDefaultsForTheme(placedTheme))), [setPref, prefs])
+  const resetSettings = useCallback(() => setPref(AIS_SETTINGS_KEY, JSON.stringify(basicDefaultsForTheme(placedTheme))), [setPref, placedTheme])
   const menuVars = useMemo(() => {
     const canvas = aisSettings.bgMode === 'gradient' ? (aisSettings.bgGradient?.top || aisSettings.bg) : aisSettings.bg
     return menuThemeVars(canvas) || {}

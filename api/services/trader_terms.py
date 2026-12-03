@@ -25,7 +25,7 @@ import functools
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 TERMS_PATH = ROOT / "api" / "data" / "trader_terms.json"
@@ -93,6 +93,12 @@ def found(words: Any) -> List[Dict[str, Any]]:
     taken: List[tuple] = []
     hits: List[tuple] = []
     for pattern, t in _patterns():
+        # ⭐⭐ (review of #3751) A HOUSE TERM NEVER OVERRIDES WHAT THE WORDS SAY: a term whose reading needs words the
+        # request does not have (`requires`: a break of the HIGH), or that the request contradicts (`unless`: a break
+        # of the low, to the downside), is not read at all ("an inside day yesterday" alone is no breakout)
+        if (t.get("requires") and not re.search(t["requires"], text, re.I)) or (
+                t.get("unless") and re.search(t["unless"], text, re.I)):
+            continue
         for m in pattern.finditer(text):
             span = (m.start(), m.end())
             if any(span[0] < b and a < span[1] for a, b in taken):
@@ -177,6 +183,9 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
     if src.get("kind") == "house":
         entry = _house(src.get("slug"))
         compute = ((entry or {}).get("definition") or {}).get("compute") or {}
+        if src.get("then") == "break_high" and compute.get("ast") is not None:
+            # ⭐⭐ (live verify of #3712, T129) the house bar the day BEFORE, then this bar's close through its high
+            return _op("&&", _one_bar_back(compute["ast"]), _call("crossOver", _s("close"), back(1, "high")))
         return compute.get("ast")
     if src.get("kind") == "checked_library":
         data = json.loads(CHECKED_PATH.read_text(encoding="utf-8"))
@@ -192,6 +201,8 @@ def firm_tree(t: Mapping[str, Any]) -> Optional[Any]:
         # ⭐ G6: a Screener column's per-bar twin (`chart_twins.TWINS`, held equal to the column by its parity test)
         from api.services import chart_twins
         return chart_twins.TWINS.get(src.get("column"))
+    if src.get("kind") == PUBLISHED and t.get("id") in PUBLISHED_TREES:
+        return PUBLISHED_TREES[t["id"]]()
     return None
 
 
@@ -209,6 +220,50 @@ def _op(name: str, *args: Any) -> Dict[str, Any]:
 
 def _call(name: str, *args: Any) -> Dict[str, Any]:
     return {"type": "call", "name": name, "args": list(args)}
+
+
+def back(n: int, name: str) -> Dict[str, Any]:
+    """``name[n]``, the price ``n`` bars back."""
+    return {"type": "offset", "value": n, "args": [_s(name)]} if n else _s(name)
+
+
+def _one_bar_back(tree: Any) -> Any:
+    """``tree`` as it stood one bar earlier, every read moved back by one: ``high <= high[1]`` is ``high[1] <= high[2]``."""
+    if not isinstance(tree, Mapping):
+        return tree
+    if tree.get("type") == "series":
+        return back(1, tree["name"])
+    if tree.get("type") == "offset" and len(tree.get("args") or []) == 1:
+        return {**tree, "value": int(tree["value"]) + 1}
+    return {**tree, "args": [_one_bar_back(a) for a in tree.get("args") or []]} if "args" in tree else dict(tree)
+
+
+def _morning_star_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-02 capability sweep, T094) UCT's morning star as ONE checked tree, marked on the bar that completes it,
+    from the house candlestick detector's own constants (`pattern_engine/detectors/candlestick/morning_star.py`), never
+    restated: two bars back a DOWN bar whose body is at least `_MIN_LONG_BODY_PCT` of its range; one bar back a star whose
+    body is at most `_MAX_STAR_BODY_RATIO` of that first body; this bar UP, its body at least `_MIN_LONG_BODY_PCT` of its
+    range, closing above the first body's midpoint; the star has a range (its high above its low: the detector skips a
+    bar with none). The star's gap below the first body is GRADED by the detector, never
+    required, so it is not a test here (review of #3712)."""
+    long_body, star = _n(float(k["_MIN_LONG_BODY_PCT"])), _n(float(k["_MAX_STAR_BODY_RATIO"]))
+
+    def back(n: int, name: str) -> Dict[str, Any]:
+        return {"type": "offset", "value": n, "args": [_s(name)]} if n else _s(name)
+    first_body = _op("-", back(2, "open"), back(2, "close"))
+    tests = [
+        _op("<", back(2, "close"), back(2, "open")),
+        _op(">=", first_body, _op("*", long_body, _op("-", back(2, "high"), back(2, "low")))),
+        _op("<=", _call("abs", _op("-", back(1, "close"), back(1, "open"))), _op("*", star, first_body)),
+        _op(">", back(1, "high"), back(1, "low")),
+        _op(">", _s("close"), _s("open")),
+        _op(">=", _op("-", _s("close"), _s("open")), _op("*", long_body, _op("-", _s("high"), _s("low")))),
+        _op(">", _s("close"), _op("/", _op("+", back(2, "open"), back(2, "close")), _n(2))),
+    ]
+    tree = tests[0]
+    for t in tests[1:]:
+        tree = _op("&&", tree, t)
+    return tree
 
 
 def _high_tight_flag_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
@@ -239,6 +294,153 @@ def _high_tight_flag_tree(k: Mapping[str, Any]) -> Dict[str, Any]:
 
 #: A detector-sourced term whose definition the door builds as ONE fixed tree (`firm_tree`), by term id.
 DETECTOR_TREES = {"high_tight_flag": _high_tight_flag_tree}
+
+#: ⭐⭐ (2026-12-02 final sweep, T237 / T088) A ``published`` source: a rule its author published in full, which UCT
+#: builds as written (the source names the author and the work). Its numbers are here, ONCE, and the definition the
+#: member reads restates them (``tests/test_trader_terms.py`` holds the two equal).
+PUBLISHED = "published"
+#: Minervini's Trend Template (Trade Like a Stock Market Wizard, 2013): price rules 1 to 7. Rule 8, a relative strength
+#: ranking of 70 or more, is IBD's RS Rating, another publisher's number, and is the term's `not_built`. Its lengths are
+#: SESSIONS; on a weekly chart they are the same spans in weeks (the 10, 30 and 40-week averages, a 52-week year).
+#: ⭐⭐ (review of 2026-12-02, M1) "the 200-day higher than a month ago" is AT LEAST a month (Minervini prefers five),
+#: so any span of a month or more is his rule; a year is 250 to 252 sessions.
+TREND_TEMPLATE = {"fast": 50, "mid": 150, "slow": 200, "rising_bars": 21, "year_bars": 252,
+                  "above_low": 1.3, "near_high": 0.75}
+_TREND_TEMPLATE_SPANS = {
+    "D": {"fast": 50, "mid": 150, "slow": 200, "rising": (21, None), "year": (250, 252)},
+    "W": {"fast": 10, "mid": 30, "slow": 40, "rising": (4, None), "year": (52, 52)},
+}
+#: MarketSmith's Ants: 12 or more up closes in the last 15 sessions, the price up 20% or more over them, on rising volume
+#: (UCT's reading of "rising volume": the 15 sessions' average volume above that of the 15 before them). A daily rule.
+ANTS = {"window": 15, "up_closes": 12, "gain": 1.2}
+
+
+def _all(*tests: Any) -> Dict[str, Any]:
+    tree = tests[0]
+    for t in tests[1:]:
+        tree = _op("&&", tree, t)
+    return tree
+
+
+def _back(n: int, x: Any) -> Dict[str, Any]:
+    return {"type": "offset", "value": n, "args": [x]}
+
+
+def _trend_template_tree(tf: str = "D") -> Dict[str, Any]:
+    """The close above its 150 and 200-day averages, the 150 above the 200, the 200 rising over a month (21 bars), the
+    50 above the 150 and the 200, the close above the 50, the close 30% or more above the year's lowest low and within
+    25% of its highest high (252 bars). On a weekly chart, the same spans in weeks."""
+    k, span = TREND_TEMPLATE, _TREND_TEMPLATE_SPANS.get(tf) or _TREND_TEMPLATE_SPANS["D"]
+    avg = {n: _call("sma", _s("close"), _n(span[n])) for n in ("fast", "mid", "slow")}
+    year = _n(span["year"][1])
+    return _all(
+        _op(">", _s("close"), avg["mid"]),
+        _op(">", _s("close"), avg["slow"]),
+        _op(">", avg["mid"], avg["slow"]),
+        _op(">", avg["slow"], _back(span["rising"][0], avg["slow"])),
+        _op(">", avg["fast"], avg["mid"]),
+        _op(">", avg["fast"], avg["slow"]),
+        _op(">", _s("close"), avg["fast"]),
+        _op(">=", _s("close"), _op("*", _n(k["above_low"]), _call("lowest", _s("low"), year))),
+        _op(">=", _s("close"), _op("*", _n(k["near_high"]), _call("highest", _s("high"), year))),
+    )
+
+
+def _ants_tree(tf: str = "D") -> Dict[str, Any]:
+    """12 or more up closes in the last 15 bars, the close 20% or more above the close 15 bars earlier, and the 15 bars'
+    average volume above that of the 15 before them."""
+    k = ANTS
+    n = k["window"]
+    up = _op("?:", _op(">", _s("close"), _back(1, _s("close"))), _n(1), _n(0))
+    volume = _call("sma", _s("volume"), _n(n))
+    return _all(
+        _op(">=", _call("sum", up, _n(n)), _n(k["up_closes"])),
+        _op(">=", _s("close"), _op("*", _n(k["gain"]), _back(n, _s("close")))),
+        _op(">", volume, _back(n, volume)),
+    )
+
+
+#: A ``published`` term's tree, by term id.
+PUBLISHED_TREES = {"trend_template": _trend_template_tree, "ants": _ants_tree}
+#: The chart timeframes each ``published`` rule is written for (a rule held on any other is the member's to adapt).
+PUBLISHED_TIMEFRAMES = {"trend_template": tuple(_TREND_TEMPLATE_SPANS), "ants": ("D",)}
+
+
+def published_tree(t: Mapping[str, Any], tf: Any = "D") -> Optional[Any]:
+    """A ``published`` term's tree on a chart of timeframe ``tf``; None where its rule is not one of that timeframe."""
+    build = PUBLISHED_TREES.get(str(t.get("id")))
+    if build is None or tf not in PUBLISHED_TIMEFRAMES.get(str(t.get("id")), ()):
+        return None
+    return build(tf)
+
+
+def _rule_constants(term_id: str, tf: str) -> List[Tuple[float, Tuple[str, ...], Any]]:
+    """⭐⭐ (review of 2026-12-02, H3 / M1) THE RULE'S OWN CONSTANTS, AND ONLY THEM: ``[(the number as said, the kinds of
+    node that may write it, the values a change may write for it)]`` on a chart of ``tf``. Every other number of a
+    change (an up close written ``? 1 : 0``, a one-bar offset) is the change's own and is never held."""
+    lit, off, both = ("num",), ("offset",), ("num", "offset")
+    if term_id == "trend_template" and tf in _TREND_TEMPLATE_SPANS:
+        span, k = _TREND_TEMPLATE_SPANS[tf], TREND_TEMPLATE
+        lo, hi = span["rising"]
+        ylo, yhi = span["year"]
+        return [(float(span["fast"]), lit, lambda v, x=span["fast"]: v == x),
+                (float(span["mid"]), lit, lambda v, x=span["mid"]: v == x),
+                (float(span["slow"]), lit, lambda v, x=span["slow"]: v == x),
+                (float(lo), off, lambda v: v >= lo and (hi is None or v <= hi)),
+                (float(yhi), lit, lambda v: ylo <= v <= yhi),
+                (k["above_low"], lit, lambda v: v in _said_as(k["above_low"])),
+                (k["near_high"], lit, lambda v: v in _said_as(k["near_high"]))]
+    if term_id == "ants" and tf == "D":
+        k = ANTS
+        return [(float(k["window"]), both, lambda v: v == k["window"]),
+                (float(k["up_closes"]), lit, lambda v: v == k["up_closes"]),
+                (k["gain"], lit, lambda v: v in _said_as(k["gain"]))]
+    return []
+
+
+def tree_values(tree: Any) -> List[Tuple[str, float]]:
+    """Every ``(kind, number)`` a tree is built with: its literals (``num``) and its offsets (``offset``)."""
+    out: List[Tuple[str, float]] = []
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, Mapping):
+            v = n.get("value")
+            if n.get("type") in ("num", "offset") and isinstance(v, (int, float)) and not isinstance(v, bool):
+                out.append((n["type"], round(float(v), 6)))
+            stack.extend(n.get("args") or [])
+    return out
+
+
+def dropped_numbers(t: Mapping[str, Any], built_trees: Any, tf: Any = "D") -> List[float]:
+    """⭐⭐ (2026-12-02 final sweep, T237) The constants of a ``published`` term's rule that a change does not build with
+    (T237 built the Trend Template with the close 25% above the year's low, Minervini's is 30%), on a chart of ``tf``.
+    [] for any other term, on a timeframe the rule is not written for, or when every constant is there."""
+    if (t.get("source") or {}).get("kind") != PUBLISHED:
+        return []
+    have = [kv for tree in built_trees or () for kv in tree_values(tree)]
+    return sorted(said for said, kinds, accept in _rule_constants(str(t.get("id")), str(tf or "D"))
+                  if not any(kind in kinds and accept(v) for kind, v in have))
+
+
+def resembles(t: Mapping[str, Any], built_trees: Any, tf: Any = "D") -> bool:
+    """⭐⭐ (re-review of 2026-12-02, N5) Is a change's indicator BUILT LIKE a ``published`` term's rule: at least two of
+    the rule's own numbers in it, and at least half of them? An RSI under "the trend template" is not."""
+    if (t.get("source") or {}).get("kind") != PUBLISHED:
+        return False
+    rules = _rule_constants(str(t.get("id")), str(tf or "D"))
+    if not rules:
+        return False
+    found = len(rules) - len(dropped_numbers(t, built_trees, tf))
+    return found >= 2 and 2 * found >= len(rules)
+
+
+def _said_as(v: float) -> set:
+    """The ways a change may write one of the rule's numbers: itself, and a fraction's other spellings (1.3 times the low
+    is the low plus 0.3 of it, or 30 percent; within 0.75 of the high is within 0.25 of it, or 25 percent)."""
+    if float(v).is_integer():
+        return {round(v, 6)}
+    return {round(x, 6) for x in (v, v - 1, 1 - v, v * 100, (v - 1) * 100, (1 - v) * 100)}
 
 
 PLAYBOOKS_PATH = ROOT / "app" / "src" / "pages" / "modelbook" / "setupPlaybooks.js"
@@ -338,6 +540,9 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
                     pass
             if (t.get("source") or {}).get("on") == "W":
                 row["bars"] = "weekly bars: on a weekly chart the bar itself, below a week read with tf W"
+            if (t.get("source") or {}).get("then") == "break_high":
+                # ⭐⭐ (live verify of #3712, T129) the set-up is the bar BEFORE the break, never the same bar
+                row["bars"] = INSIDE_DAY_BREAK_BARS
             if t.get("not_built"):
                 # ⭐⭐ (2026-12-01 re-sweep, S109 / S129) what the house detector tests that this definition does not
                 row["not_built"] = t["not_built"]
@@ -347,6 +552,14 @@ def turn_notes(hits: List[Dict[str, Any]], words: Any, formula_for: Any = None) 
             row["rule"] = MEMBER_RULE
         out.append(row)
     return {"trader_terms": out, "unknown_trader_term_rule": UNKNOWN_TERM_RULE} if out else {}
+
+
+#: ⭐⭐ (live verify of #3712, T129) where the inside day and its break are read, on each kind of chart.
+INSIDE_DAY_BREAK_BARS = (
+    "two bars, never one: on a daily chart the inside day is the bar BEFORE and the break is this bar, the firm formula "
+    "as written; on a chart below a day the inside day is the last finished day, tf(high <= high[1] && low >= low[1], D), "
+    "and the break is this bar's close through that day's high, crossOver(close, tf(high, D)). The same bar is never "
+    "both inside and above its own high")
 
 
 def _calls_in(tree: Any) -> set:
@@ -411,3 +624,7 @@ def door_notes(hits: List[Dict[str, Any]], words: Any, defaulted: Any = (),
             # never silently dropped
             notes.append({"text": f"Not tested here: {t['not_built']}."[:300]})
     return notes
+
+
+#: ⭐⭐ (2026-12-02 capability sweep, T094) the house morning star, one fixed tree from its detector's constants.
+DETECTOR_TREES["morning_star"] = _morning_star_tree

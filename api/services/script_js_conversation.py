@@ -88,7 +88,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
     from api.services import data_catalogue
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
-            + "\n\n" + data_catalogue.STAND_IN_RULE)              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+            + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -182,6 +183,18 @@ def _request_text(message: str, chart: Any) -> str:
     reads += [r for r in notes.get("data_reads_fred") or [] if r["ticker"] not in seen]
     data = (" UCT data reads on this chart (id: meaning): " + "; ".join(f"{r['ticker']}: {r['means']}" for r in reads) + "."
             if reads else (f" {where}." if where else " No UCT data reads are served on this chart."))
+    # ⭐⭐ (2026-12-02 final sweep, T199) a monthly or weekly release is one per period, an unchanged one included
+    releases = dconv.script_release_rule([r["ticker"] for r in reads])
+    if releases:
+        data += f" {releases}"
+    # ⭐⭐ (2026-12-02 final sweep, T045 / T088) what UCT's words in the request mean: its checked formulas and its
+    # house definitions, the same ones the formula lane is given
+    definitions = dconv.script_definitions(message, chart)
+    if definitions:
+        # (review of 2026-12-02, M7) the member's own rules win: a stop they asked to start on their event is theirs
+        data += (" UCT's definitions of the words in this request (build exactly these, with the member's own numbers "
+                 "and rules where they give them; never a variant from memory): " + " ".join(f"({i + 1}) {d.rstrip('.')}."
+                                                                        for i, d in enumerate(definitions)))
     # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
     # catalog and its limits: `definition_conversation.own_data_turn_notes`)
     own_notes = dconv.own_data_turn_notes()
@@ -230,6 +243,66 @@ def _tool_use(msg: Any):
 def _not_built_texts(answer: Any) -> List[str]:
     items = answer.get("not_built") if isinstance(answer, dict) else None
     return [str(i) for i in items if isinstance(i, str)] if isinstance(items, list) else []
+
+
+#: ⭐⭐ (2026-12-02 capability sweep, T011 / T050) what a published approximation of a proprietary name says it is not.
+#: The formula lane's own words (``definition_conversation._APPROXIMATION_SAID``), and "not IBD's" for a publisher's grade.
+_NOT_THE_ORIGINAL = r"\bnot\s+(?:the\s+|an?\s+)?(?:{owners})(?:['’]s?)?(?!\w)"
+#: A fact a member is told wrong about a proprietary name's published approximation, by catalogue id: the words that
+#: state it wrong, and the right sentence. (T011: "Phase 50 is the maximum forward shift". In the published
+#: approximations phase runs -100..100 and the phase ratio is phase / 100 + 1.5, from 0.5 to 2.5.)
+PROPRIETARY_FACTS: Dict[str, Dict[str, str]] = {
+    "jurik_moving_average": {
+        "wrong": (r"\b50\s+(?:is|being|as)\s+(?:the\s+|its\s+)?max\w*|\bmax\w*\s+phase\s+(?:is|of)\s+(?:\+\s*)?50\b|\bphase\b[^.]{0,25}\bmax\w*\s+(?:is|of)\s+(?:\+\s*)?50\b(?!\s*(?:bars?|periods?|days?|sessions?|candles?))|"
+                  r"\bphase\b[^.]{0,30}\b(?:up\s+to|at\s+most|capped\s+at|tops\s+out\s+at)\s+(?:\+\s*)?50\b"),
+        "right": ("In the published approximations of JMA, phase runs from -100 to 100 and the phase ratio is "
+                  "phase / 100 + 1.5 (0.5 to 2.5), so 50 is not its maximum: 100 is."),
+    },
+}
+
+
+def proprietary_problem(message: Any, reply: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-02 capability sweep, T011 / T050) THE SCRIPT LANE SAYS A PROPRIETARY NAME'S BUILD IS AN APPROXIMATION,
+    as the formula lane does (``definition_conversation.check_proprietary``): a request naming one (``indicator_names``,
+    ``proprietary_of``: Jurik's JMA, IBD's Accumulation/Distribution Rating) whose reply never says the program is not
+    the original gets the repair; so does a reply that states a published fact about it wrong. None when it is right."""
+    from api.services import indicator_names
+    said = str(reply or "")
+    for rid in indicator_names.names_in(message):
+        owner = indicator_names.proprietary_of(rid)
+        if not owner:
+            continue
+        name = indicator_names.name_of(rid) or rid
+        fact = PROPRIETARY_FACTS.get(rid)
+        wrong = bool(fact and re.search(fact["wrong"], said, re.I))
+        owners = [o.strip() for o in re.split(r"[()]", owner) if o.strip()]
+        honest = (dconv._APPROXIMATION_SAID.search(said) or re.search(
+            _NOT_THE_ORIGINAL.format(owners="|".join(re.escape(o) for o in owners)), said, re.I))
+        problems = []
+        if not honest:
+            problems.append(
+                f"{name} is proprietary ({owner}): its formula is not published, so this program is not the original, "
+                f"and the reply presents it as if it were. Keep the program and say in `reply`, in plain words, that it "
+                f"is UCT's approximation of {name}, not {owners[-1]}'s own, and what it computes.")
+        if wrong:
+            problems.append(f"The reply states a fact about {name} wrong: {fact['right']} Correct that sentence.")
+        if problems:
+            return " ".join(problems)
+    return None
+
+
+_LABEL_RX = re.compile(r"""\blabel\s*:\s*(['"`])((?:(?!\1).){1,200})\1""")
+
+
+def ttm_quarter_problem(answer: Any) -> List[str]:
+    """⭐⭐ (live verify 2026-12-02, T211) The sentences of a program's reply, name and output labels that present a
+    single quarter's value of a series it reads only as trailing twelve months (``data_catalogue.ttm_quarter_claims``),
+    or []. "Quarterly gross margin (est, %)" over 4 * TTM now - 3 * TTM a quarter ago is one."""
+    if not isinstance(answer, dict) or answer.get("disposition") != "script":
+        return []
+    source = answer.get("source") if isinstance(answer.get("source"), str) else ""
+    texts = [answer.get("reply"), answer.get("name")] + [m.group(2) for m in _LABEL_RX.finditer(source)]
+    return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], declared_data(source))
 
 
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
@@ -307,6 +380,19 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["false_claim"] = claims[0]["ticker"]
                 messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
                 continue
+            # ⭐⭐ (2026-12-02 capability sweep, T011 / T050) a proprietary name's program says it is an approximation
+            owned = proprietary_problem(message, reply) if answer.get("disposition") == "script" else None
+            if owned and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["proprietary"] = True
+                messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
+                continue
+            # ⭐⭐ (live verify 2026-12-02, T211) never a quarter's value from TTM reads; the last attempt fails soft
+            quarter = ttm_quarter_problem(answer)
+            if quarter and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["ttm_quarter"] = True
+                messages = _with_repair(messages, tool_use_id, answer,
+                                        "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
+                continue
             if isinstance(answer, dict) and answer.get("disposition") == "unsupported":
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
@@ -318,6 +404,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = reply or "Here is the indicator. Your chart runs it now."
                 from api.services import script_conversation as _sc
                 said = _sc.with_not_built(said, answer)
+                if quarter:                            # the last attempt still says it: built, with the door's sentence
+                    trace["js"]["ttm_quarter_soft"] = True
+                    from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
+                    trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
+                    said = data_catalogue.with_ttm_quarter_line(said)
                 trace["js"]["chars"] = len(source)
                 return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                         "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},

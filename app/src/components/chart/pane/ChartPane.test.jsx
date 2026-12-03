@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { vi, test, expect, beforeEach } from 'vitest'
 
 // Same mock surface as the ChartWidget header rail (Task 1), re-based to this
@@ -34,7 +34,7 @@ vi.mock('../../../pages/charts/widgets/ChartDayGain', () => ({
   default: ({ sym }) => <span data-testid="day-gain">{sym}</span>,
 }))
 vi.mock('../../../pages/charts/widgets/TimeframeMenu', () => ({
-  default: () => <div data-testid="tf-menu" />,
+  default: ({ onSelect }) => <div data-testid="tf-menu"><button type="button" onClick={() => onSelect('60')}>pick-60</button></div>,
 }))
 vi.mock('../../../hooks/useFlagged', () => ({
   useFlagged: () => ({ isFlagged: () => false, toggle: () => {} }),
@@ -417,4 +417,17 @@ test('each optional info-row field holds exactly the read behind it; a header wi
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+// (review of #3765) every host reaches the timeframe menu through this one bar: a pick asks the host for the timeframe
+// once, at once, and the menu closes after the frame (ChartTfBar.menuClose.test.jsx holds the frame itself)
+test('a pick from the timeframe menu asks the host once and the menu then closes', async () => {
+  const onTfChange = vi.fn()
+  render(<ChartPane sym="NVDA" tf="D" onTfChange={onTfChange} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'More timeframes' }))
+  fireEvent.click(screen.getByRole('button', { name: 'pick-60' }))
+  expect(onTfChange).toHaveBeenCalledTimes(1)
+  expect(onTfChange).toHaveBeenCalledWith('60')
+  await waitFor(() => expect(screen.queryByTestId('tf-menu')).toBeNull())
+  expect(onTfChange).toHaveBeenCalledTimes(1)
 })

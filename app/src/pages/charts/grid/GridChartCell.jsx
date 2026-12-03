@@ -25,6 +25,9 @@ import useFundamentalSnapshot from '../../../hooks/useFundamentalSnapshot'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['chart_settings']
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { getExtSessionCached } from '../../../utils/extSession'
 import { CHART_TYPE_OPTIONS, mergeChartSettings, mergeSettingsOverride } from '../../../components/chart/chartDefaults'
@@ -83,7 +86,7 @@ function GridChartCell({
   const sym = cell.sym
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const { data: fund } = useFundamentalSnapshot(sym)
   const meta = useTickerMeta(sym)
   const headerLabel = meta?.name || sym || ''
