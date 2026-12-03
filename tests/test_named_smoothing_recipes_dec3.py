@@ -170,3 +170,12 @@ def test_CONTROL_another_number_the_member_asked_for_is_still_the_formula(conv):
     outputs = [{"key": o["key"], "label": o["label"], "tree": ni.tree_at(o, values)} for o in e["outputs"]]
     conv.check_named(patch(create(outputs)), None, [e])
 
+
+
+def test_the_alligators_three_lines_are_one_shape_so_one_alone_is_no_alligator():
+    """Jaw, teeth and lips are each a shifted Wilder average of the midpoint: the ribbon rule (Guppy's) reads them as
+    the Alligator only together, so a lone shifted SMMA is never handed the Alligator's name."""
+    e = ni.entry("williams_alligator")
+    assert ni.twin_keys(e) == {"jaw", "teeth", "lips"}
+    trees = [o["tree"] for o in e["outputs"]]
+    assert ni.held(trees[:1], e) == [] and ni.ribbon_whole(trees, e)
