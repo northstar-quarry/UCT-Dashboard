@@ -25,7 +25,11 @@ import pytest
 from api.services import named_indicators as ni
 from api.services import definition_conversation as dc
 from tests.test_door_variety_rule_classes_dec2 import N, S, create, marker, op, patch, refused_by
-from tests.test_p2_truth_server import conv  # noqa: F401 -- fixture by name
+from api.services import door_member_spec
+from api.services import ast_interpret
+from tests.test_house_indicators_values import _walk
+from tests.test_p2_truth_server import conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
 CHART = {"sym": "AAPL", "tf": "D"}
 NEW = ("super_smoother", "elder_impulse_system", "williams_alligator", "gator_oscillator", "market_facilitation_index")
@@ -194,3 +198,157 @@ def test_every_library_entry_built_whole_passes_the_yes_no_gate():
         got = refused_by(dc.check_yes_no_conditions,
                          patch(create(outputs, placement="pane" if e["placement"] == "pane" else "price"), *marks))
         assert got is None, (e["id"], got and got.detail)
+
+
+
+# ═══ 3. (review of #3817) a variant the member asks for BY NAME is built, as theirs ═════════════════════════════════
+
+#: each request names one checked entry AND changes one component of it: (words, entry, the component)
+VARIANTS = [
+    ("williams alligator using EMA instead of SMMA", "williams_alligator", {"kind": {"from": "rma", "to": "ema"}}),
+    ("gator oscillator using sma", "gator_oscillator", {"kind": {"from": "rma", "to": "sma"}}),
+    ("ehlers super smoother of hl2 period 10", "super_smoother", {"source": {"from": "close", "to": "hl2"}}),
+    ("elder impulse system using sma 13", "elder_impulse_system", {"kind": {"from": "ema", "to": "sma", "length": 13}}),
+    ("market facilitation index times 100000", "market_facilitation_index", {"scale": 100000}),
+]
+
+
+def _placement(e):
+    return "pane" if e["placement"] == "pane" else "price"
+
+
+def _whole(e):
+    return [{"key": o["key"], "label": o["label"], "tree": o["tree"]} for o in e["outputs"]]
+
+
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+def test_VARIANT_the_words_reach_the_members_variant_of_the_entry(conv, words, entry_id, spec):
+    r = conv.understand_turn(words, CHART)
+    assert r["refusal"] is None and [e["id"] for e in r["named"]] == [entry_id], r
+    (v,) = r["named"]
+    assert v["variant"]["spec"] == spec and r["variants"][0]["spec"] == spec
+    assert v["name"] != ni.entry(entry_id)["name"] and v["name"].endswith(" variant)")
+    # the assistant is handed THE VARIANT's trees, with the rule that it is the member's own
+    (term,) = [t for t in r["notes"]["matched_terms"] if t.get("entry") == entry_id]
+    assert term["rule"] == door_member_spec.VARIANT_RULE and term["named_indicator"] == v["name"]
+    assert [o["tree"] for o in term["outputs"]] == [o["tree"] for o in v["outputs"]]
+
+
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+def test_VARIANT_is_accepted_and_said_as_the_members_own_never_as_uct_checked(conv, words, entry_id, spec):
+    r = conv.understand_turn(words, CHART)
+    (v,) = r["named"]
+    built = patch(create(_whole(v), placement=_placement(v), name=v["name"]))
+    conv.check_named(built, None, r["named"])
+    notes = conv.named_notes(built, None, r["named"])
+    assert notes and all(n["text"].startswith(f"Built as your variant of {ni.entry(entry_id)['name']}") for n in notes)
+    assert all("not UCT's checked formula" in n["text"] and "Built to UCT's checked formula" not in n["text"]
+               for n in notes)
+
+
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+def test_VARIANT_the_checked_formula_in_its_place_is_refused(conv, words, entry_id, spec):
+    """The member asked for their variant: UCT's checked formula built in its place is not what they asked."""
+    r = conv.understand_turn(words, CHART)
+    e = ni.entry(entry_id)
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create(_whole(e), placement=_placement(e))), None, r["named"])
+    assert caught.value.gate == conv.NAMED_GATE
+
+
+def test_VARIANT_a_change_the_member_did_not_ask_for_is_still_refused(conv):
+    """The EMA Alligator, with its source ALSO moved to the close: one component was asked, two changed."""
+    r = conv.understand_turn("williams alligator using EMA instead of SMMA", CHART)
+    (v,) = r["named"]
+    hl2 = op("/", op("+", S("high"), S("low")), N(2))
+    off = [{**o, "tree": _replace(o["tree"], hl2, S("close"))} for o in _whole(v)]
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create(off)), None, r["named"])
+    assert caught.value.gate == conv.NAMED_GATE and "ema((high + low) / 2" in caught.value.detail
+
+
+@pytest.mark.parametrize("words", [
+    "add the williams alligator",                        # no component named: UCT's checked formula, exactly
+    "awesome oscillator with ema 9 signal",              # an average the member ADDS beside it is no variant
+    "awesome oscillator with an ema signal line",
+    "elder impulse system using sma 50",                 # a length none of its averages has changes nothing
+])
+def test_CONTROL_words_that_change_no_component_leave_the_checked_entry(conv, words):
+    r = conv.understand_turn(words, CHART)
+    assert r["refusal"] is None and r["named"] and not any(e.get("variant") for e in r["named"]), r
+    assert "variants" not in r
+
+
+def test_CONTROL_impulse_macd_is_not_the_elder_impulse_system(conv):
+    r = conv.understand_turn("add the impulse macd", CHART)
+    assert "elder_impulse_system" not in [e["id"] for e in r.get("named") or []]
+
+
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+def test_AT_THE_DOOR_the_variant_is_built_in_one_call(conv, clean_env, model, words, entry_id, spec):
+    v = door_member_spec.variant_entry(ni.entry(entry_id), spec)
+    client = model([emits(env(0, [create(_whole(v), placement=_placement(v), name=v["name"])],
+                              reply=f"Built your {v['name']}."))])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 1, r.get("reason")
+    texts = [a["text"] for a in r["envelope"]["assumptions"]]
+    assert any(t.startswith("Built as your variant of") for t in texts), texts
+
+
+# ═══ 4. (review of #3817) F1 warm-up, F2 bare names, F3 lines bound by name, B2 no shift ═══════════════════════════
+
+def test_F1_blue_is_never_true_before_the_histogram_has_a_value():
+    """Blue is the product of the two changes at or below 0: false while either change is still blank (the MACD
+    histogram needs 26 + 9 - 1 bars, its change one more), where 'neither green nor red' read true from bar 0."""
+    blue = _out("elder_impulse_system", "blue")["tree"]
+    got = ast_interpret.interpret(blue, _walk(11, n=300))
+    true = [i for i, v in enumerate(got) if v in (True, 1.0)]
+    assert true and true[0] >= 34, true[:5]
+    assert any(v in (False, 0.0) for v in got[34:])
+
+
+@pytest.mark.parametrize("words,entry_id", [
+    ("add the alligator", "williams_alligator"),
+    ("alligator with jaw 21", "williams_alligator"),
+    ("alligator with no shift", "williams_alligator"),
+    ("add the gator", "gator_oscillator"),
+])
+def test_F2_the_bare_names_reach_the_entries(conv, words, entry_id):
+    r = conv.understand_turn(words, CHART)
+    assert r["refusal"] is None and [e["id"] for e in r["named"]] == [entry_id], r
+
+
+def test_F2_gator_is_a_whole_word_never_part_of_another():
+    from api.services import named_indicators
+    spelt = [a for a, _i in named_indicators.phrases()]
+    assert "gator" in spelt and "alligator" in spelt
+    # (whole words only: "navigator", "aggregator", "alligators' teeth" never read as the Gator)
+    for words in ("show the aggregator line", "navigator style chart"):
+        assert "gator_oscillator" not in [t.get("name") for t in conv_terms(words)]
+
+
+def conv_terms(words):
+    from api.services import definition_conversation as dc_
+    return dc_.understand_turn(words, CHART).get("terms") or []
+
+
+def test_F3_the_alligators_lines_are_bound_by_their_keys_in_any_order(conv):
+    """Built lips, teeth, jaw (the reverse of the entry's order), each line keyed for what it is: the read-back says each
+    line's own numbers (the order rule bound the lips as the jaw)."""
+    e = ni.entry("williams_alligator")
+    values = {"jaw_length": 21, "jaw_shift": 13, "teeth_length": 13, "teeth_shift": 8, "lips_length": 8, "lips_shift": 5}
+    lines = [{"key": o["key"], "label": o["label"], "tree": ni.tree_at(o, values)} for o in reversed(e["outputs"])]
+    (note,) = conv.named_notes(patch(create(lines)), None, [e])
+    assert "jaw length 21, jaw shift 13, teeth length 13, teeth shift 8, lips length 8, lips shift 5" in note["text"]
+    trees = [x["tree"] for x in lines]
+    assert ni.ribbon_lines(trees, e, (), [x["key"] for x in lines]) == ["lips", "teeth", "jaw"]
+    # CONTROL: unnamed lines fall back to the order rule
+    assert ni.ribbon_lines(trees, e) == ["jaw", "teeth", "lips"]
+
+
+def test_B2_no_shift_is_a_shift_of_zero_and_is_the_checked_formula(conv):
+    e = ni.entry("williams_alligator")
+    assert all(p["min"] == 0 for p in e["params"] if p["key"].endswith("_shift"))
+    flat = {"jaw_shift": 0, "teeth_shift": 0, "lips_shift": 0}
+    lines = [{"key": o["key"], "label": o["label"], "tree": ni.tree_at(o, flat)} for o in e["outputs"]]
+    conv.check_named(patch(create(lines)), None, [e])

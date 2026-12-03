@@ -26307,27 +26307,47 @@
      "key": "blue",
      "label": "Impulse blue",
      "type": "condition",
-     "formula": "!(change(ema(close, {ema_length})) > 0 && change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) > 0) && !(change(ema(close, {ema_length})) < 0 && change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) < 0)",
+     "formula": "change(ema(close, {ema_length})) * change((ema(close, {fast}) - ema(close, {slow})) - ema((ema(close, {fast}) - ema(close, {slow})), {signal})) <= 0",
      "says": "true when the impulse is neither green nor red: the EMA and the MACD-Histogram disagree",
      "tree": {
       "type": "op",
-      "name": "&&",
+      "name": "<=",
       "args": [
        {
         "type": "op",
-        "name": "!",
+        "name": "*",
         "args": [
          {
-          "type": "op",
-          "name": "&&",
+          "type": "call",
+          "name": "change",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 13
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "change",
           "args": [
            {
             "type": "op",
-            "name": ">",
+            "name": "-",
             "args": [
              {
-              "type": "call",
-              "name": "change",
+              "type": "op",
+              "name": "-",
               "args": [
                {
                 "type": "call",
@@ -26339,61 +26359,45 @@
                  },
                  {
                   "type": "num",
-                  "value": 13
+                  "value": 12
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 26
                  }
                 ]
                }
               ]
              },
              {
-              "type": "num",
-              "value": 0
-             }
-            ]
-           },
-           {
-            "type": "op",
-            "name": ">",
-            "args": [
-             {
               "type": "call",
-              "name": "change",
+              "name": "ema",
               "args": [
                {
                 "type": "op",
                 "name": "-",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "-",
+                  "type": "call",
+                  "name": "ema",
                   "args": [
                    {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 12
-                     }
-                    ]
+                    "type": "series",
+                    "name": "close"
                    },
                    {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 26
-                     }
-                    ]
+                    "type": "num",
+                    "value": 12
                    }
                   ]
                  },
@@ -26402,52 +26406,22 @@
                   "name": "ema",
                   "args": [
                    {
-                    "type": "op",
-                    "name": "-",
-                    "args": [
-                     {
-                      "type": "call",
-                      "name": "ema",
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "close"
-                       },
-                       {
-                        "type": "num",
-                        "value": 12
-                       }
-                      ]
-                     },
-                     {
-                      "type": "call",
-                      "name": "ema",
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "close"
-                       },
-                       {
-                        "type": "num",
-                        "value": 26
-                       }
-                      ]
-                     }
-                    ]
+                    "type": "series",
+                    "name": "close"
                    },
                    {
                     "type": "num",
-                    "value": 9
+                    "value": 26
                    }
                   ]
                  }
                 ]
+               },
+               {
+                "type": "num",
+                "value": 9
                }
               ]
-             },
-             {
-              "type": "num",
-              "value": 0
              }
             ]
            }
@@ -26456,146 +26430,8 @@
         ]
        },
        {
-        "type": "op",
-        "name": "!",
-        "args": [
-         {
-          "type": "op",
-          "name": "&&",
-          "args": [
-           {
-            "type": "op",
-            "name": "<",
-            "args": [
-             {
-              "type": "call",
-              "name": "change",
-              "args": [
-               {
-                "type": "call",
-                "name": "ema",
-                "args": [
-                 {
-                  "type": "series",
-                  "name": "close"
-                 },
-                 {
-                  "type": "num",
-                  "value": 13
-                 }
-                ]
-               }
-              ]
-             },
-             {
-              "type": "num",
-              "value": 0
-             }
-            ]
-           },
-           {
-            "type": "op",
-            "name": "<",
-            "args": [
-             {
-              "type": "call",
-              "name": "change",
-              "args": [
-               {
-                "type": "op",
-                "name": "-",
-                "args": [
-                 {
-                  "type": "op",
-                  "name": "-",
-                  "args": [
-                   {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 12
-                     }
-                    ]
-                   },
-                   {
-                    "type": "call",
-                    "name": "ema",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "close"
-                     },
-                     {
-                      "type": "num",
-                      "value": 26
-                     }
-                    ]
-                   }
-                  ]
-                 },
-                 {
-                  "type": "call",
-                  "name": "ema",
-                  "args": [
-                   {
-                    "type": "op",
-                    "name": "-",
-                    "args": [
-                     {
-                      "type": "call",
-                      "name": "ema",
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "close"
-                       },
-                       {
-                        "type": "num",
-                        "value": 12
-                       }
-                      ]
-                     },
-                     {
-                      "type": "call",
-                      "name": "ema",
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "close"
-                       },
-                       {
-                        "type": "num",
-                        "value": 26
-                       }
-                      ]
-                     }
-                    ]
-                   },
-                   {
-                    "type": "num",
-                    "value": 9
-                   }
-                  ]
-                 }
-                ]
-               }
-              ]
-             },
-             {
-              "type": "num",
-              "value": 0
-             }
-            ]
-           }
-          ]
-         }
-        ]
+        "type": "num",
+        "value": 0
        }
       ]
      },
@@ -26605,25 +26441,13 @@
         0,
         0,
         0,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        0,
-        0,
-        0,
-        0,
         1
        ]
       ],
       "fast": [
        [
         0,
-        0,
         1,
-        0,
         0,
         0,
         0,
@@ -26631,30 +26455,7 @@
        ],
        [
         0,
-        0,
         1,
-        0,
-        0,
-        1,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
         0,
         1,
         0,
@@ -26665,9 +26466,7 @@
       "slow": [
        [
         0,
-        0,
         1,
-        0,
         0,
         0,
         1,
@@ -26675,30 +26474,7 @@
        ],
        [
         0,
-        0,
         1,
-        0,
-        0,
-        1,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
-        0,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
         0,
         1,
         0,
@@ -26709,18 +26485,7 @@
       "signal": [
        [
         0,
-        0,
         1,
-        0,
-        0,
-        1,
-        1
-       ],
-       [
-        1,
-        0,
-        1,
-        0,
         0,
         1,
         1
@@ -26743,14 +26508,14 @@
      ],
      "read": "2026-12-03",
      "says": "From Alexander Elder's 'Come Into My Trading Room' (2002): the system reads a 13-period EMA and the MACD-Histogram of MACD(12, 26, 9). Green when the EMA is above its previous value AND the histogram is above its previous value; red when both are below their previous values; blue otherwise.",
-     "note": "Every average is an EMA: the 13-bar EMA of the close, the MACD line (12-bar EMA - 26-bar EMA), its 9-bar EMA signal, and the histogram = MACD line - signal. 'Rising' is strictly above the bar before, as the page's rules say, and is written as a bar-over-bar change above 0 (the same test: x - x one bar back is above 0 exactly when x is above it), so each setting sits in few enough places for the Inputs control to move it in one edit; a tie is blue."
+     "note": "Every average is an EMA: the 13-bar EMA of the close, the MACD line (12-bar EMA - 26-bar EMA), its 9-bar EMA signal, and the histogram = MACD line - signal. 'Rising' is strictly above the bar before, as the page's rules say, and is written as a bar-over-bar change above 0 (the same test: x - x one bar back is above 0 exactly when x is above it), so each setting sits in few enough places for the Inputs control to move it in one edit; a tie is blue. Blue is written as the product of the two changes at or below 0: the same as neither green nor red on every bar both changes have a value (a tie included), and never true on the warm-up bars before the MACD histogram has one."
     },
     "capture": null
    },
    "versions": [
     {
      "version": 1,
-     "maths": "sha256:93d32d79da00f808d09fff0e07ac4b227335b67f0c5eda61103b8c3c2765f813",
+     "maths": "sha256:3a9d05d7239793037dbe3cbb0f5a43974e0a9774c0535dc164d242a81033dea9",
      "since": "2026-12-03",
      "why": "first entry (checked smoothing recipes: a catalogue-only name built from memory, with no check)"
     }
@@ -26764,7 +26529,8 @@
     "alligator indicator",
     "bill williams alligator",
     "williams' alligator",
-    "alligator lines"
+    "alligator lines",
+    "alligator"
    ],
    "placement": "overlay",
    "params": [
@@ -26780,7 +26546,7 @@
      "key": "jaw_shift",
      "label": "Jaw shift",
      "default": 8,
-     "min": 1,
+     "min": 0,
      "max": 5000,
      "integer": true
     },
@@ -26796,7 +26562,7 @@
      "key": "teeth_shift",
      "label": "Teeth shift",
      "default": 5,
-     "min": 1,
+     "min": 0,
      "max": 5000,
      "integer": true
     },
@@ -26812,7 +26578,7 @@
      "key": "lips_shift",
      "label": "Lips shift",
      "default": 3,
-     "min": 1,
+     "min": 0,
      "max": 5000,
      "integer": true
     }
@@ -27012,7 +26778,7 @@
      ],
      "read": "2026-12-03",
      "says": "Median price = (high + low) / 2. Jaw = SMMA(median, 13) shifted 8 bars forward; Teeth = SMMA(median, 8) shifted 5 bars; Lips = SMMA(median, 5) shifted 3 bars. SMMA: the first value is the simple average of N; after it, (previous SMMA x (N - 1) + this bar's value) / N.",
-     "note": "The SMMA is Wilder's average (`rma`), never an EMA or a simple average. A line shifted forward by k bars shows on each bar the value worked out k bars before (`[k]`), so the chart draws no line over the k empty bars to the right of the last one."
+     "note": "The SMMA is Wilder's average (`rma`), never an EMA or a simple average. A line shifted forward by k bars shows on each bar the value worked out k bars before (`[k]`), so the chart draws no line over the k empty bars to the right of the last one. A shift of 0 is the line drawn on the bar it is worked out on (the member's 'no shift')."
     },
     "capture": null
    },
@@ -27032,7 +26798,8 @@
     "gator oscillator",
     "williams gator oscillator",
     "bill williams gator oscillator",
-    "gator histogram"
+    "gator histogram",
+    "gator"
    ],
    "placement": "pane",
    "params": [
@@ -27048,7 +26815,7 @@
      "key": "jaw_shift",
      "label": "Jaw shift",
      "default": 8,
-     "min": 1,
+     "min": 0,
      "max": 5000,
      "integer": true
     },
@@ -27064,7 +26831,7 @@
      "key": "teeth_shift",
      "label": "Teeth shift",
      "default": 5,
-     "min": 1,
+     "min": 0,
      "max": 5000,
      "integer": true
     },
@@ -27080,7 +26847,7 @@
      "key": "lips_shift",
      "label": "Lips shift",
      "default": 3,
-     "min": 1,
+     "min": 0,
      "max": 5000,
      "integer": true
     }

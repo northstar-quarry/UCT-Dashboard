@@ -796,7 +796,32 @@ def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:
     return pick
 
 
-def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Optional[str]]:
+def _name_key(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+
+
+def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, Any]) -> Optional[Dict[int, str]]:
+    """⭐⭐ (review of #3817, F3) {tree index: output key} when EVERY line of one shape is NAMED for a distinct one of the
+    entry's lines (its key or its label is that output's key or label), else None. The Alligator's jaw, teeth and lips
+    are one shape: built in the order lips, teeth, jaw they were bound by ORDER (the lips read as the jaw). A line the
+    member keyed "jaw" is the jaw, wherever it sits. ``names``: per tree, a key, or a (key, label) pair."""
+    keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
+    if not names or len(shaped) != len(keys):
+        return None
+    words = {k: {_name_key(o["key"]), _name_key(o.get("label"))} - {""} for o in e["outputs"] for k in [o["key"]] if k in keys}
+    out: Dict[int, str] = {}
+    for i in shaped:
+        n = names[i] if i < len(names) else None
+        said = {_name_key(x) for x in (n if isinstance(n, (tuple, list)) else (n,))} - {""}
+        hit = [k for k in keys if said & words[k]]
+        if len(hit) != 1:
+            return None
+        out[i] = hit[0]
+    return out if len(set(out.values())) == len(keys) else None
+
+
+def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
+                 names: Optional[Sequence[Any]] = None) -> List[Optional[str]]:
     """⭐ (review of #3677, 2026-12-02) WHICH output each WHOLE line of a formula is bound to as one of the entry's lines of
     one shape (Guppy's twelve EMAs of the close), or None: one per tree, in order.
 
@@ -810,6 +835,11 @@ def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[st
     out: List[Optional[str]] = [None] * len(trees)
     shaped = [i for i, t in enumerate(trees) if isinstance(t, dict) and twins_of(t, e, inputs) > 1]
     if not keys:                                    # fewer lines than the entry has: `ribbon_choice` binds none
+        return out
+    named = lines_by_name(names, shaped, e)       # (review of #3817, F3) lines keyed for their outputs bind by name
+    if named is not None:
+        for i, k in named.items():
+            out[i] = k
         return out
     outputs = {o["key"]: o for o in e["outputs"]}
     defaults = {p["key"]: p["default"] for p in e["params"]}

@@ -81,6 +81,34 @@ describe('the window recognises a library formula by the door\'s own rule (the s
 
   // ⭐ (lane L1 part 3, 2026-12-01) Guppy's twelve lines are all `ema(close, n)`: the recognizer read the 5, 8, 10 ...
   // lines all as line 1. In the whole ribbon a line is now bound by its order.
+  // ⭐⭐ (review of #3817, F3) the Alligator's jaw, teeth and lips are one shape: lines KEYED for them bind by their keys,
+  // in any order (built lips, teeth, jaw, the order rule bound the lips as the jaw and "Jaw length" moved the lips)
+  describe('lines of one shape keyed for their outputs are bound by key, in any order', () => {
+    const alligator = () => ENTRY.get('williams_alligator')
+    const at = (o, values) => {
+      const tree = JSON.parse(JSON.stringify(o.tree))
+      for (const [key, paths] of Object.entries(o.sites)) {
+        for (const p of paths) { let n = tree; for (const i of p) n = n.args[i]; n.value = values[key] }
+      }
+      return tree
+    }
+    const values = { jaw_length: 21, jaw_shift: 13, teeth_length: 13, teeth_shift: 8, lips_length: 8, lips_shift: 5 }
+
+    it('reversed lips, teeth, jaw: each line is its own output, and each setting moves its own line', () => {
+      const lines = [...alligator().outputs].reverse().map((o) => ({ key: o.key, tree: at(o, values) }))
+      const parts = libraryOutputsOf(lines.map((l) => l.tree), [], lines.map((l) => l.key))
+      expect(parts.map((p) => p.output.key)).toEqual(['lips', 'teeth', 'jaw'])
+      const settings = settingsOfTrees(lines)
+      expect(settings.find((s) => s.library && s.library.param === 'jaw_length').value).toBe(21)
+      expect(settings.find((s) => s.library && s.library.param === 'lips_length').value).toBe(8)
+    })
+
+    it('CONTROL: unkeyed lines are bound by their order, as before', () => {
+      const trees = [...alligator().outputs].reverse().map((o) => at(o, values))
+      expect(libraryOutputsOf(trees).map((p) => p.output.key)).toEqual(['jaw', 'teeth', 'lips'])
+    })
+  })
+
   describe('lines of one shape (Guppy\'s ribbon) are bound by their order, and only in the whole ribbon', () => {
     const gmma = () => ENTRY.get('guppy_multiple_moving_average')
     const ema = (n) => ({ type: 'call', name: 'ema', args: [{ type: 'series', name: 'close' }, { type: 'num', value: n }] })

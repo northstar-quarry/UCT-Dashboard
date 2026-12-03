@@ -23,6 +23,8 @@ registry reads them):
   * `flip_reason`: how a built stop leaves that side (it ratchets the other way, or sits on the other side of price);
   * `constrained_names`: a named library entry whose checked formula flips is taken away from a one-sided ask, and the
     model is handed it as a starting point instead (`CONSTRAINED_NAME_RULE`);
+  * `variant_names` (review of #3817): a named library entry whose words change ONE component of it (an average kind, a
+    source, a scale) is kept, and the build is held to the member's variant of it (`variant_entry`, `VARIANT_RULE`);
   * `listed_rules` / `house_version_asked` / `held_numbers` / `house_extras`: an explicit list of rules beside a
     published house term, and the house RATIO conditions a build adds to it that the member's list never asks for.
     The door never cuts them: it asks for them to be dropped, and on the last attempt discloses them.
@@ -362,6 +364,282 @@ def constrained_notes(dropped: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """What the model is handed for each taken-away name (`uct_language_notes.constrained_names`)."""
     return [{"wrote": d["wrote"], "not": d["name"], "constraint": d["constraint"], "start_from": d["start_from"],
              "rule": CONSTRAINED_NAME_RULE} for d in dropped]
+
+
+# ── a named library entry with ONE component the member's words change (their variant) ──────────────────────────────
+#
+# ⭐⭐ (review of #3817, B1) THE MEMBER MAY ASK FOR A VARIANT BY NAME. "Williams Alligator using EMA instead of SMMA",
+# "Ehlers super smoother of hl2", "market facilitation index times 100000": each names a checked entry AND changes one
+# component of it. "Copy it exactly" (`NAMED_RULE`) refused every one of them, where the same words built before the name
+# was checked. Like `constrained_names`, the member's words win over the checked formula; unlike it, the match is NOT
+# taken away: the door works out the variant itself (the checked trees with exactly that component changed) and holds the
+# build to THAT, so a build that differs anywhere the member did not ask is still refused. Three components, each read
+# only from words that name it explicitly:
+#   * the average kind: "using / with EMA | SMA | WMA | RMA | HMA (SMMA, Wilder's)", "instead of <kind>";
+#   * the source: "of / on hl2 | hlc3 | ohlc4 | close | open | high | low | typical price | median price";
+#   * a scale of each value line: "times N", "x N", "scaled by N", "multiplied by N".
+# Only when the turn names ONE library entry (two names leave the words' owner unknown), and only when the change applies
+# to that entry's formula (a source on a formula that reads several prices, a kind on one with no average, is no variant).
+# The variant is named for what it is ("Williams Alligator (EMA variant)") and said as the member's own, never as UCT's
+# checked formula.
+
+#: the average kinds a variant may swap between (same arguments: a series and a whole length)
+AVERAGE_KINDS = ("sma", "ema", "wma", "rma", "hma")
+_KIND_WORDS = {"sma": "sma", "simple": "sma", "ema": "ema", "exponential": "ema", "wma": "wma", "weighted": "wma",
+               "rma": "rma", "smma": "rma", "wilder": "rma", "wilders": "rma", "wilder's": "rma", "hma": "hma",
+               "hull": "hma"}
+_KIND = r"(sma|ema|wma|rma|smma|hma|simple|exponential|weighted|hull|wilder(?:'?s)?)"
+_KIND_USED = re.compile(r"\b(?:using|with|uses|use)\s+(?:an?\s+|the\s+)?" + _KIND +
+                        r"\b(?:\s+(?:moving\s+averages?|averages?|mas?|smoothing)\b)?(?:\s+(\d{1,4})(?![\w.]))?"
+                        # an average the member ADDS (a signal line, a cross, an average of the line) is no variant
+                        r"(?!\s*(?:[\w-]+\s+){0,2}?(?:signals?|lines?|cross\w*|overlay|filter|trigger)\b)", re.I)
+_KIND_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than|not)\s+(?:an?\s+|the\s+)?" + _KIND + r"\b", re.I)
+_SOURCES = {"hl2": "hl2", "median price": "hl2", "midpoint": "hl2", "hlc3": "hlc3", "typical price": "hlc3",
+            "ohlc4": "ohlc4", "close": "close", "closes": "close", "open": "open", "high": "high", "low": "low"}
+_SOURCE_WORD = re.compile(r"\b(?:of|on|from|using)\s+(?:the\s+)?(hl2|hlc3|ohlc4|median\s+price|typical\s+price|midpoint|"
+                          r"closes?|open|high|low)\b(?!\s*(?:-|of|and|to)\b)", re.I)
+_SCALE_WORD = re.compile(r"(?:\b(?:times|scaled\s+by|multiplied\s+by)|(?<![\w.])(?:x|×))\s*(\d+(?:\.\d+)?)(?![\w.])", re.I)
+
+VARIANT_RULE = (
+    "the member named this indicator AND changed one part of it (`variant`): build THEIR variant. Copy each output's "
+    "`tree` exactly: it is UCT's checked formula with only that part changed. The only numbers that may differ are the "
+    "ones in `numbers`. Name the indicator `named_indicator` (never the plain checked name), and say in `reply` which "
+    "part differs from UCT's checked formula. Never build the checked formula in its place, and change nothing else.")
+
+
+def _s(name: str) -> Dict[str, Any]:
+    return {"type": "series", "name": name}
+
+
+def _n(v: float) -> Dict[str, Any]:
+    return {"type": "num", "value": v}
+
+
+def _o(name: str, *args: Any) -> Dict[str, Any]:
+    return {"type": "op", "name": name, "args": list(args)}
+
+
+#: each source the words can name, as the tree the formulas write it with
+SOURCE_TREES: Mapping[str, Dict[str, Any]] = {
+    "close": _s("close"), "open": _s("open"), "high": _s("high"), "low": _s("low"),
+    "hl2": _o("/", _o("+", _s("high"), _s("low")), _n(2)),
+    "hlc3": _o("/", _o("+", _o("+", _s("high"), _s("low")), _s("close")), _n(3)),
+    "ohlc4": _o("/", _o("+", _o("+", _o("+", _s("open"), _s("high")), _s("low")), _s("close")), _n(4)),
+}
+_PRICES = frozenset(("open", "high", "low", "close"))
+
+
+def _walk(node: Any):
+    if isinstance(node, dict):
+        yield node
+        for a in node.get("args") or []:
+            yield from _walk(a)
+
+
+def _replace(node: Any, find: Any, put: Any) -> Any:
+    if node == find:
+        return put
+    if isinstance(node, dict) and node.get("args"):
+        return {**node, "args": [_replace(a, find, put) for a in node["args"]]}
+    return node
+
+
+def _prices_outside(node: Any, source: Any) -> bool:
+    """Does `node` read a price series anywhere but inside `source`?"""
+    if node == source:
+        return False
+    if isinstance(node, dict):
+        if node.get("type") == "series" and node.get("name") in _PRICES:
+            return True
+        return any(_prices_outside(a, source) for a in node.get("args") or [])
+    return False
+
+
+def entry_source(e: Mapping[str, Any]) -> Optional[str]:
+    """The ONE source every output of an entry reads its prices through (`SOURCE_TREES`), or None (a formula that reads
+    several prices, as a range or a true range does, has no one source to swap)."""
+    trees = [o["tree"] for o in e.get("outputs") or []]
+    for name in ("hl2", "hlc3", "ohlc4", "close", "open", "high", "low"):
+        src = SOURCE_TREES[name]
+        if any(any(n == src for n in _walk(t)) for t in trees) and not any(_prices_outside(t, src) for t in trees):
+            return name
+    return None
+
+
+def _kinds_in(e: Mapping[str, Any]) -> List[str]:
+    return sorted({n["name"] for o in e.get("outputs") or [] for n in _walk(o["tree"])
+                   if n.get("type") == "call" and n.get("name") in AVERAGE_KINDS})
+
+
+def variant_of(words: Any, e: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The component(s) the member's words change in entry `e`: ``{kind?: {from, to, length?}, source?: {from, to},
+    scale?: N}``, or None when the words change nothing in it (or name a change its formula cannot take)."""
+    text = str(words or "")
+    spec: Dict[str, Any] = {}
+    used = _KIND_USED.search(text)
+    kinds = _kinds_in(e)
+    if used and kinds:
+        to = _KIND_WORDS[used.group(1).lower()]
+        instead = _KIND_INSTEAD.search(text)
+        frm = _KIND_WORDS[instead.group(1).lower()] if instead else (kinds[0] if len(kinds) == 1 else None)
+        if frm in kinds and to != frm:
+            spec["kind"] = {"from": frm, "to": to, **({"length": int(used.group(2))} if used.group(2) else {})}
+    said = _SOURCE_WORD.search(text)
+    have = entry_source(e)
+    if said and have:
+        to = _SOURCES[re.sub(r"\s+", " ", said.group(1).lower())]
+        if to != have:
+            spec["source"] = {"from": have, "to": to}
+    scale = _SCALE_WORD.search(text)
+    if scale and any(o.get("type") == "value" for o in e.get("outputs") or []):
+        n = float(scale.group(1))
+        if n not in (0.0, 1.0):
+            spec["scale"] = int(n) if n.is_integer() else n
+    # a component that changes no tree of the entry (a length no average of it has) is no variant
+    for part in list(spec):
+        trees = [o["tree"] for o in variant_entry(e, {part: spec[part]})["outputs"]]
+        if trees == [o["tree"] for o in e["outputs"]]:
+            del spec[part]
+    return spec or None
+
+
+def _renamed(node: Any, path: Tuple[int, ...], frm: str, to: str, length: Optional[int], sites: Mapping, defaults) -> Any:
+    if not isinstance(node, dict):
+        return node
+    out = dict(node)
+    if node.get("type") == "call" and node.get("name") == frm:
+        arg = (node.get("args") or [None, None])[1] if len(node.get("args") or []) > 1 else None
+        key = sites.get(path + (1,))
+        n = defaults.get(key) if key else (arg or {}).get("value") if isinstance(arg, dict) else None
+        if length is None or n == length:
+            out["name"] = to
+    if node.get("args"):
+        out["args"] = [_renamed(a, path + (i,), frm, to, length, sites, defaults) for i, a in enumerate(node["args"])]
+    return out
+
+
+def _render(node: Any, path: Tuple[int, ...], sites: Mapping[Tuple[int, ...], str]) -> str:
+    """A formula text for `node` with `{param}` at each site (the library's own form of a formula)."""
+    from api.services import named_indicators
+    key = sites.get(path)
+    t = node.get("type")
+    if t == "num":
+        return "{" + key + "}" if key else named_indicators.number_text(node.get("value"))
+    if t == "series":
+        return str(node.get("name"))
+    args = node.get("args") or []
+    inner = [_render(a, path + (i,), sites) for i, a in enumerate(args)]
+    if t == "offset":
+        v = "{" + key + "}" if key else named_indicators.number_text(node.get("value"))
+        bare = args and isinstance(args[0], dict) and args[0].get("type") in ("series", "call")
+        return f"{inner[0]}[{v}]" if bare else f"({inner[0]})[{v}]"
+    if t == "call":
+        return f"{node.get('name')}({', '.join(inner)})"
+    if t == "op":
+        wrap = [f"({s})" if isinstance(a, dict) and a.get("type") == "op" else s for a, s in zip(args, inner)]
+        name = node.get("name")
+        if name == "u-":
+            return f"-{wrap[0]}"
+        if name == "!":
+            return f"!{wrap[0]}"
+        if name == "?:":
+            return f"{wrap[0]} ? {wrap[1]} : {wrap[2]}"
+        return f" {name} ".join(wrap)
+    raise ValueError(f"no formula text for a {t} node")
+
+
+def variant_words(spec: Mapping[str, Any]) -> str:
+    """The variant in a few words, for its name: "EMA", "hl2", "x 100000"."""
+    parts = []
+    if "kind" in spec:
+        parts.append(spec["kind"]["to"].upper())
+    if "source" in spec:
+        parts.append(spec["source"]["to"])
+    if "scale" in spec:
+        parts.append(f"x {spec['scale']}")
+    return ", ".join(parts)
+
+
+def _an(letters: str) -> str:
+    """'an' before a letter said with a vowel sound (an EMA, an SMA, an RMA, an HMA), else 'a' (a WMA)."""
+    return "an" if letters[:1].upper() in "AEFHILMNORSX" else "a"
+
+
+def variant_change(spec: Mapping[str, Any]) -> str:
+    """What differs from the checked formula, in the member's words."""
+    out = []
+    if "kind" in spec:
+        k = spec["kind"]
+        at = f" (the {k['length']}-bar one)" if k.get("length") else ""
+        to = k["to"].upper()
+        out.append(f"its {k['from'].upper()} average{at} is {_an(to)} {to}")
+    if "source" in spec:
+        out.append(f"it reads {spec['source']['to']} in place of {spec['source']['from']}")
+    if "scale" in spec:
+        out.append(f"each value line is multiplied by {spec['scale']}")
+    return "; ".join(out)
+
+
+def variant_entry(e: Mapping[str, Any], spec: Mapping[str, Any]) -> Dict[str, Any]:
+    """The member's variant of library entry `e`: a copy whose output trees (and sites, and formula texts) carry exactly
+    the components `spec` changes, named for what it is, with ``variant`` saying what differs. Every other part is the
+    checked formula's, so `named_indicators.held` holds a build to the variant and refuses any other change."""
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+    outputs = []
+    for o in e["outputs"]:
+        tree = o["tree"]
+        sites = {tuple(p): k for k, paths in (o.get("sites") or {}).items() for p in paths}
+        if "kind" in spec:
+            k = spec["kind"]
+            tree = _renamed(tree, (), k["from"], k["to"], k.get("length"), sites, defaults)
+        if "source" in spec:
+            tree = _replace(tree, SOURCE_TREES[spec["source"]["from"]], SOURCE_TREES[spec["source"]["to"]])
+        if "scale" in spec and o.get("type") == "value":
+            tree = _o("*", tree, _n(spec["scale"]))
+            sites = {(0,) + p: k for p, k in sites.items()}
+        new_sites: Dict[str, List[List[int]]] = {}
+        for p, k in sorted(sites.items()):
+            new_sites.setdefault(k, []).append(list(p))
+        try:
+            formula = _render(tree, (), sites)
+        except ValueError:
+            formula = o["formula"]
+        outputs.append({**o, "tree": tree, "sites": new_sites, "formula": formula})
+    return {**e, "name": f"{e['name']} ({variant_words(spec)} variant)", "outputs": outputs,
+            "variant": {"of": e["name"], "spec": dict(spec), "change": variant_change(spec)}}
+
+
+def variant_names(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
+    """``(understanding, [{wrote, entry, spec}])``: the planner's reading with the ONE named library entry's term marked
+    with the member's variant (`variant_of`), when the words change a component of it. Two or more library names, or
+    words that change nothing in the entry: the reading stands. Pure; never raises."""
+    try:
+        from api.services import named_indicators
+        terms = understanding.get("terms") or []
+        named = [t for t in terms if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION]
+        if len({t.get("name") for t in named}) != 1:
+            return understanding, []
+        e = named_indicators.entry(named[0].get("name"))
+        if e is None or not named_indicators.passes(e):
+            return understanding, []
+        spec = variant_of(words, e)
+        if spec is None:
+            return understanding, []
+        marked = [{**t, "variant": spec} if t in named else t for t in terms]
+        return {**understanding, "terms": marked}, [{"wrote": named[0].get("matched_as") or e["name"], "entry": e["id"],
+                                                     "spec": spec}]
+    except Exception:                              # noqa: BLE001 -- the planner's reading stands
+        return understanding, []
+
+
+def variant_sentence(e: Mapping[str, Any], values: Mapping[str, Any]) -> str:
+    """What the member is told about a build of their variant: it is THEIR version, with what differs; never UCT's."""
+    v = e["variant"]
+    numbers = ", ".join(f"{p['label'].lower()} {values[p['key']]:g}" for p in e["params"]
+                        if isinstance(values.get(p["key"]), (int, float)))
+    at = f" ({numbers})" if numbers else ""
+    return (f"Built as your variant of {v['of']}{at}: {v['change']}. That makes it your own version, not UCT's checked "
+            f"formula; every other part is the checked one.")
 
 
 # ── an explicit list of rules beside a published house term ──────────────────────────────────────────────────────────

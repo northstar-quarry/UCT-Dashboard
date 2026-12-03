@@ -7506,6 +7506,9 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     bare = "moving_average" in names
     # a library entry that IS a kind of average names the kind and brings its own numbers
     library = [e for e in understood.get("named") or [] if e.get("family") == "average"]
+    # (review of #3817, B1) a kind word that makes a named entry the member's VARIANT ("gator oscillator using sma") is
+    # that entry's average, with the entry's own lengths: never a bare average whose length is asked
+    library = library or [e for e in understood.get("named") or [] if e.get("variant")]
     kinds = [n for n in names if n in AVERAGE_TERMS]
     numbers = (understood.get("notes") or {}).get("member_numbers") or []
     words = str(understood.get("request_text") or "")
@@ -8354,7 +8357,8 @@ def named_in(terms: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         if e is None:
             continue
         if named_indicators.passes(e):
-            ready.append(e)
+            # (review of #3817, B1) the member's variant of it, when their words change one component
+            ready.append(door_member_spec.variant_entry(e, t["variant"]) if t.get("variant") else e)
         else:
             unchecked.append({"entry": e, "wrote": t.get("matched_as")})
     return ready, unchecked
@@ -8956,14 +8960,17 @@ def named_notes(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Dict
     `named_indicators.SENTENCE_MAX`, so `member_sentence` drops them (the numbers are on the chart, as Inputs)."""
     said: Dict[str, str] = {}
     ribbons: Dict[str, Tuple[str, Dict[str, Any], Dict[str, Any]]] = {}
+    # (review of #3817, B1) a member's variant is said as theirs, with what differs: never as UCT's checked formula
+    sentence = lambda e, got: (door_member_spec.variant_sentence(e, got) if e.get("variant")      # noqa: E731
+                               else named_indicators.member_sentence(e, got))[:named_indicators.SENTENCE_MAX]
     for key, e, got in _named_outputs(envelope, view, named):
         if named_indicators.twin_keys(e):
             first = ribbons.setdefault(e["id"], (key, e, {}))
             first[2].update(got)
             continue
-        said.setdefault(named_indicators.member_sentence(e, got), key)
+        said.setdefault(sentence(e, got), key)
     for key, e, got in ribbons.values():
-        said.setdefault(named_indicators.member_sentence(e, got), key)
+        said.setdefault(sentence(e, got), key)
     return [{"output": key, "text": text} for text, key in said.items()]
 
 
@@ -8980,10 +8987,13 @@ def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[T
     # extra EMA beside the twelve stays a plain EMA (`named_indicators.ribbon_lines`). Whole lines only: an EMA inside
     # another line is never one of them. Each line is read as written, or as its house name.
     ribbons: Dict[str, Tuple[List[Any], List[Optional[str]]]] = {}
+    # (review of #3817, F3) each line's key and label: a ribbon whose lines are keyed for its outputs binds by name
+    labels = {k: lab for k, lab, _t in _patch_output_lines(envelope, view) if isinstance(k, str)}
+    names = [(k, labels.get(k)) for k, _t in outputs]
     for e in filter(named_indicators.twin_keys, named):
         reads = [next((r for r in named_readings(t) if named_indicators.twins_of(r, e, inputs) > 1), None)
                  for _k, t in outputs]
-        ribbons[e["id"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs))
+        ribbons[e["id"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs, names))
     for i, (key, tree) in enumerate(outputs):
         for e in named:
             lines = named_indicators.twin_keys(e)
@@ -9042,7 +9052,8 @@ def script_definitions(message: Any, chart: Any) -> List[str]:
             settings = ", ".join(f"{p['key']} = {named_indicators.number_text(p['default'])}"
                                  for p in e.get("params") or [] if isinstance(p, Mapping) and "default" in p)
             published = ((e.get("evidence") or {}).get("published") or {})
-            said = f"{e['name']} is UCT's checked formula: {formulas}"
+            said = (f"{e['name']} is the member's variant of UCT's checked {e['variant']['of']} ({e['variant']['change']}): "
+                    f"{formulas}" if e.get("variant") else f"{e['name']} is UCT's checked formula: {formulas}")
             if settings:
                 said += f" (settings {settings}, the member's own numbers in their place)"
             if published.get("says"):
@@ -9236,7 +9247,12 @@ def _matched_term(t: Mapping[str, Any]) -> Dict[str, Any]:
     (21 sessions of (high - low) / close), not whatever the model would improvise."""
     out: Dict[str, Any] = {"wrote": t.get("matched_as"), "entry": t.get("name")}
     if t.get("section") == named_indicators.SECTION:
-        return {**out, **_named_term(named_indicators.entry(t.get("name")))}
+        e = named_indicators.entry(t.get("name"))
+        if e is not None and t.get("variant") and named_indicators.passes(e):
+            # (review of #3817, B1) the member's variant: the checked trees with only their component changed
+            v = door_member_spec.variant_entry(e, t["variant"])
+            return {**out, **_named_term(v), "variant": v["variant"]["change"], "rule": door_member_spec.VARIANT_RULE}
+        return {**out, **_named_term(e)}
     if t.get("section") == GENERIC_SECTION:
         return {**out, "rule": next(rule for key, rule in GENERIC_PHRASES.values() if key == t.get("name"))}
     if t.get("section") == WITHHELD_SECTION:
@@ -12827,6 +12843,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     understanding, modified = modified_names(understanding, plain)
     # ⭐⭐ (2026-12-02, H05) a named checked formula the member's own constraint breaks (a flip stop asked "for longs")
     understanding, constrained = door_member_spec.constrained_names(understanding, plain)
+    # ⭐⭐ (review of #3817, B1) a named checked formula with ONE component the member's words change ("using EMA", "of
+    # hl2", "times 100"): kept, and every build is held to THEIR variant of it (`door_member_spec.variant_names`)
+    understanding, variants = door_member_spec.variant_names(understanding, plain)
     named, unchecked = named_in(understanding.get("terms"))
     # ⭐⭐ (2026-12-01, capability sweep S049) a held name UCT reads as one of its checked formulas (`checked_as`)
     # (a member who describes their own rule beside the name gets exactly that, as before: `own_words`)
@@ -12930,6 +12949,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             **({"house_built_in": house_built_in} if house_built_in is not None else {}),
             # ⭐⭐ (2026-12-01) what the door read differently from the words' name, said in the read-back of a change
             **({"lengths_read": lengths_read} if lengths_read else {}),
+            # (review of #3817, B1) the member's variant of a named checked formula, and what differs
+            **({"variants": variants} if variants else {}),
             **({"read_as": read_as} if read_as else {}),
             **({"misspelt": typos} if typos else {}),
             "member_names": list(member_names or []),

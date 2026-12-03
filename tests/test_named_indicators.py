@@ -692,6 +692,9 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
                 # stops at the longest whose start fades within that restart (a1^300 about two millionths at 100), the
                 # Laguerre gammas' rule for a filter's reach
                 assert (p["min"], p["max"]) == (2, 100)
+            elif e["id"] in ("williams_alligator", "gator_oscillator") and p["key"].endswith("_shift"):
+                # (review of #3817, B2) a forward shift of 0 bars is the line on its own bar (the member's "no shift")
+                assert (p["min"], p["max"]) == (0, HISTORY_WINDOW_BARS)
             elif p["integer"] and p["key"] != "divisor":
                 assert p["max"] == HISTORY_WINDOW_BARS and 1 <= p["min"] <= 3, (e["id"], p["key"])
             elif p["integer"]:
