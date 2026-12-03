@@ -12,7 +12,8 @@
 //   G  the gap arrow sits on the bottom edge of the candles' own pane, whatever panes are below
 //   I  each arrow wears an ink fitted to the canvas at its height (or the member's color), with a canvas halo
 //   R  a right-click (or a touch long-press) on an arrow reports it and reaches nothing behind it
-//   S  the stylesheet: arrows and the bar count always show; set = filled, Auto = outline; the guide only in a drag
+//   S  the stylesheet: arrows always show, with no bar count under the gap arrow (owner 12-02); set = filled,
+//      Auto = outline; the guide only in a drag
 //   C  the handles are placed where they always were, through every drag (one measurement at a drag's start)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -192,16 +193,16 @@ describe('A: every chart is followed, and no frame reads layout', () => {
     vi.useRealTimers()
   })
 
-  it('A7 the bar count is rewritten only when it changes', async () => {
+  it('A7 the gap arrow shows no bar count, before or after the chart moves (owner 12-02)', async () => {
     const { container } = await mountPlaced(<Harness />)
-    const label = q(container, 'gap').querySelector('span')
-    const node = label.firstChild
-    chartState.plotW = 790      // the chart moved, the count did not
+    const gap = q(container, 'gap')
+    expect(gap.textContent).toBe('')
+    expect(gap.querySelector('span')).toBe(null)
+    chartState.plotW = 790      // the chart moved: the arrow follows, still with no count
     await sizeChange()
     await flushFrame()
     expect(tf(container, 'gap')).toBe('translate(735px, 410px)')
-    expect(label.firstChild).toBe(node)
-    expect(label.textContent).toBe('5')
+    expect(gap.textContent).toBe('')
   })
 
   it('A8 a mount asks for no frame before there is a box to place from', async () => {
@@ -321,8 +322,8 @@ describe('S: the stylesheet', () => {
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }))
   const about = (cls) => rules.filter((r) => new RegExp(`\\.${cls}(?![\\w-])`).test(r.sel))
 
-  it('S1 the arrows and the bar count always show: no rule makes them faint, nothing waits for a hover', () => {
-    for (const cls of ['marginHandle', 'marginGapLabel']) {
+  it('S1 the arrows always show: no rule makes them faint, nothing waits for a hover', () => {
+    for (const cls of ['marginHandle']) {
       const mine = about(cls)
       expect(mine.length).toBeGreaterThan(0)   // the fixture can fail: the rules are really found
       for (const r of mine) {
@@ -340,18 +341,16 @@ describe('S: the stylesheet', () => {
     expect(ink.some((r) => /\[data-set\]/.test(r.sel) && /fill:\s*var\(--m-ink/.test(r.body))).toBe(true)
     expect(halo.find((r) => r.sel === '.marginHalo').body).toMatch(/stroke:\s*var\(--m-halo/)
   })
-  it('S4 the gap handle: only its arrow row takes the pointer; the bar count under it lets a click through to the chart, and the box fits both', () => {
+  it('S4 the gap handle is only its arrow: no bar-count rule or element, and the reserved box still holds the arrow row', () => {
     const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ChartMarginHandles.jsx'), 'utf8')
     const boxH = Number(/const GAP_BOX_H = (\d+)/.exec(src)?.[1])
     const px = (body, prop) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(body)?.[1])
     const handle = about('marginHandleX').find((r) => r.sel === '.marginHandleX').body
-    const label = about('marginGapLabel').find((r) => r.sel === '.marginGapLabel').body
-    expect(label).toMatch(/pointer-events:\s*none/)
-    expect(label).toMatch(/position:\s*absolute/)
-    const rowH = px(handle, 'height'), labelTop = px(label, 'top'), labelH = px(label, 'line-height')
+    expect(about('marginGapLabel')).toEqual([])
+    expect(src).not.toMatch(/marginGapLabel|textContent/)
+    const rowH = px(handle, 'height')
     expect(rowH).toBeGreaterThanOrEqual(10)                 // the 10 px arrow fits its row
-    expect(labelTop).toBeGreaterThanOrEqual(rowH)           // the count sits under the row, not over the arrow
-    expect(labelTop + labelH).toBe(boxH)                    // and the reserved box ends exactly at the count's bottom
+    expect(boxH).toBeGreaterThanOrEqual(rowH)               // and the box placed on the pane bottom holds it
   })
   it('S3 the guide shows only while a handle is held (`data-show`, written only in a drag)', () => {
     const guide = about('marginGuide')
@@ -371,7 +370,7 @@ describe('C: the handles are where they always were', () => {
     expect(tf(container, 'gap')).toBe('translate(745px, 410px)')
     expect(q(container, 'top').hasAttribute('data-set')).toBe(true)
     expect(q(container, 'bottom').hasAttribute('data-set')).toBe(false)
-    expect(q(container, 'gap').textContent).toBe('5')
+    expect(q(container, 'gap').textContent).toBe('')   // no bar count (owner 12-02)
     expect(reads).toEqual({ rect: 2, offset: 0 })
     // a pan under the pointer follows, with no further read
     chartState.scroll = 12
