@@ -269,9 +269,28 @@ def test_a8_point_in_time_fundamentals_and_rs_changes():
     assert rs["rs_rating_ibd"] == 75 and rs["rs_rating_chg_5"] == 5 and rs["rs_rating_chg_20"] == 20 and rs["rs_rank"] == 75
 
 
+def test_a9b_split_ratios_are_read_the_way_the_store_writes_them(monkeypatch):
+    """12-03: the fixture above once used 0.1 / 0.25 (the price step), the code agreed with it, and every
+    archived level before a split came out x1/factor^2. Tie split_factor to the WRITER instead: FMP's
+    numerator/denominator as bars_sanitize stores it, for a forward and a reverse split."""
+    from api.services import bars_sanitize as san
+    from api.services import earnings_estimates
+    from api.services.screener import asof_backfill as b
+    answers = {"/stable/profile": [{"ipoDate": "1999-01-22"}],
+               "/stable/splits": [{"date": "2024-06-10", "numerator": 10, "denominator": 1},     # 10-for-1
+                                  {"date": "2023-01-05", "numerator": 1, "denominator": 3}]}     # 1-for-3 reverse
+    monkeypatch.setattr(earnings_estimates, "_fmp_get", lambda path, params=None: answers[path])
+    splits = san._fetch_meta("AAA")["splits"]
+    # before the 10-for-1 a share traded at 10x today's adjusted price
+    assert b.split_factor(splits, 20240607) == pytest.approx(10.0)
+    # before both: x10 for the forward split, x1/3 for the reverse (the price TRIPLED at a 1-for-3)
+    assert b.split_factor(splits, 20220101) == pytest.approx(10.0 / 3.0)
+
+
 def test_a9_levels_are_as_traded_that_day():
     from api.services.screener import asof_backfill as b
-    splits = [("2024-06-10", 0.1), ("2021-07-20", 0.25)]          # 10-for-1, then 4-for-1 earlier
+    # the store's own convention (new shares per old): 10-for-1 = 10.0, then a 4-for-1 earlier = 4.0
+    splits = [("2024-06-10", 10.0), ("2021-07-20", 4.0)]
     assert b.split_factor(splits, 20240607) == pytest.approx(10.0)     # before the 10-for-1 only
     assert b.split_factor(splits, 20210101) == pytest.approx(40.0)     # before both
     assert b.split_factor(splits, 20241127) == pytest.approx(1.0)

@@ -66,8 +66,12 @@ def current_entry(entry) -> bool:
 
 def split_factor(splits, session: int):
     """How many of today's (split-adjusted) price units one as-traded unit was on `session`: the product of
-    1 / ratio over every declared split AFTER the session (a ratio is the price step, new / old: a 3-for-1 is
-    ~0.333). None when the ticker's split list is unknown (the levels then stay on today's basis)."""
+    the ratio over every declared split AFTER the session. A stored ratio is FMP's numerator / denominator =
+    new shares per old share (`bars_sanitize._fetch_meta`): NVDA's 10-for-1 is 10.0, DuPont's 1-for-3 reverse
+    split 0.333. The price fell by that ratio at the split, so the as-traded level is today's level TIMES it.
+    ⛔ Until 12-03 this divided (it took the ratio for the price step), so every archived level before a split
+    was the square of the factor off (NVDA on 2020-10-21: x1/1600); ROW_VERSION 3 rebuilt them.
+    None when the ticker's split list is unknown (the levels then stay on today's basis)."""
     if splits is None:
         return None
     f = 1.0
@@ -78,7 +82,7 @@ def split_factor(splits, session: int):
         except (TypeError, ValueError):
             continue
         if d > int(session) and r > 0:
-            f /= r
+            f *= r
     return f
 
 
