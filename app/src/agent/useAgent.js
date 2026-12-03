@@ -1662,8 +1662,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // the card says what is left out and how many remain; all set aside → no card; unread → asked. A source that can't be read now
       // (a producer in this plan, or unavailable) is read at Apply instead (above), never skipped
       {
-        const pv = await previewRefs(allOps, host)
-        const sx = readSafely(() => excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true))
+        // (fail CLOSED: a preview that throws — a source's lookup, its available() — writes nothing and is said, like the reading)
+        let pv = null
+        try { pv = await previewRefs(allOps, host) } catch { pv = null }
+        const sx = pv && readSafely(() => excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true))
         if (!sx) {
           refusalPush(SET_ASIDE_UNREAD)
           record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions }, telemetry: { path, refused: true, voice } })
@@ -2111,7 +2113,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         try {
           traceStart(`${path}:part${i + 1}`)
           let o
-          try { o = await executeInner(parts[i].ops, { path, mode: 'apply', member: i ? null : member, voice, onTarget: i ? null : onTarget, namePart: true }) } finally { traceEnd('done') }
+          try { o = await executeInner(parts[i].ops, { path, mode: 'apply', member: i ? null : member, voice, onTarget: i ? null : onTarget, namePart: true, refWords: gateWords }) } finally { traceEnd('done') }
           await runFollowUps(o)
         } finally { tapRef.current = outer; if (outer) outer.push(...kinds) }
         const landed = kinds.includes('applied') || kinds.includes('noop')
@@ -2211,7 +2213,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const outerTap = tapRef.current
       const kinds = []
       tapRef.current = kinds
-      try { await executeInner([one], { path: 'followup', mode: approvedStep ? 'approved' : 'apply', member, voice, note: followNote || null, lead: held }) } finally { tapRef.current = outerTap; if (outerTap) outerTap.push(...kinds); railPickedRef.current = pickBefore; traceEnd('done') }
+      try { await executeInner([one], { path: 'followup', mode: approvedStep ? 'approved' : 'apply', member, voice, note: followNote || null, lead: held, refWords: gateWords }) } finally { tapRef.current = outerTap; if (outerTap) outerTap.push(...kinds); railPickedRef.current = pickBefore; traceEnd('done') }
       const left = steps.length - si - 1
       if (left > 0 && (kinds.includes('failed') || kinds.includes('applied-unsaved'))) {
         const text = followUpsStopped(left)

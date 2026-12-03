@@ -18,7 +18,14 @@ import { makeBoard } from './__fixtures__/board'
 import { _setLedgerTestMode } from './ledger/flag'
 import { _resetLedger } from './ledger/ledger'
 
-const hook = vi.hoisted(() => ({ throwNext: 0 }))
+const hook = vi.hoisted(() => ({ throwNext: 0, previewThrows: 0 }))
+vi.mock('./compose', async (importOriginal) => {
+  const m = await importOriginal()
+  return { ...m, previewRefs: async (...a) => {
+    if (hook.previewThrows > 0) { hook.previewThrows -= 1; throw new Error('a source failed at preview (fixture)') }
+    return m.previewRefs(...a)
+  } }
+})
 vi.mock('./symbolExclusion', async (importOriginal) => {
   const m = await importOriginal()
   return { ...m, excludedFromResolved: (...a) => {
@@ -93,7 +100,7 @@ const chartRefIn = (body) => body.context.charts[0].ref
 const modelBound = () => JSON.stringify(records.map(({ member: _m, ...r }) => r))
 
 describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
-  beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); hook.throwNext = 0 })
+  beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); hook.throwNext = 0; hook.previewThrows = 0 })
 
   it('R1a: screen + chart the top 5 "except ZQD" (a producer: read at Apply) → ZQD never charted; the line says how many remain', async () => {
     const m = await mount()
@@ -189,6 +196,18 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await m.pressApply()
     await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })
     expect(m.charted()).not.toContain('ZQD')
+  }, 40000)
+
+  it('S1: the PREVIEW itself throws (a source’s lookup / available()) → no card, nothing written, the member told', async () => {
+    const m = await mount()
+    envelopes.push(env('apply', [SCREEN(null)]))
+    await m.say('run my momentum screen')
+    hook.previewThrows = 1
+    envelopes.push(env('propose', [CHART('lastScreen', 5)]))
+    await m.say('chart the top 5 of those except ZQD')
+    await waitFor(() => expect(transcript()).toContain("I couldn't check which symbols you asked me to leave out"), { timeout: 6000 })
+    expect(screen.queryAllByTestId('agent-proposal')).toEqual([])
+    expect(m.charted()).toEqual([])
   }, 40000)
 
   it('R1d: every row set aside → nothing written, the member told — at Apply (a producer) and with no card (a standing source)', async () => {
