@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Live verify of #3712 (prod 9651c4b61): T129's daily mend shifts a daily read set beside the chart's bars to the last finished day when the member names a chart below a day, the never-together repair names the two-bar fix, and inside_day_breakout is a house term; T211's TTM-derived quarter is refused in both lanes (a WORDING gate in SOFT_GATES: the last attempt fails soft through fail_soft with the door's sentence after the reply); T111's double bottom reading is one tree whose every check can fail. Re-review N1-N3: an `unless` reads only the words about its term (a moving average, the reading's own default, a stop or a filter elsewhere never drops it). Rail: tests/test_door_verify_t211_t129.py.",
+  "about": "Live verify of #3712 (prod 9651c4b61): T129's daily mend shifts a daily read set beside the chart's bars to the last finished day when the member names a chart below a day, the never-together repair names the two-bar fix, and inside_day_breakout is a house term; T211's TTM-derived quarter is refused in both lanes (a WORDING gate in SOFT_GATES: the last attempt fails soft through fail_soft with the door's sentence after the reply); T111's double bottom reading is one tree whose every check can fail. Re-review N1-N3: an `unless` reads only the words about its term (a moving average, the reading's own default, a stop or a filter elsewhere never drops it). VT42-VT47 and VT49 are retired: they mutated the N1/N2 regexes that the follow-up replaced with own-dimension rules, whose mutants are ci/mutants/readings-own-dimension.json (RD1-RD23). Rail: tests/test_door_verify_t211_t129.py.",
   "mutants": [
     {
       "id": "VT1",
@@ -294,8 +294,8 @@
       "id": "VT33",
       "mutant": "the member's own double bottom numbers are overridden by the reading",
       "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
-      "to": "      \"unless_off\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
+      "from": "      \"unless\": \"\\\\bundercut\\\\w*\\\\b(?:\\\\s+(?:the|a|an|its|first|1st|prior|previous|earlier|low|lows|pivot))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:undercut|below|under)\\\\b|\\\\b(?:rally|rallies|bounce|rise|pop)\\\\w*\\\\b(?:\\\\s+(?:between|in|the|two|lows|them))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:rally|bounce|rise|pop|high)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\s+(?:apart|between|of\\\\s+each\\\\s+other|separat\\\\w+)\\\\b|\\\\b(?:apart|spacing|spaced|separated|separation)\\\\b\\\\s+(?:of\\\\s+|by\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?(?!60\\\\b)\\\\d{1,4}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)?[\\\\s-]*pivots?\\\\b|\\\\bpivots?\\\\s+(?:of|length|strength|size|width)\\\\s+(?:of\\\\s+)?(?!5\\\\b)\\\\d{1,2}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)\\\\s+(?:on\\\\s+)?(?:each|either|both)\\\\s+sides?\\\\b|\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\bundercut\\\\w*\\\\b(?:\\\\s+(?:the|a|an|its|first|1st|prior|previous|earlier|low|lows|pivot))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:undercut|below|under)\\\\b|\\\\b(?:rally|rallies|bounce|rise|pop)\\\\w*\\\\b(?:\\\\s+(?:between|in|the|two|lows|them))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:rally|bounce|rise|pop|high)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\s+(?:apart|between|of\\\\s+each\\\\s+other|separat\\\\w+)\\\\b|\\\\b(?:apart|spacing|spaced|separated|separation)\\\\b\\\\s+(?:of\\\\s+|by\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?(?!60\\\\b)\\\\d{1,4}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)?[\\\\s-]*pivots?\\\\b|\\\\bpivots?\\\\s+(?:of|length|strength|size|width)\\\\s+(?:of\\\\s+)?(?!5\\\\b)\\\\d{1,2}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)\\\\s+(?:on\\\\s+)?(?:each|either|both)\\\\s+sides?\\\\b|\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "REVIEW_F5_a_member"
     },
@@ -303,8 +303,8 @@
       "id": "VT34",
       "mutant": "the member's own HVY look-back is overridden by 252 bars",
       "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "to": "      \"unless_off\": \"\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
+      "from": "      \"unless\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "HVY over"
     },
@@ -312,8 +312,8 @@
       "id": "VT35",
       "mutant": "the member's own WR window is overridden by 7 bars",
       "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "to": "      \"unless_off\": \"\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
+      "from": "      \"unless\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "wr7 over"
     },
@@ -372,60 +372,6 @@
       "expectRed": "bar volume against"
     },
     {
-      "id": "VT42",
-      "mutant": "a moving average anywhere drops the double bottom reading",
-      "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
-      "to": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "200 day moving average"
-    },
-    {
-      "id": "VT43",
-      "mutant": "a bare 'above the 200 day' drops the HV reading",
-      "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "to": "      \"unless\": \"\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "above the 200 day"
-    },
-    {
-      "id": "VT44",
-      "mutant": "the double bottom's own 5 / 60 bars drop the reading",
-      "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
-      "to": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "REVIEW_N1_an_ma"
-    },
-    {
-      "id": "VT45",
-      "mutant": "the double bottom's own 5-bar pivots drop the reading",
-      "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+(?!5\\\\b)\\\\d+\",",
-      "to": "      \"unless\": \"\\\\b\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!(?:5|60)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))|\\\\bwithin\\\\s+(?!60\\\\b)\\\\d+|\\\\bpivots?\\\\s+(?:of|length|strength)\\\\s+\\\\d+\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "pivots of 5 bars"
-    },
-    {
-      "id": "VT46",
-      "mutant": "a moving average anywhere drops the WR7 reading",
-      "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "to": "      \"unless\": \"\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?)\\\\b(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "50 day sma"
-    },
-    {
-      "id": "VT47",
-      "mutant": "HV's own 252 bars drop the reading",
-      "file": "api/data/door_readings.json",
-      "from": "      \"unless\": \"\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "to": "      \"unless\": \"\\\\b\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\\\b(?!\\\\s*(?:moving\\\\s+)?(?:average|avg|sma|ema|ma|line)\\\\b)(?!(?<=\\\\bday)\\\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\\\b))\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "HVY over 252"
-    },
-    {
       "id": "VT48",
       "mutant": "'to the upside' is not read as a break of the high",
       "file": "api/data/trader_terms.json",
@@ -433,15 +379,6 @@
       "to": "      \"requires\": \"\\\\bbreak\\\\w*\\\\b[^.]{0,60}\\\\bhigh\\\\b|\\\\bbreak[\\\\s-]*outs?\\\\b|\\\\bbreak\\\\w*\\\\s+(?:above|higher|up)\\\\b\",",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "to the upside"
-    },
-    {
-      "id": "VT49",
-      "mutant": "the breakout's `unless` reads the whole request again (a stop below, a short of the failure)",
-      "file": "api/data/trader_terms.json",
-      "from": "      \"unless\": \"\\\\bbreak\\\\w*\\\\s+(?:(?:of|the|an?|inside|day)\\\\s+){0,4}(?:lows?|below|down)\\\\b|\\\\bto\\\\s+the\\\\s+down\\\\s*side\\\\b|\\\\bbreak\\\\s*downs?\\\\b\",",
-      "to": "      \"unless\": \"\\\\b(?:short|shorts|shorting|bearish|breakdowns?)\\\\b|\\\\bbreak\\\\w*\\\\b[^.]{0,60}\\\\b(?:lows?|below)\\\\b\",",
-      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
-      "expectRed": "REVIEW_N2_a_stop"
     }
   ]
 }
