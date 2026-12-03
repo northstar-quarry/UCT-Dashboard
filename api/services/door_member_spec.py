@@ -87,8 +87,9 @@ _SIDE_WORDS = {
         # (review of #3794, M1) a SIDE is "longs", "long only", the long side or long positions: never a bare
         # "long" ("for the long haul", "for long periods", "long swings")
         r"\bfor\s+(?:my\s+|the\s+)?longs\b|\blongs?[\s-]+(?:side[\s-]+)?only\b|"
-        # (review of #3800, item 1) "for my long", ending its clause ("for my long-term ...", "for my long haul" are not)
-        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))|"
+        # (review of #3800, item 1) "for my long", ending its clause ("for my long-term ...", "for my long haul" are
+        # not); (re-review H2) and never with a short named anywhere after it ("for my long, short too")
+        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*\bshorts?\b)|"
         r"\bonly\s+(?:for\s+)?longs\b|\blong[\s-]+side\b|"
         r"\blong\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|drops?|ratchets?|ticks?|comes?)\s+(?:back\s+)?down\b|"
@@ -97,7 +98,7 @@ _SIDE_WORDS = {
         r"\bratchets?\s+(?:only\s+)?up(?:wards?)?\b", re.I),
     "short": re.compile(
         r"\bfor\s+(?:my\s+|the\s+)?shorts\b|\bshorts?[\s-]+(?:side[\s-]+)?only\b|"
-        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))|"
+        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*\blongs?\b)|"
         r"\bonly\s+(?:for\s+)?shorts\b|\bshort[\s-]+side\b|"
         r"\bshort\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|ratchets?|ticks?|comes?)\s+(?:back\s+)?up\b|"

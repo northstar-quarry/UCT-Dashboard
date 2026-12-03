@@ -2539,6 +2539,10 @@ def _bare_day_is_a_value(lead: str) -> bool:
     return not any(w in _PRIOR_COUNTED for w in words)
 
 
+#: (re-review of #3800, H1) the words of a clause before "the previous one" that name nothing it could stand for
+_PRIOR_EMPTY_LEAD = frozenset(("the", "a", "an", "and", "it", "this", "each"))
+
+
 def _lead_names_a_value(lead: str) -> bool:
     """Does the clause before an earlier word name a value (a `_PRIOR_VALUE_NOUNS` word in its last six words)?"""
     return any(w in _PRIOR_VALUE_NOUNS for w in _lead_words(lead))
@@ -2579,10 +2583,14 @@ def says_a_prior_value(text: str) -> bool:
                 claim = _bare_day_is_a_value(lead)   # "the prior bar": the bar itself, unless it names what was counted
                 break
             if bare in ("one", "ones") and bare == low:
-                # (review of #3800, item 3) "the previous one" stands for a noun said before it: a value only when the
-                # clause before it names one ("each close above the previous one"); "the previous one is replaced"
-                # names none. "the previous one's high" is possessive and reads on to its value.
-                claim = _lead_names_a_value(lead)
+                # (review of #3800, item 3; re-review H1) "the previous one" stands for a noun said before it. A CLAIM
+                # by default ("each bar is above the previous one", "compares this bar with the previous one"),
+                # taken back only when the clause before it names nothing ("The previous one is replaced") or names
+                # a thing of the conversation ("the line replaces the previous one"). "the previous one's high" is
+                # possessive and reads on to its value.
+                words = _lead_words(lead)
+                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_EMPTY_LEAD for w in words)
+                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))
                 break
             # a unit's possessive, a modifier, a number, any other word ("swing", "typical", "20-period"): read on
         if claim:
@@ -3504,8 +3512,10 @@ _ASKS_RELEASES = re.compile(
     r"\bquarterly\s+(?:moving\s+)?(?:average|avg|mean)\b", re.I)
 #: (review of #3800, item 4) an explicit count of CHANGES ("the 3 changes before the last release", "average of the last
 #: three changes") is a request for changes, whatever else the request says (never the Sahm rule)
+#: (re-review M2) only the reads counted: "(the) (last) 3 changes", no word between the count and "changes" ("the 2
+#: biggest moves", "one month moves" and "two different values" count nothing the build reads)
 _ASKS_N_CHANGES = re.compile(
-    r"\b" + _N_WORD + r"\s+(?:\w+\s+)?(?:changes|moves|different\s+values)\b", re.I)
+    r"\b(?:the\s+)?(?:(?:last|latest|past|previous|prior)\s+)?" + _N_WORD + r"\s+changes\b", re.I)
 #: A member's request for the figure's CHANGES.
 _ASKS_CHANGES = re.compile(r"\bchang(?:e|es|ed)\b|\bmov(?:e|es|ed)\b|\bdifferent\s+values?\b", re.I)
 _CHANGE_WORD = r"(?:chang(?:e|es|ed)|mov(?:e|es|ed)|different\s+values?)"
@@ -4308,8 +4318,8 @@ _EVENT_WINDOW_BEFORE = re.compile(
 #: "I'll spot the crosses by eye") asks the build for nothing: blanked before an event is read. Never a negated one ("I
 #: can't watch it myself"), and only an event inside the span the member's verb governs.
 _EVENT_SELF_WATCHED = re.compile(
-    r"\bI(?:['’]ll|\s+will|\s+can|['’]m\s+going\s+to|\s+am\s+going\s+to)?\s+(?:watch|track|spot|look|check|catch|"
-    r"see|monitor|follow|handle|mark|trade)\b[^.;!?\n]*?\b(?:myself|on\s+my\s+own|by\s+hand|manually|by\s+eye)\b",
+    r"\bI(?:['’]ll|\s+will|\s+can|['’]m\s+going\s+to|\s+am\s+going\s+to)?\s+(?:watch|track|spot|look|catch|"
+    r"see|monitor|follow|handle|trade)\b[^.;!?\n]*?\b(?:myself|on\s+my\s+own|by\s+hand|manually|by\s+eye)\b",
     re.I)
 #: ⭐⭐ (review of 2026-12-02, H2) the stretch an event begins is a state: "golden cross periods", "crossover zones";
 #: and a method named for it is no ask for the event's bar: "a triple EMA crossover system", "a crossover strategy".

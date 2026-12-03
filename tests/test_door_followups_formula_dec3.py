@@ -58,6 +58,10 @@ def test_ITEM1_a_side_said_beside_words_about_the_member_is_still_fixed_and_the_
     "a stop for longs; restart above price when it reverses on a close below",   # restarts on the OTHER side: the flip
     "a 3 ATR stop for long", "a trailing stop for my long-term holdings",
     "a trailing stop for my longs and shorts, I handle sizing myself",    # the member's words name no side to drop
+    # (re-review H2) "for my long" with a short named after it is both sides
+    "a trailing stop for my long, short too", "a 3 ATR trailing stop for my long, and my short",
+    "a stop for my long; my short too", "a stop for my long. And my short.",
+    "a stop for my short, and my long",                                   # the mirror
 ])
 def test_ITEM1_CONTROL_no_side_is_read_where_none_was_fixed(words):
     assert spec.stop_side(words) is None
@@ -157,6 +161,7 @@ def test_ITEM2_an_event_the_member_watches_for_themselves_asks_the_build_for_not
     "Dot RSI above 70; mark when price crosses VWAP",                        # the build's own event
     "Dot RSI above 70, I can't watch when price crosses VWAP myself",        # a negated self-watch
     "Dot when RSI crosses 70 so I can trade it myself",                      # the event is before the member's verb
+    "Dot RSI above 70. I mark when price crosses VWAP by hand. Automate that.",   # (re-review L1) a chore handed over
 ])
 def test_ITEM2_CONTROL_an_event_the_build_is_asked_for_is_still_held(words):
     assert refused_by(dc.check_event_words, marked(HOT, "hot", "RSI above 70"), words).gate == EVENT_GATE
@@ -170,13 +175,17 @@ def _prior(text, tree=None):
 
 
 def test_ITEM3_the_previous_one_with_no_value_named_is_no_earlier_value():
-    for text in ("The previous one is replaced.", "The previous ones are removed."):
+    for text in ("The previous one is replaced.", "The previous ones are removed.",
+                 "The line replaces the previous one."):                 # (re-review H1) a thing of the chart
         assert not dc.says_a_prior_value(text)
         assert refused_by(dc.check_prior_reads, _prior(text), "levels", ft.DAILY) is None
 
 
 @pytest.mark.parametrize("text", ["It reads the previous one's high.", "Each close is above the previous one.",
-                                  "The line is the high of the previous one."])
+                                  "The line is the high of the previous one.",
+                                  # (re-review H1) a claim by default: no value noun needed
+                                  "Each bar is above the previous one.", "The RSI is higher than the previous one.",
+                                  "It compares this bar with the previous one."])
 def test_ITEM3_CONTROL_the_previous_one_standing_for_a_value_is_still_a_claim(text):
     assert dc.says_a_prior_value(text)
     assert refused_by(dc.check_prior_reads, _prior(text), "levels", ft.DAILY).gate == "envelope:prior-as-current"
@@ -216,7 +225,11 @@ SAYS_CHANGES = rc.built(_changes_of(rc.UR), reply="The average of the unemployme
 @pytest.mark.parametrize("message", ["unemployment averaged over the last 3 months",
                                      "mean of the past 3 monthly readings of unemployment",
                                      "a quarterly average of the jobless rate",
-                                     "the last 3 months of unemployment, averaged"])
+                                     "the last 3 months of unemployment, averaged",
+                                     # (re-review M2) a count of something the build does not read is no count of changes
+                                     "3-month average of the unemployment rate releases; also show the 2 biggest moves",
+                                     "3-month average of the unemployment rate releases; ignore one month moves",
+                                     "average of the last 3 releases, two different values at least"])
 def test_ITEM4_a_paraphrased_average_ask_never_lets_a_count_of_changes_through(message):
     got = rc.refused(SAYS_CHANGES, message=message)
     assert got is not None and got.gate == "envelope:release-changes"

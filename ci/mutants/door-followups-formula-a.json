@@ -33,7 +33,7 @@
    "id": "FF-4",
    "mutant": "\"for my long\" is no side",
    "file": "api/services/door_member_spec.py",
-   "from": "        r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))|\"",
+   "from": "        r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|\"",
    "to": "        r\"\"",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
    "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
@@ -42,8 +42,8 @@
    "id": "FF-5",
    "mutant": "\"for my long-term ...\" reads as a side",
    "file": "api/services/door_member_spec.py",
-   "from": "r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))|\"",
-   "to": "r\"\\bfor\\s+my\\s+long|\"",
+   "from": "r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|\"",
+   "to": "r\"\\bfor\\s+my\\s+long(?![\\s\\S]*\\bshorts?\\b)|\"",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
    "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
   },
@@ -159,8 +159,8 @@
    "id": "FF-18",
    "mutant": "a negated self-watch (\"I can't watch it myself\") blanks the event",
    "file": "api/services/definition_conversation.py",
-   "from": "    r\"\\bI(?:['’]ll|\\s+will|\\s+can|['’]m\\s+going\\s+to|\\s+am\\s+going\\s+to)?\\s+(?:watch|track|spot|look|check|catch|\"",
-   "to": "    r\"\\bI\\b[^.;!?\\n]*?(?:watch|track|spot|look|check|catch|\"",
+   "from": "    r\"\\bI(?:['’]ll|\\s+will|\\s+can|['’]m\\s+going\\s+to|\\s+am\\s+going\\s+to)?\\s+(?:watch|track|spot|look|catch|\"",
+   "to": "    r\"\\bI\\b[^.;!?\\n]*?(?:watch|track|spot|look|catch|\"",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_an_event_the_build\"",
    "expectRed": "test_ITEM2_CONTROL_an_event_the_build"
   }

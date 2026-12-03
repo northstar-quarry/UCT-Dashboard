@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(re-review of #3806, 2026-12-03) the Create Indicator door's formula-lane follow-ups, part 3: \"the previous one\" is a claim by default (H1), \"for my long\" with a short named after it is both sides (H2), only a count of changes asks for changes (M2), and a chore the member hands over keeps its event (L1). Every rule, broken once, must turn its rail red (tests/test_door_followups_formula_dec3.py).",
+ "mutants": [
+  {
+   "id": "FF-37",
+   "mutant": "(H1) \"the previous one\" after words that name something is no claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "any(w not in _PRIOR_EMPTY_LEAD for w in words)",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_the_previous_one\"",
+   "expectRed": "test_ITEM3_CONTROL_the_previous_one"
+  },
+  {
+   "id": "FF-38",
+   "mutant": "(H1) \"the previous one\" after a thing of the chart (\"the line replaces\") is a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))",
+   "to": "                                                      )",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_the_previous_one_with_no_value\"",
+   "expectRed": "test_ITEM3_the_previous_one_with_no_value"
+  },
+  {
+   "id": "FF-39",
+   "mutant": "(H1) a lead naming nothing (\"The previous one is replaced.\") makes it a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "_PRIOR_EMPTY_LEAD = frozenset((\"the\", \"a\", \"an\", \"and\", \"it\", \"this\", \"each\"))",
+   "to": "_PRIOR_EMPTY_LEAD = frozenset()",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_the_previous_one_with_no_value\"",
+   "expectRed": "test_ITEM3_the_previous_one_with_no_value"
+  },
+  {
+   "id": "FF-40",
+   "mutant": "(H2) \"for my long\" fixes the side with a short named after it",
+   "file": "api/services/door_member_spec.py",
+   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|",
+   "to": "(?=\\s*(?:[.,;:!?)]|$))|",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
+   "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
+  },
+  {
+   "id": "FF-41",
+   "mutant": "(H2) \"for my short\" fixes the side with a long named after it",
+   "file": "api/services/door_member_spec.py",
+   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\blongs?\\b)|",
+   "to": "(?=\\s*(?:[.,;:!?)]|$))|",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
+   "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
+  },
+  {
+   "id": "FF-42",
+   "mutant": "(M2) any count of moves or values asks for changes",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\b(?:the\\s+)?(?:(?:last|latest|past|previous|prior)\\s+)?\" + _N_WORD + r\"\\s+changes\\b\", re.I)",
+   "to": "    r\"\\b\" + _N_WORD + r\"\\s+(?:\\w+\\s+)?(?:changes|moves|different\\s+values)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_paraphrased_average_ask\"",
+   "expectRed": "test_ITEM4_a_paraphrased_average_ask"
+  },
+  {
+   "id": "FF-43",
+   "mutant": "(L1) \"I mark when ... by hand\" blanks the event",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"see|monitor|follow|handle|trade)\\b",
+   "to": "    r\"see|monitor|follow|handle|mark|trade)\\b",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_an_event_the_build\"",
+   "expectRed": "test_ITEM2_CONTROL_an_event_the_build"
+  }
+ ]
+}
