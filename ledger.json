@@ -33515,6 +33515,76 @@
     "TDUP",
     "AMG"
    ]
+  },
+  {
+   "id": "cloud/47054717790-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T07:05:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EXR",
+    "MLYS",
+    "ITIC",
+    "TCPC",
+    "MANU",
+    "BANC",
+    "RTO",
+    "MAGN",
+    "MTCH",
+    "MNRO",
+    "GABC",
+    "PTGX",
+    "FBYD"
+   ],
+   "reused": [
+    "EXR",
+    "MLYS",
+    "ITIC",
+    "TCPC",
+    "MANU",
+    "BANC",
+    "RTO",
+    "MAGN",
+    "MTCH",
+    "MNRO",
+    "GABC",
+    "PTGX",
+    "FBYD"
+   ]
+  },
+  {
+   "id": "cloud/47054717790-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T07:05:52+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DYN",
+    "CLMT",
+    "NOV",
+    "PBF",
+    "ABBV",
+    "HTZ",
+    "BOC",
+    "UFPI",
+    "SNN",
+    "WD",
+    "UA",
+    "ABNB",
+    "EVEX"
+   ],
+   "reused": [
+    "DYN",
+    "CLMT",
+    "NOV",
+    "PBF",
+    "ABBV",
+    "HTZ",
+    "BOC",
+    "UFPI",
+    "SNN",
+    "WD",
+    "UA",
+    "ABNB",
+    "EVEX"
+   ]
   }
  ]
 }
