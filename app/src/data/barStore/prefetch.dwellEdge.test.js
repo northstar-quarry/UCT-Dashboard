@@ -247,6 +247,53 @@ describe('the chart\'s timeframe dwell: device and edge only', () => {
     expect(lake.length, 'the guard holds only while the warm is out').toBe(4)
   })
 
+  // ⛔ (review of #3776, F1) the guard is per VISIT (the symbol's signal), not per key
+  it("E18 (red first) A, then B, then A again while A's first warm is still held: the second visit primes A_60", async () => {
+    const w = await boot()
+    const lake = lakeSpy(w)
+    const held = []
+    vi.spyOn(w.store.persist, 'hydrate').mockImplementation(() => new Promise((r) => held.push(r)))   // the quiet gate holds it
+    const a1 = new AbortController()
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['60'], edge: true, signal: new AbortController().signal, ownSignal: a1.signal })
+    await settle(w)
+    expect(held.length, "NON-VACUITY: the first visit's warm is held").toBe(1)
+    a1.abort()                                                   // pressed to B
+    const a2 = new AbortController()                             // ...and back to A
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['60'], edge: true, signal: new AbortController().signal, ownSignal: a2.signal })
+    await settle(w)
+    for (const r of held.splice(0)) r()
+    await settle(w)
+    for (const r of held.splice(0)) r()
+    await settle(w)
+    expect(lake.map((x) => x.signal === a2.signal), 'the second visit primed A_60, on its own signal').toEqual([true])
+  })
+
+  it("E19 (red first) a warm whose device read threw is released: the same visit's next dwell asks again", async () => {
+    const w = await boot()
+    const lake = lakeSpy(w)
+    const spy = vi.spyOn(w.store.persist, 'hydrate').mockImplementationOnce(() => { throw new Error('device read failed') })
+    const symbol = new AbortController()
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['60'], edge: true, signal: new AbortController().signal, ownSignal: symbol.signal })
+    await settle(w)
+    expect(spy, 'NON-VACUITY: the device read ran').toHaveBeenCalled()
+    expect(lake, 'the throwing warm primed nothing').toEqual([])
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['60'], edge: true, signal: new AbortController().signal, ownSignal: symbol.signal })
+    await settle(w)
+    expect(lake.length, 'released: asked again').toBe(1)
+  })
+
+  it("E20 (red first) two charts on one symbol: the one leaving first does not take the other's warm with it", async () => {
+    const w = await boot()
+    const lake = lakeSpy(w)
+    const x = new AbortController()
+    const y = new AbortController()
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['60'], edge: true, signal: new AbortController().signal, ownSignal: x.signal })
+    w.pf.prefetchAllTimeframes('NVDA', { tfs: ['60'], edge: true, signal: new AbortController().signal, ownSignal: y.signal })
+    x.abort()                                                    // chart X leaves before the warms ran
+    await settle(w)
+    expect(lake.map((p) => p.signal === y.signal), 'chart Y still primed, on its own signal').toEqual([true])
+  })
+
   it('E16 CONTROL: D / W / M unchanged; intraday keys of the same warm are never `urgent` and take no OWN_URGENT_MAX place', async () => {
     const w = await boot()
     lakeSpy(w)

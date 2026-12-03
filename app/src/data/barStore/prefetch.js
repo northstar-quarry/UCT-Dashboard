@@ -1802,9 +1802,12 @@ export function createPrefetch(o = {}) {
   // it leaves ahead of the neighbour rows' `grid` burst, and a full prime map drops a list's primes before it.
   let ownUrgentOut = 0
   // ⚡ (2026-12-02, cloud rig 46990435020) `keep`: the symbol on screen's INTRADAY lake prime, on the SYMBOL's signal (see
-  // prefetchAllTimeframes). The keys whose kept warm is queued or running: one per key at a time, so a timeframe press that
-  // re-runs the dwell while the last one's warm is still out adds nothing (bound: the symbol's intraday bases, <= 5 a chart).
-  const _keptOut = new Set()
+  // prefetchAllTimeframes). key -> the symbol signals whose kept warm of it is queued or running: one per key PER SIGNAL,
+  // so a timeframe press that re-runs the dwell while that visit's warm is still out adds nothing (bound: the symbol's
+  // intraday bases, <= 4 per chart showing it). ⛔ (review of #3776, F1) keyed by the signal, not the key alone: a warm of an
+  // ABORTED visit (A, then B, then A again while A's first warm was held) or of ANOTHER chart on the symbol, which may
+  // leave first, never stands in for this one.
+  const _keptOut = new Map()
   function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false, keep = false } = {}) {
     let n = 0
     for (const sym of [...new Set(tickers)]) {
@@ -1815,8 +1818,12 @@ export function createPrefetch(o = {}) {
       const held = S().peek(k)
       if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)
         && !(date ? S().deepPending?.(k) : S().lakePending?.(k))) continue
-      const kept = keep && !date && !tail && network
-      if (kept) { if (_keptOut.has(k)) continue; _keptOut.add(k) }
+      const kept = keep && !!signal && !date && !tail && network
+      if (kept) {
+        const out = _keptOut.get(k)
+        if (out?.has(signal)) continue
+        if (out) out.add(signal); else _keptOut.set(k, new Set([signal]))
+      }
       n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
@@ -1840,7 +1847,11 @@ export function createPrefetch(o = {}) {
         }
         // the edge's lake pieces; a kept prime on the symbol's signal (leaving the symbol stops its pieces, and forgets it)
         try { if (kept && signal) S().primeLake?.(k, { signal }); else S().primeLake?.(k) } catch { /* a warm only */ }
-      }).catch(() => {}).finally(() => { if (kept) _keptOut.delete(k) })
+      }).catch(() => {}).finally(() => {
+        if (!kept) return
+        const out = _keptOut.get(k)
+        if (out) { out.delete(signal); if (!out.size) _keptOut.delete(k) }
+      })
       tickerMeta(sym)
     }
     return n
