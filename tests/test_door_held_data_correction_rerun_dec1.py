@@ -32,6 +32,9 @@ S280_TRUE = [
     "UCT does not have Berkshire's 13F filings as a separate series.",
     "UCT holds no single-manager 13F data.",
     "UCT has no fund-by-fund breakdown, only the aggregate 13F holdings.",
+    # (2026-12-03) the "only" turn ALONE releases this one ("fund-by-fund" above is also a true-before phrase, so HD9
+    # survived on it): the mutant has to meet a sentence nothing else exempts
+    "UCT has no separate series, only the aggregate 13F holdings.",
 ]
 S189_TRUE = [
     "UCT does not hold float (the shares actually available to trade), so short interest as a percent of float is "

@@ -81,7 +81,7 @@
    "from": "    if negs and not _BEFORE_GAP_TURN.search(phrase):",
    "to": "    if negs:",
    "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
-   "expectRed": "fund-by-fund"
+   "expectRed": "separate series"
   },
   {
    "id": "HD10",
