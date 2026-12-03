@@ -33305,6 +33305,76 @@
     "HLF",
     "PSEC"
    ]
+  },
+  {
+   "id": "cloud/47044604427-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T05:48:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ETD",
+    "ADNT",
+    "TRN",
+    "FSBW",
+    "STNE",
+    "FRHC",
+    "MSDL",
+    "SOHU",
+    "LDOS",
+    "GME",
+    "WAFD",
+    "WTW",
+    "MA"
+   ],
+   "reused": [
+    "ETD",
+    "ADNT",
+    "TRN",
+    "FSBW",
+    "STNE",
+    "FRHC",
+    "MSDL",
+    "SOHU",
+    "LDOS",
+    "GME",
+    "WAFD",
+    "WTW",
+    "MA"
+   ]
+  },
+  {
+   "id": "cloud/47044604427-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T05:48:54+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DEC",
+    "AA",
+    "VCYT",
+    "OMDA",
+    "CXM",
+    "PRM",
+    "RRR",
+    "FCBC",
+    "USNA",
+    "AIN",
+    "LPTH",
+    "BUSE",
+    "AEP"
+   ],
+   "reused": [
+    "DEC",
+    "AA",
+    "VCYT",
+    "OMDA",
+    "CXM",
+    "PRM",
+    "RRR",
+    "FCBC",
+    "USNA",
+    "AIN",
+    "LPTH",
+    "BUSE",
+    "AEP"
+   ]
   }
  ]
 }
