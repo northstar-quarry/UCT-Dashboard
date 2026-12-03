@@ -88,7 +88,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
     from api.services import data_catalogue
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
-            + "\n\n" + data_catalogue.STAND_IN_RULE)              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+            + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -318,6 +319,20 @@ def proprietary_problem(message: Any, reply: Any) -> Optional[str]:
     return None
 
 
+_LABEL_RX = re.compile(r"""\blabel\s*:\s*(['"`])((?:(?!\1).){1,200})\1""")
+
+
+def ttm_quarter_problem(answer: Any) -> List[str]:
+    """⭐⭐ (live verify 2026-12-02, T211) The sentences of a program's reply, name and output labels that present a
+    single quarter's value of a series it reads only as trailing twelve months (``data_catalogue.ttm_quarter_claims``),
+    or []. "Quarterly gross margin (est, %)" over 4 * TTM now - 3 * TTM a quarter ago is one."""
+    if not isinstance(answer, dict) or answer.get("disposition") != "script":
+        return []
+    source = answer.get("source") if isinstance(answer.get("source"), str) else ""
+    texts = [answer.get("reply"), answer.get("name")] + [m.group(2) for m in _LABEL_RX.finditer(source)]
+    return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], declared_data(source))
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -369,6 +384,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = reply or "Here is the indicator. Your chart runs it now."
             from api.services import script_conversation as _sc
             said = _sc.with_not_built(said, answer)
+            if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
+                trace["js"]["ttm_quarter_soft"] = True
+                from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
+                said = data_catalogue.with_ttm_quarter_line(said)
             said = with_pane_note(said, source)
             said = _sc.with_kept_line(said, prior, source)
             trace["js"]["chars"] = len(source)
@@ -424,6 +444,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if owned and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["proprietary"] = True
                 messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
+                continue
+            # ⭐⭐ (live verify 2026-12-02, T211) never a quarter's value from TTM reads; the last attempt fails soft
+            quarter = ttm_quarter_problem(answer)
+            if quarter and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["ttm_quarter"] = True
+                messages = _with_repair(messages, tool_use_id, answer,
+                                        "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
                 continue
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             source = answer.get("source") if isinstance(answer, dict) and not declined else None

@@ -228,7 +228,8 @@ def test_THE_READINGS_are_the_ones_the_sweep_ruled():
         assert shape in hv["build"]
     assert "first bar loaded" in hv["said"]
     db = door_readings.readings("double bottom where the 2nd low undercuts the 1st a little")[0]
-    for stated in ("pivotlow(low, 5, 5)", "within 60 bars", "no more than 3%", "first * 0.97"):
+    # (live verify of #3712: the build ends with the reading's ONE tree, printed; its 3% is that tree's `* 0.97`)
+    for stated in ("pivotlow(low, 5, 5)", "within 60 bars", "no more than 3%", "* 0.97)"):
         assert stated in db["build"]
     mcs = door_readings.readings("mcclellen summation")[0]
     assert "sym('US:MCS', close)" in mcs["build"] and "NYSE:MCS" in mcs["offer"] and "NASDAQ:MCS" in mcs["offer"]

@@ -217,16 +217,22 @@ export function barsContentEqual(a, b) {
 export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
 
 /** ⭐ (2026-12-02, owner ruling) THE WIDGET'S LAYER COUNT, decided once per widget: 2 (one hidden pane: the row ahead, or
- *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 4: three hidden panes, the row
- *  ahead, the row behind (the old front after a flip: free) and the habitual timeframe or the other session. localStorage
- *  `uct.fourthLayer` = '0' keeps three (the layout before: the row ahead and one more). Read once per page load. */
+ *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 3: two hidden panes, the row
+ *  ahead and one more (the row behind, the habitual timeframe or the other session).
+ *  ⛔ (2026-12-02, rig bisect 46967272445, same build, 4x CPU: A four layers vs B three) THE FOURTH LAYER IS OPT-IN. Its
+ *  hidden pane drew INSIDE the press (hidden-layer draws within key->content 18-29 ms, 2-10 ms without it), the flipped
+ *  press was slower (p50 52->36 / 184->108 / 39->33 ms, p95 about 3x lower without it), and it bought no flips (hit rate
+ *  equal or higher without it, retargets equal). localStorage `uct.fourthLayer` = '1' turns it on (the rig's A/B); any
+ *  other value, or none, keeps three. Re-enable by default only after #3753 keeps hidden draws out of the press, proven by
+ *  a rig A/B. Read once per page load. */
 export const FOURTH_LAYER_KEY = 'uct.fourthLayer'
+export const FOURTH_LAYER_DEFAULT = false
 let _fourth = null
 export function layerCount() {
   if (!thirdLayerOn()) return 2
   if (_fourth === null) {
-    _fourth = true
-    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '0') _fourth = false } catch { /* storage refused: the default */ }
+    _fourth = FOURTH_LAYER_DEFAULT
+    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '1') _fourth = true } catch { /* storage refused: the default */ }
   }
   return _fourth ? 4 : 3
 }
@@ -255,6 +261,29 @@ export function extFlipOn() {
 }
 /** Tests: force it (null re-reads). */
 export function __setExtFlipForTests(v) { _extFlip = v === null || v === undefined ? null : !!v }
+// ⭐ (2026-12-02) THE DATE LAYER: while a member types a date in a chart's date box, a four-layer widget draws the front's
+// symbol and timeframe AT that date on a hidden layer (useDoubleBuffer `dateDraft`), and Go flips to it under the same
+// proof as every flip (flipDecision `press: 'date'`, dateViewParity).
+// ⛔ MEASUREMENT ONLY until a rig pass shows date presses flipping with no wrong chart (lead ruling 2026-12-02):
+// localStorage `uct.dateLayer` = '1' turns it on for THIS browser. Off for everyone else; off whenever the double buffer is.
+export const DATE_LAYER_KEY = 'uct.dateLayer'
+export const DATE_LAYER_DEFAULT = false
+let _dateLayer = null
+export function dateLayerOn() {
+  if (_dateLayer !== null) return _dateLayer
+  if (!doubleBufferOn()) return (_dateLayer = false)
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(DATE_LAYER_KEY) : null
+    if (v === '0') return (_dateLayer = false)
+    if (v === '1') return (_dateLayer = true)
+  } catch { /* storage refused: the default */ }
+  return (_dateLayer = DATE_LAYER_DEFAULT)
+}
+/** Tests: force it (null re-reads). */
+export function __setDateLayerForTests(v) { _dateLayer = v === null || v === undefined ? null : !!v }
+/** A layer held at the PRESENT while the widget is at a date (the other hidden layers after a date flip: they keep what
+ *  they drew until they are re-targeted). Never a date key (`YYYY-MM-DD|width`). */
+export const ANCHOR_PRESENT = 'present'
 // ⭐ (E1 review of #3295, F2) THE SESSION LAYER TAKES A PANE ONLY FOR A MEMBER WHO USES THE TOGGLE: once the session was
 // toggled in this visit (the page load), or while the pointer is over the session control. Otherwise the third layer
 // keeps the habitual timeframe's pane exactly as before (shadowTargetsFor's order unchanged).
@@ -427,6 +456,10 @@ export function flipDecision(want, report, barsNow, view) {
   // (`want.ext`). Never in change-date mode or at a date the member went to: an intraday chart there reads a WINDOW, and
   // a session's window is not proved here.
   if (want.press === 'ext' && (want.cutoff || want.anchor)) return { flip: false, why: 'ext-dated' }
+  // (2026-12-02) THE DATE-PRESS FORM (`want.press === 'date'`): the front's symbol, timeframe and session at the date the
+  // member went to (`want.anchor`, the widget's `date|width`). Never in change-date mode (a replay cutoff cuts the bars
+  // a date frames), and never to the present (`want.anchor` null: the frame a released date leaves is not proved here).
+  if (want.press === 'date' && (want.cutoff || !want.anchor)) return { flip: false, why: 'date-replay' }
   // (owner, 2026-11-27; it was F6's refusal of any replay) change-date mode: the hidden chart drew under the front's
   // cutoff, or it shows other bars than the switch would (StockChart cuts every bar after it; intraday reads its window)
   if ((want.cutoff || null) !== (report.cutoff || null)) return { flip: false, why: 'cutoff' }
@@ -550,6 +583,24 @@ export function viewParity(front, shadow, ctx = {}) {
   } else if (!near(spanOf(front.frame), spanOf(shadow.frame))) return 'view-zoom'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
+}
+/**
+ * (2026-12-02) A DATE press: is the hidden chart the view Go would give? `want` = { date, width }, the anchor the widget
+ * now holds (dateBoxNav anchorFor: the function Go itself calls). The FRONT is not at that date yet, so nothing of its
+ * frame is compared: an anchored chart frames ITS OWN rows at the date (StockChart anchorOwnsFrame, before any lock or
+ * pin), and reads back the frame that gives (`anchorFrame`). Alike when the hidden chart holds that very anchor, sits at
+ * that frame, found the date in its rows (not `anchorEarliest`) and its rows reach the frame's left edge. This is
+ * viewParity's anchored branch with the anchor Go set in place of the front's.
+ */
+export function dateViewParity(front, shadow, want) {
+  const b = viewBlocked(front) || viewBlocked(shadow)
+  if (b) return b
+  if (!want || !want.date || !(want.width > 0)) return 'view-anchor'
+  if (!sameAnchor(want, shadow.anchor)) return 'view-anchor'
+  const af = shadow.anchorFrame
+  if (!af || shadow.anchorEarliest) return 'view-short'
+  if (!near(shadow.frame.fromRight, af.fromRight) || !near(shadow.frame.toRight, af.toRight)) return 'view-frame'
+  return shortOf(shadow) ? 'view-short' : 'ok'
 }
 /** The right-margin fraction of a plot `plotWidthPx` wide (chart/rightMargin.js lastCandlePos), or null. */
 function gapFracOf(plotWidthPx) {
