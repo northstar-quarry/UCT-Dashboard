@@ -33025,6 +33025,76 @@
     "VALU",
     "VNET"
    ]
+  },
+  {
+   "id": "cloud/47034949509-1/ACT-score-owner-flagab-ab",
+   "at": "2026-12-03T04:26:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DOO",
+    "TCBI",
+    "UEC",
+    "SWMR",
+    "AOSL",
+    "EXTR",
+    "WH",
+    "TD",
+    "GNL",
+    "OPAL",
+    "AMPX",
+    "QXO",
+    "WEN"
+   ],
+   "reused": [
+    "DOO",
+    "TCBI",
+    "UEC",
+    "SWMR",
+    "AOSL",
+    "EXTR",
+    "WH",
+    "TD",
+    "GNL",
+    "OPAL",
+    "AMPX",
+    "QXO",
+    "WEN"
+   ]
+  },
+  {
+   "id": "cloud/47034949509-1/ACT-score-owner-flagab2-ab",
+   "at": "2026-12-03T04:26:49+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BCE",
+    "LCTX",
+    "GDRX",
+    "UAN",
+    "CLBK",
+    "ON",
+    "KOD",
+    "MRVL",
+    "MEOH",
+    "PANW",
+    "TRNO",
+    "DOX",
+    "DE"
+   ],
+   "reused": [
+    "BCE",
+    "LCTX",
+    "GDRX",
+    "UAN",
+    "CLBK",
+    "ON",
+    "KOD",
+    "MRVL",
+    "MEOH",
+    "PANW",
+    "TRNO",
+    "DOX",
+    "DE"
+   ]
   }
  ]
 }
