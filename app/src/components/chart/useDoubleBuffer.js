@@ -41,7 +41,7 @@ import { setFlipProbe } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
@@ -357,8 +357,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const holdsAt = (i) => b.syms[i] === want_sym && String(b.tfs[i]) === String(tfPress ? wantTf : b.tfs[f])
     const hid = hiddenOf(b)
     const s = hid[0]
-    const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null }
-      : { sym: want_sym, tf: fr.tf, ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null }
+    // `need` (doubleBuffer barsCurrentFor): the rows the view draws, for a hidden chart whose rows are the store's newest; a
+    // custom timeframe (its rows a resample of another key's) asks the whole array, as before (0)
+    const needOf = (t) => { try { const n = viewNeed(member, t); return baseBarsFor(String(t), n) === n ? n : 0 } catch { return 0 } }
+    const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(wantTf) }
+      : { sym: want_sym, tf: fr.tf, ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf) }
     const report = okSlot && holdsAt(s) ? reportsRef.current[s] : null
     let detail = null
     const view = () => {
@@ -521,7 +524,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       try {
         const r = reportsRef.current[f]
         const now = r && r.bars ? barsNowFor(r) : null
-        proved = !!now && (now === r.bars || barsContentEqual(now, r.bars))
+        // (barsCurrentFor: the same rule as the decision, the newest rows covering the view included)
+        let need = 0
+        try { const n = viewNeed(member, r.tf); need = baseBarsFor(String(r.tf), n) === n ? n : 0 } catch { need = 0 }
+        proved = !!now && barsCurrentFor(now, r.bars, need)
       } catch { proved = false }
     }
     if (proved) handles[f].showsCurrent = true
