@@ -360,3 +360,24 @@ def test_similar_never_reports_an_analog_outside_the_bound(world):
     dates = [r["date"] for r in res["tables"]["n1"].rows]
     assert dates and all("2020-01-01" <= d <= "2024-12-31" for d in dates)
     assert res["nodes"][0]["counts"]["returned"] == len(dates)
+
+
+def test_event_study_counts_before_history_apart_and_carries_coverage(world):
+    """#3819's coverage on event_study too: an event before the measured price history is `before_history`, never
+    folded into `no_entry_price` (a stored session with no usable close)."""
+    world.price_first = "2010-01-04"
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": BREADTH_50}, "args": {"cond": {"s": "x", "op": "lte", "v": 21},
+                                                                    "episodes": "first"}},
+        {"id": "n2", "op": "event_study", "in": {"s": SPY_CLOSE, "at": "$n1"}, "args": {"horizons": [{"sessions": 20}]}}],
+        "show": {"tables": ["$n2"], "summary": "event_study.v1"}}
+    _n, res = _run(plan, turn="t-es-cov")
+    assert _status(res) == {"n1": ("ok", None), "n2": ("ok", None)}, _status(res)
+    early = sum(1 for r in res["tables"]["n1"].rows if r["date"] < "2010-01-04")
+    assert early > 0
+    c = res["nodes"][1]["counts"]
+    assert c["before_history"] == early and c["no_entry_price"] == 0
+    cov = res["tables"]["n2"].meta["coverage"]
+    assert set(cov) == {"too_recent", "before_history", "missing", "overlapping"}
+    assert cov["before_history"] == early and cov["missing"] == 0 and cov["overlapping"] == c["overlapping_events"]
+    assert all(isinstance(v, int) for v in cov.values())
