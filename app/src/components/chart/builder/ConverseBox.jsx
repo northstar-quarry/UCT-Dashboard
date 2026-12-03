@@ -34,6 +34,7 @@ import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
 import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
+import { scriptCarrierBlock } from './authoring/workingScript'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing } from './authoring/scriptAnswer'
@@ -162,6 +163,9 @@ export default function ConverseBox({
   variant = 'ask', prefill = null, onOpenScript = null, engineChart = null, onAttachScript = null,
   /* ⭐⭐ H5 — the chart's bars, oldest first: the member's marked bars are re-checked on them */
   bars = null,
+  /* ⭐⭐ (2026-12-02) the script in the editor's box while a saved Pine script is open for edit (`{lane, source, name}`):
+     the Ask tab changes THAT script (`workingScript.js`), and its answer goes back into the box */
+  workingScript = null,
 }) {
   // whether this box is still on screen: a script answer that is being checked when the sheet closes stops
   // waiting and sends no more repair calls (`scriptAnswer.settleScript`, `cancelled`)
@@ -243,7 +247,7 @@ export default function ConverseBox({
   // (`onOpenScript`, the host's). ⛔ It tells the door it accepts a script ONLY where it can open one:
   // the start view of a NEW indicator, with a host that handed it the opener. The editor's Ask tab
   // changes an indicator that exists; a script would replace it, so it stays on the formula turn.
-  const opensScripts = startWell && !editing && typeof onOpenScript === 'function'
+  const opensScripts = typeof onOpenScript === 'function' && ((startWell && !editing) || !!scriptCarrierBlock(workingScript))
   const gateCtx = useMemo(() => (opensScripts ? { tf, symbol: sym, showsScripts: true } : { tf, symbol: sym }),
     [tf, sym, opensScripts])
   /** The chart's bars and compute context, as they are when a script is checked (`runsHere.js`). */
@@ -379,7 +383,9 @@ export default function ConverseBox({
     try {
       // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
       if (marksOf(before.working).length) await loadMarkCompute().catch(() => null)
-      let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture })
+      // ⭐⭐ (2026-12-02) the editor's script rides with the turn and its repairs while no formula is on the bench
+      const carried = !before.working && opensScripts && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
+      let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
       // engine's refusal goes back for a repair, a bounded number of times; the entry leads with the
@@ -389,7 +395,7 @@ export default function ConverseBox({
       // the sandbox's own error, and offered to the member to add (`jsScriptAnswer.settleJs`)
       if (res && res.turn === 'js' && res.script && typeof res.script.source === 'string' && opensScripts) {
         const settled = await settleJs(res,
-          (refusal) => converse({ message: words, state: before, gateCtx, snippets, scriptRefusal: refusal }),
+          (refusal) => converse({ message: words, state: before, gateCtx, snippets, ...carried, scriptRefusal: refusal }),
           { chart: chartRef.current || null, cancelled: () => !openRef.current })
         if (!openRef.current) return
         say(settled.entry)
@@ -398,7 +404,7 @@ export default function ConverseBox({
       }
       if (turn.outcome === OUTCOMES.ANSWER && res && res.script && opensScripts) {
         const settled = await settleScript(res,
-          (refusal) => converse({ message: words, state: before, gateCtx, snippets, scriptRefusal: refusal }),
+          (refusal) => converse({ message: words, state: before, gateCtx, snippets, ...carried, scriptRefusal: refusal }),
           { check: (pine, script, { cancelled } = {}) => checkScript(pine, { chart: chartRef.current || null, admission: script && script.admission, cancelled }),
             // (the sheet closed mid-answer: no more waiting, no more repair calls)
             cancelled: () => !openRef.current })
@@ -455,7 +461,7 @@ export default function ConverseBox({
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return
@@ -668,7 +674,9 @@ export default function ConverseBox({
   // a definition the conversation cannot edit is said so up front.
   const editability = useMemo(() => (editing && editing.prior ? conversationEditability(editing.prior) : null), [editing])
   const notEditable = !!(editability && !editability.editable && state.defId !== editing.defId)
-  const offerOpen = editing && editing.prior && state.defId !== editing.defId && !notEditable
+  // ⛔ (review of #3762, M3) never for a saved SCRIPT: "Continue" would put it on this formula bench, and "Save changes"
+  // would write a formula over the script. The Ask tab changes the script itself (`workingScript`).
+  const offerOpen = editing && editing.prior && state.defId !== editing.defId && !notEditable && !(editability && editability.script)
   const saveLabel = state.defId ? 'Save changes' : 'Save and add to chart'
   /** What the conversation's indicator is called now (the host shows it in its name field). */
   const workingName = (state.working && state.working.meta && typeof state.working.meta.name === 'string') ? state.working.meta.name : ''

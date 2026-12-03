@@ -105,8 +105,8 @@
       "id": "VT12",
       "mutant": "the script lane's last attempt has no door sentence",
       "file": "api/services/script_js_conversation.py",
-      "from": "                if quarter:                            # the last attempt still says it: built, with the door's sentence",
-      "to": "                if False:                            # the last attempt still says it: built, with the door's sentence",
+      "from": "            if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence",
+      "to": "            if False:            # the last attempt still says it: built, with the door's sentence",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "fails_soft"
     },
@@ -339,8 +339,8 @@
       "id": "VT38",
       "mutant": "the script lane's soft pass is not on the trace",
       "file": "api/services/script_js_conversation.py",
-      "from": "                    trace[\"softened\"] = \",\".join(x for x in (trace.get(\"softened\"), TTM_QUARTER_GATE) if x)",
-      "to": "                    pass",
+      "from": "                trace[\"softened\"] = \",\".join(x for x in (trace.get(\"softened\"), TTM_QUARTER_GATE) if x)",
+      "to": "                pass",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "script_lane_records"
     },
@@ -348,8 +348,8 @@
       "id": "VT39",
       "mutant": "the TTM-quarter gate is not a wording gate: the formula lane's last attempt dead-ends",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"reply-disowns\", \"ttm-quarter\"))",
-      "to": "                                               \"reply-disowns\"))",
+      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))",
+      "to": "                                               \"reply-disowns\", \"no-data-build\"))",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "last_formula_attempt"
     },

@@ -5,9 +5,15 @@
 // store (fake server, fake lake, synthetic prices), with a SAVED 60m copy (so the chart's own subscribe load of the 60m
 // key is not awaited and cannot hide this one):
 //   H1 while the hold waits, the 60m key's lake load answers its per-piece wait with nothing (decodes at once)
-//   H2 control: with no switch (the 60m chart mounted directly over its saved copy), the same load yields per piece
+//   H2 control: with no switch (the 60m chart mounted directly over its saved copy) and NOTHING waiting on the load, the
+//      same load yields per piece. ⚠️ (2026-12-02, #3710 review F1) a first paint short of its view on a SHOWN board is
+//      itself a paint waiting on the lake (useBarSnapshotBars asks it `awaited`), so on a shown board this mount decodes at
+//      once too (H2a pins that); only a board that is not shown (`away`, a kept board: #3710 keeps the quiet join there)
+//      leaves the load to nobody, and that is the control (H2b)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createElement } from 'react'
 import { renderHook, act } from '@testing-library/react'
+import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 import { createBarStore } from '../../data/barStore/index'
 import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
 import { keyOf } from '../../data/barStore/types'
@@ -127,11 +133,26 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     expect(waitsNow(w)).toBe('at once')
   })
 
-  it('H2 control: no switch, the 60m chart over its saved copy: its lake load yields per piece', async () => {
+  const mountNoSwitch = (wrapper) => {
     S.saved60 = [9, 10, 11].flatMap((d) => dayBars(60, d, SWITCH))
     const w = world({ lakeDelayMs: 400, restDelayMs: 80 })
     const p = params({ resolvedTf: '60', _barsTf: '60', activeTfRef: { current: '60' } })
-    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p, ...(wrapper ? { wrapper } : {}) })
+    return { w, p, h }
+  }
+
+  it('H2a no switch, on a shown board: the first paint short of its view waits on the load, so it decodes at once (#3710 F1)', async () => {
+    const { w, p, h } = mountNoSwitch(null)
+    for (let i = 0; i < 5; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(10) }); h.rerender(p) }
+    expect(loadOf(w)).toBeTruthy()
+    expect(waitsNow(w)).toBe('at once')
+  })
+
+  it('H2b control: no switch, on a board that is not shown (away): nothing waits on the load, and it yields per piece', async () => {
+    const board = createBoardVisibility({ layer: true, kept: true })
+    board.away = true
+    const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: board }, children)
+    const { w, p, h } = mountNoSwitch(wrapper)
     for (let i = 0; i < 5; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(10) }); h.rerender(p) }
     expect(loadOf(w)).toBeTruthy()
     expect(waitsNow(w)).toBe('yields')

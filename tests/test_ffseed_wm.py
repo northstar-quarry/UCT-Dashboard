@@ -533,24 +533,32 @@ def test_a_cold_symbol_whose_stored_tail_is_older_than_the_span_is_left_out(stor
 # -- follow-ups to the reviews of #3716 --------------------------------------------------------------------------
 
 def test_the_whole_split_read_has_a_wall_clock_cap_CONTROL_a_fast_read_answers(monkeypatch):
-    """Per-page limits alone allowed 20 pages x 20 s on the one seed-builder thread. The whole read is capped."""
+    """Per-page limits alone allowed 20 pages x 20 s on the one seed-builder thread. The whole read is capped.
+    The cap the read WAITS is SPLIT_READ_TOTAL_S: pinning the constant alone stayed green with `limit =
+    SPLIT_READ_TIMEOUT_S` (review of #3745), so the stub outlasts both limits and the reads must end near the patched one."""
     import threading
+    import time
     from api.services import reference_corp_actions as rca
     assert ffseed.SPLIT_READ_TOTAL_S == 60.0
     release = threading.Event()
 
     def slow(a, b, timeout=None):
         release.wait(30)                       # a vendor that answers every page just inside its own limit
+                                               # (30 s: longer than the patched cap AND the 20 s per-page limit)
         return [{"ticker": "LATE"}]
     monkeypatch.setattr(rca, "fetch_confirmed_splits_strict", slow)
     monkeypatch.setattr(ffseed, "SPLIT_READ_TOTAL_S", 0.2)
+    assert ffseed.SPLIT_READ_TIMEOUT_S >= 10, "the per-page limit must stay far from the patched cap to tell them apart"
     try:
+        t0 = time.monotonic()
         with pytest.raises(ffseed.SplitReadTimeout):
             ffseed._massive_split_range("2026-07-11", "2026-11-25")
         with pytest.raises(ffseed.SplitReadTimeout):
             ffseed._massive_split_rows("2026-11-19")
         # what the build sees: no list (cold symbols left out), never an empty one
         assert ffseed.wm_recent_splits(WED) is None
+        took = time.monotonic() - t0
+        assert took < 2.0, f"three capped reads took {took:.1f} s: the read waited a limit other than SPLIT_READ_TOTAL_S"
     finally:
         release.set()
     # CONTROL: the same cap, a reader that answers: the rows come back, and its own error comes back as itself

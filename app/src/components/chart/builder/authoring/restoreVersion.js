@@ -29,7 +29,7 @@
 
 import { lineIdentity, plotLineOf, NEW_LINE_FLAG } from '../../engine/lineIdentity'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
-import { conversationEditability, memberError } from './memberWords'
+import { conversationEditability, memberError, SCRIPT_VERSION_TEXT } from './memberWords'
 import { CARRIED_COMPUTE, stableJson } from './model'
 import { replaceWorking } from './authoringState'
 
@@ -143,6 +143,8 @@ export function savedVersionRows(versions, { currentDef = null, currentVersion =
     const no = (why, text) => { row.why = why; row.text = text }
     if (v.deleted_at != null || !def) { no(NOT_USABLE.deleted, 'Deleted at this point.'); continue }
     const ed = conversationEditability(def)
+    // ⛔ (review of #3762, M3) a script version is never put back as a formula draft
+    if (ed.script) { no(NOT_USABLE.unedited, SCRIPT_VERSION_TEXT); continue }
     if (!ed.editable) { no(NOT_USABLE.unedited, ed.text || 'This version cannot be edited here.'); continue }
     if (stableJson(parameterRoster(def)) !== stableJson(parameterRoster(currentDef))) {
       no(NOT_USABLE.parameters, PARAMETERS_TEXT); continue

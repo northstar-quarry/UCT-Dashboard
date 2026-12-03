@@ -19,6 +19,7 @@
 // (`modelOf`, `fidelityResidual`) — the exact checks a first change would hit —
 // so the member is told up front, instead of on the first change.
 
+import { scriptOfDefinition } from './workingScript'
 import { modelOf, fidelityPlan, AuthoringError } from './model'
 import { ackRequiredText } from './repaintWarning'
 
@@ -104,6 +105,9 @@ export function memberSaveError(stored) {
  */
 export function conversationEditability(def) {
   if (!def) return Object.freeze({ editable: false, code: 'definition:none', text: '', detail: '' })
+  // ⭐⭐ (2026-12-02) A SAVED SCRIPT (Pine drawn bar by bar, or JavaScript) IS CHANGED BY ASKING TOO: it opens as the
+  // working script (`workingScript.js`), and the door's script lane edits it. The formula model below never reads it.
+  if (scriptOfDefinition(def)) return Object.freeze({ editable: true, carried: 0, script: true })
   let model
   try {
     model = modelOf(def)
@@ -132,6 +136,11 @@ export function conversationEditability(def) {
   }
   return Object.freeze({ editable: true, carried: plan.carry.length })
 }
+
+/** ⭐ (review of #3762, M3) A saved script is changed BY ASKING (above), never on a formula's surfaces: the restore list
+ *  and "try other values" say so in these words, not a formula's refusal. */
+export const SCRIPT_VERSION_TEXT = 'This version is a script, so it is not restored here. Open the script to change it.'
+export const SCRIPT_VARIANTS_TEXT = 'This indicator is a script, so other values are not tried here. Ask the UCT Agent to change the script, or open it in its editor.'
 
 /** ⭐ PHASE 4 — the note shown when an opened definition carries fields the
  *  conversation keeps but cannot change. */

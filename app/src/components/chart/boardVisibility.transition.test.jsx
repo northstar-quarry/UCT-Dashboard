@@ -13,6 +13,7 @@
 //       an identical re-snapshot is deferred past the paint and input quiet, then lands
 //   TR7 ⛔ (#3753 review, 3) the idle transition was already QUEUED at the show: while the catch-up is deferred it renders
 //       what the chart already draws (no new snapshot identity: no full setData in the task after the key)
+//   TR8 a real change while the catch-up is deferred is rendered AT ONCE (never masked by `deferring()`)
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createElement } from 'react'
@@ -196,6 +197,21 @@ describe('a flip that proved the shown data current (#3753)', () => {
       view.unmount()
       vi.useRealTimers()
     }
+  })
+
+  it('TR8 a store change while the catch-up is deferred lands at once, not masked by the deferral', async () => {
+    vi.useFakeTimers({ toFake: FAKE })
+    const a = SNAP()
+    const st = fakeStore(a)
+    const { vis, view } = mount(st)
+    act(() => { vis.set('hidden') })
+    act(() => { st.set(SNAP()) })                               // an identical re-snapshot waits
+    act(() => { flipIn(vis) })
+    expect(view.result.current, 'NON-VACUITY: the identical re-snapshot is deferred').toBe(a)
+    const c = SNAP({ bars: Object.freeze([...BARS, Object.freeze({ t: 1762787100, o: 1.5, h: 2, l: 1, c: 1.8, v: 5 })]) })
+    act(() => { st.set(c) })
+    expect(view.result.current, 'a new bar waited behind the deferred catch-up').toBe(c)
+    view.unmount()
   })
 
   it('TR7 the idle transition already queued at the show: it renders what the chart draws while the catch-up is deferred', async () => {

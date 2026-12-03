@@ -67,17 +67,20 @@ _REPORT_KNOWN = f"({_FRD} < {_FRD}[1])"
 #: `_after_day` -> `known_from`), but where the calendar lacks this report or dates it differently, the bar EV-FRD-D0
 #: falls on still carries the PREVIOUS report's session, and that is what is read.
 _FLS = 'sym("EV-FLS-D0", close)'
-_FLS_KNOWN = f"(!na({_FLS}))"
 #: the calendar days from the previous bar to this one: on the report-known bar, equal to EV-FRD-D0 when the previous
 #: bar IS the report date's session, greater when the report date was not a session (a Saturday report, a holiday), so
 #: the previous bar came before it. Blank where the chart's bars carry no time (then neither is claimed).
+#: ⭐ (turn-guards headroom, 2026-12-02) NO `!na(time) && !na(time[1]) &&` and NO `!na(EV-FLS-D0) &&` in front: they
+#: were VALUE-REDUNDANT. A blank time or session makes the comparison 0 under the default semantics (`==` / `>` with a
+#: blank operand is false) and blank under definition semantics 2, and `&&` / `||` / `?:` already answer blank for a
+#: blank operand, so the guard changed no value on any bar (held by tests/test_turn_guards_headroom.py on the value
+#: rail's bars, timed and untimed, under both semantics). Dropping them takes the recipe from 238 nodes to 177.
 _DAYS_FROM_PRIOR_BAR = "round((time - time[1]) / 86400)"
-_PRIOR_BAR_IS_REPORT_DAY = f"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} == {_FRD})"
-_PRIOR_BAR_BEFORE_REPORT_DAY = f"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} > {_FRD})"
+_PRIOR_BAR_IS_REPORT_DAY = f"({_DAYS_FROM_PRIOR_BAR} == {_FRD})"
+_PRIOR_BAR_BEFORE_REPORT_DAY = f"({_DAYS_FROM_PRIOR_BAR} > {_FRD})"
 #: Before the open or during the session, the report date's own session (the previous bar, when it IS that date) is the
 #: first reaction day.
-_REPORT_DAY_REACTS = (f"({_FLS_KNOWN} && {_PRIOR_BAR_IS_REPORT_DAY} && "
-                      f"({_FLS} == 1 || {_FLS} == 3))")
+_REPORT_DAY_REACTS = f"({_PRIOR_BAR_IS_REPORT_DAY} && ({_FLS} == 1 || {_FLS} == 3))"
 #: ... 1 when the report date's session counts (frozen on the report-known bar), else 0
 _REPORT_DAY_COUNTS = f"valuewhen({_REPORT_KNOWN}, {_REPORT_DAY_REACTS} ? 1 : 0, 300)"
 #: the sessions since the report: the report-known bar counted as 1, plus the report date's session when it reacted
@@ -89,8 +92,7 @@ _ADR_SINCE_REPORT = (f"(100 * accum(high / low - 1, {_REPORT_KNOWN} ? high / low
 #: UCT's ADR % (100 * (sma(high / low, 20) - 1)) FROZEN at the report: the 20 sessions before the first reaction day. They
 #: end on the previous bar when it is wholly before the report (a report after the close, or a report date that was no
 #: session); else on the bar before it (a report before the open or during the session, or no session known).
-_ADR_ENDS_ON_PRIOR_BAR = (f"({_PRIOR_BAR_BEFORE_REPORT_DAY} || ({_FLS_KNOWN} && {_PRIOR_BAR_IS_REPORT_DAY} && "
-                          f"{_FLS} == 2))")
+_ADR_ENDS_ON_PRIOR_BAR = f"({_PRIOR_BAR_BEFORE_REPORT_DAY} || ({_PRIOR_BAR_IS_REPORT_DAY} && {_FLS} == 2))"
 _ADR_AT_REPORT = (f"valuewhen({_REPORT_KNOWN}, 100 * (({_ADR_ENDS_ON_PRIOR_BAR} ? sma(high / low, 20)[1] : "
                   f"sma(high / low, 20)[2]) - 1), 300)")
 

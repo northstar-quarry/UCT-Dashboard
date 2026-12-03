@@ -27,6 +27,7 @@ import { isNamingClause } from './derivedName'
 import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
 import { flipsOf, readingsBody } from './assumptionFlips'
+import { scriptCarrierBlock } from './workingScript'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -79,7 +80,13 @@ export function boundedSnippets(snippets) {
 export function snippetOf(entry) {
   if (!entry || typeof entry !== 'object') return null
   if (entry.role === 'member') return { role: 'member', text: String(entry.text || '') }
-  const reply = typeof entry.reply === 'string' ? entry.reply.trim() : ''
+  // ⭐⭐ (2026-12-02) A SCRIPT ANSWER KEEPS THE ASSISTANT'S WORDS IN `said` (`scriptAnswer.scriptEntry`,
+  // `jsScriptAnswer.settleJs`): they are its reply, so a follow-up ("why that period?") is read against them. (Its text
+  // goes as the working script, `workingScript.currentScriptOf`, never in a snippet.) A formula change's `said` stays
+  // out, as it always has.
+  const scripted = entry.kind === 'script' || entry.kind === 'script-js'
+  const reply = typeof entry.reply === 'string' ? entry.reply.trim()
+    : (scripted && typeof entry.said === 'string' ? entry.said.trim() : '')
   const lines = (Array.isArray(entry.lines) ? entry.lines : []).filter((l) => typeof l === 'string' && l && l !== reply)
   return { role: 'assistant', text: [reply, ...lines].filter(Boolean).join(' · ') }
 }
@@ -163,7 +170,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -208,6 +215,10 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // ⭐⭐ G5/G6 — a flip the member pressed: read these terms as UCT's own, not their saved number (omitted otherwise)
   const read = readingsBody(readings)
   if (read) body.readings = read
+  // ⭐⭐ (2026-12-02) THE WORKING SCRIPT a follow-up changes (`workingScript.js`): only from a window that shows scripts,
+  // and only while no formula is on the bench (then the formula is what the member is changing)
+  const carried = gateCtx && gateCtx.showsScripts === true && !(state && state.working) ? scriptCarrierBlock(script) : null
+  if (carried) body.script = carried
   return body
 }
 
@@ -231,7 +242,7 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null }) {
   const doFetch = fetchImpl || globalThis.fetch
   let r
   try {
@@ -239,7 +250,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings })),
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script })),
       ...(signal ? { signal } : {}),
     })
   } catch {
@@ -380,6 +391,17 @@ export function admissionOf(raw) {
 
 /** `{pine, errors, round}` as it goes on the wire, or null when there is nothing usable to send. */
 export function scriptRefusalBlock(refusal) {
+  // ⭐⭐ (2026-12-02) THE SANDBOX'S REFUSAL OF A JAVASCRIPT ANSWER (`jsScriptAnswer.settleJs`: `{lane: 'js', round,
+  // source, errors}`) goes back in its own shape, the one the door reads (`definition_conversation._with_script_lane`).
+  // It was dropped here (it has no `pine`), so a repair went out as a fresh request and the sandbox's error never
+  // reached the writer.
+  if (refusal && typeof refusal === 'object' && refusal.lane === 'js') {
+    if (typeof refusal.source !== 'string' || !refusal.source) return null
+    const errs = (Array.isArray(refusal.errors) ? refusal.errors : []).filter((e) => typeof e === 'string' && e.trim())
+      .slice(0, SCRIPT_LIMITS.maxErrors).map((e) => e.replace(/[ \t\r\n]+/g, ' ').trim().slice(0, SCRIPT_LIMITS.maxErrorChars))
+    if (!errs.length) return null
+    return { lane: 'js', source: refusal.source, errors: errs, round: Number.isInteger(refusal.round) && refusal.round >= 1 ? refusal.round : 1 }
+  }
   if (!refusal || typeof refusal !== 'object' || typeof refusal.pine !== 'string' || !refusal.pine) return null
   if (refusal.pine.length > SCRIPT_LIMITS.maxChars) return null
   const errors = (Array.isArray(refusal.errors) ? refusal.errors : [])

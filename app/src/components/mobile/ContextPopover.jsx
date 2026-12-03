@@ -92,6 +92,13 @@ export default function ContextPopover({
   returnFocusTo,
   /** ⭐ UCT SIGNATURE, OPT-IN — see the header: gold hover icons and a gold ✓ for `checked`. */
   signature,
+  /** With `signature`: the header is a READOUT's (an RS chip's, `data-legend-head="readout"`), so the menu keeps its
+   *  page-theme host instead of the fixed-dark signature panel. ⛔ A PROP, never `:not(:has([data-legend-head]))`
+   *  (until 2026-12-02): that rule's `.icon > *` put "invalidates subtree" into the document's ONE shared `:has()`
+   *  invalidation set, so every `:has()` re-check anywhere restyled its anchor's whole subtree (styles/hasNoTypeOnRight.test.js). */
+  readoutHead = false,
+  /** Desktop only: a class for the title row (ColumnsMenu keeps it for screen readers only). */
+  titleClassName = '',
 }) {
   const isTouch = useIsTouch()
   const menuRef = useRef(null)
@@ -187,7 +194,7 @@ export default function ContextPopover({
   // items (axe: aria-required-children, critical), so its rows are `role="menuitem"` and its
   // separators `role="separator"`. The touch branch is a Sheet (a dialog), where the rows stay
   // plain buttons.
-  const sig = signature ? ' ' + styles.signature : ''
+  const sig = signature ? ' ' + styles.signature + (readoutHead ? '' : ' ' + styles.sigFlat) : ''
   const renderItems = (asMenu = false) =>
     items?.map((it, i) => {
       // A separator, or a ⭐ group label — ⛔ NOT A ROW: presentation, no tabindex, so a menu holds only menu items
@@ -278,7 +285,7 @@ export default function ContextPopover({
       tabIndex={-1}
       onKeyDown={onMenuKeyDown}
     >
-      {title != null && <div className={styles.menuTitle}>{title}</div>}
+      {title != null && <div className={titleClassName ? styles.menuTitle + ' ' + titleClassName : styles.menuTitle}>{title}</div>}
       {children ?? <>{header}{renderItems(true)}</>}
     </div>,
     document.body,

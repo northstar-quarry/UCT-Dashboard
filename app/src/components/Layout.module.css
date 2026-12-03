@@ -18,9 +18,16 @@
 /* Backdrop dim behind the expanded nav. Full-viewport, non-interactive, sits
    BELOW the nav (z-index 100) but above page content, and fades in only while the
    sidebar is hovered-open — so the overlay reads as a drawer over a dimmed page
-   rather than a panel clipping the title. `:has()` keys it off the real hover
-   state (no JS); the 0.12s delay matches the rail's expand enter-delay so the dim
-   and the slide start together and a transient brush-past doesn't flash it. */
+   rather than a panel clipping the title. A sibling combinator keys it off the
+   real hover state (no JS): the nav and the scrim are both children of .shell, the
+   nav first; the 0.12s delay matches the rail's expand enter-delay so the dim
+   and the slide start together and a transient brush-past doesn't flash it.
+   ⛔ NEVER `.shell:has(nav:hover) .navScrim` (what this was until 2026-12-02). A
+   `:has()` on the app shell made the shell re-check on EVERY node inserted or removed
+   anywhere in the app, and each re-check restyled the whole app: pan trace (rig run
+   46967344880) 109 of 146 style recalcs were 4,632 elements, ~95 ms each at 4x, 10.4 s
+   in one pan; local repro 6,510 elements per insert -> 17 with this rule. Rail:
+   styles/hasOverBoardSubtree.test.js. */
 .navScrim {
   position: fixed;
   inset: 0;
@@ -31,7 +38,7 @@
   transition: opacity 0.18s ease;
 }
 @media (min-width: 1025px) {
-  .shell:has(nav[data-testid="nav-sidebar"]:hover) .navScrim {
+  nav[data-testid="nav-sidebar"]:hover ~ .navScrim {
     opacity: 1;
   }
 }

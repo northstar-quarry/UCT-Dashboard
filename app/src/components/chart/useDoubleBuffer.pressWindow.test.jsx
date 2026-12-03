@@ -17,6 +17,8 @@
 //      made ready within whenInputQuiet's cap (HIDDEN_GATE_MAX_MS), and the presses in it flip no less than master
 //   W6 a lost report still issues the next layer after RETARGET_NEXT_MS; W9 so does a lost report of a TYPED (urgent) run
 //   W8 the deferred catch-up waits for input QUIET, not only for the frame (whenInputQuiet in deferCatchUp)
+//   W10 (F1-b) the store moves between the press's decision and the flip's commit: the commit's re-check finds the
+//       report's bars no longer the store's, and the shown chart catches up IN the press (never a deferred old frame)
 // The stand-in renders only bars: its `sameAsShown` is true (useBarSnapshot's compares the snapshot's other fields; its
 // rails: boardVisibility.transition.test.jsx TR6, TR7).
 import React, { Profiler, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
@@ -95,7 +97,13 @@ function Widget({ sym, layers }) {
     </>
   )
 }
-const Root = (p) => <Profiler id="w" onRender={() => bump('commits')}><Widget {...p} /></Profiler>
+// (W10) work run in the commit BEFORE the double buffer's flip effect (a sibling's layout effect runs first)
+let BEFORE_FLIP = null
+function BeforeFlip() {
+  useLayoutEffect(() => { const f = BEFORE_FLIP; BEFORE_FLIP = null; if (f) f() })
+  return null
+}
+const Root = (p) => <Profiler id="w" onRender={() => bump('commits')}><BeforeFlip /><Widget {...p} /></Profiler>
 
 /** the list centred on `sym`, as Watchlists publishes it: two rows ahead, two behind */
 const centre = (sym) => {
@@ -138,7 +146,7 @@ async function boot(layers) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] })
   vi.stubGlobal('requestIdleCallback', undefined)
-  frames.length = 0; last = null; M.phase = 'mount'; M.n = {}; DRAWN.clear(); MUTE.clear()
+  frames.length = 0; last = null; BEFORE_FLIP = null; M.phase = 'mount'; M.n = {}; DRAWN.clear(); MUTE.clear()
   rows.clear(); subs.clear()
   ROWS.forEach((s, i) => { for (const tf of ['60', 'D', 'W']) rows.set(keyOf(s, tf), series(10 * (i + 1) + (tf === 'D' ? 0 : tf === 'W' ? 1000 : 2000))) })
   __setDoubleBufferBarsSourceForTests((k) => rows.get(k) ?? null)
@@ -301,6 +309,19 @@ describe('useDoubleBuffer: what a flipped press costs (the arrow walk)', () => {
     await rest(1500)
     const held = last.syms.map((s, i) => (i === last.front ? null : `${s}@${last.tfs[i]}`)).filter(Boolean).sort()
     expect(stats().retargets, `nothing was issued after the lost reports: ${held}`).toBeGreaterThan(r0 + 2)
+  })
+
+  it('W10 the store moves between the decision and the commit: the flip catches the shown chart up in the press', async () => {
+    const h = await boot(4)
+    const k = keyOf('R2', 'D')
+    put(k, Object.freeze(rows.get(k).map((b) => ({ ...b }))))   // R2's layer has a re-render waiting (same bars)
+    const moved = Object.freeze(rows.get(k).map((b, i, a) => (i === a.length - 1 ? { ...b, c: b.c + 1 } : b)))
+    BEFORE_FLIP = () => { put(k, moved) }                       // after the press decided, before its flip effect
+    M.phase = 'p'
+    noteBoardInput(Date.now())
+    act(() => { h.rerender(<Root sym="R2" layers={4} />); centre('R2') })
+    expect(stats().contentFlips, 'NON-VACUITY: the press decided a flip by content').toBe(1)
+    expect(DRAWN.get(last.handles[last.front]).bars, 'the shown chart kept the bars the store no longer has').toBe(moved)
   })
 
   it('W6 a lost report: the next layer is still issued after RETARGET_NEXT_MS (no stuck layer)', async () => {

@@ -60,6 +60,49 @@ describe('historyFeed.prime', () => {
   })
 })
 
+// ⛔ (review of #3776, F1) ONE prime per key, SHARED: one caller's abort never cancels what another live caller asked for
+describe('historyFeed.prime: several callers on one key', () => {
+  const setup = () => {
+    let release
+    const gate = new Promise((r) => { release = r })
+    const source = { loadIndex: vi.fn(async (sym) => { await gate; return index(sym) }), warmPieces: vi.fn(async () => {}) }
+    return { source, feed: createHistoryFeed({ source }), key: keyOf({ sym: 'AAA', tf: '5' }), release: () => release() }
+  }
+  it('P1 (red first) X and Y ask; X aborts: the pieces still go out, on a signal still live', async () => {
+    const { source, feed, key, release } = setup()
+    const x = new AbortController(); const y = new AbortController()
+    feed.prime(key, { signal: x.signal })
+    feed.prime(key, { signal: y.signal })
+    x.abort()
+    release(); await flush()
+    expect(source.loadIndex, 'one prime for both').toHaveBeenCalledTimes(1)
+    expect(source.warmPieces).toHaveBeenCalledTimes(1)
+    expect(source.warmPieces.mock.calls[0][3]?.signal?.aborted).toBe(false)
+    y.abort()
+    expect(source.warmPieces.mock.calls[0][3].signal.aborted, 'the last asker gone: the pieces stop').toBe(true)
+  })
+  it('P2 CONTROL: every asker aborted before the index: no piece, and the key primes again when asked again', async () => {
+    const { source, feed, key, release } = setup()
+    const x = new AbortController(); const y = new AbortController()
+    feed.prime(key, { signal: x.signal }); feed.prime(key, { signal: y.signal })
+    x.abort(); y.abort()
+    release(); await flush()
+    expect(source.warmPieces).not.toHaveBeenCalled()
+    feed.prime(key)
+    await flush()
+    expect(source.warmPieces).toHaveBeenCalledTimes(1)
+  })
+  it('P3 an unsignalled asker pins it: a signalled asker leaving does not stop it', async () => {
+    const { source, feed, key, release } = setup()
+    const x = new AbortController()
+    feed.prime(key, { signal: x.signal }); feed.prime(key)
+    x.abort()
+    release(); await flush()
+    expect(source.warmPieces).toHaveBeenCalledTimes(1)
+    expect(source.warmPieces.mock.calls[0][3].signal.aborted).toBe(false)
+  })
+})
+
 describe('historyLake source.warmPieces', () => {
   it('fetches exactly the URL loadPiece reads (one cache key), reads the body, never rejects', async () => {
     const urls = []
