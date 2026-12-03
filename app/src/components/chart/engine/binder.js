@@ -4093,5 +4093,28 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   /** How many series have data queued (diagnostics and rails). */
   function pendingDataCount() { return pendingData.size }
 
-  return { sync, teardown, bindings, columnErrorsOf, flushPendingData, pendingDataCount, prepare }
+  /** ⛔ (2026-12-03, production: Replay Mode at 2008-12-15, BMY → HCC whose bars start 2017) THE CHART HAS NO BARS,
+   *  SO NO SERIES HOLDS ANY. The host's black frame (`StockChart.updateChart`, no bars for this symbol and timeframe)
+   *  returns before it syncs this binder, so every line bound here kept the PREVIOUS symbol's picture: BMY's four
+   *  moving averages stood on HCC's empty chart. Every series this binder holds (and each line's run series) is
+   *  emptied IN PLACE: bindings, panes and options stay, so the next pass with bars is an ordinary repaint, never a
+   *  pane rebuild. What it was handed is forgotten with the picture (`drawnFrom` / `drawnSym`, a queued set, the run
+   *  data a reused run series is compared against), so that pass sets every series again, never `same`-skips one. */
+  function blankSeries() {
+    for (const b of held) {
+      if (b && b.series) {
+        pendingData.delete(b.series)
+        attempt(() => b.series.setData([]))
+        if (typeof onSeriesSet === 'function') { try { onSeriesSet(b.series) } catch { /* the chart's own */ } }
+        drawnFrom.delete(b.series)
+        drawnSym.delete(b.series)
+      }
+      if (b && Array.isArray(b.runSeries) && b.runSeries.length) {
+        for (const rs of b.runSeries) { pendingData.delete(rs); attempt(() => rs.setData([])) }
+        b.runData = b.runSeries.map(() => null)
+      }
+    }
+  }
+
+  return { sync, teardown, bindings, columnErrorsOf, flushPendingData, pendingDataCount, prepare, blankSeries }
 }
