@@ -36,8 +36,13 @@ GATE = "envelope:own-data-not-a-price"
 
 #: The chart's price series, as a formula and a program name them.
 PRICE_SERIES = frozenset({"open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4", "vwap"})
-#: Calls that read the chart's price with no argument.
-PRICE_CALLS = frozenset({"vwap", "sessionOpen", "sessionHigh", "sessionLow", "sessionClose"})
+#: Calls whose value is a price level whatever their arguments (a length, a multiplier, an anchor): VWAPs, a session's
+#: levels, the bands and channels drawn over price (review of #3793, F6).
+PRICE_CALLS = frozenset({"vwap", "avwap", "vwapAnchor", "anchoredVwap", "sessionOpen", "sessionHigh", "sessionLow",
+                         "sessionClose", "supertrend", "sar", "psar", "bbUpper", "bbLower", "bbMiddle", "bbBasis"})
+#: ...and every call named by one of these families (Donchian, Keltner, opening range, Ichimoku lines)
+PRICE_CALL_FAMILY = re.compile(r"^(?:donchian|kc|keltner|openingRange|ichimoku)(?!.*(?:width|pct|percent|position))",
+                               re.I)
 #: Calls whose value is a level of their first (value) argument: an average or an extreme of price is a price.
 LEVEL_CALLS = frozenset({"sma", "ema", "wma", "rma", "hma", "smma", "dema", "tema", "vwma", "alma", "kama", "t3",
                          "zlema", "trima", "lsma", "linreg", "highest", "lowest", "median", "nz", "fixnan"})
@@ -177,7 +182,7 @@ class _Judge:
             return BOOL, None
         if name in EITHER_CALLS:
             return self.either([k for k in kinds if k[0] is not None], f"put in a {name}() with")
-        if name in PRICE_CALLS and not args:
+        if name in PRICE_CALLS or PRICE_CALL_FAMILY.match(name):
             return PRICE, None
         value = kinds[1:2] if name == "valuewhen" else kinds[:1]
         if value and value[0][0] == PRICE and name in LEVEL_CALLS | {"valuewhen"}:
@@ -194,7 +199,7 @@ class _Judge:
         if name == "?:" and len(args) == 3:
             return self.either([k for k, a in zip(kinds[1:], args[1:]) if not _num(a)], "drawn on the same line as")
         if len(kinds) == 1 and name == "-":
-            return kinds[0] if kinds[0][0] == OWN else (None, None)
+            return kinds[0] if kinds[0][0] in (OWN, PRICE) else (None, None)   # (F6) -close is still on price's axis
         if len(kinds) != 2:
             return None, None
         a, b = kinds
@@ -233,51 +238,106 @@ def _price_word(text: Any) -> Optional[str]:
 
 def _drawn_problems(where: str, kind: Tuple[Optional[str], Optional[str]], *, on_price: bool, drawn: bool,
                     label: Any, key: Any) -> List[str]:
-    if kind[0] != OWN:
+    """What is wrong with one output whose value is ``kind``. ⭐ (review of #3793, F2) the label rule holds only where
+    the output is DRAWN ON PRICE: "P&L level" or "Win rate level" in their own pane name a level of their own unit."""
+    if kind[0] != OWN or not (on_price and drawn):
         return []
     unit = member_own_data.unit_of(kind[1])
     what = f"{kind[1]} ({member_own_data.UNIT_WORDS.get(unit, 'not a price')})"
-    out = []
-    if on_price and drawn:
-        out.append(f"{where} draws {what} over the candles, on the price scale")
+    out = [f"{where} draws {what} over the candles, on the price scale"]
     word = _price_word(label) or _price_word(key)
     if word:
         out.append(f"{where} labels {what} with the price word {word!r}")
     return out
 
 
-def envelope_problems(envelope: Mapping[str, Any]) -> List[str]:
-    """Every place a formula patch uses a member's own series as a price (``[]`` when none does)."""
+def _view_state(view: Any) -> Tuple[Optional[str], Dict[str, Dict[str, Any]], Any]:
+    """``(placement, outputs, name)`` of the indicator on the bench (``view.definition``), before the patch."""
+    definition = view.get("definition") if isinstance(view, Mapping) and not view.get("empty") else None
+    if not isinstance(definition, Mapping):
+        return None, {}, None
+    outs: Dict[str, Dict[str, Any]] = {}
+    for o in definition.get("outputs") or []:
+        if isinstance(o, Mapping) and isinstance(o.get("key"), str):
+            pres = o.get("presentation") if isinstance(o.get("presentation"), Mapping) else {}
+            outs[o["key"]] = {"tree": o.get("tree"), "label": o.get("label"), "hidden": bool(pres.get("hidden") or
+                                                                                         o.get("hidden")),
+                              "marked": bool(pres.get("marker")), "painted": bool(pres.get("paint")),
+                              "touched": False, "where": f"output {o['key']!r}"}
+    return definition.get("placement"), outs, definition.get("name")
+
+
+def envelope_problems(envelope: Mapping[str, Any], view: Any = None) -> List[str]:
+    """Every place a formula patch uses a member's own series as a price (``[]`` when none does).
+
+    ⭐⭐ (review of #3793, F1 / F3) JUDGED ON THE INDICATOR AS THE PATCH LEAVES IT, op by op: its placement (create, then
+    set_placement, else the bench's own), each output's tree (create, add_output, set_output_tree) and whether it is
+    drawn as a line at all (a set_marker draws marks, a set_style hidden or a set_paint / set_color_states channel draws
+    no line; remove_marker / remove_paint / a set_style with a style draws it again). An output is judged when the patch
+    touched it, or every output when the patch moved the indicator."""
     ops = envelope.get("ops") if isinstance(envelope.get("ops"), list) else []
-    out: List[str] = []
     judge = _Judge()
+    placement, outs, name = _view_state(view)
+    moved = False
     for i, op in enumerate(ops):
         if not isinstance(op, Mapping):
             continue
-        on_price = str(op.get("placement") or "").lower() in ("price", "overlay")
-        outputs = op.get("outputs") if op.get("op") == "create" else [op] if op.get("op") == "add_output" else []
-        own_drawn: List[bool] = []
-        for j, o in enumerate(outputs if isinstance(outputs, list) else []):
-            if not isinstance(o, Mapping) or "tree" not in o:
-                continue
-            where = f"ops[{i}].outputs[{j}]" if op.get("op") == "create" else f"ops[{i}]"
-            kind = judge.kind(o.get("tree"))
-            marker = isinstance(o.get("presentation"), Mapping) and bool(o["presentation"].get("marker"))
-            drawn = not o.get("hidden") and not marker
-            label = o.get("label") if o.get("label") is not None else None
-            out += _drawn_problems(where, kind, on_price=on_price and op.get("op") == "create", drawn=drawn,
-                                   label=label, key=o.get("key"))
-            if drawn:
-                own_drawn.append(kind[0] == OWN)
-        word = _price_word(op.get("name")) if op.get("op") == "create" else None
-        if word and own_drawn and all(own_drawn):
-            out.append(f"ops[{i}] gives an indicator that draws only the member's own series the price word "
-                       f"{word!r} in its name")
-        for j, s in enumerate(op.get("states") or [] if isinstance(op.get("states"), list) else []):
+        kind_of_op = op.get("op")
+        key = op.get("output") if isinstance(op.get("output"), str) else None
+        if kind_of_op == "create":
+            placement, name, outs, moved = op.get("placement"), op.get("name"), {}, True
+            for j, o in enumerate(op.get("outputs") or [] if isinstance(op.get("outputs"), list) else []):
+                if isinstance(o, Mapping) and "tree" in o:
+                    k = o.get("key") if isinstance(o.get("key"), str) else f"#{j}"
+                    outs[k] = {"tree": o.get("tree"), "label": o.get("label"), "hidden": bool(o.get("hidden")),
+                               "marked": False, "painted": False, "touched": True, "where": f"ops[{i}].outputs[{j}]"}
+        elif kind_of_op == "set_placement":
+            placement, moved = op.get("target"), True
+        elif kind_of_op == "add_output" and isinstance(op.get("key"), str) and "tree" in op:
+            outs[op["key"]] = {"tree": op.get("tree"), "label": op.get("label"), "hidden": bool(op.get("hidden")),
+                               "marked": False, "painted": False, "touched": True, "where": f"ops[{i}]"}
+        elif key is not None:
+            row = outs.setdefault(key, {"tree": None, "label": None, "hidden": False, "marked": False,
+                                        "painted": False, "touched": False, "where": f"ops[{i}]"})
+            row["touched"] = True
+            if kind_of_op == "set_output_tree" and "tree" in op:
+                row["tree"], row["where"] = op.get("tree"), f"ops[{i}]"
+            elif kind_of_op == "set_marker":
+                row["marked"] = True
+            elif kind_of_op == "remove_marker":
+                row["marked"] = False
+            elif kind_of_op == "set_style":
+                if "hidden" in op:
+                    row["hidden"] = bool(op.get("hidden"))
+                if "style" in op:
+                    row["marked"] = False                   # a new drawing style: drawn as that style again
+            elif kind_of_op == "set_paint" or (kind_of_op == "set_color_states" and op.get("channel")):
+                row["painted"] = True
+            elif kind_of_op == "remove_paint":
+                row["painted"] = False
+            elif kind_of_op == "remove_output":
+                outs.pop(key, None)
+            elif kind_of_op in ("set_label", "rename_output") and "label" in op:
+                row["label"] = op.get("label")
+        for s in op.get("states") or [] if isinstance(op.get("states"), list) else []:
             if isinstance(s, Mapping):
                 judge.kind(s.get("when"))
-        if "tree" in op and op.get("op") != "add_output":
+        if "tree" in op and kind_of_op not in ("add_output", "set_output_tree"):
             judge.kind(op.get("tree"))
+    on_price = str(placement or "").lower() in ("price", "overlay")
+    out: List[str] = []
+    own_drawn: List[bool] = []
+    for k, row in outs.items():
+        kind = judge.kind(row["tree"])
+        drawn = not (row["hidden"] or row["marked"] or row["painted"])
+        if row["touched"] or moved:
+            out += _drawn_problems(row["where"], kind, on_price=on_price, drawn=drawn, label=row["label"], key=k)
+        if drawn:
+            own_drawn.append(kind[0] == OWN)
+    word = _price_word(name) if moved else None
+    if word and on_price and own_drawn and all(own_drawn):
+        out.append(f"an indicator on the price chart that draws only the member's own series has the price word "
+                   f"{word!r} in its name")
     return list(dict.fromkeys(judge.found + out))
 
 
@@ -295,6 +355,37 @@ _BINARY = {"??": 1, "||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, 
            "<": 8, ">": 8, "<=": 8, ">=": 8, "+": 10, "-": 10, "*": 11, "/": 11, "%": 11, "**": 12}
 _PRICE_KEYS = {"open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4", "vwap"}
 _UNKNOWN = {"type": "unknown"}
+#: the condition of a `??` / `||` read as an either-or: known (it decides which side, never what the value is)
+_EITHER = {"type": "either"}
+#: bar fields that are no price and no member series
+_BAR_FIELDS = frozenset({"index", "time", "count", "isFirst", "isLast"})
+
+
+def _scoped_ids(tokens: List[Tuple[str, str]]) -> Dict[int, str]:
+    """⭐ (review of #3793, F5) Each identifier token's name AS DECLARED IN ITS BLOCK: ``v@12`` for the ``const v`` at token
+    12, so two block-scoped ``const v`` (one a member series, one an EMA) are two names. A name declared nowhere keeps
+    its own spelling. ``{`` opens a block and ``}`` closes it; ``const`` / ``let`` / ``var`` / ``function`` declare."""
+    frames: List[Dict[str, str]] = [{}]
+    out: Dict[int, str] = {}
+    for i, (kind, text) in enumerate(tokens):
+        if kind == "op" and text == "{":
+            frames.append({})
+        elif kind == "op" and text == "}":
+            if len(frames) > 1:
+                frames.pop()
+        elif kind == "id":
+            before = tokens[i - 1][1] if i else ""
+            if before in (".", "?."):
+                continue
+            if before in ("const", "let", "var", "function"):
+                frames[-1][text] = f"{text}@{i}"
+                out[i] = frames[-1][text]
+                continue
+            for frame in reversed(frames):
+                if text in frame:
+                    out[i] = frame[text]
+                    break
+    return out
 
 
 def _tokens(source: str) -> List[Tuple[str, str]]:
@@ -317,7 +408,7 @@ class _Reader:
 
     def __init__(self, tokens: List[Tuple[str, str]]):
         self.t = tokens
-        self.series: Dict[str, List[Any]] = {}     # bar.set('name', ...) -> what was set
+        self.ids = _scoped_ids(tokens)              # (F5) token index -> the name as declared in its block
 
     def at(self, i: int) -> Tuple[str, str]:
         return self.t[i] if 0 <= i < len(self.t) else ("eof", "")
@@ -345,7 +436,7 @@ class _Reader:
             name = {"===": "==", "!==": "!="}.get(text, text)
             if name in ("??", "||") and not (self.boolish(left) and self.boolish(right)):
                 # the value is one side or the other: an either-or, like `?:`
-                left = {"type": "op", "name": "?:", "args": [_UNKNOWN, left, right]}
+                left = {"type": "op", "name": "?:", "args": [_EITHER, left, right]}
             else:
                 left = {"type": "op", "name": name, "args": [left, right]}
 
@@ -413,7 +504,18 @@ class _Reader:
             node, j = self.expr(i + 1, depth + 1)
             return node, (j + 1 if self.at(j)[1] == ")" else self.skip_to(j, ")") + 1)
         if kind == "op" and text == "[":
-            return _UNKNOWN, self.skip_to(i + 1, "]") + 1
+            items: List[Any] = []
+            j = i + 1
+            while self.at(j)[0] != "eof" and self.at(j)[1] != "]":
+                node, k = self.expr(j, depth + 1)
+                items.append(node)
+                j = k if k > j else self.skip_item(j)
+                if self.at(j)[1] == ",":
+                    j += 1
+                elif self.at(j)[1] != "]":
+                    j = self.skip_to(j, "]")
+                    break
+            return {"type": "array", "items": items}, j + 1
         if kind == "op" and text == "{":
             return self.object(i, depth)
         if kind != "id":
@@ -430,12 +532,13 @@ class _Reader:
                 return _UNKNOWN, self.skip_to(i + 3, "}") + 1
             _body, j = self.expr(i + 2, depth + 1)
             return _UNKNOWN, j
+        head = self.ids.get(i, text)
         chain = [text]
         i += 1
         while self.at(i)[1] in (".", "?.") and self.at(i + 1)[0] == "id":
             chain.append(self.at(i + 1)[1])
             i += 2
-        node: Any = self.member(chain)
+        node: Any = self.member(chain, head)
         while True:
             nxt = self.at(i)[1]
             if nxt == "(":
@@ -448,7 +551,7 @@ class _Reader:
             elif nxt in (".", "?.") and self.at(i + 1)[0] == "id":
                 if chain:
                     chain.append(self.at(i + 1)[1])
-                    node = self.member(chain)
+                    node = self.member(chain, head)
                 else:
                     node = _UNKNOWN             # a method of a value (`.toFixed()`): not a number read here
                 i += 2
@@ -484,7 +587,7 @@ class _Reader:
                 props[_unquote(text)] = node
                 i = j if j > i + 2 else i + 3
             elif kind == "id" and self.at(i + 1)[1] in (",", "}"):
-                props[text] = {"type": "name", "value": text}                  # `{ cost }`
+                props[text] = {"type": "name", "value": self.ids.get(i, text)}  # `{ cost }`
                 i += 1
             if self.at(i)[1] not in (",", "}"):
                 i = self.skip_item(i)
@@ -494,13 +597,15 @@ class _Reader:
                 break
         return {"type": "object", "props": props}, i + 1
 
-    def member(self, chain: List[str]) -> Any:
+    def member(self, chain: List[str], head: Optional[str] = None) -> Any:
         if len(chain) == 2 and chain[0] == "bar" and chain[1] in _PRICE_KEYS | {"volume"}:
             return {"type": "series", "name": chain[1]}
         if len(chain) == 3 and chain[:2] == ["bar", "input"]:
             return {"type": "series", "name": chain[2]}                      # a member's setting
-        if len(chain) >= 1 and chain[0] == "bar" and (len(chain) < 3 or chain[1] != "state"):
-            return {"type": "name", "value": ".".join(chain)}
+        if len(chain) == 2 and chain[0] == "bar" and chain[1] in _BAR_FIELDS:
+            return {"type": "barfield"}                                      # bar.index, bar.time, ...: no price
+        if len(chain) == 1:
+            return {"type": "name", "value": head or chain[0]}
         return {"type": "name", "value": ".".join(chain)}
 
     def source(self, node: Any) -> Any:
@@ -544,7 +649,10 @@ def _program_parts(source: str) -> Dict[str, Any]:
     drawings: List[Tuple[str, Any]] = []
     tested: List[Any] = []
     outputs: Dict[str, Dict[str, Any]] = {}
+    unread: List[Any] = []
     name: Optional[str] = None
+    pane: Optional[str] = None
+    declared = outputs_read = False
     n = len(toks)
     i = 0
     while i < n:
@@ -553,7 +661,7 @@ def _program_parts(source: str) -> Dict[str, Any]:
         if kind == "id" and text in ("const", "let", "var") and r.at(i + 1)[0] == "id":
             j = i + 1
             while r.at(j)[0] == "id":                          # `let a = 1, b = 2`
-                target = r.at(j)[1]
+                target = r.ids.get(j, r.at(j)[1])
                 if r.at(j + 1)[1] != "=":
                     j += 1
                     if r.at(j)[1] == ",":
@@ -576,16 +684,21 @@ def _program_parts(source: str) -> Dict[str, Any]:
             while r.at(j - 1)[1] in (".", "?.") and r.at(j - 2)[0] == "id":
                 chain.insert(0, r.at(j - 2)[1])
                 j -= 2
-            target = ".".join(chain)
+            target = r.ids.get(i, text) if len(chain) == 1 else ".".join(chain)
             node, _k = r.expr(i + 2)
             if nxt != "=":
                 node = {"type": "op", "name": nxt[0], "args": [{"type": "name", "value": target}, node]}
             env.setdefault(target, []).append(node)
         if kind == "id" and text == "return":
+            if r.at(i + 1)[1] in (";", "}", ""):
+                i += 1
+                continue                                    # a bare `return`: nothing drawn on this bar
             node, _k = r.expr(i + 1)
             if isinstance(node, Mapping) and node.get("type") == "object":
                 for key, value in node["props"].items():
                     returns.setdefault(key, []).append(value)
+            elif not (isinstance(node, Mapping) and node.get("type") == "null"):
+                unread.append(node)                         # (F4) `return out`, a helper's `return v`: not read here
         if kind == "id" and text in ("if", "while") and nxt == "(":
             node, _k = r.expr(i + 2)
             tested.append(node)
@@ -604,16 +717,58 @@ def _program_parts(source: str) -> Dict[str, Any]:
         if kind == "id" and text == "indicator" and nxt == "(" and r.at(i + 2)[1] == "{":
             decl, _k = r.object(i + 2, 0)
             props = decl.get("props") or {}
+            declared = True
             said = props.get("name")
             if isinstance(said, Mapping) and said.get("type") == "str":
                 name = said.get("value")
+            text_of = lambda v: v.get("value") if isinstance(v, Mapping) and v.get("type") == "str" else None  # noqa: E731
+            # (F4) the pane as written: 'own' when it is not given (the sandbox's default), None when it cannot be read
+            pane = "own" if "pane" not in props else text_of(props.get("pane"))
             outs = props.get("outputs")
+            outputs_read = "outputs" not in props or (isinstance(outs, Mapping) and outs.get("type") == "object")
             for key, o in ((outs or {}).get("props") or {}).items() if isinstance(outs, Mapping) else []:
                 p = o.get("props") if isinstance(o, Mapping) and o.get("type") == "object" else {}
-                text_of = lambda v: v.get("value") if isinstance(v, Mapping) and v.get("type") == "str" else None  # noqa: E731
-                outputs[key] = {"type": text_of(p.get("type")) or "line", "label": text_of(p.get("label"))}
+                between = p.get("between")
+                outputs[key] = {"type": text_of(p.get("type")) or "line", "label": text_of(p.get("label")),
+                                "between": [text_of(e) for e in between.get("items") or []]
+                                if isinstance(between, Mapping) and between.get("type") == "array" else None}
         i += 1
-    return {"env": env, "returns": returns, "drawings": drawings, "tested": tested, "outputs": outputs, "name": name}
+    return {"env": env, "returns": returns, "drawings": drawings, "tested": tested, "outputs": outputs, "name": name,
+            "unread": unread, "pane": pane if declared else None, "declared": declared, "outputs_read": outputs_read}
+
+
+def _reads_own(tokens: List[Tuple[str, str]]) -> bool:
+    """(F4) Does the program name a member series: any string literal that starts ``MY:OWN_``."""
+    return any(k == "str" and _unquote(t).strip().upper().startswith("MY:OWN_") for k, t in tokens)
+
+
+def _resolved(tree: Any, env: Mapping[str, List[Any]], busy: Optional[set] = None) -> bool:
+    """(F4, FAIL CLOSED) Is every leaf of ``tree`` a value this reader knows (a price, a number, a setting, a data read,
+    a name whose every assignment is known)? A helper's call, an array element, a destructured or computed name is
+    not."""
+    busy = busy if busy is not None else set()
+    if not isinstance(tree, Mapping):
+        return False
+    t = tree.get("type")
+    if t in ("num", "null", "str", "series", "barfield", "either"):
+        return True
+    if t == "name":
+        key = str(tree.get("value"))
+        if key in busy:
+            return True
+        if key not in env:
+            return False
+        busy.add(key)
+        try:
+            return all(_resolved(x, env, busy) for x in env[key])
+        finally:
+            busy.discard(key)
+    if t == "object":
+        props = tree.get("props") if isinstance(tree.get("props"), Mapping) else {}
+        return "value" in props and _resolved(props["value"], env, busy)
+    if t in ("sym", "call", "op", "offset", "tf"):
+        return all(_resolved(a, env, busy) for a in tree.get("args") or [])
+    return False
 
 
 def _say(node: Any) -> str:
@@ -628,37 +783,78 @@ _DRAWN_TYPES = ("line", "histogram")
 
 def js_problems(source: Any, *, name: Any = None, pane: Optional[str] = None) -> List[str]:
     """Every place a JavaScript program uses a member's own series as a price (``[]`` when none does, or when the
-    program reads none: a program that never names ``MY:OWN_`` is never read)."""
-    if not isinstance(source, str) or "MY:OWN_" not in source.upper():
+    program reads none: a program with no string literal starting ``MY:OWN_`` is never read).
+
+    ⭐⭐ (review of #3793, F4) FAIL CLOSED: in a program that reads a member series and draws on the price pane (or a pane
+    this reader cannot read), every drawn line or histogram, every edge of a fill and every drawing's y must READ as a
+    price, a number or nothing. A helper's call, an array element, a destructured or computed name, a return that is
+    not an object literal is not read here, so it is refused too (one repair, then the gate)."""
+    if not isinstance(source, str):
         return []
     try:
+        toks = _tokens(source)
+        if not _reads_own(toks):
+            return []
         parts = _program_parts(source)
-    except Exception:                                   # noqa: BLE001 -- an unreadable program is the sandbox's to refuse
-        return []
-    judge = _Judge(parts["env"])
+    except Exception:                                   # noqa: BLE001 -- unreadable: held as unreadable below
+        return ["the program cannot be read, and it reads the member's own series"]
+    env = parts["env"]
+    judge = _Judge(env)
     out: List[str] = []
-    on_price = pane == "price"
-    for tree in [t for ts in parts["env"].values() for t in ts] + parts["tested"]:
+    written = parts["pane"] if parts["declared"] else pane
+    strict = written != "own"                          # 'price', or a pane that cannot be read
+    for tree in [t for ts in env.values() for t in ts] + parts["tested"]:
         judge.kind(tree)
+    unread = "cannot be read as a price, a number or nothing (a helper, an array element, a destructured or computed " \
+             "value), and this program reads the member's own series on the price chart"
+    if strict and not parts["declared"]:
+        out.append("the program's indicator({...}) declaration cannot be read")
+    if strict and parts["declared"] and not parts["outputs_read"]:
+        out.append("the program's outputs cannot be read")
+    if strict and parts["unread"]:
+        out.append(f"a value compute returns {unread}")
     own_drawn: List[bool] = []
+    kinds_of: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
     for key, trees in parts["returns"].items():
         declared = parts["outputs"].get(key, {"type": "line", "label": None})
         kinds = [judge.kind(t) for t in trees]
         kind = judge.either([k for k in kinds if k[0] is not None], f"returned as `{key}` beside")
+        kinds_of[key] = kind
         typ = declared.get("type")
         if typ not in _DRAWN_TYPES + ("value",):
             continue
-        out += _drawn_problems(f"output `{key}`", kind, on_price=on_price, drawn=typ in _DRAWN_TYPES,
+        drawn = typ in _DRAWN_TYPES
+        out += _drawn_problems(f"output `{key}`", kind, on_price=strict, drawn=drawn,
                                label=declared.get("label"), key=key)
-        if typ in _DRAWN_TYPES:
+        if drawn:
             own_drawn.append(kind[0] == OWN)
+            if strict and kind[0] != OWN and not all(_resolved(t, env) for t in trees):
+                out.append(f"output `{key}` {unread}")
+    for key, declared in parts["outputs"].items():
+        if declared.get("type") != "fill" or not strict:
+            continue
+        edges = declared.get("between")
+        if edges is None:
+            out.append(f"the fill `{key}`'s edges cannot be read")
+            continue
+        for edge in edges:
+            if edge in parts["returns"]:
+                trees = parts["returns"][edge]
+                if kinds_of.get(edge, (None,))[0] == OWN:
+                    out.append(f"the fill `{key}` shades from the member's own series (output `{edge}`) to the candles")
+                elif not all(_resolved(t, env) for t in trees):
+                    out.append(f"the fill `{key}`'s edge `{edge}` {unread}")
+            elif edge is None:
+                out.append(f"the fill `{key}` has an edge that cannot be read")
     for where, y in parts["drawings"]:
         kind = judge.kind(y)
-        if kind[0] == OWN and on_price:
+        if strict and kind[0] == OWN:
             out += _drawn_problems(where, kind, on_price=True, drawn=True, label=None, key=None)
+        elif strict and not _resolved(y, env):
+            out.append(f"{where}'s y {unread}")
     said = name if isinstance(name, str) and name.strip() else parts["name"]
     word = _price_word(said)
-    if word and own_drawn and all(own_drawn):
+    if strict and word and own_drawn and all(own_drawn):
         out.append(f"the indicator draws only the member's own series and has the price word {word!r} in its name")
     return list(dict.fromkeys(judge.found + out))
 

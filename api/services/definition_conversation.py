@@ -3857,16 +3857,17 @@ def check_unit_scales(envelope: Mapping[str, Any]) -> None:
             f"{factor}), and say in `reply` which unit the line is in.")
 
 
-def check_own_data_units(envelope: Mapping[str, Any]) -> None:
+def check_own_data_units(envelope: Mapping[str, Any], view: Any = None) -> None:
     """⭐⭐ (2026-12-02, hidden set H14) A MEMBER'S OWN JOURNAL SERIES IS NEVER A PRICE. "A line at my average cost, from
     my broker" was built as an "Avg cost" line over the candles from MY:OWN_ENTRIES / MY:OWN_EXITS, which are COUNTS:
     it sat at about 1. Every own-data series has a unit (`member_own_data.UNITS`) and none is a price; one added to,
     compared with, drawn over or labelled as a price is refused (`own_data_units.envelope_problems`, the rule the
-    JavaScript lane keeps too). A UNIT gate: hard on every attempt (never `SOFT_GATES`)."""
+    JavaScript lane keeps too). A UNIT gate: hard on every attempt (never `SOFT_GATES`). ``view`` is the bench: an edit
+    is judged on the indicator as the patch leaves it (its placement, markers, hidden lines; review of #3793, F3)."""
     if envelope.get("disposition") not in (None, "change"):
         return
     from api.services import own_data_units                       # noqa: PLC0415
-    found = own_data_units.envelope_problems(envelope)
+    found = own_data_units.envelope_problems(envelope, view)
     if found:
         raise _Refused("envelope:own-data-not-a-price", own_data_units.repair(found, "formula"))
 
@@ -4098,7 +4099,6 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]
     out = dict(envelope)
-    checks.append((check_own_data_units,))         # (2026-12-02, H14) a journal series is never a price: a hard gate
     for _pass in range(3 if final else 1):
         before = out
         for check, *args in checks:
@@ -12157,6 +12157,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] softened %s on attempt=%d", ",".join(softened), attempts)
                 trace["softened"] = ",".join(softened)
             check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
+            check_own_data_units(envelope, view)               # a journal series is never a price, on the bench (H14)
             envelope, claims_cut = mend_adjustable_claims(envelope, view)   # a false "adjustable" sentence is cut
             if claims_cut:
                 logger.info("[converse] mended %s on attempt=%d", MEND_ADJUSTABLE_CLAIM, attempts)

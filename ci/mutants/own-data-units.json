@@ -1,13 +1,13 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Hidden set H14 (2026-12-02): a member's own journal series (MY:OWN_*: counts, shares, dollars of P&L, R multiples, percents) is never a price, in the formula lane and the JavaScript lane. Added to, compared or crossed with a price, drawn over the candles, or labelled with a price word is refused, hard; marks, own panes and percent panes stay legal; the catalogue says each unit. Every rule, broken once, must turn its rail red.",
+  "about": "Hidden set H14 (2026-12-02), with the review of #3793 (F1-F6): a member's own journal series (MY:OWN_*: counts, shares, dollars of P&L, R multiples, percents) is never a price, in the formula lane and the JavaScript lane. Added to, compared or crossed with a price, or drawn over the candles (judged on the indicator as the patch leaves it: markers, hidden lines, paints, placement moves, the bench) is refused, hard; the JavaScript reader fails closed on the price pane. Every rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "OU-1",
-      "mutant": "the unit gate is never run with the door's formula shapes",
+      "mutant": "the unit gate is never run at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "    checks.append((check_own_data_units,))         # (2026-12-02, H14) a journal series is never a price: a hard gate\n",
-      "to": "    pass\n",
+      "from": "            check_own_data_units(envelope, view)               # a journal series is never a price, on the bench (H14)\n",
+      "to": "            pass\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_AT_THE_DOOR_the_finding_is_sent_back_and_the_typed_price_build_lands",
       "expectRed": "test_AT_THE_DOOR_the_finding_is_sent_back_and_the_typed_price_build_lands"
     },
@@ -15,19 +15,19 @@
       "id": "OU-2",
       "mutant": "a journal series drawn over the candles is no longer held",
       "file": "api/services/own_data_units.py",
-      "from": "    if on_price and drawn:\n",
-      "to": "    if False and on_price and drawn:\n",
+      "from": "    out = [f\"{where} draws {what} over the candles, on the price scale\"]\n",
+      "to": "    out = []\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_count_drawn_over_the_candles",
       "expectRed": "a_count_drawn_over_the_candles"
     },
     {
       "id": "OU-3",
-      "mutant": "a journal series labelled with a price word is no longer held",
+      "mutant": "the refusal no longer names the price word it found",
       "file": "api/services/own_data_units.py",
       "from": "    word = _price_word(label) or _price_word(key)\n",
       "to": "    word = None\n",
-      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_count_labelled_a_price_in_its_own_pane",
-      "expectRed": "a_count_labelled_a_price_in_its_own_pane"
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_THE_FINDING_the_repair_names_what_it_found",
+      "expectRed": "test_THE_FINDING_the_repair_names_what_it_found"
     },
     {
       "id": "OU-4",
@@ -58,12 +58,12 @@
     },
     {
       "id": "OU-7",
-      "mutant": "CONTROL: a count drawn as a marker on the price chart is held like a line",
+      "mutant": "F1: a marked, hidden or painted output is judged as a line",
       "file": "api/services/own_data_units.py",
-      "from": "            drawn = not o.get(\"hidden\") and not marker\n",
-      "to": "            drawn = not o.get(\"hidden\")\n",
-      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_raw_count_drawn_as_a_marker",
-      "expectRed": "a_raw_count_drawn_as_a_marker"
+      "from": "        drawn = not (row[\"hidden\"] or row[\"marked\"] or row[\"painted\"])\n",
+      "to": "        drawn = not row[\"hidden\"]\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_F1_a_count_drawn_as_marks",
+      "expectRed": "test_F1_a_count_drawn_as_marks"
     },
     {
       "id": "OU-8",
@@ -89,8 +89,8 @@
       "file": "api/services/own_data_units.py",
       "from": "        if name == \"bar.data\" and isinstance(first, Mapping) and first.get(\"type\") == \"str\":\n",
       "to": "        if False:\n",
-      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k THE_FINDING_a_running_cost_from_counts",
-      "expectRed": "THE_FINDING_a_running_cost_from_counts"
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k close_less_a_count",
+      "expectRed": "close_less_a_count"
     },
     {
       "id": "OU-11",
@@ -98,8 +98,8 @@
       "file": "api/services/own_data_units.py",
       "from": "            while r.at(j - 1)[1] in (\".\", \"?.\") and r.at(j - 2)[0] == \"id\":\n",
       "to": "            while False:\n",
-      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k THE_FINDING_a_running_cost_from_counts",
-      "expectRed": "THE_FINDING_a_running_cost_from_counts"
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_price_kept_in_state",
+      "expectRed": "a_price_kept_in_state"
     },
     {
       "id": "OU-12",
@@ -145,6 +145,150 @@
       "to": "    \"`reply` that UCT cannot read their broker's average cost, or offer something else for their average cost \"\n",
       "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k THE_RULE_a_journal_series_used_as_a_price_is_refused_in_the_formula_lane",
       "expectRed": "THE_RULE_a_journal_series_used_as_a_price_is_refused_in_the_formula_lane"
+    },
+    {
+      "id": "OU-17",
+      "mutant": "F2: a price word refuses an own series off the price chart again",
+      "file": "api/services/own_data_units.py",
+      "from": "    if kind[0] != OWN or not (on_price and drawn):\n        return []\n",
+      "to": "    if kind[0] != OWN or not (on_price and drawn) and not (_price_word(label) or _price_word(key)):\n        return []\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"pnl_level_in_its_own_pane or entries_at_this_price_in_its_own_pane\"",
+      "expectRed": "pnl_level_in_its_own_pane"
+    },
+    {
+      "id": "OU-18",
+      "mutant": "F1: set_marker no longer marks the output",
+      "file": "api/services/own_data_units.py",
+      "from": "            elif kind_of_op == \"set_marker\":\n                row[\"marked\"] = True\n",
+      "to": "            elif kind_of_op == \"set_marker\":\n                pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k B_count_as_markers",
+      "expectRed": "B_count_as_markers"
+    },
+    {
+      "id": "OU-19",
+      "mutant": "F1: set_style hidden no longer hides the output",
+      "file": "api/services/own_data_units.py",
+      "from": "                if \"hidden\" in op:\n                    row[\"hidden\"] = bool(op.get(\"hidden\"))\n",
+      "to": "                if \"hidden\" in op:\n                    pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k A_textFrom_recipe",
+      "expectRed": "A_textFrom_recipe"
+    },
+    {
+      "id": "OU-20",
+      "mutant": "F1: set_paint / a set_color_states channel no longer makes the output a paint",
+      "file": "api/services/own_data_units.py",
+      "from": "            elif kind_of_op == \"set_paint\" or (kind_of_op == \"set_color_states\" and op.get(\"channel\")):\n                row[\"painted\"] = True\n",
+      "to": "            elif kind_of_op == \"set_paint\" or (kind_of_op == \"set_color_states\" and op.get(\"channel\")):\n                pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_F1_a_count_that_only_paints",
+      "expectRed": "test_F1_a_count_that_only_paints"
+    },
+    {
+      "id": "OU-21",
+      "mutant": "F3: set_placement no longer moves the indicator",
+      "file": "api/services/own_data_units.py",
+      "from": "        elif kind_of_op == \"set_placement\":\n            placement, moved = op.get(\"target\"), True\n",
+      "to": "        elif kind_of_op == \"set_placement\":\n            pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k created_in_a_pane_then_moved_onto_price",
+      "expectRed": "created_in_a_pane_then_moved_onto_price"
+    },
+    {
+      "id": "OU-22",
+      "mutant": "F3: the bench (view) is not read",
+      "file": "api/services/own_data_units.py",
+      "from": "    placement, outs, name = _view_state(view)\n",
+      "to": "    placement, outs, name = None, {}, None\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k add_output_puts_a_count_onto_a_price_indicator",
+      "expectRed": "add_output_puts_a_count_onto_a_price_indicator"
+    },
+    {
+      "id": "OU-23",
+      "mutant": "F3: set_output_tree is not judged",
+      "file": "api/services/own_data_units.py",
+      "from": "            if kind_of_op == \"set_output_tree\" and \"tree\" in op:\n                row[\"tree\"], row[\"where\"] = op.get(\"tree\"), f\"ops[{i}]\"\n",
+      "to": "            if kind_of_op == \"set_output_tree\" and \"tree\" in op:\n                pass\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k set_output_tree_puts_a_count_into_a_price_line",
+      "expectRed": "set_output_tree_puts_a_count_into_a_price_line"
+    },
+    {
+      "id": "OU-24",
+      "mutant": "F3: the door does not hand the bench to the gate",
+      "file": "api/services/definition_conversation.py",
+      "from": "            check_own_data_units(envelope, view)               # a journal series is never a price, on the bench (H14)\n",
+      "to": "            check_own_data_units(envelope)\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k test_F3_AT_THE_DOOR",
+      "expectRed": "test_F3_AT_THE_DOOR"
+    },
+    {
+      "id": "OU-25",
+      "mutant": "F4: an unreadable drawn value on the price pane passes",
+      "file": "api/services/own_data_units.py",
+      "from": "            if strict and kind[0] != OWN and not all(_resolved(t, env) for t in trees):\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"an_arrow_helper or an_array_element or destructuring or a_computed_id\"",
+      "expectRed": "an_arrow_helper"
+    },
+    {
+      "id": "OU-26",
+      "mutant": "F4: a return that is not an object literal passes",
+      "file": "api/services/own_data_units.py",
+      "from": "    if strict and parts[\"unread\"]:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_returned_object_by_name",
+      "expectRed": "a_returned_object_by_name"
+    },
+    {
+      "id": "OU-27",
+      "mutant": "F4: a pane that cannot be read is taken as its own pane",
+      "file": "api/services/own_data_units.py",
+      "from": "    strict = written != \"own\"                          # 'price', or a pane that cannot be read\n",
+      "to": "    strict = written == \"price\"\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_pane_by_name",
+      "expectRed": "a_pane_by_name"
+    },
+    {
+      "id": "OU-28",
+      "mutant": "F4: a drawing's unreadable y passes",
+      "file": "api/services/own_data_units.py",
+      "from": "        elif strict and not _resolved(y, env):\n",
+      "to": "        elif False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"a_drawing_helper or an_array_element_as_a_y\"",
+      "expectRed": "a_drawing_helper"
+    },
+    {
+      "id": "OU-29",
+      "mutant": "F4: a fill from a member series to the candles passes",
+      "file": "api/services/own_data_units.py",
+      "from": "                if kinds_of.get(edge, (None,))[0] == OWN:\n",
+      "to": "                if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k a_fill_from_a_count_to_the_close",
+      "expectRed": "a_fill_from_a_count_to_the_close"
+    },
+    {
+      "id": "OU-30",
+      "mutant": "F4: a program reading a member series is never read",
+      "file": "api/services/own_data_units.py",
+      "from": "    return any(k == \"str\" and _unquote(t).strip().upper().startswith(\"MY:OWN_\") for k, t in tokens)\n",
+      "to": "    return False\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k THE_FINDING_a_running_cost_from_counts",
+      "expectRed": "THE_FINDING_a_running_cost_from_counts"
+    },
+    {
+      "id": "OU-31",
+      "mutant": "F5: two block-scoped names are one name again",
+      "file": "api/services/own_data_units.py",
+      "from": "                frames[-1][text] = f\"{text}@{i}\"\n",
+      "to": "                frames[-1][text] = text\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k two_block_scoped_names",
+      "expectRed": "two_block_scoped_names"
+    },
+    {
+      "id": "OU-32",
+      "mutant": "F6: a band or a channel over price is no price",
+      "file": "api/services/own_data_units.py",
+      "from": "        if name in PRICE_CALLS or PRICE_CALL_FAMILY.match(name):\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"bollinger or donchian\"",
+      "expectRed": "bollinger"
     }
   ]
 }

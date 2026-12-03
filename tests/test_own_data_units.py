@@ -120,7 +120,7 @@ FORMULA_FAILS = {
     "THE_FINDING_avg_cost_line_over_the_candles": created(mine("OWN_ENTRIES"), label="Avg cost", name="Average cost"),
     "entries_less_exits_as_a_cost": created(op("-", mine("OWN_ENTRIES"), mine("OWN_EXITS")), label="Avg cost"),
     "a_count_drawn_over_the_candles_unlabelled": created(mine("OWN_EXITS")),
-    "a_count_labelled_a_price_in_its_own_pane": created(mine("OWN_ENTRIES"), placement="pane", label="Entry price"),
+    "a_count_labelled_a_price_on_the_price_chart": created(mine("OWN_ENTRIES"), label="Entry price"),
     "close_less_a_count": created(op("-", CLOSE, mine("OWN_EXITS")), placement="pane"),
     "a_count_plus_the_close": created(op("+", mine("OWN_ALERTS"), CLOSE), placement="pane"),
     "shares_above_an_average_of_price": created(op(">", mine("OWN_SHARES"), call("sma", CLOSE, num(20))),
@@ -132,7 +132,12 @@ FORMULA_FAILS = {
     "shares_over_the_candles": created(mine("OWN_SHARES"), label="Shares"),
     "pnl_over_the_candles": created(mine("OWN_CUM_PNL"), label="Cumulative P&L"),
     "winrate_added_to_the_close": created(op("+", CLOSE, mine("OWN_WINRATE")), placement="pane"),
-    "smoothed_count_as_a_basis": created(call("ema", mine("OWN_ENTRIES"), num(5)), placement="pane", label="Cost basis"),
+    "smoothed_count_as_a_basis": created(call("ema", mine("OWN_ENTRIES"), num(5)), label="Cost basis"),
+    "shares_against_a_bollinger_band": created(op(">", mine("OWN_SHARES"), call("bbUpper", CLOSE, num(20), num(2))),
+                                               placement="pane"),
+    "a_count_against_a_donchian_channel": created(op("<", mine("OWN_ENTRIES"), call("donchianLower", num(20))),
+                                                  placement="pane"),
+    "a_count_less_the_negated_close": created(op("-", mine("OWN_ENTRIES"), op("-", CLOSE)), placement="pane"),
 }
 
 
@@ -146,7 +151,8 @@ def test_THE_RULE_a_journal_series_used_as_a_price_is_refused_in_the_formula_lan
 def test_THE_FINDING_the_repair_names_what_it_found():
     got = refused_by(FORMULA_FAILS["THE_FINDING_avg_cost_line_over_the_candles"])
     told = got.for_model()
-    assert "MY:OWN_ENTRIES (a count, not a price)" in told and "over the candles" in told and "'cost'" in told
+    assert "MY:OWN_ENTRIES (a count, not a price)" in told and "over the candles" in told
+    assert "labels MY:OWN_ENTRIES (a count, not a price) with the price word 'cost'" in told
     assert "avgCost > 0 ? avgCost : 0 / 0" in told
 
 
@@ -155,17 +161,18 @@ def test_it_is_a_HARD_gate_the_last_attempt_never_ships_it():
     with pytest.raises(dc._Refused):
         dc.fail_soft(FORMULA_FAILS["THE_FINDING_avg_cost_line_over_the_candles"], dc.check_own_data_units, final=True,
                      softened=[])
-    with pytest.raises(dc._Refused):              # and through the door's own list of formula shapes
-        dc.check_formula_shapes(FORMULA_FAILS["THE_FINDING_avg_cost_line_over_the_candles"], WORDS, CHART, final=True,
-                                softened=[])
 
 
 # ═══ 3. the formula lane: what stays legal ═════════════════════════════════════════════════════════════════════════
 
-MARKER = {"marker": "triangleup"}
 FORMULA_CONTROLS = {
     "mark_sessions_where_I_bought": created(op(">", mine("OWN_ENTRIES"), num(0)), label="Bought", name="My buys"),
-    "a_raw_count_drawn_as_a_marker": created(mine("OWN_ENTRIES"), label="Buys", presentation=MARKER),
+    # (review of #3793, F2) a price word OFF the price chart names a level of the series' own unit
+    "pnl_level_in_its_own_pane": created(mine("OWN_CUM_PNL"), placement="pane", label="P&L level"),
+    "pnl_vs_break_even_in_its_own_pane": created(mine("OWN_CUM_PNL"), placement="pane", label="P&L vs break-even"),
+    "win_rate_level": created(mine("OWN_WINRATE"), placement="pane", label="Win rate level"),
+    "entries_per_price_bar": created(mine("OWN_ENTRIES"), placement="pane", label="Entries per price bar"),
+    "a_count_labelled_a_price_in_its_own_pane": created(mine("OWN_ENTRIES"), placement="pane", label="Entry price"),
     "the_close_on_a_session_I_bought": created(op("?:", op(">", mine("OWN_ENTRIES"), num(0)), CLOSE,
                                                   op("/", num(0), num(0))), label="Close on buy days"),
     "shares_in_their_own_pane": created(mine("OWN_SHARES"), placement="pane", label="Shares held"),
@@ -216,9 +223,6 @@ JS_FAILS = {
     "THE_FINDING_a_running_cost_from_counts": (JS_FINDING, "price"),
     "a_count_drawn_over_the_candles": (program("    return { e: bar.data('MY:OWN_ENTRIES') }",
                                                outputs="e: { type: 'line', label: 'Entries' }"), "price"),
-    "a_count_labelled_a_price_in_its_own_pane": (program("    const e = bar.data('MY:OWN_ENTRIES')\n    return { e }",
-                                                         outputs="e: { type: 'line', label: 'Entry price' }",
-                                                         pane="own"), "own"),
     "close_less_a_count": (program("    const e = bar.data('MY:OWN_ENTRIES')\n    return { d: bar.close - e }",
                                    outputs="d: { type: 'line', label: 'Distance' }", pane="own"), "own"),
     "a_count_above_an_average_of_price": (program(
@@ -241,6 +245,24 @@ def test_THE_RULE_a_journal_series_used_as_a_price_is_refused_in_the_javascript_
 
 
 JS_CONTROLS = {
+    # (review of #3793, F2) a price word in a pane of its own names a level of the series' own unit
+    "a_count_labelled_a_price_in_its_own_pane": program("    const e = bar.data('MY:OWN_ENTRIES')\n    return { e }",
+                                                        outputs="e: { type: 'line', label: 'Entry price' }", pane="own"),
+    "entries_at_this_price_in_its_own_pane": program("    const e = bar.data('MY:OWN_ENTRIES')\n    return { e }",
+                                                     outputs="e: { type: 'histogram', label: 'Entries at this price' }",
+                                                     pane="own"),
+    "pnl_vs_break_even_in_its_own_pane": program("    return { p: bar.data('MY:OWN_CUM_PNL') }",
+                                                 outputs="p: { type: 'line', label: 'P&L vs break-even' }", pane="own",
+                                                 data=("MY:OWN_CUM_PNL",)),
+    "a_price_line_beside_marks_of_my_buys": program(
+        "    const e = bar.data('MY:OWN_ENTRIES')\n    const avg = bar.ta.ema('close', 20)\n"
+        "    return { avg: avg, buy: e > 0 }",
+        outputs="avg: { type: 'line', label: 'EMA 20' }, buy: { type: 'marker', label: 'Bought' }", name="Buys and EMA"),
+    # (F5) two block-scoped `const v`: one a member series in its own branch, one the EMA that is drawn
+    "two_block_scoped_names": program(
+        "    if (bar.isFirst) {\n      const v = bar.data('MY:OWN_ENTRIES')\n      bar.state.n = v\n    }\n"
+        "    {\n      const v = bar.ta.ema('close', 20)\n      return { line: v }\n    }",
+        outputs="line: { type: 'line', label: 'EMA' }", name="EMA"),
     "mark_sessions_where_I_bought": program(
         "    const e = bar.data('MY:OWN_ENTRIES')\n    return { buy: e !== null && e > 0, bg: e > 0 ? true : null }",
         outputs="buy: { type: 'marker', label: 'Bought', position: 'below' }, bg: { type: 'background', color: '#26a69a22' }",
@@ -272,6 +294,172 @@ def test_CONTROL_a_program_that_reads_no_own_series_is_never_read():
     assert units.js_problems("indicator({ name: 'Cost', pane: 'price', outputs: { c: { type: 'line', label: 'Cost' } }, "
                              "compute(bar) { return { c: bar.close } } })", pane="price") == []
     assert sjs.own_units_problem({"disposition": "unsupported", "source": JS_FINDING}) == []
+
+
+# ═══ 3b. (review of #3793, F1) set_marker / set_style hidden / set_paint: the patch's own ops decide what is a line ═══
+
+ENTRIES = mine("OWN_ENTRIES")
+
+
+def entries_op(*outputs, placement="price", name="My entries"):
+    return {"op": "create", "name": name, "placement": placement, "outputs": list(outputs)}
+
+
+#: A: the schema's own textFrom recipe -- the count is the marker's text, hidden as a line
+RECIPE_A = env(0, [entries_op({"key": "n", "label": "Entries", "tree": ENTRIES},
+                              {"key": "buy", "label": "Bought", "tree": op(">", ENTRIES, num(0))}),
+                   {"op": "set_marker", "output": "buy", "shape": "arrowUp", "textFrom": "n"},
+                   {"op": "set_style", "output": "n", "hidden": True}], reply="Marks your buys with the count.")
+#: B: the count itself drawn as markers
+RECIPE_B = env(0, [entries_op({"key": "buy", "label": "Bought", "tree": ENTRIES}),
+                   {"op": "set_marker", "output": "buy", "shape": "arrowUp"}], reply="Marks your buys.")
+
+
+@pytest.mark.parametrize("answer", [RECIPE_A, RECIPE_B], ids=["A_textFrom_recipe", "B_count_as_markers"])
+def test_F1_a_count_drawn_as_marks_on_the_price_chart_lands_on_the_final_attempt(answer):
+    assert refused_by(answer) is None
+    dc.fail_soft(answer, dc.check_own_data_units, final=True, softened=[])          # never raises
+
+
+@pytest.mark.parametrize("extra", [
+    {"op": "set_paint", "output": "buy", "channel": "bgcolor", "color": "#26a69a33"},
+    {"op": "set_color_states", "output": "buy", "channel": "bgcolor", "states": [{"when": op(">", ENTRIES, num(0)),
+                                                                                 "color": "#26a69a33"}]},
+], ids=["set_paint", "set_color_states_channel"])
+def test_F1_a_count_that_only_paints_the_background_lands(extra):
+    assert refused_by(env(0, [entries_op({"key": "buy", "label": "Bought", "tree": ENTRIES}), extra])) is None
+
+
+@pytest.mark.parametrize("ops", [
+    [{"op": "set_marker", "output": "buy", "shape": "arrowUp"}, {"op": "remove_marker", "output": "buy"}],
+    [{"op": "set_marker", "output": "buy", "shape": "arrowUp"}, {"op": "set_style", "output": "buy", "style": "line"}],
+    [{"op": "set_style", "output": "buy", "hidden": True}, {"op": "set_style", "output": "buy", "hidden": False}],
+    [{"op": "set_paint", "output": "buy", "channel": "bgcolor", "color": "#26a69a33"},
+     {"op": "remove_paint", "output": "buy", "channel": "bgcolor"}],
+], ids=["marker_removed", "restyled_as_a_line", "hidden_then_shown", "paint_removed"])
+def test_F1_CONTROL_a_mark_taken_back_draws_the_count_as_a_line_again(ops):
+    got = refused_by(env(0, [entries_op({"key": "buy", "label": "Bought", "tree": ENTRIES}), *ops]))
+    assert got is not None and got.gate == GATE
+
+
+# ═══ 3c. (review of #3793, F3) an edit is judged on the indicator as the patch leaves it ═══════════════════════════
+
+def bench(placement, outputs):
+    v = empty_view(3)
+    v["empty"] = False
+    v["definition"] = {"name": {"untrusted_text": "Mine"}, "placement": placement, "primary": outputs[0][0],
+                       "outputs": [{"key": k, "label": {"untrusted_text": k}, "tree": t,
+                                    "presentation": {"style": "line", "hidden": False}} for k, t in outputs],
+                       "memberInputs": []}
+    return v
+
+
+ON_PRICE = bench("price", [("ema", call("ema", CLOSE, num(20)))])
+IN_PANE = bench("pane", [("ema", call("ema", CLOSE, num(20)))])
+
+
+def refused_on(answer, view):
+    try:
+        dc.check_own_data_units(answer, view)
+    except dc._Refused as exc:
+        return exc
+    return None
+
+
+F3_FAILS = {
+    "created_in_a_pane_then_moved_onto_price": (env(0, [entries_op({"key": "n", "tree": ENTRIES}, placement="pane"),
+                                                        {"op": "set_placement", "target": "price"}]), None),
+    "set_output_tree_puts_a_count_into_a_price_line": (env(3, [{"op": "set_output_tree", "output": "ema",
+                                                                "tree": ENTRIES}]), ON_PRICE),
+    "add_output_puts_a_count_onto_a_price_indicator": (env(3, [{"op": "add_output", "key": "n", "tree": ENTRIES}]),
+                                                       ON_PRICE),
+    "a_bench_count_in_a_pane_moved_onto_price": (env(3, [{"op": "set_placement", "target": "price"}]),
+                                                 bench("pane", [("n", ENTRIES)])),
+}
+
+
+@pytest.mark.parametrize("answer,view", list(F3_FAILS.values()), ids=list(F3_FAILS))
+def test_F3_an_edit_or_a_move_that_draws_a_count_on_price_is_refused(answer, view):
+    got = refused_on(answer, view)
+    assert got is not None and got.gate == GATE
+
+
+@pytest.mark.parametrize("answer,view", [
+    (env(3, [{"op": "add_output", "key": "n", "tree": ENTRIES}]), IN_PANE),
+    (env(3, [{"op": "set_output_tree", "output": "ema", "tree": ENTRIES}]), IN_PANE),
+    (env(3, [{"op": "set_placement", "target": "pane"}]), bench("price", [("n", ENTRIES)])),
+    (env(3, [{"op": "add_output", "key": "n", "tree": ENTRIES}, {"op": "set_marker", "output": "n", "shape": "circle"}]),
+     ON_PRICE),
+    (env(3, [{"op": "set_style", "output": "ema", "color": "#ff0000"}]), ON_PRICE),
+], ids=["added_in_a_pane", "set_tree_in_a_pane", "moved_off_price", "added_as_marks", "unrelated_restyle"])
+def test_F3_CONTROL_an_edit_that_keeps_the_count_off_the_price_scale_lands(answer, view):
+    assert refused_on(answer, view) is None
+
+
+def test_F3_AT_THE_DOOR_the_bench_reaches_the_gate(conv, clean_env, model):
+    client = model([emits(env(3, [{"op": "add_output", "key": "n", "label": "Entries", "tree": ENTRIES}], reply="Added."))]
+                   * dc.MAX_MODEL_CALLS)
+    r = conv.converse("add my entries to this", user_id="u1", view=ON_PRICE, chart=CHART)
+    assert r["ok"] is False and GATE in json.dumps(r), r
+
+
+# ═══ 4b. (review of #3793, F4) the JavaScript reader FAILS CLOSED on the price pane ═══════════════════════════════
+
+def priced(compute, outputs="cost: { type: 'line', label: 'Line' }", pane="'price'", head=""):
+    return (f"{head}indicator({{ name: 'X', pane: {pane}, data: ['MY:OWN_ENTRIES'],\n  outputs: {{ {outputs} }},\n"
+            f"  compute(bar) {{\n{compute}\n  }},\n}})")
+
+
+E = "    const e = bar.data('MY:OWN_ENTRIES')\n"
+F4_FAILS = {
+    "an_arrow_helper": priced(E + "    const lvl = (v) => v\n    return { cost: lvl(e) }"),
+    "a_function_declaration": priced(E + "    function lvl(v) { return v }\n    return { cost: lvl(e) }"),
+    "an_array_element": priced("    const arr = [bar.data('MY:OWN_ENTRIES')]\n    return { cost: arr[0] }"),
+    "bracketed_state": priced(E + "    bar.state['c'] = e\n    return { cost: bar.state['c'] }"),
+    "a_drawing_helper": priced(E + "    const draw = (y) => bar.line('l', bar.index - 1, y, bar.index, y, {})\n"
+                                   "    draw(e)", outputs=""),
+    "an_array_element_as_a_y": priced("    const ys = [bar.data('MY:OWN_ENTRIES')]\n"
+                                      "    bar.line('l', bar.index - 1, ys[0], bar.index, ys[0], {})", outputs=""),
+    "destructuring": priced("    const { e } = { e: bar.data('MY:OWN_ENTRIES') }\n    return { cost: e }"),
+    "a_computed_id": priced("    const ID = 'MY:OWN_ENTRIES'\n    return { cost: bar.data(ID) }"),
+    "a_returned_object_by_name": priced(E + "    const out = { cost: e }\n    return out"),
+    "a_pane_by_name": priced(E + "    return { cost: e }", pane="P", head="const P = 'price'\n"),
+    "a_fill_from_a_count_to_the_close": priced(E + "    return { e }",
+                                               outputs="e: { type: 'value' }, band: { type: 'fill', between: ['e', 'close'] }"),
+}
+
+
+@pytest.mark.parametrize("source", list(F4_FAILS.values()), ids=list(F4_FAILS))
+def test_F4_what_the_reader_cannot_read_on_the_price_pane_is_refused(source):
+    assert sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"}), source
+
+
+@pytest.mark.parametrize("source", [
+    priced("    const e = bar.data('MY:OWN_ENTRIES')\n    const lvl = (v) => v\n    return { cost: lvl(e) }", pane="'own'"),
+    priced(E + "    return { cost: bar.close, band: true }",
+           outputs="cost: { type: 'line' }, band: { type: 'fill', between: ['cost', 'close'] }"),
+    priced(E + "    const c = bar.input.avgCost\n    return { cost: c > 0 ? c : null, buy: e > 0 }",
+           outputs="cost: { type: 'line', label: 'Avg cost' }, buy: { type: 'marker' }"),
+    priced(E + "    bar.state.lvl = bar.high > (bar.state.lvl ?? 0) ? bar.high : bar.state.lvl\n"
+               "    return { cost: bar.state.lvl, buy: e > 0 }",
+           outputs="cost: { type: 'line', label: 'Running high' }, buy: { type: 'marker' }"),
+], ids=["a_helper_in_its_own_pane", "a_fill_between_prices", "a_typed_cost_beside_marks", "a_price_kept_in_state"])
+def test_F4_CONTROL_a_readable_price_or_a_helper_off_the_price_pane_lands(source):
+    assert sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"}) == []
+
+
+def test_F4_AT_THE_JS_TURN_an_unreadable_program_gets_one_repair_then_the_gate(js_model):
+    js_model["answers"] += [js_answer(F4_FAILS["an_arrow_helper"]), js_answer(F4_FAILS["an_arrow_helper"])]
+    r = sjs.js_turn(WORDS, user_id="u1", chart=CHART, cap_usd=3.0, calls=[], revision=0,
+                    contract_id="uct.authoring.patch/1")
+    assert r["ok"] is False and r["gate"] == GATE and len(js_model["messages"]) == 2
+
+
+def test_F5_CONTROL_the_same_name_in_the_drawn_block_is_still_refused():
+    source = program("    if (bar.isFirst) {\n      const v = bar.ta.ema('close', 20)\n      bar.state.n = v\n    }\n"
+                     "    {\n      const v = bar.data('MY:OWN_ENTRIES')\n      return { line: v }\n    }",
+                     outputs="line: { type: 'line', label: 'Line' }", name="X")
+    assert sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"})
 
 
 # ═══ 5. the JavaScript turn: sent back once, refused on the last call ═════════════════════════════════════════════
