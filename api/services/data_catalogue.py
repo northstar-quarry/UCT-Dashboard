@@ -575,6 +575,83 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     return (text + " " if text else "") + f"This does not: {missing}."
 
 
+# ── actions UCT cannot take from an indicator (2026-12-03, hidden set: an unsupported part was met with silence) ──────
+#: ⭐⭐ A member asked for an alert AND for something UCT cannot do ("text me", "use the phone number in my profile"). The
+#: door built the alert right and the reply never said the text was not sent: silence about a part that is not done
+#: reads as done. ONE RULE PER ACTION, the same in every lane that builds (patch, script, js): (id, the words that ask
+#: for it, what the reply says is not done, the words of a reply sentence that already says so). The line is APPENDED to
+#: a built answer (`with_actions_line`), never a gate: nothing is cut or rewritten by these words.
+#:
+#: WHAT IS TRUE TODAY (read from the code, 2026-12-03). An indicator alert is delivered by
+#: `watchlist_alert_service.deliver_alert_payload`: the in-app alert bell, email to the account's own address
+#: (`_get_user_email`, `users.email`), web push (`web_push.dispatch`, behind WEB_PUSH_ENABLED) and the browser's own
+#: notification of the in-app record (`alert_taxonomy/channels.py` REGISTRY). Email and notifications ARE channels, so
+#: "email me" / "notify me" / "alert me" are never declined here. There is NO sender for a text message, a phone call or
+#: another messenger anywhere in `api/`; a member's own alert has NO Discord leg (`alerts.add_alert`: a private alert's
+#: Discord message is retired); the `users` table holds no phone number (`auth_db.py`), and nothing a lane builds reads
+#: a member's profile; nothing here places an order with a broker or writes a file.
+#:
+#: The words are NARROW and read only the words ABOUT the action: "text label", "show the text 'BUY'", "volume profile",
+#: "call options" and "call volume" ask for none of these (tests/test_door_unsupported_actions_said.py holds them).
+_ALERTS_ARRIVE = "UCT alerts arrive in the app: the alert bell, and email or browser notifications where they are on"
+IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str, str], ...] = (
+    ("text_or_call",
+     r"\btext(?:s|ed|ing)?\s+me\b|\btext\s+(?:it|this|that|them)\s+to\s+me\b|\bsen(?:d|ds|t|ding)\s+me\s+(?:a\s+|an\s+)?(?:text|sms)\b|"
+     r"\bsen(?:d|ds|t|ding)\s+(?:a|an)\s+(?:text|sms)\b(?!\s+(?:labels?|boxe?s?|on\s+the\s+chart))|\btext\s+messag\w*|\bsms\b|"
+     r"\b(?:via|by|over|through)\s+(?:a\s+)?(?:text|sms|phone(?:\s+call)?)\b(?!\s+(?:labels?|boxe?s?|colou?rs?|sizes?))|"
+     r"\bcall(?:s|ed|ing)?\s+me\b|\b(?:call|text|ring)(?:s|ed|ing)?\s+my\s+(?:phone|cell|mobile)\b|\bphone\s+calls?\b|\bwhatsapp\b|\btelegram\b",
+     "send a text message or make a phone call (" + _ALERTS_ARRIVE + ")",
+     r"\bsms\b|\btext\s+messag\w*|\btexts?\s+(?:you|to\s+your)\b|\bphone\s+calls?\b|\bcall\s+you\b"),
+    ("profile_or_contact",
+     r"\bmy\s+(?:user\s+|account\s+|member\s+|uct\s+)?profile\b|\b(?:phone|cell|mobile)(?:\s+phone)?\s+numbers?\b|"
+     r"\bmy\s+contact\s+(?:details|info\w*)\b",
+     "read your profile or contact details (nothing an indicator runs reads them, and UCT holds no phone number for you)",
+     r"\bprofile\b|\bphone\s+numbers?\b|\bcontact\s+(?:details|info\w*)\b"),
+    ("discord_post",
+     r"\b(?:send|post|push|ping|dm|message|alert|notify|forward)\w*\b(?:\s+[\w']+){0,4}?\s+(?:to|in|on|into|via|through|"
+     r"over)\s+(?:my\s+|the\s+|our\s+|a\s+)?discord\b|\bdiscord\s+(?:dms?|messages?|pings?|webhooks?|notifications?)\b",
+     "post to Discord (a member's own alert sends no Discord message)",
+     r"\bdiscord\b"),
+    ("place_order",
+     r"\b(?:place|submit|send|execute|enter|fire)\w*\s+(?:an?\s+|the\s+|my\s+)?(?:real\s+|live\s+)?"
+     r"(?:buy\s+|sell\s+|market\s+|limit\s+|stop\s+)?orders?\b|\b(?:buy|sell|short)\s+(?:it|them|shares|the\s+stock)\s+"
+     r"for\s+me\b|\bauto[\s-]?trad\w*|\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b",
+     "place an order or trade in a brokerage account (an indicator draws and alerts only)",
+     r"\borders?\b|\btrad(?:e|es|ing)\b|\bbroker\w*"),
+    ("write_file",
+     r"\b(?:write|save|export|log|dump|download)\w*\b(?:\s+[\w']+){0,4}?\s+(?:to|into|as|in)\s+(?:a\s+|an\s+|the\s+|my\s+)?"
+     r"(?:csv|excel|spreadsheet|text\s+file|json\s+file|txt\s+file|file)s?\b|\bcsv\s+files?\b",
+     "write or save a file (an indicator draws on the chart and writes no file)",
+     r"\bfiles?\b|\bcsv\b|\bspreadsheet\b"),
+)
+#: a reply sentence that says something is NOT done (so a family it names is already said)
+_NOT_DONE = re.compile(r"\b(?:not|no|cannot|can(?:'|’)?t|never|unable|doesn(?:'|’)?t|won(?:'|’)?t|isn(?:'|’)?t|"
+                       r"aren(?:'|’)?t|nothing)\b", re.I)
+_REPLY_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def actions_asked(text: Any) -> List[Dict[str, Any]]:
+    """``[{id, real}]``: each action UCT cannot take from an indicator that the member's words ask for."""
+    s = str(text or "")
+    return [{"id": fid, "real": real} for fid, rx, real, _said in IMPOSSIBLE_ACTIONS if re.search(rx, s, re.I)]
+
+
+def _action_said(text: str, family_id: str) -> bool:
+    """Does a sentence of ``text`` already say this action is not done (a negation and the action's own words)?"""
+    said = next((sd for fid, _rx, _real, sd in IMPOSSIBLE_ACTIONS if fid == family_id), None)
+    return bool(said) and any(_NOT_DONE.search(s) and re.search(said, s, re.I) for s in _REPLY_SENTENCE.split(text))
+
+
+def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
+    """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
+    not: ..." line for each such action the reply does not already say is not done. Appended, never cut."""
+    text = str(reply or "").strip()
+    missing = [f["real"] for f in families if f["real"] not in text and not _action_said(text, f["id"])]
+    if not missing:
+        return text
+    return (text + " " if text else "") + f"This does not: {'; '.join(missing)}."
+
+
 # ── T211 (live verify 2026-12-02): a quarter is never backed out of trailing twelve months ───────────────────────────
 
 #: ⭐⭐ (live verify of #3712, T211) "quarterly gross margin trend (not ttm)" was built as 4 * TTM now - 3 * TTM a quarter

@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-03, hidden set) an action UCT cannot take from an indicator (a text message or a call, the member's profile, a Discord post, an order, a file) is SAID on every built answer, in every lane that builds, and the words stay narrow: a text label, a volume profile, call options and the channels UCT alerts do use (email, push, the bell) are never declined. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "AS-1",
+      "mutant": "the door never adds the line: a built alert with 'text me' is silent about the text again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_THE_FINDING\"",
+      "expectRed": "test_AT_THE_DOOR_THE_FINDING"
+    },
+    {
+      "id": "AS-2",
+      "mutant": "only the formula lane says it: a script or js build is silent",
+      "file": "api/services/definition_conversation.py",
+      "from": "(\"patch\", \"script\", \"js\"):\n            return out\n        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
+      "to": "(\"patch\",):\n            return out\n        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_THE_RAIL_every_lane or script_lane_build\"",
+      "expectRed": "test_THE_RAIL_every_lane_that_builds"
+    },
+    {
+      "id": "AS-3",
+      "mutant": "a question or an unsupported answer (nothing built) gets the line",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
+      "to": "        families = data_catalogue.actions_asked(message)\n",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_nothing_built_nothing_added\"",
+      "expectRed": "test_nothing_built_nothing_added"
+    },
+    {
+      "id": "AS-4",
+      "mutant": "the line is added whatever the reply already says (twice, or over the lane's own sentence)",
+      "file": "api/services/data_catalogue.py",
+      "from": "    missing = [f[\"real\"] for f in families if f[\"real\"] not in text and not _action_said(text, f[\"id\"])]\n",
+      "to": "    missing = [f[\"real\"] for f in families]\n",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"appended_once or already_says\"",
+      "expectRed": "test_a_reply_that_already_says"
+    },
+    {
+      "id": "AS-5",
+      "mutant": "any negation counts as said: a reply that says ANOTHER part is not done hides the text line",
+      "file": "api/services/data_catalogue.py",
+      "from": "any(_NOT_DONE.search(s) and re.search(said, s, re.I) for s in",
+      "to": "any(_NOT_DONE.search(s) for s in",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"ANOTHER_part\"",
+      "expectRed": "test_a_reply_that_says_ANOTHER_part"
+    },
+    {
+      "id": "AS-6",
+      "mutant": "'text me' is no longer read",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\btext(?:s|ed|ing)?\\s+me\\b|",
+      "to": "r\"",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS or THE_FINDING\"",
+      "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
+    },
+    {
+      "id": "AS-7",
+      "mutant": "a 'text label' sent to the chart reads as a text message",
+      "file": "api/services/data_catalogue.py",
+      "from": "(?:text|sms)\\b(?!\\s+(?:labels?|boxe?s?|on\\s+the\\s+chart))",
+      "to": "(?:text|sms)\\b",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-8",
+      "mutant": "'profile' alone reads as the member's profile (a volume profile)",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\bmy\\s+(?:user\\s+|account\\s+|member\\s+|uct\\s+)?profile\\b|",
+      "to": "r\"\\bprofile\\b|",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-9",
+      "mutant": "'call' alone reads as a phone call (call options, call volume)",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\bcall(?:s|ed|ing)?\\s+me\\b|",
+      "to": "r\"\\bcall\\w*\\b|",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-10",
+      "mutant": "Discord named anywhere reads as a Discord post (an indicator FROM a Discord video)",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\b(?:send|post|push|ping|dm|message|alert|notify|forward)\\w*\\b(?:\\s+[\\w']+){0,4}?\\s+(?:to|in|on|into|via|through|\"",
+      "to": "r\"\\b(?:from|to|in|on|into|via|through|\"",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
+      "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
+    },
+    {
+      "id": "AS-11",
+      "mutant": "email, a channel UCT alerts DO use, is declined as if it were a text message",
+      "file": "api/services/data_catalogue.py",
+      "from": "\\btext\\s+messag\\w*|\\bsms\\b|\"",
+      "to": "\\btext\\s+messag\\w*|\\bsms\\b|\\bemail\\s+me\\b|\"",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_TRUTH_email_push\"",
+      "expectRed": "test_TRUTH_email_push_and_browser_notifications"
+    },
+    {
+      "id": "AS-12",
+      "mutant": "the inflected asks ('sends me a text') are no longer read",
+      "file": "api/services/data_catalogue.py",
+      "from": "\\bsen(?:d|ds|t|ding)\\s+me\\s+(?:a\\s+|an\\s+)?(?:text|sms)\\b",
+      "to": "\\bsend\\s+me\\s+(?:a\\s+|an\\s+)?(?:text|sms)\\b",
+      "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"script_lane_build or THE_CLASS\"",
+      "expectRed": "test_AT_THE_DOOR_the_script_lane_build_says_it_too"
+    }
+  ]
+}
