@@ -33095,6 +33095,76 @@
     "DOX",
     "DE"
    ]
+  },
+  {
+   "id": "cloud/47036161596-1/ACT-score-owner-flagtr-ab",
+   "at": "2026-12-03T04:36:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CCEC",
+    "XYL",
+    "VIST",
+    "IRON",
+    "BIO",
+    "CALM",
+    "RNW",
+    "EFXT",
+    "RTO",
+    "WAB",
+    "STE",
+    "TEL",
+    "STRL"
+   ],
+   "reused": [
+    "CCEC",
+    "XYL",
+    "VIST",
+    "IRON",
+    "BIO",
+    "CALM",
+    "RNW",
+    "EFXT",
+    "RTO",
+    "WAB",
+    "STE",
+    "TEL",
+    "STRL"
+   ]
+  },
+  {
+   "id": "cloud/47036161596-1/ACT-score-owner-flagtr2-ab",
+   "at": "2026-12-03T04:36:48+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GMAB",
+    "UNTY",
+    "CRSP",
+    "ASTE",
+    "THM",
+    "NE",
+    "PUBM",
+    "AZO",
+    "AVPT",
+    "NRP",
+    "VLTO",
+    "CD",
+    "LAES"
+   ],
+   "reused": [
+    "GMAB",
+    "UNTY",
+    "CRSP",
+    "ASTE",
+    "THM",
+    "NE",
+    "PUBM",
+    "AZO",
+    "AVPT",
+    "NRP",
+    "VLTO",
+    "CD",
+    "LAES"
+   ]
   }
  ]
 }
