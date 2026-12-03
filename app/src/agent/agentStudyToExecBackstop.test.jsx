@@ -83,7 +83,9 @@ beforeEach(() => {
           answer: iso({ header: 'Synthetic study (fixture).', text: `Study ${id}: ${t.rows.length} rows.`, notes: [], tables: [t] }) }) })
     }
     if (String(url).startsWith('/api/live-prices')) return json({})
-    if (String(url).startsWith('/api/ticker-search')) return json({ results: [] })
+    // the synthetic ZQ* tickers are KNOWN symbols (so a model plan that names them is judged on the exclusion, not as unknown)
+    const q = /ticker-search\?q=([^&]+)/.exec(String(url))
+    if (q) { const t = decodeURIComponent(q[1]).toUpperCase(); return json({ results: /^ZQ[A-Z]$/.test(t) ? [{ ticker: t }] : [] }) }
     return json({ conversations: [] })
   })
 })
@@ -190,6 +192,44 @@ describe.each([['default', null], ['on', 'on']])('research → execution: Apply 
     expect(receipt.textContent).toContain('Left out ZQC, as you asked.')
     expect(receipt.textContent).not.toMatch(/Left out[^.]*ZQD/)
     expect(m.charted().map(c => c.symbol)).toEqual(['ZQD', 'ZQE', 'ZQF'])
+    noValueSent()
+  }, 40000)
+
+  // R1: a card for ALL FOUR is pending; the member types "do it, but not ZQD". The typed confirm is anchored (fastPath
+  // `^(do it|yes|…)$`), so this is NOT an approval: it is a NEW turn to the model while the card is still pending. Whatever the
+  // model plans — re-proposing without ZQD, or re-running the study and planning all four from it — ZQD is never charted, nothing is written before a
+  // new approval, and approving whatever is then shown (the Apply button, when there is one) still never charts ZQD.
+  const MODEL_TURNS = {
+    'a1: re-proposes the study reference (UCT reads the set-aside)': (b) => ({ disposition: 'propose', reply: 'Leaving ZQD out.',
+      ops: [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lastStudy', top: 4 }, timeframe: null, chart_type: null, exact: null } }] }),
+    'a2: re-proposes the named tickers WITHOUT ZQD': (b) => ({ disposition: 'propose', reply: 'Leaving ZQD out.',
+      ops: [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: ['ZQC', 'ZQE', 'ZQF'], timeframe: null, chart_type: null, exact: null } }] }),
+    'b2: re-runs the study and plans all four from it (apply)': (b) => ({ disposition: 'apply', reply: 'Charting them now.',
+      ops: [studyOp(b, 'scan', 'found', { screen: 'x' }), addAll(b)] }),
+  }
+  it.each(Object.keys(MODEL_TURNS))('R1 "do it, but not ZQD" while a card is pending — model %s: ZQD is never charted', async (name) => {
+    const m = mount()
+    const before = m.board()
+    envelopes.push(apply(b => [studyOp(b, 'scan', 'found', { screen: 'x' }), addAll(b)]))
+    await m.say('run my breakout scan study and chart them all')
+    const card = await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    expect(card.textContent).not.toContain('Left out')                                 // the card is for all four
+    const b0 = bodies.length
+    envelopes.push(MODEL_TURNS[name])
+    await m.say('do it, but not ZQD')
+    await waitFor(() => expect(bodies.length).toBe(b0 + 1), { timeout: 6000 })        // it went to the model: a new turn
+    expect(m.board()).toBe(before)                                                      // nothing written before a new approval
+    expect(m.charted().map(c => c.symbol)).not.toContain('ZQD')
+    // approve whatever is shown now (the Apply of a pending card, if any)
+    const btn = screen.queryAllByRole('button', { name: 'Apply' })
+    if (btn.length) {
+      const r0 = records.length
+      fireEvent.click(btn[btn.length - 1])
+      await waitFor(() => expect(records.slice(r0).some(r => r.outcomeData?.kind && r.outcomeData.kind !== 'answered')).toBe(true), { timeout: 8000 })
+      await waitFor(() => expect(document.querySelector('[data-testid=agent-typing]')).toBeNull(), { timeout: 8000 })
+    }
+    expect(m.charted().map(c => c.symbol)).not.toContain('ZQD')
+    expect(Object.values(m.state.groupSyms)).not.toContain('ZQD')
     noValueSent()
   }, 40000)
 })
