@@ -491,6 +491,15 @@ const LEDGER = [
   { file: 'api/routers/signature.py',
     region: 'RS_SPLIT_PROVIDERS — the RS split rows` id → provider map, plugged in under RS_SPLIT_ENABLED',
     anchor: 'RS_SPLIT_PROVIDERS: dict = {', fate: 'keep' },
+  // ⭐ OWN-DATA UNITS (hidden set H14, 2026-12-02): `own_data_units.py::PRICE_CALLS`, the formula calls whose value
+  // is a price level (vwap, avwap, sar, ...), so the Create Indicator door can refuse a member's journal series
+  // (a count, shares, P&L, a percent) added to or compared with one. ⛔ NOTHING CAN DERIVE IT: neither the registry
+  // nor the closed table records which calls yield a PRICE (every closed-table function `yields: 'num'`). `keep`.
+  // ⚠️ PARTLY AN OVER-MATCH, SAID PLAINLY: of the four ids the scan counts, `envelope` is a parameter annotation
+  // (`envelope: Mapping`), not a list entry; the other three are the table's own price calls.
+  { file: 'api/services/own_data_units.py',
+    region: 'PRICE_CALLS — the formula calls whose value is a price level, so a member series held against one is refused',
+    anchor: 'PRICE_CALLS = frozenset({', fate: 'keep' },
   { file: 'api/services/signature/rs_provider.py',
     region: 'rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)',
     anchor: 'def rs_rating_envelope(', fate: 'keep' },
@@ -1358,7 +1367,9 @@ const RETIRED_BY_B4_ALERTS = [
 // list, said in its row), see its row.
 // ⭐ 28 -> 29 AT G13 PINE EXPORT (2026-11-30): `pineExport/pineExport.js::CALL_TABLE`, each formula function's Pine
 // v6 form; ledgered `keep`, see its row.
-const SITE_COUNT = 29  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 29 -> 30 AT OWN-DATA UNITS (hidden set H14, 2026-12-02): `own_data_units.py::PRICE_CALLS`, the formula calls whose
+// value is a price level; ledgered `keep`, see its row.
+const SITE_COUNT = 30  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1543,7 +1554,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 29 })  // 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 30 })  // 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1638,6 +1649,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["api/services/ast_interpret.py::FN — the manifest`s functions bound to indicator_compute`s own maths","keep"],
       ["api/services/indicator_alert_evaluator.py::ALERT_CONDITIONS — which conditions each address offers, a product decision nothing derives","keep"],
       ["api/services/indicator_compute.py::_CASE_COLUMNS — the golden-fixture kind→columns dispatch","keep"],
+      ["api/services/own_data_units.py::PRICE_CALLS — the formula calls whose value is a price level, so a member series held against one is refused","keep"],
       ["api/services/signature/registry_defs.py::RS_SPLIT_DEFS — the server lane`s own row registry for the RS split (rsRating, rsPhases, rsVsEma)","keep"],
       ["api/services/signature/rs_provider.py::rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)","keep"],
       ["api/services/voice_client_action_tools.py::_INDICATOR_ALIASES — the voice add_chart_indicator phrase map","keep"],
@@ -2619,6 +2631,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/ast_interpret.py',
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
+      'api/services/own_data_units.py',  // H14 (2026-12-02): PRICE_CALLS, see its row
       'api/services/signature/registry_defs.py',
       'api/services/signature/rs_provider.py',
       'api/services/voice_client_action_tools.py',
@@ -2663,6 +2676,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/ast_interpret.py',
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
+      'api/services/own_data_units.py',  // H14 (2026-12-02): PRICE_CALLS, see its row
       'api/services/signature/registry_defs.py',
       'api/services/signature/rs_provider.py',
       'api/services/voice_client_action_tools.py',

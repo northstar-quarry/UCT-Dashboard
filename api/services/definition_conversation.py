@@ -217,10 +217,13 @@ def fred_data_reads() -> List[Dict[str, Any]]:
 
 def own_data_turn_notes() -> Dict[str, Any]:
     """⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14), as the door's prompt is handed them: every read
-    ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once."""
+    ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once.
+    ⭐⭐ (2026-12-02, hidden set H14) each read's ``means`` ends with its unit ("a count, not a price"), and
+    ``own_data_not_prices`` says that no series holds the member's average cost or fill prices
+    (``member_own_data.NO_PRICE_NOTE``)."""
     from api.services import member_own_data
     return {"own_data_reads": [{"ticker": r["ticker"], "means": r["means"]} for r in member_own_data.door_reads()],
-            "own_data_limits": member_own_data.LIMITS}
+            "own_data_limits": member_own_data.LIMITS, "own_data_not_prices": member_own_data.NO_PRICE_NOTE}
 
 
 def script_data_read_known(value: Any) -> bool:
@@ -690,6 +693,12 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:reply-timeframe": (
         "the assistant described bars of a shorter timeframe than this chart's, which the change does not build on, so "
         "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02, hidden set H14) `check_own_data_units`: a count from your journal is never a price (a UNIT gate:
+    # hard). Its gate name is `own_data_units.GATE`, which the JavaScript lane refuses under too.
+    "envelope:own-data-not-a-price": (
+        "the assistant used a count from your journal (or your shares held, profit and loss or a percent) as if it were "
+        "a price, and UCT holds no price of your fills and cannot read your broker's average cost, so nothing was "
+        "offered to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -1282,7 +1291,10 @@ DAY_LENGTH_CHOICE_RULE = (
     "alerts and average R, and their watchlists' breadth), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` or "
     "`<LIST>` is written with the setup's or list's name in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them "
     "only when the member asks for their own trades, positions, alerts, R or watchlists, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
-    "daily-chart reads only, and an indicator that reads one is private and can never be shared. ")
+    "daily-chart reads only, and an indicator that reads one is private and can never be shared. "
+    # ⭐⭐ (2026-12-02, hidden set H14) none of them is a price (`member_own_data.NO_PRICE_NOTE`, never restated here)
+    "Each one's `means` ends with its unit; read `uct_language_notes.own_data_not_prices`: none of them is a price, "
+    "and none holds the member's average cost or the prices of their fills. ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -1320,6 +1332,51 @@ MARKER_SHAPE_RULE = (
     + " or " + MARKER_SHAPE_WORDS[presentation_schema.MARKER_SHAPES[-1]] + ". A marker asked for in another shape (a "
     "triangle, a diamond, a flag, a cross, a star) is drawn as the nearest of these: say in `reply` which shape it is "
     "drawn as and that the shape asked for is not drawn on this chart. ")
+
+
+#: ⭐⭐ (2026-12-02, variety set dev V042) VWAP'S BANDS ARE A FORMULA. The instructions said "a formula here cannot hold"
+#: VWAP's standard-deviation bands, written before e95 added `vwapAnchorDev` (2026-11-22), so a follow-up "add 1 and 2
+#: standard deviation bands" to a session VWAP was refused while another build drew them from `vwapAnchorDev` and the
+#: script lane drew them too. The ruling against ANOTHER deviation under their name stands; the decline does not. A
+#: regression channel's bands are still not a formula (their deviation is around the line as it stands on the last bar).
+VWAP_BANDS_RULE = (
+    "A BAND WITH A PUBLISHED CONSTRUCTION IS NEVER REPLACED BY ANOTHER DEVIATION. VWAP's bands are the volume-weighted "
+    "deviation of price around VWAP since its anchor, and a formula here HOLDS them: the line is vwapAnchor(p, a, volume) "
+    "and each band is that line plus or minus the multiple times vwapAnchorDev(p, a, volume), with the SAME price p and "
+    "anchor a in every one (p is (high + low + close) / 3; a is sessionfirst for a session VWAP, weekfirst for a weekly "
+    "one, monthfirst for a monthly one). Bands added to a VWAP drawn as vwap() rebuild that line as "
+    "vwapAnchor((high + low + close) / 3, sessionfirst, volume), so the bands centre on it. Never call VWAP's bands "
+    "impossible here; a regression channel's bands are the deviation of price around the regression line, which is not "
+    "a deviation of the close over N bars, and a formula here cannot hold them: say so (unsupported) and offer the line "
+    "itself (the regression line). Never draw another deviation under either name. ")
+
+#: ⭐⭐ (2026-12-02, variety set dev V012) A LEVEL IN A STYLE OF ITS OWN IS A CONSTANT LINE. "Add dotted lines at 80 and
+#: 20" on a stochastic was answered "the Levels box draws one fixed style, so they can't be dotted": a constant output
+#: with set_style lineStyle dotted draws exactly that, and lineStyles list dotted.
+STYLED_LEVEL_RULE = (
+    "(set_levels draws every level in ONE style: a LEVEL IN A STYLE OF ITS OWN (dotted, dashed, its own colour or "
+    "width, as in \"dotted lines at 80 and 20\") is a CONSTANT LINE, one add_output per level with tree "
+    "{\"type\":\"num\",\"value\":80} and set_style lineStyle dotted (and its colour), with those values taken out "
+    "of set_levels so nothing is drawn twice; never call a styled level impossible) ")
+
+#: ⭐⭐ (2026-12-02, variety set dev V048) ANOTHER INDICATOR ADDED TO ONE ALREADY BUILT IS A CHANGE. "Add RSI 14 below it"
+#: on a MACD was refused as "an indicator draws in one place". An indicator in its own pane holds another pane reading.
+SAME_PANE_RULE = (
+    "  * ADDING ANOTHER INDICATOR TO ONE ALREADY BUILT (\"add RSI 14 below it\", \"add the MACD too\") is a CHANGE, "
+    "never a refusal. When it belongs in the SAME placement as the indicator in the view (two pane readings such as MACD "
+    "and RSI, or two lines on price), add its outputs here with add_output: they share that pane and its ONE scale, so "
+    "say in `reply` that it was added to this pane and, where their scales differ (MACD near zero, RSI 0 to 100), that "
+    "the smaller one reads flat beside the other and either can be its own indicator instead. Only when it belongs in "
+    "the OTHER placement (an oscillator beside lines of price) is it a second indicator: say so in `reply` and what to "
+    "ask for. Never refuse it as one placement per indicator.\n")
+
+#: ⭐⭐ (2026-12-02, variety set, a sealed run) AN INDICATOR IS BUILT FOR EVERY CHART. A reusable indicator was refused
+#: because of the CURRENT chart's symbol (a fund with no earnings), not because of its logic.
+CHART_SYMBOL_RULE = (
+    "  * AN INDICATOR IS FOR EVERY CHART, NEVER ONLY THIS ONE: never refuse a build because of the chart's CURRENT "
+    "symbol (an ETF, a fund or an index has no earnings, financials or short interest; a symbol may lack some data). "
+    "Build it from its logic as asked and say in `reply` that on this chart's symbol it draws nothing (or what that "
+    "symbol lacks) until it is opened on a symbol that has the data.\n")
 
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
@@ -1398,6 +1455,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "oscillator such as RSI together with moving averages of price), never put them in "
     "one placement: build the part named first, where it belongs, and say in `reply` "
     "that the rest is a second indicator the member can ask for next.\n"
+    + SAME_PANE_RULE +
     "  * Presentation: set_style (color, width, style, hidden, lineStyle "
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
     "design -- a level kept N bars after an event -- so it is not joined across them), "
@@ -1413,7 +1471,7 @@ CONVERSE_SYSTEM_PROMPT = (
     # ⭐⭐ (2026-11-29, hidden set H38) a marker can show a NUMBER on its bar
     "(set_marker `textFrom` names another output whose value is written on each marked bar, compactly: a volume label over the day it happened is a yes/no output with set_marker textFrom: \"vol\" and an output vol = volume hidden with set_style hidden; never move such a number into a table instead) "
     "remove_paint (markers, paints and alerts need a yes/no output, type \"condition\"), "
-    "set_levels (horizontal lines at fixed values; [] removes them), set_fill / "
+    "set_levels (horizontal lines at fixed values; [] removes them), " + STYLED_LEVEL_RULE + "set_fill / "
     "remove_fill (shade between two NUMBER outputs), "
     "set_placement. Per-bar color of a line or histogram: set_color_rule (rule "
     "sign = up color at or above zero, down below; rising = up when higher than the "
@@ -1719,7 +1777,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "argument and answers N when the condition was not true that recently. Never leave the "
     "\"first time\" part out: without it the mark repeats on every bar of a run.\n"
     "  READINGS UCT HAS RULED (2026-11-19: each was measured coming back two ways, or wrong): "
-    "A BAND WITH A PUBLISHED CONSTRUCTION IS NEVER REPLACED BY ANOTHER DEVIATION. VWAP's bands are the volume-weighted deviation of price around VWAP since its anchor; a regression channel's bands are the deviation of price around the regression line. Neither is a deviation of the close over N bars, and a formula here cannot hold either: say so (unsupported) and offer the line itself (the VWAP, the regression line). For VWAP's bands, also say that UCT's built-in Session VWAP in the Indicators list draws them (its Std dev bands setting). Never draw another deviation under that name. "
+    "" + VWAP_BANDS_RULE + ""
     "\"More than X\" and \"above X\" are STRICT (>); \"at least X\" and \"X or more\" are >=. "
     + STRICT_WORDS_RULE +
     "\"Volume above average\" with no length named is volume above its 50-bar simple average, UCT's usual: say so in `assumptions`. "
@@ -1748,7 +1806,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * If the request needs something not offered here, emit no ops, set "
     "disposition unsupported and say so plainly in `reply`. Never substitute "
     "something different.\n"
-    + DISCLOSED_STAND_IN_RULE +
+    + DISCLOSED_STAND_IN_RULE + CHART_SYMBOL_RULE +
     "  * A phrase listed under `not_in_vocabulary` in <uct_language_notes> is not "
     "one of UCT's functions or concepts: you may DISCUSS it in an answer, never "
     "author with it, and never build a look-alike under its name.\n"
@@ -4863,6 +4921,21 @@ def check_unit_scales(envelope: Mapping[str, Any]) -> None:
             f"{factor}), and say in `reply` which unit the line is in.")
 
 
+def check_own_data_units(envelope: Mapping[str, Any], view: Any = None) -> None:
+    """⭐⭐ (2026-12-02, hidden set H14) A MEMBER'S OWN JOURNAL SERIES IS NEVER A PRICE. "A line at my average cost, from
+    my broker" was built as an "Avg cost" line over the candles from MY:OWN_ENTRIES / MY:OWN_EXITS, which are COUNTS:
+    it sat at about 1. Every own-data series has a unit (`member_own_data.UNITS`) and none is a price; one added to,
+    compared with, drawn over or labelled as a price is refused (`own_data_units.envelope_problems`, the rule the
+    JavaScript lane keeps too). A UNIT gate: hard on every attempt (never `SOFT_GATES`). ``view`` is the bench: an edit
+    is judged on the indicator as the patch leaves it (its placement, markers, hidden lines; review of #3793, F3)."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    from api.services import own_data_units                       # noqa: PLC0415
+    found = own_data_units.envelope_problems(envelope, view)
+    if found:
+        raise _Refused("envelope:own-data-not-a-price", own_data_units.repair(found, "formula"))
+
+
 def _chart_tf(chart: Any) -> str:
     tf = str((chart or {}).get("tf") or "D").strip().upper() if isinstance(chart, Mapping) else "D"
     return {"1D": "D", "1W": "W", "1M": "M", "": "D"}.get(tf, tf)
@@ -7858,6 +7931,103 @@ _PRESENTATION_WORDS = re.compile(
 def customises_presentation(message: Any) -> bool:
     """Does the request change how something is DRAWN (colour, style, levels, shading)?"""
     return isinstance(message, str) and bool(_PRESENTATION_WORDS.search(message))
+
+
+#: ⭐⭐ (2026-12-02, variety set, a sealed run) A COMPOUND ASK IS NOT THE BUILT-IN. "<built-in> with <part> and <part>" was
+#: answered by the name gate with the stock built-in, which draws none of the parts asked for. The built-in route is for
+#: a request the built-in covers WHOLE: its bare name, its settings numbers, a placement. A PART JOINED TO THE NAME ("with
+#: a signal line and arrows on the crosses") makes it the member's own build: no offer, and the script turn builds it,
+#: starting from the built-in's formula where UCT holds one (`customised_built_in`, as for a changed look).
+#: ⛔ READ ONLY THE WORDS ABOUT THE PART: a joining word, then (past at most three words: an article, a number, an
+#: adjective) a part noun from the closed list below. A part the built-in's own name or setting already names ("ATR
+#: Bands with 2 bands", "Session VWAP with its bands") is the built-in's own and keeps the route.
+_PART_JOINER = r"\b(?:with|plus|and|also|along\s+with|together\s+with|including)\s+"
+_PART_NOUN = (r"(?:signal\s+lines?|signals?|arrows?|markers?|alerts?|labels?|cross(?:es|overs?)?|mid\s*lines?|"
+              r"middle\s+lines?|moving\s+averages?|averages?|emas?|smas?|bands?|channels?|clouds?|fills?|shading|"
+              r"backgrounds?|tables?|dots?|histograms?|divergences?|levels?|zones?|thresholds?|highlights?|"
+              r"trend\s*lines?)")
+_COMPOUND_PART = re.compile(_PART_JOINER + r"(?:[\w.%/-]+\s+){0,3}?(" + _PART_NOUN + r")\b", re.I)
+
+
+#: ⭐⭐ (review of #3798) WHAT A BUILT-IN DRAWS BEYOND THE WORDS OF ITS NAME AND ITS `what`, by entry id: a part named
+#: here is the built-in's own ("UCT RS Exit Warnings with markers": its warnings ARE markers; "Bollinger %B with levels
+#: at 0 and 1": it draws those levels). Words, stemmed as `_part_stem` stems them.
+BUILT_IN_PARTS: Mapping[str, Tuple[str, ...]] = {
+    "builtin_uct_rs_exit_warnings": ("marker", "signal", "label", "arrow", "dot"),
+    "builtin_bollinger_percent_b": ("level", "line"),
+    "rs_phases": ("shade", "background", "highlight", "zone"),
+    "mansfield_relative_strength": ("level", "line"),
+}
+
+
+def _part_stem(word: str) -> str:
+    """One stem per part word: shade / shaded / shading are one part, and a plural is its singular."""
+    w = word.lower()
+    return "shade" if w.startswith("shad") else w.rstrip("s")
+
+
+#: ⭐⭐ (re-review of #3798, L3) the levels a built-in draws itself, by entry id: "levels at 0.2 and 0.8" on %B are the
+#: member's own numbers (a custom build), "levels at 0 and 1" are the built-in's
+BUILT_IN_LEVELS: Mapping[str, Tuple[float, ...]] = {
+    "builtin_bollinger_percent_b": (0.0, 1.0),
+    "mansfield_relative_strength": (0.0,),
+}
+_LEVELS_AT = re.compile(r"\b(?:levels?|lines?|guide\s*lines?)\s+(?:at|of)\s+(-?\d+(?:\.\d+)?(?:\s*(?:,|and|&|/|or)\s*"
+                        r"-?\d+(?:\.\d+)?)*)", re.I)
+
+
+def _built_in_parts(entry: Any) -> Tuple[List[str], set]:
+    """What a built-in draws: the stems of its names, its setting and its `what` IN ORDER (a phrase of several words is
+    matched whole against them), and every one of those stems with `BUILT_IN_PARTS` as a set (one word)."""
+    e = entry if isinstance(entry, Mapping) else {}
+    b = named_indicators.built_in(e) or {}
+    setting = named_indicators.built_in_setting(e) or {}
+    own = " ".join(str(x) for x in (e.get("name"), b.get("name"), b.get("what"), setting.get("label")) if x)
+    seq = [_part_stem(w) for w in re.findall(r"[A-Za-z]+", own)]
+    return seq, set(seq) | set(BUILT_IN_PARTS.get(e.get("id"), ()))
+
+
+def _beyond_built_in(words: str, parts: Tuple[List[str], set]) -> bool:
+    """Do the part words name something the built-in does not draw? One word is looked up; a phrase ("signal line",
+    "trend line") must appear WHOLE in what the built-in draws, never by one shared word ("line"). "at" says nothing."""
+    seq, words_set = parts
+    stems = [_part_stem(w) for w in re.findall(r"[A-Za-z]+", words) if w.lower() != "at"]
+    if not stems:
+        return False
+    if len(stems) == 1:
+        return stems[0] not in words_set
+    n = len(stems)
+    return not any(seq[i:i + n] == stems for i in range(len(seq) - n + 1))
+
+
+def _numbers_beyond_built_in(message: str, entry: Any) -> bool:
+    """Does the request name levels at numbers the built-in does not draw ("levels at 0.2 and 0.8" on %B)?"""
+    own = set(BUILT_IN_LEVELS.get((entry or {}).get("id") if isinstance(entry, Mapping) else None, ()))
+    for m in _LEVELS_AT.finditer(message):
+        if any(float(n) not in own for n in re.findall(r"-?\d+(?:\.\d+)?", m.group(1))):
+            return True
+    return False
+
+
+def asks_more_than_built_in(message: Any, entry: Any) -> bool:
+    """Does the request join a PART to a built-in's name that the built-in does not draw? (`_COMPOUND_PART`, read
+    against `_built_in_parts`: what the built-in itself draws keeps the built-in)."""
+    if not isinstance(message, str):
+        return False
+    parts = _built_in_parts(entry)
+    return (any(_beyond_built_in(m.group(1), parts) for m in _COMPOUND_PART.finditer(message))
+            or _numbers_beyond_built_in(message, entry))
+
+
+def customises_beyond_built_in(message: Any, entry: Any) -> bool:
+    """Does the request change how the built-in is DRAWN in a way it does not draw itself? A level or a shade the
+    built-in draws ("Bollinger %B with levels at 0 and 1", "RS Phases with shading") is its own; a colour, a style or a
+    histogram is the member's own (`customises_presentation`, read per word)."""
+    if not isinstance(message, str):
+        return False
+    parts = _built_in_parts(entry)
+    return (any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))
+            or _numbers_beyond_built_in(message, entry))
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:
@@ -12100,7 +12270,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             is_built_in = named_indicators.built_in(first) is not None
             # (a built-in asked for with its look changed is not offered: it is the member's own, built by the
             # script turn -- `customised_built_in`)
-            customised = is_built_in and customises_presentation(message)
+            customised = is_built_in and (customises_beyond_built_in(message, first)   # (#3798 review) a look it lacks
+                                          or asks_more_than_built_in(message, first))   # (variety set) a compound ask
             return {"refusal": {"ok": False, "gate": NAMED_BUILT_IN_GATE if is_built_in else NAMED_UNCHECKED_GATE,
                                 "reason": named_indicators.their_number(message, first, False) or named_indicators.way_forward(first),
                                 "not_understood": not_understood, "unavailable": unavailable},
@@ -12808,11 +12979,16 @@ OWN_DATA_REQUEST_RULE = (
     "the member is asking about their OWN trades or journal. Build it from `own_data_reads` (read as sym(<ticker>, "
     "close)): a session with an entry is sym('MY:OWN_ENTRIES', close) > 0 (a buy or a short opened that session), an "
     "exit sym('MY:OWN_EXITS', close) > 0, the shares held sym('MY:OWN_SHARES', close), the average R "
-    "sym('MY:OWN_AVG_R', close). Never write a script or settings the member types their trades into, and never say "
-    "their journal cannot be read here: it can. What the journal does NOT serve as a series is each trade's PRICES "
-    "(entry, exit, stop, cost basis), its win or loss and its win rate. When the request needs one of those, build "
-    "nothing in its place: answer `unsupported` and say in `reply` which of those facts UCT does not serve, and name "
-    "the journal series it does read (entries, exits, shares held, alerts fired, average R) as what can be built")
+    "sym('MY:OWN_AVG_R', close), the win rate sym('MY:OWN_WINRATE', close). Never write a script or settings the "
+    "member types their trades into, and never say their journal cannot be read here: it can. "
+    # ⭐⭐ (2026-12-02, hidden set H14) the series are counts, shares, dollars, R and percents: never a price
+    "Every journal series is a count, shares, dollars of profit or loss, an R multiple or a percent, NEVER a price: "
+    "what the journal does NOT serve as a series is any trade's PRICE (entry, exit, stop, fill, cost basis, average "
+    "cost), and UCT cannot read the member's broker account. When the request needs one of those prices, never stand a "
+    "journal series in for it: answer `unsupported` and say in `reply` which price UCT does not serve, naming the "
+    "journal series it does read (entries, exits, shares held, alerts fired, P&L, win rate, average R) as what can be "
+    "built; or, for one price the member knows (their average cost), build a setting they type it into, drawn only "
+    "once filled, and say in `reply` that UCT cannot read their broker's average cost")
 
 
 def own_data_ask(message: Any) -> bool:
@@ -13308,6 +13484,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] softened %s on attempt=%d", ",".join(softened), attempts)
                 trace["softened"] = ",".join(softened)
             check_unwired_inputs(envelope, view)               # a setting it adds is read by a formula (hidden set)
+            check_own_data_units(envelope, view)               # a journal series is never a price, on the bench (H14)
             envelope, claims_cut = mend_adjustable_claims(envelope, view)   # a false "adjustable" sentence is cut
             if claims_cut:
                 logger.info("[converse] mended %s on attempt=%d", MEND_ADJUSTABLE_CLAIM, attempts)

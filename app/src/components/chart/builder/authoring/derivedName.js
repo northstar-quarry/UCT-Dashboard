@@ -552,7 +552,20 @@ export function namingSnapshot(model) {
       || OLDER_WORDINGS.some((w) => model.name === formulaDefName(model, w)),
     libraryTitle: libraryTitleOf(model),
     rows,
+    // ⭐⭐ (2026-12-02, variety set) each row's maths as it stood, so a change that only TOOK OUTPUTS AWAY is known
+    trees: new Map(model.rows.map((r) => [r.key, r.ast ? JSON.stringify(r.ast) : null])),
   }
+}
+
+// ⭐⭐ (2026-12-02, variety set, a sealed run) A REMOVAL KEEPS THE LIBRARY TITLE. "Take out the X and Y lines" on a library
+// indicator replaced its name with one derived from the lines left: the lines that are left can stop being recognised
+// as the entry on their own (a ribbon's lines are read together; a line several outputs share is none alone), so the
+// title read as "no longer held" and gave way to the maths. Nothing was edited: every row left is the library's own
+// maths, unchanged. A change that only removed outputs (no row's tree changed, none added) never loses the claim.
+function onlyRemovedOutputs(model, before) {
+  if (!before || !(before.trees instanceof Map)) return false
+  const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
+  return rows.length > 0 && rows.every((r) => before.trees.has(r.key) && before.trees.get(r.key) === JSON.stringify(r.ast))
 }
 
 /**
@@ -567,7 +580,7 @@ export function applyDerivedNaming(model, before, explicit) {
   // ── the definition's name ──
   // the title named a library indicator the definition held, and no longer holds: it follows the maths
   const claimLost = !explicit.renamedDefinition && !!before && !!before.libraryTitle
-    && model.name === before.name && !heldLibraryIndicator(model, before.libraryTitle)
+    && model.name === before.name && !onlyRemovedOutputs(model, before) && !heldLibraryIndicator(model, before.libraryTitle)
   const nameIsAuto = !explicit.renamedDefinition && (!before || before.nameAuto || claimLost)
   if (nameIsAuto) {
     const next = derivedDefName(model)
