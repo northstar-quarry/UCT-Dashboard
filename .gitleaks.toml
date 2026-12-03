@@ -27,6 +27,14 @@
 # in the file on 2026-11-23: every one is [a-z0-9_], max 24 chars. So a mixed-case, hyphenated or
 # punctuated value is still reported, any other field is still reported, and every other file in
 # the repo is scanned by every default rule.
+#
+# THIRD narrow allowlist, owner-approved 2026-12-03 in chat ("yes", PR #3825): the Breadth page's metric
+# registries. Rows like `{ key: 'pct_above_50sma', ... }` and checks like `levelKey === 'pct_above_50sma'` read
+# to the generic-api-key rule as a credential: PR #3825 hit 9 false positives, every one a `key` holding a
+# % above-moving-average metric name. Scope (condition = AND, regexTarget = "match"): files under
+# app/src/pages/breadth/, AND a finding whose ENTIRE matched text is a `...key` name, `:` or `===`, and
+# `pct_above_<N>sma|ema` in quotes. Any other value in those files, and every other file in the repo, is still
+# scanned by every default rule.
 
 [extend]
 useDefault = true
@@ -44,3 +52,10 @@ condition = "AND"
 paths = ['''^app/src/agent/__fixtures__/program/scores/screener-fields\.json$''']
 regexTarget = "match"
 regexes = ['''^key"\s*:\s*"[a-z0-9_]{1,60}"$''']
+
+[[allowlists]]
+description = "Breadth metric registries: a pct_above_<N>sma/ema metric name in a key field, not a credential"
+condition = "AND"
+paths = ['''^app/src/pages/breadth/''']
+regexTarget = "match"
+regexes = ['''(?i)^[a-z_.]{0,40}key\s*(:|===?)\s*'pct_above_[0-9]{1,3}(sma|ema)'?$''']
