@@ -2292,9 +2292,16 @@ def _run_snapshot_resume() -> None:
             # The rows are now a complete build, so the two after-steps that need one run here too.
             # Before 12-02 they did not: with web redeployed through 03:00 ET most nights, the history
             # archive had never written a single nightly session (each day reached the archive only
-            # from the worker's rebuild, two sessions later).
-            _record_screen_membership("resume")
-            _archive_screener_history("resume")
+            # from the worker's rebuild, two sessions later). "Caught up" only says every row was
+            # touched; the nightly's own test also refuses OLD prices (a failed settled-bars fetch,
+            # under 95% of rows on the session), which would record membership on stale prices and
+            # archive the previous session over its good file. So the same test gates them here.
+            short = _nightly_shortfall(stats)
+            if short is None:
+                _record_screen_membership("resume")
+                _archive_screener_history("resume")
+            else:
+                print(f"[scheduler] screener snapshot resume: membership + history archive skipped ({short})")
     except Exception as e:  # noqa: BLE001
         print(f"[scheduler] screener snapshot resume error: {type(e).__name__}: {e}")
 

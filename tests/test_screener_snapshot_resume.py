@@ -113,6 +113,30 @@ def test_a_refused_run_does_not_archive(monkeypatch):
     assert post == []
 
 
+def test_a_catch_up_on_old_prices_runs_the_cheap_steps_but_not_membership_or_the_archive(monkeypatch):
+    # Every row touched, but the settled bars could not be fetched: the rows hold the previous
+    # session's prices. Archiving them would overwrite that session's file as "nightly".
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0],
+                       result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
+                               "settled_bars": {"session": 20261110, "error": "timeout"}})
+    assert calls == [(9230, 20261110)]
+    assert post == ["dist", "curve"]
+
+
+def test_a_catch_up_with_most_rows_on_an_older_session_does_not_archive(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0],
+                       result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
+                               "settled_bars": {"session": 20261110, "current_rows": 1500}})
+    assert post == ["dist", "curve"]
+
+
+def test_CONTROL_a_catch_up_on_current_prices_archives(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0],
+                       result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
+                               "settled_bars": {"session": 20261110, "current_rows": 9200}})
+    assert post == ["dist", "curve", "membership:resume", "archive:resume"]
+
+
 def test_the_archive_runs_in_its_own_process_and_honours_its_switch(monkeypatch):
     import subprocess
     import api.main as main
