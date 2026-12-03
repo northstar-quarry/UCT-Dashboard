@@ -159,6 +159,17 @@ def current_readings(message: Any, vocabulary: Optional[Mapping[str, Mapping[str
     return out
 
 
+def build_of(row: Mapping[str, Any]) -> str:
+    """⭐⭐ (live verify of #3712, T111) What the model is handed to build: the row's words and, for a row with a `tree`,
+    that tree printed as the formula it writes. The tree is the authority: the prose said "within 60 bars" and "a higher
+    high between them" and was built as two checks that always pass (a bars-since of the newest pivot, always 0; the
+    highest high of 60 bars over the lows, always above them)."""
+    if not row.get("tree"):
+        return str(row["build"])
+    from api.services import definition_concierge                 # noqa: PLC0415
+    return f"{row['build']}. Exactly: {definition_concierge.formula_for(row['tree'])}"
+
+
 def readings(message: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Every stated reading a request names: the listed words, a bare ratio, the current levels."""
     text = str(message or "")
@@ -166,7 +177,7 @@ def readings(message: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]]
     for row in load().get("readings") or []:
         m = re.search(row["match"], text, re.I)
         if m and not (row.get("unless") and re.search(row["unless"], text, re.I)):
-            out.append({**row, "wrote": m.group(0), "words": [row["match"]]})
+            out.append({**row, "build": build_of(row), "wrote": m.group(0), "words": [row["match"]]})
     ratio = ratio_reading(text)
     if ratio:
         out.append(ratio)
@@ -293,6 +304,11 @@ def _built_with(r: Mapping[str, Any], trees: List[Any]) -> bool:
     if r.get("reads"):
         syms = {str(n.get("value")).upper() for n in nodes if n.get("type") == "sym"}
         return all(str(t).upper() in syms for t in r["reads"][:1 if r["id"].startswith("current:") else None])
+    if r.get("tree"):
+        # ⭐⭐ (review of #3751) a reading with ONE tree is built only when that tree is: a double bottom built with the
+        # member's 10% rally (or the model's own numbers) is never told it was read with the stated 5%
+        key = json.dumps(r["tree"], sort_keys=True)
+        return any(json.dumps(n, sort_keys=True) == key for n in nodes)
     calls = {n.get("name") for n in nodes if n.get("type") == "call"}
     return bool(set(r.get("holds") or ()) & calls)
 

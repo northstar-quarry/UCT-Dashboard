@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
+import { afterPaint } from '../../../utils/afterPaint'
 
 // Timeframe buttons + the more-timeframes chevron. Owns only the menu's
 // open/anchor state; favorites and custom intervals are the host's.
@@ -22,6 +23,11 @@ const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: 
 export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
+  // the pick's deferred close (below): a chevron press inside its frame, or the bar leaving, cancels it, so a reopen made
+  // in that window stays open
+  const pendingCloseRef = useRef(null)
+  const cancelPendingClose = () => { pendingCloseRef.current?.(); pendingCloseRef.current = null }
+  useEffect(() => cancelPendingClose, [])
   return (
     // data-guide: stable targets for UCT Agent's product guide (agent/guide/registry.js) — no behaviour
     <div ref={rootRef} className={styles.tfBar}>
@@ -50,7 +56,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             title="More timeframes"
             aria-label="More timeframes"
             data-guide="chart.timeframeMore"
-            onClick={(e) => { markRum(RUM_MENU); setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
+            onClick={(e) => { cancelPendingClose(); markRum(RUM_MENU); setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
           >
             <svg width="9" height="6" viewBox="0 0 10 6" aria-hidden="true">
               <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -61,7 +67,15 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
       {showMenu && open && (
         <TimeframeMenu
           tf={tf}
-          onSelect={(code) => { markRum(RUM_TF); onTf(code); setOpen(false) }}
+          // ⚡ (2026-12-02, the timeframe press: cloud rig 46967344880) THE MENU CLOSES AFTER THE FRAME THAT SHOWS THE PICK.
+          // Closed in the press, its ~134-element portal left the document in the commit the member waits on (removeChild
+          // ~5 ms and the removal's own style and layout in the press frame at 4x CPU); one frame later it is the same close,
+          // off the press. A pick that lands while the menu is gone is a no-op close.
+          onSelect={(code) => {
+            markRum(RUM_TF); onTf(code)
+            cancelPendingClose()
+            pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
+          }}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}
