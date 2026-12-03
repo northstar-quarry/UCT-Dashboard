@@ -378,3 +378,82 @@ def test_B2_no_shift_is_a_shift_of_zero_and_is_the_checked_formula(conv):
     flat = {"jaw_shift": 0, "teeth_shift": 0, "lips_shift": 0}
     lines = [{"key": o["key"], "label": o["label"], "tree": ni.tree_at(o, flat)} for o in e["outputs"]]
     conv.check_named(patch(create(lines)), None, [e])
+
+
+
+# ═══ 5. (re-review 2 of #3817) ONE formula per build; the checked one is preferred; the Gator's lower line ═══════════
+
+def _mixed(words, entry_id, take_variant):
+    """A build with some lines of the member's variant and the others of UCT's checked formula."""
+    v = conv_named(words)[0]
+    e = ni.entry(entry_id)
+    lines = []
+    for vo, eo in zip(v["outputs"], e["outputs"]):
+        o = vo if eo["key"] in take_variant else eo
+        lines.append({"key": o["key"], "label": o["label"], "tree": o["tree"]})
+    return v, lines
+
+
+def conv_named(words):
+    from api.services import definition_conversation as dc_
+    return dc_.understand_turn(words, CHART)["named"]
+
+
+@pytest.mark.parametrize("words,entry_id,take", [
+    ("elder impulse system using sma", "elder_impulse_system", {"green"}),       # green on SMA 13, red / blue on EMA 13
+    ("gator oscillator using sma", "gator_oscillator", {"upper"}),               # upper on SMA, lower on RMA
+])
+def test_R1_a_build_mixing_the_variant_and_the_checked_formula_is_refused(conv, words, entry_id, take):
+    v, lines = _mixed(words, entry_id, take)
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create(lines, placement=_placement(v))), None, [v])
+    assert caught.value.gate == conv.NAMED_GATE and "never some of each" in caught.value.detail
+    # CONTROL: all lines of either one pass
+    conv.check_named(patch(create(_whole(v), placement=_placement(v))), None, [v])
+    conv.check_named(patch(create(_whole(ni.entry(entry_id)), placement=_placement(v))), None, [v])
+
+
+@pytest.mark.parametrize("words,entry_id", [
+    ("williams alligator using ema 8", "williams_alligator"),                    # the variant changes the teeth only
+    ("gator oscillator using sma 5", "gator_oscillator"),                        # the variant changes the lips only
+    ("the alligator line times 3 using ema 8", "williams_alligator"),
+])
+def test_R2_a_fully_checked_build_is_said_as_uct_checked_on_every_line(conv, words, entry_id):
+    named = conv_named(words)
+    assert named and named[0].get("variant"), named
+    e = ni.entry(entry_id)
+    built = patch(create(_whole(e), placement=_placement(e)))
+    conv.check_named(built, None, named)
+    notes = conv.named_notes(built, None, named)
+    assert notes and all(n["text"].startswith("Built to UCT's checked formula") for n in notes), notes
+    chosen, _problem = conv.chosen_alternative(named[0], built, None, [])
+    assert chosen is ni.entry(entry_id)
+
+
+def test_R3_the_checked_gators_lower_line_is_said_with_teeth_and_lips(conv):
+    e = ni.entry("gator_oscillator")
+    notes = conv.named_notes(patch(create(_whole(e), placement="pane")), None, [e])
+    lower = next(n["text"] for n in notes if n["output"] == "lower")
+    assert "teeth length 8, teeth shift 5, lips length 5, lips shift 3" in lower and "jaw" not in lower, notes
+
+
+def test_R4_a_scale_written_before_the_line_is_the_same_variant(conv):
+    named = conv_named("market facilitation index times 100000")
+    e = ni.entry("market_facilitation_index")
+    line = op("*", N(100000), e["outputs"][0]["tree"])
+    built = patch(create([{"key": "mfi", "label": "Market Facilitation Index", "tree": line}], placement="pane"))
+    conv.check_named(built, None, named)
+    (note,) = conv.named_notes(built, None, named)
+    assert note["text"].startswith("Built as your variant of Market Facilitation Index"), note
+
+
+def test_R2_a_line_both_formulas_share_is_said_as_uct_checked(conv):
+    """Under "gator oscillator using sma 5" the variant changes the lower line only: an upper line alone is BOTH the
+    checked formula and the variant, and it is said as UCT's checked one (the checked entry is preferred)."""
+    named = conv_named("gator oscillator using sma 5")
+    e = ni.entry("gator_oscillator")
+    upper = next(o for o in e["outputs"] if o["key"] == "upper")
+    built = patch(create([{"key": "upper", "label": upper["label"], "tree": upper["tree"]}], placement="pane"))
+    conv.check_named(built, None, named)
+    (note,) = conv.named_notes(built, None, named)
+    assert note["text"].startswith("Built to UCT's checked formula"), note

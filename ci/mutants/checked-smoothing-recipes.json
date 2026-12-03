@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Checked smoothing recipes (2026-12-03): five catalogue-only names become checked library entries (the SuperSmoother, the Elder Impulse System, the Williams Alligator, the Gator Oscillator, the Market Facilitation Index), each held by check_named to its originator's formula: the checked tree passes and one lookalike (an EMA for Williams' SMMA, ...) is refused. Each entry, taken out of the library, must turn its own rail red. Review of #3817: a variant asked for by name (an average kind, a source, a scale) is built as the member's own and held to exactly that change (VR-1..3); Elder's blue is false on warm-up bars (VR-4); the bare names alligator and gator (VR-5); the Alligator's keyed lines bind by key, door and window (VR-6, VR-7); a shift of 0 (VR-8). Re-review of #3817: a read variant ALLOWS its build and never demands it, the checked formula always passes (VR-9); an average added on the chart and a bare 'simple' are no variant (VR-10, VR-11).",
+ "about": "Checked smoothing recipes (2026-12-03): five catalogue-only names become checked library entries (the SuperSmoother, the Elder Impulse System, the Williams Alligator, the Gator Oscillator, the Market Facilitation Index), each held by check_named to its originator's formula: the checked tree passes and one lookalike (an EMA for Williams' SMMA, ...) is refused. Each entry, taken out of the library, must turn its own rail red. Review of #3817: a variant asked for by name (an average kind, a source, a scale) is built as the member's own and held to exactly that change (VR-1..3); Elder's blue is false on warm-up bars (VR-4); the bare names alligator and gator (VR-5); the Alligator's keyed lines bind by key, door and window (VR-6, VR-7); a shift of 0 (VR-8). Re-review of #3817: a read variant ALLOWS its build and never demands it, the checked formula always passes (VR-9); an average added on the chart and a bare 'simple' are no variant (VR-10, VR-11). Re-review 2 of #3817: ONE alternative per build, a mixed build refused (VR-12); the checked entry preferred whenever it covers the build (VR-13); a line at the root read before one found inside (VR-14).",
  "mutants": [
   {
    "id": "SR-1",
@@ -123,8 +123,8 @@
    "id": "VR-9",
    "mutant": "a read variant DEMANDS its build: UCT's checked formula is refused when variant words are read",
    "file": "api/services/definition_conversation.py",
-   "from": "    return [base, e] if base is not None else [e]\n",
-   "to": "    return [e]\n",
+   "from": "    out = [base] if base is not None else []\n    out.append(e)\n",
+   "to": "    out = []\n    out.append(e)\n",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"VARIANT_ALLOWS\"",
    "expectRed": "test_VARIANT_ALLOWS_never_demands_the_checked_formula_still_passes_and_is_said_as_checked"
   },
@@ -145,6 +145,33 @@
    "to": "_WORDY = r\"(simple|exponential|weighted|hull|wilder(?:'?s)?)\"",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"words_that_change_no_component\"",
    "expectRed": "simple settings"
+  },
+  {
+   "id": "VR-12",
+   "mutant": "a MIXED build passes (some lines of the variant, the rest of the checked formula)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if others and any(holds(tree, y) for y in others) and not holds(tree, x):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"R1_a_build_mixing\"",
+   "expectRed": "test_R1_a_build_mixing_the_variant_and_the_checked_formula_is_refused"
+  },
+  {
+   "id": "VR-13",
+   "mutant": "the checked entry is not preferred: a fully checked build is said as the member's variant",
+   "file": "api/services/definition_conversation.py",
+   "from": "    out = [base] if base is not None else []\n    out.append(e)\n",
+   "to": "    out = [e]\n    if base is not None:\n        out.append(base)\n",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"R2_a\"",
+   "expectRed": "test_R2_a_line_both_formulas_share_is_said_as_uct_checked"
+  },
+  {
+   "id": "VR-14",
+   "mutant": "a line found inside before one at the root: the Gator's lower line said with the upper's settings",
+   "file": "api/services/definition_conversation.py",
+   "from": "                (g for find in (named_indicators.output_at, named_indicators.output_in) for r in named_readings(tree)\n",
+   "to": "                (g for find in (named_indicators.output_in, named_indicators.output_at) for r in named_readings(tree)\n",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"R3_the_checked_gators_lower_line\"",
+   "expectRed": "test_R3_the_checked_gators_lower_line_is_said_with_teeth_and_lips"
   }
  ]
 }

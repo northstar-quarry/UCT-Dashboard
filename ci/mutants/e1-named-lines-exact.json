@@ -6,8 +6,8 @@
    "id": "N1",
    "mutant": "rule 1 gone: a line named for the indicator may be anything that holds it",
    "file": "api/services/definition_conversation.py",
-   "from": "            if want and not at_root(tree, e, want):",
-   "to": "            if False:",
+   "from": "        if want and not root(tree, x, {o[\"key\"] for o in want}):",
+   "to": "        if False:",
    "rail": "python -m pytest tests/test_named_lines_exact.py -q",
    "expectRed": "test_an_altered_named_signal_is_refused"
   },
@@ -15,8 +15,8 @@
    "id": "N2",
    "mutant": "rule 2 gone: a patch whose only line wraps the checked formula passes",
    "file": "api/services/definition_conversation.py",
-   "from": "        if any(at_root(tree, e, e[\"outputs\"]) for _k, _l, tree in lines):",
-   "to": "        if True:",
+   "from": "    if any(root(t, x) for t in existing) or any(root(tree, x) for _k, _l, tree in lines):",
+   "to": "    if any(root(t, x) for t in existing) or True:",
    "rail": "python -m pytest tests/test_named_lines_exact.py -q",
    "expectRed": "test_the_double_smoothed_wrap_alone_is_refused_whatever_it_is_called"
   },
@@ -24,8 +24,8 @@
    "id": "N3",
    "mutant": "a condition over the named line refused like a line (the exemption gone)",
    "file": "api/services/definition_conversation.py",
-   "from": "        if holding and all(_is_condition_tree(t) for t in holding):",
-   "to": "        if False:",
+   "from": "    if holding and all(_is_condition_tree(t) for t in holding):",
+   "to": "    if False:",
    "rail": "python -m pytest tests/test_named_lines_exact.py -q",
    "expectRed": "test_a_condition_over_the_named_line_passes"
   },
@@ -42,8 +42,8 @@
    "id": "N5",
    "mutant": "the line the chart already draws not counted (a wrap beside it refused)",
    "file": "api/services/definition_conversation.py",
-   "from": "        if any(at_root(t, e, e[\"outputs\"]) for t in _view_trees(view)):",
-   "to": "        if False:",
+   "from": "    if any(root(t, x) for t in existing) or any(root(tree, x) for _k, _l, tree in lines):",
+   "to": "    if any(root(tree, x) for _k, _l, tree in lines):",
    "rail": "python -m pytest tests/test_named_lines_exact.py -q",
    "expectRed": "test_a_wrap_beside_the_line_the_chart_already_draws_passes"
   },
@@ -58,10 +58,10 @@
   },
   {
    "id": "N7",
-   "mutant": "the exact-line check never called from check_named",
+   "mutant": "the exact-line checks never run (re-review 2 of #3817: they live in `_alternative_problem`, read by check_named)",
    "file": "api/services/definition_conversation.py",
-   "from": "    check_named_lines_exact(envelope, view, named, inputs)",
-   "to": "    pass",
+   "from": "    def holds(tree: Any, y: Mapping[str, Any]) -> bool:\n",
+   "to": "    return None\n\n    def holds(tree: Any, y: Mapping[str, Any]) -> bool:\n",
    "rail": "python -m pytest tests/test_named_lines_exact.py -q",
    "expectRed": "test_the_double_smoothed_wrap_alone_is_refused_whatever_it_is_called"
   },

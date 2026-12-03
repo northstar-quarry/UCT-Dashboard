@@ -662,8 +662,12 @@ def variant_entry(e: Mapping[str, Any], spec: Mapping[str, Any]) -> Dict[str, An
         if "source" in spec:
             tree = _replace(tree, SOURCE_TREES[spec["source"]["from"]], SOURCE_TREES[spec["source"]["to"]])
         if "scale" in spec and o.get("type") == "value":
-            tree = _o("*", tree, _n(spec["scale"]))
-            sites = {(0,) + p: k for p, k in sites.items()}
+            if spec.get("scale_left"):                 # (re-review 2 of #3817, R4) N * line, the same scale
+                tree = _o("*", _n(spec["scale"]), tree)
+                sites = {(1,) + p: k for p, k in sites.items()}
+            else:
+                tree = _o("*", tree, _n(spec["scale"]))
+                sites = {(0,) + p: k for p, k in sites.items()}
         new_sites: Dict[str, List[List[int]]] = {}
         for p, k in sorted(sites.items()):
             new_sites.setdefault(k, []).append(list(p))
