@@ -178,7 +178,8 @@ const jsxElementsNamed = (name) => [...walk(AST.program)].filter(
 const contains = (outer, inner) => inner.start > outer.start && inner.end < outer.end
 
 describe('⛔ so the chip strip must stay INSIDE the legend container', () => {
-  const legend = elementWithRef('legendRef')
+  // (2026-12-02) the legend element's ref is `legendRefCb`: it sets `legendRef` and writes the axis reserve on mount
+  const legend = elementWithRef('legendRefCb')
   const chips = jsxElementsNamed('IndicatorChip')
 
   it('every <IndicatorChip> is a DESCENDANT of the legend element', () => {

@@ -6,26 +6,31 @@
 //
 //   ◀ TOP     on the price axis at the highest candle's edge   → `scaleTime.topMargin`    (% of the price pane)
 //   ◀ BOTTOM  on the price axis at the lowest candle's edge    → `scaleTime.bottomMargin` (% of the price pane)
-//   ▲ RIGHT   on the time axis at the newest candle            → `scaleTime.rightMargin`  (bars to the price axis)
+//   ▲ RIGHT   on the bottom edge of the CANDLES' pane, under the newest candle → `scaleTime.rightMargin` (bars)
 //
-// Drag = live preview, release = save. Double-click a handle = back to Auto for that margin.
+// Drag = live preview, release = save. Double-click a handle = back to Auto for that margin. Right-click (a touch
+// long-press) = `onHandleMenu(which, x, y, doc)`: the host opens the arrow-color picker in the chart's own document.
+//
+// ⭐ ALWAYS ON SCREEN, IN AN INK FITTED TO THE CANVAS (owner 12-02: they were hard to see; "we should have it be standard
+// easier to see and fit whatever color the user has as their canvas settings"; the gap arrow "always in the price
+// pane"). Each arrow's ink is the canvas AT ITS OWN HEIGHT pushed to WCAG 4.5:1 (marginArrowInk.js), or the member's
+// `scaleTime.handleColor`; a halo in the local canvas color keeps it apart from candles and grid. Set = filled arrow,
+// Auto = outline. The inks are written as per-handle CSS vars (`--m-ink`, `--m-halo`), only when they change.
 //
 // ⭐ POSITIONS ARE WRITTEN TO THE DOM, NEVER THROUGH REACT STATE. They follow every pan, zoom and crosshair move,
 // and the chart's switch budget is 40 ms: a React render per mouse move on a 23k-line host is exactly the cost
 // that budget exists to keep out. One rAF-throttled `place()` reads the chart and moves three elements.
 //
-// ⛔ NO LAYOUT READ IN THE FRAME CHAIN, AND NO WORK FOR A CHART NOBODY POINTS AT (2026-12-02, cloud scoreboard
-// 46816861929: `getBoundingClientRect <- tick` was 12.2 s of self time inside 80 arrow presses, 27 s of forced style
-// and layout). `place()` ran two `getBoundingClientRect` in a frame on every range change, size change and pointer
-// move of every chart, the hidden double-buffer layers included: a symbol flip retargets the hidden chart, its range
-// changes, and the read forced the whole flip's style and layout inside the frame. Now:
-//   - the wrapper/container offsets are MEASURED (`measure()`, the one DOM read) only when a size changes (a
-//     ResizeObserver, whose callback runs after layout) and at a drag's start; `place()` uses the cached box plus
-//     the library's own numbers;
-//   - the handles are visible only while the chart is hovered or a handle is held (StockChart.module.css
-//     `.wrapper:hover .marginHandle`), so nothing is scheduled unless the pointer is over this chart or a drag is
-//     active, and never inside a hidden layer; the first `place()` after the pointer arrives catches up. A touch
-//     screen has no hover to wait for: there every SHOWN chart is followed, from the cached box;
+// ⛔ NO LAYOUT READ IN ANY FRAME (2026-12-02, cloud scoreboard 46816861929: `getBoundingClientRect <- tick` was 12.2 s of
+// self time inside 80 arrow presses, 27 s of forced style and layout). Always-on means EVERY chart is followed, the
+// hidden double-buffer layer included (so a revealed chart is already right, with no reveal signal to wait for), and
+// that is affordable only because `place()` reads no layout:
+//   - the wrapper/container offsets are MEASURED (`measure()`, the one DOM read) only by a ResizeObserver (whose callback
+//     runs after layout, and which reports every observed element once when observing starts) and at a drag's start;
+//     the observer is the chart's OWN window's (a popped-out chart lives in another realm: PoppedLayout.jsx), and a
+//     one-shot timer measures if no callback has come by then (never inside a frame); until a box exists nothing is
+//     placed and no frame is asked for;
+//   - `place()` uses the cached box plus the library's own numbers;
 //   - a `place()` whose inputs did not change writes nothing.
 // Railed: ChartMarginHandles.noLayoutRead.test.jsx.
 //
@@ -35,16 +40,23 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { marginFromPointer, gapFromPointer } from './chartMarginGeometry'
+import { marginInkFor, canvasAt } from './marginArrowInk'
 // ⛔ The chart's ONE frame chain: a hover may keep at most one animation frame request pending per page
 // (StockChart.hoverFrames.test.jsx, the wheel's late arrival). Never a private requestAnimationFrame here.
 import { sharedRaf, sharedCaf } from './adaptiveFrameLoop'
-import { HIDDEN_LAYER_SELECTOR } from './boardLayer'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+/** The gap handle's box height (StockChart.module.css `.marginHandleX`): its box ENDS on the candles' pane bottom. */
+const GAP_BOX_H = 20   // the arrow's 11 px row + the 9 px bar count under it (StockChart.module.css .marginHandleX/.marginGapLabel)
+const LONG_PRESS_MS = 450
+const LONG_PRESS_SLOP = 10
+/** No observer callback by then (a realm whose observer never reports): measure once, outside any frame. */
+const MEASURE_FALLBACK_MS = 250
 
 export default function ChartMarginHandles({
   styles, chartRef, containerRef, candleSeriesRef, mainPriceScale, ready,
   topPct, bottomPct, gapBars, onVerticalStart, onCommit,
+  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null,
 }) {
   const layerRef = useRef(null)
   const topRef = useRef(null)
@@ -55,15 +67,19 @@ export default function ChartMarginHandles({
   const dragRef = useRef(null)      // { which, ... } while a handle is held
   const placeRef = useRef(() => {})
   const boxRef = useRef(null)       // { ox, oy, h, left, top }: the container in the wrapper, and the wrapper on the page
-  const overRef = useRef(false)     // the pointer is over this chart
-  const touchRef = useRef(false)    // a screen with no hover, or a finger / pen has touched this chart
   const scrollRef = useRef(null)    // the page-scroll listener a held handle keeps
   const placedRef = useRef('')      // what the last place() wrote (its inputs, joined)
-  const saved = useRef({ topPct, bottomPct, gapBars })
-  useLayoutEffect(() => { saved.current = { topPct, bottomPct, gapBars } })
+  const inkRef = useRef({})         // the last ink written per handle
+  const labelRef = useRef('')       // the last bar count written
+  const pressRef = useRef(null)     // a touch long-press in progress: { timer, x, y }
+  const scheduleRef = useRef(null)  // the follow effect's one frame request (every reason to re-place shares it)
+  const saved = useRef({ topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor })
+  useLayoutEffect(() => { saved.current = { topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor } })
+  const menuRef = useRef(onHandleMenu)
+  useLayoutEffect(() => { menuRef.current = onHandleMenu })
 
-  // ⛔ THE ONE DOM READ. Called from the ResizeObserver (after layout, so it forces nothing), at a drag's start, and
-  // once by a place() that has no box yet. Never from a chart event or a pointer move.
+  // ⛔ THE ONE DOM READ. Called from the ResizeObserver (after layout, so it forces nothing) and at a drag's start.
+  // Never from a frame, a chart event or a pointer move.
   const measure = () => {
     const el = containerRef.current, layer = layerRef.current
     if (!el || !layer) return null
@@ -75,13 +91,12 @@ export default function ChartMarginHandles({
     return boxRef.current
   }
 
-  // Geometry of the candles' pane and the plot, in px relative to the layer (= the wrapper).
+  // Geometry of the candles' pane and the plot, in px relative to the layer (= the wrapper). Reads no layout.
   const geom = () => {
     const chart = chartRef.current, el = containerRef.current, layer = layerRef.current
-    if (!chart || !el || !layer) return null
+    const box = boxRef.current
+    if (!chart || !el || !layer || !box) return null
     try {
-      const box = boxRef.current || measure()
-      if (!box) return null
       const { ox, oy } = box
       const ts = chart.timeScale()
       const plotW = ts.width()
@@ -105,6 +120,19 @@ export default function ChartMarginHandles({
     } catch { return null }
   }
 
+  // The ink of a handle whose CENTER is `y` px down the chart container; written only when it changed.
+  const paintInk = (el, which, y, chartH, s) => {
+    const t = chartH > 0 ? y / chartH : 0
+    const top = s.canvasTop || '#0e0f0d'
+    const { ink, halo } = marginInkFor(canvasAt(top, s.canvasBottom || top, t), s.handleColor)
+    const last = inkRef.current[which]
+    if (last && last.ink === ink && last.halo === halo) return
+    inkRef.current[which] = { ink, halo }
+    el.style.setProperty('--m-ink', ink)
+    el.style.setProperty('--m-halo', halo)
+    el.dataset.ink = ink
+  }
+
   const place = () => {
     const g = geom()
     const t = topRef.current, b = botRef.current, r = gapRef.current
@@ -114,29 +142,35 @@ export default function ChartMarginHandles({
     const s = saved.current
     // nothing the handles show has moved since the last write (a pointer move over a still chart): write nothing
     const inputs = [g.ox, g.oy, g.chartH, g.plotW, g.axisW, g.timeH, g.paneTop, g.paneH, g.sm.top, g.sm.bottom, g.barSpacing, g.scrollPos,
-      d ? d.which : '', d ? d.value : '', s.topPct, s.bottomPct, s.gapBars].join('|')
+      d ? d.which : '', d ? d.value : '', s.topPct, s.bottomPct, s.gapBars, s.canvasTop, s.canvasBottom, s.handleColor].join('|')
     if (inputs === placedRef.current) return
     placedRef.current = inputs
     layerRef.current.removeAttribute('data-off')
     const top = d?.which === 'top' ? d.value : g.sm.top
     const bot = d?.which === 'bottom' ? d.value : g.sm.bottom
     const x = g.ox + g.plotW
-    t.style.transform = `translate(${x}px, ${g.oy + g.paneTop + top * g.paneH}px)`
-    b.style.transform = `translate(${x}px, ${g.oy + g.paneTop + (1 - bot) * g.paneH}px)`
+    const topY = g.paneTop + top * g.paneH
+    const botY = g.paneTop + (1 - bot) * g.paneH
+    const gapY = g.paneTop + g.paneH - GAP_BOX_H
+    t.style.transform = `translate(${x}px, ${g.oy + topY}px)`
+    b.style.transform = `translate(${x}px, ${g.oy + botY}px)`
     const gap = d?.which === 'gap' ? d.value : g.scrollPos
     const gx = g.plotW - (Number.isFinite(gap) ? gap : 0) * g.barSpacing - g.barSpacing / 2
-    r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + g.chartH - g.timeH}px)`
+    r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + gapY}px)`
+    paintInk(t, 'top', topY, g.chartH, s)
+    paintInk(b, 'bottom', botY, g.chartH, s)
+    paintInk(r, 'gap', gapY + GAP_BOX_H / 2, g.chartH, s)
     t.toggleAttribute('data-set', s.topPct != null)
     b.toggleAttribute('data-set', s.bottomPct != null)
     r.toggleAttribute('data-set', s.gapBars != null)
-    if (gapLabelRef.current) gapLabelRef.current.textContent = String(Math.max(0, Math.round(gap || 0)))
+    const label = String(Math.max(0, Math.round(gap || 0)))
+    if (gapLabelRef.current && label !== labelRef.current) { labelRef.current = label; gapLabelRef.current.textContent = label }
     const guide = guideRef.current
     if (guide) {
       if (d && d.which !== 'gap') {
-        const y = d.which === 'top' ? top * g.paneH : (1 - bot) * g.paneH
         guide.setAttribute('data-show', '')
         guide.style.width = `${g.plotW}px`; guide.style.height = '0px'
-        guide.style.transform = `translate(${g.ox}px, ${g.oy + g.paneTop + y}px)`
+        guide.style.transform = `translate(${g.ox}px, ${g.oy + (d.which === 'top' ? topY : botY)}px)`
         guide.removeAttribute('data-vert')
       } else if (d && d.which === 'gap') {
         guide.setAttribute('data-show', '')
@@ -150,96 +184,99 @@ export default function ChartMarginHandles({
   }
 
   useLayoutEffect(() => { placeRef.current = place })
-
-  // Somebody can see the handles: the pointer is over this chart or a handle is held, and the chart is not in a hidden
-  // layer (a flip can hide a chart under a resting pointer before any pointerleave arrives). Reads no layout.
-  // `:hover` is the stylesheet's own condition (`.wrapper:hover .marginHandle`): it is true for a pointer that was
-  // already over the chart when it mounted. ⛔ A TOUCH SCREEN HAS NO "POINTED AT": `:hover` sticks after a tap, so the
-  // handles stay on screen through a flick's glide, a rotation and a resize, and a first touch aimed at a handle must
-  // find it there. With no hover (or once a finger or pen has touched this chart) every shown chart is followed.
-  const wanted = () => {
-    const layer = layerRef.current
-    if (!layer) return false
-    if (!overRef.current && !dragRef.current && !touchRef.current) {
-      let hovered = false
-      try { hovered = !!layer.parentElement?.matches?.(':hover') } catch { /* */ }
-      if (!hovered) return false
-    }
-    return !layer.closest(HIDDEN_LAYER_SELECTOR)
-  }
-  const wantedRef = useRef(wanted)
   const measureRef = useRef(measure)
-  useLayoutEffect(() => { wantedRef.current = wanted; measureRef.current = measure })
+  useLayoutEffect(() => { measureRef.current = measure })
 
-  // Follow the chart WHILE IT IS POINTED AT: pan / zoom / resize, and any pointer move over it (a plain price-axis drag
-  // changes the margins with no chart event). ⛔ NOT `subscribeCrosshairMove`: StockChart's crosshair fan-out has
-  // exactly two subscribers (the legend's and the hovered-bar recorder's), and engine/__tests__/legendFromDefinitions
-  // pins that count. A range or size change of a chart nobody points at schedules nothing.
+  // Follow the chart: pan / zoom / resize, and any pointer move over it (a plain price-axis drag changes the margins
+  // with no chart event). ⛔ NOT `subscribeCrosshairMove`: StockChart's crosshair fan-out has exactly two subscribers
+  // (the legend's and the hovered-bar recorder's), and engine/__tests__/legendFromDefinitions pins that count.
   useEffect(() => {
     if (!ready) return undefined
     const chart = chartRef.current
     if (!chart) return undefined
     let raf = 0
-    // ...and asked again IN the frame: a flip can hide this chart between the request and the frame
-    const frame = () => { raf = 0; if (wantedRef.current()) placeRef.current() }
-    const schedule = () => { if (!raf && wantedRef.current()) raf = sharedRaf(frame) }
+    const frame = () => { raf = 0; placeRef.current() }
+    const schedule = () => { if (!raf) raf = sharedRaf(frame) }
+    scheduleRef.current = schedule
     let ts
     try { ts = chart.timeScale() } catch { return undefined }
     try { ts.subscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
     try { ts.subscribeSizeChange(schedule) } catch { /* */ }
     const host = layerRef.current?.parentElement
-    try { if (window.matchMedia?.('(hover: none)')?.matches) touchRef.current = true } catch { /* */ }
-    const enter = (e) => {
-      overRef.current = true
-      if (e?.pointerType && e.pointerType !== 'mouse') touchRef.current = true
-      schedule()
-    }
-    const leave = () => { overRef.current = false }
-    host?.addEventListener('pointerenter', enter)
-    host?.addEventListener('pointermove', enter, { passive: true })
-    host?.addEventListener('pointerleave', leave)
-    // the box moves only when the wrapper or the container changes size: measured then, after layout
+    host?.addEventListener('pointerenter', schedule)
+    host?.addEventListener('pointermove', schedule, { passive: true })
+    // the box moves only when the wrapper or the container changes size: measured then, after layout. The observer
+    // also reports each element once when observing starts: that is the mount's measurement.
     let ro = null
-    if (typeof ResizeObserver === 'function') {
-      ro = new ResizeObserver(() => { measureRef.current(); schedule() })
+    const win = host?.ownerDocument?.defaultView || window
+    if (typeof win.ResizeObserver === 'function') {
+      ro = new win.ResizeObserver(() => { measureRef.current(); schedule() })
       if (host) ro.observe(host)
       if (containerRef.current) ro.observe(containerRef.current)
     }
-    // A pointer already resting on the chart gets no pointerenter and may never move: ask once, in the first frame
-    // (the hover state is the page's by then). One frame callback and no read; a chart in a hidden layer asks nothing.
-    if (!layerRef.current?.closest?.(HIDDEN_LAYER_SELECTOR)) raf = sharedRaf(frame)
+    const fallback = setTimeout(() => { if (!boxRef.current && measureRef.current()) schedule() }, MEASURE_FALLBACK_MS)
     return () => {
+      clearTimeout(fallback)
       if (raf) sharedCaf(raf)
+      scheduleRef.current = null
       try { ts.unsubscribeVisibleLogicalRangeChange(schedule) } catch { /* */ }
       try { ts.unsubscribeSizeChange(schedule) } catch { /* */ }
-      host?.removeEventListener('pointerenter', enter)
-      host?.removeEventListener('pointermove', enter)
-      host?.removeEventListener('pointerleave', leave)
+      host?.removeEventListener('pointerenter', schedule)
+      host?.removeEventListener('pointermove', schedule)
       ro?.disconnect()
-      overRef.current = false
       if (scrollRef.current) { window.removeEventListener('scroll', scrollRef.current, true); scrollRef.current = null }
+      if (pressRef.current) { clearTimeout(pressRef.current.timer); pressRef.current = null }
     }
   }, [ready, chartRef, containerRef])
 
-  // A saved value changed (settings dialog, another tab): re-place once if the handles can be seen; otherwise the
-  // next place() sees the new values (they are among its inputs).
-  // (Not at mount: the mount's own first frame places, and one chart asks for one frame.)
+  // A saved value or the canvas changed (settings dialog, another tab, a right-click pick): re-place, in the follow
+  // effect's own frame (one request however many reasons). Not at mount: the mount's own first frame places.
   const savedSeenRef = useRef(false)
   useEffect(() => {
-    if (!ready) { savedSeenRef.current = false; return undefined }
-    if (!savedSeenRef.current) { savedSeenRef.current = true; return undefined }
-    if (!wantedRef.current()) return undefined
-    const id = sharedRaf(() => placeRef.current())
-    return () => sharedCaf(id)
-  }, [ready, topPct, bottomPct, gapBars])
+    if (!ready) { savedSeenRef.current = false; return }
+    if (!savedSeenRef.current) { savedSeenRef.current = true; return }
+    scheduleRef.current?.()
+  }, [ready, topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor])
+
+  // Right-click on an arrow: its own picker, and NOTHING behind it (the chart's native context-menu listener sits on an
+  // ancestor and would fire before React's root listener could stop it), so a native listener on each handle.
+  useEffect(() => {
+    const els = [[topRef.current, 'top'], [botRef.current, 'bottom'], [gapRef.current, 'gap']]
+    const offs = els.map(([el, which]) => {
+      if (!el) return null
+      const fn = (e) => { e.preventDefault(); e.stopPropagation(); menuRef.current?.(which, e.clientX, e.clientY, el.ownerDocument) }
+      el.addEventListener('contextmenu', fn)
+      return () => el.removeEventListener('contextmenu', fn)
+    })
+    return () => offs.forEach((off) => off?.())
+  }, [])
+
+  const cancelPress = () => { if (pressRef.current) { clearTimeout(pressRef.current.timer); pressRef.current = null } }
+
+  const end = (e) => {
+    cancelPress()
+    const d = dragRef.current
+    if (!d) return
+    dragRef.current = null
+    if (scrollRef.current) { window.removeEventListener('scroll', scrollRef.current, true); scrollRef.current = null }
+    layerRef.current?.removeAttribute('data-dragging')
+    try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* */ }
+    if (d.moved) {
+      if (d.which === 'gap') onCommit?.('rightMargin', Math.round(d.value))
+      else onCommit?.(d.which === 'top' ? 'topMargin' : 'bottomMargin', Math.round(d.value * 100))
+    }
+    placeRef.current()
+  }
 
   const begin = (which) => (e) => {
     if (e.button !== 0) return
-    measure()   // a drag starts from where the chart IS: the one read, in the member's own pointerdown
+    const box = measure()   // a drag starts from where the chart IS: the one read, in the member's own pointerdown
+    if (!box) return
     const g = geom()
     if (!g) return
     e.preventDefault(); e.stopPropagation()
-    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* */ }
+    const target = e.currentTarget, pointerId = e.pointerId
+    try { target.setPointerCapture(pointerId) } catch { /* */ }
     if (which !== 'gap') onVerticalStart?.()
     dragRef.current = { which, value: which === 'top' ? g.sm.top : which === 'bottom' ? g.sm.bottom : g.scrollPos, moved: false }
     layerRef.current?.setAttribute('data-dragging', which)
@@ -248,10 +285,30 @@ export default function ChartMarginHandles({
       scrollRef.current = () => { measure() }
       window.addEventListener('scroll', scrollRef.current, { capture: true, passive: true })
     }
+    // a finger held still on an arrow opens its color picker (the touch right-click), and drags nothing
+    cancelPress()
+    if (e.pointerType && e.pointerType !== 'mouse') {
+      const x = e.clientX, y = e.clientY
+      pressRef.current = {
+        x, y,
+        timer: setTimeout(() => {
+          pressRef.current = null
+          if (dragRef.current?.moved) return
+          end({ currentTarget: target, pointerId })
+          menuRef.current?.(which, x, y, target.ownerDocument)
+        }, LONG_PRESS_MS),
+      }
+    }
     placeRef.current()
   }
 
   const move = (e) => {
+    // a finger's jitter inside the slop is still a press, not a drag: nothing moves until it leaves the slop
+    const p = pressRef.current
+    if (p) {
+      if (Math.abs(e.clientX - p.x) <= LONG_PRESS_SLOP && Math.abs(e.clientY - p.y) <= LONG_PRESS_SLOP) return
+      cancelPress()
+    }
     const d = dragRef.current
     if (!d) return
     const g = geom()
@@ -274,20 +331,6 @@ export default function ChartMarginHandles({
     placeRef.current()
   }
 
-  const end = (e) => {
-    const d = dragRef.current
-    if (!d) return
-    dragRef.current = null
-    if (scrollRef.current) { window.removeEventListener('scroll', scrollRef.current, true); scrollRef.current = null }
-    layerRef.current?.removeAttribute('data-dragging')
-    try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* */ }
-    if (d.moved) {
-      if (d.which === 'gap') onCommit?.('rightMargin', Math.round(d.value))
-      else onCommit?.(d.which === 'top' ? 'topMargin' : 'bottomMargin', Math.round(d.value * 100))
-    }
-    placeRef.current()
-  }
-
   const reset = (field) => (e) => {
     e.preventDefault(); e.stopPropagation()
     if (field !== 'rightMargin') onVerticalStart?.()
@@ -298,7 +341,7 @@ export default function ChartMarginHandles({
     role: 'slider',
     tabIndex: -1,
     'aria-label': label,
-    title: `${label}: drag to set, double-click for Auto`,
+    title: `${label}: drag to set, double-click for Auto, right-click for its color`,
     onPointerDown: begin(which),
     onPointerMove: move,
     onPointerUp: end,
@@ -306,21 +349,30 @@ export default function ChartMarginHandles({
     onDoubleClick: reset(field),
   })
 
+  // Outline (Auto) or filled (set): the stylesheet fills `.marginInk` under `[data-set]`. The halo path is drawn first,
+  // wider, in the canvas color.
+  const arrow = (d) => (
+    <svg className={styles.marginArrow} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <path className={styles.marginHalo} d={d} />
+      <path className={styles.marginInk} d={d} />
+    </svg>
+  )
+
   return (
     <div ref={layerRef} className={styles.marginLayer} data-off="" data-testid="chart-margin-handles">
       {/* hidden by CSS until `data-show` (⛔ never an inline display:none: tests read that as ChartToolbar's hiddenHost) */}
       <div ref={guideRef} className={styles.marginGuide} />
       <div ref={topRef} className={`${styles.marginHandle} ${styles.marginHandleY}`} data-which="top"
         {...handleProps('top', 'topMargin', 'Top margin')}>
-        <span className={styles.marginArrowLeft} />
+        {arrow('M8.5 1.5 L1.5 5 L8.5 8.5 Z')}
       </div>
       <div ref={botRef} className={`${styles.marginHandle} ${styles.marginHandleY}`} data-which="bottom"
         {...handleProps('bottom', 'bottomMargin', 'Bottom margin')}>
-        <span className={styles.marginArrowLeft} />
+        {arrow('M8.5 1.5 L1.5 5 L8.5 8.5 Z')}
       </div>
       <div ref={gapRef} className={`${styles.marginHandle} ${styles.marginHandleX}`} data-which="gap"
         {...handleProps('gap', 'rightMargin', 'Right margin')}>
-        <span className={styles.marginArrowUp} />
+        {arrow('M1.5 8.5 L5 1.5 L8.5 8.5 Z')}
         <span ref={gapLabelRef} className={styles.marginGapLabel} />
       </div>
     </div>

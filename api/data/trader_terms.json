@@ -34,6 +34,15 @@
       "definition": "a week whose high is at or below the prior week's high and whose low is at or above the prior week's low"
     },
     {
+      "id": "inside_day_breakout",
+      "phrases": ["inside day breakout", "inside day breakouts", "inside-day breakout", "inside day break", "inside day yesterday", "break of an inside day", "break of the inside day", "breaks the inside day"],
+      "not_followed_by": ["low", "lows", "lower", "down", "to the downside", "to the down side"],
+      "requires": "\\bbreak\\w*\\b[^.]{0,60}\\bhigh\\b|\\bbreak[\\s-]*outs?\\b|\\bbreak\\w*\\s+(?:above|higher|up)\\b|\\bto\\s+the\\s+up\\s*side\\b",
+      "unless": "\\bbreak\\w*\\s+(?:(?:of|the|an?|inside|day|its)\\s+){0,4}lows?\\b|\\bbreak\\w*\\s+(?:below|under|down\\s+(?:through|from|out\\s+of)?)\\s*(?:the\\s+|its\\s+|an?\\s+)?(?:inside[\\s-]+day(?:['’]s)?\\s+)?(?:lows?|range)\\b|\\bbreak\\w*\\s+(?:(?:the|an?|inside|day|it|out)\\s+){0,4}to\\s+the\\s+down\\s*side\\b|\\binside[\\s-]+day(?:['’]s)?\\s+(?:break\\w*\\s*(?:down|lower|below)\\b|break\\s*downs?\\b)|\\bbreak\\s*downs?\\s+(?:of|from|below)\\s+(?:the\\s+|an?\\s+)?inside[\\s-]+day\\b",
+      "source": {"kind": "house", "slug": "inside_outside_bars", "on": "D", "then": "break_high"},
+      "definition": "a day whose high is at or below the prior day's high and whose low is at or above the prior day's low (the inside day), then a close above the inside day's high, marked on the first bar that closes through it"
+    },
+    {
       "id": "morning_star",
       "phrases": ["morning star", "morning stars", "morning-star", "mornin star", "mornin stars", "morning star candle", "morning star pattern"],
       "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.candlestick.morning_star", "setup": "Morning Star", "constants": ["_MIN_LONG_BODY_PCT", "_MAX_STAR_BODY_RATIO"]},
@@ -159,6 +168,19 @@
       "source": {"kind": "checked_library", "id": "squeeze_momentum", "output": "squeeze_on"},
       "definition": "on while the Bollinger Bands (20 bars, 2 deviations) sit inside the Keltner Channels (20 bars, 1.5 average true ranges), the squeeze of UCT's checked Squeeze Momentum Indicator; it fires on the first bar it is off again",
       "not_followed_by": ["momentum", "indicator", "pro"]
+    },
+    {
+      "id": "trend_template",
+      "phrases": ["minervini trend template", "minervini's trend template", "trend template", "minervini template", "minervini's template"],
+      "source": {"kind": "published", "by": "Mark Minervini", "work": "Trade Like a Stock Market Wizard (2013), the Trend Template"},
+      "definition": "the close above its 150 and 200-day averages, the 150 above the 200, the 200 higher than 21 bars ago, the 50 above the 150 and the 200, the close above the 50, the close 30% or more above the lowest low of the last 252 bars and within 25% of the highest high of the last 252 bars",
+      "not_built": "Minervini's last rule, a relative strength ranking of 70 or more, is IBD's RS Rating, another publisher's number, and is not part of this formula; UCT's own RS Rating is added only when you ask for it"
+    },
+    {
+      "id": "ants",
+      "phrases": ["ants", "marketsmith ants", "ibd ants"],
+      "source": {"kind": "published", "by": "MarketSmith (Investor's Business Daily)", "work": "the Ants shown on MarketSmith charts"},
+      "definition": "12 or more up closes (a close above the close before) in the last 15 bars, the close 20% or more above the close 15 bars earlier, and volume rising, which MarketSmith does not define further and UCT reads as the average volume of those 15 bars above the average of the 15 before them"
     }
   ]
 }

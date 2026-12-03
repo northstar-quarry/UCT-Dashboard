@@ -200,7 +200,8 @@ def test_the_instructions_say_a_period_in_weeks_is_time_and_yesterday_is_daily()
     assert "52 bars INSIDE a `tf` W read" in text
     assert "a 52-week high is the highest of 252 daily bars" in text
     assert "Do not build it in the chart's own bars and ask the member to switch charts" in text
-    assert "DAILY values: set_calculation_timeframe D" in text
+    assert "DAILY values: tf(x, D), the last finished day with no offset inside" in text   # (review of #3764, H5)
+    assert "set_calculation_timeframe D is for a WHOLE indicator on daily bars" in text
     assert "`high[1]` alone is only the previous BAR" in text
 
 

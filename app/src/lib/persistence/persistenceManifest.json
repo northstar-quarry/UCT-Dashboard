@@ -2049,6 +2049,17 @@
       ]
     },
     {
+      "key": "uct.barspack.layoutVersion",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Daily market data update marker",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
       "key": "uct.barspack.deltaProgress",
       "store": "localStorage",
       "scope": "device-local",

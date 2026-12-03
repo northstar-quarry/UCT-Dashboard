@@ -128,6 +128,8 @@ const createMacd = (labels = ['MACD', 'Signal', 'Histogram', 'Fast average']) =>
   { key: 'fast', label: labels[3], tree: call('ema', s('close'), num(12)) },
 ] }]
 const labelsOf = (out) => Object.fromEntries(out.state.working.plots.map((p) => [p.key, p.label]))
+// the Levels box lands in the definition as its guide plot (style 'hlines'), not as `working.levels` (V149)
+const guidesOf = (out) => out.state.working.plots.filter((p) => p.style === 'hlines').map((p) => p.levels)
 async function labelTurn(state, words, ops, { name = keepAssistantName, label = keepAssistantLabel } = {}) {
   return modelTurn(state, () => state, words, { converse: async () => reply(state, ops), keepCreateName: name, keepCreateLabel: label })
 }
@@ -211,6 +213,39 @@ describe('a line\'s label, through the turn', () => {
     const out = await labelTurn(st, 'two lines', bad)
     expect(out.changed).toBe(false)
     expect(out.state).toBeNull()
+  })
+
+  it('⭐⭐ (V149) the kept name and labels fill only the room under the op cap: a long build still lands', async () => {
+    const st = newAuthoringState()
+    const levels = (n) => Array.from({ length: n }, (_, k) => ({ op: 'set_levels', values: [k] }))
+    // a NAME the dock would keep (its derived one is unreadable), on a door patch of all twelve ops the contract allows
+    const named = [...createDist('Distribution Day Count'), ...levels(11)]
+    expect(named.length).toBe(12)
+    const one = await turn(st, 'count distribution days', named)
+    expect(one.changed).toBe(true)                                         // was refused: "patch.ops: at most 12"
+    expect(guidesOf(one)).toEqual([[10]])                                 // the last set_levels landed
+    expect(nameOf(one)).not.toBe('Distribution Day Count')                 // no room: the name is not added
+    // LABELS the dock would keep, on the same full patch
+    const labelled = [...createMacd(), ...levels(11)]
+    const two = await labelTurn(st, 'macd with levels', labelled)
+    expect(two.changed).toBe(true)
+    expect(guidesOf(two)).toEqual([[10]])
+  })
+
+  it('⛔ CONTROL (V149) with room for one the kept name is still added', async () => {
+    const st = newAuthoringState()
+    const ops = [...createDist('Distribution Day Count'), ...Array.from({ length: 10 }, (_, k) => ({ op: 'set_levels', values: [k] }))]
+    const out = await turn(st, 'count distribution days', ops)
+    expect(out.changed).toBe(true)
+    expect(nameOf(out)).toBe('Distribution Day Count')
+  })
+
+  it('⛔ CONTROL (V149) with room to spare every kept label is still added', async () => {
+    const st = newAuthoringState()
+    const ops = [...createMacd(), { op: 'set_levels', values: [0] }]
+    const out = labelsOf(await labelTurn(st, 'macd with a zero line', ops))
+    expect(out.signalLine).toBe('Signal')
+    expect(out.hist).toBe('Histogram')
   })
 
   it('without the label predicate nothing changes (the Agent\'s path)', async () => {

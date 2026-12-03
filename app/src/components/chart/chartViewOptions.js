@@ -101,6 +101,12 @@ export function topMarginOf(cs) { return intIn(cs?.scaleTime?.topMargin, VERT_MA
 /** The member's bottom margin in percent of the price pane, or null = auto. */
 export function bottomMarginOf(cs) { return intIn(cs?.scaleTime?.bottomMargin, VERT_MARGIN_MIN, VERT_MARGIN_MAX) }
 
+/** The member's margin-arrow color (owner 12-02), `#rrggbb` lower-case, or null = Auto (an ink derived from the canvas,
+ *  marginArrowInk.js). Anything else (a name, short hex, alpha hex, a number) reads Auto. */
+const HEX6 = /^#[0-9a-f]{6}$/i
+export function marginHandleColorOf(cs) { return handleColorIn(cs?.scaleTime?.handleColor) }
+function handleColorIn(v) { return typeof v === 'string' && HEX6.test(v) ? v.toLowerCase() : null }
+
 /** A percent margin as a lightweight-charts scaleMargins fraction, or null when auto. */
 export const marginFraction = (pct) => (pct == null ? null : pct / 100)
 
@@ -136,6 +142,8 @@ export function sanitizeScaleTime(raw) {
   if (tm != null) out.topMargin = tm
   const bm = intIn(raw.bottomMargin, VERT_MARGIN_MIN, VERT_MARGIN_MAX)
   if (bm != null) out.bottomMargin = bm
+  const hc = handleColorIn(raw.handleColor)
+  if (hc != null) out.handleColor = hc
   const pd = intIn(raw.priceDecimals, 0, 4)
   if (pd != null) out.priceDecimals = pd
   if (raw.timeFormat === '24') out.timeFormat = '24'

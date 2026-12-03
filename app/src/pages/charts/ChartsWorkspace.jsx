@@ -115,6 +115,7 @@ import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore
 import { createGroupTfStore } from './groupTfStore'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
+import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -798,6 +799,29 @@ function slotGridGate(isFront, handlersRef) {
   const gate = {}
   for (const k of GRID_HANDLER_KEYS) gate[k] = (...a) => (isFront() ? handlersRef.current?.[k]?.(...a) : undefined)
   return gate
+}
+// ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: the board save and the deferred timeframe notification each re-rendered
+// every widget host, 160 ms and 132 ms a press) A CELL'S HANDLERS KEEP THEIR IDENTITY. The grid handed every host fresh
+// closures each time it was built, so a layout change for ONE widget (a timeframe press writes that chart's opts)
+// re-rendered every host on the board. One set of closures per handler object and widget id: with a slot's gate (the
+// slot's for life) a host's props change only when its own widget object does, and WidgetHost is memoized on them.
+// Each closure reads `h` when it fires, so it calls what the gate (or the handler object) holds then.
+const cellHandlerSets = new WeakMap()
+export function cellHandlersFor(h, id) {
+  let byId = cellHandlerSets.get(h)
+  if (!byId) { byId = new Map(); cellHandlerSets.set(h, byId) }
+  let set = byId.get(id)
+  if (!set) {
+    set = {
+      onRemove: () => h.onRemove(id),
+      onColorChange: (c) => h.onColorChange(id, c),
+      onOptsChange: (opts) => h.onOptsChange(id, opts),
+      onPopOut: () => h.onPopOut(id),
+      onFloat: () => h.onFloat(id),
+    }
+    byId.set(id, set)
+  }
+  return set
 }
 const layoutIds = new WeakMap()
 let layoutIdSeq = 0
@@ -1559,10 +1583,22 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // it wrote the tickers of the board that was left over the new board's, after the new board's own write. Called by
   // every path that writes `charts_workspace_groups` itself (a board commit whose writes name it, Save layout). A commit
   // that keeps the tickers on screen (opening a layout) leaves it armed: it is still the save of what is on screen.
+  // Returns what it dropped (or null): the commit that dropped it hands it to `restoreDroppedGroupsSave` when it fails.
   const dropPendingGroupsSave = useCallback(() => {
     if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+    const dropped = groupsPendingRef.current
     groupsPendingRef.current = null
+    return dropped
   }, [])
+  // ⛔ (2026-12-02) A BOARD COMMIT THAT FAILED PUTS THE OLD BOARD BACK, AND THE TICKER SAVE IT DROPPED WITH IT. The drop
+  // above is right while the new board's write stands; when that write fails the board that was left is on screen
+  // again and the dropped save was the only write of the member's last pick on it: without this the pick was gone
+  // from the account AND from the screen (the put-back restores the tickers last SAVED). Written at once (the commit's
+  // answer is no press), for the member it was made for; not when a newer pick is already waiting (that one decides).
+  const restoreDroppedGroupsSave = useCallback((dropped) => {
+    if (!dropped || groupsPendingRef.current) return
+    writeGroups(dropped)
+  }, [writeGroups])
   const groupsScanTimerRef = useRef(null)     // armed by each change; a change while armed is a scan
   const groupsScanningRef = useRef(false)     // how the pending save was scheduled
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
@@ -1843,16 +1879,33 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // fall back to widgetCanvasByType (the global default) in WidgetHost. This is
   // what makes "changing one widget's canvas never touches another" true for the
   // chrome, matching the isolated list/chart surfaces.
+  // ⚡ (2026-12-02, the timeframe press) HELD BY CONTENT. This map is on the workspace value, so a new map is a new value
+  // and EVERY workspace reader on the board renders again (the news tape, Options Flow, the theme tracker, the lists).
+  // It was rebuilt for every layout write, and a timeframe press's layout write (tfPressQueue.js, after the frame) changes
+  // no widget's chrome: cloud rig 46967344880 measured ~130 ms of board-wide render a press at 4x CPU in that task. Each
+  // widget's entry is now worked out once per widget object (a write replaces only the written widget), and a map whose
+  // entries are all equal to the last one's IS the last one.
+  const canvasByIdMemoRef = useRef({ theme: undefined, byWidget: new WeakMap(), out: null })
   const widgetCanvasById = useMemo(() => {
+    const memo = canvasByIdMemoRef.current
+    if (memo.theme !== chartsTheme) { memo.theme = chartsTheme; memo.byWidget = new WeakMap(); memo.out = null }
     const out = {}
     // Include popped-out layout widgets too — they're removed from layout.widgets
     // while popped, but their per-widget chrome (canvas-colored border) must still
     // resolve in the popped window's WidgetHost.
     const all = [...(layout.widgets || []), ...poppedLayouts.flatMap(pl => pl.widgets || [])]
     for (const w of all) {
-      const entry = widgetOwnChrome(w, chartsTheme)
+      const keyed = !!w && typeof w === 'object'
+      let entry
+      if (keyed && memo.byWidget.has(w)) entry = memo.byWidget.get(w)
+      else {
+        entry = widgetOwnChrome(w, chartsTheme)
+        if (keyed) memo.byWidget.set(w, entry)
+      }
       if (entry) out[w.id] = entry
     }
+    if (memo.out && sameStructure(memo.out, out)) return memo.out
+    memo.out = out
     return out
   }, [layout.widgets, poppedLayouts, chartsTheme])
 
@@ -3041,7 +3094,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const op = beginPrefsOp()
     const steps = recordBoardWrites(build)
     // (review of #3717) this commit writes the linked tickers: a held save of the board's older ones must not land after it
-    if (steps.some((s) => s.kind === 'pref' && s.key === 'charts_workspace_groups')) dropPendingGroupsSave()
+    const droppedGroupsSave = steps.some((s) => s.kind === 'pref' && s.key === 'charts_workspace_groups') ? dropPendingGroupsSave() : null
     const defer = !!keptShow && keptShowMayDeferPrefs(steps, prefsRef.current)
     const pointerStep = steps.find((s) => s.kind === 'pref' && s.key === 'charts_active_template')
     const showPointer = () => { if (pointerStep) setDockActiveOverride(parsePref(pointerStep.serialized, null)) }
@@ -3141,9 +3194,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // conflict or another member's sign-in the board on screen is not what the server holds, and a save would write
     // the old board over it.
     if (pressSettled && hydratedRef.current) scheduleSave(beforeLayout)
+    // ...and the ticker save this commit dropped is the old board's again (only here, for the same reason)
+    restoreDroppedGroupsSave(droppedGroupsSave)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave, restoreDroppedGroupsSave])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -3831,7 +3886,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // A pending autosave belongs to the board being replaced; firing it now
     // would write the old arrangement over the one just restored.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
-    if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+    // (review of #3741) the PENDING pick with its timer: left in the ref, a later commit that failed wrote it back
+    dropPendingGroupsSave()
     userRemovedRef.current = false
     suppressAutoSave()
     const v = res?.restored_from
@@ -3867,7 +3923,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     } else {
       showWorkspaceNotice(`Restored version ${v}. Your board now matches it.`)
     }
-  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout])
+  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave])
   const historyAvailableForNotice = useVersionHistoryAvailable(storedLayoutUnreadable && !isMobile)
   // (Flyout grace-timer machinery removed: Multi Chart is now its own header
   // button with a plain click-toggled dropdown — the hover flyout it guarded
@@ -4677,7 +4733,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     persist: async ({ settle = ['charts_active_template', 'chart_settings'] } = {}) => {
       if (storedLayoutUnreadableRef.current || boardCommitInFlightRef.current) return { ok: false, conflict: false, reason: 'not-saved' }
       if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
-      if (groupsSaveTimerRef.current) { clearTimeout(groupsSaveTimerRef.current); groupsSaveTimerRef.current = null }
+      dropPendingGroupsSave()   // (review of #3741) the pending pick too: the tickers are written just below, as they are now
       const [board, groups] = await Promise.all([
         setPref('charts_workspace_layout', serializeLayout(layoutRef.current)),
         setPref('charts_workspace_groups', JSON.stringify(groupSymsStore.get())),
@@ -5172,12 +5228,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               // both, so `isMainBoard` never mis-caps a secondary monitor's board.
               mounted={h.onPopOut ? mainBoardMountedIds.has(w.id) : true}
               onPanelReady={h.onPopOut ? (slot ? slot.onPanelReady : releaseMainBoardSlot) : undefined}
-              onRemove={() => h.onRemove(w.id)}
-              onColorChange={(c) => h.onColorChange(w.id, c)}
-              onOptsChange={(opts) => h.onOptsChange(w.id, opts)}
+              // (2026-12-02) the same closures every time the grid is built: cellHandlersFor
+              onRemove={cellHandlersFor(h, w.id).onRemove}
+              onColorChange={cellHandlersFor(h, w.id).onColorChange}
+              onOptsChange={cellHandlersFor(h, w.id).onOptsChange}
               onReplaceWidget={h.onReplaceWidget}
-              onPopOut={h.onPopOut ? () => h.onPopOut(w.id) : undefined}
-              onFloat={FLOAT_BUTTON_ON && h.onFloat ? () => h.onFloat(w.id) : undefined}
+              onPopOut={h.onPopOut ? cellHandlersFor(h, w.id).onPopOut : undefined}
+              onFloat={FLOAT_BUTTON_ON && h.onFloat ? cellHandlersFor(h, w.id).onFloat : undefined}
             />
             {/* Merged mode: a FULLY-FREE widget (no shared edge) gets a small drag grip
                 so it can be moved even though the header chrome is hidden. Carries the

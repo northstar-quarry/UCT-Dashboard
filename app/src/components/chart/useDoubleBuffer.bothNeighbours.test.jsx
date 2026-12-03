@@ -16,7 +16,8 @@
 //      list published the new centre's rows does not evict the row behind
 //   H1-H4 the hovered row (neighborFrames.publishHoverNext): soft (nothing moves in the publishing task), the THIRD
 //      hidden layer only, only with its bars held, given back when withdrawn; two hidden layers: never
-//   N8 doubleBuffer.layerCount / shadowTargetsFor: 4 on 8 GB+, 3 with the switch, 2 below; the row behind second only
+//   N8 doubleBuffer.layerCount / shadowTargetsFor: 3 on 8 GB+ by default, 4 only with the opt-in (uct.fourthLayer '1'),
+//      2 below; the row behind second only
 //      with three hidden layers (two hidden layers: the order as before)
 import React, { Suspense } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -395,15 +396,21 @@ describe('useDoubleBuffer: both neighbours', () => {
 describe('doubleBuffer: the layer count and what the hidden layers hold', () => {
   afterEach(() => { vi.unstubAllGlobals(); db.__setThirdLayerForTests(null); db.__setFourthLayerForTests(null); db.__setDoubleBufferForTests(null); try { localStorage.removeItem(db.FOURTH_LAYER_KEY) } catch { /* none */ } })
 
-  it('N8 layerCount: 4 on 8 GB or more, 3 with the switch, 2 below or when the browser does not say', () => {
+  // ⛔ (2026-12-02, rig bisect 46967272445) the fourth layer is OPT-IN: it drew inside the press and bought no flips
+  it('N8 layerCount: 3 on 8 GB or more by default, 4 only with the opt-in, 2 below or when the browser does not say', () => {
     db.__setDoubleBufferForTests(true)
     const at = (mem) => { vi.stubGlobal('navigator', { ...navigator, deviceMemory: mem }); db.__setThirdLayerForTests(null); db.__setFourthLayerForTests(null); return db.layerCount() }
-    expect(at(8)).toBe(4)
+    expect(db.FOURTH_LAYER_DEFAULT).toBe(false)
+    expect(at(8), 'the default is three layers').toBe(3)
     expect(at(4)).toBe(2)
     expect(at(undefined)).toBe(2)
-    localStorage.setItem(db.FOURTH_LAYER_KEY, '0')
-    expect(at(8)).toBe(3)
-    expect(at(4)).toBe(2)
+    localStorage.setItem(db.FOURTH_LAYER_KEY, '1')
+    expect(at(8), 'the opt-in gives four').toBe(4)
+    expect(at(4), 'never above what the device allows').toBe(2)
+    for (const other of ['0', '', 'true', '2']) {
+      localStorage.setItem(db.FOURTH_LAYER_KEY, other)
+      expect(at(8), `'${other}' is no opt-in`).toBe(3)
+    }
   })
 
   it('N9 the shadow cap: MAX_SHADOWS, raised only by the measurement key (an integer above it, at most 16)', () => {

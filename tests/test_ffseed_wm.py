@@ -528,3 +528,55 @@ def test_a_cold_symbol_whose_stored_tail_is_older_than_the_span_is_left_out(stor
         assert "stale-tail" not in why2
     finally:
         bars_sanitize._META_CACHE.invalidate(key)
+
+
+# -- follow-ups to the reviews of #3716 --------------------------------------------------------------------------
+
+def test_the_whole_split_read_has_a_wall_clock_cap_CONTROL_a_fast_read_answers(monkeypatch):
+    """Per-page limits alone allowed 20 pages x 20 s on the one seed-builder thread. The whole read is capped."""
+    import threading
+    from api.services import reference_corp_actions as rca
+    assert ffseed.SPLIT_READ_TOTAL_S == 60.0
+    release = threading.Event()
+
+    def slow(a, b, timeout=None):
+        release.wait(30)                       # a vendor that answers every page just inside its own limit
+        return [{"ticker": "LATE"}]
+    monkeypatch.setattr(rca, "fetch_confirmed_splits_strict", slow)
+    monkeypatch.setattr(ffseed, "SPLIT_READ_TOTAL_S", 0.2)
+    try:
+        with pytest.raises(ffseed.SplitReadTimeout):
+            ffseed._massive_split_range("2026-07-11", "2026-11-25")
+        with pytest.raises(ffseed.SplitReadTimeout):
+            ffseed._massive_split_rows("2026-11-19")
+        # what the build sees: no list (cold symbols left out), never an empty one
+        assert ffseed.wm_recent_splits(WED) is None
+    finally:
+        release.set()
+    # CONTROL: the same cap, a reader that answers: the rows come back, and its own error comes back as itself
+    monkeypatch.setattr(rca, "fetch_confirmed_splits_strict", lambda a, b, timeout=None: [{"ticker": "AAA"}])
+    assert ffseed._massive_split_range("2026-07-11", "2026-11-25") == [{"ticker": "AAA"}]
+    assert ffseed.wm_recent_splits(WED) == frozenset({"AAA"})
+
+    def down(a, b, timeout=None):
+        raise rca.CorpActionsUnavailable("down")
+    monkeypatch.setattr(rca, "fetch_confirmed_splits_strict", down)
+    with pytest.raises(rca.CorpActionsUnavailable):
+        ffseed._massive_split_rows("2026-11-19")
+
+
+def test_the_ledger_note_names_every_reason_a_symbol_is_left_out():
+    """The reasons are read off the code (`_why(..., "<reason>")` in ffseed.py), so a new one must reach the note."""
+    import json
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1]
+    src = (root / "api" / "services" / "ffseed.py").read_text(encoding="utf-8")
+    reasons = set(re.findall(r'_why\(why, "([a-z-]+)"\)', src))
+    assert reasons == {"daily-behind", "basis-unknown", "stale-tail", "overlay", "seam"}, reasons
+    ledger = json.loads((root / "docs" / "feature_flags.json").read_text(encoding="utf-8"))
+    # a `knobs` row: the `flags` rail admits only gate names (ENABLED / DISABLE / _ON), and called this entry rot
+    assert "FFSEED_WM" not in ledger["flags"]
+    note = ledger["knobs"]["FFSEED_WM"]["note"]
+    missing = sorted(r for r in reasons if r not in note)
+    assert not missing, f"FFSEED_WM's ledger note does not name: {missing}"

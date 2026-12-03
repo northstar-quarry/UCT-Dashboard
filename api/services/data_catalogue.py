@@ -164,12 +164,13 @@ _FOREIGN_AFTER = re.compile(_AFTER_LEAD + r"(?:" + _FOREIGN + r")", re.I)
 _HOLDINGS_CLAIMS = frozenset({"EV-FHS-D0", "SCR:FUND_NET_ADDS"})
 #: The fund or filer: a capitalised name (up to four words between the claim and its "for": "13F institutional ownership
 #: data for ...") ending in a WHOLE word Fund / Contrafund or a firm noun, and NOT then a company's own word (Corp, Inc,
-#: stock, shares: "Ares Management Corp" is a stock, whose holders UCT holds), a possessive ("Ares Management's shares")
-#: or another capitalised word (the name goes on: "Capital One").
+#: stock, shares: "Ares Management Corp" is a stock, whose holders UCT holds), a possessive OF a stock word ("Ares
+#: Management's shares"; a fund's own possessive, "the Magellan Fund's portfolio", "Third Point Partners' book", is
+#: still the fund) or another capitalised word (the name goes on: "Capital One").
 _FUND_AFTER = re.compile(
     r"^(?:\s+(?!(?:or|and)\b)[\w/()'’-]+){0,4}?\s+(?:for|of|from|by|in)\s+(?:the\s+)?(?:[A-Z][\w&.'’-]*\s+){0,5}"
     r"(?:(?=[A-Z])\w*(?i:fund)|Capital|Management|Partners|Advisors|Advisers|Investments|LLC|LP)\b"
-    r"(?!\s+[A-Z])(?!['’])"
+    r"(?!\s+[A-Z])(?!['’]s?\s+(?i:stock|shares?|options|common)\b)"
     r"(?!\s+(?i:corp(?:oration)?|inc|co|ltd|plc|group|holdings|stock|shares?|options|common)\b)")
 #: ... about UCT, the engine, a script or the data itself (so "bars where no figure exists yet are blank" is not one).
 _ABOUT_UCT = re.compile(r"\b(?:uct|engine|here|lane|script|available|serves?|served|holds?|held|have|has|reads?|"
@@ -471,7 +472,19 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
     ("order_book",
-     r"\blevel\s*(?:2|ii|two)\b|\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
+     # ⭐⭐ (2026-12-02, re-review of #3764, N4 + N4b) "level 2 / II / two" is the order book ("show level 2", "a Level II
+     # pressure line"), EXCEPT where it is a PRICE level: its clause (from the last , ; . ! ? or line break) names
+     # support, resistance, a pivot, a fib or RSI before it ("pivot points with support level 2", "draw the fib and
+     # mark level 2", "RSI level two"), or support, resistance, a target, a stop, a line or a cross follows it
+     # ("Level 2 support"). Beside data, quotes, the book, depth, bid or ask it is always the book. L2 and "book
+     # pressure / imbalance" are the book too.
+     r"(?:\A|(?<=[,;.!?\n]))(?:(?!\b(?:support|resistance|pivots?|fib\w*|rsi)\b)[^,;.!?\n])*?"
+     r"\blevel[\s-]*(?:2|ii|two)\b"
+     r"(?![\s-]*(?:supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?)\b)|"
+     r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
+     r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
+     r"\bl2\b|\bbook\s+(?:pressure|imbalance)\b|"
+     r"\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
      "the order book (Level 2 depth)", None),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
@@ -509,3 +522,119 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
         return text
     missing = "; ".join(f["real"] for f in families)
     return (text + " " if text else "") + f"This does not: {missing}."
+
+
+# ── T211 (live verify 2026-12-02): a quarter is never backed out of trailing twelve months ───────────────────────────
+
+#: ⭐⭐ (live verify of #3712, T211) "quarterly gross margin trend (not ttm)" was built as 4 * TTM now - 3 * TTM a quarter
+#: ago, labelled "Quarterly gross margin (est, %)", and the reply said it "is the single-quarter margin when quarterly
+#: revenue is steady". It is not: UCT holds no quarter's cost of goods or gross profit, and a quarter's margin is
+#: weighted by that quarter's revenue, so no difference of TTM readings recovers it. What a difference of TTM readings
+#: does estimate is the newest quarter against the same quarter a year earlier: TTM now - TTM a quarter ago is that
+#: change over four (exact only when quarterly revenue is level). One rule for every lane, its gate below.
+TTM_QUARTER_RULE = (
+    "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross, operating and net margin, return on "
+    "equity and free cash flow only as trailing twelve months (TTM): no single quarter of them (it holds a quarter's "
+    "revenue, never a quarter's cost of goods or gross profit), and no difference of TTM readings recovers one. Never "
+    "present 4 * TTM now - 3 * TTM a quarter ago, or any other difference of TTM readings, as a quarter's value, and "
+    "never call a line, table or indicator built on them quarterly or single-quarter. The honest build is the TTM "
+    "ladder (TTM now and the TTM readings before it) and 4 * (TTM now - TTM a quarter ago), labelled 'quarter vs same "
+    "quarter a year ago (pts, est.)': the newest quarter against the same quarter a year earlier, in points, an "
+    "estimate exact only when quarterly revenue is level. End the reply with 'This does not: show a single quarter's "
+    "<what was asked>; UCT holds it only as trailing twelve months.'")
+
+#: The door's own sentence when the last attempt still says it (the lanes fail soft: the member gets the build, and this).
+TTM_QUARTER_NOTE = (
+    "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and no difference of "
+    "TTM readings recovers a quarter. At most it estimates the newest quarter against the same quarter a year earlier, "
+    "in points, exact only when quarterly revenue is level.")
+
+#: A quarter's value named: quarterly / single-quarter / a quarter's ... of a field held only as TTM ...
+_TTM_FIELD = (r"(?:(?:gross|operating|net|profit|ebit|ebitda)[\s-]+)?margins?|free[\s-]+cash[\s-]+flow|\bfcf\b|"
+              r"return[\s-]+on[\s-]+equity|\broe\b|\bgm\b|\bgpm\b|\bopm\b|\bnpm\b")
+#: (review of #3751) "the quarter margins" is a time, never a claim: only a POSSESSIVE "the quarter's margin" is one,
+#: while "each / every / one / single / per quarter" need none; and "<field> per / by quarter" is one too
+_TTM_QUARTER_CLAIM = re.compile(
+    r"\b(?:quarterly|single[\s-]+quarter|one[\s-]+quarter|per[\s-]+quarter|q/?q|qoq|"
+    r"(?:each|every)\s+quarter(?:['’]s)?|(?:the|this|that|a|latest|newest|last)\s+quarter['’]s)\s+"
+    r"(?:(?:est\w*|approx\w*|derived|implied|actual|real)\s+)?(?:" + _TTM_FIELD + r")"
+    r"|(?:" + _TTM_FIELD + r")\s+(?:(?:for|of|in)\s+(?:the|each|a|one|this|that|every)\s+(?:single\s+)?quarter|"
+    r"(?:per|by|each)\s+quarter)\b",
+    re.I)
+_TTM_WORD = r"(?:ttm|trailing(?:[\s-]+(?:twelve|12)[\s-]+months?)?(?:[\s-]+basis)?|trailing[\s-]+twelve[\s-]+month)"
+#: (review of #3751) "not TTM", "no TTM smoothing", "vs TTM", "the change in TTM" say what the line is NOT made of, or
+#: what it is set against: they are cut before the sentence is read for a negation or a comparison
+_TTM_DISOWNED = re.compile(
+    r"\b(?:not|no|without|rather\s+than|instead\s+of|vs\.?|versus)\s+(?:the\s+|a\s+)?" + _TTM_WORD + r"\b"
+    r"|\b(?:the\s+)?changes?\s+in\s+(?:the\s+)?" + _TTM_WORD + r"\b|\b" + _TTM_WORD + r"\s+changes?\b", re.I)
+#: (review of #3751) TTM or "trailing" set right on the field ("the TTM gross margin for each quarter", "the quarterly
+#: gross margin ladder (TTM)") names the TTM value: no claim. Only RIGHT on it: the T211 reply's "from consecutive TTM
+#: readings" further on is no qualifier
+_TTM_BEFORE = re.compile(_TTM_WORD + r"[\s,-]*$", re.I)
+_TTM_AFTER = re.compile(r"^\s*(?:ladder|line|series|figure|value)?\s*\(?\s*" + _TTM_WORD + r"\b", re.I)
+#: ... unless the sentence says it is not that (a negation) or names the honest comparison
+_TTM_QUARTER_NEGATED = re.compile(r"\b(?:not|cannot|can['’]t|never|no|isn['’]t|without)\b", re.I)
+_TTM_QUARTER_COMPARED = re.compile(
+    r"\bsame\s+quarter\s+(?:a|one|last)\s+year\b|\byear[\s-]+(?:over|on)[\s-]+year\b|\by/?o/?y\b|\bvs\.?(?=\s)|"
+    r"\bversus\b|\bchange\b|\bpts\b|\bpoints\b", re.I)
+
+
+def _field_at(s: str, m: "re.Match[str]") -> Tuple[int, int]:
+    """Where the field itself sits in a claim match (the field ends a "quarterly ..." match, starts the other)."""
+    f = re.search(_TTM_FIELD, m.group(0), re.I)
+    return (m.start() + f.start(), m.start() + f.end()) if f else (m.start(), m.end())
+
+
+def _ttm_qualified(s: str, m: "re.Match[str]") -> bool:
+    """Is TTM / trailing set right on this claim's field (before it, or just after it)?"""
+    a, b = _field_at(s, m)
+    return bool(_TTM_BEFORE.search(s[:m.start()]) or _TTM_BEFORE.search(s[:a]) or _TTM_AFTER.search(s[b:]))
+
+
+def ttm_quarter_claim(s: str) -> bool:
+    """Does this one sentence present a single quarter's value (``ttm_quarter_claims``'s reading of a sentence)?"""
+    said = _TTM_DISOWNED.sub(" ", s)
+    if not any(not _ttm_qualified(said, m) for m in _TTM_QUARTER_CLAIM.finditer(said)):
+        return False
+    return not _TTM_QUARTER_NEGATED.search(said) and not _TTM_QUARTER_COMPARED.search(said)
+
+
+def ttm_only_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> frozenset:
+    """Every read of a field the vocabulary holds as trailing twelve months and never as a fiscal quarter (derived from
+    the reads' own ``field`` / ``period``, never listed: a field that gains quarters leaves by itself)."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    periods: Dict[str, set] = {}
+    for r in vocabulary.values():
+        if isinstance(r, Mapping) and r.get("field"):
+            periods.setdefault(r["field"], set()).add(r.get("period"))
+    return frozenset(t for t, r in vocabulary.items()
+                     if isinstance(r, Mapping) and "TTM" in periods.get(r.get("field"), ()) and
+                     "FQ" not in periods.get(r.get("field"), ()))
+
+
+def ttm_quarter_claims(texts: Any, read_ids: Any,
+                       vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:
+    """Each sentence of ``texts`` (a reply, a name, a label) that presents a single quarter's value, when ``read_ids``
+    read a field held only as trailing twelve months. A sentence that says it is NOT one, or that names the honest
+    comparison (the same quarter a year ago, a change, points), is no claim. [] when nothing is read as TTM-only."""
+    if not set(read_ids or ()) & ttm_only_reads(vocabulary):
+        return []
+    out: List[str] = []
+    for text in texts or ():
+        for s in sentences(text):
+            if ttm_quarter_claim(s):
+                out.append(s.strip())
+    return out
+
+
+def ttm_quarter_repair(claims: List[str]) -> str:
+    """The repair a lane hands the model for those sentences."""
+    quoted = "; ".join(f'"{c[:160]}"' for c in claims[:3])
+    return (f"This presents a single quarter's value of a series UCT holds only as trailing twelve months ({quoted}). "
+            + TTM_QUARTER_RULE)
+
+
+def with_ttm_quarter_line(reply: Any) -> str:
+    """The reply with the door's own sentence after it (the last attempt fails soft)."""
+    text = str(reply or "").strip()
+    return text if TTM_QUARTER_NOTE in text else (text + " " if text else "") + TTM_QUARTER_NOTE

@@ -69,8 +69,8 @@
    "id": "SP-2i",
    "mutant": "a firm noun the name goes on past exempts again (final re-review of #3715: Capital One)",
    "file": "api/services/data_catalogue.py",
-   "from": "r\"(?!\\s+[A-Z])(?!['’])\"",
-   "to": "r\"(?!['’])\"",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?",
+   "to": "r\"(?!['’]s?",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "company_an_exchange_or_the_us"
   },
@@ -78,10 +78,19 @@
    "id": "SP-2j",
    "mutant": "a possessive firm noun exempts again (final re-review of #3715: Ares Management's shares)",
    "file": "api/services/data_catalogue.py",
-   "from": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?\\s+(?i:stock|shares?|options|common)\\b)\"",
    "to": "r\"(?!\\s+[A-Z])\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2k",
+   "mutant": "ANY possessive after the firm noun reads as a stock again (review of #3715's merge: the Magellan Fund's portfolio, Third Point Partners' book)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?\\s+(?i:stock|shares?|options|common)\\b)\"",
+   "to": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "named_fund_or_a_place"
   },
   {
    "id": "SP-2h",
@@ -195,8 +204,8 @@
    "id": "SP-11b",
    "mutant": "a report before the open no longer counts the report date as reaction day 1 (review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "f\"({_FLS} == 1 || {_FLS} == 3))\")",
-   "to": "f\"({_FLS} == 3))\")",
+   "from": "({_FLS} == 1 || {_FLS} == 3))\"",
+   "to": "({_FLS} == 3))\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },
@@ -204,8 +213,8 @@
    "id": "SP-11c",
    "mutant": "a report after the close freezes the ADR before it a session early (review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "f\"{_FLS} == 2))\")",
-   "to": "f\"{_FLS} == 9))\")",
+   "from": "{_FLS} == 2))\"",
+   "to": "{_FLS} == 9))\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },
@@ -213,8 +222,8 @@
    "id": "SP-11e",
    "mutant": "a report dated on no session (a Saturday, a holiday) counts the previous Friday as its reaction day (re-review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "_PRIOR_BAR_IS_REPORT_DAY = f\"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} == {_FRD})\"",
-   "to": "_PRIOR_BAR_IS_REPORT_DAY = f\"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} >= {_FRD})\"",
+   "from": "_PRIOR_BAR_IS_REPORT_DAY = f\"({_DAYS_FROM_PRIOR_BAR} == {_FRD})\"",
+   "to": "_PRIOR_BAR_IS_REPORT_DAY = f\"({_DAYS_FROM_PRIOR_BAR} >= {_FRD})\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },
@@ -222,8 +231,8 @@
    "id": "SP-11f",
    "mutant": "the calendar's session is used only when it changed on the report-known bar, so a consistent before-the-open reporter loses its report day (final re-review of #3715)",
    "file": "api/services/formula_data_recipes.py",
-   "from": "_FLS_KNOWN = f\"(!na({_FLS}))\"",
-   "to": "_FLS_KNOWN = f\"(!na({_FLS}) && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]))\"",
+   "from": "_REPORT_DAY_REACTS = f\"({_PRIOR_BAR_IS_REPORT_DAY} && ({_FLS} == 1 || {_FLS} == 3))\"",
+   "to": "_REPORT_DAY_REACTS = f\"({_PRIOR_BAR_IS_REPORT_DAY} && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]) && ({_FLS} == 1 || {_FLS} == 3))\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
    "expectRed": "reads_stood_in"
   },

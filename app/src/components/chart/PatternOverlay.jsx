@@ -61,7 +61,9 @@
 //   line is linear in price over bar index). `geometry.secondary` draws horizontals only, so
 //   the line is re-dispatched through TrendlinePair's `single_trendline` path from the first
 //   anchor to the break bar, with a dot on each anchor high. Malformed => nothing drawn.
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useContext, useEffect, useRef, useState, useCallback } from 'react'
+import { BoardVisibilityContext, forwardWhileShown } from './boardVisibility'
+import { flushSync } from 'react-dom'
 import TrendlinePair from './patternShapes/TrendlinePair'
 import Neckline from './patternShapes/Neckline'
 import CupCurve from './patternShapes/CupCurve'
@@ -632,6 +634,8 @@ export default function PatternOverlay({
   showCautionDraws = false,
 }) {
   const svgRef = useRef(null)
+  // the board this chart sits on (boardVisibility.js), or null: a hidden layer's overlay does not follow its range
+  const boardVisibility = useContext(BoardVisibilityContext)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [, setRedrawTick] = useState(0)
   // ⚡ (2026-11-27, the board switch) MEASURED ONLY WHEN IT DRAWS; AN UNCHANGED SIZE IS NOT A NEW STATE. The mount
@@ -669,16 +673,40 @@ export default function PatternOverlay({
     const ro = new ResizeObserver(() => measure(el))
     ro.observe(el)
 
+    // ⚡ (2026-12-02, the pan) A RANGE CHANGE REDRAWS ONLY AN OVERLAY THAT DRAWS, ON A BOARD THAT IS SHOWN. Every chart
+    // mounts this overlay and most draw nothing: each pan frame still re-rendered every one of them, and every
+    // hidden layer's copy as the view was mirrored to it. What the last render drew is in `drawsRef` (whether it
+    // draws is decided by props, never by the range, and a prop change renders with fresh coordinates anyway); a
+    // hidden board's range change is only noted and the show redraws once (`forwardWhileShown`).
+    // Rail: PatternOverlay.rangeRedraw.test.jsx.
+    const onRange = () => { if (drawsRef.current) forceRedraw() }
+    // ⛔ (review of #3752) THE SHOW'S CATCH-UP COMMITS BEFORE THE PAINT. Before this change a hidden layer's overlay
+    // followed every range change, so it was current when shown. A plain `forceRedraw` from the show is an ordinary
+    // update: from a show outside an input event (a timer or frame flip) React can commit it after the next paint, and
+    // the drawing sits a frame behind the canvas. So it is flushed in a microtask of the show's task: after the commit
+    // that ran the show (a layout effect: flushSync there is refused), before the paint. Only for an overlay that draws
+    // and missed a range change while hidden; nothing for one that draws nothing.
+    let alive = true
+    const catchUp = () => {
+      if (!drawsRef.current) return
+      queueMicrotask(() => {
+        if (!alive || !drawsRef.current) return
+        try { flushSync(forceRedraw) } catch { forceRedraw() }
+      })
+    }
+    const { cb: onRangeShown, stop } = forwardWhileShown(boardVisibility, onRange, catchUp)
     const timeScale = chart.timeScale()
-    timeScale.subscribeVisibleTimeRangeChange(forceRedraw)
-    timeScale.subscribeVisibleLogicalRangeChange(forceRedraw)
+    timeScale.subscribeVisibleTimeRangeChange(onRangeShown)
+    timeScale.subscribeVisibleLogicalRangeChange(onRangeShown)
 
     return () => {
+      alive = false
       ro.disconnect()
-      try { timeScale.unsubscribeVisibleTimeRangeChange(forceRedraw) } catch {}
-      try { timeScale.unsubscribeVisibleLogicalRangeChange(forceRedraw) } catch {}
+      stop()
+      try { timeScale.unsubscribeVisibleTimeRangeChange(onRangeShown) } catch {}
+      try { timeScale.unsubscribeVisibleLogicalRangeChange(onRangeShown) } catch {}
     }
-  }, [chart, containerRef, forceRedraw, measure])
+  }, [chart, containerRef, forceRedraw, measure, boardVisibility])
 
   // A render that draws, on a pane with no size read yet (a mount that draws at once, or drawing that began before the
   // observer's first delivery): read it now, as the mount always did.
