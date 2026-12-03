@@ -182,7 +182,7 @@ def test_CONTROL_a_line_that_is_the_tested_level_or_not_called_it_passes(outputs
     assert refused_by(dc.check_breakout_windows, patch(create(outputs))) is None
 
 
-def test_THE_GATE_is_hard_never_softened_on_the_last_attempt():
+def test_THE_GATE_breakout_is_hard_never_softened_on_the_last_attempt():
     assert BREAKOUT_GATE in dc.GUARD_REFUSALS and BREAKOUT_GATE not in dc.SOFT_GATES
     with pytest.raises(dc._Refused):
         dc.fail_soft(one("Breakout", op(">", S("close"), HH20)), dc.check_breakout_windows, final=True, softened=[])
@@ -340,7 +340,7 @@ def test_THE_SETTING_a_window_number_held_by_a_setting_is_read_at_its_default():
                                                       inputs=[{"key": "win", "default": 5}]), V149, HOURLY) is None
 
 
-def test_THE_GATE_is_hard_never_softened_on_the_last_attempt():
+def test_THE_GATE_within_is_hard_never_softened_on_the_last_attempt():
     assert WITHIN_GATE in dc.GUARD_REFUSALS and WITHIN_GATE not in dc.SOFT_GATES
     with pytest.raises(dc._Refused):
         dc.fail_soft(within(op("<=", back(1, SINCE), N(5))), dc.check_within_windows, V149, HOURLY, final=True,
