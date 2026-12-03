@@ -113,6 +113,40 @@ export function dateTextForms(iso) {
     f({ weekday: 'short', month: 'short', day: 'numeric' }), f({ month: 'short', day: 'numeric' }), f({ month: 'long', day: 'numeric', year: 'numeric' })]
 }
 
+// a study value's text ends where a letter, digit or '-' follows it, and starts where the char BEFORE it is none of a letter, digit,
+// '.' or '-' (so "ZQD" is not read inside "XZQD", "Z.ZQD" or "A-ZQD"). That start is checked IN CODE, not by a lookbehind (iOS 16
+// floor, agentNoLookbehindStrings): a match whose previous char fails is skipped and the search resumes one char later — exactly
+// where a failed `(?<![A-Za-z0-9.-])` would resume — so every match, and so every replacement, is the lookbehind's own.
+const NOT_BEFORE = /[A-Za-z0-9.-]/
+/** The study-value reader over `words` (longest first; an ISO day also as the head of an ISO date-time). Pure.
+ *  hits(str): any value in str. replace(str, mark): each value replaced by `mark` (taken literally). */
+export function studyTokenMatcher(words, iso = new Set()) {
+  const alt = [...new Set(words)].sort((x, y) => y.length - x.length)
+    .map(w => (iso.has(w) ? `${esc(w)}(?:T[0-9:.]+(?:Z|[+-]\\d{2}:?\\d{2})?)?` : esc(w))).join('|')
+  const re = new RegExp(`(?:${alt})(?![A-Za-z0-9-])`, 'g')
+  const matches = (s) => {
+    const out = []
+    re.lastIndex = 0
+    let m
+    while ((m = re.exec(s))) {
+      if (m.index > 0 && NOT_BEFORE.test(s[m.index - 1])) { re.lastIndex = m.index + 1; continue }
+      out.push({ at: m.index, end: m.index + m[0].length })
+      if (!m[0].length) re.lastIndex = m.index + 1
+    }
+    re.lastIndex = 0
+    return out
+  }
+  const hits = (str) => matches(String(str)).length > 0
+  const replace = (str, mark) => {
+    const s = String(str)
+    let out = ''
+    let from = 0
+    for (const { at, end } of matches(s)) { out += s.slice(from, at) + mark; from = end }
+    return out + s.slice(from)
+  }
+  return { hits, replace }
+}
+
 /** The context sections with every study value redacted. Pure. Applied alike to VALUES and to object KEYS (R-a):
  *  a string has each token replaced by STUDY_MARK; a NUMBER that is an epoch second or millisecond inside a study day is
  *  replaced by STUDY_MARK; an array item that IS a token is dropped; an object entry whose KEY holds a token is dropped. */
@@ -122,18 +156,15 @@ export function redactStudyContext(sections, host) {
   const days = [...tokens].map(dayMs).filter(ms => ms != null)
   const words = [...tokens].flatMap(t => (dayMs(t) != null ? dateTextForms(t) : [t]))
   const iso = new Set([...tokens].filter(t => dayMs(t) != null))
-  const alt = [...new Set(words)].sort((x, y) => y.length - x.length)
-    .map(w => (iso.has(w) ? `${esc(w)}(?:T[0-9:.]+(?:Z|[+-]\\d{2}:?\\d{2})?)?` : esc(w))).join('|')
-  const re = new RegExp(`(?<![A-Za-z0-9.-])(?:${alt})(?![A-Za-z0-9-])`, 'g')
-  const hits = (str) => { re.lastIndex = 0; const h = re.test(str); re.lastIndex = 0; return h }
+  const { hits, replace } = studyTokenMatcher(words, iso)
   // an epoch second or millisecond anywhere inside a study day (a bar time is that day's UTC midnight, or later that day)
   const epoch = (n) => Number.isFinite(n) && days.some(ms => (n >= ms && n < ms + DAY_MS) || (n >= ms / 1000 && n < (ms + DAY_MS) / 1000))
   // an array ITEM that is nothing but a study value is dropped (a ticker list); a longer string keeps its words, redacted
-  const isTok = (v) => (typeof v === 'string' && (tokens.has(up(v)) || (hits(v) && !v.replace(re, '').trim()))) || (typeof v === 'number' && epoch(v))
+  const isTok = (v) => (typeof v === 'string' && (tokens.has(up(v)) || (hits(v) && !replace(v, '').trim()))) || (typeof v === 'number' && epoch(v))
   // a KEY holding a study value anywhere drops its whole entry (a section keyed by a symbol or a date)
   const keyTok = (k) => tokens.has(up(k)) || hits(k)
   const walk = (v) => {
-    if (typeof v === 'string') return v.replace(re, STUDY_MARK)
+    if (typeof v === 'string') return replace(v, STUDY_MARK)
     if (typeof v === 'number') return epoch(v) ? STUDY_MARK : v
     if (v instanceof Date) return epoch(v.getTime()) ? STUDY_MARK : v
     if (Array.isArray(v)) return v.filter(x => !isTok(x)).map(walk)
