@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother keeps its checked 300-bar restart up to the derived 109 and is restarted only as far back as a longer period (up to 203) needs, written by the door (DF-5, DF-15..18); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14). Review of #3833: the chart name kept only where it stands whole, failing closed (DF-7, DF-19, DF-24); part of a ribbon only for lines the words name (DF-20, DF-23); the read-back counts the lines already on the chart (DF-22).",
+ "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother keeps its checked 300-bar restart up to the derived 109 and is restarted only as far back as a longer period (up to 203) needs, written by the door (DF-5, DF-15..18); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14). Review of #3833: the chart name kept only where it stands whole, failing closed (DF-7, DF-19, DF-24); part of a ribbon only for lines the words name (DF-20, DF-23); the read-back counts the lines already on the chart (DF-22). Follow-ups of #3814: a curly apostrophe in a denial (DF-25); only trading verbs and quantifiers between a denier and the other side (DF-26).",
  "mutants": [
   {
    "id": "DF-1",
@@ -208,6 +208,24 @@
    "to": "    return _plain_name(phrase)",
    "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
    "expectRed": "test_FOLLOWUP_a_chart_name_read_with_a_possessive_is_found"
+  },
+  {
+   "id": "DF-25",
+   "mutant": "a curly apostrophe is no apostrophe (\"I don’t short\" gives no side)",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIER = r\"\\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\\s+\"",
+   "to": "_DENIER = r\"\\b(?:never|no|not|don'?t|doesn'?t|won'?t|without)\\s+\"",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
+   "expectRed": "test_FOLLOWUP_F1_F2_a_denial_by_a_trading_verb_or_a_curly_apostrophe_still_fixes_the_side"
+  },
+  {
+   "id": "DF-26",
+   "mutant": "any word may sit between the denier and the side (\"no different on shorts\" fixes 'long')",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIAL_GAP = (r\"(?:(?:trad(?:e|es|ed|ing)|",
+   "to": "_DENIAL_GAP = (r\"(?:(?:[\\w']+|trad(?:e|es|ed|ing)|",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
+   "expectRed": "test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side"
   }
  ]
 }

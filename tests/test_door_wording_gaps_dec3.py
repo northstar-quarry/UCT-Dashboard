@@ -122,6 +122,37 @@ def test_ITEM2_one_side_with_the_other_named_only_inside_a_denial_is_fixed_and_t
     assert refused_by(dc.check_stop_side, ms.stop(ms.LONG_ONLY), words) is None      # the member's own stop lands
 
 
+@pytest.mark.parametrize("words", [
+    "a stop for my longs, I don’t short",                          # (follow-up F2) a curly apostrophe
+    "a stop for longs, I don’t trade shorts",
+    "a stop for longs that won’t flip to short",
+    "a stop for longs, I never trade shorts",
+    "a stop for longs, I don't short",
+    "a stop for longs, I do not short",
+    "a stop for longs, I never go short",
+    "a trailing stop for longs that never switches to short",
+    "a stop for longs that does not reverse to short",
+    "a stop for longs that won't turn short",
+    "a stop for longs, I don't want any shorts",
+])
+def test_FOLLOWUP_F1_F2_a_denial_by_a_trading_verb_or_a_curly_apostrophe_still_fixes_the_side(words):
+    assert spec.stop_side(words) == "long"
+
+
+@pytest.mark.parametrize("words", [
+    "a stop for longs, no different on shorts",
+    "a stop for longs that works no differently on shorts",
+    "a stop for longs, used without changes on shorts",
+    "a stop for longs, it should not differ on shorts",
+    "a stop for longs, never mind shorts too",
+])
+def test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side(words):
+    """(follow-up of #3814, F1) Only trading verbs and quantifiers may sit between the denier and the side: any other
+    word makes the negation one of something else, so the other side is named outside a denial and no side is fixed."""
+    assert spec.stop_side(words) is None
+    assert refused_by(dc.check_stop_side, ms.stop(ms.HOUSE_STOP), words) is None     # the house flip lands
+
+
 def test_ITEM2_the_short_mirror():
     assert spec.stop_side("a stop for my short, never long") == "short"
     assert spec.stop_side("a trailing stop for my shorts; the long side I'll manage") is None
