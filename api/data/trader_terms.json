@@ -38,7 +38,7 @@
       "phrases": ["inside day breakout", "inside day breakouts", "inside-day breakout", "inside day break", "inside day yesterday", "break of an inside day", "break of the inside day", "breaks the inside day"],
       "not_followed_by": ["low", "lows", "lower", "down", "to the downside", "to the down side"],
       "requires": "\\bbreak\\w*\\b[^.]{0,60}\\bhigh\\b|\\bbreak[\\s-]*outs?\\b|\\bbreak\\w*\\s+(?:above|higher|up)\\b|\\bto\\s+the\\s+up\\s*side\\b",
-      "unless": "\\bbreak\\w*\\s+(?:(?:of|the|an?|inside|day)\\s+){0,4}(?:lows?|below|down)\\b|\\bto\\s+the\\s+down\\s*side\\b|\\bbreak\\s*downs?\\b",
+      "unless": "\\bbreak\\w*\\s+(?:(?:of|the|an?|inside|day|its)\\s+){0,4}lows?\\b|\\bbreak\\w*\\s+(?:below|under|down\\s+(?:through|from|out\\s+of)?)\\s*(?:the\\s+|its\\s+|an?\\s+)?(?:inside[\\s-]+day(?:['’]s)?\\s+)?(?:lows?|range)\\b|\\bbreak\\w*\\s+(?:(?:the|an?|inside|day|it|out)\\s+){0,4}to\\s+the\\s+down\\s*side\\b|\\binside[\\s-]+day(?:['’]s)?\\s+(?:break\\w*\\s*(?:down|lower|below)\\b|break\\s*downs?\\b)|\\bbreak\\s*downs?\\s+(?:of|from|below)\\s+(?:the\\s+|an?\\s+)?inside[\\s-]+day\\b",
       "source": {"kind": "house", "slug": "inside_outside_bars", "on": "D", "then": "break_high"},
       "definition": "a day whose high is at or below the prior day's high and whose low is at or above the prior day's low (the inside day), then a close above the inside day's high, marked on the first bar that closes through it"
     },
