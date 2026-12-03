@@ -499,9 +499,13 @@ def test_PAIR_the_H40_extra_in_every_form_is_refused_then_disclosed_never_cut(ex
     assert out["ops"] == answer["ops"] and DISCLOSED in out["reply"]
 
 
-def test_N2_a_low_said_before_the_list_is_not_one_of_its_rules():
-    words = ("my trend template, and no new lows this month. Rules: 1) close above the 150 and 200-day "
-             "2) the 150-day above the 200-day 3) near its 52-week high")
+@pytest.mark.parametrize("words", [
+    ("my trend template, and no new lows this month. Rules: 1) close above the 150 and 200-day "
+     "2) the 150-day above the 200-day 3) near its 52-week high"),
+    # (review of #3800) a low that is no NEW one, said before the list: still not one of its rules
+    ("my trend template, for names well off their lows. Rules: 1) close above the 150 and 200-day "
+     "2) the 150-day above the 200-day 3) near its 52-week high")])
+def test_N2_a_low_said_before_the_list_is_not_one_of_its_rules(words):
     assert refused_by(dc.check_house_extras, template(FULL), words, DAILY).gate == "envelope:house-rule-added"
 
 
@@ -510,6 +514,8 @@ N3 = ["not UCT's trend template, my rules: 1) close above the 200-day 2) near it
       "instead of UCT's trend template: 1) close above the 200-day 2) near its 52-week high",
       "my own version of UCT's trend template: 1) close above the 200-day 2) near its 52-week high",
       "a trend template with 1) close above the 200-day 2) near its 52-week high",
+      # (review of #3800) "with" and a list after "the": the member's list, never the house rule plus more
+      "the trend template with 1) close above the 200-day 2) near its 52-week high",
       "rather than UCT's trend template, a) close above the 200-day b) near its 52-week high"]
 
 
