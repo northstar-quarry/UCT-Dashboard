@@ -50,7 +50,8 @@ export const UNDO_STALE = (name) => `${quote(name)} changed after I saved it, so
 // ⛔ A WRITE THAT MAY HAVE LANDED is never "nothing changed": the PUT got no answer (it may have been written), or it was
 // answered OK and the read-back failed (it WAS written). Both are `unreverted` (no compensation, no Undo offered).
 export const MAYBE_WRITTEN = (name, undo) => `${quote(name)} may have been ${undo ? 'restored' : 'saved'} — I lost the connection before UCT confirmed it. Open it in the Screener to check.`
-export const UNCONFIRMED = (name, undo) => `${quote(name)} was ${undo ? 'restored' : 'saved'}, but I couldn't read it back to confirm it. Open it in the Screener to check.`
+const GATEWAY = new Set([502, 503, 504])
+export const UNCONFIRMED =(name, undo) => `${quote(name)} was ${undo ? 'restored' : 'saved'}, but I couldn't read it back to confirm it. Open it in the Screener to check.`
 
 // ── REPLACING A SAVED SCREEN'S DEFINITION (screener.saveAs over, and its Undo) ──
 // AUDIT-1 ruling 2026-12-03: client compare-and-set. The server's list is re-read and that read is the LAST server call
@@ -67,9 +68,11 @@ async function replaceDefinition(patch) {
   if (!cur) throw said(`${quote(patch.fromName || 'That screen')} is gone, so I saved nothing.`)
   // (an Undo: the screen must still hold exactly what the Agent wrote — else it is never overwritten)
   if (cur.name !== patch.fromName || canonSpec(cur.spec) !== canonSpec(patch.fromSpec)) throw said(patch.undo ? UNDO_STALE(patch.fromName) : STALE_EDIT(patch.fromName))
-  // a PUT with NO answer (fetch rejects) is ambiguous — the server may have written; an HTTP error ANSWER is a clean refusal
+  // a PUT with NO answer (fetch rejects) or a GATEWAY answer (502/503/504: the edge can time out after the app wrote) is
+  // ambiguous — the server may have written. Any other HTTP error answer (500, 4xx, 409) is the app's clean refusal.
   let r
   try { r = await req(`${ROUTE}/${encodeURIComponent(String(cur.id))}`, send('PUT', { spec: patch.respec })) } catch { throw said(MAYBE_WRITTEN(patch.fromName, patch.undo), { unreverted: true }) }
+  if (GATEWAY.has(r.status)) throw said(MAYBE_WRITTEN(patch.fromName, patch.undo), { unreverted: true })
   if (!r.ok) await json(r, 'Saving the screen')
   // READ BACK: the stored definition must be exactly the one sent (the PUT landed: a failed read is never "nothing changed")
   let back
