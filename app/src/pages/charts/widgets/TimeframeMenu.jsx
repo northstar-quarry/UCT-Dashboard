@@ -30,10 +30,12 @@ const Star = ({ filled }) => (
   </svg>
 )
 
-function Row({ code, active, fav, onSelect, onToggleFav, onRemove }) {
+function Row({ code, active, fav, onSelect, onToggleFav, onRemove, onIntent = null }) {
   return (
     <div className={`${styles.row} ${active ? styles.rowActive : ''}`}>
-      <button type="button" className={styles.rowLabel} onClick={() => onSelect(code)} aria-current={active || undefined}>
+      <button type="button" className={styles.rowLabel} onClick={() => onSelect(code)} aria-current={active || undefined}
+        // (2026-12-03) a left mouse press names the timeframe before its click (ChartTfBar onTfIntent -> useDoubleBuffer prepareTf)
+        onPointerDown={onIntent && !active ? (e) => { if (e.button === 0 && e.pointerType === 'mouse') onIntent(code) } : undefined}>
         {tfLabel(code)}
       </button>
       {active && <span className={styles.check} aria-hidden="true">✓</span>}
@@ -53,7 +55,7 @@ function Row({ code, active, fav, onSelect, onToggleFav, onRemove }) {
   )
 }
 
-export default function TimeframeMenu({ tf, onSelect, favorites = [], onToggleFav, customCodes = [], onAddCustom, onRemoveCustom, anchor, onClose, themeVars = null }) {
+export default function TimeframeMenu({ tf, onSelect, onIntent = null, favorites = [], onToggleFav, customCodes = [], onAddCustom, onRemoveCustom, anchor, onClose, themeVars = null }) {
   const ref = useRef(null)
   const [unit, setUnit] = useState('minutes')
   const [count, setCount] = useState('')
@@ -92,7 +94,7 @@ export default function TimeframeMenu({ tf, onSelect, favorites = [], onToggleFa
             <div className={styles.groupLabel}>{g.group}</div>
             {g.codes.map(code => (
               <Row key={code} code={code} active={code === tf} fav={favSet.has(code)}
-                onSelect={onSelect} onToggleFav={onToggleFav} />
+                onSelect={onSelect} onToggleFav={onToggleFav} onIntent={onIntent} />
             ))}
           </div>
         ))}
@@ -101,7 +103,7 @@ export default function TimeframeMenu({ tf, onSelect, favorites = [], onToggleFa
             <div className={styles.groupLabel}>Custom</div>
             {customCodes.map(code => (
               <Row key={code} code={code} active={code === tf} fav={favSet.has(code)}
-                onSelect={onSelect} onToggleFav={onToggleFav} onRemove={onRemoveCustom} />
+                onSelect={onSelect} onToggleFav={onToggleFav} onRemove={onRemoveCustom} onIntent={onIntent} />
             ))}
           </div>
         )}

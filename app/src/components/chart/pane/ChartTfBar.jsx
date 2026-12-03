@@ -79,6 +79,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, me
             cancelPendingClose()
             pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
           }}
+          onIntent={onTfIntent}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}
