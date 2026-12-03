@@ -2443,7 +2443,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const around = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 6 })
     // ⭐⭐ NEIGHBOR FRAMES (`uct.neighborframes`): the charts on this list's colour prepare the next rows
     // (±1, then ±2, the way the member is moving first) in idle time. A no-op with the switch off.
-    publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
+    // ⛔ (2026-12-03, the owner's board: Sunday Scans AND an S&P 500 list on one colour) ONLY THE ACTIVE LIST NAMES THE ROWS.
+    // Every list holding the symbol follows it and ran this effect; the last to publish named ITS next row for the centre,
+    // so the charts prepared the S&P list's neighbour while the member arrowed down Sunday Scans: 10 of 10 arrows on his PC
+    // refused 'shadow-other-row' (66-693 ms). The active list is the one the arrows walk (isActiveWidget, as handleKeyDown).
+    if (isActiveWidget()) publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
       scanNeighbors(flat, idx, -dir, { ahead: 2, behind: 0 }))
     const next = scanNeighbors(flat, idx, dir, { ahead: SCAN_URGENT_NEXT, behind: 0 })
     const ahead = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 2 })
