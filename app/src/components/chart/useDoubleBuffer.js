@@ -211,6 +211,9 @@ export const RETARGET_PROMPT_MS = 8000
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 /** The typed name's expiry re-plan waits this long past TYPED_NEXT_MS (typedNextFor reads `<=`: at the very ms it stands). */
 export const TYPED_EXPIRY_PAD_MS = 20
+/** (2026-12-03) How long a pressed timeframe button names its timeframe for the hidden layer (`prepareTf`): its click lands
+ *  ~80-120 ms after the press; a press dragged off the button stops costing the row ahead after this. */
+export const TF_INTENT_MS = 1500
 
 /**
  * @param {object} o
@@ -685,6 +688,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const frontTf = buf.tfs[buf.front]
   const tfBarRef = useRef(tfBar)
   tfBarRef.current = tfBar
+  // ⚡ (2026-12-03, the owner's board: a list-linked chart's timeframe press was a full redraw, 45-60 ms) A MOUSE PRESS ON A
+  // TIMEFRAME BUTTON NAMES ITS TIMEFRAME (`prepareTf`, ChartTfBar's pointerdown): the hidden layer takes the front's own
+  // symbol at it, in the press's task, ahead of the row ahead, and the click that follows flips. { sym, tf, at } or null.
+  const tfIntentRef = useRef(null)
+  const tfIntentRunRef = useRef(null)
   useEffect(() => {
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
@@ -708,7 +716,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // by a plan made under none and by the effect's cleanup). The re-plan reads no name: the list's row.
       clearTimeout(typedTimer); typedTimer = 0
       if (typedAt != null) typedTimer = setTimeout(() => { typedTimer = 0; if (alive) schedule() }, Math.max(0, typedAt + TYPED_NEXT_MS - Date.now()) + TYPED_EXPIRY_PAD_MS)
-      const full = shadowTargetsFor(f, ftf, habit)
+      const ti = tfIntentRef.current
+      const namedTf = ti && ti.sym === f && ftf != null && String(ti.tf) !== String(ftf) && _now() - ti.at <= TF_INTENT_MS && !cutoffRef.current ? String(ti.tf) : null
+      const full = namedTf ? [{ sym: f, tf: namedTf }] : shadowTargetsFor(f, ftf, habit)
       // (review of #3744) the layer HOLDING the target is hot: its feed keeps the short gap (boardVisibility `vis.hot`)
       markHot(handles, b, full)
       // (review of #3008, F4) under a replay cutoff a hidden pane still on the front's own symbol (a habitual timeframe
@@ -724,7 +734,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         }
       }
       // (review of #3713, F1) the urgent re-target moves the layer to THE TYPED SYMBOL and to nothing else
-      const targets = urgent ? full.filter((tg) => typedSym && tg.sym === typedSym) : full
+      const targets = urgent ? full.filter((tg) => (typedSym && tg.sym === typedSym) || (namedTf && tg.sym === f && String(tg.tf) === namedTf)) : full
       if (!targets.length) return false
       const plan = planRetarget(b, targets)
       if (!plan.length) return false
@@ -787,6 +797,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       pending = () => { painted(); if (quiet) quiet() }
     }
     retargetKickRef.current = schedule
+    // (2026-12-03) a pressed timeframe button: at once, in the press's task (as a typed name), once the front has reported
+    let tfIntentTimer = 0
+    tfIntentRunRef.current = () => {
+      clearTimeout(tfIntentTimer)
+      tfIntentTimer = setTimeout(() => { tfIntentTimer = 0; if (alive) schedule() }, TF_INTENT_MS + TYPED_EXPIRY_PAD_MS)
+      if (!firstRetargetRef.current || !reportsRef.current[bufRef.current.front]) return
+      if (pending) pending()
+      pending = null
+      if (!run(true)) schedule()
+    }
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()
     firstRetargetRef.current = true
@@ -801,7 +821,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       } else schedule()
     })
     return () => {
-      alive = false; clearTimeout(typedTimer); typedTimer = 0; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; clearTimeout(typedTimer); typedTimer = 0; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
@@ -895,8 +915,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (freed) { scheduleMirror(); retargetKickRef.current?.() }   // (reviewer, d) the passes dropped meanwhile skipped both
   }, [nonces])   // eslint-disable-line react-hooks/exhaustive-deps -- reads the commit's own buf
 
-  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront }),
-    [eligible, buf, nonces, handles, reporters, viewChanged, focusFront])
+  // (2026-12-03) `prepareTf(code)`: a mouse press on a timeframe button of THIS widget (ChartTfBar `onTfIntent`)
+  const [prepareTf] = useState(() => (code) => {
+    const b = bufRef.current
+    const f = b.syms[b.front]
+    if (!f || code == null || String(code) === String(b.tfs[b.front])) return
+    tfIntentRef.current = { sym: f, tf: String(code), at: _now() }
+    tfIntentRunRef.current?.()
+  })
+  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
+    [eligible, buf, nonces, handles, reporters, viewChanged, focusFront, prepareTf])
 }
 
 /**

@@ -1153,6 +1153,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           onTypedIntent={handleTypedIntent}
           typedIntentTfs={groupTfSet}
           onTfChange={setTf}
+          onTfIntent={db.on ? db.prepareTf : null}
           allowEconomic
           chartFeatures={chartFeatures}
           stored={activeStoredSettings}
