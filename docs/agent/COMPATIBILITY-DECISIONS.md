@@ -62,3 +62,17 @@ PR "agent/qa/capability-regression"._
 - Why: on board ONE (c1 = NVDA daily), "open daily charts for AAPL, MSFT and NVDA, each with a 50 SMA" now reuses c1 as the NVDA chart instead of adding a duplicate NVDA: 3 charts (c1 + AAPL + MSFT) instead of 4. c1 keeps its identity, symbol and settings. It is re-tiled (arrangement, not replacement) and gains the 50 SMA the member asked for (additive, named in the receipt, undone exactly). With 3 charts the tiles are 12x10, 12x10, 24x10, so `charts.sameSize` cannot hold; the receipt says "re-tiled" (not "evenly") unless every cell is equal (38438a3076).
 - Replacement protection: GW-19 now pins `charts.count` 3, `symbolSet`, `keepsIds ["c1"]`, `indicatorsEach.except []`, `charts.tiled: true` (no overlap, no gap) and `charts.sizes ["12x10","12x10","24x10"]` (exact, order-free), plus `restored` on undo. A copy is still made on explicit copy intent (agentChartReuseD18.test.jsx); the truthful receipt is pinned by agentGridEvenlyReceipt.test.js.
 - Note, v2 L05 (app/src/agent/__fixtures__/program/v2-acceptance.json, not in the capreg lock, so no rail requires a decision): under the same owner decision, "prune amd out of Momentum and bring up what remains" reuses the chart already showing NVDA (expect.charts 2 → 1), now also pinning `symbol {c: NVDA}` and the reuse receipt "NVDA is already on your board — I used that chart".
+
+### BASELINE:refuse.history.breadth-thrust — with UCT studies armed, a breadth-conditioned study goes to the model instead of the fixed decline (modelTurns 0 → 1)
+- Date: 2026-12-03
+- Decided by: AUDIT-1 — technical decision under D-001 item 2 (owner-signed; budgets and model-call counts are AUDIT's technical calls), after AUDIT-1's and AUDIT-2's independent T2s of #3757 at 0a582a5ea7
+- Binds: 297352b2adcdb466->43c6ad6ac2c30efe
+- Why: the dark corpus arms every kind (configFor(ALL_KINDS)), so UCT studies are armed in it. #3757 (2026-12-02 live failure: an armed admin's research question was declined as "not available / planned") lifts history.afterEvent's fixed breadth decline while the study domain is armed, so the model, offered study.run with its value-free guide, decides. That costs one model turn where there were none. Nothing else in the step changes.
+- Replacement protection: the step still pins `unchanged: true`, `receipt: false` and `noCalls history.eventStudy`. While studies are NOT armed (production today, and every member), the fixed decline and the history action text are byte-identical: studyLiveRouting.test.jsx "control, UNARMED", pinned with a mutant that fails it.
+
+### BASELINE:GW-26.history-questions — the same change, golden workflow (modelTurns 0 → 1 on its breadth-thrust step)
+- Date: 2026-12-03
+- Decided by: AUDIT-1 — as BASELINE:refuse.history.breadth-thrust
+- Binds: ad86724245de5c8a->d720d8f0b0e67645
+- Why: as BASELINE:refuse.history.breadth-thrust.
+- Replacement protection: as BASELINE:refuse.history.breadth-thrust.

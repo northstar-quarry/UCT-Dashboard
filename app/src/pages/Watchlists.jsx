@@ -48,10 +48,6 @@ export const VISIBLE_IDLE_MS = 100
 // The rows ahead of a scan warmed URGENTLY (not held behind the daily pack ingest); the
 // screener's `URGENT_NEXT` (pages/screener/focus/useFocusSelection.js) is the same number.
 const SCAN_URGENT_NEXT = 2
-// the pointer rests this long on a row before the row is named as the next click (onRowIntent)
-const ROW_HOVER_NEXT_MS = 150
-// ...and an arrow key keeps the pointer from naming rows this long (the list scrolls under it)
-const ROW_HOVER_QUIET_MS = 1500
 
 // rAF-debounced rect observer for the scan-list virtualizer. At a very narrow
 // widget width (a Scanner dragged/squeezed toward its minW) the list body's
@@ -233,9 +229,7 @@ import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors, publishHoverNext } from '../components/chart/neighborFrames'
-import { createHoverNext } from '../utils/hoverNext'
-import { layerCount } from '../components/chart/doubleBuffer'
+import { publishScanNeighbors } from '../components/chart/neighborFrames'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -2131,7 +2125,6 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // The row an arrow press asked for whose (transition) render has not committed yet, and the
   // `selectedSym` it stepped from: a stale entry (the selection moved some other way) is ignored.
   const navPendingRef = useRef(null)
-  const hoverNextRef = useRef(null)   // utils/hoverNext (made below): the arrow handler quiets it
 
   // Build a flat, deduped, top-to-bottom list of every sym currently visible
   // across expanded watchlists / flagged / color-tag auto-lists. Arrow keys
@@ -2226,7 +2219,6 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       // another widget (Themes, etc.) owns the selection and its own handler responds.
       if (idx < 0 && selectedSym) return
       e.preventDefault()
-      hoverNextRef.current?.quiet(ROW_HOVER_QUIET_MS)   // a walk: rows scrolling under a resting pointer are not the next click
       // This widget owns the arrow now — stop other window keydown listeners
       // (e.g. the Theme Tracker, which shares the color group) from ALSO grabbing
       // the selection when we run off the end of the list.
@@ -3491,20 +3483,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     } catch { /* a review is a convenience; the chart is not */ }
   }, [])
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
-  // ⭐ (2026-12-02) a row the pointer rests on is named as the next click (utils/hoverNext.js): ONE hidden layer of the
-  // charts on this list's colour takes it (neighborFrames.publishHoverNext: a soft name, never urgent), so the click flips; forgotten after TYPED_NEXT_MS
-  const selectedSymNowRef = useRef(selectedSym)
-  selectedSymNowRef.current = selectedSym
-  const [hoverNext] = useState(() => createHoverNext({ publish: publishHoverNext, center: () => selectedSymNowRef.current, delay: ROW_HOVER_NEXT_MS }))
-  useEffect(() => () => hoverNext.cancel(), [hoverNext])
-  const onRowIntent = useCallback((sym, x, y) => {
-    if (!sym) { hoverNext.leave(); return }   // the pointer left the row
-    // the pointer MOVED over the row (never an enter alone: a row that scrolled or re-sorted under a parked pointer).
-    // (lead ruling) four-layer widgets only: on a two-layer widget the named row would take the row ahead's only layer
-    if (x !== undefined) { if (layerCount() === 4) hoverNext.move(sym, x, y); return }
+  // (the pointer MOVING over a row, `x` given, names nothing: only the row's intent warms its bars)
+  const onRowIntent = useCallback((sym, x) => {
+    if (!sym || x !== undefined) return
     for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
-  }, [hoverNext])
-  hoverNextRef.current = hoverNext
+  }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
     // Community lists aren't yours — no add/remove/notes, so no row menu at all.

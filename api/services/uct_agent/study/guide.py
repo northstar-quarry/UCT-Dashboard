@@ -1,0 +1,127 @@
+"""The model's STUDY GUIDE: what it needs to WRITE a study.run plan, in the same request that offers study.run.
+
+Live failure (2026-12-02, planner v1, an armed admin): the request carried study.catalog + study.run, but study.run's
+summary only said "a plan of steps from study.catalog". Planner v1 is one model call: study.catalog's answer goes to the
+member, never back to the model, so the model never saw a dataset id, a field, an operator or the plan format. It could
+not write a plan, so a research question fell through to the "can't answer from UCT's data yet" rule.
+
+This text closes that gap on EVERY path that renders the action catalog (turn._catalog_lines: v1, NL-1, compact; handed
+over by the gateway as study.run's Kind.guide while the kind is activated): when study.run is offered, the request carries
+the armed datasets (EXACTLY UCT_AGENT_STUDY_DATASETS with their gates open, read through the door:
+`policy.project_for_model("catalog.describe", ...)`), the operators (from the operator registry), the plan and series-reference
+formats, and worked plans that `plan.validate` accepts (pinned by tests/test_uct_agent_study_guide.py, so the guide
+cannot drift from the validator).
+
+VALUE-FREE (S1, design §6.1): schema only — dataset ids, titles, key names, field keys, operator names. Nothing here
+reads a store or calls a provider. It is a pure function of the registries and the study env, like catalog.describe.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+#: worked plans, one per common shape. Placeholders only (a symbol key, thresholds); never a market value.
+EXAMPLES = (
+    ("what a series did in the N sessions after another series' event (an event study across datasets)",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "find", "in": {"x": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "day_pct"}},
+          "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
+         {"id": "n2", "op": "forward", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": ["pct_above_50sma"]},
+                                             "at": "$n1"},
+          "args": {"horizons": [{"sessions": 20}], "kind": "change", "entry": "event_close"}},
+         {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "pct_above_50sma.20s"}}],
+      "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
+    ("a series' value on each event day, and a stock's return after it",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "find", "in": {"x": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "day_pct"}},
+          "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "episodes": "all"}},
+         {"id": "n2", "op": "values_at", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": ["pct_above_50sma"]},
+                                               "at": "$n1"}, "args": {}},
+         {"id": "n3", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
+          "args": {"horizons": [{"sessions": 30}], "kind": "return", "entry": "event_close"}},
+         {"id": "n4", "op": "stats", "in": {"t": "$n3"}, "args": {"of": "close.30s"}}],
+      "show": {"tables": ["$n2", "$n3", "$n4"], "summary": "stats.v1"}}),
+    ("a company's results over its last periods, with year-over-year change",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "read_periods",
+          "args": {"ds": "fundamentals.quarterly", "symbols": ["NVDA"], "fields": ["revenue", "net_margin"], "last": 12}},
+         {"id": "n2", "op": "period_change", "in": {"t": "$n1"}, "args": {"fields": ["revenue", "net_margin"], "basis": "yoy", "last": 8}}],
+      "show": {"tables": ["$n2"], "summary": "period_change.v1"}}),
+)
+
+RULE = (
+    "STUDIES (study.run is listed: UCT studies are switched on for this member). A quantitative question about what "
+    "happened in UCT's own data — what followed an event, since a year, over N sessions, forward or backward changes, "
+    "breadth or positioning around events, a company's results over periods — is planned as ONE study.run op whose plan "
+    "uses ONLY the datasets, fields and operators below. This outranks the HISTORICAL rule's \"can't answer it yet\", any "
+    "other action's line that says a study is NOT available, and agent.capabilities' \"planned\" topics: never decline or "
+    "call such a question future or roadmap work while study.run can express it. Asked which data you can study, plan "
+    "study.catalog with ids null and match null (UCT lists the datasets to the member). Map a named index to its ETF "
+    "symbol (S&P 500 = SPY, Nasdaq 100 = QQQ) and say so in reply in plain words (e.g. using SPY as the S&P 500 proxy); "
+    "UCT's answer also names every symbol studied. The reply states no figure: UCT shows the member the answer.")
+
+
+def _field_text(f: dict) -> str:
+    return f["key"] + ("(N)" if f.get("params") else "")
+
+
+def _key_text(k: dict) -> str:
+    return k["name"] + ("{" + ",".join(k["enum"]) + "}" if "enum" in k else "")
+
+
+def _describe(ids) -> dict:
+    """catalog.describe through THE door (policy.project_for_model, AUDIT D1): the same value-free schema the
+    catalog.describe kind returns, never the registry directly (the dataset-ACL rail)."""
+    from api.services.uct_agent.study import catalog, policy
+    return policy.project_for_model("catalog.describe", catalog.describe(ids, None))
+
+
+def armed_ids() -> list:
+    """The datasets a plan may read right now: listed in UCT_AGENT_STUDY_DATASETS AND every inherited gate open."""
+    return [d["id"] for d in _describe(None).get("datasets") or [] if d.get("available") is True]
+
+
+def dataset_lines() -> list:
+    out = []
+    for i in armed_ids():
+        for d in _describe([i]).get("datasets") or []:
+            fields = [_field_text(f) for f in d.get("fields") or [] if f.get("display") is True]
+            out.append(f"  {d['id']} [{d['grain']}; key {' '.join(_key_text(k) for k in d.get('keys') or [])}; "
+                       f"ops {' '.join(d.get('ops') or [])}] {d['title']}. fields: {', '.join(fields) or 'none'}")
+    return out
+
+
+def operator_lines() -> list:
+    from api.services.uct_agent.study import ops as O
+    out = []
+    for name in sorted(O.OPS):
+        spec = O.OPS[name]
+        ins = ", ".join(f"{k}: {'|'.join(v)}" for k, v in spec.inputs.items()) or "no inputs"
+        out.append(f"  {name}({ins}) -> {spec.out_type}")
+    return out
+
+
+def enabled() -> bool:
+    from api.services.uct_agent.study import kinds
+    return os.environ.get(kinds.STUDY_ENV, "").strip() == "1"
+
+
+def guide_lines() -> list:
+    """The whole guide, as catalog lines (turn._catalog_lines appends them under study.run). [] while studies are off."""
+    if not enabled():
+        return []
+    ds = dataset_lines()
+    lines = [RULE,
+             "STUDY DATASETS (exactly these; a plan reading any other dataset is refused):",
+             *(ds or ["  (none armed: say studies have no data switched on right now)"]),
+             "STUDY PLAN FORMAT: plan = JSON text {\"v\": 1, \"nodes\": [{\"id\": \"n1\", \"op\": <operator>, \"in\": {<input>: "
+             "<series ref> | \"$nK\"}, \"args\": {...}}], \"show\": {\"tables\": [\"$nK\", ...], \"summary\": <template>}}. "
+             "Ids n1..n99, at most 12 steps, an input names only an EARLIER step. A series ref is {\"ds\": <dataset>, \"key\": "
+             "{<key>: <value>}, \"field\": <field> | [<= 4 fields]} (a field listed as name(N) takes a period: add \"params\": {\"n\": N}). "
+             "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
+             "STUDY OPERATORS (inputs -> output):",
+             *operator_lines(),
+             "STUDY EXAMPLES (valid plans; change datasets, keys, fields, thresholds and horizons to fit the question):"]
+    for what, plan in EXAMPLES:
+        lines.append(f"  {what}: {json.dumps(plan, separators=(',', ':'))}")
+    return lines

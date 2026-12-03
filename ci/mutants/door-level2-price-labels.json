@@ -24,8 +24,8 @@
       "id": "LP-3",
       "mutant": "the turn's words never reach the gate at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]\n",
-      "to": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]\n",
+      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),\n",
+      "to": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,),\n",
       "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_N4c_at_the_door_the_turns_words_reach_the_gate",
       "expectRed": "test_REVIEW_N4c_at_the_door_the_turns_words_reach_the_gate"
     },
