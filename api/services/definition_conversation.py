@@ -3337,7 +3337,7 @@ def _step(x: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
     return None
 
 
-def _is_zero(x: Any) -> bool:
+def _is_bare_zero(x: Any) -> bool:
     x = _bare(x)
     return isinstance(x, Mapping) and x.get("type") == "num" and x.get("value") == 0
 
@@ -3349,7 +3349,7 @@ def _unequal(a: Any, b: Any) -> Optional[Mapping[str, Any]]:
         if r is not None and _prev_of(y) == r:
             return r
         st = _step(x)
-        if st and _is_zero(y):
+        if st and _is_bare_zero(y):
             return st[0]
     return None
 
@@ -3368,9 +3368,9 @@ def _direction(c: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
     if rb is not None and _prev_of(a) == rb:
         return rb, -up
     sa, sb = _step(a), _step(b)
-    if sa and _is_zero(b):
+    if sa and _is_bare_zero(b):
         return sa[0], up * sa[1]
-    if sb and _is_zero(a):
+    if sb and _is_bare_zero(a):
         return sb[0], -up * sb[1]
     return None
 
