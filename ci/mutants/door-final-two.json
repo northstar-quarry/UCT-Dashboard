@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Live re-check of 2026-12-02, the last two: T081 (a right build refused twice; the first-bar recogniser reads every form of X and not X one bar back, and an assumption's earlier word is a claim only when it is about a value as of the bar before, a wording gate that fails soft) and T129 (a reply never describes bars shorter than the chart's own: `envelope:reply-timeframe`, a wording gate). tests/test_door_final_two_dec2.py. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FT-1",
+   "mutant": "\"X and not X one bar back\" under a `!` is not read (a compound X is refused again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            and _one_bar_on(before[\"args\"][0]) in (now, arm):",
+   "to": "            and False:",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "every_form_of_the_first_bar_is_read_as_one[tree5]"
+  },
+  {
+   "id": "FT-2",
+   "mutant": "a comparison under `!` is not read the other way round",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return (inner[0], inner[1], not inner[2]) if inner else None",
+   "to": "        return None",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "every_form_of_the_first_bar_is_read_as_one[tree4]"
+  },
+  {
+   "id": "FT-3",
+   "mutant": "a condition under an offset is not a condition on the bar before",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not (_is_condition(before) or _is_condition(_one_bar_on(before))) or not _reads_only_before(before):",
+   "to": "    if not _is_condition(before) or not _reads_only_before(before):",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "every_form_of_the_first_bar_is_read_as_one[tree4]"
+  },
+  {
+   "id": "FT-4",
+   "mutant": "a noun that names what a day counts is read as a value of the day before",
+   "file": "api/services/definition_conversation.py",
+   "from": "            claim = False                          # another noun (\"filings\", \"trades\"): no value of an earlier bar",
+   "to": "            claim = True",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "what_a_days_figure_counts_is_no_earlier_value"
+  },
+  {
+   "id": "FT-5",
+   "mutant": "a counted word before a bare earlier day is ignored",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return not any(w in _PRIOR_COUNTED for w in words)",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "what_a_days_figure_counts_is_no_earlier_value"
+  },
+  {
+   "id": "FT-6",
+   "mutant": "a value word before a bare earlier day is ignored (a counted word beside it wins)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if any(w in _PRIOR_VALUE_NOUNS for w in words):\n        return True\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "a_value_as_of_an_earlier_bar_is_still_a_claim"
+  },
+  {
+   "id": "FT-7",
+   "mutant": "\"the prior day's X\" is the day itself, never what follows it",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if possessive:\n                    continue                       # \"the prior day's ...\": about what follows",
+   "to": "                if False:\n                    continue",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "what_a_days_figure_counts_is_no_earlier_value"
+  },
+  {
+   "id": "FT-8",
+   "mutant": "an assumption's earlier value stays a HARD refusal (no cut on the last attempt)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                      {\"cut\": said}))",
+   "to": "                      None))",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "why_the_last_attempt"
+  },
+  {
+   "id": "FT-9",
+   "mutant": "prior-as-current is not a wording gate (the last attempt dead-ends, as in the re-check)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                               \"prior-as-current\",\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "why_the_last_attempt"
+  },
+  {
+   "id": "FT-10",
+   "mutant": "a LINE named for an earlier value fails soft too",
+   "file": "api/services/definition_conversation.py",
+   "from": "[(problem, None)] if problem is not None else []",
+   "to": "[(problem, {\"cut\": [problem]})] if problem is not None else []",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "a_line_named_for_an_earlier_value_stays_hard"
+  },
+  {
+   "id": "FT-11",
+   "mutant": "the reply-timeframe gate is never run",
+   "file": "api/services/definition_conversation.py",
+   "from": "              (check_reply_timeframe, chart)]",
+   "to": "              ]",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_T129"
+  },
+  {
+   "id": "FT-12",
+   "mutant": "an ask-again offer of the shorter chart is refused",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not sentence.strip() or _TIMEFRAME_OFFER.search(sentence):",
+   "to": "        if not sentence.strip():",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-13",
+   "mutant": "a denial of the shorter bars is refused",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if _TIMEFRAME_DENIED.search(clause):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-14",
+   "mutant": "the chart's own bars (or longer) are refused",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (minutes == 0 and own < 1440) or minutes >= own:",
+   "to": "            if minutes == 0 and own < 1440:",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-15",
+   "mutant": "hours are read as minutes",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return n * 60 if unit.startswith(\"h\") else n",
+   "to": "    return n",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-16",
+   "mutant": "an assumption's sentences are never read",
+   "file": "api/services/definition_conversation.py",
+   "from": "    found += [(\"an assumption\", sentence, words) for _o, text in _assumption_texts(envelope)",
+   "to": "    found += [(\"an assumption\", sentence, words) for _o, text in []",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "an_assumption_naming_shorter_bars"
+  },
+  {
+   "id": "FT-17",
+   "mutant": "a daily chart's bars are not known (nothing refused on one)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if _states_days(chart):\n        return 1440\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "THE_FINDING_T129"
+  },
+  {
+   "id": "FT-18",
+   "mutant": "reply-timeframe is not a wording gate (the last attempt dead-ends)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                               \"reply-timeframe\"))",
+   "to": "                                               ))",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "last_attempt"
+  },
+  {
+   "id": "FT-19",
+   "mutant": "the last attempt says nothing about the bars it is built on",
+   "file": "api/services/definition_conversation.py",
+   "from": "              \"note\": f\"This is built on this chart's own bars",
+   "to": "              \"unsaid\": f\"This is built on this chart's own bars",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "last_attempt"
+  }
+ ]
+}

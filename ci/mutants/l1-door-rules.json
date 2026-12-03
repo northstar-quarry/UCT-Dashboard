@@ -6,8 +6,8 @@
    "id": "L1-1",
    "mutant": "an assumption's prior words are never read (only labels, as before T117)",
    "file": "api/services/definition_conversation.py",
-   "from": "        if not _PRIOR_SAID.search(text):",
-   "to": "        if True:",
+   "from": "        said = _prior_claim_sentences(text)",
+   "to": "        said = []",
    "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
    "expectRed": "test_THE_FINDING_pivots_said_to_read_the_last_finished_day"
   },

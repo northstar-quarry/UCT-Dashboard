@@ -150,8 +150,8 @@
       "id": "GV-17",
       "mutant": "a line named for the order book ships: the gate is never run (review H1, N4)",
       "file": "api/services/definition_conversation.py",
-      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]\n",
-      "to": "              (check_event_windows, message), (check_price_over_company_total,)]\n",
+      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,),\n",
+      "to": "              (check_event_windows, message), (check_price_over_company_total,),\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H1_a_line_named",
       "expectRed": "test_REVIEW_H1_a_line_named"
     },
@@ -294,8 +294,8 @@
       "id": "GV-34",
       "mutant": "a reply that presents the book dead-ends on the last attempt (re-review N4)",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))\n",
-      "to": "                                               \"reply-disowns\", \"ttm-quarter\"))\n",
+      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\",\n",
+      "to": "                                               \"reply-disowns\", \"ttm-quarter\",\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_on_the_last_attempt",
       "expectRed": "test_REVIEW_N4_on_the_last_attempt"
     },
