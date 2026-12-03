@@ -229,7 +229,7 @@ import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -557,7 +557,7 @@ const WatchRow = React.memo(function WatchRow({
   thesisChip = null,  // wave 13 lane 13G-2 (ruling P2) -- null while the flag/mount is held
   notable = false, intelStatus = null, intelFacts = null,
   isOwner, wlId,
-  onSelect, onToggleFlag, onIntent, onCtx, onAttention,
+  onSelect, onToggleFlag, onIntent, onPress = null, onCtx, onAttention,
   // Custom-Period Sort GROUP rows (theme/sector/industry): a group row has no logo/flag,
   // an expand caret + ellipsized name, a stock-count cell, and toggles instead of selecting.
   // Member rows (a group's stocks, shown when expanded) render as normal stock rows, indented.
@@ -783,6 +783,9 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
+      // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
+      // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
+      onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
       onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
       onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
       onPointerLeave={() => (isGroup ? undefined : onIntent(null))}
@@ -3459,7 +3462,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
+  rowStateRef.current = { hubSym, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3487,6 +3490,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const onRowIntent = useCallback((sym, x) => {
     if (!sym || x !== undefined) return
     for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
+  }, [])
+  // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
+  // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
+  // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
+  const onRowPress = useCallback((sym) => {
+    const cur = rowStateRef.current.hubSym
+    if (sym && cur && sym !== cur) publishTypedNext(cur, sym)
   }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
@@ -3528,7 +3538,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={selectedSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onCtx={onRowCtx}
         />
       )
     }
@@ -3611,6 +3621,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onSelect={onRowSelect}
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
+        onPress={onRowPress}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
       />
