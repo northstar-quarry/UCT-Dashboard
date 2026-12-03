@@ -17,8 +17,8 @@ Paraphrased from the re-check's grades (the request texts are not copied here):
         refusal was the reading's, and the reading alone is fixed.
       - (review of #3791, H2) the reading's default is a CLAIM: an unlisted value noun ("the previous day's OHLC",
         "ATR", "typical price", "the prior swing high") is one; only a small set of nouns that are no value ("filings",
-        "the previous version", "the previous line") is not. "the day before('s)" and "the last bar's" are earlier
-        words too.
+        "the previous version", "the previous line", "the previous default") is not. "the day before('s)" is an
+        earlier word only possessive or ending its clause; "the last bar's" is the NEWEST bar (re-review, N1).
   * T129 (inside day, then a break of yesterday's high, asked for a 5-minute chart on a DAILY chart) was built on the
     daily bars, rightly, and the reply said it marks "the first 5-minute bar" "on your 5-minute chart". New wording gate
     `envelope:reply-timeframe` (`check_reply_timeframe`): a reply or an assumption never describes bars shorter than
@@ -102,6 +102,18 @@ def test_CONTROL_T081_a_condition_that_marks_every_bar_is_still_refused(tree):
     "Buys filed during the last finished day are included.",
     "Replaces the previous line.",                                         # (review H2) a line of the chart, no value
     "Same colours as the previous version.",
+    # (re-review of #3791, N1) where a mark goes, never an earlier value
+    "A label is drawn at the last bar's close.",
+    "Puts a label at the last bar's high.",
+    "Marks the day before earnings.",
+    "Shades the session before a holiday.",
+    "The arrow goes on the bar before the signal.",
+    # (re-review of #3791, N2) the indicator's own parts and the conversation's
+    "Keeps the previous default of 14.",
+    "The previous plot is removed.",
+    "Your previous alert is kept.",
+    "Same as the previous indicator.",
+    "Uses the previous formula's colours.",
 ])
 def test_THE_FINDING_T081_what_a_days_figure_counts_is_no_earlier_value(text):
     assert not dc.says_a_prior_value(text)
@@ -130,7 +142,6 @@ def test_THE_FINDING_T081_what_a_days_figure_counts_is_no_earlier_value(text):
     "Uses the previous day's 20-period moving average.",
     "Compares with the day before's high.",
     "Fires on a close above the day before.",
-    "Takes the last bar's close.",
 ])
 def test_CONTROL_T081_a_value_as_of_an_earlier_bar_is_still_a_claim(text):
     assert dc.says_a_prior_value(text)
@@ -239,6 +250,11 @@ def test_THE_FINDING_T129_an_assumption_naming_shorter_bars_is_refused_too(said)
     ("It waits for the daily close; an intraday close through the level does not count.", DAILY),
     ("Intraday closes above the line are ignored until the day ends.", DAILY),
     ("Unlike a 5-minute chart, this one has daily bars.", DAILY),
+    # (re-review of #3791, N3) the bars first in their clause, the offer after them
+    ("It marks the day; for 5-minute bars, open that chart and ask again.", DAILY),
+    ("For 5-minute candles, ask on a 5-minute chart.", DAILY),
+    ("5-minute bars need a 5-minute chart.", DAILY),
+    ("A 5-minute chart needs its own version.", DAILY),
 ])
 def test_CONTROL_T129_offers_denials_lengths_and_served_bars_pass(reply, chart):
     assert refused_by(dc.check_reply_timeframe, inside_break(reply=reply), chart) is None
@@ -253,6 +269,10 @@ def test_CONTROL_T129_offers_denials_lengths_and_served_bars_pass(reply, chart):
     ({"sym": "AAPL", "tf": "1h"}, "Marks the first 30-minute bar."),
     ({"sym": "AAPL", "tf": "4H"}, "Marks the first 1-minute bar."),
     (DAILY, "I put an arrow on the first 5-minute bar, and if you'd rather mark every one, say so."),
+    # (re-review of #3791, N4) "works on" of BARS describes the build; a denial inside a relative clause describes it
+    (DAILY, "It works on 5-minute bars."),
+    (DAILY, "Marks the first 5-minute bar that doesn't close below the line."),
+    (DAILY, "The first 5-minute bar needs a close above the high."),
 ])
 def test_THE_RULE_T129_any_bars_shorter_than_the_charts_own(chart, reply):
     assert refused_by(dc.check_reply_timeframe, inside_break(reply=reply), chart) is not None

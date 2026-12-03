@@ -76,15 +76,24 @@
   },
   {
    "id": "FT-9",
-   "mutant": "\"the day before('s)\" and \"the last bar's\" are no earlier words (review H2)",
+   "mutant": "\"the day before('s)\" is no earlier word (review H2)",
    "file": "api/services/definition_conversation.py",
-   "from": "    r\"|\\bthe\\s+(?:day|session|bar)\\s+before\\b|\\blast\\s+(?:bar|candle|session)['’]s?(?=\\s)\",",
+   "from": "    r\"|\\bthe\\s+(?:day|session|bar)\\s+before(?:['’]s?\\b|(?=\\s*(?:[,.;:!?]|$)))\",",
    "to": "    r\"|(?!x)x\",",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "a_value_as_of_an_earlier_bar_is_still_a_claim"
   },
   {
    "id": "FT-10",
+   "mutant": "\"the day before\" is an earlier word wherever it stands: \"the day before earnings\" is refused (re-review N1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\bthe\\s+(?:day|session|bar)\\s+before(?:['’]s?\\b|(?=\\s*(?:[,.;:!?]|$)))\",",
+   "to": "    r\"|\\bthe\\s+(?:day|session|bar)\\s+before\\b\",",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "what_a_days_figure_counts_is_no_earlier_value"
+  },
+  {
+   "id": "FT-11",
    "mutant": "prior-as-current fails soft: the last attempt ships pivots drawn from today's bar (review H1, T117)",
    "file": "api/services/definition_conversation.py",
    "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\",\n",
@@ -93,7 +102,7 @@
    "expectRed": "REVIEW_H1_pivots_on_todays_bar"
   },
   {
-   "id": "FT-11",
+   "id": "FT-12",
    "mutant": "the reply-timeframe gate is never run",
    "file": "api/services/definition_conversation.py",
    "from": "              (check_reply_timeframe, chart)]",
@@ -102,7 +111,7 @@
    "expectRed": "AT_THE_DOOR_T129"
   },
   {
-   "id": "FT-12",
+   "id": "FT-13",
    "mutant": "a question is read as a description of the build (review M3)",
    "file": "api/services/definition_conversation.py",
    "from": "        if not sentence.strip() or sentence.rstrip().endswith(\"?\"):",
@@ -111,43 +120,79 @@
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
   {
-   "id": "FT-13",
+   "id": "FT-14",
    "mutant": "first-claim's offers (I can / happy to / say the word) are not read (review M3)",
    "file": "api/services/definition_conversation.py",
-   "from": "            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) \\",
-   "to": "            if _TIMEFRAME_OFFER.search(clause) \\",
-   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
-   "expectRed": "offers_denials_lengths_and_served_bars_pass"
-  },
-  {
-   "id": "FT-14",
-   "mutant": "a denial AFTER the bars (does not count, ignored) is not read (review M3)",
-   "file": "api/services/definition_conversation.py",
-   "from": "                    or _TIMEFRAME_DENIED.search(before) or _TIMEFRAME_DENIED_AFTER.search(after):",
-   "to": "                    or _TIMEFRAME_DENIED.search(before):",
+   "from": "            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) or _TIMEFRAME_WHERE.search(clause) \\",
+   "to": "            if _TIMEFRAME_OFFER.search(clause) or _TIMEFRAME_WHERE.search(clause) \\",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
   {
    "id": "FT-15",
-   "mutant": "a denial before the bars is not read",
+   "mutant": "a denial AFTER the bars (does not count, ignored) is not read (review M3)",
    "file": "api/services/definition_conversation.py",
-   "from": "                    or _TIMEFRAME_DENIED.search(before) or _TIMEFRAME_DENIED_AFTER.search(after):",
-   "to": "                    or _TIMEFRAME_DENIED_AFTER.search(after):",
+   "from": "                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):",
+   "to": "                    or _TIMEFRAME_DENIED.search(before):",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
   {
    "id": "FT-16",
-   "mutant": "where it works (works on, add it to, try it on, unlike) is not read (review M3)",
+   "mutant": "a denial before the bars is not read",
    "file": "api/services/definition_conversation.py",
-   "from": "    r\"|\\bworks?\\s+(?:\\w+\\s+)?on\\b|\\b(?:add|try|apply|put|use|drop|load)\\s+(?:it|this|one)\\s+(?:on|to)\\b|\\bunlike\\b\",",
-   "to": "    r\"\",",
+   "from": "                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):",
+   "to": "                    or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
   {
    "id": "FT-17",
+   "mutant": "where it works (works on, add it to, try it on, unlike) is not read (review M3)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) or _TIMEFRAME_WHERE.search(clause) \\",
+   "to": "            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) \\",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-18",
+   "mutant": "\"works on\" of BARS is read as where it works (re-review N4)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\".*\\bcharts?\\b\",",
+   "to": "    r\"\",",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "any_bars_shorter_than_the_charts_own"
+  },
+  {
+   "id": "FT-19",
+   "mutant": "a phrase fronted before its clause is not read with the clause after it (re-review N3)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                clause += \" \" + parts[1]",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-20",
+   "mutant": "\"needs a 5-minute chart\" / \"needs its own version\" are not read (re-review N3)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\bneeds?\\s+(?:its|their)\\s+own\\b\",",
+   "to": "    r\"\",",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "offers_denials_lengths_and_served_bars_pass"
+  },
+  {
+   "id": "FT-21",
+   "mutant": "a denial inside a relative clause (the bar that doesn't ...) exempts the description (re-review N4)",
+   "file": "api/services/definition_conversation.py",
+   "from": "(not relative and _TIMEFRAME_DENIED_AFTER.search(after))",
+   "to": "_TIMEFRAME_DENIED_AFTER.search(after)",
+   "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
+   "expectRed": "any_bars_shorter_than_the_charts_own"
+  },
+  {
+   "id": "FT-22",
    "mutant": "an offer anywhere in the sentence exempts every clause of it (review L4)",
    "file": "api/services/definition_conversation.py",
    "from": "            clause = before + m.group(0) + after",
@@ -156,7 +201,7 @@
    "expectRed": "any_bars_shorter_than_the_charts_own"
   },
   {
-   "id": "FT-18",
+   "id": "FT-23",
    "mutant": "the chart's own bars (or longer) are refused",
    "file": "api/services/definition_conversation.py",
    "from": "            if (minutes == 0 and own < 1440) or minutes >= own:",
@@ -165,7 +210,7 @@
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
   {
-   "id": "FT-19",
+   "id": "FT-24",
    "mutant": "hours are read as minutes",
    "file": "api/services/definition_conversation.py",
    "from": "    return n * 60 if unit.startswith(\"h\") else n",
@@ -174,7 +219,7 @@
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
   {
-   "id": "FT-20",
+   "id": "FT-25",
    "mutant": "a spelled-out number is a day long (review L4)",
    "file": "api/services/definition_conversation.py",
    "from": "    n = int(count) if count.isdigit() else _SPELLED_MINUTES[count]",
@@ -183,7 +228,7 @@
    "expectRed": "any_bars_shorter_than_the_charts_own"
   },
   {
-   "id": "FT-21",
+   "id": "FT-26",
    "mutant": "an hours chart (1h, 4H) is read as minutes (review L4)",
    "file": "api/services/definition_conversation.py",
    "from": "    return int(hit.group(1)) * (60 if hit.group(2) else 1)",
@@ -192,7 +237,7 @@
    "expectRed": "any_bars_shorter_than_the_charts_own"
   },
   {
-   "id": "FT-22",
+   "id": "FT-27",
    "mutant": "an assumption's sentences are never read",
    "file": "api/services/definition_conversation.py",
    "from": "    found += [(\"an assumption\", sentence, words) for _o, text in _assumption_texts(envelope)",
@@ -201,7 +246,7 @@
    "expectRed": "an_assumption_naming_shorter_bars"
   },
   {
-   "id": "FT-23",
+   "id": "FT-28",
    "mutant": "a daily chart's bars are not known (nothing refused on one)",
    "file": "api/services/definition_conversation.py",
    "from": "    if _states_days(chart):\n        return 1440\n",
@@ -210,7 +255,7 @@
    "expectRed": "THE_FINDING_T129"
   },
   {
-   "id": "FT-24",
+   "id": "FT-29",
    "mutant": "reply-timeframe is not a wording gate (the last attempt dead-ends)",
    "file": "api/services/definition_conversation.py",
    "from": "                                               \"reply-timeframe\"))",
@@ -219,7 +264,7 @@
    "expectRed": "last_attempt"
   },
   {
-   "id": "FT-25",
+   "id": "FT-30",
    "mutant": "the last attempt says nothing about the bars it is built on",
    "file": "api/services/definition_conversation.py",
    "from": "              \"note\": f\"This is built on this chart's own bars",

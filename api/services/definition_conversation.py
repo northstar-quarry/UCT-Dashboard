@@ -2398,9 +2398,9 @@ def _labelled_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, str, Any]]
 #: label words: "the last bar" in a sentence is often where a mark is drawn, never a claim about what was read.
 _PRIOR_SAID = re.compile(
     r"\b(?:prev(?:ious)?|prior|yesterday'?s?|pd[hlc])\b|\blast\s+(?:finished|completed|full)\s+(?:day|session|bar|week)\b"
-    # (review of #3791, H2) "the day before('s)" and "the last bar's" (a possessive: "the last bar" alone is where a
-    # mark is drawn)
-    r"|\bthe\s+(?:day|session|bar)\s+before\b|\blast\s+(?:bar|candle|session)['’]s?(?=\s)",
+    # (review of #3791, H2 / N1) "the day before('s)", only possessive or ending its clause: "the day before earnings"
+    # and "the bar before the signal" name where a mark goes, and "the last bar's close" is the NEWEST bar
+    r"|\bthe\s+(?:day|session|bar)\s+before(?:['’]s?\b|(?=\s*(?:[,.;:!?]|$)))",
     re.I)
 
 
@@ -2414,12 +2414,16 @@ _PRIOR_SAID = re.compile(
 _PRIOR_VALUE_NOUNS = frozenset((
     "high", "highs", "low", "lows", "close", "closes", "closing", "open", "opens", "opening", "price", "prices",
     "value", "values", "level", "levels", "range", "ranges", "mid", "midpoint", "hl2", "hlc3", "ohlc4", "volume",
-    "vwap", "pivot", "pivots", "reading", "readings", "one", "body", "wick", "settle", "settlement"))
+    "vwap", "pivot", "pivots", "reading", "readings", "body", "wick", "settle", "settlement"))
 _PRIOR_NOT_A_VALUE = frozenset((
     "filing", "filings", "trade", "trades", "transactions", "purchases", "sales", "news", "headlines", "reports",
     "version", "versions", "request", "requests", "build", "builds", "change", "changes", "answer", "answers",
     "setting", "settings", "colour", "colours", "color", "colors", "message", "messages", "line", "lines", "turn",
-    "reply", "step"))
+    "reply", "step",
+    # (re-review of #3791, N2) the indicator's own parts and the conversation's, never a bar's value
+    "indicator", "indicators", "study", "name", "chart", "attempt", "example", "plot", "default", "defaults", "formula",
+    "style", "instruction", "instructions", "rule", "arrow", "output", "alert", "marker", "label", "knowledge",
+    "behaviour", "behavior", "conversation", "script"))
 #: the unit of an earlier word: "the prior day" is itself the earlier bar; "the prior day's X" is about X
 _PRIOR_UNITS = frozenset(("day", "days", "session", "sessions", "bar", "bars", "candle", "candles", "week", "weeks",
                           "month", "months", "period", "periods"))
@@ -4440,8 +4444,19 @@ _BARS_NAMED = re.compile(
 _TIMEFRAME_OFFER = re.compile(
     r"\bask\s+(?:me\s+)?(?:again|on)\b|\bif\s+you\b|\bwhen\s+you\s+(?:open|switch|move|put|apply|add)\b"
     r"|\bswitch\s+(?:it\s+)?to\b|\bwould\b|\bcould\b|\bopen\s+(?:it|this|one)\s+on\b"
-    r"|\bworks?\s+(?:\w+\s+)?on\b|\b(?:add|try|apply|put|use|drop|load)\s+(?:it|this|one)\s+(?:on|to)\b|\bunlike\b",
+    # (re-review of #3791, N3) "open that chart", "needs a 5-minute chart", "needs its own version"
+    r"|\bopen\s+(?:that|a|the|one)\s+(?:[\w-]+\s+){0,2}chart\b|\bneeds?\s+(?:a|an)\s+(?:[\w-]+\s+){0,2}charts?\b"
+    r"|\bneeds?\s+(?:its|their)\s+own\b",
     re.I)
+#: (re-review of #3791, N4) where the indicator WORKS ("works on", "add it to", "try it on", "unlike") describes no
+#: build only when what follows is a CHART ("it works on 5-minute bars" is a description)
+_TIMEFRAME_WHERE = re.compile(
+    r"(?:\bworks?\s+(?:\w+\s+)?on\b|\b(?:add|try|apply|put|use|drop|load)\s+(?:it|this|one)\s+(?:on|to)\b|\bunlike\b)"
+    r".*\bcharts?\b",
+    re.I)
+#: (re-review of #3791, N3) a phrase FRONTED before its clause ("for 5-minute bars, open that chart") belongs to the clause
+#: after it
+_FRONTED = re.compile(r"^\s*(?:and\s+|but\s+)?(?:for|on|with|in)\s+(?:the\s+|a\s+|an\s+|your\s+)?$", re.I)
 #: the words just before a timeframe's bars that deny it ("not on 5-minute bars", "this chart has no hourly bars")
 _TIMEFRAME_DENIED = re.compile(
     r"(?:\bnot|\bno|\bnever|\bwithout|\bcannot|n['’]t|\binstead\s+of|\brather\s+than)\s+(?:[\w'’-]+\s+){0,3}$",
@@ -4497,10 +4512,14 @@ def unserved_bar_sentences(text: Any, chart: Any) -> List[Tuple[str, str]]:
             if (minutes == 0 and own < 1440) or minutes >= own:
                 continue                           # "intraday" on a chart below a day; the chart's own bars or longer
             before = _CLAUSE_EDGE.split(sentence[:m.start()])[-1]
-            after = _CLAUSE_EDGE.split(sentence[m.end():])[0]
+            parts = _CLAUSE_EDGE.split(sentence[m.end():])
+            after = parts[0]
             clause = before + m.group(0) + after
-            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) \
-                    or _TIMEFRAME_DENIED.search(before) or _TIMEFRAME_DENIED_AFTER.search(after):
+            if _FRONTED.match(before) and not after.strip() and len(parts) > 1:
+                clause += " " + parts[1]           # "for 5-minute bars, | open that chart and ask again"
+            relative = re.match(r"\s*(?:that|which|who)\b", after, re.I)   # (N4) "the bar that doesn't ..." describes it
+            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) or _TIMEFRAME_WHERE.search(clause) \
+                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):
                 continue
             out.append((sentence.strip(), m.group(0)))
             break
