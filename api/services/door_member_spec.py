@@ -55,15 +55,12 @@ ONE_SIDED_STOP_RULE = (
 
 # ── the side a member's words fix for a stop ──────────────────────────────────────────────────────────────────────────
 
-#: words that ask for the flip (both sides): the house stop is what they asked for
+#: words that ask for the flip (both sides) WITHOUT naming the other side: the house stop is what they asked for. ("longs
+#: and shorts", "reverses to short", "turns into a short stop" name the other side outside a denial, so the one rule in
+#: `stop_side` already gives None for them: a second copy here could never be proved, review of #3814's mutants)
 _FLIP_ASK = re.compile(
     r"\b(?:flips?|flipping|flipped|revers(?:es?|ing)\s+(?:sides?|direction)|"
-    r"switch(?:es)?\s+sides?|longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?|"
-    r"both\s+(?:sides|directions|ways)|"
-    # (follow-up review of #3800, item 2) the stop BECOMES the other side's: "reverses to short", "switches to a long",
-    # "turns into a short stop"
-    r"(?:revers\w*|switch\w*)\s+(?:to|into)\s+(?:an?\s+)?(?:longs?|shorts?)|"
-    r"turns?\s+into\s+(?:an?\s+)?(?:longs?|shorts?))\b", re.I)
+    r"switch(?:es)?\s+sides?|both\s+(?:sides|directions|ways))\b", re.I)
 #: (review of #3800, item 1) "reverses on / when / after a close below" names WHEN the stop restarts, never WHERE: a flip
 #: ask unless the member says where it restarts, on its own side (`_OWN_SIDE_RESTART`)
 _WEAK_FLIP_ASK = re.compile(r"\brevers(?:es?|ing)\s+(?:on|after|when|once|if)\b", re.I)

@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(follow-up review of #3804 / #3800 / #3808 / #3799, 2026-12-03) the Create Indicator door's wording and shape gaps, part a: the unsupported-actions line's words (A1-A4) and the stop side (item 2, one rule per the coordinator's ruling on #3814: WG-11..WG-19 retired with the blanking they mutated). Every rule, broken once, must turn its rail red (tests/test_door_wording_gaps_dec3.py).",
+ "about": "(follow-up review of #3804 / #3800 / #3808 / #3799, 2026-12-03) the Create Indicator door's wording and shape gaps, part a: the unsupported-actions line's words (A1-A4) and the stop side (item 2, one rule per the coordinator's ruling on #3814: WG-11..WG-19 retired with the blanking they mutated). Every rule, broken once, must turn its rail red (tests/test_door_wording_gaps_dec3.py). WG-21 and WG-22 retired (pine-heavy run 47193589795: both survived): the 'reverses / switches to short', 'turns into a short stop' flip asks name the other side, so the one rule (WG-34) already gives None and the copy in _FLIP_ASK was deleted; the denied switch is still held (WG-36).",
  "mutants": [
   {
    "id": "WG-1",
@@ -100,24 +100,6 @@
    "to": "    if _OTHER_NAMED[sides[0]].search(text):",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_one_side_with\"",
    "expectRed": "test_ITEM2_one_side_with"
-  },
-  {
-   "id": "WG-21",
-   "mutant": "(2) 'reverses to short' / 'switches to short' is no flip ask",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"(?:revers\\w*|switch\\w*)\\s+(?:to|into)\\s+(?:an?\\s+)?(?:longs?|shorts?)|\"",
-   "to": "    r\"NEVERMATCH|\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_stop_becoming\"",
-   "expectRed": "test_ITEM2_the_stop_becoming"
-  },
-  {
-   "id": "WG-22",
-   "mutant": "(2) 'turns into a short stop' is no flip ask",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"turns?\\s+into\\s+(?:an?\\s+)?(?:longs?|shorts?))\\b\", re.I)",
-   "to": "    r\"NEVERMATCH)\\b\", re.I)",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_stop_becoming\"",
-   "expectRed": "test_ITEM2_the_stop_becoming"
   },
   {
    "id": "WG-23",

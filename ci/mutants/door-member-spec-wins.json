@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "The Create Indicator door after the hidden-set run of 2026-12-02 (H05 / H40): the member's explicit spec wins over a house recipe. A stop for one side never flips (check_stop_side, hard), a named checked flip stop asked for one side is a starting point (constrained_names), and a house RATIO condition added to the member's own list of rules is refused, then disclosed on the last attempt; nothing is ever cut (check_house_extras, soft). tests/test_door_member_spec_wins.py. Every rule, broken once, must turn its rail red.",
+ "about": "The Create Indicator door after the hidden-set run of 2026-12-02 (H05 / H40): the member's explicit spec wins over a house recipe. A stop for one side never flips (check_stop_side, hard), a named checked flip stop asked for one side is a starting point (constrained_names), and a house RATIO condition added to the member's own list of rules is refused, then disclosed on the last attempt; nothing is ever cut (check_house_extras, soft). tests/test_door_member_spec_wins.py. Every rule, broken once, must turn its rail red. (2026-12-03, review of #3814) SW27 retired (pine-heavy run 47198777446: it survived): 'longs and shorts' names the other side, so the one rule in stop_side (door-wording-gaps-a WG-34) gives None and the copy in _FLIP_ASK was deleted.",
  "mutants": [
   {
    "id": "SW1",
@@ -107,15 +107,6 @@
    "file": "api/services/door_member_spec.py",
    "from": "        r\"\\bfor\\s+(?:my\\s+|the\\s+)?longs\\b|",
    "to": "        r\"\\bfor\\s+(?:my\\s+|the\\s+|a\\s+)?longs?\\b|",
-   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
-   "expectRed": "REVIEW_M1"
-  },
-  {
-   "id": "SW27",
-   "mutant": "\"longs and shorts\" is not read as both sides",
-   "file": "api/services/door_member_spec.py",
-   "from": "r\"switch(?:es)?\\s+sides?|longs?\\s*(?:/|and|or|&)\\s*shorts?|",
-   "to": "r\"switch(?:es)?\\s+sides?|",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "REVIEW_M1"
   },
