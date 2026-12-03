@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
+import { afterPaint } from '../../../utils/afterPaint'
 
 // Timeframe buttons + the more-timeframes chevron. Owns only the menu's
 // open/anchor state; favorites and custom intervals are the host's.
@@ -11,11 +12,22 @@ import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
 // the bar also carries the host's own controls (`children`: the info row, date, settings), which the highlight must not
 // cover. The group keeps its natural width (never shrinks), so the bar still overflows — and sheds a button into the ⌄
 // menu — exactly as before; its gap is the bar's own.
+// ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) is told which
+// interaction this was through its global, never an import (it lives in the after-load beacon chunk). The type codes are
+// RUM_TYPES indexes; interactionSpeed.test pins the literals. No instrument on the page: nothing is marked.
+const RUM_TF = 3
+const RUM_MENU = 5
+const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
 const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: '0 0 auto' }
 
 export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
+  // the pick's deferred close (below): a chevron press inside its frame, or the bar leaving, cancels it, so a reopen made
+  // in that window stays open
+  const pendingCloseRef = useRef(null)
+  const cancelPendingClose = () => { pendingCloseRef.current?.(); pendingCloseRef.current = null }
+  useEffect(() => cancelPendingClose, [])
   return (
     // data-guide: stable targets for UCT Agent's product guide (agent/guide/registry.js) — no behaviour
     <div ref={rootRef} className={styles.tfBar}>
@@ -28,7 +40,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             // (follow-up of #3033) the pressed timeframe whose chart still shows the previous frame: pending, not painted
             data-pending={tf === code && pending ? 'true' : undefined}
             aria-busy={tf === code && pending ? 'true' : undefined}
-            onClick={() => onTf(code)}
+            onClick={() => { markRum(RUM_TF); onTf(code) }}
           >{label}</button>
         ))}
         {showMenu && (
@@ -44,7 +56,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             title="More timeframes"
             aria-label="More timeframes"
             data-guide="chart.timeframeMore"
-            onClick={(e) => { setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
+            onClick={(e) => { cancelPendingClose(); markRum(RUM_MENU); setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
           >
             <svg width="9" height="6" viewBox="0 0 10 6" aria-hidden="true">
               <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -55,7 +67,15 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
       {showMenu && open && (
         <TimeframeMenu
           tf={tf}
-          onSelect={(code) => { onTf(code); setOpen(false) }}
+          // ⚡ (2026-12-02, the timeframe press: cloud rig 46967344880) THE MENU CLOSES AFTER THE FRAME THAT SHOWS THE PICK.
+          // Closed in the press, its ~134-element portal left the document in the commit the member waits on (removeChild
+          // ~5 ms and the removal's own style and layout in the press frame at 4x CPU); one frame later it is the same close,
+          // off the press. A pick that lands while the menu is gone is a no-op close.
+          onSelect={(code) => {
+            markRum(RUM_TF); onTf(code)
+            cancelPendingClose()
+            pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
+          }}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import styles from './Admin.module.css'
 import UIcon from '../components/ui/UIcon'
 import TwitterAccountsPanel from '../components/admin/TwitterAccountsPanel'
@@ -338,6 +338,25 @@ function AnnouncementSection() {
 }
 
 // ── Admin To-Do List (shared across all admins) ──
+// ⭐ (2026-12-01, zero-network C1) the members' own interaction speed (pages/admin/PerfInteractions.jsx), loaded only
+// when opened: no route of its own, so the surfaces manifest (in every page's first download) gains no row.
+const PerfInteractions = lazy(() => import('./admin/PerfInteractions'))
+function InteractionSpeedSection() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={styles.healthSection} data-testid="admin-interaction-speed">
+      <div className={styles.sectionTitle}>Interaction speed</div>
+      <button type="button" className="btn btn-secondary btn-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide' : 'Open'} interaction speed
+      </button>
+      <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
+        Members' own p50 · p95 · p100 per interaction · board · device · build, and long-frame scripts
+      </span>
+      {open && <Suspense fallback={<div style={{ fontSize: 12 }}>Loading…</div>}><PerfInteractions /></Suspense>}
+    </div>
+  )
+}
+
 function AdminTodoList() {
   const [todos, setTodos] = useState([])
   const [loading, setLoading] = useState(true)
@@ -2042,6 +2061,21 @@ export default function Admin() {
             </div>
           </div>
           <div className={styles.healthItem}>
+            <span className={styles.healthLabel}>Indicator Demand</span>
+            <div className={styles.healthSyncRow}>
+              <a
+                href="/admin/indicator-demand"
+                className="btn btn-secondary btn-sm"
+                style={{ textDecoration: 'none', display: 'inline-block' }}
+              >
+                Open Indicator Demand
+              </a>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                What members asked Create Indicator for and did not get · ranked fix list
+              </span>
+            </div>
+          </div>
+          <div className={styles.healthItem}>
             <span className={styles.healthLabel}>Wisdom Loop</span>
             <div className={styles.healthSyncRow}>
               <a
@@ -2085,6 +2119,9 @@ export default function Admin() {
 
       {/* ── Section 6h-2: Notebook return metrics (audit 2026-11-05, S20) ── */}
       <NotebookReturnMetricsPanel />
+
+      {/* ── Section 6h-3: Interaction speed (zero-network C1, 2026-12-01) ── */}
+      <InteractionSpeedSection />
 
       {/* ── Section 6i: Alert Ops Monitor + channel health (AC-7, dark: renders nothing on 404) ── */}
       <AlertOpsPanel />

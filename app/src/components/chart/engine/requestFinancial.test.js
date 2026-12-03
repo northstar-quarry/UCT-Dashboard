@@ -100,7 +100,7 @@ describe('F1b — the parse rewrite: one data read per id, period and gaps, unde
     const why = (src) => staticallyUnservable(docOf(pine([src])).t.otherSymbols[0].ticker, EVENT_VENUE)
     const debt = why('plot(request.financial(syminfo.tickerid, "TOTAL_DEBT", "FY"))')
     expect(debt).toMatchObject({ code: R.FINANCIAL_FIELD })
-    expect(debt.reason).toMatch(/^`TOTAL_DEBT` is not served: UCT does not hold total debt/)
+    expect(debt.reason).toMatch(/^`TOTAL_DEBT` is not served: UCT's filings store holds no total debt figure/)
     expect(why('plot(request.financial(syminfo.tickerid, "EARNINGS_ESTIMATE", "FQ"))').reason).toMatch(/analyst estimate/)
     // ⭐ fundamentals depth (2026-11-30): FY is served where a 10-K reports the whole year (revenue, EPS, net income,
     // free cash flow); a balance-sheet line's FY stays refused by name, the period's own reason

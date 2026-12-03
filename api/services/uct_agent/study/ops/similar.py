@@ -145,7 +145,7 @@ def _node(n: dict) -> Optional[str]:
         return None                                   # an earlier step's series: counted and checked when it runs
     n_feat = 0
     for ref in feats.values():
-        spec = catalog.registry().get(ref.get("ds"))
+        spec = catalog.resolve(ref.get("ds"))
         if spec is None or "similar" not in spec.ops:
             return f"{ref.get('ds')} can't be compared with similar"
         n_feat += len(S.fields_of(ref))
@@ -260,7 +260,7 @@ def _generic(inputs: dict, a: dict) -> Result:
         ds = t.meta.get("ds")
         if ds:
             from api.services.uct_agent.study import catalog
-            spec = catalog.registry().get(ds)
+            spec = catalog.resolve(ds)
             if spec is None or "similar" not in spec.ops:
                 raise OpRefused("not_comparable", f"{ds} can't be compared with similar", "refused", "rail")
         for f in SO._field(t):
@@ -348,5 +348,11 @@ def _similar(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(table, counts=res.counts, notes=res.notes)
 
 
+def _reads(a: dict) -> tuple:
+    """The preset names its dataset (analogs.breadth); feature inputs are inline refs or earlier steps."""
+    p = a.get("preset") if isinstance(a, dict) else None
+    return (p,) if isinstance(p, str) else ()
+
+
 register_op(OpSpec("similar", {"*": SERIES_IN}, "table", _similar, _args, loads=_loads, n_inputs=(0, 5),
-                   check_node=_node))
+                   check_node=_node, reads=_reads))

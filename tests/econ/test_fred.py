@@ -61,6 +61,13 @@ class FakeHttp:
         if self.mode == "no_alfred" and "realtime_start" in p:
             return _resp(400, FIX["errors"]["no_alfred"])
         obs = self.observations
+        if url.endswith("/series/vintagedates"):
+            # ALFRED's vintage dates (`fred/series/vintagedates`): the distinct vintage days in the asked period
+            vds = sorted({o["realtime_start"] for o in obs["observations"]
+                          if p["realtime_start"] <= o["realtime_start"] <= p["realtime_end"]})
+            return _resp(200, {"realtime_start": p["realtime_start"], "realtime_end": p["realtime_end"],
+                               "order_by": "vintage_date", "sort_order": "asc", "count": len(vds), "offset": 0,
+                               "limit": 10000, "vintage_dates": vds})
         if "realtime_start" not in p:
             # FRED's CURRENT values: one row per date, the vintage in force today
             rows = [o for o in obs["observations"] if o["realtime_end"] == F.REALTIME_END]
@@ -153,7 +160,10 @@ def test_every_bar_is_what_alfred_shows_was_known_and_no_revision_is_early(env):
 def test_the_store_is_append_only_and_an_incremental_read_appends_nothing_it_holds(env):
     _run(env, FakeHttp())
     n = len(env["store"].vintages(F.store_id(SID)))
-    assert n == 9                                                # every vintage, '.' included (a gap)...
+    # every vintage a reader uses, '.' included (a gap); the OLDER period's revision (91.02, day 11-05, after 11-03 was
+    # known on 11-04) is never the series' value, so it is not stored (2026-12-01, `superseded_dropped`)...
+    assert n == 8
+    assert 91.02 not in {r.value for r in env["store"].vintages(F.store_id(SID))}
     later = NOW + F.REFRESH_EVERY_S + 60
     http = FakeHttp()
     out = _run(env, http, now=later)
@@ -284,3 +294,152 @@ def test_the_service_loop_runs_the_provider_dormant_without_a_key(env, monkeypat
     svc._maybe_fred(NOW)
     assert svc.last_fred["status"] == "refused" and svc.last_fred["why"] == "FRED key not configured"
     assert svc._build_status(NOW)["fred"]["why"] == "FRED key not configured"
+
+
+# ── 2026-12-01: what prod showed once the key was set ─────────────────────────────────────────────────────────────────
+# Nine daily series (DGS10, DFF, ...) failed every pass with ALFRED's HTTP 400 "There are 5160 vintage dates in the
+# specified real-time period ... This exceeds the maximum number of vintage dates allowed for this file type (2000)",
+# and the pass log said only "failed=4". NFCI's 312,496 rows (every weekly release revises every older week) were cut
+# at 3 pages of 100,000, so its newest observation dates (2023-08 on) were never read. The rails below run against a
+# CONSTRUCTED ALFRED (`_revising_rows`, FRED's documented row shape) that enforces both of FRED's limits.
+REV_DAYS = 12
+REV_START = date(2026, 10, 1)
+
+
+def _revising_rows(n=REV_DAYS):
+    """An NFCI-shaped ALFRED history: release ``k`` (day ``k+1``) publishes observation ``k`` and revises EVERY older
+    one. Value of observation ``i`` in release ``k``: ``10*i + k/100`` (illustrative, not a FRED figure)."""
+    pub = [(REV_START + timedelta(days=k + 1)).isoformat() for k in range(n)]
+    rows = []
+    for i in range(n):
+        for k in range(i, n):
+            end = (date.fromisoformat(pub[k + 1]) - timedelta(days=1)).isoformat() if k + 1 < n else F.REALTIME_END
+            rows.append({"realtime_start": pub[k], "realtime_end": end,
+                         "date": (REV_START + timedelta(days=i)).isoformat(), "value": f"{10 * i + k / 100:.2f}"})
+    return rows
+
+
+class AlfredFake:
+    """ALFRED as documented: a real-time window CLIPS each row's span to the asked period, paging honours
+    ``limit``/``offset`` in observation-date order, and a window holding more than ``vintage_limit`` vintage dates is
+    refused with FRED's own 400 (the words prod logged on 2026-12-01)."""
+
+    def __init__(self, rows, vintage_limit=None, error=None):
+        self.rows, self.vintage_limit, self.error, self.calls = rows, vintage_limit, error, []
+
+    def get(self, url, params=None, **_kw):
+        p = dict(params or {})
+        self.calls.append((url, p))
+        if self.error is not None:
+            return _resp(400, {"error_code": 400, "error_message": self.error})
+        if url.endswith("/series"):
+            return _resp(200, FIX["series"])
+        lo, hi = p.get("realtime_start"), p.get("realtime_end")
+        if url.endswith("/series/vintagedates"):
+            vds = sorted({r["realtime_start"] for r in self.rows if lo <= r["realtime_start"] <= hi})
+            off, lim = int(p.get("offset") or 0), int(p.get("limit") or 10000)
+            return _resp(200, {"count": len(vds), "offset": off, "limit": lim, "vintage_dates": vds[off:off + lim]})
+        if lo is None:
+            rows = [r for r in self.rows if r["realtime_end"] == F.REALTIME_END]
+        else:
+            vds = {r["realtime_start"] for r in self.rows if lo <= r["realtime_start"] <= hi}
+            if self.vintage_limit is not None and len(vds) > self.vintage_limit:
+                return _resp(400, {"error_code": 400, "error_message": (
+                    f"Bad Request.  There are {len(vds)} vintage dates in the specified real-time period: {lo} to "
+                    f"{hi}.  This exceeds the maximum number of vintage dates allowed for this file type "
+                    f"({self.vintage_limit}).")})
+            rows = [{**r, "realtime_start": max(r["realtime_start"], lo), "realtime_end": min(r["realtime_end"], hi)}
+                    for r in self.rows if r["realtime_start"] <= hi and r["realtime_end"] >= lo]
+        rows.sort(key=lambda r: (r["date"], r["realtime_start"]))
+        off, lim = int(p.get("offset") or 0), int(p.get("limit") or F.PAGE_LIMIT)
+        return _resp(200, {"count": len(rows), "offset": off, "limit": lim, "observations": rows[off:off + lim]})
+
+
+def _rev_oracle(rows, day):
+    """INDEPENDENT: the newest observation known on session ``day`` from the raw rows, at its latest known vintage."""
+    known = [o for o in rows if _session_after(o["realtime_start"]) <= day]
+    if not known:
+        return "before"
+    newest = max(o["date"] for o in known)
+    return float(max((o for o in known if o["date"] == newest), key=lambda o: o["realtime_start"])["value"])
+
+
+def _rev_now(n=REV_DAYS):
+    return int(datetime.combine(REV_START + timedelta(days=n + 1), datetime.min.time(), ET).timestamp()) + 23 * 3600
+
+
+def _assert_bars_are_the_oracle(rows, now):
+    got = {x["t"]: x["c"] for x in _bars(now=now)["bars"]}
+    assert got, "no bars"
+    for day, v in got.items():
+        assert _rev_oracle(rows, day) == v, (day, v)
+    newest = max(rows, key=lambda r: (r["date"], r["realtime_start"]))
+    assert got[max(got)] == float(newest["value"])               # the newest observation date IS read
+    return got
+
+
+def test_a_series_past_alfreds_vintage_date_limit_is_read_in_real_time_windows(env, monkeypatch):
+    rows = _revising_rows()
+    monkeypatch.setattr(F, "MAX_VINTAGE_DATES", 4, raising=False)
+    http = AlfredFake(rows, vintage_limit=4)                     # 12 vintage dates: one request is refused
+    out = _run(env, http, now=_rev_now())
+    assert out["failed"] == {} and [r["id"] for r in out["refreshed"]] == [SID], out
+    windows = [(p["realtime_start"], p["realtime_end"]) for u, p in http.calls if u.endswith("/series/observations")]
+    assert len(windows) == 3 and windows[0][0] == F.REALTIME_START and windows[-1][1] == F.REALTIME_END
+    _assert_bars_are_the_oracle(rows, _rev_now())
+
+
+def test_a_history_past_three_pages_is_read_whole_and_stores_only_what_a_reader_reads(env, monkeypatch):
+    rows = _revising_rows()                                      # 78 rows: 8 pages of 10
+    monkeypatch.setattr(F, "PAGE_LIMIT", 10)
+    got = F.fetch_observations(AlfredFake(rows), KEY, SID, realtime_start=F.REALTIME_START, obs_start="2006-01-01")
+    # each observation's first vintage and its revision on the day the NEXT one was first published: 2n-1 rows; the
+    # others are revisions of an older period no reader reads (dropped as each page lands)
+    assert len(got) == 2 * REV_DAYS - 1
+    assert max(r["date"] for r in got) == (REV_START + timedelta(days=REV_DAYS - 1)).isoformat()
+    _run(env, AlfredFake(rows), now=_rev_now())
+    assert len(env["store"].vintages(F.store_id(SID))) == 2 * REV_DAYS - 1
+    _assert_bars_are_the_oracle(rows, _rev_now())
+
+
+def test_an_incremental_read_appends_no_older_periods_revision(env):
+    _run(env, AlfredFake(_revising_rows()), now=_rev_now())
+    more = _revising_rows(REV_DAYS + 1)                          # one more release, revising every older day again
+    later = _rev_now(REV_DAYS + 1) + F.REFRESH_EVERY_S
+    http = AlfredFake(more)
+    out = _run(env, http, now=later)
+    assert out["failed"] == {}, out
+    obs = [p for u, p in http.calls if u.endswith("/series/observations")]
+    assert obs[0]["realtime_start"] != F.REALTIME_START          # incremental (ALFRED clips the older rows)
+    assert len(env["store"].vintages(F.store_id(SID))) == 2 * (REV_DAYS + 1) - 1
+    _assert_bars_are_the_oracle(more, later)
+
+
+def test_a_series_read_before_the_read_version_is_read_once_more_from_the_first_vintage(env):
+    _run(env, FakeHttp())
+    path = Path(env["tmp"], "fred_state.json")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert doc["series"][SID]["readVersion"] == F.READ_VERSION
+    doc["series"][SID].pop("readVersion")                        # the state the first (cut) reads left in prod
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    http = FakeHttp()
+    _run(env, http, now=NOW + F.REFRESH_EVERY_S + 60)
+    obs = [p for u, p in http.calls if u.endswith("/series/observations")]
+    assert obs[0]["realtime_start"] == F.REALTIME_START
+
+
+def test_a_failed_series_is_named_with_freds_reason_in_the_result_and_the_pass_log(env, caplog):
+    import logging
+    from api.services.econ.service import EconService
+    said = f"Bad Request.  The value for variable realtime_end is not valid. api_key={KEY}"
+    out = _run(env, AlfredFake([], error=said))
+    why = out["failed"][SID]
+    assert "HTTP 400" in why and "realtime_end is not valid" in why and KEY not in why
+    Path(env["tmp"], "fred_state.json").unlink()                 # else the retry window skips it
+    svc = EconService(env["store"], entries=[], http=AlfredFake([], error=said), publish=False, feeds=False,
+                      registry_validator=lambda: [])
+    svc.boot()
+    with caplog.at_level(logging.INFO, logger="api.services.econ.service"):
+        svc._maybe_fred(NOW)
+    line = [r.getMessage() for r in caplog.records if "econ.service: fred" in r.getMessage()]
+    assert line and f"{SID}: " in line[-1] and "realtime_end is not valid" in line[-1] and KEY not in line[-1]

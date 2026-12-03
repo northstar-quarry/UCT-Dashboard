@@ -1,4 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { afterPaint } from '../../utils/afterPaint'
 
 export const WorkspaceContext = createContext(null)
 
@@ -7,6 +8,9 @@ const FALLBACK = {
   // The /charts board's store of `groupSyms` (groupSymsStore.js), which useWorkspace() subscribes a reader
   // to; null here and on every host that supplies a plain `groupSyms`.
   groupSymsStore: null,
+  // The /charts board's queue of timeframe presses (tfPressQueue.js): `(chartId, key, base, tf) => boolean`. null on a
+  // host that has none: a press there writes its options at once (widgets/usePressedTf.js).
+  pressChartTf: null,
   setGroupSym: () => {},
   // The timeframe each color group's chart is CURRENTLY showing, broadcast by
   // ChartWidget so list widgets in the same group warm the cache key the chart
@@ -14,6 +18,9 @@ const FALLBACK = {
   // widget stays the one authority for what a layout restores to (a second
   // stored copy would fight it). Seeded 'D' to match ChartWidget's own default.
   groupTfs: { A: 'D', B: 'D', C: 'D', D: 'D' },
+  // The /charts board's store of `groupTfs` + `groupTfSets` (groupTfStore.js), which useWorkspace() subscribes a
+  // reader to; null here and on every host that supplies them as plain values.
+  groupTfStore: null,
   setGroupTf: () => {},
   // every chart's timeframe per colour group (registerGroupTf), for lists that warm ALL of them
   groupTfSets: {},
@@ -88,6 +95,7 @@ const FALLBACK = {
 }
 
 const NO_SUBSCRIPTION = () => () => {}
+const NO_TF_SNAPSHOT = () => null
 
 /**
  * Which renders of ONE component read `groupSyms`, so only those subscribe to it.
@@ -131,20 +139,89 @@ export function useWorkspace() {
   const live = tracker && store && tracker.store === store ? tracker : null
   if (store && !live) setTracker(makeSymsReadTracker(store))
   if (live) live.beginRender()
-  useLayoutEffect(() => { if (live) live.commit() })
+  // ⭐ (the timeframe press, 2026-12-02) the groups' timeframes the same way (groupTfStore.js): `groupTfs` and
+  // `groupTfSets` are getters onto the board's store, and only a component whose render reads one re-renders for a
+  // timeframe change.
+  const tfStore = value.groupTfStore || null
+  const [tfTracker, setTfTracker] = useState(() => (tfStore ? makeSymsReadTracker(tfStore) : null))
+  const liveTf = tfTracker && tfStore && tfTracker.store === tfStore ? tfTracker : null
+  if (tfStore && !liveTf) setTfTracker(makeSymsReadTracker(tfStore))
+  if (liveTf) liveTf.beginRender()
+  useLayoutEffect(() => { if (live) live.commit(); if (liveTf) liveTf.commit() })
   const syms = useSyncExternalStore(
     live ? store.subscribe : NO_SUBSCRIPTION,
     live ? live.getSnapshot : () => value.groupSyms,
   )
+  const tfs = useSyncExternalStore(
+    liveTf ? tfStore.subscribe : NO_SUBSCRIPTION,
+    liveTf ? liveTf.getSnapshot : NO_TF_SNAPSHOT,
+  )
   return useMemo(() => {
-    if (!live) return value
-    const out = { ...value }
-    Object.defineProperty(out, 'groupSyms', { enumerable: true, configurable: true, get: live.read })
+    if (!live && !liveTf) return value
+    // (the stores' fields are defined below, never copied: a copy would freeze the value this render saw)
+    const out = {}
+    for (const k of Object.keys(value)) {
+      if ((live && k === 'groupSyms') || (liveTf && (k === 'groupTfs' || k === 'groupTfSets'))) continue
+      out[k] = value[k]
+    }
+    if (live) Object.defineProperty(out, 'groupSyms', { enumerable: true, configurable: true, get: live.read })
+    if (liveTf) {
+      Object.defineProperty(out, 'groupTfs', { enumerable: true, configurable: true, get: () => liveTf.read().tfs })
+      Object.defineProperty(out, 'groupTfSets', { enumerable: true, configurable: true, get: () => liveTf.read().sets })
+    }
     return out
-    // `syms` is read by the getter, not here: a reader still gets a NEW value object when a symbol changes,
+    // `syms` / `tfs` are read by the getters, not here: a reader still gets a NEW value object when one changes,
     // as before, so a memo or effect keyed on the whole workspace re-runs for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, live, syms])
+  }, [value, live, syms, liveTf, tfs])
+}
+
+/**
+ * ⭐⭐ (2026-12-01, the owner's board: two linked charts and a row of linked widgets) A LINKED WIDGET'S SYMBOL, AFTER THE
+ * CHARTS PAINT. A widget that reads `groupSyms` through useWorkspace re-renders inside the press's task (the store tells
+ * its subscribers synchronously, and the group's charts commit in that same task): News, Options Flow and the theme
+ * tracker re-rendered and refetched in front of the charts' frame. `useLinkedSym(color, { lane: 'afterPaint' })` answers
+ * the group's symbol as it stood at the last paint: a change reaches the widget after the frame that shows the charts'
+ * new symbol, as a transition (a press interrupts it). `lane: 'sync'` (or a host with a plain `groupSyms`): at once, as
+ * useWorkspace does. The value is always the store's: never a symbol the group did not have.
+ */
+export function useLinkedSym(color, { lane = 'afterPaint' } = {}) {
+  const value = useContext(WorkspaceContext) || FALLBACK
+  const store = value.groupSymsStore || null
+  const now = () => (store ? store.get() : value.groupSyms)?.[color] ?? null
+  const [sym, setSym] = useState(now)
+  const syncSym = useSyncExternalStore(store && lane === 'sync' ? store.subscribe : NO_SUBSCRIPTION, () => (lane === 'sync' ? now() : null))
+  useEffect(() => {
+    if (!store || lane === 'sync') return undefined
+    let pending = false
+    let cancel = null
+    const apply = () => { pending = false; cancel = null; const next = store.get()?.[color] ?? null; startTransition(() => setSym(next)) }
+    const later = () => { if (pending) return; pending = true; cancel = afterPaint(apply) }
+    const off = store.subscribe(later)
+    // a symbol that moved between this render and the effect (a press in between) is taken after the paint too
+    if ((store.get()?.[color] ?? null) !== sym) later()
+    return () => { off(); if (pending && cancel) cancel(); pending = false }
+  }, [store, color, lane])   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!store) return value.groupSyms?.[color] ?? null
+  return lane === 'sync' ? syncSym : sym
+}
+
+/**
+ * ⛔ (2026-12-01) A WIDGET THAT ALSO PUBLISHES THE GROUP'S SYMBOL (the theme tracker's own arrow scan) must see its own
+ * publish at once. With useLinkedSym alone its symbol lagged its own press by a paint: the tracker's hubSym effect then
+ * took the older symbol a paint later, reverted its selection to it, and its next arrow stepped from the old row.
+ * `[sym, publish] = useOwnLinkedSym(color, setGroupSym)`: `publish(s)` sets the group's symbol and is this widget's symbol
+ * in the same render, for as long as the group still holds it; another widget's switch arrives after the paint, as
+ * useLinkedSym's does.
+ */
+export function useOwnLinkedSym(color, setGroupSym) {
+  const linked = useLinkedSym(color)
+  const value = useContext(WorkspaceContext) || FALLBACK
+  const store = value.groupSymsStore || null
+  const [own, setOwn] = useState(null)
+  const publish = useCallback((s) => { setOwn(s); setGroupSym(color, s) }, [color, setGroupSym])
+  const live = store ? (store.get()?.[color] ?? null) : linked
+  return [own != null && live === own ? own : linked, publish]
 }
 
 // For hosts OUTSIDE the charts workspace that need to provide one real member

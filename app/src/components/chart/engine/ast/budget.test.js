@@ -13,6 +13,7 @@ import { parse as parseJs } from 'acorn'
 import {
   DEFAULT_BUDGET, CAP_GUARD, REFUSALS as BUDGET_REFUSALS,
   checkBudget, assertBudget, effectiveBudget, seriesRefs,
+  LOOKBACK_CAP, LOOKBACK_CLASS, lookbackClass, workCallsIn, budgetCeiling, documentBudget,
 } from './budget.js'
 import {
   interpret, maxLookback, nodeCount, TableRefusal, REFUSALS as INTERPRET_REFUSALS,
@@ -63,6 +64,12 @@ const BARS = (() => {
 const num = (value) => ({ type: 'num', value })
 const series = (name) => ({ type: 'series', name })
 const op = (name, ...args) => ({ type: 'op', name, args })
+// ⭐ E1b — a one-bar running value: it reaches 1 bar and puts the tree it rides in the RECURRENCE class,
+// so a shape is measured against the recurrence cap without changing what it reaches.
+const RUN = { type: 'call', name: 'accum', args: [series('close'), series('self'), num(1)] }
+const withRun = (t) => op('+', t, RUN)
+const REACH_CAP = LOOKBACK_CAP[LOOKBACK_CLASS.REACH]
+const RECURRENCE_CAP = LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE]
 
 /** A canonical tree of EXACTLY `n` nodes, built ITERATIVELY.
  *
@@ -224,9 +231,16 @@ describe('the three caps are a closed set, declared once', () => {
     // over the shapes a member writes.
     const refused = ['crossOver(close, vwap())', 'highest(vwap(), 2)',
                      'sma(vwap(), 20)', 'change(vwap())', 'vwap()[1]']
+    expect(RECURRENCE_CAP).toBe(DEFAULT_BUDGET.maxLookback)
     for (const src of refused) {
-      const tree = parseFormula(src).ast
-      expect(maxLookback(tree), src).toBeGreaterThan(DEFAULT_BUDGET.maxLookback)
+      const bare = parseFormula(src).ast
+      expect(maxLookback(bare), src).toBeGreaterThan(DEFAULT_BUDGET.maxLookback)
+      // ⭐⭐ E1b (2026-12-02) — WITHOUT A RUNNING VALUE THE SHAPE DRAWS: the reach class holds the chart's
+      // history, so `crossOver(close, vwap())` is a formula a member can now save.
+      expect(lookbackClass(bare), src).toBe(LOOKBACK_CLASS.REACH)
+      expect(checkBudget(bare, null).ok, `${src} must draw without a running value`).toBe(true)
+      // ...and beside a running value the session still spends the recurrence class's whole budget.
+      const tree = withRun(bare)
       const r = checkBudget(tree, null)
       expect(r.ok, `${src} unexpectedly fits`).toBe(false)
       expect(r.guard, src).toBe('budget:lookback')
@@ -248,7 +262,7 @@ describe('the three caps are a closed set, declared once', () => {
     // that stopped reading `lookback` would spell `sma()` in this message.
     for (const src of [`sma(close, ${DEFAULT_BUDGET.maxLookback + 1})`,
                        `close[${DEFAULT_BUDGET.maxLookback + 1}]`]) {
-      const plain = checkBudget(parseFormula(src).ast, null)
+      const plain = checkBudget(withRun(parseFormula(src).ast), null)
       expect(plain.ok, src).toBe(false)
       expect(plain.guard, src).toBe('budget:lookback')
       expect(plain.error, src).not.toMatch(/trading session/)
@@ -283,7 +297,9 @@ describe('a budget is checked at REGISTRATION and again at COMPUTE', () => {
     // about itself.
     expect(guardOf(() => interpret(chainOfNodes(DEFAULT_BUDGET.maxNodes + 1), BARS, {})))
       .toBe('budget:nodes')
-    expect(guardOf(() => interpret(parseFormula(`sma(close, ${DEFAULT_BUDGET.maxLookback + 1})`).ast, BARS, {})))
+    expect(guardOf(() => interpret(parseFormula(`sma(close, ${REACH_CAP + 1})`).ast, BARS, {})))
+      .toBe('budget:lookback')
+    expect(guardOf(() => interpret(withRun(parseFormula(`sma(close, ${RECURRENCE_CAP + 1})`).ast), BARS, {})))
       .toBe('budget:lookback')
     expect(guardOf(() => interpret(chainOfSeries(DEFAULT_BUDGET.maxSeriesRefs + 1), BARS, {})))
       .toBe('budget:series')
@@ -299,7 +315,9 @@ describe('a budget is checked at REGISTRATION and again at COMPUTE', () => {
     expect(checkBudget(chainOfNodes(N), null).ok).toBe(true)
     expect(checkBudget(chainOfNodes(N + 1), null)).toMatchObject({ ok: false, guard: 'budget:nodes' })
 
-    const L = DEFAULT_BUDGET.maxLookback
+    // ⭐ E1b: the cap of THE CLASS the fixture is in (`sma` is the reach class), read, never typed.
+    const L = budgetCeiling(parseFormula('sma(close, 1)').ast).maxLookback
+    expect(L).toBe(REACH_CAP)
     expect(maxLookback(parseFormula(`sma(close, ${L})`).ast)).toBe(L)
     expect(checkBudget(parseFormula(`sma(close, ${L})`).ast, null).ok).toBe(true)
     expect(checkBudget(parseFormula(`sma(close, ${L + 1})`).ast, null))
@@ -330,7 +348,7 @@ describe('a budget is checked at REGISTRATION and again at COMPUTE', () => {
     // went green while measuring nothing — a hand-typed number beside the cap it
     // was derived from. `n` is now derived FROM the cap, so the pair straddles it
     // wherever it sits.
-    const cap = DEFAULT_BUDGET.maxLookback
+    const cap = REACH_CAP                   // `sma` of `sma` is the reach class (E1b)
     const n = Math.ceil((cap + 1) / 2)
     expect(2 * n).toBeGreaterThan(cap)      // the nest must exceed it…
     expect(n).toBeLessThanOrEqual(cap)      // …and one leg alone must not.
@@ -660,7 +678,8 @@ describe('the `session` lookback and the lookback cap', () => {
 
     // ⛔ AND THE CAP IS STILL A GUARD, NOT A LATCH. One bar past it still refuses —
     // `lesson_gate_that_cannot_fail` is what this line is against.
-    const tooDeep = { type: 'offset', value: DEFAULT_BUDGET.maxLookback + 1, args: [{ type: 'series', name: 'close' }] }
+    // ⭐ E1b: past the RECURRENCE class's cap, which is the one the session ruling sized (beside a running value).
+    const tooDeep = withRun({ type: 'offset', value: DEFAULT_BUDGET.maxLookback + 1, args: [{ type: 'series', name: 'close' }] })
     expect(checkBudget(tooDeep, undefined)).toMatchObject({ ok: false, guard: CAP_GUARD.maxLookback })
     let guard = null
     try { assertBudget(tooDeep, undefined) } catch (err) { guard = err.guard }
@@ -820,5 +839,95 @@ describe('🔴 the clock is seeded LAZILY, and a tree that reads it is untouched
       .toBe(true)
     expect(reads(parseFormula('sma(close, 20)').ast), 'the detector sees one that is not there')
       .toBe(false)
+  })
+})
+
+// --------------------------------------------------------------------------- //
+// ⭐⭐ E1b (2026-12-02) — THE LOOKBACK CAP BY THE CLASS OF THE TREE
+// --------------------------------------------------------------------------- //
+
+describe('E1b: the lookback cap is split by what the tree holds', () => {
+  const declared = new Set(Object.entries(TABLE.functions)
+    .filter(([, spec]) => spec && typeof spec === 'object' && (
+      spec.recurrence || spec.multiState || spec.windowWork === 'superlinear'))
+    .map(([name]) => name))
+
+  it('the class is READ OFF THE MANIFEST, both directions, wherever the call sits', () => {
+    for (const name of ['accum', 'median', 'rci', 'percentileLinearInterpolation', 'percentileNearestRank']) {
+      expect(declared.has(name), name).toBe(true)
+    }
+    for (const [name, spec] of Object.entries(TABLE.functions)) {
+      if (!spec || typeof spec !== 'object' || !Array.isArray(spec.args)) continue
+      const tree = { type: 'call', name, args: spec.args.map((a) => (a === 'int' ? num(2) : series('close'))) }
+      const expected = declared.has(name) ? LOOKBACK_CLASS.RECURRENCE : LOOKBACK_CLASS.REACH
+      expect(lookbackClass(tree), name).toBe(expected)
+      for (const wrapped of [{ type: 'tf', value: 'W', args: [tree] }, { type: 'sym', value: 'SPY', args: [tree] },
+        { type: 'offset', value: 3, args: [tree] },
+        { type: 'call', name: 'sma', args: [op('*', num(2), tree), num(5)] }]) {
+        expect(lookbackClass(wrapped), `${name} under ${wrapped.type}`).toBe(expected)
+      }
+    }
+    expect(workCallsIn(op('+', RUN, { type: 'call', name: 'median', args: [series('close'), num(3)] })))
+      .toEqual(['accum', 'median'])
+    expect(lookbackClass(num(1))).toBe(LOOKBACK_CLASS.REACH)
+    expect(lookbackClass({ type: 'call', name: null, args: 'x' })).toBe(LOOKBACK_CLASS.REACH)
+  })
+
+  it('the RECURRENCE class keeps the ruling\'s cap exactly: AT it admits, ONE over refuses, naming why', () => {
+    expect(RECURRENCE_CAP).toBe(DEFAULT_BUDGET.maxLookback)
+    const shapes = [
+      (n) => `accum(close, max(self, close), ${n})`,
+      (n) => `median(close, ${n})`,
+      (n) => `sma(rci(close, 2), ${n - 2})`,
+    ]
+    for (const shape of shapes) {
+      const at = parseFormula(shape(RECURRENCE_CAP)).ast
+      expect(lookbackClass(at), shape(RECURRENCE_CAP)).toBe(LOOKBACK_CLASS.RECURRENCE)
+      expect(maxLookback(at)).toBe(RECURRENCE_CAP)
+      expect(checkBudget(at, null).ok, shape(RECURRENCE_CAP)).toBe(true)
+      const over = parseFormula(shape(RECURRENCE_CAP + 1)).ast
+      const r = checkBudget(over, null)
+      expect(r).toMatchObject({ ok: false, guard: 'budget:lookback' })
+      expect(r.caps.maxLookback).toBe(RECURRENCE_CAP)
+      expect(r.error).toContain(`may reach back ${REACH_CAP} bars`)
+      expect(guardOf(() => interpret(over, BARS, {}))).toBe('budget:lookback')
+    }
+    // ...and the reason is not glued to a refusal past the REACH cap, where the class is not why.
+    const past = checkBudget(withRun(parseFormula(`close[${REACH_CAP + 1}]`).ast), null)
+    expect(past.ok).toBe(false)
+    expect(past.error).not.toContain('may reach back')
+  })
+
+  it('the REACH cap is the alert and sweep window\'s own number, and a stored budget still clamps it DOWNWARD only', () => {
+    expect(REACH_CAP).toBeGreaterThan(RECURRENCE_CAP)
+    const tree = parseFormula('highest(high, 2000) - lowest(low, 2000)').ast
+    expect(checkBudget(tree, null).ok).toBe(true)
+    expect(checkBudget(tree, { maxLookback: 10 ** 9 }).caps.maxLookback).toBe(REACH_CAP)
+    expect(checkBudget(tree, { maxLookback: 1500 })).toMatchObject({ ok: false, guard: 'budget:lookback' })
+    // no tree, no class: the strictest ceiling
+    expect(effectiveBudget({ maxLookback: 2000 })).toEqual({ ...DEFAULT_BUDGET })
+    expect(guardOf(() => interpret(tree, BARS, {}, { maxLookback: 1999 }))).toBe('budget:lookback')
+  })
+
+  it('a DOCUMENT holding a running value anywhere keeps the recurrence cap on EVERY tree (no script changes lane)', () => {
+    const long = parseFormula('highest(high, 2000)').ast
+    const plain = { kind: 'ast', trees: { a: long, b: parseFormula('sma(close, 20)').ast } }
+    expect(documentBudget(plain)).toBeUndefined()
+    expect(checkBudget(long, documentBudget(plain)).ok).toBe(true)
+    // a sibling plot's running value
+    const mixed = { kind: 'ast', trees: { a: long, b: RUN } }
+    expect(documentBudget(mixed)).toEqual({ maxLookback: RECURRENCE_CAP })
+    expect(checkBudget(long, documentBudget(mixed))).toMatchObject({ ok: false, guard: 'budget:lookback' })
+    // ...or one deep in the object program, or a superlinear reducer anywhere
+    const objects = { kind: 'ast', ast: long, objects: { program: [{ read: { tree: op('+', num(1), RUN) } }] } }
+    expect(checkBudget(long, documentBudget(objects)).ok).toBe(false)
+    const ranked = { kind: 'ast', trees: { a: long, b: { type: 'call', name: 'rci', args: [series('close'), num(9)] } } }
+    expect(checkBudget(long, documentBudget(ranked)).ok).toBe(false)
+    // downward only: a tighter stored cap survives, a looser one is clamped
+    expect(documentBudget({ ...mixed, budget: { maxLookback: 50, maxNodes: 9 } })).toEqual({ maxLookback: 50, maxNodes: 9 })
+    expect(documentBudget({ ...mixed, budget: { maxLookback: 4000 } })).toEqual({ maxLookback: RECURRENCE_CAP })
+    // through the compute door too
+    expect(guardOf(() => interpret(long, BARS, {}, documentBudget(mixed)))).toBe('budget:lookback')
+    expect(documentBudget(null)).toBeUndefined()
   })
 })

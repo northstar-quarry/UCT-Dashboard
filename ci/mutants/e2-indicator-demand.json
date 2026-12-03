@@ -1,0 +1,158 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E2 (agent/e2/indicator-demand-loop): the Create Indicator demand loop. Every refusal, question, stand-in, failed build and Report issue press is one anonymised row (no e-mail, no long numbers, no member id); rows past retention are pruned; the fix list ranks distinct members x recency and never ranks an operational gate; a cluster is marked fixed only after the $0 replay once reproduced its gate, and a model-only gate is never replayed; every read is admin-only and the worker's door fails closed. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "D1",
+   "mutant": "an e-mail address in the request is stored as typed",
+   "file": "api/services/indicator_demand.py",
+   "from": "    s = _EMAIL.sub(\"[email]\", s)\n",
+   "to": "    s = s\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D2",
+   "mutant": "a long digit run (phone / account number) is stored as typed",
+   "file": "api/services/indicator_demand.py",
+   "from": "    s = _LONG_DIGITS.sub(\"[number]\", s)\n",
+   "to": "    s = s\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D3",
+   "mutant": "a turn's row carries the member id instead of the keyed hash",
+   "file": "api/services/indicator_demand.py",
+   "from": "            \"member_key\": member_key(uid),\n            \"access\": \"admin\" if isinstance(user, Mapping) and user.get(\"role\") == \"admin\" else \"member\",\n            \"request\": scrub(message),",
+   "to": "            \"member_key\": str(uid),\n            \"access\": \"admin\" if isinstance(user, Mapping) and user.get(\"role\") == \"admin\" else \"member\",\n            \"request\": scrub(message),",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D4",
+   "mutant": "a failed build after repairs logs as a plain refusal",
+   "file": "api/services/indicator_demand.py",
+   "from": "        return \"build_failed\" if _starts(gate, _BUILD_FAILED_PREFIXES) else \"refusal\"",
+   "to": "        return \"refusal\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D5",
+   "mutant": "a stand-in is never logged",
+   "file": "api/services/indicator_demand.py",
+   "from": "            if data_catalogue.impossible_asked(message):\n                return \"stand_in\"",
+   "to": "            if False:\n                return \"stand_in\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D6",
+   "mutant": "retention keeps one day too many",
+   "file": "api/services/indicator_demand.py",
+   "from": "    cutoff = ((now or _now()).date() - timedelta(days=days)).isoformat()",
+   "to": "    cutoff = ((now or _now()).date() - timedelta(days=days + 1)).isoformat()",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D7",
+   "mutant": "ranking counts asks, not distinct members",
+   "file": "api/services/indicator_demand.py",
+   "from": "\"score\": round(len(members) * recency, 4),",
+   "to": "\"score\": round(len(rows_) * recency, 4),",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D8",
+   "mutant": "operational gates (budget, rate, server) are ranked as demand",
+   "file": "api/services/indicator_demand.py",
+   "from": "    demand = [r for r in rs if not is_operational(r.get(\"gate\"))]",
+   "to": "    demand = list(rs)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D9",
+   "mutant": "the replay calls a cluster fixed without ever having reproduced it (no control)",
+   "file": "api/services/indicator_demand.py",
+   "from": "    if not reproduced_once:\n        return {\"status\": \"not_reproduced\"",
+   "to": "    if False:\n        return {\"status\": \"not_reproduced\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D10",
+   "mutant": "a model-only gate is replayed through the $0 path (and could read as fixed)",
+   "file": "api/services/indicator_demand.py",
+   "from": "    if gate and item.get(\"deterministic\"):",
+   "to": "    if gate:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D11",
+   "mutant": "a report's gate is stored whatever its shape",
+   "file": "api/services/indicator_demand.py",
+   "from": "        g = gate if isinstance(gate, str) and _GATE_RX.fullmatch(gate) else None",
+   "to": "        g = gate if isinstance(gate, str) else None",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "D12",
+   "mutant": "reports are not capped per member per day",
+   "file": "api/services/indicator_demand.py",
+   "from": "        if reports_today(uid) >= REPORTS_PER_MEMBER_DAY:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "R1",
+   "mutant": "the digest markdown route is open to any signed-in member",
+   "file": "api/routers/indicator_demand.py",
+   "from": "def get_digest_md(_admin=Depends(require_admin)):",
+   "to": "def get_digest_md(_admin=Depends(get_current_user)):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "R2",
+   "mutant": "the run-now route is open to any signed-in member",
+   "file": "api/routers/indicator_demand.py",
+   "from": "def run_now(job: str = Query(\"all\"), _admin=Depends(require_admin))",
+   "to": "def run_now(job: str = Query(\"all\"), _admin=Depends(get_current_user))",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "R3",
+   "mutant": "the worker door opens when PUSH_SECRET is unset",
+   "file": "api/routers/indicator_demand.py",
+   "from": "    if not expected or not hmac.compare_digest(",
+   "to": "    if expected and not hmac.compare_digest(",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "R4",
+   "mutant": "the /converse door writes no demand row",
+   "file": "api/routers/user_definitions.py",
+   "from": "    indicator_demand.record_turn(user, body.message, result, chart)\n",
+   "to": "    pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_indicator_demand.py"
+  },
+  {
+   "id": "J1",
+   "mutant": "the Report issue press sends the words only (no gate, outcome or lane)",
+   "file": "app/src/components/chart/builder/studio/ReportIssueButton.jsx",
+   "from": "        body: JSON.stringify(reportBody({ request, gate, outcome, lane })),",
+   "to": "        body: JSON.stringify({ request }),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ReportIssueButton.test.jsx"
+  },
+  {
+   "id": "J2",
+   "mutant": "a refusal offers no Report issue",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "          {t.kind !== 'stopped' && (\n            <ReportIssueButton",
+   "to": "          {false && (\n            <ReportIssueButton",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.reportIssue.test.jsx"
+  },
+  {
+   "id": "J3",
+   "mutant": "the result card offers no Report issue",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "        <ReportIssueButton className={styles.linkBtn} request={memberWordsOf(buildEntry) || lastMemberWords(transcript)} outcome=\"built\" />\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.reportIssue.test.jsx"
+  }
+ ]
+}

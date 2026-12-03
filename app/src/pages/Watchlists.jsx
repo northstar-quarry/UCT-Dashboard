@@ -29,7 +29,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
-import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub } from './charts/uctHeaderSlot'
+import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
@@ -48,6 +48,10 @@ export const VISIBLE_IDLE_MS = 100
 // The rows ahead of a scan warmed URGENTLY (not held behind the daily pack ingest); the
 // screener's `URGENT_NEXT` (pages/screener/focus/useFocusSelection.js) is the same number.
 const SCAN_URGENT_NEXT = 2
+// the pointer rests this long on a row before the row is named as the next click (onRowIntent)
+const ROW_HOVER_NEXT_MS = 150
+// ...and an arrow key keeps the pointer from naming rows this long (the list scrolls under it)
+const ROW_HOVER_QUIET_MS = 1500
 
 // rAF-debounced rect observer for the scan-list virtualizer. At a very narrow
 // widget width (a Scanner dragged/squeezed toward its minW) the list body's
@@ -224,12 +228,14 @@ import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
-import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily } from '../utils/barsWarm'
+import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import { publishScanNeighbors, publishHoverNext } from '../components/chart/neighborFrames'
+import { createHoverNext } from '../utils/hoverNext'
+import { layerCount } from '../components/chart/doubleBuffer'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -784,6 +790,8 @@ const WatchRow = React.memo(function WatchRow({
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
       onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
+      onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
+      onPointerLeave={() => (isGroup ? undefined : onIntent(null))}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
       // Watchlists' own primary per-symbol rows, on one of the most-
@@ -1274,6 +1282,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const scale = px > 0 ? px / WATCHLIST_BASE_FONT_PX : 1
     return Math.round(16 * scale)
   }, [wlSettings.fontSize])
+  // The board header follows the watchlist's Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(wlSettings.fontSize, WATCHLIST_BASE_FONT_PX))
 
   const [activeTab, setActiveTab] = useState('mine')
   const [selectedSym, setSelectedSym] = useState(null)
@@ -2121,6 +2131,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // The row an arrow press asked for whose (transition) render has not committed yet, and the
   // `selectedSym` it stepped from: a stale entry (the selection moved some other way) is ignored.
   const navPendingRef = useRef(null)
+  const hoverNextRef = useRef(null)   // utils/hoverNext (made below): the arrow handler quiets it
 
   // Build a flat, deduped, top-to-bottom list of every sym currently visible
   // across expanded watchlists / flagged / color-tag auto-lists. Arrow keys
@@ -2215,6 +2226,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       // another widget (Themes, etc.) owns the selection and its own handler responds.
       if (idx < 0 && selectedSym) return
       e.preventDefault()
+      hoverNextRef.current?.quiet(ROW_HOVER_QUIET_MS)   // a walk: rows scrolling under a resting pointer are not the next click
       // This widget owns the arrow now — stop other window keydown listeners
       // (e.g. the Theme Tracker, which shares the color group) from ALSO grabbing
       // the selection when we run off the end of the list.
@@ -2336,9 +2348,29 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // the member is about to look at" meant in the first place. `allTickers` is
   // already exactly that: the visible window for a virtualized list, the whole list
   // for a short one.
+  // ⚡ (2026-12-02, the timeframe press) A TIMEFRAME CHANGE WARMS ONLY THE TIMEFRAME THAT IS NEW. A press on a linked
+  // chart changes `warmTfs` (every linked chart's timeframe), and this effect re-walked the visible list for EVERY
+  // timeframe in it, the unchanged ones included: 23 ms a press at 4x CPU on the owner's board (cloud rig 46967344880),
+  // after the frame, in front of the next input. Now a run for the same rows warms only the timeframes the previous run
+  // did not have (a timeframe left and come back to is new again, so it is re-warmed as before); a new row set (a list,
+  // scroll or tag change) warms every timeframe, as before.
+  // ⛔ (review of #3765) "WARMED" MEANS A WARMER RAN, AND WHICH ONE. A warm asked for while the kill switch was on warmed
+  // nothing, and a warm made before the chart chunk registered the store's warmers went to the LEGACY module, whose caches
+  // the flip refuses (barsWarm.js: first candles 118-229 ms on such rows). Before this cut the next press re-warmed and
+  // healed both; now neither is recorded as warmed: the set is kept only for the warmer module that ran it, and nothing
+  // is recorded while the switch is on.
+  const _listWarmedRef = useRef({ tickers: null, src: null, tfs: new Set() })
   useEffect(() => {
     if (!allTickers.length) return
-    for (const tf of warmTfs) prewarmVisibleList(allTickers, { chartTf: tf })
+    const w = _listWarmedRef.current
+    const src = warmers()
+    // the rows by CONTENT: a render that rebuilds the same rows (a hook answering a new array) is the same row set
+    const rowsKey = allTickers.join(',')
+    const had = w.tickers === rowsKey && w.src === src ? w.tfs : new Set()
+    for (const tf of warmTfs) if (!had.has(tf)) prewarmVisibleList(allTickers, { chartTf: tf })
+    w.tickers = rowsKey
+    w.src = src
+    w.tfs = listPrewarmDisabled() ? new Set() : new Set(warmTfs)
   }, [allTickers, warmTfs])
 
   // Same-frame scan paint: promote the ±6 arrow-nav neighbors' cached bars from
@@ -2455,7 +2487,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // registry's LRU took them first, and each came back a local copy asked for in full (2026-11-24 replay)
         // `live` (2026-11-25): the next rows the way the member is moving ride the bars stream as `ahead` pairs, so the
         // first press after a minute roll finds that row as current as the chart on screen (createNeighborHold `live`)
-        holds.get(id).set(around, tf, { deep: next, tail: [...next, ...scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
+        // (review of #3710, F2) the two rows the hidden layers prepare, the first ahead and the first behind, deepen FIRST and
+        // their lake load is waited on (createNeighborHold `deepAwaited`); the row after stays a background join
+        const behind1 = scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })
+        const prepared = [...new Set([next[0], ...behind1].filter(Boolean))]
+        const deepRows = [...new Set([...prepared, ...next])]
+        holds.get(id).set(around, tf, { deep: deepRows, deepAwaited: prepared, tail: [...next, ...behind1], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
       }
       warmMemFromIDB(around, tfs)
       // (2026-11-28, plan 1.7) the rows around: device + edge only (data/barStore/prefetch `edge`), never /api/bars
@@ -3454,7 +3491,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     } catch { /* a review is a convenience; the chart is not */ }
   }, [])
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
-  const onRowIntent = useCallback((sym) => { for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf) }, [])
+  // ⭐ (2026-12-02) a row the pointer rests on is named as the next click (utils/hoverNext.js): ONE hidden layer of the
+  // charts on this list's colour takes it (neighborFrames.publishHoverNext: a soft name, never urgent), so the click flips; forgotten after TYPED_NEXT_MS
+  const selectedSymNowRef = useRef(selectedSym)
+  selectedSymNowRef.current = selectedSym
+  const [hoverNext] = useState(() => createHoverNext({ publish: publishHoverNext, center: () => selectedSymNowRef.current, delay: ROW_HOVER_NEXT_MS }))
+  useEffect(() => () => hoverNext.cancel(), [hoverNext])
+  const onRowIntent = useCallback((sym, x, y) => {
+    if (!sym) { hoverNext.leave(); return }   // the pointer left the row
+    // the pointer MOVED over the row (never an enter alone: a row that scrolled or re-sorted under a parked pointer).
+    // (lead ruling) four-layer widgets only: on a two-layer widget the named row would take the row ahead's only layer
+    if (x !== undefined) { if (layerCount() === 4) hoverNext.move(sym, x, y); return }
+    for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
+  }, [hoverNext])
+  hoverNextRef.current = hoverNext
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
     // Community lists aren't yours — no add/remove/notes, so no row menu at all.

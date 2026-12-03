@@ -236,10 +236,13 @@ def test_a_bare_data_read_below_a_day_keeps_its_refusal_by_name(tree, said):
     assert e.value.gate == "envelope:data-read-placement" and said in str(e.value.detail)
 
 
-def test_own_data_inside_a_daily_read_below_a_day_keeps_its_refusal():
+def test_own_data_inside_a_daily_read_below_a_day_is_the_prior_session_and_outside_it_is_refused():
+    """⚰️ Until E1 (2026-12-02) the member's own series kept its refusal even inside a daily read. It is a daily
+    series like the rest: inside `tf(..., 'D')` it is the last finished day (freshness marked), outside it refused."""
+    dc.check_data_reads(_env({"type": "tf", "value": "D", "args": [_sym("MY:OWN_ENTRIES")]}), {"sym": "AAPL", "tf": "15"})
     with pytest.raises(dc._Refused) as e:
-        dc.check_data_reads(_env({"type": "tf", "value": "D", "args": [_sym("MY:OWN_ENTRIES")]}), {"sym": "AAPL", "tf": "15"})
-    assert e.value.gate == "envelope:data-read-placement"
+        dc.check_data_reads(_env(_sym("MY:OWN_ENTRIES")), {"sym": "AAPL", "tf": "15"})
+    assert e.value.gate == "envelope:data-read-placement" and "tf(<the read>, 'D')" in str(e.value.detail)
 
 
 def test_a_turn_below_a_day_is_told_the_daily_reads_and_how_to_read_them():

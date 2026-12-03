@@ -42,11 +42,16 @@ export function isChartScopedOwnData(ticker) {
 // `api/services/universe_pit.py`) are read on the chart's own symbol too: `/api/bars/SECTOR:ETF@AAPL` answers AAPL's
 // sector fund as UCT recorded AAPL's sector on each session. Derived from the vocabulary's family, never listed here.
 export const UNIVERSE_SYMBOL_FAMILY = 'uct_universe_symbol'
+// ⭐⭐ (2026-12-01, D3-A) — and the screener's per-stock columns (`SCR:IV_RANK`, `SCR:PE_FWD`, …:
+// `api/services/screener_series.py`): `/api/bars/SCR:IV_RANK@AAPL` answers AAPL's screener value on each archived session.
+export const SCREENER_SYMBOL_FAMILY = 'uct_screener_symbol'
+const CHART_SCOPED_FAMILIES = Object.freeze([UNIVERSE_SYMBOL_FAMILY, SCREENER_SYMBOL_FAMILY])
 
-/** Is `ticker` one of UCT's sector / industry / theme reads (read on the chart's symbol)? */
+/** Is `ticker` one of UCT's sector / industry / theme or screener-column reads (read on the chart's symbol)? */
 export function isChartScopedUniverseRead(ticker) {
   const t = String(ticker || '').trim().toUpperCase()
-  return Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) && FORMULA_DATA_READS[t].family === UNIVERSE_SYMBOL_FAMILY
+  return Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) &&
+    CHART_SCOPED_FAMILIES.includes(FORMULA_DATA_READS[t].family)
 }
 
 /** The symbol the chart fetches for `ticker` on a chart of `chartSymbol`: `MY:OWN_ENTRIES@AAPL` for a chart-scoped

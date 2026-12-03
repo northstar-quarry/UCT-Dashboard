@@ -41,6 +41,60 @@ def _qg(k: int) -> str:
     return _g(cur, f"EV-FED-QB{k + 4}")
 
 
+#: The quarterly revenue growth of the quarter k back versus the same quarter a year before it (k = 0 is the latest).
+def _rg(k: int) -> str:
+    cur = "EV-FRV-Q0" if k == 0 else f"EV-FRV-QB{k}"
+    return _g(cur, f"EV-FRV-QB{k + 4}")
+
+
+#: The net margin of the quarter k back: its net income over its revenue (k = 0 is the latest).
+def _nm(k: int) -> str:
+    q = "Q0" if k == 0 else f"QB{k}"
+    return f'(sym("EV-FNI-{q}", close) / sym("EV-FRV-{q}", close))'
+
+
+#: ⭐ (2026-12-02 final sweep, T165, lane "patterns") the ranges AFTER an earnings report. EV-FRD-D0 is the calendar days
+#: since the latest report, known from the session after its report date; it FALLS on the bar a new report becomes known.
+_FRD = 'sym("EV-FRD-D0", close)'
+_REPORT_KNOWN = f"({_FRD} < {_FRD}[1])"
+#: (reviews of #3715) EV-FLS-D0 is the report's session: 1 before the open, 2 after the close, 3 during the session,
+#: blank when the calendar gives none. It is read on the bar EV-FRD-D0 falls, whenever it is there: a company that
+#: always reports in the same session never changes it, so it is NEVER required to change on that bar (the final
+#: re-review of #3715: that rule dropped the report day of every consistent before-the-open reporter).
+#: ⚠️ THE STALE-CARRY RISK, ACCEPTED: it is a SECOND VENDOR'S ROW FOR THE REPORT. EV-FRD-D0 is placed from the reported
+#: quarters (`pine_financial_uct.report_points`), EV-FLS-D0 from the earnings calendar's `hour`
+#: (`pine_financial_more.session_points`); both are placed the same way (known from the session after the report date,
+#: `_after_day` -> `known_from`), but where the calendar lacks this report or dates it differently, the bar EV-FRD-D0
+#: falls on still carries the PREVIOUS report's session, and that is what is read.
+_FLS = 'sym("EV-FLS-D0", close)'
+_FLS_KNOWN = f"(!na({_FLS}))"
+#: the calendar days from the previous bar to this one: on the report-known bar, equal to EV-FRD-D0 when the previous
+#: bar IS the report date's session, greater when the report date was not a session (a Saturday report, a holiday), so
+#: the previous bar came before it. Blank where the chart's bars carry no time (then neither is claimed).
+_DAYS_FROM_PRIOR_BAR = "round((time - time[1]) / 86400)"
+_PRIOR_BAR_IS_REPORT_DAY = f"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} == {_FRD})"
+_PRIOR_BAR_BEFORE_REPORT_DAY = f"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} > {_FRD})"
+#: Before the open or during the session, the report date's own session (the previous bar, when it IS that date) is the
+#: first reaction day.
+_REPORT_DAY_REACTS = (f"({_FLS_KNOWN} && {_PRIOR_BAR_IS_REPORT_DAY} && "
+                      f"({_FLS} == 1 || {_FLS} == 3))")
+#: ... 1 when the report date's session counts (frozen on the report-known bar), else 0
+_REPORT_DAY_COUNTS = f"valuewhen({_REPORT_KNOWN}, {_REPORT_DAY_REACTS} ? 1 : 0, 300)"
+#: the sessions since the report: the report-known bar counted as 1, plus the report date's session when it reacted
+_SESSIONS_SINCE = f"(barssince({_REPORT_KNOWN}, 500) + 1 + {_REPORT_DAY_COUNTS})"
+#: ADR % over ONLY those sessions: their sum of (high / low - 1), restarted on the report-known bar (with the report
+#: date's session, one bar back, added there when it reacted), over their count
+_ADR_SINCE_REPORT = (f"(100 * accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 + ({_REPORT_DAY_REACTS} ? "
+                     f"high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / {_SESSIONS_SINCE})")
+#: UCT's ADR % (100 * (sma(high / low, 20) - 1)) FROZEN at the report: the 20 sessions before the first reaction day. They
+#: end on the previous bar when it is wholly before the report (a report after the close, or a report date that was no
+#: session); else on the bar before it (a report before the open or during the session, or no session known).
+_ADR_ENDS_ON_PRIOR_BAR = (f"({_PRIOR_BAR_BEFORE_REPORT_DAY} || ({_FLS_KNOWN} && {_PRIOR_BAR_IS_REPORT_DAY} && "
+                          f"{_FLS} == 2))")
+_ADR_AT_REPORT = (f"valuewhen({_REPORT_KNOWN}, 100 * (({_ADR_ENDS_ON_PRIOR_BAR} ? sma(high / low, 20)[1] : "
+                  f"sma(high / low, 20)[2]) - 1), 300)")
+
+
 RECIPES: tuple = (
     {"id": "canslim_c", "name": "CANSLIM C (current quarterly earnings)",
      "asked": ("canslim", "can slim", "current quarterly earnings", "quarterly earnings growth", "quarterly eps growth"),
@@ -62,6 +116,22 @@ RECIPES: tuple = (
      "means": "each of the last three quarters' year-over-year diluted EPS growth higher than the quarter before it "
               "(four growth rates, each a quarter versus the same quarter a year earlier, reading eight quarters back; "
               "every year-ago EPS above zero)"},
+    # ⭐⭐ (2026-12-02 sweep, T205, lane L1) Minervini's Code 33: EPS growth, sales growth AND the profit margin each
+    # accelerating three quarters in a row (screener.in "Code 33 - Mark Minervini"; a TradingView community script states
+    # the same three legs). The margin is each quarter's net income over its revenue (a one-quarter NET margin is a
+    # ratio of two quarterly reads; UCT's margin reads are trailing twelve months only).
+    {"id": "minervini_code_33", "name": "Minervini Code 33",
+     "asked": ("code 33", "code33", "minervini code 33", "code 33 setup"),
+     "formula": (f'{_qg(0)} > {_qg(1)} && {_qg(1)} > {_qg(2)} && {_qg(2)} > {_qg(3)} && '
+                 f'{_pos("EV-FED-QB4")} && {_pos("EV-FED-QB5")} && {_pos("EV-FED-QB6")} && {_pos("EV-FED-QB7")} && '
+                 f'{_rg(0)} > {_rg(1)} && {_rg(1)} > {_rg(2)} && {_rg(2)} > {_rg(3)} && '
+                 f'{_pos("EV-FRV-QB4")} && {_pos("EV-FRV-QB5")} && {_pos("EV-FRV-QB6")} && {_pos("EV-FRV-QB7")} && '
+                 f'{_nm(0)} > {_nm(1)} && {_nm(1)} > {_nm(2)} && {_nm(2)} > {_nm(3)} && '
+                 f'{_pos("EV-FRV-Q0")} && {_pos("EV-FRV-QB1")} && {_pos("EV-FRV-QB2")} && {_pos("EV-FRV-QB3")}'),
+     "means": "Minervini's Code 33: each of the last three quarters higher than the one before in year-over-year diluted "
+              "EPS growth, in year-over-year revenue growth, and in net margin (the quarter's net income over its "
+              "revenue), each as UCT knew it on that bar from the company's filings; every base it divides by above "
+              "zero"},
     {"id": "gross_margin_expansion", "name": "gross margin expansion",
      "asked": ("margin expansion", "margins expanding", "expanding margin", "expanding margins", "margin expanding"),
      "formula": 'sym("EV-FGM-T0", close) > sym("EV-FGM-TB1", close) && sym("EV-FGM-T0", close) > sym("EV-FGM-TB4", close)',
@@ -122,6 +192,45 @@ RECIPES: tuple = (
                "institutions own", "percent held by institutions"),
      "formula": _when(_pos("EV-FSO-Q0"), '100 * sym("EV-FHS-D0", close) / sym("EV-FSO-Q0", close)'),
      "means": "the shares institutions hold from 13F filings over the latest shares outstanding, in percent"},
+    # ⭐⭐ (2026-12-02 final sweep, T208, lane L1) "dividend yield using the last 4 dividends" detected a new dividend only
+    # when the AMOUNT changed (valuewhen on a change), so a steady payer (AAPL: the same amount four quarters running)
+    # never collected four and the line never drew. UCT holds the LATEST cash dividend per share (EV-DG-00, held from its
+    # ex-date), not each payment's date, so equal dividends in a row cannot be told apart: the yield is the latest
+    # dividend at a quarterly payer's rate (times four) over the close, and the reply says that.
+    {"id": "dividend_yield", "name": "dividend yield",
+     "asked": ("dividend yield", "div yield", "dividend yield percent", "yield on dividends", "trailing dividend yield",
+               "forward dividend yield", "annual dividend yield"),
+     "formula": _when(_pos("EV-DG-00"), '100 * 4 * sym("EV-DG-00", close) / close'),
+     "means": "the latest cash dividend per share times four (a quarterly payer's year) over the close, in percent. UCT "
+              "holds the latest dividend, not each payment's date, so a run of equal dividends cannot be counted one by "
+              "one: never detect payments by a change in the amount, and say in the reply that this assumes quarterly "
+              "payments; blank where no dividend is held"},
+    # ⭐ (2026-12-02 final sweep, T165, lane "patterns") "average daily range in the 10 days after earnings vs normal ADR"
+    # was built as a ROLLING sma(high / low, 10) shown inside the window, so on day 3 it averaged seven PRE-report
+    # sessions, against a rolling ADR 20 that took in the post-report sessions too.
+    {"id": "post_earnings_adr", "name": "ADR after earnings versus the ADR before them",
+     "asked": ("post earnings adr", "post earnings average daily range", "post earnings range expansion",
+               ("adr", "after earnings"), ("average daily range", "after earnings"), ("daily range", "after earnings"),
+               ("adr", "since earnings"), ("average daily range", "since earnings"), ("adr", "after the report"),
+               ("average daily range", "after the report"), ("adr", "post earnings"),
+               ("daily range", "post earnings"), ("average daily range", "post earnings")),
+     "formula": f"({_SESSIONS_SINCE} <= 10) ? {_ADR_SINCE_REPORT} / {_ADR_AT_REPORT} : 0 / 0",
+     "means": "the ADR % of ONLY the sessions since the latest earnings report, the average of (high / low - 1) over "
+              "those sessions and no earlier one, divided by UCT's ADR % (100 times the 20-session average of "
+              "high / low minus 1) frozen at the report over the 20 sessions before the first reaction day. The report's "
+              "session (EV-FLS-D0, known from the session after the report date) decides the first reaction day: a "
+              "report before the open or during the session reacts on the report date itself, which is counted as "
+              "session 1 once the report is known (only when the report date was itself a session); a report after "
+              "the close reacts on the next session, and the ADR before it then ends on the report date; a report "
+              "dated on a day with no session (a Saturday, a holiday) reacts on the next session, its ADR ending on "
+              "the session before. The session is the calendar's as it stands on the bar the report becomes known; "
+              "where the calendar lacks the report or dates it differently, that is still the PREVIOUS report's "
+              "session (a risk this recipe accepts). Where the calendar gives no session, the window starts on the "
+              "session after the report date. Shown for the first 10 sessions only, so the value on the 10th is the "
+              "10-day reading; nothing is drawn before the report is known. Its two parts, to draw as lines: the "
+              "post-report ADR % is "
+              f"{_ADR_SINCE_REPORT}, the ADR % before the report is {_ADR_AT_REPORT}. A rolling 10-bar average is "
+              "NOT it: early in the window it averages pre-report sessions"},
     {"id": "put_call_stock", "name": "the stock's put/call ratio",
      "asked": ("put call ratio", "put/call ratio", "put call", "put/call", "pcr"),
      "formula": 'sym("EV-FOR-D0", close)',
@@ -148,8 +257,9 @@ def _words(text: Any) -> str:
 
 
 def asked(recipe: Mapping[str, Any], message: Any) -> bool:
+    """An ``asked`` entry is one phrase, or a tuple of phrases that must ALL be in the words (in any order)."""
     w = _words(message)
-    return any(_words(p) in w for p in recipe["asked"])
+    return any(all(_words(q) in w for q in ((p,) if isinstance(p, str) else p)) for p in recipe["asked"])
 
 
 def recipes_for(message: Any, reads: Mapping[str, Mapping[str, Any]], chart_code: str,

@@ -72,3 +72,28 @@ describe('the floating favourites bar and page scrolls', () => {
     expect(reads, 'the show did not re-measure').toBe(1)
   })
 })
+
+// ⛔ (2026-12-01, owner: the favourites bar "duplicated over and over" on one chart) the bar portals to <body>, out of
+// its hidden layer's `visibility: hidden`: every kept board and double-buffer shadow slot painted its own bar.
+describe('the floating favourites bar follows its layer', () => {
+  const bars = () => [...document.body.querySelectorAll('[title="Drag to move"]')].map((g) => g.parentElement)
+  it('V1 (red first) a layer hidden at mount paints no bar; a shown one does', () => {
+    const vis = createBoardVisibility({ layer: true })
+    vis.set('hidden')
+    setup(vis)
+    setup(null)
+    const all = bars()
+    expect(all.length, 'NON-VACUITY: both toolbars mounted a bar').toBe(2)
+    expect(all.filter((b) => b.style.visibility !== 'hidden').length, 'a hidden layer painted its bar').toBe(1)
+  })
+  it('V2 a hide and a show (and a quiet flip) move the bar in the change\'s own task', () => {
+    const vis = createBoardVisibility({ layer: true })
+    setup(vis)
+    const [bar] = bars()
+    expect(bar.style.visibility).toBe('')
+    act(() => { vis.set('hidden') })
+    expect(bar.style.visibility).toBe('hidden')
+    act(() => { vis.flip('visible') })
+    expect(bar.style.visibility, 'a quiet flip left the shown bar hidden').toBe('')
+  })
+})

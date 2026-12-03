@@ -305,7 +305,7 @@ describe('the front end\'s reads of the bars', () => {
     const KNOWN = [
       'const bars = opts.bars || []',
       '? opts.columnInterpret(folded, bars, inputs, columnOpts)',
-      ': interpret(folded, bars, inputs, undefined, undefined, columnOpts)',
+      ': interpret(folded, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
       'if (!(opts.symbolAtBind === true && bars.length === 0',
       'const sinkRefusal = columnSinkRefusal(clockSink, bars.length, at)',
       "if (typeof value === 'number') arr = new Float64Array(bars.length).fill(value)",

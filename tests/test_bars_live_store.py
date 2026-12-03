@@ -447,3 +447,67 @@ def test_a_late_boundary_minute_never_overwrites_an_adopted_boundary_row(live, m
     written = _capture_writes(monkeypatch)
     _epoch(7, ffb, seq=9, minutes=[["AAA", b0 + 240, 5, 8, 5, 7, 3]])
     assert [w for w in written if w[1] == b0] == []
+
+
+def test_the_first_poll_after_a_restart_writes_only_what_moved(live, monkeypatch, tmp_path):
+    """2026-12-01 19:09:32Z: the first daily poll after a bars-api restart rewrote all 11,417 rows in ONE transaction,
+    27 s under SQLite's write lock. The store's own rows for today now seed `last` first (outside any write)."""
+    import sqlite3
+    from datetime import datetime
+    from api.services import massive, massive_adapter
+    monkeypatch.setattr(massive, "_regular_session_has_opened_today", lambda: True)
+    today = int(datetime.now(bls._ET).strftime("%Y%m%d"))
+    db = sqlite3.connect(str(tmp_path / "seed.db"), check_same_thread=False)
+    db.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, v INTEGER)")
+    db.executemany("INSERT INTO ohlcv VALUES (?,?,?,?,?,?,?,?)", [
+        ("AAA", "D", today, 1.0, 2.0, 1.0, 2.0, 9),           # exact: already stored
+        ("BBB", "D", today, 5.0, 6.0, 5.0, 5.5, 10),          # stored, but the snapshot has moved since
+    ])
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: db)
+    written = []
+    monkeypatch.setattr(bars_sqlite, "put_bars_many",
+                        lambda tf, by, **k: written.append(sorted(by)) or sum(len(v) for v in by.values()))
+
+    class _R:
+        value = {"tickers": [{"ticker": "AAA", "day": {"o": 1, "h": 2, "l": 1, "c": 2, "v": 9}},
+                             {"ticker": "BBB", "day": {"o": 5, "h": 6.5, "l": 5, "c": 6, "v": 20}},
+                             {"ticker": "CCC", "day": {"o": 3, "h": 3, "l": 3, "c": 3, "v": 1}}]}
+    monkeypatch.setattr(massive_adapter, "get", lambda *a, **k: _R())
+    last = {}
+    n, _ = live._daily_poll_once(last)
+    assert written == [["BBB", "CCC"]], "the first poll rewrote a row the store already held exactly"
+    assert n == 2
+    assert live._daily_poll_once(last)[0] == 0                # and the next poll writes nothing that did not move
+
+
+def test_an_unreadable_store_seeds_nothing_and_the_poll_writes_as_before(live, monkeypatch):
+    from api.services import massive, massive_adapter
+    monkeypatch.setattr(massive, "_regular_session_has_opened_today", lambda: True)
+
+    class _R:
+        value = {"tickers": [{"ticker": "AAA", "day": {"o": 1, "h": 2, "l": 1, "c": 2, "v": 9}}]}
+    monkeypatch.setattr(massive_adapter, "get", lambda *a, **k: _R())
+    assert live._daily_poll_once({})[0] == 1                  # the fixture's store has no ohlcv table
+
+
+def test_the_daily_write_is_split_into_short_transactions(live, monkeypatch):
+    """2026-12-01 20:59Z boot (after the close, every day bar moved): the first daily write was ONE transaction of
+    10,619 rows, 13.1 s under SQLite's write lock (hist 12.8 s cold), and the live pushes, tail repairs and the
+    coverage checkpoint queued behind it. It is now DAILY_WRITE_CHUNK rows per transaction, with a rest between."""
+    from api.services import massive, massive_adapter
+    monkeypatch.setattr(massive, "_regular_session_has_opened_today", lambda: True)
+    n_tk = live.DAILY_WRITE_CHUNK * 2 + 7
+
+    class _R:
+        value = {"tickers": [{"ticker": f"T{i:05d}", "day": {"o": 1, "h": 2, "l": 1, "c": 2, "v": 9}}
+                             for i in range(n_tk)]}
+    monkeypatch.setattr(massive_adapter, "get", lambda *a, **k: _R())
+    batches, rests = [], []
+    monkeypatch.setattr(bars_sqlite, "put_bars_many",
+                        lambda tf, by, **k: batches.append(len(by)) or sum(len(v) for v in by.values()))
+    monkeypatch.setattr(live.time, "sleep", lambda s: rests.append(s))
+    n, _ = live._daily_poll_once({})
+    assert n == n_tk
+    assert batches == [live.DAILY_WRITE_CHUNK, live.DAILY_WRITE_CHUNK, 7]
+    assert len(rests) == 2 and all(r > 0 for r in rests)
+    assert 500 <= live.DAILY_WRITE_CHUNK <= 2000

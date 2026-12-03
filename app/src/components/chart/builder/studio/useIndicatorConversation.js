@@ -41,7 +41,7 @@ import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName
 import {
   restoreConversation, initialConversationState, initialTranscript, hasSomethingToKeep,
   localTurn, modelTurn, undoTurn, saveConversation, noteDiscarded, previewDefinitionOf,
-  historySteps, goBackToTurn,
+  historySteps, goBackToTurn, styleTurn, looksTurn, codeTurn, stackFlipOn,
 } from '../authoring/authoringSession'
 
 // Re-exported for existing importers (the functions moved with the pipeline).
@@ -191,6 +191,41 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     }
   }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf])
 
+  /**
+   * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request
+   * re-issues the turn that made the choice against the indicator as it was BEFORE that turn (`undoTurn` is pure:
+   * nothing is committed by it), through the same `modelTurn` every turn takes, so the engine still decides what is
+   * applied and the read-back still says what was built. ⭐ (2026-12-02) It lands as ONE step ON TOP OF the reading it
+   * replaced (`stackFlipOn`): Undo after a pick goes back to the previous reading, never to before the build.
+   * ⛔ Only for the newest build: a flip of an earlier version says so and changes nothing.
+   */
+  const flipTo = useCallback(async (entry, flip, choice, { working = null } = {}) => {
+    const cur = stateRef.current
+    if (busy || saving || !entry || !flip || !choice || typeof choice.message !== 'string') return false
+    // the build is current at its own revision, or (after an Undo back to it) by its very definition object
+    const current = cur.revision === entry.revision || (!!working && working === cur.working)
+    if (!current || !cur.history.length) {
+      say({ role: 'uct', kind: 'flip', lines: ['That choice was for an earlier version, so nothing changed.'] })
+      return false
+    }
+    const base = undoTurn(cur, gateCtx).state
+    const snippets = transcriptSnippets(transcriptRef.current)
+    say({ role: 'member', text: choice.label, flip: true })
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
+    abortRef.current = ctl
+    setBusy(true)
+    try {
+      const out = await modelTurn(base, () => (stateRef.current === cur ? base : stateRef.current), choice.message,
+        { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
+          keepCreateLabel: keepAssistantLabel, ...(choice.readings ? { readings: choice.readings } : {}),
+          ...(typeof chartOf === 'function' ? { chartOf } : {}) })
+      return take(out && out.changed && out.state && stateRef.current === cur ? { ...out, state: stackFlipOn(out.state, cur) } : out)
+    } finally {
+      if (abortRef.current === ctl) abortRef.current = null
+      setBusy(false)
+    }
+  }, [busy, saving, gateCtx, say, take, converseTracked, chartOf])
+
   /** ⭐ STOP — give up waiting for the turn in flight. The answer, if one still comes, is
    *  not read (`modelTurn`); the working indicator and the preview are untouched. */
   const stop = useCallback(() => {
@@ -239,6 +274,32 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     if (busy || saving || !cur.working) return { ok: false }
     const out = settingTurn(cur, setting, value, { gateCtx })
     if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
+
+  /** ⭐ (2026-12-02) One output's look (the settings window's Style rows): `set_style`, one Undo step, no model call. */
+  const setStyle = useCallback((output, change) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = styleTurn(cur, output, change, { gateCtx })
+    if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
+  /** ⭐ (2026-12-02) Several outputs' looks as ONE step (the settings window's Defaults menu). */
+  const setLooks = useCallback((changes) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = looksTurn(cur, changes, { gateCtx })
+    if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
+  /** ⭐ (2026-12-02) The Code tab: check (`dryRun`) or apply hand-typed formulas, one Undo step, no model call. */
+  const checkCode = useCallback((sources) => codeTurn(stateRef.current, sources, { gateCtx, dryRun: true }), [gateCtx])
+  const applyCode = useCallback((sources) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = codeTurn(cur, sources, { gateCtx })
+    if (out.ok && out.changed) take(out)
     return out
   }, [busy, saving, gateCtx, take])
 
@@ -299,8 +360,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
    * chart gains the durable instance — the moment the preview must go, so the
    * chart never draws the preview and the saved indicator together.
    */
-  const save = useCallback(async ({ settings = null, onChange = null, beforeAttach = null } = {}) => {
-    const cur = stateRef.current
+  const save = useCallback(async ({ settings = null, onChange = null, beforeAttach = null, asNew = false } = {}) => {
+    const held = stateRef.current
+    // ⭐ (2026-12-02) SAVE AS NEW: the indicator being edited is left as it is; this one is stored as a new indicator
+    const cur = asNew && held.defId ? { ...held, defId: null, baseVersion: null, base: null } : held
     if (!cur.working || saving || busy) return { ok: false }
     setSaving(true)
     try {
@@ -352,10 +415,12 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    setStyle, setLooks, checkCode, applyCode,
     settleOffer,
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),
+    canSaveAsNew: editing && !!state.working && !busy && !saving && (!needsAck.length || acked),
   }
 }

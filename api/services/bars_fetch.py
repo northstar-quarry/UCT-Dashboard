@@ -253,9 +253,32 @@ _REQUEST_BUDGET_SECONDS = float(_os.environ.get("BARS_REQUEST_BUDGET_SECONDS", "
 _EDGE_ABORT_SECONDS = 8.0
 #: The budget can never be configured past the edge abort minus this margin.
 _EDGE_MARGIN_SECONDS = 1.0
+# ⭐⭐ ON bars-api THE EDGE DOES NOT WAIT 8 s: IT HEDGES AT 2.5 s (2026-12-01, measured on production). Since 2026-11-21
+# the Worker asks web after BARS_HISTORY_REV_HEDGE_MS (worker.js) and the shared tail aborts its tier read at
+# TAIL_TIER_TIMEOUT_MS (tail.js), both 2.5 s; a web win or a tail abort opens a FAILED breaker window (20 s of reads sent
+# to web in that isolate). Cold 15m reads here answered `delta-deadline` at 2,804-2,814 ms (CALM, CCOI ...: ~150 ms live
+# derive + the delta wait's own 2.5 s ceiling): always just AFTER web had won. So on bars-api every wait of a request
+# also fits under the hedge, minus room for the answer's trip back (`_EDGE_HEDGE_MARGIN_SECONDS`): the stale-but-honest
+# answer (unverified + Retry-After; the job still lands for the re-poll) beats the hedge instead of losing to it. web is
+# what the edge falls back TO, so its waits keep the 8 s bound. tests/test_bars_edge_hedge_budget.py pins the constant
+# to both JS files.
+_EDGE_HEDGE_SECONDS = 2.5
+_EDGE_HEDGE_MARGIN_SECONDS = float(_os.environ.get("BARS_EDGE_HEDGE_MARGIN_SECONDS", "0.5"))
 
 
-def start_request_budget() -> None:
+def _behind_edge_hedge() -> bool:
+    """This process is the bars-api tier (the edge's hedged origin), not web."""
+    return _os.environ.get("BARS_API_ENABLED", "0") == "1"
+
+
+#: ⭐ (2026-12-01) a read the EDGE already sent away from the tier (`x-bars-edge-fallback: 1`, worker.js) waits at most
+#: this long on web: the member is already past the tier's hedge or failure, so a stale-but-honest answer now (with
+#: Retry-After; the client re-polls the tier) beats web's full 6.5 s budget. Measured 2026-12-01 20:44-21:00Z: web's
+#: /api/bars p50/p95 10 s during the bars-api swap.
+EDGE_FALLBACK_BUDGET_S = 2.0
+
+
+def start_request_budget(edge_fallback: bool = False) -> None:
     """HTTP entry (behind the edge): start this request thread's wait budget.
 
     ⚠️ ONLY the HTTP routes start it (`serve_bars(edge_budget=True)`). In-process
@@ -265,15 +288,22 @@ def start_request_budget() -> None:
     # A request a bars-api FOLLOWER handed to its leader (`bars_api_main.serve_for_follower`) starts with what the
     # follower already spent (`_req_ctx.budget_spent`), so the two together still fit the edge's abort.
     _req_ctx.budget_t0 = _time.monotonic() - float(getattr(_req_ctx, "budget_spent", 0.0) or 0.0)
+    _req_ctx.edge_fallback = bool(edge_fallback)
 
 
 def end_request_budget() -> None:
     """Router exit: clear it (the anyio worker thread is reused)."""
     _req_ctx.budget_t0 = None
+    _req_ctx.edge_fallback = False
 
 
 def _budget_cap() -> float:
-    return max(0.0, min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS))
+    cap = min(_REQUEST_BUDGET_SECONDS, _EDGE_ABORT_SECONDS - _EDGE_MARGIN_SECONDS)
+    if _behind_edge_hedge():
+        cap = min(cap, _EDGE_HEDGE_SECONDS - _EDGE_HEDGE_MARGIN_SECONDS)
+    if getattr(_req_ctx, "edge_fallback", False):
+        cap = min(cap, EDGE_FALLBACK_BUDGET_S)
+    return max(0.0, cap)
 
 
 def _budget_active() -> bool:
@@ -510,8 +540,68 @@ def _record_intraday_request(ticker: str, tf: str) -> None:
                 cut = sorted(_recent_intraday.items(), key=lambda kv: kv[1])
                 for k, _ in cut[: max(1, len(cut) // 5)]:
                     _recent_intraday.pop(k, None)
+        if _time.time() - _HOT_PERSIST_AT[0] >= HOT_PERSIST_EVERY_S:
+            persist_hot_intraday()
     except Exception:
         pass
+
+
+# ⭐ THE VIEWED SET ON THE VOLUME (2026-12-01). bars-continuous-audit's hot-set freshness alert reads this set, and the
+# audit may run in web's jobs process (jobs_split), which serves no chart and so records nothing. The process that
+# records (web's leader) writes the set to <DATA_DIR>/hot_intraday_tickers.json at most every HOT_PERSIST_EVERY_S
+# (temp + os.replace, <= _RECENT_INTRADAY_MAX names); `shared_hot_intraday_tickers` reads it. Under pytest only a
+# test's own DATA_DIR is used.
+HOT_PERSIST_EVERY_S = 30.0
+_HOT_PERSIST_AT = [0.0]
+_HOT_FILE = "hot_intraday_tickers.json"
+
+
+def _hot_path():
+    base = _os.environ.get("DATA_DIR")
+    if not base:
+        if _os.environ.get("PYTEST_CURRENT_TEST"):
+            return None
+        base = "/data"
+    return _os.path.join(base, _HOT_FILE) if _os.path.isdir(base) else None
+
+
+def persist_hot_intraday(force: bool = False) -> bool:
+    """Write the viewed intraday set (ticker -> last ask, epoch s) to the volume. Never raises."""
+    import json as _json
+    if _os.environ.get("BARS_API_ENABLED", "0") == "1":
+        return False                    # bars-api's volume is the store's: web's audit never reads it there
+    now = _time.time()
+    if not force and now - _HOT_PERSIST_AT[0] < HOT_PERSIST_EVERY_S:
+        return False
+    _HOT_PERSIST_AT[0] = now
+    p = _hot_path()
+    if not p:
+        return False
+    try:
+        with _recent_intraday_lock:
+            snap = dict(_recent_intraday)
+        tmp = f"{p}.{_os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            _json.dump(snap, fh, separators=(",", ":"))
+        _os.replace(tmp, p)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def shared_hot_intraday_tickers(max_n: int = 500) -> list[str]:
+    """The viewed set another process wrote (newest first); [] when none. Never raises."""
+    import json as _json
+    p = _hot_path()
+    if not p:
+        return []
+    try:
+        with open(p, encoding="utf-8") as fh:
+            snap = _json.load(fh)
+        items = sorted(((str(k), float(v)) for k, v in snap.items()), key=lambda kv: kv[1], reverse=True)
+        return [k for k, _ in items[:max_n]]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def get_hot_intraday_tickers(max_n: int = 500) -> list[str]:
@@ -1562,7 +1652,8 @@ def _wm_ahead_of_daily(held, p) -> bool:
                                  or float(held[3]) < float(p["l"]))
 
 
-def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD):
+def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
+                daily_current: bool = False, write: bool = True):
     """READ PATH (review of #2742): (rows, last_ts) with the periods the stored LIVE daily derives laid over the stored
     W/M rows, from the period holding the stored tail onward, when that reaches the daily tail's period; None otherwise.
     The answer carries them whatever happens to their write: the differing periods are written on a deduped background
@@ -1570,11 +1661,14 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     read has one to write, and a read that waited for it fell back to the days-old table when the write was late).
     ⛔⛔ (review of #3001, F1) NEVER OVER A NEWER ROW: a stored W/M tail in a later period than the daily's tail, or (on
     the stored-daily path) one holding trading the daily lacks (`_wm_ahead_of_daily`), is neither served over nor
-    written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read."""
+    written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read.
+    `daily_current` / `write` (the seed builder, api/services/ffseed.py `wm_full_window`): the caller itself vouches
+    that the stored daily runs through the session it builds for (so this process's live-daily state is not asked:
+    the worker runs no daily poll), and asks for the answer ONLY: no background write is started."""
     try:
         if d_last is _D_UNREAD:
             d_last = _sqlite.get_last_ts(ticker_up, "D")
-        source = _wm_daily_source(ticker_up, d_last)
+        source = "stored" if daily_current else _wm_daily_source(ticker_up, d_last)
         if source is None or not d_last:
             return None
         wm_last = int(stored_rows[-1][0])
@@ -1607,7 +1701,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
             by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
         return None
-    if todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
+    if write and todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",
                      lambda: _wm_write(ticker_up, tf, todo, back_pre), 0.0, sem=_WM_WRITE_SEM)
     rows = [by[k] for k in sorted(by)]
@@ -2831,6 +2925,12 @@ def _wm_listing_start(ticker_up: str, tf: str = None):
     hit = cache.get(key)
     if hit is not None:
         return first_d if hit else None
+    try:
+        from api.services import bars_sanitize as _bs
+        if _bs._suppress_warm.get():       # a universe sweep (the pack / seed builders): the cached proof only,
+            return None                    # never a provider call started from the build
+    except Exception:                      # noqa: BLE001
+        pass
 
     def _prove(_t=ticker_up, _first=first_d, _key=key):
         s0 = str(_first)

@@ -509,6 +509,104 @@
           },
           "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
         },
+        "UCT_GEX_CALL_WALL_RECORDED": {
+          "code": "KC",
+          "unit": "price",
+          "periods": {
+            "D": "call_wall"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX call wall (the strike of the largest call gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_GEX_PUT_WALL_RECORDED": {
+          "code": "KP",
+          "unit": "price",
+          "periods": {
+            "D": "put_wall"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX put wall (the strike of the largest put gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_GEX_ZERO_GAMMA_RECORDED": {
+          "code": "KZ",
+          "unit": "price",
+          "periods": {
+            "D": "zero_gamma"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX zero gamma level; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_LEVEL_RECORDED": {
+          "code": "KD",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_level"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the price of UCT's strongest dark-pool zone (confirmed off-exchange prints of the last 20 sessions, by notional); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_ZONE_LOW_RECORDED": {
+          "code": "KL",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_low"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the low edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_ZONE_HIGH_RECORDED": {
+          "code": "KH",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_high"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the high edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_MAX_PAIN_RECORDED": {
+          "code": "KM",
+          "unit": "price",
+          "periods": {
+            "D": "max_pain"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
         "UCT_NEXT_EARNINGS_DAYS": {
           "code": "NE",
           "unit": "days",
@@ -720,6 +818,34 @@
           },
           "disclosure": "the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
         },
+        "UCT_DP_NOTIONAL": {
+          "code": "DN",
+          "unit": "usd",
+          "periods": {
+            "D": "dp_notional"
+          },
+          "store": "darkpool_daily",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) summed by notional each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists"
+        },
+        "UCT_DP_PRINTS": {
+          "code": "DV",
+          "unit": "items",
+          "periods": {
+            "D": "dp_prints"
+          },
+          "store": "darkpool_daily",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) counted each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists"
+        },
         "UCT_CALL_OI": {
           "code": "OC",
           "unit": "contracts",
@@ -901,11 +1027,11 @@
         },
         "TOTAL_DEBT": {
           "code": "TD",
-          "why": "UCT does not hold total debt: filers tag debt too inconsistently for one definition"
+          "why": "UCT's filings store holds no total debt figure: filers tag debt too inconsistently for one definition (the Screener shows a vendor's current debt-to-equity ratio, today's value only, which no formula reads on past bars)"
         },
         "DEBT_TO_EQUITY": {
           "code": "DE",
-          "why": "UCT does not hold total debt (filers tag debt too inconsistently for one definition), so it serves no debt to equity; `TOTAL_LIABILITIES` / `TOTAL_EQUITY` is liabilities to equity, a different ratio",
+          "why": "UCT's filings store holds no total debt (filers tag debt too inconsistently for one definition), so it serves no debt to equity a formula reads on past bars (the Screener's debt-to-equity is a vendor's current value only); `TOTAL_LIABILITIES` / `TOTAL_EQUITY` is liabilities to equity, a different ratio",
           "unblock": "one definition of total debt that holds across filers' tags, derived in UCT's filings store",
           "asked": [
             "debt to equity",
@@ -916,11 +1042,11 @@
         },
         "BOOK_VALUE_PER_SHARE": {
           "code": "BV",
-          "why": "UCT does not hold book value per share"
+          "why": "the Screener holds today's book value per share, but no formula reads it on past bars: UCT keeps no point-in-time history of it as a read (`TOTAL_EQUITY` / `TOTAL_SHARES_OUTSTANDING` is book value per share as each filing reported it)"
         },
         "FLOAT_SHARES_OUTSTANDING": {
           "code": "FL",
-          "why": "UCT does not hold float shares (it holds shares outstanding, `TOTAL_SHARES_OUTSTANDING`)"
+          "why": "the Screener holds today's float, but no formula reads float on past bars: UCT keeps no point-in-time history of it as a read (it holds shares outstanding as each filing reported it, `TOTAL_SHARES_OUTSTANDING`)"
         },
         "ACCOUNTS_PAYABLE": {
           "code": "AP",
@@ -979,7 +1105,7 @@
           "code": "ES",
           "formulaOnly": true,
           "why": "it needs no read of its own: an earnings surprise is the reported EPS less its estimate, both already readable on the day of the report",
-          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent",
+          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent; the screener's own newest-report surprise in percent is sym(\"SCR:EPS_SURPRISE_LAST\", close) and its beat streak sym(\"SCR:EPS_BEAT_STREAK\", close)",
           "asked": [
             "surprise",
             "beat",
@@ -989,8 +1115,8 @@
         "UCT_LEVEL_HISTORY": {
           "code": "LH",
           "formulaOnly": true,
-          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only: UCT keeps no record of where each level stood on past sessions, so their past values cannot be read",
-          "unblock": "a daily record of each level kept from now on (none is kept yet)",
+          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only, and UCT began recording where each level stood after each session's close only from the first recorded session on: a level's value on a session before that record began was never kept, so it cannot be read",
+          "unblock": "nothing for the sessions since the record began: read the recorded level (UCT_GEX_CALL_WALL_RECORDED, UCT_GEX_PUT_WALL_RECORDED, UCT_GEX_ZERO_GAMMA_RECORDED, UCT_DARK_POOL_LEVEL_RECORDED, UCT_DARK_POOL_ZONE_LOW_RECORDED, UCT_DARK_POOL_ZONE_HIGH_RECORDED, UCT_MAX_PAIN_RECORDED); the sessions before it stay unreadable",
           "asked": [
             "gex history",
             "past walls",

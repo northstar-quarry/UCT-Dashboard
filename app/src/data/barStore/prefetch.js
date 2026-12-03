@@ -140,6 +140,10 @@ const VIEW_WINDOW_WARM_MAX = 3
 const COOLDOWN_MAX_KEYS = 400
 /** The lane of the member's own ask (see `_hydrate`). */
 const URGENT = Object.freeze({ urgent: true })
+/** ⚡ (2026-12-02) Nothing waits on this hydrate (persist.hydrate `warm`): its IndexedDB reads are held until input is
+ *  quiet. Passed ONLY by a warm no display waits on: the list's background warm (`_warmOne` at 'background'),
+ *  the list's warm from the edge (never the shown symbol's `own`), the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
+const WARM = Object.freeze({ warm: true })
 /** ⭐ (review of #2558, P4-L2) A re-read of a device copy the rule REFUSED: urgent, and asking the device for a copy newer
  *  than the one held (persist.refreshDevice `newer`), so the client's recently-read cache (20 s) cannot answer it with the
  *  very copy just refused. Only where the rule says 'stale'; every other read keeps the cache. */
@@ -219,6 +223,11 @@ export const NEIGHBOR_DEEP_MAX_WINDOWS = 6
 export const DATE_NEIGHBOR_DEEP_MS = 150
 /** D/W/M: the longest the hold waits for one row's history join before it goes on to the next. */
 export const DATE_NEIGHBOR_JOIN_MS = 3000
+/** How many of the shown symbols' OWN deep histories (a chart's dwell, `prefetchAllTimeframes` `ownSignal`) are out at
+ *  `urgent` at a time on the page: one symbol's D, W and M. The lane gives non-visible requests two slots, urgent ones
+ *  first in the order asked: a board of nine charts dwelling at once put 18 - 27 histories ahead of every real urgent
+ *  read. The rest ask at `grid` and are raised by the press that shows them. */
+export const OWN_URGENT_MAX = 3
 /** The neighbor deepening's switch: on unless 'uct.deepNeighbors' (or the chart's whole intraday
  *  deep history, 'uct.intradayDeepBackfill.enabled') is '0' in this browser. */
 export function deepNeighborsEnabled() {
@@ -536,6 +545,10 @@ export function createPrefetch(o = {}) {
     try { S().persist?.refreshDevice?.(key, URGENT) } catch { /* a device copy is optional */ }
   }
 
+  /** A synchronous look at a key whose entry already exists starts no read: a warm read of it held for input quiet
+   *  (persist.hydrate `warm`) goes now. */
+  function _looking(key) { try { S().persist?.wakeRead?.(key) } catch { /* nothing held */ } }
+
   /** Hydrate a key nothing has loaded yet (mem part synchronous, IDB part async).
    *  ⭐ `URGENT` (2026-11-22): the member's own ask, whose device read goes ahead of every warm's (deviceStore/
    *  client.js, TWO LANES). Passed only by the switch itself (deviceWarm at the key press, the two prepares, the
@@ -550,12 +563,17 @@ export function createPrefetch(o = {}) {
     if (s && (s.depth || s.restSeen || s.developing)) return Promise.resolve(s)
     // Pinned while it reads, so a herd hydrating more keys than the LRU holds cannot evict
     // the entry between its cache read and the verdict taken on it.
-    st.registry.acquire(key)
+    // (2026-12-02) a WARM read held for input quiet is pinned only once it is released (`onRead`): a pin through the
+    // wait would read as "something holds this key" to network.js for as long as the member keeps pressing
+    let pinned = false
+    const pin = () => { if (!pinned) { pinned = true; st.registry.acquire(key) } }
+    const warm = lane?.warm === true
+    if (!warm) pin()
     // TERM-033: a FAILED device-cache read hydrates nothing (NOTHING_HYDRATED). It is never read as
     // an answer: the verdict below is taken on what the store holds, so the warm asks the server.
-    return st.persist.hydrate(key, lane).catch(nothingHydrated)
+    return st.persist.hydrate(key, warm ? { ...lane, onRead: pin } : lane).catch(nothingHydrated)
       .then(() => st.peek(key))
-      .finally(() => st.registry.release(key))
+      .finally(() => { if (pinned) st.registry.release(key) })
   }
 
   /**
@@ -667,7 +685,7 @@ export function createPrefetch(o = {}) {
     }))
   }
   async function _warmOne(key, { priority, depth, signal, warm, front, _trace = 0, session: sessOpt = undefined }) {
-    const s0 = await _hydrate(key)
+    const s0 = await _hydrate(key, priority === 'background' ? WARM : undefined)
     const full = _shortWant(key, s0)            // a short series is not warm (see SHORT_FULL_TTL_MS)
     const flip = _flipPaints(key, s0)
     // (the opt-in scan-warm trace: what the warm read, hydrated, and what it decided; see utils/prefetchBars scanTrace)
@@ -1110,7 +1128,7 @@ export function createPrefetch(o = {}) {
   function peekBars(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return null
-    if (!S().peek(key)) _hydrate(key)
+    if (!S().peek(key)) _hydrate(key); else _looking(key)
     const s = S().peek(key)
     const rows = s ? legacyBars(s) : null
     return rows?.length ? rows : null
@@ -1123,7 +1141,7 @@ export function createPrefetch(o = {}) {
   function holdsBars(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return false
-    if (!S().peek(key)) _hydrate(key)
+    if (!S().peek(key)) _hydrate(key); else _looking(key)
     const s = S().peek(key)
     return !!s && (s.bars.length > 0 || !!s.developing)
   }
@@ -1420,13 +1438,16 @@ export function createPrefetch(o = {}) {
    * holds no device rows, a server answer, a D/W/M key (the chart's daily rule decides those, as it always has).
    * A 'stale' copy is re-read first, asking the device for a newer one than it holds (URGENT_NEWER): the frame of the minute
    * that just ended may be in.
+   * `peekOnly` (2026-12-02, the double buffer's flip): the refusal as the entry stands, and NOTHING else: no re-read, no
+   * dispatch, no promise. A flip decides while rendering a key press; refused, the press takes the switch, which asks
+   * here again without it (and re-reads the device then).
    */
-  function deviceHold(sym, tf, { showExtended, viewWindow = null } = {}) {
+  function deviceHold(sym, tf, { showExtended, viewWindow = null, peekOnly = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const r = _deviceRefusal(S().peek(key), showExtended)
-    if (r !== 'stale') return r
+    if (r !== 'stale' || peekOnly) return r
     try { S().persist?.refreshDevice?.(key, URGENT_NEWER) } catch { /* optional */ }
     return _deviceRefusal(S().peek(key), showExtended)
   }
@@ -1458,12 +1479,16 @@ export function createPrefetch(o = {}) {
   // The hydrate above exists only because the device read would make the entry; with no device read there is nothing
   // to do, and the key press leaves that key exactly as the store-off key press does (hooks/useSymbolHandoff
   // primeDeviceFor is never called then).
-  function deviceWarm(sym, tf, { showExtended, viewWindow = null } = {}) {
+  // (review of #3723, A) `background`: the same two steps on the device client's BACKGROUND lane (no `urgent`), for a read
+  // that is not a key press's (the typed text's second and third completions). The hydrate still goes first: a caller
+  // going to persist.refreshDevice itself makes the empty entry this function exists to prevent.
+  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key || !deviceServesTf(parseKey(key)?.cacheTf)) return Promise.resolve(false)
     const st = S()
-    try { if (!st.peek(key)) _hydrate(key, URGENT) } catch { /* a store with no registry: the read below still leaves */ }
-    try { return Promise.resolve(st.persist?.refreshDevice?.(key, URGENT)).catch(() => false) } catch { return Promise.resolve(false) }
+    const lane = background ? undefined : URGENT
+    try { if (!st.peek(key)) _hydrate(key, lane) } catch { /* a store with no registry: the read below still leaves */ }
+    try { return Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { return Promise.resolve(false) }
   }
 
   /**
@@ -1747,12 +1772,12 @@ export function createPrefetch(o = {}) {
     _many([sym], tf, 'background', { warm: true })
   }
 
-  function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immediate = false, visible = false, showExtended, dwell = false, edge = false, signal, warmers = true } = {}) {
+  function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immediate = false, visible = false, showExtended, dwell = false, edge = false, signal, warmers = true, own = false } = {}) {
     if (!tickers?.length) return
     // (review of #2996, F1b) `warmers: false` (the chart's timeframe dwell): no companion warmer is told, so no server
     // indicator-column batch goes to the origin per timeframe on every rest, never aborted on leave
     if (warmers) tellSymbolWarmers(tickers.filter(Boolean), tf, { priority, visible })
-    if (edge && !immediate) { _warmFromEdge(tickers.filter(Boolean), tf, showExtended, { network: edge === true, tail: edge === 'tail', signal }); return }
+    if (edge && !immediate) { _warmFromEdge(tickers.filter(Boolean), tf, showExtended, { network: edge === true, tail: edge === 'tail', signal, own }); return }
     _many(tickers.filter(Boolean), tf, immediate ? 'urgent' : (visible ? 'grid' : 'background'), { warm: true, front: !!priority, dwell }, showExtended)
   }
 
@@ -1772,7 +1797,11 @@ export function createPrefetch(o = {}) {
    * own ask). A key already held current and whole is left alone.
    */
   // (lane C, #2996 F1) `signal`: aborted when the member leaves the symbol (the chart's dwell), nothing more is asked
-  function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null } = {}) {
+  // ⭐ (2026-12-02, cloud rig 46899862966) `own`: the symbol ON SCREEN's other timeframe (the chart's dwell), not a list's
+  // row. Its deep history is asked at `urgent`: it never yields to a shown chart's first answer (it IS the shown chart's),
+  // it leaves ahead of the neighbour rows' `grid` burst, and a full prime map drops a list's primes before it.
+  let ownUrgentOut = 0
+  function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false } = {}) {
     let n = 0
     for (const sym of [...new Set(tickers)]) {
       const k = keyFor(sym, tf, { showExtended })
@@ -1785,12 +1814,24 @@ export function createPrefetch(o = {}) {
       n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
-        await _hydrate(k)                                                    // the device
+        // (review of #3721, F1) `own` (the shown symbol's own D / W / M, #3709) is NOT a warm: its device read is never
+        // held behind a list's, or the W -> 1M press waits on it for up to the hold's bound
+        await _hydrate(k, own ? undefined : WARM)                            // the device
         if (signal?.aborted) return                                          // (lane C) the member left meanwhile
         // ('tail': a visible row's page in the chart's own URL, shared by the edge's tail cache; never `&warm=1`)
         if (tail) { if (!(S().peek(k)?.restSeen && HANDOFF_PAINTS.includes(S().peek(k).status))) await prefetch([k], { priority: 'grid', ...(signal ? { signal } : {}) }); return }
         if (!network) return                                                 // ('device': a whole list, the device alone)
-        if (date) { if (S().deepPending?.(k)) await S().deepPrime?.(k, { priority: 'grid', ...(signal ? { signal } : {}) }); return }   // the edge's history
+        if (date) {                                                          // the edge's history
+          if (!S().deepPending?.(k)) return
+          // (review of #3709) a shown symbol's OWN history at `urgent`, OWN_URGENT_MAX of them out at a time on the page
+          // (one symbol's D, W and M); any more (a board of many symbols dwelling at once) ask at `grid`, still on the
+          // symbol's signal: the press that shows one joins it and raises it (network `_raisePrime`). A list's row is a
+          // warm: a history this page fetched and could not keep is not asked again (`skipFetched`).
+          const urgent = own && ownUrgentOut < OWN_URGENT_MAX
+          if (urgent) ownUrgentOut++
+          try { await S().deepPrime?.(k, { priority: urgent ? 'urgent' : 'grid', ...(own ? {} : { skipFetched: true }), ...(signal ? { signal } : {}) }) } finally { if (urgent) ownUrgentOut-- }
+          return
+        }
         try { S().primeLake?.(k) } catch { /* a warm only */ }                // the edge's lake pieces
       }).catch(() => {})
       tickerMeta(sym)
@@ -1806,11 +1847,22 @@ export function createPrefetch(o = {}) {
    *  ⭐⭐ (review of #2996, F1) `edge`: from the DEVICE and the EDGE only (_warmFromEdge: device copy, the edge's deep
    *  history / lake pieces), never an origin `&warm=1` /api/bars (~7 per 300 ms rest, nothing the edge tail cache can
    *  share); `signal` aborts what has not been asked yet when the member leaves the symbol. */
-  function prefetchAllTimeframes(sym, { tfs = ALL_TFS, showExtended, edge = false, signal } = {}) {
+  // ⛔⛔ (2026-12-02, cloud rig 46899862966: the first W -> 1M press held 0.9 - 3.6 s on "the deep history is due", 8 of 8
+  // passes, master and branch) `ownSignal`: THE SYMBOL ON SCREEN'S D / W / M ARE ITS OWN, NOT A LIST'S. The chart's dwell
+  // asked them at `grid`, in the same burst as the 12 - 30 neighbour rows a watchlist press warms, on a signal the next
+  // timeframe press aborted. With `ownSignal` (the SYMBOL's: aborted when the chart leaves the symbol, never by a
+  // timeframe press) the D / W / M keys of an `edge: true` warm are asked at `urgent` (OWN_URGENT_MAX at a time) on that signal (`_warmFromEdge`
+  // `own`); every other key, and every caller that passes none, is unchanged.
+  function prefetchAllTimeframes(sym, { tfs = ALL_TFS, showExtended, edge = false, signal, ownSignal = null } = {}) {
     if (!sym || signal?.aborted) return
     const list = [...new Set((Array.isArray(tfs) && tfs.length ? tfs : ALL_TFS).map(String))]
     // (2026-12-01) `edge: 'tail'`: each timeframe's TAIL page in the chart's own URL (the edge's tail cache shares it), not the lake
-    for (const tf of list) prefetchBarsToIDB([sym], tf, edge ? { edge: edge === 'tail' ? 'tail' : true, showExtended, signal, warmers: false } : { dwell: true, showExtended })
+    for (const tf of list) {
+      const own = edge === true && !!ownSignal && !isIntradayTf(normTf(tf))
+      prefetchBarsToIDB([sym], tf, edge
+        ? { edge: edge === 'tail' ? 'tail' : true, showExtended, signal: own ? ownSignal : signal, warmers: false, own }
+        : { dwell: true, showExtended })
+    }
   }
 
   function prefetchListAllTimeframes(tickers, { tfs = SCAN_WARM_TFS, cap = SCAN_WARM_CAP } = {}) {
@@ -2085,8 +2137,12 @@ export function createPrefetch(o = {}) {
         await _joinDeepDate(k, { priority: 'grid' })
       }
     }
-    async function deepen(keys, gen) {
+    // (review of #3710, F2) `waited`: the rows a hidden layer prepares (the first row ahead, the first row behind). Their
+    // lake load is asked `awaited`: a background lake join waits for input-quiet (network.lakeSeed, up to 2 s), and this
+    // loop is one row at a time, so under arrowing each row's depth came that much later, in turn. Farther rows wait.
+    async function deepen(keys, gen, waited = null) {
       for (const k of keys) {
+        const lakeOpts = waited?.has(k) ? { awaited: true } : undefined
         // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
         // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
         // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
@@ -2111,7 +2167,7 @@ export function createPrefetch(o = {}) {
           // IDXX, HONA, every piece from the network). The lake joins a local copy only where its rows
           // prove the held basis (reducer applyLocal), exactly as on the typed and hovered paths.
           if (!s?.restSeen && lakeCarries && s?.bars?.length) {
-            await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
+            await Promise.resolve().then(() => (lakeOpts ? S().lakeSeed?.(k, lakeOpts) : S().lakeSeed?.(k))).catch(() => false)
             break
           }
           if (!s?.restSeen || !s.bars?.length || s.status === STATUS.UNAVAILABLE || s.depth >= Math.max(prefetchTargetBars(lakeCarries, parseKey(k)?.tf), need)) break
@@ -2119,7 +2175,7 @@ export function createPrefetch(o = {}) {
           // the row as deep as the chart will ever hold it (2026-11-17: two windows left it at ~13,000 of
           // 20,000, and the chart's own deepening then showed in view). Server windows otherwise.
           if (lakeCarries) {
-            const joined = await Promise.resolve().then(() => S().lakeSeed?.(k)).catch(() => false)
+            const joined = await Promise.resolve().then(() => (lakeOpts ? S().lakeSeed?.(k, lakeOpts) : S().lakeSeed?.(k))).catch(() => false)
             if (joined) break
           }
           const res = await Promise.resolve().then(() => S().scrollBack(k, { priority: 'grid' })).catch(deepWindowFailed)
@@ -2133,7 +2189,7 @@ export function createPrefetch(o = {}) {
       // `viewWindow` (zero-network PR 1.3): the window the group's charts read at the member's date ({to}: chart/viewWindow);
       // every key below is then THAT window's, the one a chart at the date subscribes (chartKeyFor). The tail, live and
       // deepening rows are plain-key work (they skip a window key by their own rules).
-      set(syms, tf, { showExtended, deep = null, tail: tailSyms = null, selected = undefined, keep: keepSyms = null, live: liveSyms = null, viewWindow = null } = {}) {
+      set(syms, tf, { showExtended, deep = null, deepAwaited = null, tail: tailSyms = null, selected = undefined, keep: keepSyms = null, live: liveSyms = null, viewWindow = null } = {}) {
         const kOpts = viewWindow && Number.isFinite(viewWindow.to) ? { showExtended, window: { to: viewWindow.to } } : { showExtended }
         const st = S()
         const want = new Map()
@@ -2212,7 +2268,8 @@ export function createPrefetch(o = {}) {
         const gen = deepGen
         if (dates.length) dateTimer = setTimer(() => { dateTimer = null; deepenDates(dates, gen).catch(() => {}) }, DATE_NEIGHBOR_DEEP_MS)
         if (!next.length) return
-        deepTimer = setTimer(() => { deepTimer = null; deepen(next, gen).catch(() => {}) }, NEIGHBOR_DEEP_MS)
+        const waited = new Set((deepAwaited || []).map((sym) => keyFor(sym, tf, kOpts)).filter(Boolean))
+        deepTimer = setTimer(() => { deepTimer = null; deepen(next, gen, waited.size ? waited : null).catch(() => {}) }, NEIGHBOR_DEEP_MS)
       },
       clear() {
         stopDeep()
@@ -2240,7 +2297,7 @@ export function createPrefetch(o = {}) {
     if (!tickers?.length) return
     for (const sym of tickers) {
       if (!sym) continue
-      for (const tf of tfs) { const k = keyFor(sym, tf); if (k) _hydrate(k) }
+      for (const tf of tfs) { const k = keyFor(sym, tf); if (k) _hydrate(k, WARM) }
     }
   }
 

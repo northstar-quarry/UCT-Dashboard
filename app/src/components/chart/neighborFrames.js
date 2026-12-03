@@ -36,6 +36,7 @@
 // the binder, the bar store's adapter and StockChart can all still reach it.
 
 import { chartSpeedKilled } from '../../lib/chartSpeed'
+import { onPress } from '../../lib/pressClock'
 import { BAR_BUDGET_DESKTOP, BAR_BUDGET_TOUCH, touchTier, registerBarHolder, __setTouchTierForTests } from '../../lib/barBudget'
 
 export const NEIGHBOR_FRAMES_KEY = 'uct.neighborframes'
@@ -126,30 +127,62 @@ export function publishScanNeighbors(center, ahead = [], behind = [], depth = 2)
 export const TYPED_NEXT_MS = 15_000
 const _typedNext = new Map()
 
-/** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it). */
+/** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it).
+ *  ⭐ (2026-12-02, typed top-2) `typed`: one symbol, or `[top, second]`: the search's two likeliest completions whose bars
+ *  the store holds. The second is read only by a widget with three hidden layers (scanNeighborsFor `typedK` 2). */
 export function publishTypedNext(center, typed) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
-  const t = String(typed || '').toUpperCase()
+  const list = (Array.isArray(typed) ? typed : [typed]).map((x) => String(x || '').toUpperCase())
+    .filter((x, i, a) => x && x !== c && a.indexOf(x) === i).slice(0, 2)
+  const t = list[0] || ''
   _typedNext.delete(c)
-  if (t && t !== c) {
-    _typedNext.set(c, { sym: t, at: Date.now() })
+  if (t) {
+    _typedNext.set(c, { sym: t, second: list[1] || null, at: Date.now() })
     while (_typedNext.size > SCAN_KEEP) _typedNext.delete(_typedNext.keys().next().value)
   }
   _expose()
   for (const cb of [..._scanSubs]) { try { cb(c) } catch { /* a subscriber */ } }
 }
 
+// ⭐ (2026-12-02) A ROW THE POINTER RESTS ON (a watchlist: utils/hoverNext.js) is where the next CLICK lands. Unlike a
+// typed ticker it is a SOFT name: it is not part of the list's rows (scanNeighborsFor) and never moves a layer urgently.
+// The charts on `center` re-target as for a list publish (after the frame, input-quiet, through the page's lane, as a
+// transition), and only one hidden layer of a four-layer widget takes it (doubleBuffer.shadowTargetsFor `hover`), only
+// when the row's bars are already held (useDoubleBuffer). Forgotten after TYPED_NEXT_MS.
+const _hoverNext = new Map()
+/** Name `sym` as the row the pointer rests on, for the charts showing `center` (null / the centre itself clears it). */
+export function publishHoverNext(center, sym) {
+  if (!neighborFramesOn()) return
+  const c = String(center || '').toUpperCase()
+  if (!c) return
+  const t = String(sym || '').toUpperCase()
+  const had = _hoverNext.get(c)
+  _hoverNext.delete(c)
+  if (t && t !== c) {
+    _hoverNext.set(c, { sym: t, at: Date.now() })
+    while (_hoverNext.size > SCAN_KEEP) _hoverNext.delete(_hoverNext.keys().next().value)
+  } else if (!had) return   // nothing named, nothing withdrawn: no chart is told
+  for (const cb of [..._scanSubs]) { try { cb(c) } catch { /* a subscriber */ } }
+}
+/** The row the pointer rests on, named for the charts on `sym` now (publishHoverNext), or null. */
+export function hoverNextFor(sym) {
+  const t = _hoverNext.get(String(sym || '').toUpperCase())
+  return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.sym : null
+}
+
 /** The rows a list published around `sym` (nearest first), or [] when no list is centred on it; a typed next
  *  symbol (publishTypedNext) first. */
-export function scanNeighborsFor(sym) {
+export function scanNeighborsFor(sym, typedK = 1) {
   const c = String(sym || '').toUpperCase()
   const e = _scan.get(c)
   const order = e ? e.order.slice() : []
   const t = _typedNext.get(c)
   if (!t || Date.now() - t.at > TYPED_NEXT_MS) return order
-  return [t.sym, ...order.filter((s) => s !== t.sym)]
+  // (typed top-2) the second typed candidate only for a caller that asks for it: every other reader sees one, as before
+  const typed = typedK >= 2 && t.second ? [t.sym, t.second] : [t.sym]
+  return [...typed, ...order.filter((s) => !typed.includes(s))]
 }
 
 /** (lane C) The typed next symbol named for the charts on `sym` now (publishTypedNext), or null. */
@@ -164,7 +197,7 @@ export function subscribeScanNeighbors(cb) {
   return () => { _scanSubs.delete(cb) }
 }
 
-export function __resetScanForTests() { _scan.clear(); _typedNext.clear(); _scanSubs.clear() }
+export function __resetScanForTests() { _scan.clear(); _typedNext.clear(); _hoverNext.clear(); _scanSubs.clear() }
 
 // ─── a bounded set of source arrays ───────────────────────────────────────────────────────────────────
 // ⛔ BOUNDED BY RECENCY, NOT BY THE SOURCE'S LIFE. A source array (a row's bars) lives as long as the bar
@@ -314,6 +347,8 @@ function _lru() {
 // LRU counts rows. What is derived is unchanged: the same (array, name, signature) asks the same question.
 const _rowOf = new WeakMap()   // an array derived from a row's rows -> those rows (the row's first array)
 const rowOf = (src) => _rowOf.get(src) || src
+/** The row an array was filed under (itself when it is a row's own rows): what `linkDerivedSource` recorded. */
+export function derivedRowOf(src) { return rowOf(src) }
 /** `child` was derived from `parent` (the session filter of a row's rows, their Heikin-Ashi): file it under the
  *  same row. Once per array: a child keeps the row it was first filed under. */
 export function linkDerivedSource(child, parent) {
@@ -534,8 +569,8 @@ function _bindInput() {
   // ⛔ A KEY OR A PRESS ENDS EVERY QUEUED PIECE: it is about to ask the main thread for a switch, and
   // nothing prepared for the old neighbourhood is worth one millisecond of it. What was finished stays
   // filed (it is keyed by content); what was not is simply not there.
-  const cancel = () => cancelIdle()
-  for (const t of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(t, cancel, { capture: true, passive: true })
+  // (2026-12-01) through the page's one press clock (lib/pressClock.js: keydown, pointerdown, wheel)
+  onPress(() => cancelIdle())
 }
 
 function _pick() {

@@ -53,7 +53,8 @@ def test_the_built_in_names_and_what_each_carries():
     assert [e["id"] for e in ni.built_ins() if ni.built_in_setting(e) is not None] == ["session_vwap_bands"]
     for e in ni.built_ins():
         b = ni.built_in(e)
-        assert {"indicator", "name", "what"} <= set(b) <= {"indicator", "name", "what", "setting", "own_version"}, e["id"]
+        assert {"indicator", "name", "what"} <= set(b) <= {"indicator", "name", "what", "setting", "own_version",
+                                                         "formula_read"}, e["id"]
         assert ("setting" in b) == (ni.built_in_setting(e) is not None) and b.get("own_version", True) is True
         assert not ni.passes(e) and e in ni.held_names()             # never a formula the assistant is handed
         assert not ({"outputs", "formula", "tree", "params", "evidence"} & set(e))

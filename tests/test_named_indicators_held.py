@@ -489,7 +489,7 @@ def test_the_pieces_of_the_rule():
     assert foreign("Volume Oscillator") == []                             # the product's own vocabulary
     assert foreign("Add Bollinger Bands") == []                           # an opener is no part of a name, wherever it stands
     assert dc.NAME_MAX_WORDS == 4
-    assert {"add", "show", "plot"} <= dc._SENTENCE_OPENERS and "klinger" not in dc._SENTENCE_OPENERS
+    assert {"add", "show", "plot"} <= dc._SENTENCE_OPENERS and "mesa" not in dc._SENTENCE_OPENERS
     assert not (dc._SENTENCE_OPENERS & {"oscillator", "average", "index", "bands"})   # never a word a name is made of
     vocabulary = dc._lexicon_vocabulary(lex)
     assert dc._lexicon_vocabulary(lex) is vocabulary and len(vocabulary) > 200

@@ -33,6 +33,9 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = [DOCK_PREF]
 import UIcon from '../../components/ui/UIcon'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../../components/artifactHistory/ArtifactHistory'
 import RecentlyDeleted from '../../components/artifactHistory/RecentlyDeleted'
@@ -58,8 +61,8 @@ export default function LayoutDock({
   // (review of #3433) the signed-in member: the dock's remembered width is theirs (layoutDockWidth.js)
   memberId = null,
 }) {
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
-  const stored = useMemo(() => readDockPref(prefs?.[DOCK_PREF]), [prefs])
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: PREF_KEYS })
+  const stored = useMemo(() => readDockPref(prefs?.[DOCK_PREF]), [prefs?.[DOCK_PREF]])
 
   const byId = useMemo(() => new Map(entries.map(e => [e.id, e])), [entries])
   const dock = useMemo(() => reconcilePins(stored, entries), [stored, entries])
@@ -149,7 +152,14 @@ export default function LayoutDock({
   // lane's width written from this observer's callback, whose update rendered after the paint) the fit is ALSO read in a
   // layout effect, whenever the slots change: the tabs, the lane's width and the ⋯ overflow are final at the paint
   // (`natural` too: the fit is read again once the lane has its width, still before the paint)
-  useLayoutEffect(() => { measure() }, [measure, slots, natural])
+  // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: this fit was 44-188 ms of every TIMEFRAME press, a forced layout
+  // of the whole page inside the press's commit) KEYED ON WHAT THE MIRROR SHOWS, not on the `slots` array: every preference
+  // write (a timeframe press saves the board) parses the dock preference again and hands a new, equal `slots`, and each of
+  // those re-measured. The mirror's tabs (their names, the lock and dirty stand-ins) and the lane's width are what the fit
+  // reads; a resize is the observer's.
+  const mirrorSig = useMemo(() => `${slots.map((s) => `${s.entry.id}@${s.index}:${s.entry.name}:${s.entry.id === UCT_DEFAULT_ID || s.entry.scope === 'global' ? 1 : 0}`).join('|')}#${activeId ?? ''}#${dirty ? 1 : 0}`,
+    [slots, activeId, dirty])
+  useLayoutEffect(() => { measure() }, [measure, mirrorSig, natural])
   useEffect(() => {
     const strip = stripRef.current
     const mirror = mirrorRef.current

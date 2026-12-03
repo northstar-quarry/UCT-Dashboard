@@ -47,7 +47,8 @@ DISPLAY_CLASSES = ("A", "LA")
 MAX_DESCRIBE_CHARS = 2000
 MAX_IDS = 3
 MAX_MATCH_CHARS = 40
-#: narrows which datasets describe lists (comma list; unset = every registered dataset; unknown names admit nothing)
+#: THE study dataset allowlist (comma list of dataset ids): what describe lists AND what any study entry point may read
+#: (`dataset_refusal`). FAILS CLOSED: unset or empty admits NOTHING; unknown names admit nothing.
 DATASETS_ENV = "UCT_AGENT_STUDY_DATASETS"
 
 _DIGIT = re.compile(r"\d")
@@ -246,13 +247,36 @@ def available(spec: DatasetSpec) -> bool:
 
 
 def listed_ids() -> list[str]:
-    """The dataset ids describe may list: every registered id, narrowed by UCT_AGENT_STUDY_DATASETS when set."""
-    ids = registry().ids()
+    """The registered dataset ids named in UCT_AGENT_STUDY_DATASETS, in registry order. Fails closed: unset or empty
+    lists NOTHING (it is an access control, not a filter), and a name that is not registered admits nothing."""
     raw = os.environ.get(DATASETS_ENV)
     if raw is None or not raw.strip():
-        return ids
+        return []
     allow = {p.strip() for p in raw.split(",") if p.strip()}
-    return [i for i in ids if i in allow]
+    return [i for i in registry().ids() if i in allow]
+
+
+def dataset_refusal(ds: Any, *, gates: bool = True) -> Optional[str]:
+    """THE ONE study dataset access check (every study entry point that reads a dataset reaches it: plan.validate's
+    per-step `access_refusal` for study.run, kinds._explain for study.explain, `resolve` for every spec lookup, describe
+    through `listed_ids`). None when `ds` is a registered dataset LISTED in UCT_AGENT_STUDY_DATASETS (and, with
+    `gates`, whose own gates are open); else the member-facing reason (the sentence a gated dataset gets, so an
+    unlisted dataset reads exactly like an unarmed one). `gates=False` is the list alone: the steps whose datasets'
+    gates are enforced elsewhere (the scan ops' own switch at precharge) are not given new arming requirements here."""
+    spec = registry().get(ds) if isinstance(ds, str) else None
+    if spec is None:
+        return "unknown dataset"
+    if ds not in listed_ids() or (gates and not available(spec)):
+        return f"{spec.member_source_name} isn't available for studies right now"
+    return None
+
+
+def resolve(ds: Any) -> Optional[DatasetSpec]:
+    """THE ONLY way study code outside this module turns a dataset id into its spec (and so its loader): the spec when
+    the dataset is LISTED (`dataset_refusal(ds, gates=False)` is None), else None. Gates stay where they were checked
+    (series.check_ref, read_periods, analogs). The rail (tests/test_uct_agent_study_dataset_acl.py) walks the source and
+    fails on any other use of the catalog `registry()`."""
+    return registry().get(ds) if dataset_refusal(ds, gates=False) is None else None
 
 
 # ── describe (pre-projection: fields carry a private `_source`, which project_for_model turns into `model`) ──────
@@ -350,7 +374,7 @@ def describe(ids: Optional[list] = None, match: Optional[str] = None) -> dict:
     if not ids:
         return _fit({"datasets": [{"id": i, "grain": reg.get(i).grain, "title": reg.get(i).title,
                                    "available": available(reg.get(i))} for i in listed]})
-    unknown = [i for i in ids if i not in listed]
+    unknown = [i for i in ids if i not in listed or dataset_refusal(i, gates=False)]   # the one check (list only)
     if unknown:
         return {"refusal": "unknown dataset", "nearest": difflib.get_close_matches(unknown[0], listed, n=3, cutoff=0.5)}
     return _fit({"datasets": [dataset_view(reg.get(i), match) for i in ids]})

@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState } from 'react'
-import useRowLadder from './useRowLadder'
+import useRowLadder, { __resetOwedFitsForTests, __notePressForTests, OWED_FIT_QUIET_MS, owedFitStats } from './useRowLadder'
 
 let need = 0, reads = 0, frames = [], idles = [], hidden = false, shownCbs = new Set()
 function useHarness(props) {
@@ -22,12 +22,15 @@ function useHarness(props) {
   return level
 }
 const runFrame = () => { const q = frames; frames = []; for (const f of q) f.cb(0) }
-const runIdle = () => { const q = idles; idles = []; for (const f of q) f.cb({ timeRemaining: () => 50, didTimeout: false }) }
+// (2026-12-01) the owed fits run as a batch in the slot after a frame, once input is quiet: a frame, then its zero timer, as
+// many rounds as the steps take (one step per pane per batch)
+const runIdle = () => { for (let i = 0; i < 30; i++) act(() => { vi.advanceTimersByTime(OWED_FIT_QUIET_MS); runFrame(); vi.advanceTimersByTime(1) }) }
 const show = () => { hidden = false; for (const cb of [...shownCbs]) cb({}) }
 let saved
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   need = 0; reads = 0; frames = []; idles = []; hidden = false; shownCbs = new Set()
+  __resetOwedFitsForTests()
   saved = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame, globalThis.requestIdleCallback, globalThis.cancelIdleCallback]
   let id = 0
   globalThis.requestAnimationFrame = (cb) => { frames.push({ id: ++id, cb }); return id }
@@ -54,10 +57,9 @@ describe('useRowLadder on a hidden layer', () => {
     need = 4
     rerender({ width: 800, content: 'GOOGL' })
     expect(reads, 'a hidden pane read layout in its commit').toBe(0)
-    expect(frames.length, 'a hidden pane asked a frame for its fit').toBe(0)
-    runFrame()
+    // (2026-12-01) the owed-fit batch asks for the slot after a frame; nothing is READ until it runs
     expect(reads).toBe(0)
-    act(() => runIdle())
+    runIdle()
     expect(result.current).toBe(4)
     expect(reads).toBeGreaterThan(0)
   })
@@ -71,7 +73,6 @@ describe('useRowLadder on a hidden layer', () => {
     await act(async () => { show(); await Promise.resolve() })
     expect(result.current, 'the pane shown before idle time was not fitted on the show').toBe(5)
     expect(reads).toBeGreaterThan(0)
-    expect(idles.length, 'the idle fit stays queued after the show fitted it').toBe(0)
   })
   it('H3 CONTROL visible: the switch reads in the next frame, as before', () => {
     const { result, rerender } = mount(2)
@@ -81,7 +82,7 @@ describe('useRowLadder on a hidden layer', () => {
     expect([reads, frames.length]).toEqual([0, 1])
     runFrame()
     expect(result.current).toBe(3)
-    expect(idles.length).toBe(0)
+    expect(owedFitStats().batches).toBe(0)
   })
   it('H4 mounted hidden: the first measure waits for idle time', () => {
     hidden = true
@@ -89,7 +90,52 @@ describe('useRowLadder on a hidden layer', () => {
     const { result } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL' } })
     expect(reads).toBe(0)
     expect(result.current).toBe(0)
-    act(() => runIdle())
+    runIdle()
     expect(result.current).toBe(3)
+  })
+})
+
+// ⭐⭐ (2026-12-01, the owner's production session: the idle fits were 1.9 s of FORCED layout in 5.6 min, up to 83 ms each)
+describe('the owed fits: one batch, after a paint, never near input', () => {
+  it('O1 (red first) a pane owed a fit reads nothing within OWED_FIT_QUIET_MS of a press, nor before the frame', () => {
+    const { result, rerender } = mount(2)
+    hidden = true
+    need = 3
+    reads = 0
+    __notePressForTests(Date.now())
+    rerender({ width: 800, content: 'GOOGL' })
+    act(() => { vi.advanceTimersByTime(OWED_FIT_QUIET_MS - 50); runFrame(); vi.advanceTimersByTime(1) })
+    expect(reads, 'the owed fit read layout right after a press').toBe(0)
+    act(() => { vi.advanceTimersByTime(100) })
+    expect(reads, 'the owed fit read before the frame').toBe(0)
+    act(() => { runFrame(); vi.advanceTimersByTime(1) })
+    expect(reads).toBe(1)
+    runIdle()
+    expect(result.current).toBe(3)
+  })
+  it('O2 two panes owed: both READ before either steps (no write between two reads), one step each per batch', () => {
+    const log = []
+    let needA = 2, needB = 2
+    const useP = (name, needOf) => {
+      const [level, setLevel] = useState(0)
+      useRowLadder({ on: true, max: 9, level, setLevel, deferMeasure: true,
+        isClipped: () => { log.push(`read:${name}`); return level < needOf() },
+        hiddenNow: () => hidden, subscribeVisibility: () => () => {}, width: 800, content: name === 'a' ? cA : cB })
+      if (log.length && log[log.length - 1] !== `level:${name}:${level}`) log.push(`level:${name}:${level}`)
+      return level
+    }
+    let cA = 'A1', cB = 'B1'
+    const a = renderHook(() => useP('a', () => needA)), b = renderHook(() => useP('b', () => needB))
+    hidden = true; needA = 4; needB = 4; cA = 'A2'; cB = 'B2'
+    a.rerender(); b.rerender()
+    log.length = 0
+    act(() => { vi.advanceTimersByTime(OWED_FIT_QUIET_MS); runFrame(); vi.advanceTimersByTime(1) })
+    const firstLevel = log.findIndex((x) => x.startsWith('level:'))
+    const reads = log.filter((x) => x.startsWith('read:'))
+    expect(reads.slice(0, 2).sort(), 'both panes read in the batch').toEqual(['read:a', 'read:b'])
+    expect(log.indexOf('read:b') < firstLevel && log.indexOf('read:a') < firstLevel, `a step came between two reads: ${log.join(' ')}`).toBe(true)
+    expect(reads.length, `a step re-read in the same batch: ${log.join(' ')}`).toBe(2)
+    runIdle()
+    expect([a.result.current, b.result.current], log.join(' ') + ' stats ' + JSON.stringify(owedFitStats()) + ' frames ' + frames.length).toEqual([4, 4])
   })
 })

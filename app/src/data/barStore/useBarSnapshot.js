@@ -9,6 +9,24 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useSt
 import { getBarStore } from './index'
 import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, useLayerBoard } from '../../components/chart/boardVisibility'
 
+/** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
+ *  and indicator context, the header's readouts). The developing bar and the newest bar's forming flag are compared by
+ *  value. */
+const NON_BAR_FIELDS = ['sym', 'tf', 'tailStatus', 'verifiedThrough', 'completeThrough', 'error', 'status', 'restSeen', 'deviceRows', 'noDataReason', 'grid', 'cacheKey']
+const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
+/** Are two snapshots of one key the same in everything but their bars? */
+export function sameNonBarFields(a, b) {
+  if (a === b) return true
+  if (!a || !b) return false
+  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
+  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
+  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
+  const da = a.developing ?? null, db = b.developing ?? null
+  if (!da !== !db) return false
+  if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return false
+  return true
+}
+
 /**
  * @param {string|null} key   a barStore key (types.keyOf) or null (nothing subscribed)
  * @param {{depth?:number, session?:'rth'|'eth', priority?:'visible'|'urgent'|'grid'|'background', store?:object, wake?:'all'|'base'}} [opts]
@@ -41,6 +59,10 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   // the commit that shows that tick (or a later one), never before
   const idleSeqRef = useRef(0)
   const idleDoneRef = useRef([])   // [{ tick, done }]
+  // (#3753) the snapshot this hook's last COMMIT rendered (a layout effect: a render React discards never counts), and
+  // the base feed's forwarder (a flip that proved the shown data current defers its catch-up: `deferring()`)
+  const shownRef = useRef(null)
+  const fwdRef = useRef(null)
   const sub = useCallback((cb) => {
     if (!key) return () => {}
     // a CURRENT layer (the double-buffered row) keeps its BASE feed: re-rendered in an idle task while hidden
@@ -50,25 +72,36 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
         const tick = ++idleSeqRef.current
         idleDoneRef.current.push({ tick, done })
         startTransition(() => setIdleTick(tick))
+      }, sameAsShown: () => {
+        const sh = shownRef.current
+        return !!sh && sh.key === key && sameNonBarFields(sh.snap, s.getBaseSnapshot(key))
       } })
       : forwardWhileShown(layer, cb, undefined, { idle: true })
     // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is
     // shown, or a quiet moment (network `_owe`); its first answer comes as any other's. The layer's show / hide is told on.
     const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer) })
     subRef.current = off
+    fwdRef.current = f
     const offVis = layer && typeof layer.subscribe === 'function' && typeof off.setHidden === 'function'
       ? layer.subscribe(() => { try { off.setHidden(boardHiddenNow(layer)) } catch { /* ignore */ } })
       : null
-    return () => { if (subRef.current === off) subRef.current = null; if (offVis) offVis(); f.stop(); off() }
+    return () => { if (subRef.current === off) subRef.current = null; if (fwdRef.current === f) fwdRef.current = null; if (offVis) offVis(); f.stop(); off() }
   }, [s, key, depth, priority, base, layer])
   useEffect(() => { subRef.current?.retune?.({ session }) }, [session])
   const get = useCallback(() => {
     if (!key) return null
     const held = heldRef.current
     if (layer && held && held.key === key && boardHiddenNow(layer) && !(base && layer.current) && !keptCurrentNow(layer)) return held.snap
+    // ⛔ (#3753 review, 3) THE SHOWN LAYER'S CATCH-UP IS DEFERRED (the flip proved its bars AND every other field it renders
+    // equal to the store's): a render that comes anyway meanwhile (the idle transition queued before the show) renders
+    // the snapshot the chart already draws, never a new identity of the same data (a full setData in the task after the
+    // key). The deferred catch-up, or any store change, ends it (forwardWhileCurrent clears `deferring` first).
+    const sh = shownRef.current
+    if (sh && sh.key === key && fwdRef.current?.deferring?.()) return sh.snap
     return base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
   }, [s, key, base, layer])
   const snap = useSyncExternalStore(sub, get, get)
+  useLayoutEffect(() => { shownRef.current = { key, snap } })
   useLayoutEffect(() => {
     const q = idleDoneRef.current
     if (!q.length) return

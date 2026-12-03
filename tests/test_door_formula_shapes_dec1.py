@@ -175,14 +175,15 @@ ROLLING = patch(create([{"key": "sym", "label": "This symbol",
 def test_THE_FINDING_rebasing_on_a_running_value_that_never_changes_is_refused():
     got = refused_by(dc.check_rolling_base, ROLLING)
     assert got is not None and got.gate == "envelope:rolling-base"
-    assert "valuewhen(barindex == lastbarindex - N, close, N + 1)" in got.detail
+    assert dc.FIRST_BAR_START in got.detail          # (2026-12-01 re-sweep) the start every later gate accepts
 
 
 def test_CONTROL_one_common_start_passes():
-    start = call("valuewhen", op("==", S("barindex"),
-                                 op("-", S("lastbarindex"), N(252))), S("close"), N(253))
+    # the first loaded bar's close on every bar: cum(isfirst ? close : 0), held through every tree gate (S097 re-sweep)
+    start = call("cum", {"type": "op", "name": "?:", "args": [S("isfirst"), S("close"), N(0)]})
     good = patch(create([{"key": "sym", "tree": op("*", N(100), op("/", S("close"), start))}], placement="pane"))
     assert refused_by(dc.check_rolling_base, good) is None
+    dc._check_tree("sym", good["ops"][0]["outputs"][0]["tree"])
 
 
 # ── A. "N days after each report" is one bar per report (S182) ────────────────

@@ -661,7 +661,7 @@ def test_the_admin_read_deletes_what_has_outlived_its_use_without_waiting_for_a_
     s = pb.switch_summary(2, now=_T + 86400)                               # the next ET day; no report has arrived since
     assert [len(_rows(store, t)) for t in ("perf_load_sends", "perf_switch_sends", "perf_switch_senders")] == [0, 0, 0]
     assert [(c["day"], c["senders"], c["switches"]) for c in s["cells"]] == [("2026-11-18", 1, 28)]     # the counts stay
-    assert pb.housekeep(now=_T + 86400) == {"load_sends": 0, "switch_sends": 0, "senders": 0}
+    assert pb.housekeep(now=_T + 86400) == {"load_sends": 0, "switch_sends": 0, "senders": 0, "interaction_sends": 0}
 
 
 def _perf_beacon_threads():
@@ -852,7 +852,7 @@ def test_a_report_arriving_during_the_rebuild_is_dropped_at_once_never_parked_be
         t = time.time()
         assert pb.record(_report(), ip=_IP, country_header="US") == {"stored": 0, "dropped": 1, "invalid": 0}
         assert pb.record(_switch_report(), ip=_IP, country_header="US") == {"stored": 0, "dropped": 1, "invalid": 0}
-        assert pb.housekeep() == {"load_sends": 0, "switch_sends": 0, "senders": 0}           # the timer does not wait either
+        assert pb.housekeep() == {"load_sends": 0, "switch_sends": 0, "senders": 0, "interaction_sends": 0}           # the timer does not wait either
         assert time.time() - t < 2, "they were answered at once, not after the rebuild"
         assert worker.is_alive()                                           # control: the rebuild really was still running
         assert pb.record(_report(lcp="x"), ip=_IP, country_header="US")["invalid"] == 1       # a bad report is still called bad

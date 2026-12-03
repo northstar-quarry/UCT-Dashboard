@@ -77,6 +77,11 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/exports/quota": "the export flag is env; daily_counters is a durable SQLite read (never an in-process count)",
     "/api/user-definitions/runtime-kill": "env vars + the committed kill / allow list files, read per call",
     "/api/signature/definitions": "the static signature registry (registry_defs.list_definitions), the same in every process",
+    "/api/ticker-search": "the leader's search index read from the volume (ticker_search_index.json + "
+                          "ticker_search_liquidity.json, both written only by the leader; follower_sync re-reads them "
+                          "when they change); the breadth, indicator, econ and delisted rows read the same registries "
+                          "/api/breadth-symbols and /api/market-indicators already serve here; no name backfill (a "
+                          "vendor read) on a follower; no index on the volume hands off",
     "/api/delisted/{sym}": "the delisted registry loaded from the release JSON, the same file in every process",
     # ── the chart's packs: an R2 GET per request, nothing held in memory ──
     "/api/barspack/manifest": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
@@ -113,7 +118,9 @@ FOLLOWER_ROUTES: dict[str, str] = {
                                     "the WHOLE batch hands off: a follower never answers a partial or stale set",
     "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
                         "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
-                        "15 s its own cache keeps them; kill cookies + no-store as the leader sets them. A 400, a "
+                        "15 s its own cache keeps them plus LIVE_PRICES_FOLLOWER_GRACE_S (5 s; the stale ones are then "
+                        "fetched on the leader behind the answer, alerts and all); kill cookies + no-store as the leader "
+                        "sets them. A 400, a "
                         "breadth pseudo-ticker or any missing / stale row hands off: the leader fetches (one "
                         "_MASSIVE_SEM), publishes, and runs the price-alert check (alerts never run on a follower)",
     "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "

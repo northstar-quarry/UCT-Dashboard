@@ -27,6 +27,11 @@ from api.services.uct_agent.marketdata import envelope as env
 from api.services.uct_agent.marketdata import gateway as gw
 from api.services.uct_agent.study import catalog, kinds as skinds, policy
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module's subject is the schema, so every dataset is listed by name
+#: (the list's own narrowing is below; the access control is pinned in test_uct_agent_study_dataset_acl.py)
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 REPO = Path(__file__).resolve().parents[1]
 STUDY_DIR = REPO / "api" / "services" / "uct_agent" / "study"
 INVENTORY = json.loads((REPO / "tests" / "fixtures" / "study_inventory_2026_11_28.json").read_text(encoding="utf-8"))["rows"]
@@ -303,7 +308,7 @@ def test_five_invented_data_worlds_give_byte_identical_output(monkeypatch, world
     assert json.dumps(_all_outputs(), sort_keys=True) + catalog.index_text() == baseline
 
 
-def test_output_differs_only_where_the_registry_differs():
+def test_output_differs_only_where_the_registry_differs(monkeypatch):
     def spec(label):
         return catalog.DatasetSpec(id="t.one", family="t", title="Invented", grain="series", keys=(),
                                    fields=lambda: [catalog.FieldSpec(key="k", label=label, type="number")],
@@ -315,6 +320,7 @@ def test_output_differs_only_where_the_registry_differs():
         r = catalog.CatalogRegistry()
         r.register(spec(label))
         catalog._reset_for_test(r)
+        monkeypatch.setenv(catalog.DATASETS_ENV, "t.one")     # the list fails closed (2026-12-01): name the invented id
         outs.append(_projected(["t.one"]))
     a, b = outs
     assert a != b
@@ -724,13 +730,15 @@ def test_config_advertises_nothing_new_while_unset(monkeypatch):
     assert router.agent_config(user={"id": 1})["data_kinds"] == ["quote", "quotes"]
 
 
-def test_the_dataset_narrowing_env_only_narrows(monkeypatch):
-    every = catalog.listed_ids()
+def test_the_dataset_list_narrows_and_fails_closed(monkeypatch):
     monkeypatch.setenv(catalog.DATASETS_ENV, "breadth.daily, nope")
     assert catalog.listed_ids() == ["breadth.daily"]
     assert _projected(["price.daily"]).get("refusal") == "unknown dataset"
+    # 2026-12-01 (AUDIT-1): the list is an access control; empty or unset lists NOTHING (was: every dataset)
     monkeypatch.setenv(catalog.DATASETS_ENV, "")
-    assert catalog.listed_ids() == every
+    assert catalog.listed_ids() == []
+    monkeypatch.delenv(catalog.DATASETS_ENV)
+    assert catalog.listed_ids() == []
 
 
 def test_availability_follows_the_inherited_kind_arming(monkeypatch):

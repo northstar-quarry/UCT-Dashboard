@@ -76,12 +76,12 @@
   },
   {
    "id": "H3-3",
-   "mutant": "GDP is no longer read as a request for economic data (2026-11-30: CPI is served to a formula by I2 and left the gap table)",
+   "mutant": "headlines are no longer read as a request for news text (lane D2 2026-12-01: economic data left the gap table, a formula reads it; the rail now pins the news row)",
    "file": "api/services/definition_conversation.py",
-   "from": "     \"asked\": (\"ppi\", \"gdp\", \"nonfarm payrolls\",",
-   "to": "     \"asked\": (\"ppi\", \"nonfarm payrolls\",",
+   "from": "     \"asked\": (\"headlines\", \"tweets\",",
+   "to": "     \"asked\": (\"tweets\",",
    "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
-   "expectRed": "economic_data"
+   "expectRed": "news_text"
   },
   {
    "id": "H3-4",

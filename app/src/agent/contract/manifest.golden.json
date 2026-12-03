@@ -1917,8 +1917,8 @@
    "name": "screener.run",
    "domain": "screener",
    "target": "screener",
-   "summary": "Run a stock screen on UCT's Screener and show the real matches (count + top rows). Changes nothing in UCT. Use this for \"show me / find stocks with …\".",
-   "hints": "target = the screener entry ref. Comparisons, OR/NOT, rank: `compose`. filters: each {field: a key from `fields` (never invented), op, value, max, values}. Numbers: op gt|gte|lt|lte|eq|between, value, max (between only, else null), values null; % fields take 5 for 5%, $ fields take dollars (10M = 10000000). yes/no: op eq, value 1|0. (list) fields: op in|not_in, values = the member's own words ([\"software\"]) — UCT matches real values; value/max null. \"(latest session)\" fields only when a session is named (\"today\", \"yesterday\"); \"$10M a day\" / \"per day\" if none named = the 30-day average, not share volume. A measure not in `fields`: say so, never substitute. sort_field/sort_dir or null. mode refine = change the LAST screen, else new. show: rows (null = 10, max 25). as: name the RESULT (screen1) when a later op uses its stocks ({from:\"screen1\", top:null} = all); else null. within: a watchlist ref only if they name that list (\"in Momentum\"); else null (whole market).",
+   "summary": "Run a stock screen on UCT's Screener and show the real matches (count + top rows). Changes nothing in UCT. Use this for \"show me / find stocks with …\", and for a saved screen with conditions, an order or a rank added (base).",
+   "hints": "target = the screener entry ref. Comparisons, OR/NOT, rank: `compose`. filters: each {field: a key from `fields` (never invented), op, value, max, values}. Numbers: op gt|gte|lt|lte|eq|between, value, max (between only, else null), values null; % fields take 5 for 5%, $ fields take dollars (10M = 10000000). yes/no: op eq, value 1|0. (list) fields: op in|not_in, values = the member's own words ([\"software\"]) — UCT matches real values; value/max null. \"(latest session)\" fields only when a session is named (\"today\", \"yesterday\"); \"$10M a day\" / \"per day\" if none named = the 30-day average, not share volume. A measure not in `fields`: say so, never substitute. sort_field/sort_dir or null. mode refine = change the LAST screen, else new. show: rows (null = 10, max 25). as: name the RESULT (screen1) when a later op uses its stocks ({from:\"screen1\", top:null} = all); else null. within: a watchlist ref only if they name that list (\"in Momentum\"); else null. base: a savedScreens id, else null.",
    "args": {
     "type": "object",
     "properties": {
@@ -2059,6 +2059,12 @@
        "string",
        "null"
       ]
+     },
+     "base": {
+      "type": [
+       "string",
+       "null"
+      ]
      }
     },
     "required": [
@@ -2070,7 +2076,8 @@
      "as",
      "within",
      "logic",
-     "rank"
+     "rank",
+     "base"
     ],
     "additionalProperties": false
    },
@@ -2159,7 +2166,7 @@
    "domain": "screener",
    "target": "screener",
    "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-   "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null.",
+   "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
    "args": {
     "type": "object",
     "properties": {

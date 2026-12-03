@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E1 item 3 (e1/recursion-rails): the engine's single-state recursion (accum + self, self = the previous bar's value) is true Heikin Ashi's open to double precision after its warm-up, with no look-ahead, in both lanes; a nested running value is refused by name and handed to the script lane; Heikin Ashi candles are a held name that needs a script. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "H1",
+   "mutant": "JS: `self` reads the value two steps back instead of the previous one",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "        fn = (j, history) => history[0]",
+   "to": "        fn = (j, history) => history[1]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/recursionHeikinAshi.test.js",
+   "expectRed": "equals the full recursion from the first bar"
+  },
+  {
+   "id": "H2",
+   "mutant": "door: one running value inside another accepted",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if here and inside:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_recursion_heikin_ashi.py -q",
+   "expectRed": "test_a_nested_running_value_is_refused_and_handed_to_the_script_lane"
+  },
+  {
+   "id": "H3",
+   "mutant": "door: a running-value refusal no longer handed to the script lane",
+   "file": "api/services/definition_conversation.py",
+   "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})",
+   "to": "SCRIPT_LANE_GATES = frozenset({STOP_VARIANT_GATE})",
+   "rail": "python -m pytest tests/test_recursion_heikin_ashi.py -q",
+   "expectRed": "test_a_nested_running_value_is_refused_and_handed_to_the_script_lane"
+  }
+ ]
+}

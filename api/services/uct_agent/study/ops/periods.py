@@ -22,7 +22,7 @@ import math
 from datetime import date
 from typing import Optional
 
-from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, one_source, register_op
+from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, one_source, reads_nothing, register_op
 
 MAX_SYMBOLS = 4
 MAX_FIELDS = 8
@@ -51,7 +51,7 @@ def _list(v) -> list:
 
 def _spec(ds):
     from api.services.uct_agent.study import catalog
-    s = catalog.registry().get(ds) if isinstance(ds, str) else None
+    s = catalog.resolve(ds)
     return s if s is not None and "read_periods" in s.ops else None
 
 
@@ -60,6 +60,9 @@ def _read_args(a: dict) -> Optional[str]:
     from api.services.uct_agent.study import catalog, periods as PR
     if not set(a) <= {"ds", "symbols", "fields", "last"} or not {"ds", "symbols", "fields"} <= set(a):
         return "read_periods takes ds, symbols, fields and last"
+    why = catalog.dataset_refusal(a["ds"], gates=False)   # THE access check (the list), before any field is named
+    if why and why != "unknown dataset":
+        return why
     spec = _spec(a["ds"])
     if spec is None:
         return "unknown period dataset"
@@ -100,7 +103,10 @@ def _read_loads(node: dict) -> frozenset:
 def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     from api.services.market_intel import price_reads
     from api.services.uct_agent.study import catalog, periods as PR
-    spec = catalog.registry().get(a["ds"])
+    spec = catalog.resolve(a["ds"])
+    if spec is None:                                 # never loads a dataset the access check refuses
+        raise OpRefused("dataset_unavailable", catalog.dataset_refusal(a["ds"]) or "unknown dataset",
+                        "refused", "policy")
     by_key = {f.key: f for f in spec.fields()}
     fields, n = list(a["fields"]), a.get("last", 8)
     recs, failed = {}, []
@@ -310,6 +316,7 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
 
 
 register_op(OpSpec("read_periods", {}, "table", _read_periods, _read_args, loads=_read_loads,
-                   columns_used=lambda a: tuple(a.get("fields") or ())))
+                   columns_used=lambda a: tuple(a.get("fields") or ()),
+                   reads=lambda a: (a.get("ds"),) if isinstance(a, dict) and a.get("ds") is not None else ()))
 register_op(OpSpec("period_change", {"t": ("table",)}, "table", _period_change, _change_args,
-                   columns_used=lambda a: tuple(_list(a.get("fields")))))
+                   columns_used=lambda a: tuple(_list(a.get("fields"))), reads=reads_nothing))

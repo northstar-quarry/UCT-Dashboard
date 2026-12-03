@@ -263,8 +263,11 @@ class EconService:
         self._last_fred = now
         self.last_fred = fred.safe_run(self.store, self.http, now, publish=self.publish)
         if self.last_fred.get("refreshed") or self.last_fred.get("failed"):
-            log.info("econ.service: fred %s refreshed=%d failed=%d", self.last_fred.get("status"),
-                     len(self.last_fred.get("refreshed") or []), len(self.last_fred.get("failed") or {}))
+            failed = self.last_fred.get("failed") or {}
+            # ⭐ (2026-12-01) each failed series BY NAME with its (redacted) reason: "failed=4" alone named nothing
+            log.info("econ.service: fred %s refreshed=%d failed=%d%s", self.last_fred.get("status"),
+                     len(self.last_fred.get("refreshed") or []), len(failed),
+                     "".join(f"; {sid}: {why}" for sid, why in sorted(failed.items())))
 
     def _maybe_backup(self, now: int) -> None:
         """Daily verified online backup of econ.db (backup.py). Armed by ECON_BACKUP=1; never

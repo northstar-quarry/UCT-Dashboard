@@ -84,9 +84,16 @@ def test_every_clash_of_initials_that_touches_the_library_is_decided(conv):
         "ab": "not letters anyone writes for ATR Bands or Acceleration Bands, and AB is not an admitted acronym",
         "ao": "nobody writes AO for the Accelerator Oscillator (its own abbreviation is AC), and AO is not an admitted acronym",
         "cc": "not letters anyone writes for the Coppock Curve or the Cyber Cycle",
+        # (2026-12-01 re-sweep, S086: Intraday Intensity % joined the per-bar Intraday Intensity Index)
+        "iii": "not an admitted acronym; the per-bar index and Bollinger's 21-bar percent are asked for by name",
         "pp": "not an admitted acronym; Pocket Pivot is asked for by its full name and pivot points is a description",
         "smi": "not an admitted acronym for either; both names are looked up in full",
         "ts": "not letters anyone writes for TD Sequential or the TTM Squeeze",
+        # (lane L1, 2026-12-01)
+        "rvi": "not an admitted acronym; the Relative Vigor Index is RVGI and the Relative Volatility Index is asked for by name",
+        "ss": "not letters anyone writes for the SafeZone Stop or the Super Smoother",
+        "fpp": "not letters anyone writes for floor or Fibonacci pivot points; both are asked for by name",
+        "hp": "not letters anyone writes for the Hikkake Pattern",
     }
     asked_about = {q["acronym"] for q in acronym_questions(conv).values()}
     assert clashes == (asked_about - {"ad"}) | set(not_asked), sorted(clashes)
@@ -223,7 +230,7 @@ def test_a_message_that_does_not_answer_is_a_new_request(conv, clean_env, model)
 def test_a_choice_is_recognised_by_its_library_entry_even_when_the_ids_differ(conv):
     """A catalogue row and its library entry need not share an id (Elder's Force Index is the
     library's `force_index`). A choice naming such a row is recognised by the entry."""
-    question = {"rows": {"Force Index": "elder_force_index", "Something else": "klinger_volume_oscillator"}}
+    question = {"rows": {"Force Index": "elder_force_index", "Something else": "mesa_adaptive_moving_average"}}
     named = conv.understand_turn("Add the Force Index", CHART)
     assert [e["id"] for e in named["named"]] == ["force_index"]
     assert conv.meant_by(question, named) == "Force Index"

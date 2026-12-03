@@ -8,6 +8,7 @@
 import { registerTargets } from './ledger'
 import { checkSteps, deriveSteps, segmentSpans, writtenOn } from './stepTargets'
 import { selectedChart } from '../deixis'
+import { registerClauseCount } from './accountingRun.js'
 
 const OWN_SOURCES = new Set(['compound', 'rewrite', 'stepPlan', 'derived', 'model', 'plan'])
 
@@ -76,3 +77,5 @@ export function checkRowTargets(row, ops, ctx, { words, stepOf, current = null, 
 }
 
 registerTargets({ check: checkRowTargets })
+// (criterion F) the accounting's one-clause test, registered here so accountingRun.js never imports stepTargets (census setup)
+registerClauseCount((w) => segmentSpans(w).length)

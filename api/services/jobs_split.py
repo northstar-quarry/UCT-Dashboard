@@ -46,16 +46,47 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "GRP / GRPS's evening build (40-46% of a core on the leader, 1,349 s of CPU): it writes group_stats_v1.json "
         "atomically, every other process re-reads that file when its (mtime, size) changes, and the leader builds "
         "only as the G1 fallback once the jobs process is PRODUCER_GRACE_S overdue or marked a failure"),
+    # 2026-12-01: the members' watchlists/tags for bars-api's 1m epoch pre-cover seed. Its only output is a POST to
+    # bars-api; nothing on web's request path reads anything it holds.
+    "m1_seed_push": (
+        "api.services.bars_m1_seed_push:start_web_loop",
+        "the 1m seed's member list: one auth.db query every 10 min, POSTed to bars-api (/internal/live-1m/seed); no "
+        "reader on web's request path, so it may run in any process that can read auth.db (the same volume)"),
     # 2026-12-01: the members' watchlists/tags published to R2 for the worker (its own auth.db is a stale copy).
     # Its only output is an R2 object the WORKER reads; nothing on web's request path reads it.
     "member_list_publish": (
         "api.services.member_list:start_publisher",
         "the member list for the worker: one auth.db query every 10 min, written to R2 (member_lists.json); no "
         "reader on web's request path, so any process that can read auth.db (the same volume) may run it"),
+    # 2026-12-01: the /chart hot-chart warm (the largest named work in the leader's generic pools). Its renders reach
+    # the leader's slash command through the PNG cache's copy on the volume (discord_chart_cache._disk_*), and the
+    # demand it warms through the hot set on the volume (discord_chart_hotset.load_shared).
+    "discord_chart_hot_warm": (
+        "api.services.discord_chart_warm:start_in_jobs",
+        "re-renders what members keep asking /chart for: every render is written to the volume "
+        "(discord_chart_cache, atomic, byte-bounded, same TTL) and the leader's slash command reads it on a memory "
+        "miss; the demand comes from the hot set the leader writes to the volume (discord_chart_hotset)"),
+    # 2026-12-01: the bars watchdog (6.7% of a core on the leader). Read-only of bars; its sweep resolves through
+    # api.services.priority_tickers and its hot-set alert reads the leader's viewed set from the volume.
+    "bars_continuous_audit": (
+        "api.services.bars_continuous_audit:start_in_jobs",
+        "the bars freshness watchdog + audit sweeps: it reads the bars store and the cached payloads and writes only "
+        "audit reports, audit_runs rows and health alerts; its priority tickers come from wire data / auth.db "
+        "(priority_tickers) and its hot set from the leader's file on the volume (hot_intraday_tickers.json); the "
+        "leader's loop skips its passes while the jobs process has it"),
     "company_news_percompany": (
         "api.services.news.ingest:start_percompany_in_jobs",
         "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
         "WAL), which every reader reads on every call; one body (`ingest.percompany_sweep`) for both processes"),
+    # 2026-12-01: the calendar's earnings enrichment re-warm (~23 of 25 thread-dump samples of the leader sat in it).
+    # Its payloads reach the leader's request path through the volume (calendar_enrichment_store), and the weeks it
+    # needs are the ones the leader built and persisted there: the jobs process never builds a week.
+    "calendar_enrichment_rewarm": (
+        "api.services.calendar_enrichment_warm:start_in_jobs",
+        "the calendar enrichment re-warm (every 240 s): every payload it computes is written to the volume per date "
+        "(atomic, bounded, the same TTL on the wall clock) and the leader's request path reads it on a memory miss "
+        "before it builds; the week's reporters come from the weeks the leader persists (calendar._persist_week), "
+        "and the leader keeps the +/-2 weeks built while the jobs process has the task (rewarm_neighbour_weeks)"),
 }
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
@@ -284,7 +315,9 @@ def start_handback_watch() -> bool:
             except Exception as e:  # noqa: BLE001 - the watch never dies on one bad look
                 _log.warning("[jobs-split] hand-back watch: %s: %s", type(e).__name__, e)
 
-    threading.Thread(target=_loop, name="web-jobs-handback", daemon=True).start()
+    # bars-api reaches this module (the audit move, #3620): its spawns leave the serving CPU (bars_spawn_census)
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), name="web-jobs-handback", daemon=True).start()
     return True
 
 

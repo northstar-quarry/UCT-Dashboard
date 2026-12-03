@@ -163,6 +163,32 @@
       "current": true
     },
     {
+      "ticker": "EV-FDN-D0",
+      "family": "financial",
+      "field": "UCT_DP_NOTIONAL",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool block notional (dollars of $4M-plus off-exchange prints that session) (UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) summed by notional each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FDV-D0",
+      "family": "financial",
+      "field": "UCT_DP_PRINTS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool block prints (count of $4M-plus off-exchange prints that session) (UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) counted each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FDW-D0",
       "family": "financial",
       "field": "UCT_ANALYST_DOWNGRADES",
@@ -1031,6 +1057,97 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily at-the-money implied volatility (UCT's own options log: the at-the-money implied volatility recorded at each session's close, from the day UCT's logging began)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKC-D0",
+      "family": "financial",
+      "field": "UCT_GEX_CALL_WALL_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily GEX call wall, as recorded (UCT's GEX call wall (the strike of the largest call gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKD-D0",
+      "family": "financial",
+      "field": "UCT_DARK_POOL_LEVEL_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool zone price, as recorded (the price of UCT's strongest dark-pool zone (confirmed off-exchange prints of the last 20 sessions, by notional); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKH-D0",
+      "family": "financial",
+      "field": "UCT_DARK_POOL_ZONE_HIGH_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool zone high, as recorded (the high edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKL-D0",
+      "family": "financial",
+      "field": "UCT_DARK_POOL_ZONE_LOW_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily dark-pool zone low, as recorded (the low edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKM-D0",
+      "family": "financial",
+      "field": "UCT_MAX_PAIN_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily max pain strike, as recorded (the max pain strike of the nearest monthly expiration in UCT's positioning read; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKP-D0",
+      "family": "financial",
+      "field": "UCT_GEX_PUT_WALL_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily GEX put wall, as recorded (UCT's GEX put wall (the strike of the largest put gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FKZ-D0",
+      "family": "financial",
+      "field": "UCT_GEX_ZERO_GAMMA_RECORDED",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily GEX zero gamma level, as recorded (UCT's GEX zero gamma level; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists)",
       "charts": [
         "D",
         "W",

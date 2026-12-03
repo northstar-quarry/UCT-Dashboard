@@ -3,7 +3,7 @@
 // text, since `sym` is empty) with only a `title` — the sweep's a11y check
 // (aria-label OR textContent) never reads `title`. Pins the fix for both the
 // empty-symbol state (the actual bug) and the normal ticker-chosen state.
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
 import { test, expect, vi, beforeEach } from 'vitest'
 import SymbolSearch, { EXACT_PREFIX_SETTLE_MS } from './SymbolSearch'
 
@@ -397,4 +397,49 @@ test('CONTROL candidates: with no candidate host the pause still tells the text 
   fireEvent.change(screen.getByRole('textbox', { name: 'Search symbol or company' }), { target: { value: 'crb' } })
   await wait(SETTLED)
   expect(onTypedIntent.mock.calls).toEqual([['CRB']])
+})
+
+// ⭐ (2026-12-02, typed top-2) THE SEARCH CLOSED: the host is told `null` once, so it withdraws the typed names it gave the
+// hidden chart layers. Never on mount, never while open.
+test('candidates: closing the search tells the host null, once; CONTROL a search never opened tells nothing', async () => {
+  const idle = vi.fn()
+  const v = render(<SymbolSearch sym="MSFT" onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedCandidates={idle} />)
+  await wait(20)
+  expect(idle, 'CONTROL: never opened').not.toHaveBeenCalled()
+  v.unmount()
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await wait(DEB)
+  expect(onTypedCandidates.mock.calls.at(-1)).toEqual([null])
+  expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
+})
+
+// (re-check of #3723) a close that CHOSE a symbol says so: the host keeps the names (the chosen one must still flip)
+test('candidates: Enter on a result closes with { selected: true }; CONTROL Escape closes with null alone', async () => {
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  expect(onTypedCandidates.mock.calls).toEqual([[['CRM', 'CRWD']]])
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await wait(DEB)
+  const nulls = onTypedCandidates.mock.calls.filter((c) => c[0] === null)
+  expect(nulls).toEqual([[null, { selected: true }]])
+  cleanup()
+  const b = await openWithCandidates()
+  fireEvent.change(b.input, { target: { value: 'cr' } }); await wait(DEB)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await wait(DEB)
+  expect(b.onTypedCandidates.mock.calls.filter((c) => c[0] === null), 'CONTROL').toEqual([[null]])
+})
+
+// (review of #3719, F3) ...and when the search unmounts while open
+test('candidates: unmounting an open search that told something tells null once; CONTROL one that told nothing does not', async () => {
+  const quiet = await openWithCandidates()
+  cleanup()
+  expect(quiet.onTypedCandidates, 'CONTROL').not.toHaveBeenCalled()
+  const { input, onTypedCandidates } = await openWithCandidates()
+  fireEvent.change(input, { target: { value: 'cr' } }); await wait(DEB)
+  cleanup()
+  expect(onTypedCandidates.mock.calls.filter((c) => c[0] === null)).toHaveLength(1)
 })

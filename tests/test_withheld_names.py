@@ -5,6 +5,10 @@ Before: "Add the Klinger Volume Oscillator" was refused before any model call, a
 oscillator" reached the assistant unmarked, which built it from recollection UNDER THE NAME, as
 if UCT stood behind it. Now, for the names the catalogue marks `distinctive`:
 
+(lane L1, 2026-12-01: the Klinger Volume Oscillator was this file's worked example until it became a checked
+library entry. Its rails are held on the MESA Adaptive Moving Average, whose "mesa" is that name's own word as
+"klinger" was, and the one bare-acronym rail on the Percentage Volume Oscillator's "pvo", as "kvo" was.)
+
 * the name is a term: the request reaches the assistant with the rule to build what the name is
   generally understood to compute, to name everything by what it computes, and to say what it built;
 * the door refuses a change that writes the name (or its abbreviation) on the chart anyway: one
@@ -35,7 +39,7 @@ from tests.test_rollout_telemetry import store  # noqa: F401 -- fixture by name
 CHART = {"sym": "NVDA", "tf": "D"}
 S = lambda n: {"type": "series", "name": n}  # noqa: E731
 TREE = {"type": "op", "name": "-", "args": [call("ema", S("volume"), num(34)), call("ema", S("volume"), num(55))]}
-KLINGER = {"id": "klinger_volume_oscillator", "name": "Klinger Volume Oscillator"}
+MESA = {"id": "mesa_adaptive_moving_average", "name": "MESA Adaptive Moving Average"}
 
 
 def build(name="Volume force, fast average minus slow", label="Fast minus slow volume force", key="spread", **extra):
@@ -53,7 +57,7 @@ def test_the_catalogue_marks_the_names_and_none_of_them_is_the_librarys():
     for spelling, row_id in names.withheld_spellings():
         assert spelling not in library and not names.is_short_acronym(spelling), spelling
         assert names.name_of(row_id), row_id
-    assert names.is_short_acronym("kvo") and names.is_short_acronym("t3") and not names.is_short_acronym("trix")
+    assert names.is_short_acronym("pvo") and names.is_short_acronym("t3") and not names.is_short_acronym("trix")
     assert not names.is_short_acronym("td combo")
 
 
@@ -68,10 +72,10 @@ def test_every_spelling_of_a_withheld_name_reaches_it_in_any_capitals(conv, spel
 
 def test_the_assistant_is_handed_the_name_and_the_rule_as_data(conv, clean_env, model):
     client = model([emits(build())])
-    r = conv.converse("Add the Klinger Volume Oscillator", user_id="u1", view=empty_view(0), chart=CHART)
+    r = conv.converse("Add the MESA Adaptive Moving Average", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and len(client.calls) == 1
     sent = json.dumps(client.calls[0]["messages"][0]["content"])
-    assert '\\"well_known_name\\": \\"Klinger Volume Oscillator\\"' in sent or '"well_known_name": "Klinger Volume Oscillator"' in sent
+    assert '\\"well_known_name\\": \\"MESA Adaptive Moving Average\\"' in sent or '"well_known_name": "MESA Adaptive Moving Average"' in sent
     for must in ("NO checked formula", "never write this name", "say in one or two plain", "emit no ops"):
         assert must in conv.WITHHELD_RULE
     assert conv.WITHHELD_RULE[:60] in sent.replace('\\"', '"')
@@ -95,7 +99,7 @@ def test_a_library_name_is_still_the_librarys(conv):
 
 def test_a_question_about_one_is_a_question(conv, clean_env, model):
     client = model([emits(env(0, [], reply="It compares volume flowing in with volume flowing out."))])
-    r = conv.converse("What is the Klinger Volume Oscillator?", user_id="u1", view=empty_view(0), chart=CHART)
+    r = conv.converse("What is the MESA Adaptive Moving Average?", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["disposition"] == "answer" and len(client.calls) == 1
     assert not r["envelope"].get("assumptions")
 
@@ -104,45 +108,55 @@ def test_a_question_about_one_is_a_question(conv, clean_env, model):
 
 def test_it_is_built_in_one_call_and_the_door_says_the_name_is_not_checked(store, conv, clean_env, model):
     client = model([emits(build())])
-    r = conv.converse("Add the Klinger Volume Oscillator", user_id="u1", view=empty_view(0), chart=CHART)
+    r = conv.converse("Add the MESA Adaptive Moving Average", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["disposition"] == "change" and r["attempts"] == 1 and len(client.calls) == 1
     (note,) = [a for a in r["envelope"]["assumptions"] if a.get("output") == "spread"]
-    assert note["text"] == ("Klinger Volume Oscillator is not in UCT's checked library yet, so this is not offered under "
+    assert note["text"] == ("MESA Adaptive Moving Average is not in UCT's checked library yet, so this is not offered under "
                             "that name. It was built from what the name is generally understood to mean. Check the formula "
                             "before you rely on it.")
     assert len(note["text"]) <= ni.SENTENCE_MAX
     assert conv.check_envelope(r["envelope"], 0, empty_view(0))            # what the door returns still passes the door
     # and the record says a catalogue name was built with no checked formula behind it
-    assert learned(last_turn()) == {"unknown_name": "klinger_volume_oscillator"}
+    assert learned(last_turn()) == {"unknown_name": "mesa_adaptive_moving_average"}
 
 
 @pytest.mark.parametrize("wrong", [
-    {"name": "Klinger Volume Oscillator"}, {"name": "My klinger oscillator (34, 55)"}, {"label": "Klinger Volume Oscillator"},
-    {"label": "KVO"}, {"name": "Klinger-Volume-Oscillator"},
+    {"name": "MESA Adaptive Moving Average"}, {"name": "My mesa adaptive (0.5, 0.05)"}, {"label": "MESA Adaptive Moving Average"},
+    {"label": "Mesa Adaptive"}, {"name": "MESA-Adaptive-Moving-Average"},
 ])
 def test_the_name_written_on_the_chart_is_sent_back_once_and_the_repair_is_what_the_member_gets(conv, clean_env, model, wrong):
     client = model([emits(build(**wrong)), emits(build())])
-    r = conv.converse("add a klinger oscillator", user_id="u1", view=empty_view(0), chart=CHART)
+    r = conv.converse("add a mesa adaptive", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["attempts"] == 2 and len(client.calls) == 2, r.get("reason")
     told = json.dumps(client.calls[1]["messages"])
     assert "named:withheld" in told and "no checked formula" in told and "what it computes" in told
     create = r["envelope"]["ops"][0]
-    assert "klinger" not in json.dumps([create["name"], [o.get("label") for o in create["outputs"]]]).lower()
+    assert "mesa" not in json.dumps([create["name"], [o.get("label") for o in create["outputs"]]]).lower()
+
+
+def test_the_names_abbreviation_written_on_the_chart_is_the_name_too(conv, clean_env, model):
+    """(The `{"label": "KVO"}` case above, until lane L1 checked the Klinger: the abbreviation is a spelling of the
+    name, so a label that is the abbreviation alone is sent back once like the full name.)"""
+    client = model([emits(build(label="PVO")), emits(build())])
+    r = conv.converse("add a percentage volume oscillator", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and r["attempts"] == 2 and len(client.calls) == 2, r.get("reason")
+    assert "named:withheld" in json.dumps(client.calls[1]["messages"])
+    assert "pvo" not in json.dumps([o.get("label") for o in r["envelope"]["ops"][0]["outputs"]]).lower()
 
 
 def test_wrong_twice_ends_in_a_refusal_never_in_the_name_on_the_chart(conv, clean_env, model):
-    client = model([emits(build(name="Klinger Volume Oscillator")), emits(build(label="Klinger line"))])
-    r = conv.converse("Add the Klinger Volume Oscillator", user_id="u1", view=empty_view(0), chart=CHART)
+    client = model([emits(build(name="MESA Adaptive Moving Average")), emits(build(label="Mesa line"))])
+    r = conv.converse("Add the MESA Adaptive Moving Average", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is False and r["gate"] == conv.WITHHELD_GATE and len(client.calls) == 2
-    assert r["reason"] == conv.REFUSALS["named:withheld"] + " -- Klinger Volume Oscillator"
+    assert r["reason"] == conv.REFUSALS["named:withheld"] + " -- MESA Adaptive Moving Average"
     assert "envelope" not in r
 
 
 def test_the_members_own_name_for_it_is_theirs_to_give(conv, clean_env, model):
-    client = model([emits(build(name="Klinger"))])
-    r = conv.converse("Add the Klinger Volume Oscillator and call it Klinger", user_id="u1", view=empty_view(0), chart=CHART)
+    client = model([emits(build(name="Mesa"))])
+    r = conv.converse("Add the MESA Adaptive Moving Average and call it Mesa", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["attempts"] == 1 and len(client.calls) == 1
-    assert r["envelope"]["ops"][0]["name"] == "Klinger"
+    assert r["envelope"]["ops"][0]["name"] == "Mesa"
     # the door still says, on the output, that the name is not checked
     assert any("not in UCT's checked library" in a["text"] for a in r["envelope"]["assumptions"])
 
@@ -158,11 +172,11 @@ def test_a_word_that_only_contains_the_name_is_not_the_name(conv):
                                      "outputs": [{"key": "a", "tree": TREE}]}]), trix)
     assert caught.value.gate == "named:withheld"
     # a word that is the name's alone is the name in part; a word the product also uses is not
-    assert conv._own_words_of("klinger_volume_oscillator") == frozenset({"klinger"})
-    assert "qstick" in conv._own_words_of("qstick") and "index" not in conv._own_words_of("stochastic_momentum_index")
+    assert conv._own_words_of("mesa_adaptive_moving_average") == frozenset({"mesa"})
+    assert "disparity" in conv._own_words_of("disparity_index") and "index" not in conv._own_words_of("stochastic_momentum_index")
     with pytest.raises(conv._Refused):
-        conv.check_withheld(build(label="Klinger line"), [KLINGER])
-    conv.check_withheld(build(label="Volume oscillator, 34 against 55"), [KLINGER])     # the product's own words: fine
+        conv.check_withheld(build(label="Mesa line"), [MESA])
+    conv.check_withheld(build(label="Volume oscillator, 34 against 55"), [MESA])     # the product's own words: fine
 
 
 def test_the_pieces(conv):
@@ -172,15 +186,16 @@ def test_the_pieces(conv):
            {"op": "set_table", "position": "top_right", "cells": [{"label": "F", "value": {"type": "series", "name": "volume"}}]}]
     assert conv._written_words(ops) == ["A", "B", "C", "D", "E", "F"]        # names, labels, a marker's text; never a formula
     # nothing to withhold, or nothing changed: nothing to check and nothing to say
-    conv.check_withheld(build(name="Klinger Volume Oscillator"), [])
-    answer = env(0, [], reply="Klinger Volume Oscillator compares two volume averages.")
-    conv.check_withheld(answer, [KLINGER])
-    assert conv.withheld_notes(answer, [KLINGER]) == [] and conv.withheld_notes(build(), []) == []
-    two = conv.withheld_notes(build(), [KLINGER, {"id": "qstick", "name": "Qstick"}])
-    assert two[0]["text"].startswith("Klinger Volume Oscillator or Qstick is not in UCT's checked library yet")
+    conv.check_withheld(build(name="MESA Adaptive Moving Average"), [])
+    answer = env(0, [], reply="MESA Adaptive Moving Average compares two volume averages.")
+    conv.check_withheld(answer, [MESA])
+    assert conv.withheld_notes(answer, [MESA]) == [] and conv.withheld_notes(build(), []) == []
+    two = conv.withheld_notes(build(), [MESA, {"id": "qstick", "name": "Qstick"}])
+    assert two[0]["text"].startswith("MESA Adaptive Moving Average or Qstick is not in UCT's checked library yet")
     assert conv.withheld_in([{"section": conv.WITHHELD_SECTION, "name": "qstick"}, {"section": "functions", "name": "ema"},
                              {"section": conv.WITHHELD_SECTION, "name": "qstick"}, None]) == [{"id": "qstick", "name": "Qstick"}]
-    assert names.every_spelling("klinger_volume_oscillator") == ("klinger volume oscillator", "klinger oscillator", "kvo")
+    assert names.every_spelling("mesa_adaptive_moving_average") == ("mesa adaptive moving average", "mesa adaptive")
+    assert names.every_spelling("percentage_volume_oscillator") == ("percentage volume oscillator", "pvo")
     assert names.every_spelling("nope") == ()
 
 
@@ -189,20 +204,21 @@ def test_the_pieces(conv):
 def test_the_words_of_a_withheld_name_are_not_vocabulary(conv):
     vocabulary = dc._lexicon_vocabulary(conv.CHART_LEXICON)
     # (the Schaff Trend Cycle was one of these until 2026-11-19: it is a held LIBRARY name now)
-    for word in ("klinger", "camarilla", "qstick"):
+    # (lane L1, 2026-12-01: Camarilla pivots and the Qstick are checked library names now, so their words are vocabulary)
+    for word in ("mesa", "disparity", "psychological"):
         stems, _cost = dc._stem_key(dc._form_tokens(word))
         assert not all(s in vocabulary for s in stems), word
     # so another name that borrows one is still an unknown name ...
-    r = conv.understand_turn("Add the Qstick Momentum Ribbon", CHART)
-    assert r["refusal"] is not None and r["refusal"]["not_understood"][0]["phrase"] == "Qstick Momentum Ribbon"
+    r = conv.understand_turn("Add the Disparity Momentum Ribbon", CHART)
+    assert r["refusal"] is not None and r["refusal"]["not_understood"][0]["phrase"] == "Disparity Momentum Ribbon"
     # and a name that borrows a word of a HELD library name is not that name either
     r = conv.understand_turn("Add the Schaff Momentum Ribbon", CHART)
     assert r["refusal"] is not None and r["refusal"].get("gate") != conv.NAMED_UNCHECKED_GATE
-    r = conv.understand_turn("Add the Brannock Klinger Oscillator", CHART)
+    r = conv.understand_turn("Add the Brannock Mesa Oscillator", CHART)
     assert r["refusal"] is not None
     # ... while the name itself, whole, is accounted for, with the product's own words beside it
-    r = conv.understand_turn("Add the Klinger Volume Oscillator Of The Close", CHART)
-    assert r["refusal"] is None and [w["id"] for w in r["withheld"]] == ["klinger_volume_oscillator"]
+    r = conv.understand_turn("Add the MESA Adaptive Moving Average Of The Close", CHART)
+    assert r["refusal"] is None and [w["id"] for w in r["withheld"]] == ["mesa_adaptive_moving_average"]
     # (the Fisher Transform stood here until it joined the checked library, 2026-11-18: a name
     # leaves this list by being checked, and is then a library name)
     r = conv.understand_turn("Add the Fisher Transform", CHART)
@@ -213,7 +229,7 @@ def test_the_planner_shared_with_the_screener_is_unchanged(conv):
     """`names_only` is the CHART door's lexicon. The shared one has none, and refuses as before."""
     assert "names_only" not in dc.LEXICON and "names_only_section" not in dc.LEXICON
     assert not (set(conv.CHART_LEXICON["names_only"]) & set(dc.LEXICON["index"]))
-    for words in ("Add the Klinger Volume Oscillator", "add the qstick"):
+    for words in ("Add the MESA Adaptive Moving Average", "add the qstick"):
         told = dc.plan(words, dc.INDICATOR_KIND)
         assert all(t.get("section") != conv.WITHHELD_SECTION for t in told.get("terms") or []), words
     assert dc.plan("Add the Qstick", dc.INDICATOR_KIND) == dc.plan("Add the Qstick", dc.INDICATOR_KIND, lexicon=dc.LEXICON)
@@ -226,27 +242,29 @@ def test_a_recognisable_variant_of_the_name_is_the_name_and_the_repair_says_whic
     writes the name. Ruling: that is the name (its own word, in nearly the same order);
     the rule exists so a member never reads a checked-sounding name on an unchecked formula. The
     repair names the word that gave it away and asks for what the indicator DOES, in other words."""
-    frama = [{"id": "fractal_adaptive_moving_average", "name": "Fractal Adaptive Moving Average"}]
+    # (lane L1, 2026-12-01: "fractal" is a word of the checked Williams Fractals now, so it is no longer the FRAMA's own;
+    # the same rule is held on the MESA Adaptive Moving Average, whose "mesa" is still that name's alone)
+    mama = [{"id": "mesa_adaptive_moving_average", "name": "MESA Adaptive Moving Average"}]
     with pytest.raises(conv._Refused) as caught:
-        conv.check_withheld(build(name="Fractal Dimension Adaptive Average", label="Adaptive average of close"), frama)
+        conv.check_withheld(build(name="Mesa Phase Adaptive Average", label="Adaptive average of close"), mama)
     said = caught.value.detail
     assert caught.value.gate == "named:withheld"
-    assert "(\"fractal\" is that name's own)" in said
+    assert "(\"mesa\" is that name's own)" in said
     assert 'say what it DOES, in other words (for example "an average that speeds up in trends and slows in ranges")' in said
     assert "none of its own words" in said
     # the whole name written out needs no word pointed at
     with pytest.raises(conv._Refused) as whole:
-        conv.check_withheld(build(name="Fractal Adaptive Moving Average (16)"), frama)
+        conv.check_withheld(build(name="MESA Adaptive Moving Average (16)"), mama)
     assert "is that name's own" not in whole.value.detail and "say what it DOES" in whole.value.detail
     # CONTROL: a name by what it does passes
-    conv.check_withheld(build(name="An average that speeds up in trends and slows in ranges", label="Adaptive average"), frama)
+    conv.check_withheld(build(name="An average that speeds up in trends and slows in ranges", label="Adaptive average"), mama)
 
 
 def test_the_not_in_the_library_sentence_is_said_once_not_once_per_output(conv):
     two = env(0, [{"op": "create", "name": "Volume force", "placement": "pane",
                    "outputs": [{"key": "fast", "label": "Fast", "tree": TREE}, {"key": "slow", "label": "Slow", "tree": TREE},
                                {"key": "gap", "label": "Gap", "tree": TREE}]}])
-    notes = conv.withheld_notes(two, [KLINGER])
+    notes = conv.withheld_notes(two, [MESA])
     assert len(notes) == 1 and notes[0]["output"] == "fast"
-    assert notes[0]["text"].startswith("Klinger Volume Oscillator is not in UCT's checked library yet")
+    assert notes[0]["text"].startswith("MESA Adaptive Moving Average is not in UCT's checked library yet")
 

@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E1 item 5 (e1/check-named-exact): a line named for a checked indicator is the checked formula at its root (rule 1, read through the patch's key and label or the view's label); unless the chart already draws it, some output is the checked formula at its root or every output holding it is a condition over it (rule 2). Extra outputs are allowed beside it; an altered named line is not. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "N1",
+   "mutant": "rule 1 gone: a line named for the indicator may be anything that holds it",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if want and not at_root(tree, e, want):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_an_altered_named_signal_is_refused"
+  },
+  {
+   "id": "N2",
+   "mutant": "rule 2 gone: a patch whose only line wraps the checked formula passes",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if any(at_root(tree, e, e[\"outputs\"]) for _k, _l, tree in lines):",
+   "to": "        if True:",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_the_double_smoothed_wrap_alone_is_refused_whatever_it_is_called"
+  },
+  {
+   "id": "N3",
+   "mutant": "a condition over the named line refused like a line (the exemption gone)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if holding and all(_is_condition_tree(t) for t in holding):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_a_condition_over_the_named_line_passes"
+  },
+  {
+   "id": "N4",
+   "mutant": "the root match reads anywhere inside the tree again (output_at as output_in)",
+   "file": "api/services/named_indicators.py",
+   "from": "    if _same(tree, output[\"tree\"], (), sites, params, frozenset(inputs), bound):",
+   "to": "    if output_in(tree, e, output, inputs) is not None:",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_the_double_smoothed_wrap_alone_is_refused_whatever_it_is_called"
+  },
+  {
+   "id": "N5",
+   "mutant": "the line the chart already draws not counted (a wrap beside it refused)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if any(at_root(t, e, e[\"outputs\"]) for t in _view_trees(view)):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_a_wrap_beside_the_line_the_chart_already_draws_passes"
+  },
+  {
+   "id": "N6",
+   "mutant": "a re-written output judged without the label the view shows",
+   "file": "api/services/definition_conversation.py",
+   "from": "            found.append((op.get(\"output\"), labels.get(op.get(\"output\")), op.get(\"tree\")))",
+   "to": "            found.append((op.get(\"output\"), None, op.get(\"tree\")))",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_a_rewritten_output_keeps_its_view_label_when_judged"
+  },
+  {
+   "id": "N7",
+   "mutant": "the exact-line check never called from check_named",
+   "file": "api/services/definition_conversation.py",
+   "from": "    check_named_lines_exact(envelope, view, named, inputs)",
+   "to": "    pass",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_the_double_smoothed_wrap_alone_is_refused_whatever_it_is_called"
+  },
+  {
+   "id": "N8",
+   "mutant": "the indicator's own name on a line no longer names it (only its outputs' keys and labels)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return list(e[\"outputs\"]) if words & whole else []",
+   "to": "    return []",
+   "rail": "python -m pytest tests/test_named_lines_exact.py -q",
+   "expectRed": "test_a_named_line_named_by_the_indicators_own_name_must_be_it"
+  }
+ ]
+}

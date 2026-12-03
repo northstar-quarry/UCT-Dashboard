@@ -34,6 +34,7 @@ vi.mock('../../../lib/tradeExchangeNewsStreamManager', async () => {
 const ws = vi.hoisted(() => ({ groupSyms: { A: 'NVDA' } }))
 const setGroupSym = vi.fn()
 vi.mock('../WorkspaceContext', () => ({
+  useLinkedSym: (c) => (ws.groupSyms)?.[c] ?? null,
   useWorkspace: () => ({ groupSyms: ws.groupSyms, setGroupSym, applyThemeToAllWidgets: vi.fn() }),
 }))
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: vi.fn() }), parsePref: (_v, d) => d }))
@@ -52,6 +53,10 @@ import TradeExchangeNewsWidget from './TradeExchangeNewsWidget'
 import { highlightRuns, searchNeedles } from './tradeExchangeNewsModel'
 import { _resetLibraryForTests } from '../../../lib/tradeExchangeNewsLibrary'
 import { fakeLibraryServer } from '../../../testing/tradeExchangeNews/fakeLibraryServer'
+import { installFakeListEdges } from '../../../testing/tradeExchangeNews/fakeListEdges'
+import { __resetFirstSliceForTests } from './tradeExchangeNewsFirstSlice'
+import { beforeEach as _beforeEachSlice } from 'vitest'
+_beforeEachSlice(() => { __resetFirstSliceForTests() })
 
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
 
@@ -113,6 +118,7 @@ beforeEach(() => {
   feed.reset()
   ws.groupSyms = { A: 'NVDA' }
   setGroupSym.mockReset()
+  installFakeListEdges({ fromScroll: true })                       // the list's edges answer from its scroll geometry
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function () {
     return this.querySelectorAll ? this.querySelectorAll('[data-seq]').length * 30 : 16
   })

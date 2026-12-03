@@ -161,10 +161,13 @@ def test_an_undercut_and_rally_is_not_asked_when_the_member_has_their_own_lookba
     flip = next(f for f in r["flips"] if f["id"] == "term:undercut_and_rally")
     assert [c["label"] for c in flip["choices"]] == ["The lowest low of the last 10 bars", "The lowest low of the last 50 bars"]
     assert flip["choices"][0]["message"] == "mark an undercut and rally. The lowest low of the last 10 bars"
-    # without one, the door still asks, with no model call
-    client = model([])
+    # without one, the door builds with UCT's house lookback (10 bars, the undercut-and-reclaim detector's: #3576/S124,
+    # tests/test_trader_terms.py), in one call, and never asks; the member's 20 is no longer in the request
+    tree10 = call("lowest", S("low"), num(10))
+    client = model([emits(env(0, [{"op": "create", "name": "U&R", "outputs": [{"tree": tree10}]}]))])
     r = conv.converse("mark an undercut and rally", user_id="u1", view=empty_view(0), chart=CHART, memory=memory_of({}))
-    assert r["turn"] == "question" and client.calls == []
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
+    assert "The lowest low of the last 10 bars" in sent(client) and "last 20 bars" not in sent(client)
 
 
 # ── G5: the door's own choices come back as flips ──
@@ -191,8 +194,10 @@ def test_a_flip_is_never_offered_over_the_size_limit_and_a_question_turn_has_non
 
 # ── no published rule: asked ──
 
-@pytest.mark.parametrize("words, qid", [("mark a VCP", "term-vcp"), ("shade stage 2", "term-stage-2")])
-def test_a_VCP_and_stage_2_are_asked_with_no_model_call(conv, clean_env, model, words, qid):
+@pytest.mark.parametrize("words, qid", [("mark a wedge drop", "term-wedge-drop"), ("shade stage 2", "term-stage-2")])
+def test_a_wedge_drop_and_stage_2_are_asked_with_no_model_call(conv, clean_env, model, words, qid):
+    # (the VCP left this list on 2026-12-01, #3633/S129: it has a house definition now, `trader_terms.json`, and is built)
+    assert trader_terms.term("vcp")["definition"] and not trader_terms.term("vcp").get("ask")
     client = model([])
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART)
     assert r["turn"] == "question" and r["asked_by"] == "door" and client.calls == []

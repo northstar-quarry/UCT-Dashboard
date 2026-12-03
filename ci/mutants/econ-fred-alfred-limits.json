@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "econ FRED/ALFRED fetcher (2026-12-01): prod failed 9 of 19 series on ALFRED's 2000-vintage-date limit (HTTP 400), cut NFCI's 312,496-row history at 3 pages (its newest dates never read), and logged failures by count alone. Each gate must be able to fail: the real-time windows, the window end, the page cap, the superseded-row drop on a fetch and against the store, the one re-read of a series read before READ_VERSION, FRED's reason in the result and the pass log.",
+ "mutants": [
+  {
+   "id": "FRED-L1",
+   "mutant": "a read is never split into real-time windows (ALFRED's 400 again for DGS10, DFF, ...)",
+   "file": "api/services/econ/fred.py",
+   "from": "    if len(vds) <= per:\n",
+   "to": "    if True:\n",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k vintage_date_limit",
+   "expectRed": "test_a_series_past_alfreds_vintage_date_limit_is_read_in_real_time_windows"
+  },
+  {
+   "id": "FRED-L2",
+   "mutant": "a window ends ON the next window's first vintage date (one vintage date more than the limit)",
+   "file": "api/services/econ/fred.py",
+   "from": "        end = ((date.fromisoformat(vds[i + per]) - timedelta(days=1)).isoformat() if i + per < len(vds)",
+   "to": "        end = ((date.fromisoformat(vds[i + per])).isoformat() if i + per < len(vds)",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k vintage_date_limit",
+   "expectRed": "test_a_series_past_alfreds_vintage_date_limit_is_read_in_real_time_windows"
+  },
+  {
+   "id": "FRED-L3",
+   "mutant": "the page cap is 3 again (NFCI's newest observation dates are never read)",
+   "file": "api/services/econ/fred.py",
+   "from": "MAX_PAGES = 10\n",
+   "to": "MAX_PAGES = 3\n",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k past_three_pages",
+   "expectRed": "test_a_history_past_three_pages_is_read_whole_and_stores_only_what_a_reader_reads"
+  },
+  {
+   "id": "FRED-L4",
+   "mutant": "a fetch keeps every revision of an older period (NFCI held whole in memory)",
+   "file": "api/services/econ/fred.py",
+   "from": "        if bar is None or str(r[\"realtime_start\"])[:10] <= bar:\n",
+   "to": "        if True:\n",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k past_three_pages",
+   "expectRed": "test_a_history_past_three_pages_is_read_whole_and_stores_only_what_a_reader_reads"
+  },
+  {
+   "id": "FRED-L5",
+   "mutant": "an incremental read appends an older period's (clipped) revision the store's newer periods supersede",
+   "file": "api/services/econ/fred.py",
+   "from": "    return [f for f in fetched if str(f[\"ps\"]) >= before[int(f[\"t\"])]]\n",
+   "to": "    return list(fetched)\n",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k no_older_periods_revision",
+   "expectRed": "test_an_incremental_read_appends_no_older_periods_revision"
+  },
+  {
+   "id": "FRED-L6",
+   "mutant": "a series read before READ_VERSION is read incrementally (NFCI's cut history never re-read)",
+   "file": "api/services/econ/fred.py",
+   "from": "            if st.get(\"lastVintageDay\") and int(st.get(\"readVersion\") or 0) >= READ_VERSION:\n",
+   "to": "            if st.get(\"lastVintageDay\"):\n",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k read_version",
+   "expectRed": "test_a_series_read_before_the_read_version_is_read_once_more_from_the_first_vintage"
+  },
+  {
+   "id": "FRED-L7",
+   "mutant": "FRED's own reason is dropped (the failure says only HTTP 400 for a redacted URL)",
+   "file": "api/services/econ/fred.py",
+   "from": "        if said:\n",
+   "to": "        if False:\n",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k freds_reason",
+   "expectRed": "test_a_failed_series_is_named_with_freds_reason_in_the_result_and_the_pass_log"
+  },
+  {
+   "id": "FRED-L8",
+   "mutant": "the pass log counts failures without naming the series or the reason",
+   "file": "api/services/econ/service.py",
+   "from": "                     \"\".join(f\"; {sid}: {why}\" for sid, why in sorted(failed.items())))",
+   "to": "                     \"\")",
+   "rail": "python -B -m pytest tests/econ/test_fred.py -q -x -p no:cacheprovider -k freds_reason",
+   "expectRed": "test_a_failed_series_is_named_with_freds_reason_in_the_result_and_the_pass_log"
+  }
+ ]
+}

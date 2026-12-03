@@ -6,6 +6,13 @@ backfilled ones are rebuilt from history by the nightly build's own row builder 
 point-in-time fundamentals and that day's RS ranking (asof_backfill, run on the worker). So a past day is a
 READ: the session's file, the scan's own WHERE, and the following sessions' closes for what came next.
 
+⛔⛔ ENTRY IS THE NEXT SESSION'S CLOSE, NEVER THE SCREENED SESSION'S (UCT's point-in-time rule: a value is placed on
+the session it became public). Session T's rows are what the nightly build writes around 03:00 on T+1, so nobody could
+act on them at T's close. A signal from T's rows ENTERS AT T+1'S CLOSE (`entry_session`: the exchange calendar's next
+session, `screener_series.next_session`, the same day the chart draws T's screener value on), and every forward return
+is measured from that close. Measuring from T's close (the bug D3 found 2026-12-02) let a backtest buy at a price
+fixed before its screening data existed.
+
 ⛔ A CRITERION THE SESSION DOES NOT HOLD IS REFUSED BY NAME, never answered with today's value.
 Sector, industry, name, type, exchange, country and IPO date are joined from TODAY's rows (said so).
 ⚠️ SURVIVORSHIP: the archive holds the screener universe of its writer, so it leans to names still listed.
@@ -34,11 +41,14 @@ DEEP_BARS = 5000
 ROW_WINDOW = 1300
 #: Rows a result returns at most.
 MAX_RESULT_ROWS = 1000
-#: Forward-return horizons, in sessions after the scan day: ~1 week, 1 month, 3 months, 6 months.
+#: Forward-return horizons, in sessions after the ENTRY session (T+1): ~1 week, 1 month, 3 months, 6 months.
 FORWARD = (("fwd_1w", 5), ("fwd_1m", 21), ("fwd_3m", 63), ("fwd_6m", 126))
 #: Tickers per worker task (progress is reported per chunk).
 CHUNK = 150
 
+#: How a past-day result enters (the receipt's `entry_rule`): at the close of the first session after the screened one.
+#: A result without this field was measured from the screened day's own close (look-ahead) and must not be served.
+ENTRY_RULE = "next_session_close"
 #: Classification facts taken from TODAY's row (they rarely change; the receipt says they are today's).
 STATIC_COLUMNS = ("security_type", "is_etf", "sector", "industry", "exchange", "country", "ipo_date", "company",
                   "theme", "is_leveraged")
@@ -74,6 +84,17 @@ def resolve_session(requested: int) -> int:
     if not rows:
         raise ValueError("There is no market history that far back.")
     return int(rows[-1][0])
+
+
+def entry_session(session: int) -> int:
+    """The session a signal from `session`'s screener rows enters on: the FIRST market session after it (weekends and
+    exchange holidays skipped), the first close at which those rows were public. One authority with the chart's
+    placement of the same rows (`screener_series.next_session`). ValueError when the calendar names none."""
+    from api.services import screener_series
+    day = screener_series.next_session(int(session))
+    if not day:
+        raise ValueError(f"No market session follows {ymd_text(session)} yet, so the scan has no entry day.")
+    return ymd_int(day)
 
 
 def latest_session() -> int:
@@ -316,13 +337,17 @@ def run(spec: dict, requested) -> dict:
         raise ValueError(f"{ymd_text(session)} hasn't been prepared yet. History is being filled in, newest days first.")
     statics = _today_statics()
     refused = refusals(spec, history_columns(sess))
+    entry = entry_session(session)
     receipt = {
         "requested": ymd_text(req), "session": ymd_text(session), "market_closed": session != req,
         "universe": len(sess.tickers), "source": sess.source,
+        "entry": ymd_text(entry), "entry_rule": ENTRY_RULE,
         "notes": [
-            "Measured at that day's close; prices and volumes as traded that day.",
+            f"Screened on {ymd_text(session)}'s data (published the next morning), entered at {ymd_text(entry)}'s "
+            "close; every later return is measured from that entry.",
+            "Screened values are at that day's close; prices and volumes as traded that day.",
             "Fundamentals are what SEC filings had made public by that day's close." if sess.source == "backfill" else "As the screener measured it that night.",
-            "Sector, industry and type are today's classification.",
+            STATICS_NOTE,
             "Only stocks still listed today are included.",
         ],
     }
@@ -360,16 +385,20 @@ def run(spec: dict, requested) -> dict:
                             calendar=_calendar_upto(session, 30))
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]
-    # what came next: the close N market sessions later and the newest close, from the bars store in one
-    # step (one split basis for both ends of every return)
-    cal = _calendar_after(session, max(n for _, n in FORWARD))
+    # what came next, measured from the ENTRY (T+1's close, `entry_session`), never the screened day's close: the
+    # close N market sessions after the entry and the newest close, from the bars store in one step (one split
+    # basis for both ends of every return). The screened close is read only for the close-to-entry move.
+    cal = _calendar_after(entry, max(n for _, n in FORWARD))
     horizons = {name: (cal[n - 1] if len(cal) >= n else None) for name, n in FORWARD}
-    newest_day = latest_bar if latest_bar and latest_bar > session else None
-    closes = _closes(shown, [session, *[d for d in horizons.values() if d], *([newest_day] if newest_day else [])])
+    newest_day = latest_bar if latest_bar and latest_bar > entry else None
+    closes = _closes(shown, [session, entry, *[d for d in horizons.values() if d], *([newest_day] if newest_day else [])])
     out_rows = []
     for t in shown:
-        base = closes.get((t, session))
-        rec = {"ticker": t, "close_then": sess.value("price", t)}       # as traded that day
+        base = closes.get((t, entry))                                  # the entry: T+1's close
+        screened = closes.get((t, session))
+        rec = {"ticker": t, "close_then": sess.value("price", t),       # as traded that day
+               "entry_session": ymd_text(entry),
+               "entry_move_pct": round((base / screened - 1) * 100, 2) if (base and screened) else None}
         for c in need | {"price", "chg_pct_1d"}:
             if c in sess.columns:
                 v = sess.value(c, t)
@@ -390,6 +419,11 @@ def run(spec: dict, requested) -> dict:
             rec["last_session"] = ymd_text(newest_day)
         out_rows.append(rec)
     return {**receipt, "total": len(tickers), "rows": out_rows}
+
+
+#: ⛔ the disclosure of `STATIC_COLUMNS`: on a past day they are TODAY's values (the archive holds no history of them).
+#: The widget shows this sentence as the server words it (HistoryScanResults' banner), so it cannot drift from the list.
+STATICS_NOTE = "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's."
 
 
 #: criteria whose past value is rebuilt by a rule worth saying (asof_columns' docstring), and what to say

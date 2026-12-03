@@ -56,7 +56,7 @@ from api.services import bars_fetch as _bars_fetch  # noqa: F401
 # Cash-settled indexes (SPX, NDX, VIX, RUT, DJX, XSP, XND) — the equity bar
 # /pricehistory silently returns empty for these, so route through yfinance.
 # See api/index_bars.py for the symbol map and divisor logic.
-from api.index_bars import is_index, fetch_index_bars
+from api.index_bars import is_index, fetch_index_bars, index_alias
 
 router = APIRouter()
 
@@ -355,7 +355,8 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
     tf = str(payload.get("tf") or "D")
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker required")
-    if is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker):   # no store bars exist
+    if (is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker)
+            or is_screener_symbol(ticker)):   # no store bars exist
         return {"ok": True, "kicked": False}
     if tf not in _SNAPWARM_TFS:
         raise HTTPException(status_code=400, detail="unsupported tf")
@@ -467,6 +468,33 @@ def _fred_response(ticker, tf, bars):
     return resp
 
 
+def _pair_alias(ticker):
+    """⭐⭐ (2026-12-01, lane D1) a formula's Bitcoin read (`CRYPTO:BTCUSD`) is the BTCUSD chart's own bars."""
+    try:
+        from api import crypto_bars as _cb
+        return _cb.pair_alias(ticker)
+    except Exception:  # noqa: BLE001 -- unchanged: the ordinary routing decides
+        return ticker
+
+
+def _unserved_read_refusal(ticker) -> "JSONResponse | None":
+    """⭐⭐ (2026-12-01, lane D1) A read of the formula vocabulary that is NOT served right now (an exchange breadth series
+    whose universe's authority is not serving a verified build: `formula_data_reads_uct.unserved_now`, asked of the
+    runtime registry row, the predicate `_is_market_indicator` routes on) answers so BY NAME, never an empty or stale
+    200 off the stock path. Any other ticker: None (its own branch serves it)."""
+    try:
+        from api.services.formula_data_reads_uct import unserved_now
+        why = unserved_now(ticker)
+    except Exception:  # noqa: BLE001 -- the registry could not be read: the ordinary routing decides
+        return None
+    if not why:
+        return None
+    resp = JSONResponse(status_code=409, content={"ticker": (ticker or "").strip().upper(), "bars": [],
+                                                  "error": why, "refusal": "data-read:not-served-now"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def is_universe_symbol(ticker) -> bool:
     """⭐ (2026-11-30, gaps #5 + #8) A sector / industry / theme or volume breadth read (`SECTOR:ETF@AAPL`, `VOL:TRIN`):
     served by THIS pod from the evening's point-in-time record (`api/services/universe_pit.py`); never the tier, never
@@ -478,6 +506,23 @@ def is_universe_symbol(ticker) -> bool:
 def _universe_response(ticker, tf, bars):
     from api.services import universe_pit as _up
     resp = JSONResponse(content=_up.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                               bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def is_screener_symbol(ticker) -> bool:
+    """⭐ (2026-12-01, D3-A) A screener column read on the chart's symbol (`SCR:IV_RANK@AAPL`): served by THIS pod from
+    the screener history archive's per-ticker index (`api/services/screener_series.py`), each session's value on the
+    NEXT session's bar (when the nightly build made it public); never the tier, never a provider, never bars.db under
+    that name."""
+    from api.services import screener_series as _ss
+    return _ss.is_ticker(ticker)
+
+
+def _screener_response(ticker, tf, bars):
+    from api.services import screener_series as _ss
+    resp = JSONResponse(content=_ss.build_bars(ticker, tf if isinstance(tf, str) else "D",
                                                bars if isinstance(bars, int) else 5000))
     resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -842,8 +887,15 @@ async def get_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
+    # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
+    ticker = index_alias(ticker)
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider
+    if _unserved is not None:
+        return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (get)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
     if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
@@ -851,6 +903,9 @@ async def get_bars(
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
         _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+    if is_screener_symbol(ticker):      # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
+        _resp, _ms = await _bars_thread(False, _screener_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
         session = ""
@@ -882,7 +937,15 @@ async def get_bars(
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
-    if origin and _bars_proxy_should_route(ticker, warm):
+    # ⭐ (2026-12-01) the EDGE marks a read it sends web because the tier failed or was out-waited
+    # (`x-bars-edge-fallback: 1`, worker.js): never proxied back to that tier (20:59Z swap: web asked the restarting
+    # tier again, 8 s timeout, then served locally, p95 10 s), and served under EDGE_FALLBACK_BUDGET_S.
+    _edge_fallback = False
+    try:
+        _edge_fallback = request is not None and request.headers.get("x-bars-edge-fallback") == "1"
+    except Exception:  # noqa: BLE001
+        _edge_fallback = False
+    if origin and not _edge_fallback and _bars_proxy_should_route(ticker, warm):
         try:
             # `session` only when asked: an absent param keeps the legacy call/URL exactly.
             _extra = (session,) if session else ()
@@ -899,7 +962,8 @@ async def get_bars(
     # identical to the pre-Phase-2 sync route, which FastAPI also ran in the threadpool.
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
     _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
-                                    *((session,) if session else ()))
+                                    *((session,) if session else ()),
+                                    **({"edge_fallback": True} if _edge_fallback else {}))
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -1304,12 +1368,17 @@ def serve_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) the tier enters here too: VIX spot is the VIX chart's bars
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):          # the tier holds no FRED series: said by name, never an empty 200
         return _fred_refusal(ticker)
     if is_theme_index_symbol(ticker):   # the Worker sends /api/bars/* straight to the tier: it enters here
         return _theme_index_refusal(ticker, tf)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the tier enters here too
+    if _unserved is not None:
+        return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (serve)
     _bars_fetch.set_request_interactive(not warm)
     try:
         sess = _bars_fetch.normalize_session(session) if tf in _INTRADAY_TFS else None
@@ -1527,13 +1596,13 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
 SLOW_BARS_LOG_MS = 500
 
 
-def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session=""):
+def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False):
     """`serve_bars` for an HTTP request behind the edge: runs it under ONE wait budget
     (bars_fetch._bounded_wait) so the sum of every request-path wait stays under the
     edge's 8 s abort. ⚠️ HTTP routes only — in-process callers (seasonality,
     cot_prewarm, data_exports, discord...) call `serve_bars` and keep each wait's own
     ceiling (review F3). Resolves `serve_bars` at call time, so a patched core is used."""
-    _bars_fetch.start_request_budget()
+    _bars_fetch.start_request_budget(edge_fallback=edge_fallback)
     try:
         return (serve_bars(ticker, tf, bars, since, to, warm, session) if session
                 else serve_bars(ticker, tf, bars, since, to, warm))
@@ -2501,10 +2570,15 @@ async def get_bars_history(
     history worldwide without the web ever holding the 20 GB. Otherwise serve the web's own
     (shallow tail) history via serve_bars_history — the unchanged, backward-compatible path.
     See docs/superpowers/specs/2026-08-31-edge-deep-history."""
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) VIX spot by its formula spellings: the VIX chart's own bars
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
     if is_fred_symbol(ticker):
         return _fred_refusal(ticker)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the sealed history: by name too
+    if _unserved is not None:
+        return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (history)
     # ⭐ (2026-12-01) ON A WEB FOLLOWER this route answers ONLY the plain proxied case: a stock's sealed history from the
     # bars worker's deep store, through this process's own breaker and limiter (both per process by design: a follower
     # holding its own breaker is harmless). Everything composed from leader-held stores (a currency pair, a market

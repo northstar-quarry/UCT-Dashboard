@@ -84,8 +84,9 @@ def test_the_bare_word_is_never_a_spelling_of_it(conv):
         assert len(alias.split()) >= 2, alias
     # ... so the names that hold the word are still themselves
     assert read(conv, "Add the Stochastic RSI")[0] == ["stochastic_rsi"]
-    assert read(conv, "Add the Stochastic Momentum Index") == ([], ["stochastic_momentum_index"], [])
-    assert ("stochastic momentum index", "stochastic_momentum_index") in indicator_names.withheld_spellings()
+    # (2026-12-02, sweep T015: the Stochastic Momentum Index is a checked library entry now)
+    assert read(conv, "Add the Stochastic Momentum Index") == (["stochastic_momentum_index"], [], [])
+    assert ("stochastic momentum index", "stochastic_momentum_index") not in indicator_names.withheld_spellings()
     assert read(conv, "show the stochastic of the RSI") == ([], [], [])                   # a description, the assistant's to read
     # and its full name is the library's, taken from the engine function it is the indicator of
     assert ENTRY["names_function"] == "stoch"

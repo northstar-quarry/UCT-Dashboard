@@ -4,13 +4,15 @@
 // What `inert` gave, and what replaces it:
 //   hit-testing, focusability, find-in-page, a11y tree -> `visibility: hidden` on .boardSlotLayer, which only holds
 //     while nothing inside a chart sets `visibility: visible` (the CSS rail below);
+//     (2026-12-01: visibility is inherited too, so the flip itself is now a clip and `visibility: hidden` follows once
+//     the member rests: boardLayer.flipOnly.test.jsx. The CSS rail below still guards the rested layer.)
 //   blurring focus in the layer that hid -> useLayerFocusFixup (focus moves to the front);
 //   "am I in the hidden layer?" -> HIDDEN_LAYER_SELECTOR (ChartPane's refocus asked `[inert]`).
 import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
-import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS } from './boardLayer'
+import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS, SLOT_HIDDEN_CLASS } from './boardLayer'
 
 describe('the chart slot flips without inert', () => {
   it('N1 (red first) a keepLayout flip changes no inert: hidden and shown both carry inert false', () => {
@@ -19,7 +21,9 @@ describe('the chart slot flips without inert', () => {
     expect(hidden.inert).toBe(false)
     expect(shown.inert).toBe(false)
     expect(hidden['aria-hidden']).toBe(true)
-    expect(hidden.className).toContain(BOARD_LAYER_CLASS)
+    // (2026-12-01) ...and no inherited property at all: the slot's hidden class is a clip (boardLayer.flipOnly.test.jsx)
+    expect(hidden.className.split(' ')).toContain(SLOT_HIDDEN_CLASS)
+    expect(hidden.className.split(' ')).not.toContain(BOARD_LAYER_CLASS)
   })
 
   it('N2 a kept board (no keepLayout) is still inert', () => {
@@ -28,11 +32,13 @@ describe('the chart slot flips without inert', () => {
 
   it('N3 HIDDEN_LAYER_SELECTOR matches inside the slot layer class and inside [inert]', () => {
     const { container } = render(<div>
-      <div className={BOARD_LAYER_CLASS}><button data-x="slot" /></div>
+      <div className={SLOT_HIDDEN_CLASS}><button data-x="slot" /></div>
+      <div className={BOARD_LAYER_CLASS}><button data-x="bare" /></div>
       <div inert><button data-x="board" /></div>
       <div><button data-x="front" /></div>
     </div>)
     expect(container.querySelector('[data-x="slot"]').closest(HIDDEN_LAYER_SELECTOR)).not.toBeNull()
+    expect(container.querySelector('[data-x="bare"]').closest(HIDDEN_LAYER_SELECTOR)).not.toBeNull()
     expect(container.querySelector('[data-x="board"]').closest(HIDDEN_LAYER_SELECTOR)).not.toBeNull()
     expect(container.querySelector('[data-x="front"]').closest(HIDDEN_LAYER_SELECTOR)).toBeNull()
   })

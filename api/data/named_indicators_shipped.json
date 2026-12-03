@@ -1,6 +1,9 @@
 {
  "_": "THE SHIPPED-VERSION LEDGER of the named-indicator library: every (entry, version) that has shipped, and the fingerprint of its maths. Written by `python tools/named_indicators_build.py --ship`, which only ever ADDS a line. A recorded line never changes and is never removed: the build tool and tests/test_named_indicators_ledger.py refuse a library that disagrees with it. To change a formula, add a new version to the entry.",
  "shipped": {
+  "accelerator_oscillator": {
+   "1": "sha256:45a8a27a2f8a8bb777094df29e3a39ccdf74652dc6d2d5de9be21826b100985d"
+  },
   "accumulation_distribution_line": {
    "1": "sha256:03e85afb061af5bf7eaa9a26dea468b33df4b766f7c44b4085b6c1c4f9d04625"
   },
@@ -13,11 +16,20 @@
   "awesome_oscillator": {
    "1": "sha256:d3a7d34f7f6af22a37b9a5ced32cad2821a39c200724441650ed80636c57b15a"
   },
+  "camarilla_pivot_points": {
+   "1": "sha256:9731274bfe01b74fb1e0ba801e6218eae9d678d26bb0b6c013bd1327aa644004"
+  },
   "center_of_gravity": {
    "1": "sha256:f57997d592330f95c7c37a41b9b4b07feebbd641a6467a47daa61b9697c64209"
   },
   "chaikin_money_flow": {
    "1": "sha256:eaa3d5d0a33d84eaa50c77cba749ff94a02207660ed5af85d468b69f0dc9430e"
+  },
+  "chaikin_volatility": {
+   "1": "sha256:398a526808ce3392e451b1e624b519d2112ae29e5be92a260d9e6f0de3010f8b"
+  },
+  "chande_kroll_stop": {
+   "1": "sha256:b937130ca57c1daae129696eb86013c592c9440258aba143f8952a96e9db6d8f"
   },
   "chande_momentum_oscillator": {
    "1": "sha256:a5b290aa0c6220283a3e776bf2ce0ec1838f3d93359bc165918351cbfa592c95"
@@ -34,6 +46,16 @@
   "coppock_curve": {
    "1": "sha256:beefe7aca98b9f24d66da5211174dff401c6a224b5dc96a0a4e16b000b3c48b1"
   },
+  "darvas_box": {
+   "1": "sha256:20f72c3644459fc0b6dbd587973e962d002472f3b5597d4513442c8ca7d93529",
+   "2": "sha256:a9250a84f0d0bb070c08719ff5a54c6a7d9959d25f8c8645c5ddd7ec0a4944a7"
+  },
+  "demark_pivot_points": {
+   "1": "sha256:5c66724344c856a3c73b677f635cd6ec8ab7083b67428c7dae8484871163fb37"
+  },
+  "demarker": {
+   "1": "sha256:3aad9bcbd192d622661511dc1850991f93cba7acc7327b0aeaa8394e00476745"
+  },
   "detrended_price_oscillator": {
    "1": "sha256:5f88703a6eecb03e7d1c096e833235e0de57c86c404d7d0b44f92ea1d708e074"
   },
@@ -47,20 +69,53 @@
    "1": "sha256:d7955d5bcf6dcd462a5d5265d0d7e7682e633a2d5554e9ddf90aadb37bf0daea",
    "2": "sha256:ea75caf14350360abe768f0fd4c5fd67136bcb413e6ae950ee1dbdae16a62dae"
   },
+  "ehlers_cyber_cycle": {
+   "1": "sha256:be6e98291a2d8947fb1315b060523006deaa4381e383feb1f3270012e7428c19"
+  },
   "elder_ray": {
    "1": "sha256:4e4b1dc5174c708d07affc689a6c199f3823352c9ae20c2fc8aaee746d4849dd"
+  },
+  "elder_safezone_stop": {
+   "1": "sha256:1911a99a36dc55cf56fd9eb0da3bba4fee584750f7b1a73b7615db08cd60bc30"
+  },
+  "fibonacci_pivot_points": {
+   "1": "sha256:38df93a6e046d672bca72bc0cf4ab8789e2ab33c119852f52643063f69b3ccc9"
   },
   "fisher_transform": {
    "1": "sha256:a486a62e10e82b0697be9b39773e6f902e0f50310ac4669e01631c63959b2900"
   },
+  "floor_pivot_points": {
+   "1": "sha256:fccfb127565b3332aa6ad18a76c746a3565637f5dcde4fb10a128726809c591a"
+  },
   "force_index": {
    "1": "sha256:e4359bd70d5f5b6ae9f923824ad9f5d27ac532e1f67fe63f1f1ac834873f651e"
+  },
+  "guppy_multiple_moving_average": {
+   "1": "sha256:a78df6b18acd00dd2a22ec8c79907ed18a63c0521abd8006cb9878d771c212e9"
+  },
+  "heikin_ashi_trend": {
+   "1": "sha256:ecb9fb601c4459e7320db259c1cf556ebbbc9e63f221c27bab6291377763d6b1"
+  },
+  "hikkake_pattern": {
+   "1": "sha256:141a08f0dbfa1c22297f8d46a8635efec24c78673420c1028bdf50d4b3f30b6e"
+  },
+  "holy_grail_setup": {
+   "1": "sha256:23ecb5ec0807acbfe23912c62092935af8d7bbca195fcd220e5d6868ecce7df2"
   },
   "ichimoku_cloud": {
    "1": "sha256:22559c8e951c703fc0117057d4c594bdbdaf507f746540e6dc3ad648a4416806"
   },
   "intraday_intensity_index": {
    "1": "sha256:2853e2a00904a63e11b6522f3de5231c0df670d750211f561a7372125889cca1"
+  },
+  "intraday_intensity_percent": {
+   "1": "sha256:3a1a8464088e458ca5442e8c3b19e10ceb3198e90ebbc165ba0dd43f96c31de6"
+  },
+  "inverse_fisher_rsi": {
+   "1": "sha256:cd3a7d2dfd0073b05126093e0ea7c0673b6d62843a2c09a63bbfa87285136855"
+  },
+  "kalman_filter": {
+   "1": "sha256:67ff7170edc85a701b8aef7c72f0ad469fe6144da7c7dc8db4cc01ccc1bb1ce3"
   },
   "kaufman_adaptive_moving_average": {
    "1": "sha256:3438275e44468d8e2a2cca9417be7459712f1bd686eeaf4f27ce56c7a373e426"
@@ -76,6 +131,12 @@
   },
   "least_squares_moving_average": {
    "1": "sha256:cd2b6db9b46ecb619ae6f1e8c31794ef788a10f7cf7a9d0a9c46bb91df74a2d1"
+  },
+  "linear_regression_r_squared": {
+   "1": "sha256:295cae44bcfb1db1f38e959668141692ee46f16926a06efb20086cf1e954ee30"
+  },
+  "linear_regression_slope": {
+   "1": "sha256:e65da1735f3c3742da3cd5f9cfe7010eb1d6bdf463ec1cda61dc87721765ae3c"
   },
   "mass_index": {
    "1": "sha256:fc7dae0155197a50974582ffd9774ab0f9ef50080792e5ec3d9c5d54c17b0734"
@@ -102,11 +163,26 @@
   "price_volume_trend": {
    "1": "sha256:63416f369155d19169a378b6d342551a12a20dd31a14520604cb0c2b64d94edb"
   },
+  "qstick": {
+   "1": "sha256:6c3d23967660bf833971580ffe505e9be3d52e0062db30e95f81f07ce3cbc8f6"
+  },
+  "relative_vigor_index": {
+   "1": "sha256:5ee53682c0ef9a0223a62ceb781931da78cd911a0d9a4363bb1bed633d66782c"
+  },
+  "relative_volatility_index": {
+   "1": "sha256:ecb3d84cdbde28e657bf5738d3cbc23271e97cd9f754eabd0821d4393141c84e"
+  },
   "schaff_trend_cycle": {
    "1": "sha256:35a2fe74410b0dc568350570b2a58190544620a6062a0d75e4a88d0dc27add9b"
   },
+  "smash_day_reversal": {
+   "1": "sha256:7ea7cdce8aff789497302a2e1d246c6675becb1eee052f506fd3f50ca9b6c09e"
+  },
   "squeeze_momentum": {
    "1": "sha256:bcbe0ed27cb47a7a75aac0ce6b172e1e158dc8bdc1a6619db3780edde9e7f911"
+  },
+  "stochastic_momentum_index": {
+   "1": "sha256:636d8be81786992cb4b8dee8242261e8219c1f4fb1da74e6fc943fba9328ba19"
   },
   "stochastic_oscillator": {
    "1": "sha256:12ff335c48dd5a248a5f3639f13c0af19a61f353513abe200f7f7c796f814ac3"
@@ -139,11 +215,30 @@
   "ultimate_oscillator": {
    "1": "sha256:f8f3aed020d1d8749e716f0c6ecad1a1f758d046fd1cc05a5d34e5c4e2ff14d9"
   },
+  "variable_index_dynamic_average": {
+   "1": "sha256:9f8c342cdecb5005a46022e406dbdf51dd2bd5cb69ed24be59aacd6c67228c28"
+  },
+  "volume_price_confirmation_indicator": {
+   "1": "sha256:ff71669381a065a47929b157cc05d5d1e2c8210b4da15252b9659f18ed4a9741"
+  },
   "vortex_indicator": {
    "1": "sha256:c0b7229f3ed3f9b37a55ef9d0b9506c64817bb1e8b8fa0ce148a77244d7225de"
   },
+  "williams_fractals": {
+   "1": "sha256:3eb21d0cc50c5a9fa3a67a4a4cf175e8523c98c4be1deceb9cdbc9729b3abef9"
+  },
   "williams_variable_accumulation_distribution": {
    "1": "sha256:d57dfd4f4bb9726e761eacdc3149b7609bb4dedacbd8521bd60ce87561d4cee9"
+  },
+  "williams_vix_fix": {
+   "1": "sha256:16590cc10b8793e28bcaab3f86bddf772294ea5a6ffb76c531d42a670c1827b8"
+  },
+  "woodie_pivot_points": {
+   "1": "sha256:5edd92bc710fdcfe3ede94101ce55c3adb320b6388d79a26921b8f88cfe3ce2b"
+  },
+  "zero_lag_exponential_moving_average": {
+   "1": "sha256:9306d038a03ef28db8e5a0c987e79967980f3cbd2a7808be21e24c6b30f6ff33",
+   "2": "sha256:0c85697965e470a3368b220558f3a010383398b184c36ebde203557bee4d3cc6"
   }
  }
 }

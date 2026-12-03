@@ -18,6 +18,11 @@ _logger = logging.getLogger(__name__)
 _running = threading.Event()
 _thread: threading.Thread | None = None
 
+#: jobs_split's name for this task (2026-12-01): it may run in web's jobs process (6.7% of a core on the leader,
+#: cpu-probe). Read-only of bars; its priority sweep resolves through api.services.priority_tickers (never api.main)
+#: and its hot-set alert reads the leader's viewed set from the volume there (bars_fetch.shared_hot_intraday_tickers).
+JOB_NAME = "bars_continuous_audit"
+
 
 def start():
     global _thread
@@ -34,6 +39,17 @@ def start():
         bars_rail_monitor.start()
     except Exception:
         _logger.exception("[continuous_audit] bars_rail_monitor start failed")
+
+
+def start_in_jobs():
+    """The jobs process's starter (jobs_split.MOVABLE): the audit loop alone. The push-rail reader stays with the
+    leader's start()."""
+    global _thread
+    if _running.is_set():
+        return
+    _running.set()
+    _thread = threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="web-jobs-bars-continuous-audit")
+    _thread.start()
 
 
 def stop():
@@ -76,31 +92,31 @@ def _last_completed(scope: str) -> int:
         return 0
 
 
+def _iteration(st: dict, now: int) -> None:
+    """One pass of the loop's three cadences, only in the process that produces the task (jobs_split: the leader
+    unless the jobs process has it, and again after a hand-back). The 5-min check is pure SQLite reads (the
+    user-facing staleness watchdog); the 1 h priority and 24 h universe sweeps run 24/7 (CORRECTNESS RESTORE
+    2026-06-08: the universe sweep is the only auditor that reaches the long tail)."""
+    from api.services import jobs_split
+    if not jobs_split.produces_here(JOB_NAME):
+        return
+    if now - st["last_5min"] > 300:
+        _run_5min_check()
+        st["last_5min"] = now
+    if now - st["last_1hr"] > 3600:
+        _run_priority_sweep()
+        st["last_1hr"] = now
+    if now - st["last_24hr"] > 86400:
+        _run_universe_sweep()
+        st["last_24hr"] = now
+
+
 def _loop():
-    last_5min = 0
-    last_1hr = _last_completed(PRIORITY_SCOPE)
-    last_24hr = _last_completed(UNIVERSE_SCOPE)
+    st = {"last_5min": 0, "last_1hr": _last_completed(PRIORITY_SCOPE), "last_24hr": _last_completed(UNIVERSE_SCOPE)}
     while _running.is_set():
         now = int(time.time())
         try:
-            # 5-min check is pure SQLite reads (the user-facing staleness
-            # watchdog) — keep it always-on so monitoring never blinks.
-            if now - last_5min > 300:
-                _run_5min_check()
-                last_5min = now
-            # 1hr priority + 24hr universe sweeps run 24/7 (CORRECTNESS RESTORE
-            # 2026-06-08). A 2026-06-07 cost trim gated these on the active data
-            # window, but the 24hr universe sweep is the ONLY auditor that
-            # reaches the long tail, and drift that lands late in a session must
-            # be detectable afterward. Massive canonical fetches are flat-rate
-            # (CPU, not egress $), so always-on detection is worth it for
-            # chart-data trust.
-            if now - last_1hr > 3600:
-                _run_priority_sweep()
-                last_1hr = now
-            if now - last_24hr > 86400:
-                _run_universe_sweep()
-                last_24hr = now
+            _iteration(st, now)
         except Exception:
             _logger.exception("[continuous_audit] iteration failed")
         # Sleep in 1s chunks so stop() is responsive
@@ -131,7 +147,7 @@ def _run_5min_check():
     try:
         from api.services import bars_sqlite as _bs
         from api.services.bars_fetch import (
-            _is_cold_stale_intraday, get_hot_intraday_tickers,
+            _is_cold_stale_intraday, get_hot_intraday_tickers, shared_hot_intraday_tickers,
         )
         from api.services import chart_health_alerts as _alerts
 
@@ -200,7 +216,9 @@ def _run_5min_check():
         # recently-requested tickers is >=1 session behind, the freshness
         # pipeline (Part 1 sync fetch / hot-set prewarm / R2 merge) is
         # genuinely broken and someone must look.
-        hot = get_hot_intraday_tickers(200)
+        from api.services import jobs_split as _js
+        # the jobs process serves no chart: the viewed set is the leader's, read from the volume
+        hot = shared_hot_intraday_tickers(200) if _js.in_jobs_process else get_hot_intraday_tickers(200)
         if hot:
             hot_cold = []
             hot_checked = 0
@@ -267,8 +285,8 @@ def _run_5min_check():
 def _run_priority_sweep():
     _logger.info("[continuous_audit] 1hr priority sweep")
     try:
-        from api import main as api_main
-        tickers = api_main._resolve_priority_tickers()
+        from api.services import priority_tickers
+        tickers = priority_tickers.resolve()
     except Exception:
         _logger.exception("[continuous_audit] failed to resolve priority tickers")
         return

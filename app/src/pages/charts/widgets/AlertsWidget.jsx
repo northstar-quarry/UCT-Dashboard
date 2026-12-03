@@ -16,6 +16,9 @@ import useSWR from 'swr'
 import { useWorkspace } from '../WorkspaceContext'
 import { useAuth } from '../../../context/AuthContext'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useLivePrices from '../../../hooks/useLivePrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -25,7 +28,8 @@ import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalT
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import NewsSettingsPanel from './NewsSettingsPanel'
-import { alertsWidgetStyleVars } from './alertsWidgetSettings'
+import { alertsWidgetStyleVars, ALERTS_TEXT_SIZES } from './alertsWidgetSettings'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import { ALERTS_URL, levelNow, alertsCaptureSettings, alertPriceOf, buildAlertsCapture } from './captures/alertsCapture'
 import styles from './AlertsWidget.module.css'
 import Input from '../../../components/ui/Input'
@@ -68,7 +72,7 @@ export default function AlertsWidget({
   }, [setGroupSym, color])
 
   // ── Appearance settings (⚙) — mirrors the News widget ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(
     () => alertsCaptureSettings(opts?.settings, placedTheme),
@@ -89,6 +93,8 @@ export default function AlertsWidget({
     [opts, onOptsChange],
   )
   const rootStyle = useMemo(() => alertsWidgetStyleVars(settings), [settings])
+  // The board header follows the Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(ALERTS_TEXT_SIZES[settings.textSize] || ALERTS_TEXT_SIZES.m, ALERTS_TEXT_SIZES.m))
   const menuVars = useMemo(() => {
     const canvas = settings.bgMode === 'gradient' ? (settings.bgGradient?.top || settings.bg) : settings.bg
     return menuThemeVars(canvas) || {}

@@ -315,6 +315,21 @@ def tsi_signal(bars, long=25, short=13, signal=7):
     return ema(true_strength_index(bars, long, short), signal)
 
 
+def smi_line(bars, k_length=10, d_length=3, signal_length=3):
+    """Blau's SMI as TradingView ships it: 200 x emaEma(close - (HH + LL) / 2) / emaEma(HH - LL), HH and LL over the %K
+    length, each EMA over the %D length (its help page's Pine, read 2026-12-01)."""
+    hh, ll, c = highest(col(bars, "h"), k_length), lowest(col(bars, "l"), k_length), col(bars, "c")
+    rel = [x - (a + b) / 2 if ok(a) and ok(b) else NAN for x, a, b in zip(c, hh, ll)]
+    rng = [a - b if ok(a) and ok(b) else NAN for a, b in zip(hh, ll)]
+    top, bottom = ema(ema(rel, d_length), d_length), ema(ema(rng, d_length), d_length)
+    return [200.0 * a / b if ok(a) and ok(b) and b else NAN for a, b in zip(top, bottom)]
+
+
+def smi_signal(bars, k_length=10, d_length=3, signal_length=3):
+    """ONE EMA of the SMI ("the EMA calculated based on it"), never an EMA of an EMA (sweep T015)."""
+    return ema(smi_line(bars, k_length, d_length), signal_length)
+
+
 def _vortex(bars, length, plus):
     vm = [NAN]
     for i in range(1, len(bars)):
@@ -741,6 +756,51 @@ def laguerre_rsi(bars, gamma=0.5):
     return out
 
 
+#: ⭐⭐ (2026-12-02 capability sweep, T028) Ehlers' Cyber Cycle, alpha 0.07, as cTrader publishes it.
+CYBER_ALPHA = 0.07
+CYBER_WINDOW = 400    # the entry's restart, as its text says
+
+
+def _cyber_smooth(mid, i):
+    return (mid[i] + 2 * mid[i - 1] + 2 * mid[i - 2] + mid[i - 3]) / 6
+
+
+def cyber_cycle_carried(bars):
+    """As PUBLISHED, from the first bar: Ehlers' start-up rule (price - 2 x price[1] + price[2]) / 4 on the first
+    seven bars, then the two-pole high-pass of the 1-2-2-1 smoothed midpoint."""
+    a, mid = CYBER_ALPHA, [(h + l) / 2 for h, l in zip(col(bars, "h"), col(bars, "l"))]
+    out = []
+    for i in range(len(mid)):
+        if i < 2:
+            out.append(NAN)
+        elif i < 7:
+            out.append((mid[i] - 2 * mid[i - 1] + mid[i - 2]) / 4)
+        else:
+            hp = _cyber_smooth(mid, i) - 2 * _cyber_smooth(mid, i - 1) + _cyber_smooth(mid, i - 2)
+            out.append((1 - a / 2) ** 2 * hp + 2 * (1 - a) * out[i - 1] - (1 - a) ** 2 * out[i - 2])
+    return out
+
+
+def cyber_cycle(bars, window=CYBER_WINDOW):
+    """The same recursion restarted from zero `window` bars back on every bar (what the entry's accum2 does)."""
+    a, mid = CYBER_ALPHA, [(h + l) / 2 for h, l in zip(col(bars, "h"), col(bars, "l"))]
+    out = []
+    for i in range(len(mid)):
+        if i < window + 5:
+            out.append(NAN)
+            continue
+        c1 = c2 = 0.0
+        for j in range(i - window + 1, i + 1):
+            hp = _cyber_smooth(mid, j) - 2 * _cyber_smooth(mid, j - 1) + _cyber_smooth(mid, j - 2)
+            c1, c2 = (1 - a / 2) ** 2 * hp + 2 * (1 - a) * c1 - (1 - a) ** 2 * c2, c1
+        out.append(c1)
+    return out
+
+
+def cyber_trigger(bars):
+    return [NAN] + cyber_cycle(bars)[:-1]
+
+
 def ulcer_index(bars, length=14):
     c = col(bars, "c")
     top = highest(c, length)
@@ -826,6 +886,14 @@ def iii_reference(bars):
     return [(2 * b["c"] - b["h"] - b["l"]) / (b["h"] - b["l"]) * b["v"] if b["h"] != b["l"] else NAN for b in bars]
 
 
+def iip_reference(bars, length=21):
+    """Bollinger's Intraday Intensity % (2026-12-01 re-sweep, S086): the N-bar sum of (2c - h - l) / (h - l) * v over the
+    N-bar sum of volume, times 100; a bar with no range counts 0 (its volume stays in the total)."""
+    ii = [0.0 if b["h"] == b["l"] else (2 * b["c"] - b["h"] - b["l"]) / (b["h"] - b["l"]) * b["v"] for b in bars]
+    top, bottom = rolling_sum(ii, length), rolling_sum(col(bars, "v"), length)
+    return [100.0 * t / v if ok(t) and ok(v) and v else NAN for t, v in zip(top, bottom)]
+
+
 def cog_reference(bars, length=10):
     """TradingView's pine_cog, as its loop reads: -sum(source[i] * (i + 1)) / sum(source), i = 0 .. length - 1."""
     c = col(bars, "c")
@@ -874,6 +942,7 @@ REFERENCES = {
     "least_squares_moving_average": {"lsma": lsma_reference},
     "center_of_gravity": {"cog": cog_reference},
     "intraday_intensity_index": {"iii": iii_reference},
+    "intraday_intensity_percent": {"iip": iip_reference},
     "ichimoku_cloud": {"conversion": ichimoku_conversion, "base": ichimoku_base, "span_a": ichimoku_span_a, "span_b": ichimoku_span_b},
     "double_exponential_moving_average": {"dema": dema},
     "triple_exponential_moving_average": {"tema": tema},
@@ -889,6 +958,7 @@ REFERENCES = {
     "awesome_oscillator": {"ao": awesome_oscillator},
     "coppock_curve": {"coppock": coppock_curve},
     "true_strength_index": {"tsi": true_strength_index, "signal": tsi_signal},
+    "stochastic_momentum_index": {"smi": smi_line, "signal": smi_signal},
     "tillson_t3": {"t3": tillson_t3},
     "atr_trailing_stop": {"stop": atr_trailing_stop},
     "vortex_indicator": {"plus": lambda bars, length=14: _vortex(bars, length, True),
@@ -914,6 +984,7 @@ REFERENCES = {
     "laguerre_rsi": {"lrsi": laguerre_rsi},
     "ulcer_index": {"ulcer": ulcer_index},
     "trix": {"trix": trix_line},
+    "ehlers_cyber_cycle": {"cycle": cyber_cycle, "trigger": cyber_trigger},
 }
 
 #: Other numbers for the second pass: each inside the parameter's own range, none a default.
@@ -922,7 +993,7 @@ OTHER = {
     "pocket_pivot": {},                                   # its numbers are the detector's: none is a setting
     "true_range": {}, "williams_variable_accumulation_distribution": {}, "symmetrically_weighted_moving_average": {},
     "least_squares_moving_average": {"length": 14},
-    "intraday_intensity_index": {},
+    "intraday_intensity_index": {}, "intraday_intensity_percent": {"length": 14},
     "center_of_gravity": {"length": 7},
     "ichimoku_cloud": {"conversion": 7, "base": 22, "span_b": 44, "ahead": 26},     # 26: the published shift
     "double_exponential_moving_average": {"length": 21},
@@ -939,6 +1010,7 @@ OTHER = {
     "awesome_oscillator": {"fast": 4, "slow": 21},
     "coppock_curve": {"wma_length": 8, "long_roc": 20, "short_roc": 9},
     "true_strength_index": {"long": 20, "short": 9, "signal": 9},
+    "stochastic_momentum_index": {"k_length": 14, "d_length": 5, "signal_length": 7},
     "tillson_t3": {"length": 8, "vfactor": 0.5},
     "atr_trailing_stop": {"atr_length": 14, "multiplier": 2.5},
     "vortex_indicator": {"length": 21},
@@ -963,7 +1035,23 @@ OTHER = {
     "laguerre_rsi": {"gamma": 0.7},
     "ulcer_index": {"length": 20},
     "trix": {"length": 15},
+    "ehlers_cyber_cycle": {},
 }
+
+# ⭐ LANE L1 (2026-12-01): the classics the 2026-12-02 sweep built from memory, each against its own plain-Python
+# reference (`tests/named_indicators_values_l1.py`), held by every rail below exactly as the others are
+from tests.named_indicators_values_l1 import OTHER_L1, REFERENCES_L1  # noqa: E402
+REFERENCES.update(REFERENCES_L1)
+OTHER.update(OTHER_L1)
+# ⭐ SWEEP FIX LANE "patterns" (2026-12-02): Heikin Ashi Trend, Smash Day Reversal, Holy Grail Setup, Darvas Box, Kalman
+# Filter (`tests/named_indicators_values_sweep.py`); an output BLANK by definition on some bars is declared there
+from tests.named_indicators_values_sweep import BLANKS_SWEEP, OTHER_SWEEP, REFERENCES_SWEEP  # noqa: E402
+REFERENCES.update(REFERENCES_SWEEP)
+OTHER.update(OTHER_SWEEP)
+#: (entry, output) pairs whose reference is blank on some compared bars by definition: there the engine must be blank too
+BLANKS = frozenset(BLANKS_SWEEP)
+#: ... and at least this many of the compared bars must still have a value, so agreement is never blank == blank alone
+BLANKS_VALUED_MIN = 30
 
 ENTRIES = {e["id"]: e for e in ni.entries()}
 SETTLED = 150         # compare the last bars, where a smoothing's starting convention no longer shows
@@ -979,18 +1067,25 @@ def _engine(tree, bars):
     return ast_interpret.interpret(call_expansions.expand_calls(tree), bars)
 
 
-def _compare(got, want, where, rel=1e-9):
+def _compare(got, want, where, rel=1e-9, blanks=False):
     assert len(got) == len(want)
     tail = range(len(got) - SETTLED, len(got))
-    compared = 0
+    compared = valued = 0
     for i in tail:
         g, w = got[i], want[i]
+        if blanks and not ok(w):
+            assert not ok(g), f"{where}: bar {i}: the engine has {g!r} where the definition is blank"
+            compared += 1
+            continue
+        valued += 1
         assert ok(w), f"{where}: the reference has no value at bar {i}"
         assert ok(g), f"{where}: the engine has no value at bar {i} and the reference has {w}"
         g = 1.0 if g is True else 0.0 if g is False else float(g)
         assert math.isclose(g, w, rel_tol=rel, abs_tol=1e-9), f"{where}: bar {i}: engine {g!r} != reference {w!r}"
         compared += 1
     assert compared == SETTLED
+    if blanks:
+        assert valued >= BLANKS_VALUED_MIN, f"{where}: only {valued} compared bars have a value"
 
 
 # ── the rails ────────────────────────────────────────────────────────────────
@@ -1012,7 +1107,8 @@ def test_an_entry_equals_its_independent_calculation_at_its_default_numbers(entr
     e, bars = ENTRIES[entry_id], _bars(seed)
     for o in e["outputs"]:
         got = _engine(o["tree"], bars)
-        _compare(got, REFERENCES[entry_id][o["key"]](bars), f"{entry_id}.{o['key']} (seed {seed})")
+        _compare(got, REFERENCES[entry_id][o["key"]](bars), f"{entry_id}.{o['key']} (seed {seed})",
+                 blanks=(entry_id, o["key"]) in BLANKS)
 
 
 @pytest.mark.parametrize("entry_id", sorted(REFERENCES))
@@ -1031,12 +1127,49 @@ def test_an_entry_equals_its_independent_calculation_at_OTHER_numbers_written_at
         assert tree != o["tree"]
         got = _engine(tree, bars)
         want = REFERENCES[entry_id][o["key"]](bars, **used)
-        _compare(got, want, f"{entry_id}.{o['key']} at {used}")
+        _compare(got, want, f"{entry_id}.{o['key']} at {used}", blanks=(entry_id, o["key"]) in BLANKS)
         # CONTROL: the reference at these numbers is NOT the reference at the defaults
         default = REFERENCES[entry_id][o["key"]](bars)
         # (over every bar: a yes/no output can agree with its default self for a long stretch)
         assert any(ok(a) and ok(b) and not math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9)
                    for a, b in zip(want, default)), f"{entry_id}.{o['key']}: the other numbers change nothing"
+
+
+def test_zlema_at_its_largest_length_is_the_published_maths_on_every_bar_it_draws():
+    """⭐⭐ E1b (2026-12-02), version 2: ZLEMA's lag is read below its own length, so the formula reaches
+    2 x length bars and holds no running value (the REACH class): its largest length is half that class's
+    cap. At the default and at that largest length, over 5,000 bars, every bar the engine draws is TA-Lib's
+    EMA(2 x close - close[lag], n) started on the bar the lag is first read (the same start, so no settling
+    is needed), and one more is refused by the budget rather than drawn short."""
+    from api.services import ast_budget
+    e = ENTRIES["zero_lag_exponential_moving_average"]
+    o, p = e["outputs"][0], e["params"][0]
+    top = p["max"]
+    assert top == ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] // 2
+    bars = _walk(11, n=ast_budget.HISTORY_WINDOW_BARS)
+    c = [b["c"] for b in bars]
+    for length in (p["default"], 31, top):
+        tree = ni.tree_at(o, {"length": length})
+        assert ast_budget.lookback_class(tree) == ast_budget.LOOKBACK_REACH
+        assert ast_budget.budget_result(tree)["ok"], length
+        assert ast_interpret.max_lookback(tree) == 2 * length
+        got = _engine(tree, bars)
+        first = next(i for i, v in enumerate(got) if ok(v))
+        lag = (length - 1) // 2
+        # the difference is read from the bar its lag is there (bar lag); the EMA is seeded by the first
+        # `length` of it and drawn from the bar after the seed, so the first drawn bar is lag + length
+        assert first == lag + length, (length, first)
+        start = lag
+        want = ema([2 * c[i] - c[i - lag] if i >= start else NAN for i in range(len(c))], length)
+        drawn = 0
+        for i in range(len(bars)):
+            if i < first:
+                assert not ok(got[i]), (length, i)
+                continue
+            assert ok(got[i]) and math.isclose(got[i], want[i], rel_tol=1e-9, abs_tol=1e-9), (length, i, got[i], want[i])
+            drawn += 1
+        assert drawn >= len(bars) - 2 * length, (length, drawn)
+    assert ast_budget.budget_result(ni.tree_at(o, {"length": top + 1}))["guard"] == "budget:lookback"
 
 
 def test_CONTROL_the_comparison_can_fail():
@@ -1346,3 +1479,20 @@ def test_CONTROL_without_its_guard_the_stages_draw_numbers_the_published_recursi
     assert early and any(not (ok(want[i]) and math.isclose(raw[i], want[i], rel_tol=1e-9, abs_tol=1e-9)) for i in early)
 
 
+def test_the_cyber_cycle_restarted_400_bars_back_is_ehlers_carried_from_his_first_bars():
+    """⭐⭐ (2026-12-02 capability sweep, T028) The entry restarts its two running values from zero 400 bars back on every
+    bar; Ehlers starts his from the first bars with (price - 2 x price[1] + price[2]) / 4. After 400 bars the two agree
+    to a billionth of the cycle's swing. CONTROL: restarted 40 bars back they do not, so it is the window that makes
+    them agree; and the sweep's build (0.8649 where (1 - alpha / 2)^2 = 0.931225 belongs) is not the published cycle."""
+    bars = _walk(29, n=1400)
+    carried, restarted = cyber_cycle_carried(bars), cyber_cycle(bars)
+    scale = max(abs(v) for v in carried[-500:])
+    assert max(abs(a - b) for a, b in zip(restarted[-500:], carried[-500:])) < 1e-8 * scale
+    short = cyber_cycle(bars, window=40)
+    assert max(abs(a - b) for a, b in zip(short[-500:], carried[-500:])) > 1e-4 * scale
+    e = ENTRIES["ehlers_cyber_cycle"]
+    tree = next(o["tree"] for o in e["outputs"] if o["key"] == "cycle")
+    wrong = json.loads(json.dumps(tree).replace('"value": 0.931225', '"value": 0.8649'))
+    assert wrong != tree
+    with pytest.raises(AssertionError):
+        _compare(_engine(wrong, _bars(11)), cyber_cycle(_bars(11)), "the sweep's coefficients")

@@ -45,7 +45,7 @@ const rel = (full) => path.relative(BUILDER, full).split(path.sep).join('/')
 const SENDERS = Object.freeze({
   'studio/useIndicatorConversation.js': true,      // the dock: `modelTurn` checks it, the panel shows it
   'ConverseBox.jsx': true,                         // the builder's own box: `settleScript` checks it, the box shows it
-  'studio/CreateIndicatorPanel.jsx': false,        // hands `converseTurn` to the hook as its default; sends nothing itself
+  'studio/IndicatorStudio.jsx': false,             // the dock's panel: hands `converseTurn` to the hook as its default; sends nothing itself
   'agentAuthoring.js': false,                      // the UCT Agent door: no script entry
 })
 const FLAG = ['shows', 'Scripts'].join('')          // (built here so this file is not a match for its own search)
@@ -84,7 +84,7 @@ describe('only a window that can show a script asks for one', () => {
     // which checks a script answer with the engine (`scriptAnswer.checkScript`, called inside `modelTurn`)
     expect(session).toMatch(/import \{[^}]*\bcheckScript\b[^}]*\} from '\.\/scriptAnswer'/)
     expect(session.slice(session.indexOf('export async function modelTurn('))).toMatch(/\bdefaultCheckScript\b/)
-    const panel = code(read('studio/CreateIndicatorPanel.jsx'))
+    const panel = code(read('studio/IndicatorStudio.jsx'))
     expect(panel).toContain('data-testid="create-indicator-script"')        // and whose panel draws the script entry
     expect(panel).toMatch(/\buseIndicatorConversation\(/)
   })

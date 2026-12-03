@@ -132,7 +132,7 @@
    "id": "DOOR-7",
    "mutant": "the JS gate admits an own read on any chart",
    "file": "app/src/components/chart/builder/authoring/applyPatch.js",
-   "from": "      if (dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {",
+   "from": "      if (!ownDaily && dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {",
    "to": "      if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/ownDataGate.test.js",
    "expectRed": "daily"

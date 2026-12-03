@@ -21,14 +21,27 @@
 // `manifestReadable` instead, from per-chunk flags computed over EVERY row of each chunk when it was written: never
 // looser than the reader (the 60m grid flag `og` checks every row, the reader probes the ends; the splice flag `sg` and
 // the gaps between chunks are the reader's own 7-day rule), so a write can never keep alive what a read refuses.
-// ⛔ Intraday TAIL records and the intraday `@hist` segment are chunked (`chunkable`). D/W/M records and every pack writer
-// stay layout 1 (one record holding `bars`), which every reader still reads.
+// ⛔ Intraday TAIL records and the intraday `@hist` segment are chunked (`chunkable`). Every pack IMPORT still writes
+// layout 1 (one record holding `bars`), which every reader still reads.
+// ⚡ (2026-12-02, no record read whole) A D / W / M record of more than CHUNK_ROWS rows is chunked too (`dailyChunkable`).
+// Its rows carry `t` as a 'YYYY-MM-DD' label, so its chunk windows are counted in DAYS: CHUNK_ROWS days for D, 7 times
+// that for W, 28 times that for M (a window can never hold more than CHUNK_ROWS rows: one row a day, a week, a month at
+// most). The label's day number is barsColumns `dayNumberOf` (the one owner of "which day is this label"). A daily
+// manifest is judged by the reader's own daily rule, its age since `savedAt` (barsIDB DAILY_MAX_AGE_MS), and carries no
+// grid or splice flag (neither rule is asked of D / W / M rows).
 // ⚡ A write's cost is the region it touches: a chunk whose rows are the very row objects of the last write of the same
 // key (the persist layer's encoder reuses them) takes its meta from `metaCache` (no hash, no grid check); only new or
 // changed chunks are hashed and checked.
 import { logicTfOf, isOnSixtyMinGrid } from '../components/chart/barTime'
+import { dayNumberOf } from './barsColumns'
 
 export const RECORD_LAYOUT_CHUNKED = 2
+/** ⚡ (2026-12-02) layout 3: the same manifest and chunk keys, a chunk record holding COLUMNS (barsColumns.js) where its
+ *  rows can be rebuilt exactly, rows where they cannot. A manifest that lists even one columnar chunk says 3, so code
+ *  that knows only layout 2 reads it as absent (and replaces it whole) and never meets a chunk it cannot read. */
+export const RECORD_LAYOUT_COLUMNAR = 3
+/** Is `layout` one of the chunked layouts (a manifest plus chunk records)? */
+export const isChunkedLayout = (layout) => layout === RECORD_LAYOUT_CHUNKED || layout === RECORD_LAYOUT_COLUMNAR
 /** Bar slots per chunk window: a chunk holds at most this many rows (one per slot). */
 export const CHUNK_ROWS = 512
 /** The interior gap that makes a series a splice (barsIDB SPLICE_GAP_S, the server's BARS_SPLICE_GAP_DAYS). */
@@ -41,11 +54,36 @@ export function chunkable(tf) {
   return Object.prototype.hasOwnProperty.call(TF_SEC, logicTfOf(String(tf)))
 }
 
+/** Days per bar slot of the date-labelled timeframes (M: the shortest month). */
+const TF_DAYS = { D: 1, W: 7, M: 28 }
+/** Is `tf` a date-labelled timeframe whose record is chunked once it holds more than CHUNK_ROWS rows? */
+export function dailyChunkable(tf) {
+  return Object.prototype.hasOwnProperty.call(TF_DAYS, String(tf))
+}
+// label -> day number (the same trading days repeat in every symbol; null for a string that is no day's label)
+const DAY_CACHE_MAX = 60000
+const _days = new Map()
+function _dayOf(label) {
+  if (typeof label !== 'string') return null
+  let d = _days.get(label)
+  if (d === undefined) {
+    d = dayNumberOf(label)
+    if (_days.size >= DAY_CACHE_MAX) _days.clear()
+    _days.set(label, d)
+  }
+  return d
+}
+
 export function chunkSpanSec(tf) {
   return TF_SEC[logicTfOf(String(tf))] * CHUNK_ROWS
 }
 
+/** The chunk a row of time `t` belongs to (NaN for a time the timeframe cannot place). */
 export function chunkIdOf(t, tf) {
+  if (dailyChunkable(tf)) {
+    const d = _dayOf(t)
+    return d == null ? NaN : Math.floor(d / (TF_DAYS[String(tf)] * CHUNK_ROWS))
+  }
   return Math.floor(t / chunkSpanSec(tf))
 }
 
@@ -58,9 +96,19 @@ export function chunkKey(key, id, g) {
 export const chunkRangeLo = (key) => `${key}#`
 export const chunkRangeHi = (key) => `${key}#￿`
 
-/** Can these rows be chunked at all? (every `t` a finite number, strictly ascending) */
-export function rowsChunkable(rows) {
+/** Can these rows be chunked at all? (every `t` a finite number, strictly ascending; with a date-labelled `tf`, every
+ *  `t` the label of a real day, strictly ascending) */
+export function rowsChunkable(rows, tf = null) {
   if (!Array.isArray(rows) || !rows.length) return false
+  if (tf != null && dailyChunkable(tf)) {
+    let prevDay = -Infinity
+    for (let i = 0; i < rows.length; i++) {
+      const d = _dayOf(rows[i]?.t)
+      if (d == null || d <= prevDay) return false
+      prevDay = d
+    }
+    return true
+  }
   let prev = -Infinity
   for (let i = 0; i < rows.length; i++) {
     const t = rows[i]?.t
@@ -121,6 +169,8 @@ export function chunkMeta(id, rows, tf) {
   return meta
 }
 function _chunkMeta(id, rows, tf) {
+  // D / W / M: neither the 60m grid nor the 7-day splice rule is asked of a date-labelled series
+  if (dailyChunkable(tf)) return { id, n: rows.length, t0: rows[0].t, t1: rows[rows.length - 1].t, h: hashRows(rows), og: false, sg: false }
   const sixty = String(tf) === '60' || String(tf) === '60e'
   const ext = String(tf) === '60e'
   let og = false, sg = false, prev = null
@@ -136,10 +186,9 @@ function _chunkMeta(id, rows, tf) {
 /** Rows (ascending) grouped by chunk id: [[id, rows], ...] ascending. */
 export function groupByChunk(rows, tf) {
   const out = []
-  const span = chunkSpanSec(tf)
   let curId = null, cur = null
   for (const r of rows) {
-    const id = Math.floor(r.t / span)
+    const id = chunkIdOf(r.t, tf)
     if (id !== curId) { cur = []; out.push([id, cur]); curId = id }
     cur.push(r)
   }
@@ -149,9 +198,11 @@ export function groupByChunk(rows, tf) {
 /** Would the reader's rules accept what this manifest describes? (the write side's question; see the header) */
 /** `history`: the `@hist` segment's rule instead of the tail's (barsIDB _entryReadable): it expires `maxAgeMs` after its
  *  `createdAt`, and the tail's currentness is not its question. */
-export function manifestReadable(m, { version, tailGapped, history = false, nowMs = Date.now(), maxAgeMs = Infinity }) {
-  if (!m || m.layout !== RECORD_LAYOUT_CHUNKED || !Array.isArray(m.chunks) || !m.chunks.length || !(m.n > 0)) return false
+/** `daily`: a D / W / M manifest: the reader's daily rule instead (its age since `savedAt`, `dailyMaxAgeMs`). */
+export function manifestReadable(m, { version, tailGapped, history = false, nowMs = Date.now(), maxAgeMs = Infinity, daily = false, dailyMaxAgeMs = Infinity }) {
+  if (!m || !isChunkedLayout(m.layout) || !Array.isArray(m.chunks) || !m.chunks.length || !(m.n > 0)) return false
   if (m.v !== version) return false
+  if (daily) return !history && (nowMs - (m.savedAt || 0)) <= dailyMaxAgeMs
   if (history) {
     const born = Number.isFinite(m.createdAt) ? m.createdAt : (m.savedAt || 0)
     if (nowMs - born > maxAgeMs) return false

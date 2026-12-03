@@ -201,7 +201,94 @@ describe('StockChart uses the adaptive loop for its chrome placement', () => {
     expect(effect).toContain('loop.start({ inFrame: true })')
     // the safety net: an effect run inside an animation frame (a flushSync from a frame callback) asks for the NEXT
     // frame; the observer's first delivery comes after this frame's layout and before its paint, and runs it there
-    expect(effect).toMatch(/new ResizeObserver\(\(\) => \{ if \(!loop\.runPendingStart\(\)\) wake\(\) \}\)/)
+    // (2026-12-02, 6c33973dba: the observer also measures the legend and the study stack, and a resize of only those
+    // nudges one pass) its delivery still reads the box first, runs a pending first pass BEFORE anything else wakes, and a
+    // resize of the container itself wakes the loop
+    const obs = effect.slice(effect.indexOf('new ResizeObserver('), effect.indexOf('ro.observe(container)'))
+    expect(obs.length).toBeGreaterThan(0)
+    expect(obs).toMatch(/^new ResizeObserver\(\(entries\) => \{\s*readBox\(\); boxLive = true/)
+    const pending = obs.indexOf('if (loop.runPendingStart()) return')
+    expect(pending).toBeGreaterThan(0)
+    expect(obs.indexOf('wake()')).toBeGreaterThan(pending)
+    expect(obs.indexOf('loop.nudge()')).toBeGreaterThan(pending)
+    expect(obs).toMatch(/e\?\.target === container/)
+    expect(obs).toMatch(/if \(own\) wake\(\); else loop\.nudge\(\)/)
+  })
+
+  // ⚡ (2026-12-01, live open 46709388220: ~53k of ~54k product layout reads in 10 min on an idle 9-chart board were this
+  // pass's container.clientHeight / clientWidth, read at the start of a frame)
+  it('the chrome placement pass reads the container box its ResizeObserver kept, and a data change nudges it', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    const at = src.indexOf('let lastBottom = -1, lastTop = -1, lastRb = null, lastVl = null')
+    const effect = src.slice(at, src.indexOf('}, [showRangeSelector, showVolLegend, verticalLegend', at))
+    const tickSrc = effect.slice(effect.indexOf('const tick = () => {'), effect.indexOf('const loop = createAdaptiveFrameLoop'))
+    expect(tickSrc.length).toBeGreaterThan(1000)
+    // the pass itself reads no container size: only readBox does (in the observer's delivery, or before the first one)
+    expect(tickSrc).not.toMatch(/container\.client(Width|Height)/)
+    expect(effect).toContain('const readBox = () => { box = { w: container.clientWidth || 0, h: container.clientHeight || 0 } }')
+    expect(tickSrc).toContain('const cur = boxLive && box ? box : (readBox(), box)')
+    // a live tick's data change is a nudge (one pass), never a wake (three frames)
+    expect(effect).toContain('s.subscribeDataChanged(nudge)')
+    expect(effect).not.toContain('subscribeDataChanged(wake)')
+  })
+})
+
+describe('nudge(): one measurement for a change that may have moved nothing (2026-12-01)', () => {
+  const idleHarness = (tick) => {
+    const h = harness(tick)
+    h.loop.start()
+    h.frames(IDLE_AFTER_FRAMES + 1)
+    expect(h.loop.isIdle()).toBe(true)
+    return h
+  }
+  it('an idle loop measures ONCE in the next frame and, the signature unchanged, stays on the safety timer', () => {
+    const tick = vi.fn(() => 'still')
+    const h = idleHarness(tick)
+    const before = tick.mock.calls.length
+    h.loop.nudge()
+    expect(h.pendingFrames()).toBe(1)
+    h.frame()
+    expect(tick.mock.calls.length - before).toBe(1)
+    expect(h.loop.isIdle()).toBe(true)
+    expect(h.pendingFrames()).toBe(0)
+    expect(h.pendingTimers()).toBe(1)
+    // a stream of ticks: one measurement each, where wake() cost IDLE_AFTER_FRAMES (the pass, then the frames to settle)
+    const b2 = tick.mock.calls.length
+    for (let i = 0; i < 10; i++) { h.loop.nudge(); h.frame() }
+    expect(tick.mock.calls.length - b2).toBe(10)
+    const b3 = tick.mock.calls.length
+    for (let i = 0; i < 10; i++) { h.loop.wake(); h.frame(); h.frame(); h.frame() }
+    expect(tick.mock.calls.length - b3).toBe(10 * IDLE_AFTER_FRAMES)
+  })
+  it('a changed (or null) signature goes back to every frame, exactly as wake() does', () => {
+    let v = 'a'
+    const tick = vi.fn(() => v)
+    const h = idleHarness(tick)
+    v = 'b'
+    h.loop.nudge()
+    h.frame()
+    expect(h.loop.isIdle()).toBe(false)
+    expect(h.pendingFrames()).toBe(1)
+    let w = 'x'
+    const tick2 = vi.fn(() => w)
+    const h2 = idleHarness(tick2)
+    w = null
+    h2.loop.nudge(); h2.frame()
+    expect(h2.loop.isIdle()).toBe(false)
+  })
+  it('does nothing while the loop already runs every frame, or after stop()', () => {
+    let n = 0
+    const tick = vi.fn(() => String(n++))
+    const h = harness(tick)
+    h.loop.start()
+    h.loop.nudge()
+    expect(h.pendingFrames()).toBe(1)
+    h.loop.stop()
+    h.loop.nudge()
+    expect(h.pendingFrames()).toBe(0)
+    expect(h.pendingTimers()).toBe(0)
   })
 })
 

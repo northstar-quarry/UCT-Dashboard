@@ -51,8 +51,9 @@ def test_the_rail_can_fail_a_served_family_listed_as_a_gap_is_named(monkeypatch)
 
 
 @pytest.mark.parametrize("words,family", [
-    ("plot GDP under the chart", "economic_data"),
-    ("show nonfarm payrolls", "economic_data"),
+    # (lane D2, 2026-12-01) GDP and payrolls are formula reads now (FRED:GDP, FRED:PAYEMS): never a gap
+    ("plot the industry index", "group_index"),
+    ("show the peer group", "group_index"),
     ("color bars by what the headlines say", "news_text"),
     ("count the tweets about it", "news_text"),
 ])
@@ -68,7 +69,10 @@ def test_each_family_is_read_off_the_words(words, family):
                                    # (2026-11-30) E108 serves these to a formula: never called missing
                                    "draw open interest", "mark analyst upgrades", "analyst downgrades",
                                    "the analyst price target", "show institutional ownership", "13F holders",
-                                   "color bars by news sentiment"])
+                                   "color bars by news sentiment",
+                                   # (lane D2, 2026-12-01) the economic series: ECON: (V/U) and FRED: (ALFRED)
+                                   "plot GDP under the chart", "show nonfarm payrolls", "PPI final demand",
+                                   "retail sales", "the ISM PMI", "JOLTS job openings", "M2 money supply"])
 def test_data_UCT_serves_is_never_called_missing(words):
     assert dc.data_gaps_asked(words) == []
 
@@ -88,24 +92,25 @@ def test_a_request_naming_no_registry_series_is_offered_none(monkeypatch):
     from api.services.econ import registry
     monkeypatch.setattr(registry, "search_view", lambda: [])
     assert dc.data_gap_sources("plot GDP") == []
+    # (lane D2, 2026-12-01) GDP is a formula read now: a declined turn asking for it names no gap at all
     out = dc.with_data_gap({"ok": True, "disposition": "unsupported", "reply": "no"}, "plot GDP")
-    assert out["data_gap"]["sources"] == [] and "already reads" not in out["data_gap"]["said"]
+    assert "data_gap" not in out
 
 
 # ─── at the door ────────────────────────────────────────────────────────────
 
 def test_a_declined_turn_names_the_gap_offers_a_source_and_files_the_request(conv, clean_env, model, demand):
     model([declined()])
-    r = conv.converse("plot GDP under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
+    # (lane D2, 2026-12-01) economic data left the gap table (a formula reads it): the gap named here is news text
+    r = conv.converse("color bars by what the headlines say", user_id="u-a", view=empty_view(0), chart=CHART)
     gap = r["data_gap"]
-    assert [f["id"] for f in gap["families"]] == ["economic_data"]
+    assert [f["id"] for f in gap["families"]] == ["news_text"]
     assert gap["filed"] is True
-    assert "UCT has no economic data" in gap["said"] and "filed" in gap["said"]
-    assert gap["sources"] and gap["sources"][0]["symbol"].startswith("ECON:")
-    assert gap["sources"][0]["name"] in gap["said"]
+    assert "UCT has no news headlines" in gap["said"] and "filed" in gap["said"]
+    assert gap["sources"] == []                    # no econ family: no registry series offered
     assert "—" not in gap["said"]                  # no em dash in member words
     d = demand.authoring_demand(7)
-    assert d["data_requests"] == [{"family": "economic_data", "members": 1, "turns": 1,
+    assert d["data_requests"] == [{"family": "news_text", "members": 1, "turns": 1,
                                    "last_day": d["data_requests"][0]["last_day"]}]
 
 
@@ -114,21 +119,21 @@ def test_the_request_is_ranked_by_distinct_members(conv, clean_env, model, deman
         model([declined()])
         conv.converse("plot what the tweets say", user_id=uid, view=empty_view(0), chart=CHART)
     model([declined()])
-    conv.converse("plot GDP", user_id="u-c", view=empty_view(0), chart=CHART)
+    conv.converse("plot the industry index", user_id="u-c", view=empty_view(0), chart=CHART)
     rows = demand.authoring_demand(7)["data_requests"]
     assert [(r["family"], r["members"], r["turns"]) for r in rows] == [
-        ("news_text", 2, 3), ("economic_data", 1, 1)]
+        ("news_text", 2, 3), ("group_index", 1, 1)]
 
 
 def test_the_store_holds_the_family_and_nothing_the_member_wrote(conv, clean_env, model, demand):
     model([declined()])
-    conv.converse("plot GDP ZQXWORD under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
+    conv.converse("plot the tweets ZQXWORD under the chart", user_id="u-a", view=empty_view(0), chart=CHART)
     conn = tel.get_connection()
     try:
         rows = [r[0] for r in conn.execute("SELECT props FROM landing_events WHERE event='converse_turn'")]
     finally:
         conn.close()
-    assert rows and '"data_request":"economic_data"' in rows[-1]
+    assert rows and '"data_request":"news_text"' in rows[-1]
     assert "ZQXWORD" not in rows[-1].upper()
 
 

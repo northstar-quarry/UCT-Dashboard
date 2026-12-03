@@ -36,8 +36,11 @@ import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
 import useSWR from 'swr'
-import { useWorkspace } from '../WorkspaceContext'
+import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
@@ -56,6 +59,7 @@ import { TXN_SOUND_OPTIONS, txnClampLines, txnSettingsFor, txnWidgetStyleVars } 
 import { categoriesLabel, cleanCategories, cleanPresets, coverageNotice, dayLabel, dayRequest, feedHealth, groupRelated, searchNeedles,
   liveStatus, presetPatch, presetSnapshot, quoteSymbols, viewHealth, visibleItems } from './tradeExchangeNewsModel'
 import useTradeExchangeNewsDay from './useTradeExchangeNewsDay'
+import { createQuoteStore } from './tradeExchangeNewsQuotes'
 import * as library from '../../../lib/tradeExchangeNewsLibrary'
 import { sendHeadlineToNotebook } from '../../../lib/tradeExchangeNewsNotebook'
 import styles from './TradeExchangeNewsWidget.module.css'
@@ -85,12 +89,14 @@ const NEAR_END_PX = 900
 const AGENT_DOOR_TEXT_MAX = 80
 
 export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, defaultView = 'feed' }) {
-  const { groupSyms, setGroupSym } = useWorkspace()
-  const linkedSym = groupSyms?.[color] || null
+  const { setGroupSym } = useWorkspace()
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const linkedSym = useLinkedSym(color) || null
   const feed = useSyncExternalStore(NEED.subscribe, NEED.read)
 
   // ── settings (per-widget, the News & Catalysts pattern) ──
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(() => txnSettingsFor(opts?.settings, placedTheme),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,9 +174,11 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
 
   // ── daily-performance ticker colours: the shared, pooled price stream, for a
   //    BOUNDED set (the newest loaded rows' distinct symbols). The headline never waits. ──
+  // ⚡ (2026-12-02, the board at rest) read by <QuoteFeed> into this widget's own store, never in this render: a quote
+  // tick re-renders no part of the widget but the headline whose ticker tone it moved (tradeExchangeNewsQuotes)
   const quotesUsed = settings.tickerColorMode === 'performance'
   const quoteSyms = useMemo(() => (quotesUsed ? quoteSymbols(rows) : []), [rows, quotesUsed])
-  const { prices, staleSymbols } = useRealtimePrices(quoteSyms)
+  const [quotes] = useState(createQuoteStore)
 
   // ── new-headline highlight + sound (seeded, never flashes history) ──
   const seenRef = useRef(null)
@@ -249,9 +257,20 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   // what the reader is looking at; live arrivals follow the auto-follow rule.
   const anchorNext = useRef(false)
   const prevRef = useRef({ topSeq, height: 0, count: rows.length, anchor: null })
+  const { hasNewer: newerAbove } = day
   useLayoutEffect(() => {
     const el = listRef.current
     const prev = prevRef.current
+    // ⚡ (2026-12-02, the board at rest; speed rig 46922771273 at 4x: ~10 ms of every second in this effect's reads) the
+    // live edge FOLLOWED, nothing loading above: an arriving headline simply lands on top, and nothing here would move
+    // the list, so it reads NO layout (scrollHeight and two boxes were a forced layout of the whole board per arrival).
+    // What the reads were keeping (the height and the top row's place) is needed only once the list stops following
+    // or rows load above, and both re-run this effect first (`following` and `newerAbove` are its inputs): so the
+    // record is marked unmeasured, and an unmeasured record never adjusts the scroll.
+    if (el && following && !newerAbove && !anchorNext.current) {
+      prevRef.current = { topSeq, height: 0, count: rows.length, anchor: null }
+      return
+    }
     if (el) {
       const height = el.scrollHeight
       // the first row on screen and where it sits: what a prepend must not move
@@ -273,7 +292,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
       }
       prevRef.current = { topSeq, height, count: rows.length, anchor: rowTop(topSeq) }
     }
-  }, [topSeq, rows, following])
+  }, [topSeq, rows, following, newerAbove])
   // A new date, time or filter starts at its top.
   const viewKey = `${day.allHistory ? 'all' : day.dateKey}|${day.at || ''}|${JSON.stringify(dayReq)}`
   useLayoutEffect(() => {
@@ -282,14 +301,64 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
     setPending(0)
   }, [viewKey])
   // Continuous scrolling: the next step of the day loads before the reader reaches it.
+  // ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: 76 ms of this check per timeframe press, with nothing scrolled)
+  // ITS OWN FOUR PARTS, not `day`: the day hook returns a NEW object on every render, so the check was a new function on
+  // every render and the effect below ran after EVERY render of the tape (a preferences save, a tick of the feed's
+  // state), each time reading scrollTop / clientHeight / scrollHeight: a forced layout of the board with nothing new
+  // to check. Now it runs when the list's length, an end or the cursor moved, and on a scroll.
+  const { hasOlder, hasNewer, loadOlder, loadNewer } = day
+  const loadNear = useCallback((end) => {
+    if (end === 'older') { if (hasOlder) loadOlder() } else if (hasNewer) { anchorNext.current = true; loadNewer() }
+  }, [hasOlder, hasNewer, loadOlder, loadNewer])
+  // ⚡ (2026-12-02, speed rig 46967344880 at 4x CPU: 64 ms per timeframe press in this list's scroll handler, reading
+  // scrollTop / clientHeight / scrollHeight on a scroll event the press itself caused, nobody scrolling) WHERE THE
+  // READER IS COMES FROM THE BROWSER, NOT FROM A READ: two zero-height edges, one first and one last in the list, watched
+  // by IntersectionObservers rooted at the list. The browser works out what they cross as part of the frame it paints
+  // anyway, so a scroll (the reader's or a relayout's) costs no forced layout and runs no handler. The edges: the top
+  // one within 3 px of the list's top = the reader is at the top (follows the live edge); either edge within
+  // NEAR_END_PX of the view = load that end's next step. Without IntersectionObserver the old measured check stays.
+  const hasIO = typeof IntersectionObserver !== 'undefined'
+  const topEdgeRef = useRef(null)
+  const endEdgeRef = useRef(null)
+  const nearIO = useRef(null)
+  const loadNearRef = useRef(loadNear)
+  useLayoutEffect(() => { loadNearRef.current = loadNear }, [loadNear])
+  useEffect(() => {
+    const root = listRef.current
+    const top = topEdgeRef.current
+    const end = endEdgeRef.current
+    if (!hasIO || !root || !top || !end) return undefined
+    // an edge with no width is not laid out (its board is hidden): nobody is near anything there
+    const shown = (e) => e.boundingClientRect.width > 0
+    const near = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting && shown(e)) loadNearRef.current(e.target === end ? 'older' : 'newer')
+    }, { root, rootMargin: `${NEAR_END_PX}px 0px` })
+    const atTopIO = new IntersectionObserver((entries) => {
+      const e = entries[entries.length - 1]
+      if (!shown(e)) return
+      setAtTop(e.isIntersecting)
+      if (e.isIntersecting) setPending(0)
+    }, { root, rootMargin: '3px 0px 0px 0px' })
+    near.observe(top)
+    near.observe(end)
+    atTopIO.observe(top)
+    nearIO.current = near
+    return () => { near.disconnect(); atTopIO.disconnect(); nearIO.current = null }
+  }, [hasIO])
   const nearEnds = useCallback((el) => {
     if (!el) return
-    if (day.hasOlder && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END_PX) day.loadOlder()
-    if (day.hasNewer && el.scrollTop < NEAR_END_PX) { anchorNext.current = true; day.loadNewer() }
-  }, [day])
-  // ...and keeps loading while what is loaded does not fill the list.
+    if (hasOlder && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END_PX) loadNear('older')
+    if (hasNewer && el.scrollTop < NEAR_END_PX) loadNear('newer')
+  }, [hasOlder, hasNewer, loadNear])
+  // ...and keeps loading while what is loaded does not fill the list. An edge still in reach after a step landed
+  // crosses nothing, so the observer would stay silent: observing it afresh asks the browser for its place again
+  // (answered with the next frame, no read here).
   // (cursorKey: an All-history step that found nothing in its budget still asks for the next)
-  useEffect(() => { nearEnds(listRef.current) }, [rows.length, day.hasOlder, day.hasNewer, day.cursorKey, nearEnds])
+  useEffect(() => {
+    const io = nearIO.current
+    if (!io) { nearEnds(listRef.current); return }
+    for (const t of [topEdgeRef.current, endEdgeRef.current]) if (t) { io.unobserve(t); io.observe(t) }
+  }, [rows.length, day.hasOlder, day.hasNewer, day.cursorKey, nearEnds])
   const onScroll = useCallback((e) => {
     const top = e.currentTarget.scrollTop < 4
     setAtTop(top)
@@ -429,7 +498,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   // The search's hits, marked in every shown headline. Memoised on the (debounced) query,
   // so a live arrival never re-renders the rows already on screen.
   const needles = useMemo(() => { const n = searchNeedles(query); return n.length ? n : null }, [query])
-  const rowProps = { linkedSym, onSym, colorMode: settings.tickerColorMode, prices, staleSymbols, quotesUsed, needles,
+  const rowProps = { linkedSym, onSym, colorMode: settings.tickerColorMode, quotes, needles,
     provisional: feed.provisional, clampLines, onToggleExpand, showCategory: settings.showCategory !== 'off',
     onToggleGroup, onActions, onExplain, onCloseExplain: closeExplain, onSave }
   const renderRow = (it, extra) => (
@@ -467,6 +536,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
 
   return (
     <div ref={rootRef} className={`${styles.root} ${settings.density === 'compact' ? styles.compact : styles.comfortable}`} style={rootStyle}>
+      <QuoteFeed syms={quoteSyms} store={quotes} />
       {settingsOpen && (
         <NewsSettingsPanel
           title="News settings"
@@ -701,9 +771,10 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
         </button>
       )}
 
-      <div ref={listRef} className={`${styles.list}${day.loading && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={onScroll}
-        aria-busy={day.loading || day.loadingMore || undefined}
+      <div ref={listRef} className={`${styles.list}${(day.loading || day.refreshing) && rows.length ? ' ' + styles.listBusy : ''}`} onScroll={hasIO ? undefined : onScroll}
+        aria-busy={day.loading || day.refreshing || day.loadingMore || undefined} data-from-memory={day.fromMemory ? '1' : undefined}
         aria-label={`Headlines, ${viewLabel}${day.at ? ` from ${day.at} ET` : ''}`}>
+        <div ref={topEdgeRef} data-edge="top" aria-hidden="true" />
         {unavailable && (
           <div className={styles.empty}>{status.title}</div>
         )}
@@ -752,6 +823,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
               : `Start of ${dayLabel(day.dateKey, day.todayKey)}${day.meta?.first_day === day.dateKey && day.meta?.first_day_partial ? ' (the UCT News archive began here)' : ''}`}
           </div>
         )}
+        <div ref={endEdgeRef} data-edge="end" aria-hidden="true" />
       </div>
       {/* Date and time controls only: the count and the notes live in the LIVE popover. */}
       {!unavailable && (
@@ -765,6 +837,15 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
       </div>
     </div>
   )
+}
+
+/** The widget's price stream, rendering nothing: it holds the newest quotes in `store` (read by the rows that render
+ *  after it) and tells the headlines once committed; only a headline whose ticker tone moved renders again. */
+function QuoteFeed({ syms, store }) {
+  const { prices, staleSymbols } = useRealtimePrices(syms)
+  store.prime(prices, staleSymbols)
+  useLayoutEffect(() => { store.publish() })
+  return null
 }
 
 function footerCount(filtered, total, all) {

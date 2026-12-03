@@ -88,12 +88,44 @@ def _set_manifest(m: dict) -> None:
 
 def load_local() -> bool:
     """The manifest already on this volume (a restart serves at once). False when there is none."""
+    path = local_dir() / "manifest.json"
     try:
-        m = json.loads((local_dir() / "manifest.json").read_text(encoding="utf-8"))
+        mt = os.stat(path).st_mtime_ns
+        m = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     _set_manifest(m)
+    _seen["mtime"] = mt
     return True
+
+
+#: ⛔ EVERY PROCESS FOLLOWS THE VOLUME'S MANIFEST WITHIN SECONDS (2026-12-01). A sync in ONE process (or a side
+#: process) writes the volume copy, and every other process kept its old manifest until its own 15-minute tick: after
+#: six tickers were retired at 21:30Z the worker kept serving ADP's rebuilt history (from its in-memory series cache)
+#: as immutable, and bars-api's 14 processes answered with different epochs. Each reader now stats the manifest at
+#: most every `_MTIME_CHECK_S` and reloads it when its mtime moved. Rails: tests/test_bars_rebuild_mtime_reload.py.
+_MTIME_CHECK_S = 2.0
+_seen = {"mtime": None, "checked": 0.0}
+
+
+def _fresh() -> None:
+    """Reload the volume's manifest when another process (or a side process) wrote a newer one. Never raises."""
+    if not enabled():
+        return
+    now = time.monotonic()
+    if now - _seen["checked"] < _MTIME_CHECK_S:
+        return
+    _seen["checked"] = now
+    try:
+        mt = os.stat(local_dir() / "manifest.json").st_mtime_ns
+    except OSError:
+        return
+    if mt == _seen["mtime"]:
+        return
+    if _seen["mtime"] is None and _state["loaded"]:
+        _seen["mtime"] = mt                  # a state set without the file (a sync in flight, a test): adopt the stamp
+        return
+    load_local()
 
 
 def _rev(sym: str, revs=None, version=None) -> int:
@@ -145,6 +177,10 @@ def sync(client=None, bucket: Optional[str] = None) -> dict:
                 out["removed"] += 1
         _write_atomic(local_dir() / "manifest.json", json.dumps(m).encode("utf-8"))
         _set_manifest(m)
+        try:
+            _seen["mtime"] = os.stat(local_dir() / "manifest.json").st_mtime_ns
+        except OSError:
+            pass
         out.update(ok=True, version=version, symbols=len(syms))
         # one line per successful sync (a success used to log nothing, so a boot that was still downloading read like
         # one that never started: 2026-12-01 on the worker)
@@ -177,6 +213,7 @@ def start_background_sync() -> None:
 
 
 def active(ticker: str) -> bool:
+    _fresh()
     if not enabled() or not _state["loaded"]:
         return False
     return str(ticker or "").upper() in _state["symbols"]
@@ -194,6 +231,7 @@ def vouches(ticker: str) -> bool:
     answer this process cannot vouch for is never marked cacheable (`routers/bars.serve_bars_history`)."""
     if not enabled():
         return True
+    _fresh()
     if not _state["loaded"]:
         return False
     if str(ticker or "").upper() in _state["symbols"]:
@@ -271,6 +309,7 @@ def apply(ticker: str, bars: list, tf: str, head: bool = False) -> Optional[list
 def history_epoch(ticker: str, tf: str) -> int:
     """What to add to `ticker`'s served history_rev at `tf`: the manifest version's epoch while its rebuilt
     history is served, else 0."""
+    _fresh()
     if str(tf).upper() not in DATE_TFS or not enabled() or not _state["loaded"]:
         return 0
     sym = str(ticker or "").upper()

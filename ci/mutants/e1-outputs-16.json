@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E1 item 2 (e1/outputs-16): an indicator holds sixteen columns, not eight (GMMA's twelve lines were refused at output:limit). The contract number and the create op's maxItems are one number; the add door refuses the seventeenth; the server door counts against the same number. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "O1",
+   "mutant": "contract: the limit back at eight",
+   "file": "app/src/components/chart/builder/authoring/patchSchema.json",
+   "from": "\"maxOps\": 12, \"maxOutputs\": 16,",
+   "to": "\"maxOps\": 12, \"maxOutputs\": 8,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/outputLimit16.test.js",
+   "expectRed": "is one number in the contract"
+  },
+  {
+   "id": "O2",
+   "mutant": "contract: the create op still capped at eight lines (GMMA refused at the shape check)",
+   "file": "app/src/components/chart/builder/authoring/patchSchema.json",
+   "from": "\"outputs\": { \"type\": \"array\", \"minItems\": 1, \"maxItems\": 16,",
+   "to": "\"outputs\": { \"type\": \"array\", \"minItems\": 1, \"maxItems\": 8,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/outputLimit16.test.js",
+   "expectRed": "GMMA: twelve lines apply"
+  },
+  {
+   "id": "O3",
+   "mutant": "browser: add_output admits one past the limit",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "    if (st.model.rows.length >= PATCH_LIMITS.maxOutputs) throw err('output:limit', `At most ${PATCH_LIMITS.maxOutputs} outputs.`)",
+   "to": "    if (st.model.rows.length > PATCH_LIMITS.maxOutputs) throw err('output:limit', `At most ${PATCH_LIMITS.maxOutputs} outputs.`)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/outputLimit16.test.js",
+   "expectRed": "the seventeenth is refused at output:limit"
+  },
+  {
+   "id": "O4",
+   "mutant": "server: the door counts one column past the limit as fitting",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if len(keys) + len(extra) > MAX_OUTPUTS:",
+   "to": "    if len(keys) + len(extra) > MAX_OUTPUTS + 1:",
+   "rail": "python -m pytest tests/test_converse_browser_limits.py -q",
+   "expectRed": "test_what_fits_still_passes"
+  },
+  {
+   "id": "O5",
+   "mutant": "server: the contract read back at eight (the server's own number)",
+   "file": "app/src/components/chart/builder/authoring/patchSchema.json",
+   "from": "\"maxOps\": 12, \"maxOutputs\": 16,",
+   "to": "\"maxOps\": 12, \"maxOutputs\": 12,",
+   "rail": "python -m pytest tests/test_converse_browser_limits.py -q",
+   "expectRed": "test_the_limit_is_sixteen_and_the_create_schema_agrees"
+  }
+ ]
+}

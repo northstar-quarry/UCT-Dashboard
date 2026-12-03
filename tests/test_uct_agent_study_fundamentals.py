@@ -31,6 +31,10 @@ from api.services.uct_agent.study.datasets import fundamentals as F
 from api.services.uct_agent.study.ops import periods as OP
 from api.services.uct_agent.study.store import STORE
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 NOW = datetime(2026, 11, 25, 18, 0, tzinfo=T.ET)
 SYM = "AAA"
 
@@ -128,6 +132,7 @@ def world(monkeypatch):
     w = World()
     for name in ENVS:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(catalog.DATASETS_ENV, f"{F.QUARTERLY},{F.ANNUAL}")     # the list fails closed (2026-12-01)
     monkeypatch.setenv(gw.DATA_ENV, "1")
     monkeypatch.setenv(gw.KINDS_ENV, f"fundamentals,{skinds.RUN_KIND}")      # the datasets inherit `fundamentals`
     monkeypatch.setenv(PR.PIT_ENABLED_ENV, "1")
@@ -420,7 +425,7 @@ def test_negative_bases_in_a_plan_are_blank_and_counted(world):
 
 # ── honest refusals; validator ────────────────────────────────────────────────────────────────────────────────
 
-def test_validator_bounds(world):
+def test_validator_bounds(world, monkeypatch):
     def why(**args):
         base = {"ds": F.QUARTERLY, "symbols": [SYM], "fields": ["revenue"], "last": 8}
         plan = {"v": 1, "nodes": [{"id": "n1", "op": "read_periods", "args": {**base, **args}}], "show": {"tables": ["$n1"]}}
@@ -432,6 +437,9 @@ def test_validator_bounds(world):
     assert "one to 4" in why(symbols=["A", "B", "C", "D", "E"])
     assert "valid ticker" in why(symbols=["not a ticker!"])
     assert "1 to 24" in why(last=25) and "1 to 12" in why(ds=F.ANNUAL, last=13)
+    # 2026-12-01 (AUDIT-1): an UNLISTED dataset is refused by the access check before its ops are looked at
+    assert "isn't available for studies" in why(ds="price.daily")
+    monkeypatch.setenv(catalog.DATASETS_ENV, f"{F.QUARTERLY},{F.ANNUAL},price.daily")
     assert "unknown period dataset" in why(ds="price.daily")
     plan = eight_quarters(["revenue"])
     plan["nodes"][1]["args"]["basis"] = "mom"

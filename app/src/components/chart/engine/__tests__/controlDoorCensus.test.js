@@ -741,6 +741,13 @@ describe('the control-door census — how many doors, and whether an eighth exis
        'a freshly authored formula has no legacy:<id> to revive. ⛔ IT ADDRESSES THE ' +
        'STORE\'S id, never draftDefId()\'s — the server mints the real one, and an ' +
        'instance naming the draft would be dropped exactly as before'],
+      ['app/src/components/chart/IndicatorPalette.jsx',
+       '⭐ NEW AT CREATE INDICATOR UI PART 2 (2026-12-02) — the Ctrl/Cmd+K search palette. Its "On this chart" ' +
+       'section lists every live instance by pane, and its Remove (and the Delete key on a highlighted row) is ' +
+       'removeInstance on THAT instanceId, the same door and the same reason as the legend chip Delete: two ' +
+       'RSIs are two rows, and removing one must leave its sibling drawing. Its Edit is not a door: it hands the ' +
+       'instanceId to the chip own settings opener (StockChart handleChipSettings), where the dialog writes. ' +
+       'Every catalogue row goes through toggledRow, imported from the library dialog, never a second recipe'],
       ['app/src/components/chart/builder/conversationSave.js',
        '⭐ NEW AT P2 (slice ui) — the conversational authoring save (ConverseBox). The SAME ' +
        'order as BuilderSheet.save(): validate → saveUserDefinition → installUserDefinitions ' +

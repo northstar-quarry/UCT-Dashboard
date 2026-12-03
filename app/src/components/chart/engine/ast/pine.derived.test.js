@@ -341,6 +341,8 @@ describe('🔴 the two that CANNOT be expressed, and say so by name', () => {
     sessionLow: 'no Pine name collides — the running regular-session low; Pine spells it with a var',
     openingRangeHigh: 'no Pine name collides — the first N minutes\' high, frozen; Pine spells it with a var',
     openingRangeLow: 'no Pine name collides — the first N minutes\' low, frozen; Pine spells it with a var',
+    // (E1, 2026-12-02: `cummax` / `cummin` / `cumSince` open no `ta.` door: each is in `PINE_INEXPRESSIBLE`, refused
+    // for a screen by name and served on the host lane only, the `cum` pair.)
   })
 
   it('⛔⛔ EVERY declared name, offered under `ta.` — a door that OPENS lands RED', () => {
@@ -510,7 +512,9 @@ describe('🔴 the two that CANNOT be expressed, and say so by name', () => {
     const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
     const HOST_SPELLING = { valuewhenOccurrence: 'ta.valuewhen(close > open, volume, 1)',
       // e95 unit 2: the anchored VWAP is reached only through Pine's `ta.vwap(source, anchor[, stdev_mult])`
-      vwapAnchor: 'ta.vwap(hlc3, close > open)' }
+      vwapAnchor: 'ta.vwap(hlc3, close > open)',
+      // E1 (2026-12-02): the anchored running total takes its condition as the second argument
+      cumSince: 'cumSince(volume, close > open)' }
     // ...and its band leg only through the three-value form, which is a statement, not a plot argument
     const HOST_BODY = { vwapAnchorDev: '[m, u, l] = ta.vwap(hlc3, close > open, 1)\nplot(u)' }
     for (const name of collisions) {

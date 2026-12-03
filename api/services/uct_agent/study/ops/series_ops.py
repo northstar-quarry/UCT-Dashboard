@@ -17,7 +17,7 @@ from api.services.uct_agent.study import conditions as C
 from api.services.uct_agent.study import series as S
 from api.services.uct_agent.study import today as T
 from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
-                                              one_source, read_source, register_op)
+                                              one_source, read_source, reads_nothing, register_op)
 
 SERIES_IN = (SERIES_REF, "series")
 MAX_LAST = 60
@@ -313,7 +313,7 @@ def _compare(inputs: dict, a: dict, ctx: dict) -> Result:
         then_d = T.on_or_before(cal, then_d)
     else:
         then_d = T.resolve(a["then"], info["today"], cal)
-    spec = catalog.registry().get(b.meta.get("ds"))
+    spec = catalog.resolve(b.meta.get("ds"))
     labels = {f.key: f.label for f in spec.fields()} if spec else {}
     rows, missing, notes = [], 0, []
     for f in _field(b):
@@ -476,9 +476,12 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
                         meta=_merge_meta(s, at)), counts=counts)
 
 
-register_op(OpSpec("read", {"s": SERIES_IN}, "series", _read, _read_args))
+register_op(OpSpec("read", {"s": SERIES_IN}, "series", _read, _read_args, reads=reads_nothing))
 register_op(OpSpec("find", {"*": (SERIES_REF1, "series")}, "events", _find, _find_args, n_inputs=(1, 4),
-                   check_node=_find_node))
-register_op(OpSpec("values_at", {"s": SERIES_IN, "at": ("events", "table")}, "table", _values_at, _gap_arg))
-register_op(OpSpec("compare", {"b": SERIES_IN}, "table", _compare, _compare_args, arg_refs=_compare_refs))
-register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward, _forward_args))
+                   check_node=_find_node, reads=reads_nothing))
+register_op(OpSpec("values_at", {"s": SERIES_IN, "at": ("events", "table")}, "table", _values_at, _gap_arg,
+                   reads=reads_nothing))
+register_op(OpSpec("compare", {"b": SERIES_IN}, "table", _compare, _compare_args, arg_refs=_compare_refs,
+                   reads=reads_nothing))
+register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward, _forward_args,
+                   reads=reads_nothing))

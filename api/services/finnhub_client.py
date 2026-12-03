@@ -68,6 +68,10 @@ called out for `sync._locks` / `recent_orders._last_poll` etc. in the
 broker-sync "SINGLE-PROCESS assumptions" section of CLAUDE.md. A durable
 (DB- or Redis-backed) budget would be required at that point; out of scope
 here.
+⭐ 2026-12-01: that point came (web's jobs process, `WEB_WORKERS` > 1). While web
+runs several processes the bucket and the cooldown are ONE table in /dev/shm that
+every process in the container shares (`_SharedBudget`, below); the forbidden-
+endpoint cache and the denial counter stay per process.
 """
 from __future__ import annotations
 
@@ -139,6 +143,142 @@ _fh_bucket_denied_total = 0
 _FH_WS_RESERVE_TOKENS = 10.0
 
 
+# ── ONE budget across web's processes (2026-12-01) ───────────────────────────────────────────────────────────────
+# The bucket and the 429 cooldown above are per PROCESS. Since web runs more than one (the non-serving jobs process,
+# `api/services/jobs_split.py`; `WEB_WORKERS` > 1, `web_roles`), each process would spend the whole account share on
+# its own: moving the calendar enrichment re-warm (80+ symbols x 3 Finnhub calls) to the jobs process would DOUBLE
+# web's Finnhub traffic. So while web runs several processes, the bucket and the cooldown live in ONE small table every
+# process in the container maps (`/dev/shm`, gone with the container): the same refill rate, the same capacity, one
+# spend. Any failure to use it (no /dev/shm, a lock or I/O error) falls back to this process's own bucket, i.e. to the
+# behaviour before; a single process never uses it. `FINNHUB_SHARED_BUDGET=0` turns it off; `FINNHUB_BUDGET_PATH`
+# names the table (tests, an operator's own tmpfs).
+# The DENIAL counter stays per process on purpose: it is a caller's "was MY window shed" signal (calendar enrichment).
+import struct as _struct
+
+_SHARED_MAGIC = b"UCTFH001"
+_SHARED = _struct.Struct("<8sddd")       # magic, tokens, refilled-at (wall clock), cooldown-until (wall clock)
+_SHM_DIR = "/dev/shm"
+
+
+def _several_processes() -> bool:
+    if os.environ.get("WEB_JOBS_PROCESS", "") == "1":
+        return True
+    try:
+        return int(str(os.environ.get("WEB_WORKERS", "1")).strip() or 1) > 1
+    except ValueError:
+        return False
+
+
+def shared_budget_path() -> str | None:
+    """Where the shared table lives, or None: this process keeps its own bucket."""
+    if os.environ.get("FINNHUB_SHARED_BUDGET", "1").strip() == "0":
+        return None
+    explicit = os.environ.get("FINNHUB_BUDGET_PATH", "").strip()
+    if explicit:
+        return explicit
+    if os.environ.get("PYTEST_CURRENT_TEST"):    # tests never share the container's real table
+        return None
+    if not _several_processes() or not os.path.isdir(_SHM_DIR):
+        return None
+    return _SHM_DIR + "/uct-web-finnhub-budget.tbl"
+
+
+class _SharedBudget:
+    """The bucket + cooldown in a 32-byte file, read-modify-written under a thread lock AND an exclusive file lock
+    (flock; msvcrt on Windows). A process that dies holding it releases it with the process. A file whose header does
+    not match (new, torn, foreign) starts FULL, exactly like a process's own bucket at boot."""
+
+    def __init__(self, path: str, clock=_time.time):
+        self.path = path
+        self.clock = clock
+        self._tlock = threading.Lock()
+        self._fd = None
+
+    def _open(self) -> int:
+        if self._fd is None:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            self._fd = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+        return self._fd
+
+    def _lock(self, fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+
+    def _unlock(self, fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+    def _update(self, fn):
+        """fn(tokens, refilled_at, cooldown_until, now) -> (result, tokens, refilled_at, cooldown_until). None on any
+        error (the caller falls back to its own bucket)."""
+        try:
+            with self._tlock:
+                fd = self._open()
+                self._lock(fd)
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    raw = os.read(fd, _SHARED.size)
+                    now = self.clock()
+                    if len(raw) == _SHARED.size and _SHARED.unpack(raw)[0] == _SHARED_MAGIC:
+                        _m, tokens, at, cool = _SHARED.unpack(raw)
+                    else:
+                        tokens, at, cool = _FH_RATE_LIMIT_PER_MIN, now, 0.0
+                    result, tokens, at, cool = fn(tokens, at, cool, now)
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    os.write(fd, _SHARED.pack(_SHARED_MAGIC, tokens, at, cool))
+                    return (result,)
+                finally:
+                    self._unlock(fd)
+        except Exception as exc:  # noqa: BLE001 - a broken table must never stop a Finnhub call path
+            _logger.warning("Finnhub shared budget unavailable (%s): this process's own bucket", _safe_exc(exc))
+            return None
+
+    def take(self, reserve: float = 0.0):
+        """True / False like `_fh_take_token`, None when the table cannot be used."""
+        def fn(tokens, at, cool, now):
+            elapsed = max(0.0, now - at)                 # a wall clock that stepped back refills nothing
+            tokens = min(_FH_RATE_LIMIT_PER_MIN, tokens + elapsed * (_FH_RATE_LIMIT_PER_MIN / 60.0))
+            if tokens >= 1.0 + reserve:
+                return True, tokens - 1.0, now, cool
+            return False, tokens, now, cool
+        out = self._update(fn)
+        return None if out is None else out[0]
+
+    def note_cooldown(self, seconds: float) -> bool:
+        out = self._update(lambda t, a, c, now: (True, t, a, max(c, now + seconds)))
+        return out is not None
+
+    def in_cooldown(self):
+        out = self._update(lambda t, a, c, now: (now < c, t, a, c))
+        return None if out is None else out[0]
+
+
+_shared_budget: "_SharedBudget | None" = None
+_shared_budget_lock = threading.Lock()
+
+
+def _shared():
+    """This process's handle on the shared table, or None (a single process, or switched off)."""
+    global _shared_budget
+    path = shared_budget_path()
+    if path is None:
+        return None
+    with _shared_budget_lock:
+        if _shared_budget is None or _shared_budget.path != path:
+            _shared_budget = _SharedBudget(path)
+        return _shared_budget
+
+
 def _fh_take_token(reserve: float = 0.0, count_denial: bool = True) -> bool:
     """Non-blocking token-bucket check. True = a call may proceed now and one
     token was consumed; False = the process-wide Finnhub budget for this
@@ -150,6 +290,14 @@ def _fh_take_token(reserve: float = 0.0, count_denial: bool = True) -> bool:
     WS" for why a WS self-yield must not look like REST distress.
     """
     global _fh_bucket_tokens, _fh_bucket_updated, _fh_bucket_denied_total
+    sb = _shared()
+    if sb is not None:
+        ok = sb.take(reserve)
+        if ok is not None:                       # None: the table failed, this process's own bucket answers
+            if not ok and count_denial:
+                with _fh_bucket_lock:
+                    _fh_bucket_denied_total += 1
+            return ok
     with _fh_bucket_lock:
         now = _time.monotonic()
         elapsed = max(0.0, now - _fh_bucket_updated)
@@ -185,7 +333,10 @@ def fh_in_cooldown() -> bool:
     """True if a prior 429 (from ANY source — REST or WS) has the shared
     reactive cooldown engaged right now. Non-blocking."""
     with _fh_cooldown_lock:
-        return _time.monotonic() < _fh_cooldown_until
+        if _time.monotonic() < _fh_cooldown_until:
+            return True
+    sb = _shared()                               # a 429 another web process received backs this one off too
+    return bool(sb is not None and sb.in_cooldown())
 
 
 def fh_note_429(source: str = "rest") -> None:
@@ -197,6 +348,9 @@ def fh_note_429(source: str = "rest") -> None:
     global _fh_cooldown_until
     with _fh_cooldown_lock:
         _fh_cooldown_until = _time.monotonic() + _FH_COOLDOWN_SECONDS
+    sb = _shared()
+    if sb is not None:
+        sb.note_cooldown(_FH_COOLDOWN_SECONDS)
     _logger.warning("Finnhub 429 (%s) — shared cooldown engaged for %ss", source, _FH_COOLDOWN_SECONDS)
 
 

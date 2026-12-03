@@ -84,6 +84,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 import { act } from '@testing-library/react'
 import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
+import { owedFitsPending } from './useRowLadder'
 
 // count layout reads of the two properties the fit checks use
 const READS = { n: 0, on: false }
@@ -118,6 +119,23 @@ for (const [label, slots] of [['the one-row ladder (/charts integrated header)',
   })
 }
 
+// ⚡ (2026-12-02, speed rig 46922771273 at 4x CPU: the one-row ladder's fit was read inside the commit of 40 of 72 timeframe
+// presses, one forced layout of the whole board each, 160-230 ms) a TIMEFRAME press reads no layout in its commit: the
+// strip's new active button is measured in the next frame, before its paint (useRowLadder `measureKey`)
+test('(red first) the one-row ladder: a timeframe press reads no layout in its commit; the frame measures it', () => {
+  const slots = { identityDragClass: 'drag' }
+  let view
+  readsOn(() => { view = render(<ChartPane sym="NVDA" tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />) })
+  const frames = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
+  try {
+    const inCommit = readsOn(() => { view.rerender(<ChartPane sym="NVDA" tf="5" onSymbolChange={noop} onTfChange={noop} slots={slots} />) })
+    expect(inCommit, 'layout read inside the timeframe press commit').toBe(0)
+    const inFrame = readsOn(() => { act(() => { frames.splice(0).forEach((cb) => cb(0)) }) })
+    expect(inFrame, 'NON-VACUITY: the strip changed, so the frame measures the row').toBeGreaterThan(0)
+  } finally { raf.mockRestore() }
+})
+
 // ⚡ (2026-12-01, the owner's session: the ladder's frame callback spent 3.9 s in forced layout on a board of many panes)
 // a pane on a HIDDEN layer (a double-buffer shadow, a kept board) reads no layout for a switch, in its commit or its frame;
 // it is fitted in idle time, or on the show before the paint
@@ -143,7 +161,8 @@ test('(red first) a hidden layer pane: a switch reads no layout in the commit or
       frames.splice(0).forEach((cb) => cb(0))
     })
     expect(switched, 'a hidden pane read layout for its header in a commit or a frame').toBe(0)
-    expect(idles.length, 'NON-VACUITY: the fit is owed to idle time').toBeGreaterThan(0)
+    // (2026-12-01) owed to the post-paint batch (useRowLadder OWED_FIT_QUIET_MS), no longer to an idle callback
+    expect(owedFitsPending(), 'NON-VACUITY: the fit is owed').toBeGreaterThan(0)
     // the show: the owed fit runs before the paint
     READS.n = 0; READS.on = true
     await act(async () => { vis.set('visible'); await Promise.resolve() })

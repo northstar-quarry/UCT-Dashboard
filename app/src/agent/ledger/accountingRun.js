@@ -30,7 +30,7 @@ function sideOf(id) {
   if (!id) return null
   let s = SIDE.get(id)
   if (!s) {
-    s = { labels: new Map(), reasons: new Map(), remainder: [], shadow: [], dropped: false, view: null }
+    s = { labels: new Map(), reasons: new Map(), remainder: [], shadow: [], dropped: false, view: null, undid: new Map() }
     SIDE.set(id, s)
     while (SIDE.size > SIDE_KEEP) SIDE.delete(SIDE.keys().next().value)
   }
@@ -200,13 +200,35 @@ function accountingNow(row0) {
   const side = sideOf(row0.id)
   const row = { ...row0, remainder: [...(row0.remainder || []), ...side.remainder] }
   const w = _wordsOf(row0.id) ?? undefined
-  const block = accountingBlock(row, w)
+  // (criterion F) the typed words of ONE clause: an NLM-1 reading of them into several steps is one part of the request
+  const block = accountingBlock(row, w, { oneClause: oneClauseWords(w), undid: side.undid })
   if (!block) { side.view = { shown: false }; return null }
   const view = accountingView(block, w ?? null, row, labelsFor(row, side), side.reasons)
   side.view = { shown: true, final: block.final, counts: block.counts, templates: block.lines.map(l => l.template), remainder: block.remainder.length, text: view.text }
   if (!enforcingRow(row0)) return block
   return { ...block, item: { role: 'accounting', text: view.text, summary: view.summary, lines: view.lines } }
 }
+
+/** (criterion F) an Undo step of runCompound took back the entries of `target` — the step whose change it undid (kept beside the
+ *  row; the accounting folds the Undo into that step only when it is the step RIGHT before it). */
+export function undoTarget(owner, undoStep, target) {
+  const rid = undoStep && target ? rowIdOf(owner) : null
+  if (rid) sideOf(rid).undid.set(undoStep, target)
+}
+/** (criterion F; every ledger mode, owner 12-01) a one-clause NLM-1 reading's held "Nothing to change" notes: dropped ONLY when
+ *  the reading ran to its end AND changed the board (they are then implied parts of a change the receipts say); said when it
+ *  stopped / waits or changed nothing; a reading taken back and handed to the planner says none here (off / shadow: runCompound's
+ *  fallBack has already said them before the planner, as master). */
+export const heldNotesSaid = ({ ranToEnd, changed, fellBack }) => !fellBack && (!ranToEnd || !changed)
+
+// (criterion F) the member's typed words are ONE clause: stepTargets.segmentSpans (compound.js's cuts where a clause starts),
+// REGISTERED by targetCheck.js (which useAgent imports) — never imported here. ⛔ This module stays light: the shadow census
+// setup (__census__/accountingShadowSetup.js) imports it BEFORE each test file's vi.mock()s, and a static import of
+// stepTargets pulled deixis / capabilities / chart components (useAuth …) in unmocked (17 census failures, 12-01).
+// Not registered → false (no collapse, no hold: master's behaviour).
+let clauseCount = null
+export const registerClauseCount = (fn) => { clauseCount = typeof fn === 'function' ? fn : null }
+export const oneClauseWords = (w) => (clauseCount && typeof w === 'string' && w.trim() ? (() => { try { return clauseCount(w) <= 1 } catch { return false } })() : false)
 
 /** Under `on`, the accounting block replaces the loops' aggregate sentences; off and shadow, they are said as on master. */
 export const aggregateSaid = (owner) => { try { const L = ledgerOf(owner); return !(L.rowId() && L.mode === 'on') } catch { return true } }

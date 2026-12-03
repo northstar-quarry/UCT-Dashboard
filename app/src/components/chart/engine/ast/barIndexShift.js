@@ -116,9 +116,16 @@ export const ANCHOR_RESET_CALLS = Object.freeze([...((((TABLE._requirement_tags 
  *  `crossover(cum(x), sma(cum(x), n))` cancel and are served, while `cum(x)`
  *  itself, `cum(x) > 0` and `cum(a) / cum(b)` are withheld — the ruling's own
  *  invariance test, decided by the same proof `bar_index` already is. */
+/** ⭐⭐ E1 (2026-12-02) — THE RUNNING EXTREMES (`cummax`, `cummin`): `series`-lookback, and NOT a running total. Off
+ *  the listing an extreme is not off by one constant on every bar — an earlier, larger value TradingView holds can
+ *  replace it by any amount, or not at all — so the additive-constant algebra must never cancel it. Under this pass
+ *  (Pine's meaning only) any tree reading one is unprovable off the listing: withheld whole, by name. Read off the
+ *  manifest's own roster (`_requirement_tags.extreme_dependent.calls`). Python twin: `ast_bar_index_shift.RUNNING_EXTREME_CALLS`. */
+export const RUNNING_EXTREME_CALLS = Object.freeze([...((((TABLE._requirement_tags || {}).extreme_dependent) || {}).calls || [])])
+
 export const RUNNING_TOTAL_CALLS = Object.freeze(Object.entries(TABLE.functions)
   .filter(([name, spec]) => spec && spec.lookback === SERIES_LOOKBACK && !SERIES_INDEX_CALLS.includes(name)
-    && !ANCHOR_RESET_CALLS.includes(name))
+    && !ANCHOR_RESET_CALLS.includes(name) && !RUNNING_EXTREME_CALLS.includes(name))
   .map(([name]) => name))
 
 function readsAny(tree, hit) {
@@ -142,7 +149,7 @@ export function readsBarIndex(tree) {
 
 /** Does this tree call a running total (`RUNNING_TOTAL_CALLS`)? */
 export function readsRunningTotal(tree) {
-  return readsAny(tree, (n) => n.type === 'call' && RUNNING_TOTAL_CALLS.includes(n.name))
+  return readsAny(tree, (n) => n.type === 'call' && (RUNNING_TOTAL_CALLS.includes(n.name) || RUNNING_EXTREME_CALLS.includes(n.name)))
 }
 
 // ── polynomials over opaque atoms ───────────────────────────────────────────────
@@ -591,6 +598,8 @@ export function barIndexVerdict(tree) {
       if (!A.isTimeConstant(x.p1)) unprovable()
       return lin(A.atom(n), x.p1)
     }
+    // ⭐⭐ E1 — a running extreme never cancels off the listing (`RUNNING_EXTREME_CALLS`)
+    if (RUNNING_EXTREME_CALLS.includes(name)) unprovable()
     if (RUNNING_TOTAL_CALLS.includes(name)) {
       // ⭐ A RUNNING TOTAL MOVES BY ITS UNSEEN BARS' TOTAL (`RUNNING_TOTAL_CALLS`):
       // `k · D` for a constant source `k` (`ta.cum(1)` is `bar_index + 1`), `D · μ`

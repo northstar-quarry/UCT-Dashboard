@@ -51,6 +51,9 @@ PREFIX = "OWN_"
 #: (``tests/test_member_own_data.py`` reads the JS and pins them equal).
 CHART_SCOPED = ("OWN_ENTRIES", "OWN_EXITS", "OWN_SHARES", "OWN_ALERTS")
 AVG_R = "OWN_AVG_R"
+#: ⭐⭐ (2026-12-01, lane D1) over the whole journal, each closed trade from the session it closed
+PNL, CUM_PNL, WINRATE = "OWN_PNL", "OWN_CUM_PNL", "OWN_WINRATE"
+JOURNAL_WIDE = (PNL, CUM_PNL, WINRATE)
 SETUP_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,13}$")
 SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 #: ``MY:OWN_ENTRIES@AAPL`` -- the wire form of a chart-scoped read (the chart's symbol after ``@``).
@@ -65,6 +68,11 @@ CATALOG = {
     "OWN_ALERTS": "your alerts that fired on the chart's symbol that session",
     "OWN_AVG_R": "the average R multiple of every closed trade in your journal through that session",
     "OWN_AVG_R_SETUP": "the same average for one setup: OWN_AVG_R_ then the setup's name, for example OWN_AVG_R_VCP",
+    # ⭐⭐ (2026-12-01, lane D1) the journal's own P&L and win rate, each trade on the session it CLOSED (its exit date)
+    "OWN_PNL": ("your net P&L in dollars (after fees) of the trades you closed that session (0 on a session with none)"),
+    "OWN_CUM_PNL": "your running net P&L in dollars (after fees) of every trade you closed through that session",
+    "OWN_WINRATE": ("the percent of your closed trades through that session that were wins (wins over wins and losses; a "
+                    "breakeven trade is not counted, as your journal's own statistics count it)"),
     # ⭐⭐ (2026-11-30, gap #8) the member's own watchlist breadth (`watchlist_breadth_bars`)
     **{f"OWN_WL_A{w}": (f"the percent of the symbols on your watchlists that closed above their {w}-day average that "
                         "session (each symbol counted from the session you added it, never earlier)")
@@ -301,6 +309,57 @@ def avg_r_bars(trades, today: date, skipped: dict, setup: Optional[str] = None) 
     return out
 
 
+def _net_pnl(t: dict) -> Optional[float]:
+    """A closed trade's net P&L (after fees), as the journal states it (``pnlDollarNet``; gross less fees otherwise)."""
+    v = t.get("pnlDollarNet")
+    if v is None and t.get("pnlDollar") is not None:
+        v = float(t.get("pnlDollar") or 0) - float(t.get("fees") or 0)
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def pnl_bars(trades, today: date, skipped: dict, kind: str) -> list[dict]:
+    """⭐⭐ (2026-12-01, lane D1) ``OWN_PNL`` (the session's closed P&L), ``OWN_CUM_PNL`` (its running sum) or
+    ``OWN_WINRATE`` (wins over wins and losses through the session, percent). POINT IN TIME: a trade counts from the
+    session it was CLOSED (its exit date), never from its entry: its P&L and its result were not known before. Trades the
+    journal excludes from its statistics (``analyticsExcluded``) are not counted, as its own analytics do not count them;
+    a trade with no P&L is not counted in the P&L, and a result other than Win or Loss is not counted in the rate."""
+    closed: list[tuple[date, Optional[float], Optional[str]]] = []
+    for t in trades:
+        if t.get("analyticsExcluded"):
+            continue
+        pnl = _net_pnl(t)
+        result = t.get("result") if t.get("result") in ("Win", "Loss") else None
+        if (kind == WINRATE and result is None) or (kind != WINRATE and pnl is None):
+            continue
+        on = _placed(t.get("exitDate"), today, skipped)
+        if on is not None:
+            closed.append((on, pnl, result))
+    if not closed:
+        return []
+    closed.sort(key=lambda x: x[0])
+    out, i, total, wins, decided = [], 0, 0.0, 0, 0
+    for d in _sessions(closed[0][0], today):
+        day = 0.0
+        while i < len(closed) and closed[i][0] <= d:
+            _, pnl, result = closed[i]
+            if pnl is not None:
+                day += pnl
+            if result is not None:
+                decided += 1
+                wins += result == "Win"
+            i += 1
+        total += day
+        value = (day if kind == PNL else total if kind == CUM_PNL
+                 else (100.0 * wins / decided if decided else None))
+        if value is not None:
+            out.append(_bar(d, round(value, 6)))
+    return out
+
+
 def alerts_bars(fire_lists: list[tuple[list[dict], bool]], symbol: str, today: date,
                 skipped: dict) -> tuple[list[dict], Optional[str]]:
     """``(bars, window note)``. A store whose window was full holds older fires UCT did not read, so the series
@@ -448,13 +507,14 @@ def parse_ticker(ticker: Any) -> tuple[str, Optional[str]]:
         name, symbol = m.group(1), m.group(2)
     else:
         name, symbol = (t[3:] if t.startswith("MY:") else t), None
-    known = name in CHART_SCOPED or name == AVG_R or (name.startswith(AVG_R + "_")
+    known = name in CHART_SCOPED or name == AVG_R or name in JOURNAL_WIDE or (name.startswith(AVG_R + "_")
                                                       and bool(SETUP_KEY_RE.match(name[len(AVG_R) + 1:]))) \
         or bool(WL_NAME_RE.match(name))
     if not known:
         raise OwnDataRefused("own-data:unknown",
                              f"MY:{name} {REFUSALS['own-data:unknown']}: they are "
-                             + ", ".join(f"MY:{n}" for n in (*CHART_SCOPED, AVG_R)) + ", MY:OWN_AVG_R_<SETUP>, "
+                             + ", ".join(f"MY:{n}" for n in (*CHART_SCOPED, AVG_R, *JOURNAL_WIDE))
+                             + ", MY:OWN_AVG_R_<SETUP>, "
                              "MY:OWN_WL_A20 / A50 / A200 and MY:OWN_WL_A50_<LIST>.")
     if name in CHART_SCOPED and symbol is None:
         raise OwnDataRefused("own-data:needs-chart",
@@ -499,10 +559,12 @@ def history_sentence(name: str, symbol: Optional[str], begins: Optional[str], wi
             return f"Your series {where} holds no values yet: no closed trade in your journal has an R multiple."
         if name == "OWN_ALERTS":
             return f"Your series {where} holds no values yet: none of your alerts has fired."
+        if name in JOURNAL_WIDE:
+            return f"Your series {where} holds no values yet: your journal holds no closed trade it counts."
         return f"Your series {where} holds no values yet: your journal holds no trades."
     if window:
         return f"Your series {where} begins {begins}, {window}; nothing before it is drawn."
-    if name == AVG_R or name.startswith(AVG_R + "_"):
+    if name == AVG_R or name.startswith(AVG_R + "_") or name in JOURNAL_WIDE:
         return (f"Your series {where} begins {begins}, the first session one of its trades closed; each trade counts "
                 "from the session it closed, never from its entry.")
     if name == "OWN_ALERTS":
@@ -547,6 +609,8 @@ def build_bars(user_id: Optional[str], ticker: str, tf: str = "D", bars: int = 5
                 rows = shares_bars(trades, opens, symbol, today, skipped)
             elif name == AVG_R:
                 rows = avg_r_bars(trades, today, skipped)
+            elif name in JOURNAL_WIDE:
+                rows = pnl_bars(trades, today, skipped, name)
             else:
                 key = name[len(AVG_R) + 1:]
                 _setup_of(trades, key)

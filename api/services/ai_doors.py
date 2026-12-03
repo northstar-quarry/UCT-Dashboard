@@ -245,6 +245,19 @@ DOORS: dict[str, Door] = {
         "<= 2 calls per script turn (MAX_SCRIPT_CALLS), <= 2 engine-refusal repair rounds per "
         "request (MAX_REPAIR_ROUNDS), 0 HTTP retries",
         gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
+    # 2026-12-02 (master red, the census found it): e388457bbc (2026-11-28, the script lane) gave the same
+    # /converse door a JavaScript turn with its own `messages.create`. It opens only where the Pine script
+    # lane above opens (`script_conversation.lane_open`, inside `definition_conversation._with_script_lane`)
+    # and charges the same `concierge:<user>` allowance, so it is classified WITH that lane; no budget moves.
+    "api/services/script_js_conversation.py": Door(
+        "operator", "the JavaScript script turn inside POST /api/user-definitions/converse, reached only "
+        "through the script lane above (script_conversation.lane_open: CONVERSE_SCRIPT_ENABLED and an "
+        "account that door admits) when the browser accepts `js`",
+        "SHARES /converse's budget: the same 40/hour/member window (in-process) + the member's "
+        "`concierge:<user>` daily $ allowance on catalyst_cost_log (durable) + catalyst member budget, "
+        "both checked before EVERY call; <= 2 calls per turn (MAX_CALLS), <= 2 sandbox-refusal repair "
+        "rounds per request (MAX_REPAIR_ROUNDS), 0 HTTP retries",
+        gap="no ai_meters key and no population cap: the converse door's own gate and allowance bound it"),
     "api/services/uct_agent/turn.py": Door(
         "operator", "POST /api/agent/turn (require_paid + require_admin: ADMIN-ONLY while UCT Agent "
         "is dark, 2026-10-07); opt-in research via the shared Perplexity client",

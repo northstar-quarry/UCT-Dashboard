@@ -763,7 +763,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     # the global member budget -- is the same for everyone.
     chart = body.chart if isinstance(body.chart, dict) else {}
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
-    return definition_conversation.converse(
+    result = definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
@@ -774,6 +774,10 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
         saved=svc.list_for_user)
+    # ⭐ E2 -- the demand loop: a refusal, question, stand-in or failed build is one row (never raises)
+    from api.services import indicator_demand
+    indicator_demand.record_turn(user, body.message, result, chart)
+    return result
 
 
 def _saved_or_none(user_id: Any):

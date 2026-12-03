@@ -228,8 +228,15 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_ANALYST_RATING:D": "analyst_rating", "UCT_PRICE_TARGET:D": "price_target",
         "UCT_13F_HOLDERS:D": "holders_13f", "UCT_13F_SHARES:D": "shares_13f",
         "UCT_13F_SHARES_CHANGE:D": "shares_13f_change", "UCT_NEWS_SENTIMENT:D": "news_sentiment",
-        "UCT_LAST_EARNINGS_SESSION:D": "report_session"}
-    got = {k: v for k, v in every.items() if not v.get("store")}
+        "UCT_LAST_EARNINGS_SESSION:D": "report_session",
+        # ⭐ D3-B (2026-12-01): tests/test_pine_financial_darkpool_daily.py
+        "UCT_DP_NOTIONAL:D": "dp_notional", "UCT_DP_PRINTS:D": "dp_prints",
+        # ⭐ D3-C (2026-12-01): tests/test_level_history.py
+        "UCT_GEX_CALL_WALL_RECORDED:D": "call_wall", "UCT_GEX_PUT_WALL_RECORDED:D": "put_wall",
+        "UCT_GEX_ZERO_GAMMA_RECORDED:D": "zero_gamma", "UCT_DARK_POOL_LEVEL_RECORDED:D": "dark_pool_level",
+        "UCT_DARK_POOL_ZONE_LOW_RECORDED:D": "dark_pool_zone_low",
+        "UCT_DARK_POOL_ZONE_HIGH_RECORDED:D": "dark_pool_zone_high", "UCT_MAX_PAIN_RECORDED:D": "max_pain"}
+    got ={k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",
         "EARNINGS_PER_SHARE_DILUTED:FQ": "eps_diluted_q", "EARNINGS_PER_SHARE_DILUTED:TTM": "eps_diluted_ttm",

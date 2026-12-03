@@ -85,7 +85,7 @@ describe('the composer counts', () => {
 
   it('both composers show it (the code, comments aside)', () => {
     const here = dirname(fileURLToPath(import.meta.url))
-    for (const [file, id] of [['../studio/CreateIndicatorPanel.jsx', 'create-indicator-length'], ['../ConverseBox.jsx', 'converse-length']]) {
+    for (const [file, id] of [['../studio/IndicatorStudio.jsx', 'create-indicator-length'], ['../ConverseBox.jsx', 'converse-length']]) {
       const code = readFileSync(join(here, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
       expect(code).toMatch(new RegExp(`<MessageLength message=\\{message\\} testId="${id}"`))
     }

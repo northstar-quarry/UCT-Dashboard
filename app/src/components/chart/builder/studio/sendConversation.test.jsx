@@ -17,7 +17,7 @@ vi.mock('../../supportLoop/supportApi', async (orig) => ({
 }))
 vi.mock('../authoring/studioTelemetry', async (orig) => ({ ...(await orig()), logStudioAction: vi.fn() }))
 
-import CreateIndicatorPanel from './CreateIndicatorPanel'
+import CreateIndicatorPanel from './IndicatorStudio'   // the dock's panel (the old CreateIndicatorPanel.jsx was deleted 2026-12-02)
 
 afterEach(() => { cleanup(); registry.clearUserDefinitions(); H.enabled = true })
 

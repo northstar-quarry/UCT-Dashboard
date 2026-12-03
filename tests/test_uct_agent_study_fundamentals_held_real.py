@@ -27,6 +27,10 @@ from api.services.uct_agent.study.store import STORE
 from tests.test_uct_agent_study_fundamentals import (ENVS, NOW, RESTATED, SEC_ENDS, SEC_FIELDS, SEC_MISSING, SYM,
                                                      _filed, _rev, eight_quarters, sec_answer)
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 CIK = 990001
 
 
@@ -54,6 +58,7 @@ def _forbid(monkeypatch, mod, names):
 def real(monkeypatch, tmp_path):
     for name in ENVS:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(catalog.DATASETS_ENV, "fundamentals.quarterly,fundamentals.annual")   # the list fails closed (2026-12-01)
     monkeypatch.setenv(gw.DATA_ENV, "1")
     monkeypatch.setenv(gw.KINDS_ENV, f"fundamentals,{skinds.RUN_KIND}")
     monkeypatch.setenv(PR.PIT_ENABLED_ENV, "1")

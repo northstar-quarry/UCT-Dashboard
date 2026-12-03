@@ -40,6 +40,12 @@ MAX_COLUMNS = 12
 COMPOSE_KEYS = frozenset({"add", "remove", "sort", "rank", "logic"})
 MEMBER_SOURCE = "UCT Screener"
 SCREEN_SOURCE = ("uct", "screener")
+#: the catalog dataset every scan op (and study.explain, which is scan.find + scan.explain) reads: its access check
+SCREEN_DS = "screener.snapshot"
+
+
+def _reads_screener(a: dict) -> tuple:
+    return (SCREEN_DS,)
 NAMES_SOURCE = ("uct", "member")                   # the member's own screen names (default-deny: `none`)
 SCAN_OFF = "UCT Agent's Screener access is not switched on"
 
@@ -416,8 +422,8 @@ def _run(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(t, counts=counts)
 
 
-register_op(OpSpec("scan.find", {}, "scalar", _find, _find_args))
-register_op(OpSpec("scan.explain", {"screen": ("scalar",)}, "table", _explain))
-register_op(OpSpec("scan.run", {"screen": ("scalar",)}, "table", _run, _run_args, scan=True,
+register_op(OpSpec("scan.find", {}, "scalar", _find, _find_args, reads=_reads_screener))
+register_op(OpSpec("scan.explain", {"screen": ("scalar",)}, "table", _explain, reads=_reads_screener))
+register_op(OpSpec("scan.run", {"screen": ("scalar",)}, "table", _run, _run_args, scan=True, reads=_reads_screener,
                    columns_used=_run_columns_used, check_node=_run_node, optional=frozenset({"screen"}),
                    precharge=_precharge))

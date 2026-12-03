@@ -310,7 +310,9 @@ def formula_only_data_line() -> str:
     return ("Read by a formula, never inside a script here (if the request needs one, say so in the "
             f"reply and do not stand anything in for it): the economic series {', '.join(macro)} (each placed on the "
             f"session its release became known); the FRED series {', '.join(fred)} (each from the session after the "
-            "day ALFRED shows it published); and the member's own journal series "
+            "day ALFRED shows it published; ⛔ ONLY these FRED ids: any other FRED id, CPIAUCSL or VIXCLS among them, is "
+            "read by NO lane here, formula and JavaScript included, so never say a formula or a JavaScript indicator "
+            "can read it); and the member's own journal series "
             f"{', '.join(own)} (daily charts only, private: an indicator reading one is never shared).")
 
 

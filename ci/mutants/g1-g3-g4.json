@@ -114,8 +114,8 @@
    "id": "G4-5",
    "mutant": "the member never reads what a trader word was read as",
    "file": "api/services/definition_conversation.py",
-   "from": "                                                                      message, term_defaults))   # G4: each word's reading",
-   "to": "                                                                      message, term_defaults) * 0)",
+   "from": "                                                                      [t for _k, t in _patch_outputs(envelope)]))",
+   "to": "                                                                      [t for _k, t in _patch_outputs(envelope)]) * 0)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
    "expectRed": "test_a_defined_term_reaches_the_assistant_with_its_definition_and_the_firms_formula"
   },

@@ -2,4 +2,7 @@
 .box { display: inline-grid; font-variant-numeric: tabular-nums; white-space: nowrap; text-decoration: inherit; text-decoration-color: inherit; }
 /* (review of #3324) text-decoration does not propagate into an inline-grid's contents: inherited, so a hidden row's
    strike-through still crosses its value */
+/* (2026-12-01) the value and the shape share ONE cell, both placed explicitly: an auto-placed value skips the cell the
+   ::after holds and lands on a second row (the legend values sat a line below their labels) */
+.val { grid-area: 1 / 1; white-space: nowrap; text-decoration: inherit; text-decoration-color: inherit; }
 .box::after { content: attr(data-sticky-shape); grid-area: 1 / 1; visibility: hidden; pointer-events: none; user-select: none; white-space: nowrap; }

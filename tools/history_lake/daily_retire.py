@@ -22,7 +22,9 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+_HERE = Path(__file__).resolve()
+if len(_HERE.parents) > 2:                      # the repo root, when run from the repo (not from a copy in /tmp)
+    sys.path.insert(0, str(_HERE.parents[2]))
 
 PREFIX = "daily-rebuild/"
 MANIFEST_KEY = PREFIX + "manifest.json"
@@ -58,7 +60,21 @@ def plan_retire(prev: dict, retire, version: int | None = None) -> dict:
     return out
 
 
+def read_manifest(client, bucket):
+    """The published manifest, or None when there is none. ⛔ ONLY a missing key reads as "none"; any other error
+    raises (daily_publish.read_manifest's rule, restated here because that module imports the history-lake pack
+    chain, which needs `brotli`, absent from every service image: 2026-12-01 this tool failed on all three pods)."""
+    try:
+        return json.loads(client.get_object(Bucket=bucket, Key=MANIFEST_KEY)["Body"].read())
+    except Exception as e:  # noqa: BLE001
+        if "NoSuchKey" in type(e).__name__ or "NoSuchKey" in str(e) or "404" in str(e) or "Not Found" in str(e):
+            return None
+        raise
+
+
 def _client():
+    """(client, bucket): the pod's own data_sync client, else a plain boto3 client from the same DATA_SYNC_* names.
+    ⛔ Never through tools.history_lake.publish (it imports the pack chain and `brotli`)."""
     try:
         from api.services import data_sync
         c, b = data_sync._client(), data_sync._bucket()
@@ -67,8 +83,11 @@ def _client():
     except Exception:  # noqa: BLE001
         pass
     import os
-    from tools.history_lake.publish import s3_client_from_env
-    return s3_client_from_env(), os.environ["DATA_SYNC_BUCKET"]
+    import boto3
+    env = os.environ
+    return boto3.client("s3", endpoint_url=env["DATA_SYNC_ENDPOINT_URL"], aws_access_key_id=env["DATA_SYNC_ACCESS_KEY"],
+                        aws_secret_access_key=env["DATA_SYNC_SECRET_KEY"],
+                        region_name=env.get("DATA_SYNC_REGION") or "auto"), env["DATA_SYNC_BUCKET"]
 
 
 def main(argv=None, client=None, bucket=None) -> dict:
@@ -79,7 +98,6 @@ def main(argv=None, client=None, bucket=None) -> dict:
     a = ap.parse_args(argv)
     if client is None:
         client, bucket = _client()
-    from tools.history_lake.daily_publish import read_manifest
     prev = read_manifest(client, bucket)
     new = plan_retire(prev, a.retire.split(","))
     if a.expect_version is not None and new["version"] != a.expect_version:

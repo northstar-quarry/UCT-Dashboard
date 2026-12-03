@@ -72,6 +72,16 @@ describe('sector, industry and theme reads on the chart symbol; watchlist breadt
     expect(Object.fromEntries(w.map((x) => [x.key, x.symbol]))).toEqual({ 'SECTOR:ETF': 'SECTOR:ETF@NVDA', 'VOL:UVOL': 'VOL:UVOL' })
   })
 
+  // ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns: read on the chart symbol, from the archive. Mutation-proved
+  // by ci/mutants/screener-series.json.
+  it('a screener column read is fetched for the chart symbol, and parses', () => {
+    expect(ownDataFetchSymbol('SCR:IV_RANK', 'aapl')).toBe('SCR:IV_RANK@AAPL')
+    expect(ownDataFetchSymbol('SCR:PE_FWD', 'NVDA')).toBe('SCR:PE_FWD@NVDA')
+    expect(ownDataFetchSymbol('SCR:IV_RANK', null)).toBe(null)
+    expect(isChartScopedUniverseRead('SCR:STAGE2')).toBe(true)
+    expect(parseFormula("sym('SCR:IV_RANK', close) > 50 and sym('SCR:STAGE2', close) == 1").ast).toBeTruthy()
+  })
+
   it('the grammar admits them, and RS vs the sector fund parses', () => {
     expect(parseFormula("close / sym('SECTOR:ETF', close)").ast).toBeTruthy()
     for (const t of ['MY:OWN_WL_A50', 'MY:OWN_WL_A200', 'MY:OWN_WL_A20_LEADERS']) {

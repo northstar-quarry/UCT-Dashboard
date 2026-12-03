@@ -100,8 +100,8 @@ def _user_tables(c) -> dict[str, int]:
 def _real_trade() -> str:
     t = trades.create_trade_manual(U1, {
         "symbol": "MSFT", "side": "Long", "shares": 10, "entryPrice": 100.0,
-        "entryDate": (date.today() - timedelta(days=6)).isoformat(), "exitPrice": 110.0,
-        "exitDate": (date.today() - timedelta(days=2)).isoformat(), "originalStop": 95.0,
+        "entryDate": (_exit_day() - timedelta(days=4)).isoformat(), "exitPrice": 110.0,
+        "exitDate": _exit_day().isoformat(), "originalStop": 95.0,
         "setup": "Classic Flag/Pullback", "accountId": _ACCT["id"],
     }, {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}})
     return t["id"]
@@ -138,12 +138,16 @@ def test_CONTROL_the_census_sees_a_real_trade(db):
 
 # ── 2. every class of trade consumer reads the same before and after a seed ─────────────────
 
-def _today() -> date:
-    return date.today()
+def _exit_day() -> date:
+    """The control trade closes two days ago. Every period-scoped read (calendar month, tax year,
+    Compass week) asks for the period THAT DAY falls in, never today's: on the 1st or 2nd of a
+    month, or on a Monday or Tuesday, today's period does not hold a trade closed two days ago,
+    and the control read as 'cannot see a trade' (red on 2026-12-02)."""
+    return date.today() - timedelta(days=2)
 
 
 def _monday() -> str:
-    d = _today()
+    d = _exit_day()
     return (d - timedelta(days=d.weekday())).isoformat()
 
 
@@ -174,8 +178,8 @@ CONSUMERS = {
     "export (csv/json route)": _export_json,
     "analytics: P&L stats + equity curve": _with_conn(lambda c: analytics.get_analytics(U1, conn=c)),
     "calendar P&L": _with_conn(lambda c: j2_calendar.get_calendar(
-        U1, view="month", year=_today().year, month=_today().month, conn=c)),
-    "tax report": _with_conn(lambda c: tax_report.get_tax_report(U1, _today().year, conn=c)),
+        U1, view="month", year=_exit_day().year, month=_exit_day().month, conn=c)),
+    "tax report": _with_conn(lambda c: tax_report.get_tax_report(U1, _exit_day().year, conn=c)),
     "overview": _with_conn(lambda c: overview.get_overview(user_id=U1, account_id=_ACCT['id'], conn=c)),
     "playbook stats": _with_conn(lambda c: playbook_stats.get_playbook_stats(U1, conn=c)),
     "setup stats": _with_conn(lambda c: setup_stats.get_setup_stats(

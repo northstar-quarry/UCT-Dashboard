@@ -22,6 +22,7 @@
 // cannot be expanded yields a column of NaN and is REPORTED, never silently
 // zero. An object at coordinate zero is a drawing; an object that did not draw
 // is a fact.
+import { documentBudget } from './ast/budget'
 import { nodeTree } from './ast/graph'
 import { runHalfOnlySettingMoved } from './runHalfInputs.js'
 import { calcBarsWindowOf } from './calcBarsWindow.js'
@@ -699,7 +700,7 @@ export function objectReaderFor(definition, bars, opts = {}) {
   const program = isGraphForm ? bindObjectProgram(stored, (i) => i, symbolText) : stored
   const evalOpts = {
     inputs,
-    budget: definition.compute && definition.compute.budget,
+    budget: documentBudget(definition.compute),   // ⭐⭐ E1b: the document's class
     // ⭐⭐ engine 78 (#1858) — the document's comparison rule (`definitionSemantics.js::semanticsOptsFor`:
     // a Pine document compares within TradingView's epsilon), read by every evaluation of this reader
     ...pineCompareOptsOf(semanticsOptsFor(definition)),

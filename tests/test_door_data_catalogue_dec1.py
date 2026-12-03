@@ -36,20 +36,32 @@ from tests.test_p2_truth_server import empty_view
 READS = dconv.formula_data_reads()
 
 
+@pytest.fixture(autouse=True)
+def _uctpc_live(monkeypatch):
+    """⭐⭐ (2026-12-01, lane D1) these rails are about a series UCT HOLDS: the Cboe put/call ratio is held while its feed
+    is updated (`formula_data_reads_uct.stale_feed`, which reads the published record and fails closed on a test box).
+    A late feed's own rails: `tests/test_door_data_reach_d1.py`."""
+    from api.services import formula_data_reads_uct as u
+    monkeypatch.setattr(u, "stale_feed", lambda *a, **k: None)
+
+
 # ── the catalogue is derived, and every lane carries the same one ──────────────
 
 def test_the_index_names_every_base_read_once_and_counts_the_big_families():
+    from api.services.formula_data_reads_uct import RECORDED_FEEDS
     got = cat.index(None)
     listed = {r["ticker"] for r in got["reads"]}
-    for held in ("EV-FSO-Q0", "EV-FSI-D0", "EV-FOC-D0", "EV-FOR-D0", "UCTPC", "EV-FHS-D0", "EV-FIN-D0", "EV-FND-D0",
+    for held in ("EV-FSO-Q0", "EV-FSI-D0", "EV-FOC-D0", "EV-FOR-D0", "EV-FHS-D0", "EV-FIN-D0", "EV-FND-D0",
                  "EV-FEN-D0", "EV-FRR-D0", "EV-FFC-T0", "EV-FIV-D0"):
         assert held in listed, held
     assert not any(cat.VARIANT.search(t) for t in listed)                # the -QB1.. variants are one rule
     assert listed <= set(READS)                                            # nothing the vocabulary does not serve
     assert any("COT positioning" in c for c in got["counted"])
-    # every base read of the vocabulary that is not in a counted family is listed (derived, never a second list)
-    want = {t for t, r in READS.items() if not cat.VARIANT.search(t) and r.get("family") not in cat.COUNTED_FAMILIES}
-    assert listed == want
+    # every base read of the vocabulary that is not in a counted family is listed (derived, never a second list);
+    # ⭐⭐ (2026-12-01, lane D1) a recorded feed asked per turn (UCTPC) is never in the constant list
+    want = {t for t, r in READS.items() if not cat.VARIANT.search(t) and r.get("family") not in cat.COUNTED_FAMILIES
+            and t not in RECORDED_FEEDS}
+    assert listed == want and "UCTPC" not in listed
 
 
 def test_all_three_lanes_carry_the_same_catalogue_in_their_instructions():

@@ -29,6 +29,7 @@ copy it back into `worker.js` in the same change.
 | tier DELIBERATE 503 + Retry-After (`X-Bars-Shed: warming`/`warm-shed`, or a `warming` body) | passes to the browser, `X-Bars-Edge: tier` |
 | a GET/HEAD the tier has not answered within 1.2 s (`BARS_HEDGE_MS`) | also asked of web; the first good answer is served (`X-Bars-Edge: web-hedge`). ⛔ `/api/bars/<symbol>` waits 2.5 s instead (see below) |
 | a GET/HEAD after web answered for a failing or out-waited tier (the CIRCUIT BREAKER, 2026-11-21) | straight to web for 20 s in that isolate (`BARS_BREAKER_MS`, `X-Bars-Edge: web-breaker`); a web failure still tries the tier. A tier restart (~11 s: a volume cannot be mounted twice) then costs one hedge, not one per read |
+| a GET/HEAD while the breaker is open and web has not answered within 400 ms (`BARS_BREAKER_PROBE_MS`, 2026-12-01) | also asked of the tier; the first real answer (< 500) is served. A tier that answers first CLOSES the breaker (`X-Bars-Edge: tier-probe`): a deploy that restarts web and bars-api together no longer pins 20 s of reads on a booting web leader (measured 2026-12-01: 3-11 s `web-breaker` reads while the restarted tier answered in 90-300 ms) |
 | `/api/bars/<symbol>` (carries `history_rev`) | hedged only at **2.5 s** (`BARS_HISTORY_REV_HEDGE_MS`, ~2.9x the tier's measured p99 of 868 ms through the edge, 2026-11-21), so a normal read never leaves the tier; a FAILURE or that long hedge opens a breaker window these reads honour, a window opened by a short-hedge win does not. `history_rev` is comparable only within one store, and web's and bars-api's differ for every series measured (70/70), so a web answer re-points the browser at web's history and it then refuses the tier's. A 10-20 s bars-api swap costs at most 2.5 s on the first read per isolate. `/api/bars-history` keeps the 1.2 s hedge |
 
 **The fallback does not cover 401/403.** Those pass straight to the member. That
@@ -268,6 +269,20 @@ both.** A renderer that is denied does not error: it drops every chart that fail
 its judge and ships the letter WITHOUT it — which is how the wire lost every
 chart 2026-09-14..25 when the web pod's `/api/bars` gate landed, unnoticed for
 ten drafts.
+
+## TAIL_LOCAL: the whole-answer copy kept in this data center (2026-12-01; OFF until `TAIL_LOCAL=1`)
+
+**Why.** The rig pass of 2026-12-01 (#3607's `edge-tail` / `edge-tier` Server-Timing, 66 fresh-key reads): a fill's own tier
+read was p50 37 ms but ~170-190 ms on AAPL/NVDA/MSFT/TSLA/AMZN/BMI/TTEK, while bars-api's own Server-Timing for those keys
+is 3-10 ms. The Worker that fills a tiered miss runs where Workers Cache puts it (an upper tier Cloudflare chooses; it
+cannot be turned off or placed), far from bars-api for some keys. On top: the tiered hop (p50 41 / p90 81 ms) and one
+2.5 s stall inside the cache layer (BCPC 15m: `edge-tail` 2,563 ms around a 49 ms tier read).
+
+**Now, when on.** The gateway keeps the copy in this data center's Cache API (key on the internal host) and fills it itself
+through `serveTail`: same keep rules, same TTL ceiling, a tier failure is still `TIER_FAILED`. Cost: one tier read per key per
+max-age per data center (no cross-data-center sharing, no collapsing), each ~3-10 ms of bars-api work. The split path is not
+used while it is on. **On:** plain variable `TAIL_LOCAL=1`. **Off:** `TAIL_LOCAL=0`. **Check:** `edge-tier` p90 drops to the
+near cluster, `edge-tail - edge-tier` to ~0 on fills.
 
 ## The split tail (tail.js `readSplit` + tail_split.js, 2026-11-29; OFF until `TAIL_SPLIT=1`)
 

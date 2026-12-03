@@ -35,6 +35,10 @@ from api.services.uct_agent.study.ops import scan as SC
 from api.services.uct_agent.study.ops import table as TB
 from api.services.uct_agent.study.store import STORE
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "app/src/agent/contract/studyScanNames.contract.json").read_text(encoding="utf-8"))
 ME, OTHER = 7, 8

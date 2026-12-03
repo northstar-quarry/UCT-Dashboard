@@ -112,10 +112,79 @@ def test_a_breadth_pseudo_ticker_is_the_leaders(store, monkeypatch):
     assert _is_hand_off(_route("AAPL,UCTA50")[0])
 
 
-def test_a_stale_row_is_the_leaders(store, monkeypatch):
-    shared_quotes.put_many(ROWS, now=time.time() - lp._CACHE_TTL - 1)
+def test_a_row_past_the_grace_is_the_leaders(store, monkeypatch):
+    shared_quotes.put_many(ROWS, now=time.time() - lp._CACHE_TTL - lp.FOLLOWER_GRACE_S - 1)
     monkeypatch.setattr(web_roles, "_role", "follower")
     assert _is_hand_off(_route("AAPL,MSFT")[0])
+
+
+# ── the grace (2026-12-01) ──────────────────────────────────────────────────────
+# Measured 2026-12-01 14:00-17:40Z (request_timing, settled minutes): the leader answered 4,867 /api/live-prices polls
+# (p95 2.5 s) and the followers 3,690 (p95 25 ms). A poll is a whole watchlist; the follower answers it only when EVERY
+# row is within 15 s, and rows the leader fetched at different moments expire at different moments, so most polls of
+# a long list found one row just past 15 s and went to the leader. Now a row up to FOLLOWER_GRACE_S older is still
+# served, and the stale tickers are refreshed on the leader BEHIND the answer (one background ask, deduplicated), so the
+# next poll finds them fresh. The leader still fetches every price and runs every alert check, as before.
+
+def test_a_row_just_past_the_ttl_is_served_and_refreshed_behind_the_answer(store, monkeypatch):
+    now = time.time()
+    shared_quotes.put_many({"AAPL": ROWS["AAPL"]}, now=now - lp._CACHE_TTL - 2)      # just past the TTL
+    shared_quotes.put_many({"MSFT": ROWS["MSFT"]}, now=now - 1)                      # fresh
+    monkeypatch.setattr(web_roles, "_role", "follower")
+    asked = []
+    monkeypatch.setattr(lp, "_schedule_leader_refresh", lambda stale, request: asked.append((stale, request)))
+    body, _ = _route("AAPL,MSFT")
+    assert not _is_hand_off(body)
+    assert body == {"AAPL": ROWS["AAPL"], "MSFT": ROWS["MSFT"]}
+    assert asked and asked[0][0] == ["AAPL"], "the stale row was not refreshed behind the answer"
+
+
+def test_a_fresh_poll_asks_no_refresh(store, monkeypatch):
+    shared_quotes.put_many(ROWS)
+    monkeypatch.setattr(web_roles, "_role", "follower")
+    asked = []
+    monkeypatch.setattr(lp, "_schedule_leader_refresh", lambda stale, request: asked.append(stale))
+    assert not _is_hand_off(_route("AAPL,MSFT")[0])
+    assert asked == []
+
+
+def test_grace_zero_is_the_old_rule(store, monkeypatch):
+    shared_quotes.put_many(ROWS, now=time.time() - lp._CACHE_TTL - 1)
+    monkeypatch.setattr(lp, "FOLLOWER_GRACE_S", 0.0)
+    monkeypatch.setattr(web_roles, "_role", "follower")
+    assert _is_hand_off(_route("AAPL,MSFT")[0])
+
+
+def test_the_grace_is_short(store):
+    assert 0 < lp.FOLLOWER_GRACE_S <= 10
+
+
+def test_the_background_refresh_is_deduplicated_and_bounded(monkeypatch):
+    started = []
+    monkeypatch.setattr(lp, "_REFRESH_RECENT", {})
+    monkeypatch.setattr(lp, "_start_refresh_task", lambda tickers, headers: started.append(tickers) or True)
+
+    class Req:
+        headers = {"cookie": "uct_session=abc"}
+    lp._schedule_leader_refresh(["AAPL", "MSFT"], Req())
+    lp._schedule_leader_refresh(["MSFT", "AAPL"], Req())             # the same set within the dedup window
+    lp._schedule_leader_refresh(["NVDA"], None)                      # no request: no identity to ask with
+    assert started == [["AAPL", "MSFT"]]
+
+
+def test_the_refresh_asks_the_leaders_loopback_with_the_token_and_the_members_cookie(monkeypatch):
+    sent = {}
+
+    class Client:
+        async def get(self, url, headers=None, timeout=None):
+            sent["url"], sent["headers"] = str(url), dict(headers)
+            return Response(status_code=200)
+    monkeypatch.setattr(wfp, "_client", lambda: Client())
+    monkeypatch.setattr(web_roles, "leader_token", lambda: "tok")
+    asyncio.run(lp._refresh_on_leader(["AAPL", "MSFT"], {"cookie": "uct_session=abc"}))
+    assert sent["url"] == f"http://127.0.0.1:{web_roles.LEADER_PORT}/api/live-prices?tickers=AAPL,MSFT"
+    assert sent["headers"]["cookie"] == "uct_session=abc"
+    assert sent["headers"][web_roles.TOKEN_HEADER.decode()] == "tok"
 
 
 def test_the_follower_carries_the_kill_cookies_like_the_leader(store, monkeypatch):

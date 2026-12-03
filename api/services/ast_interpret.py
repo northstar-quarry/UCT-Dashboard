@@ -1270,6 +1270,41 @@ def _cum_col(series: Sequence[float]) -> List[float]:
     return out
 
 
+def _cum_extreme_col(series: Sequence[float], higher: bool) -> List[float]:
+    """⭐⭐ E1 (2026-12-02) -- ``cummax(source)`` / ``cummin(source)``: the highest / lowest ``source`` so far, over
+    every bar of the loaded history, with ``cum``'s ``na`` rule (``na`` before the first finite input, ``na`` ON an
+    ``na`` bar, the extreme held across it). MIRROR OF ``interpret.js::cumExtremeCol``."""
+    out = [NAN] * len(series)
+    best = NAN
+    for i, v in enumerate(series):
+        if not (isinstance(v, (int, float)) and math.isfinite(v)):
+            continue                       # out[i] stays NaN AND `best` is held
+        v = float(v)
+        if math.isnan(best) or (v > best if higher else v < best):
+            best = v
+        out[i] = best
+    return out
+
+
+def _cum_since_col(series: Sequence[float], condition: Sequence[float]) -> List[float]:
+    """⭐⭐ E1 (2026-12-02) -- ``cumSince(source, condition)``: the running total of ``source`` from the most recent
+    bar where ``condition`` was true (that bar included). ``na`` before the first true bar; an ``na`` condition is not a
+    restart; an ``na`` source is held. MIRROR OF ``interpret.js::cumSinceCol``."""
+    out = [NAN] * len(series)
+    total = NAN
+    for i, v in enumerate(series):
+        c = condition[i] if i < len(condition) else NAN
+        if isinstance(c, (int, float)) and math.isfinite(c) and c != 0:
+            total = 0.0
+        if math.isnan(total):
+            continue                       # before the first anchor: no total
+        if not (isinstance(v, (int, float)) and math.isfinite(v)):
+            continue                       # out[i] stays NaN AND `total` is held
+        total += float(v)
+        out[i] = total
+    return out
+
+
 def _vwap_anchor_col(src: Sequence[float], anchor: Sequence[float], volume: Sequence[float],
                      dev: bool = False) -> List[float]:
     """e95 (unit 2) -- Pine's anchored ``ta.vwap(source, anchor[, stdev_mult])``: the average (``vwapAnchor``) or
@@ -3256,6 +3291,10 @@ FN: Dict[str, Callable[..., List[float]]] = {
     "max": lambda a, b: _elementwise2(a, b, _guarded_max),
     "rma": lambda series, n: _rma_col(series, n),
     "cum": _cum_col,
+    # ⭐⭐ E1 -- the running extremes and the anchored running total (`_cum_extreme_col`, `_cum_since_col`)
+    "cummax": lambda series: _cum_extreme_col(series, True),
+    "cummin": lambda series: _cum_extreme_col(series, False),
+    "cumSince": lambda series, condition: _cum_since_col(series, condition),
     "wma": _window_fn("wma", _window_weighted_mean),
     "hma": lambda series, n: _hma_col(series, n),
     "sign": lambda series: [_guarded_sign(v) for v in series],

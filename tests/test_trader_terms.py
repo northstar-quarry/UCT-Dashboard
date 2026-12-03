@@ -98,7 +98,10 @@ def test_THE_FILE_every_asked_setup_is_in_the_firms_taxonomy():
     for t in trader_terms.terms():
         src = t["source"]
         assert src["kind"] in ("house", "checked_library", "chart_twin", "setup", "unpublished", "detector",
-                               "playbook"), t["id"]
+                               "playbook", "published"), t["id"]
+        if src["kind"] == "published":
+            # ⭐⭐ (2026-12-02 final sweep, T237 / T088) a rule its author published in full: who, where, and its tree
+            assert src.get("by") and src.get("work") and t["id"] in trader_terms.PUBLISHED_TREES, t["id"]
         if src["kind"] == "detector":
             # every constant it cites is the detector's own, read from the module (never restated)
             assert set(trader_terms.detector_constants(src)) == set(src["constants"]), t["id"]
@@ -255,6 +258,8 @@ def test_a_setup_with_no_published_rule_is_asked_and_the_members_rule_settles_it
     ("wedge pop / ema crossback qullamaggie", "wedge_pop", "9-bar and the 20-bar EMA"),   # S128
     ("high tight flag", "high_tight_flag", "90% or more above"),                  # S129
     ("alert when the squeeze fires", "squeeze", "inside the Keltner Channels"),  # S247
+    # (2026-12-02 sweep, T086, lane L1) asked for a threshold before; UCT's own PEG detector has one
+    ("power earnings gap markers", "power_earnings_gap", "8% or more above the prior close"),
 ])
 def test_a_common_setup_word_is_BUILT_to_the_house_definition_with_no_question(conv, clean_env, model, words, term, phrase):
     # ⭐⭐ (2026-12-01, capability sweep) asked before ("UCT has no published rule for a VCP yet")

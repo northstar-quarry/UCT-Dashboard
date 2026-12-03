@@ -154,7 +154,7 @@ export function storeTickerOf(ticker) {
  *  refusal and the member is told to write the exchange. */
 export const BARE_AMBIGUOUS = Object.freeze(new Set([
   'ADVN', 'DECN', 'UVOL', 'DVOL', 'TICK', 'TRIN', 'ADD', 'VIX', 'VXN', 'VVIX',
-  'GOLD', 'SILVER', 'DXY', 'USOIL', 'UKOIL', 'NDX', 'SPX', 'RUT', 'DJI',
+  'GOLD', 'SILVER', 'DXY', 'USOIL', 'UKOIL', 'NDX', 'SPX', 'RUT', 'DJI', 'DJX', 'XSP', 'XND',
 ]))
 
 /** A ticker no store listing can be (punctuation other than a class share's dot, or any
@@ -1549,6 +1549,53 @@ export function otherSymbolPending(row) {
   return !!(row && row.pending === true)
 }
 
+// ─── ⭐⭐ (2026-12-01, lane D1) — A DATA READ KEYED ANOTHER WAY THAN THE CHART'S BARS ─────────────────────────────────────
+//
+// `sym` aligns on the bar's own `t`, exact match (`interpret.js`, `case 'sym'`). A stock's daily bar is keyed by its
+// session date ('2026-11-27'); a cash index's daily bar (`api/index_bars.py`) by the UNIX UTC MIDNIGHT of that date, so
+// an index read (INDEX:SPX, CBOE:VIX) matched NO stock bar and every value was blank. And a Bitcoin day is a UTC day:
+// it closes at 19:00 / 20:00 New York, AFTER the session of the same date, so keying it to that session would read
+// a value four hours before it was known. The vocabulary names each such read's `placement`:
+//   `session-date` — a numeric UTC-midnight row is that session's date (on a chart keyed by dates; the index's own
+//                    chart keeps its own keys);
+//   `next-session` — each chart session reads the newest row dated BEFORE it (Monday reads Sunday's close, Tuesday
+//                    Monday's), never one older than the chart's previous session; on the pair's own chart, its own
+//                    days. Placed only where the chart's sessions are in hand (`ctx.chartBars`): null otherwise.
+export const DATA_READ_PLACEMENTS = Object.freeze({ SESSION_DATE: 'session-date', NEXT_SESSION: 'next-session' })
+const _utcIsoDay = (t) => new Date(t * 1000).toISOString().slice(0, 10)
+const _rowDay = (t) => (typeof t === 'string' ? t.slice(0, 10) : (Number.isFinite(t) ? _utcIsoDay(t) : null))
+
+/** `rows` placed on the chart's keys by `placement` (above), or null when they cannot be placed here. */
+export function placeDataReadRows(rows, placement, ctx, read) {
+  const chart = ctx && Array.isArray(ctx.chartBars) && ctx.chartBars.length ? ctx.chartBars : null
+  const keyed = chart ? chart[0].t : undefined
+  if (placement === DATA_READ_PLACEMENTS.SESSION_DATE) {
+    if (keyed !== undefined && typeof keyed !== 'string') return rows               // the index's own chart: its keys
+    return rows.map((b) => (b && typeof b.t === 'number' && Number.isFinite(b.t) ? { ...b, t: _utcIsoDay(b.t) } : b))
+  }
+  if (placement === DATA_READ_PLACEMENTS.NEXT_SESSION) {
+    const own = read && read.pair && String((ctx && ctx.symbol) || '').trim().toUpperCase() === read.pair
+    if (own) return rows                                                            // the pair's own chart: its days
+    if (!chart || typeof keyed !== 'string') return null
+    const days = rows.map((b) => [_rowDay(b && b.t), b]).filter(([d]) => d)
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    const out = []
+    let j = -1
+    for (const c of chart) {
+      const d = c && typeof c.t === 'string' ? c.t.slice(0, 10) : null
+      if (!d) continue
+      while (j + 1 < days.length && days[j + 1][0] < d) j++
+      // only the day that closed just before this session (a pair trades every day): a hole in the pair's series is a
+      // hole here too, never an older day carried forward
+      if (j >= 0 && days[j][0] === _utcIsoDay(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 1000 - 86400)) {
+        out.push({ ...days[j][1], t: c.t })
+      }
+    }
+    return out
+  }
+  return rows
+}
+
 /**
  * ⭐ P0 — decide, for ONE binding, which of a FORMULA document's other symbols
  * are served. Same return shape and refusal codes as `resolveOtherSymbols`.
@@ -1621,7 +1668,15 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     const read = member ? { family: MEMBER_SERIES_FAMILY, words: memberSeriesWords(ticker, entry && entry.freshness), venue: 'bars' }
       : formulaDataReadOf(ticker)
     const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
-    symbols[ticker] = fresh ? markDataFreshness(bars, fresh) : bars
+    // ⭐⭐ (2026-12-01, lane D1) a read whose rows are keyed another way than the chart's (`placement`): placed here
+    const placed = read && read.placement ? placeDataReadRows(bars, read.placement, ctx, read) : bars
+    if (placed === null) {
+      refused.push({ ticker, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: `This indicator reads \`${ticker}\` `
+        + `(${read.words}), which is placed on this chart's own sessions, and the chart's sessions are not in hand here, `
+        + 'so every value that reads it is left blank' })
+      continue
+    }
+    symbols[ticker] = fresh ? markDataFreshness(placed, fresh) : placed
     served.push(ticker)
   }
   if (vouched.length) {

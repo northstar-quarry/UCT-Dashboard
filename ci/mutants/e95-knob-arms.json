@@ -105,8 +105,8 @@
    "id": "KA12",
    "mutant": "the server save gate measures the saved tree, so it refuses a document the browser installs",
    "file": "api/services/user_definitions.py",
-   "from": "            result = ast_budget.budget_result(prune_knob_arms(tree, knobs), compute.get(\"budget\"))\n",
-   "to": "            result = ast_budget.budget_result(tree, compute.get(\"budget\"))\n",
+   "from": "            result = ast_budget.budget_result(prune_knob_arms(tree, knobs), ast_budget.document_budget(compute))\n",
+   "to": "            result = ast_budget.budget_result(tree, ast_budget.document_budget(compute))\n",
    "rail": "python -m pytest -q -p no:warnings tests/test_knob_arms_parity.py",
    "expectRed": "failed"
   },

@@ -38,6 +38,7 @@
 // owner). No other barStore file spells the endpoint.
 
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
+import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
@@ -77,6 +78,12 @@ export const PRESS_JOIN_DEADLINE_MS = 700
 /** A prefetch (a tail sent while no chart subscribed the key) is aborted after this long: marked timed out, so the next
  *  ask sends again instead of joining a request that will never answer. */
 export const PREFETCH_TIMEOUT_MS = 8000
+/** ⛔ (2026-12-01, the deploy window) A SHOWN KEY'S OWN REQUEST, while the key has no answer in this life, is HEDGED after
+ *  this long: a second request goes out beside it (never instead: a slow cold read still lands), whichever answers first
+ *  paints, and never more than two are out. #3487 gave a press joining a hung PREFETCH a deadline; a chart's own request had
+ *  none, so a cold key (no lake, no device copy) stayed on its skeleton while a slow pod held it. A 503 is the loop's
+ *  backoff, as before. An answered key's polls are not hedged (its rows are on screen). */
+export const SHOWN_HEDGE_MS = 3000
 /** Error backoff: first retry, cap. */
 export const ERROR_RETRY_MS = 1500
 export const ERROR_RETRY_MAX_MS = 30_000
@@ -134,6 +141,8 @@ export const PRIORITIES = Object.freeze(['visible', 'urgent', 'grid', 'backgroun
  *  flip. ~16-32 MB of client memory at the most, released as each is joined or after the TTL. */
 export const DEEP_PRIME_TTL_MS = 120_000
 export const DEEP_PRIME_MAX = 16
+/** How many history URLs a LIST's warm is remembered to have fetched after their primes left the map (`deepFetched`). */
+export const DEEP_FETCHED_MAX = 512
 /** The newest rows the origin answers for a daily view's cover whose deep history the edge brings (`_tailJob`). */
 export const EDGE_TAIL_BARS = 30
 /** (review of #2938, T1) A cover's edge history not landed this long after the ask: the origin is asked the cover too. */
@@ -206,8 +215,10 @@ export function barsUrl(key, { bars, since = null, to = null, session = 'rth' } 
  *  until the URL changes. Raise it with such a rule, in BOTH builders (`api/services/history_prewarm.py::URL_REV`;
  *  `tests/test_history_url_rev_parity.py` holds them equal). The server ignores the parameter.
  *  '3' (2026-12-01): the worker served the STORED rows of rebuilt tickers as immutable until it loaded the rebuilt
- *  history (`api/services/bars_rebuild.py::WORKER_FIX_EPOCH`). */
-export const HISTORY_URL_REV = '3'
+ *  history (`api/services/bars_rebuild.py::WORKER_FIX_EPOCH`).
+ *  '4' (2026-12-01 21:30Z): after the split-only rewrite retired six rebuilt tickers, the worker's serving process kept
+ *  the old manifest for minutes and answered ADP's sealed history from the rebuild as immutable. */
+export const HISTORY_URL_REV = '4'
 export function barsHistoryUrl(sym, tf, sealedDate = '') {
   return `/api/bars-history/${encodeURIComponent(sym)}?tf=${tf}&bars=${fullBarsFor(tf)}${sealedDate ? `&d=${sealedDate}` : ''}&r=${HISTORY_URL_REV}`
 }
@@ -270,17 +281,10 @@ export const HIDDEN_DEPTH_QUIET_MS = 1500
  *  key with no rows still waits on the lake (`awaited`), the first answer lands at once, and a scroll toward the left edge
  *  asks its own older window (scrollBack) as before. */
 export const SHOWN_DEPTH_QUIET_MS = 1000
-let _lastPress = -Infinity
-let _pressClock = false
-function _ensurePressClock() {
-  if (_pressClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-  _pressClock = true
-  const note = () => { _lastPress = Date.now() }
-  const o = { capture: true, passive: true }
-  for (const t of ['keydown', 'pointerdown', 'input']) window.addEventListener(t, note, o)
-}
+// (2026-12-01) the page's one press clock (lib/pressClock.js), not a raw key listener of this module's own
+const _ensurePressClock = ensurePressClock
 /** The last key, pointer press or text input on the page (ms): the shown depth's quiet clock. */
-export function lastPagePress() { _ensurePressClock(); return _lastPress }
+export function lastPagePress() { return lastPress(PRESS_OR_TYPE) }
 /** ⭐ (2026-12-01, the 1W press: W/M bars-history reads (bars=4000, 0.3-1.5 s each) for 8 other watchlist names started in
  *  the first second, beside the pressed symbol's own) A LIST'S DEEP READ (deepPrime at `grid` / `background`) WAITS while
  *  a SHOWN chart's first answer is out, at most this long. */
@@ -352,6 +356,8 @@ export function createNetwork({
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
+  /** key -> the wake of its running load's input-quiet wait (`lakeSeed`): a caller that WAITS on the load ends the wait */
+  const lakeWake = new Map()
   // (review of #3254) key -> the typed load's state while it runs: `strong` once a caller that must not lose it joined
   // (an awaited caller, or one without a signal), so the typed signal's abort no longer cancels the shared load
   const lakeTyped = new Map()
@@ -383,6 +389,9 @@ export function createNetwork({
   // takes the primed answer instead of asking again. The handoff waits for the join (`deepPending`,
   // `deepJoined`, bounded) so the first frame holds the whole chart.
   const deepPrimes = new Map()     // url -> { p: Promise<json>, at }: a history fetched ahead of its job
+  // ⭐ (2026-12-02, cloud rig 46899862966, master and branch alike) url -> when a prime that was pushed out of the map
+  // ANSWERED. A list's warm of it inside DEEP_PRIME_TTL_MS asks nothing (`_evictPrimes`, `deepPrime`).
+  const deepFetched = new Map()
   const deepSettled = new Map()    // key -> bars its entry held when its history join settled on this page
   const deepSubs = new Map()       // key -> Set<cb>: waiters on the key's history join settling
   const deepWanted = new Map()     // key -> ms until which a display waits on its join (its job: visible)
@@ -851,12 +860,91 @@ export function createNetwork({
     const sealed = historySealedDate(p.tf, held.map((b) => unixToDateLabel(b.t)), now())
     return sealed ? barsHistoryUrl(p.sym, p.tf, sealed) : null
   }
+  /**
+   * ⛔⛔ (2026-12-02, cloud rig 46899862966: one history URL asked up to 12 times in a pass, and the PRESSED symbol's own
+   * primed history gone at its press, `prime0`, so the press asked it again and held 0.9 - 3.6 s) THE MAP IS FULL: WHICH
+   * PRIME LEAVES. It was the oldest, whatever it was. A watchlist press warms its neighbour rows (12 - 30 histories at
+   * `grid`), more than DEEP_PRIME_MAX, so (1) the shown symbol's own prime, asked first, was the one pushed out, and
+   * (2) the next warm of the same rows found the first ones gone, asked them again, and each of those pushed out the
+   * next: every row asked again on every press.
+   *   * A prime past its TTL leaves before any other (review of #3708: `_primed` drops one only when it is ASKED, so the
+   *     answered `urgent` primes of symbols the member had left stayed, 16 of them after 6 - 8 symbols, and every later
+   *     list prime was the one to leave: the list's hand-off was off for the page's life).
+   *   * Then the WORST rank (a list's `background` / `grid` before a shown chart's `urgent` / `visible`). A prime every
+   *     caller has left counts as `background`, whatever it was asked at (`attach`).
+   *   * Within that rank an ANSWERED one first, the oldest (its answer is in the HTTP cache); else the NEWEST: a list
+   *     asks its nearest rows first, so the last asked is the farthest row.
+   *   The request itself is never aborted (a caller may still hold its promise).
+   *   * A prime that leaves is remembered once it ANSWERS whole (`deepFetched`, bounded): the browser's HTTP cache has it,
+   *     which is all a list's warm can still give a row whose prime the map cannot keep. A failed one, or a partial
+   *     answer (served no-store: the cache does not have it), is not remembered.
+   */
+  function _evictPrimes() {
+    while (deepPrimes.size > DEEP_PRIME_MAX) {
+      let victim = null
+      let worst = -1
+      let answered = false
+      const t = now()
+      for (const [u, e] of deepPrimes) {
+        if (t - e.at >= DEEP_PRIME_TTL_MS) { victim = u; break }
+        const rk = _RANK[e.rank] ?? 3
+        if (rk > worst) { worst = rk; victim = u; answered = !!e.done }
+        else if (rk === worst && !answered) { victim = u; answered = !!e.done }
+      }
+      const e = deepPrimes.get(victim)
+      deepPrimes.delete(victim)
+      e?.p?.then?.((json) => { if (_cacheable(json)) _noteFetched(victim) }, () => {})
+    }
+  }
+  /** Is this history answer in the browser's HTTP cache (sealed and whole; a partial one is served no-store)? */
+  function _cacheable(json) { return !!json?.sealed && json.partial !== true }
+  function _noteFetched(url) {
+    deepFetched.delete(url)
+    deepFetched.set(url, now())
+    while (deepFetched.size > DEEP_FETCHED_MAX) deepFetched.delete(deepFetched.keys().next().value)
+  }
+  /** Did a prime of `url` that left the map answer inside the TTL? (a list's warm then asks nothing) */
+  function _fetchedLately(url) {
+    const at = deepFetched.get(url)
+    if (at == null) return false
+    if (now() - at < DEEP_PRIME_TTL_MS) return true
+    deepFetched.delete(url)
+    return false
+  }
   /** A primed answer of `url` still fresh, or null. */
   function _primed(url) {
     const e = deepPrimes.get(url)
     if (!e) return null
     if (now() - e.at >= DEEP_PRIME_TTL_MS) { deepPrimes.delete(url); return null }
     return e.p
+  }
+  /**
+   * ⛔⛔ (2026-12-02, cloud rig 46749004232, both builds: W -> 1M on a young listing held the old chart to its 4 s bound)
+   * A HISTORY REQUEST IS RAISED TO THE BEST RANK WAITING ON IT, as a tail is (`_tail`). A hidden layer (the double buffer's
+   * shadow, a kept board) asks its deep history at the `background` rank, and that rank waits: for a shown chart's first
+   * answer (LIST_DEEP_YIELD_MAX_MS) and then in the lane, which holds every background request while the bars pack is
+   * ingesting or the server sheds. The press that then SHOWS the key asked at `visible`, found that request and joined it
+   * as it stood, so "nothing more is coming" could only arrive when the background lane opened. Now the joiner's rank
+   * ends the yield (`go`) or raises the waiting lane request (`promote`); a request already on the network is the answer
+   * coming. `e`: the prime's entry (deepPrimes, or the one a running history job took).
+   * ⛔ (review of #3665) THE YIELD IS ENDED ONLY FOR A CALLER THAT WOULD NOT HAVE YIELDED ITSELF (the 12-01 rule: a shown
+   * chart's own `visible` / `urgent` ask, or a display waiting on the join, `want`). A `grid` list joining a `background`
+   * one is still a list's deep read: its rank is taken (the request leaves at it) and it goes on yielding.
+   */
+  function _raisePrime(url, e, priority, want = false) {
+    if (!e || _best(e.rank, priority) === e.rank) return false
+    e.rank = priority
+    if (e.go) { if (want || priority === 'visible' || priority === 'urgent') e.go() }
+    else { try { promote?.(url, priority) } catch { /* the lane is best-effort here */ } }
+    return true
+  }
+  /** ...and the history JOB in flight for `r` (`r.hist`): the prime it took, or its own lane request. */
+  function _raiseHistory(r, priority, want = false) {
+    const h = r?.hist
+    if (!h || _best(h.priority, priority) === h.priority) return
+    h.priority = priority
+    if (h.prime) _raisePrime(h.url, h.prime, priority, want)
+    else { try { promote?.(h.url, priority) } catch { /* the lane is best-effort here */ } }
   }
   const _wantedNow = (key) => {
     const until = deepWanted.get(key)
@@ -966,9 +1054,21 @@ export function createNetwork({
     // The answer a prime already fetched (or is fetching) is taken, once: no second request, no
     // second parse. A prime that failed asks again here.
     const primed = _primed(url)
-    if (primed) { const e = deepPrimes.get(url); if (e) e.pinned = true; deepPrimes.delete(url) }   // the job holds it now
+    const took = primed ? deepPrimes.get(url) || null : null
+    if (primed) { if (took) took.pinned = true; deepPrimes.delete(url) }   // the job holds it now
+    // (2026-12-02) what this job waits on, so a display that asks while it runs can raise it (`_raiseHistory`: a display
+    // that asked BEFORE the job took the prime raised it then, deepPrime's join)
+    // (review of #3665) a prime asked at a WORSE rank than the job's is raised as the job takes it, when the job's rank
+    // is a display's: one waiting on the join, or a SHOWN chart subscribing the key. A key only hidden layers hold keeps
+    // its request where the layer asked it (a hidden layer never competes with the charts on screen).
+    // `hist.priority` is the rank the request really holds, so a later, better ask still raises it.
+    if (took && (_wantedNow(r.key) || (r.refs > 0 && !_hiddenOnly(r)))) _raisePrime(url, took, priority, true)
+    const hist = { url, prime: took, priority: took ? (took.rank ?? priority) : priority }
+    r.hist = hist
+    // (review of #3665) a prime that FAILED is asked again at the rank the job holds NOW (it may have been raised
+    // meanwhile)
     const viaPrime = primed
-      ? { fetch: (signal) => primed.catch(() => request(url, { priority, signal })) }
+      ? { fetch: (signal) => primed.catch(() => request(url, { priority: hist.priority, signal })) }
       : undefined
     return _send(r, 'scroll', url, priority, async (json) => {
       if (!json?.sealed || !Array.isArray(json.bars)) return { error: true }
@@ -986,6 +1086,7 @@ export function createNetwork({
       const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: rows, ticker: p.sym } })
       return { ok: true, added: (after?.depth ?? 0) - before.depth, source: 'history', partial }
     }, viaPrime).then((res) => {
+      if (r.hist === hist) r.hist = null
       if (res?.error && keys.get(r.key) === r) {
         // the edge could not give it: the full depth from /api/bars, as before the split
         r.splitOff = true
@@ -1533,7 +1634,16 @@ export function createNetwork({
     // `side`: the edge fallback's cover tail, sent beside the request holding the slot (see _armEdgeFallback)
     if (side) r.side = rec
     else r.inflight = rec
+    // (2026-12-01) a shown key's own first request: hedged past SHOWN_HEDGE_MS (above)
+    if (kind === 'tail' && !fetchFn && !side && !rec.warm && r.refs > 0 && !r.answered) {
+      rec.hedgeT = setTimer(() => {
+        rec.hedgeT = null
+        if (r.inflight !== rec || r.side || !(r.refs > 0) || keys.get(r.key) !== r) return
+        _tailJob(r, priority, { warm: false, side: true })
+      }, SHOWN_HEDGE_MS)
+    }
     promise.finally(() => {
+      if (rec.hedgeT != null) { clearTimer(rec.hedgeT); rec.hedgeT = null }
       if (r.inflight?.promise === promise) r.inflight = null
       if (r.side?.promise === promise) r.side = null
       _drain(r)
@@ -1945,10 +2055,12 @@ export function createNetwork({
         const t = lakeTyped.get(key)
         if (t && (awaited || !signal)) t.strong = true
         if (t && awaited) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
+        else if (awaited) { try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ } }
         return running
       }
       // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
       let typedLoad = null
+      lakeWake.delete(key)   // (review of #3710) a new load: the wake of one it replaces (an aborted typed load) is not this one's
       if (signal) {
         typedLoad = { strong: false, ctl: new AbortController(), wake: null }
         lakeTyped.set(key, typedLoad)
@@ -1957,7 +2069,15 @@ export function createNetwork({
       const loadSignal = typedLoad ? typedLoad.ctl.signal : null
       const aborted = () => !!loadSignal?.aborted
       // the input-quiet gate (above): resolves once quiet, at once on an awaited joiner or an abort
-      const quiet = () => new Promise((resolve) => {
+      // ⛔⛔ (2026-12-02, key-task census: the lake decoder's reply task ran 324 ms inside a timeframe press; 91 such tasks
+      // over 50 ms in 4 sweeps, 3.1 s) A BACKGROUND JOIN IS A TASK OF ITS OWN, IN INPUT-QUIET TIME. The last piece's
+      // decode reply resolved straight into the join: the columns joined, 40,000 rows built, the reducer run and every
+      // subscribed chart re-rendered, all inside the worker's message task, wherever it landed (between a key and its
+      // frame included). A load NOTHING WAITS ON (`since`: the page's last press or text input) now leaves that task
+      // first (`nextTask`) and dispatches only once input has been quiet TYPED_JOIN_QUIET_MS (TYPED_JOIN_HOLD_MAX_MS at
+      // most), still ONE dispatch: never a half-joined series. An awaited load never waits, and a caller that starts
+      // waiting on a running one ends the wait at once (`lakeWake`).
+      const quiet = (since = lastInput) => new Promise((resolve) => {
         const t0 = now()
         let timer = null
         let done = false
@@ -1965,14 +2085,16 @@ export function createNetwork({
           if (done) return
           if (timer != null) { clearTimer(timer); timer = null }
           if (aborted() || lakeAwaited.has(key)) { done = true; return resolve() }
-          const left = lastInput() + TYPED_JOIN_QUIET_MS - now()
+          const left = since() + TYPED_JOIN_QUIET_MS - now()
           if (left > 0 && now() - t0 < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
           done = true
           resolve()
         }
-        typedLoad.wake = check
+        if (typedLoad) typedLoad.wake = check
+        lakeWake.set(key, check)
         check()
       })
+      const pressOrInput = () => Math.max(lastPress(), lastInput())
       const yieldTask = () => (lakeAwaited.has(key) ? null : nextTask())
       // (a piece already waiting in the lake decoder's queue when the load becomes awaited goes to the worker first)
       yieldTask.urgentNow = () => lakeAwaited.has(key)
@@ -1981,7 +2103,8 @@ export function createNetwork({
       let joined = false
       const p = Promise.resolve()
         .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
-        .then((got) => (typedLoad ? quiet().then(() => got) : got))
+        .then((got) => (typedLoad ? quiet().then(() => got)
+          : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
@@ -2008,7 +2131,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
@@ -2157,13 +2280,14 @@ export function createNetwork({
      * Fetch `key`'s deep history NOW, ahead of the tail answer its job waits for (the job takes this
      * answer, see `_historyJob`). `want`: a display is waiting on the join, so the job leaves at
      * `visible` rank. Resolves true when the history arrived; never rejects. Nothing when the history
-     * is not due or its URL cannot be known yet (W/M holding no bars).
+     * is not due or its URL cannot be known (the split off; W and M are dated by the calendar, bars or none).
+     * `skipFetched`: a list's warm, which waits on nothing: a history this page fetched and could not keep is not asked.
      * ⭐ (2026-11-28, cold-arch 3.3 item 2) `signal`: the typed warm's own. Every keystroke that spells a known ticker now
      * primes its history, and a prime with no way to stop held one of the lane's two slots after its text was gone, so
      * the NEWEST text's tail queued behind the older texts' histories. An aborted prime leaves the lane and is forgotten
      * (the history job then asks for itself, as for a prime that failed).
      */
-    deepPrime(key, { priority = 'urgent', want = false, signal = null, wantSignal = null } = {}) {
+    deepPrime(key, { priority = 'urgent', want = false, signal = null, wantSignal = null, skipFetched = false } = {}) {
       if (!signal?.aborted) _partialPoke(key)
       if (signal?.aborted || !api.deepPending(key)) return Promise.resolve(false)
       // `wantSignal` (review of #3012, F-D): the waiting display's own ask; when every such waiter has given up, the key
@@ -2199,6 +2323,18 @@ export function createNetwork({
       if (r?.histAsked && !(r.inflight?.kind === 'scroll') && deepSettled.has(key)) r.histAsked = false
       const url = _deepUrl(key)
       if (!url) return Promise.resolve(false)
+      // (2026-12-02) the key's history job is already out on this URL: it is raised to this caller's rank, never asked twice
+      // beside itself (the second answer was nobody's: the job kept waiting on its own request)
+      if (r?.hist && r.hist.url === url && r.inflight?.kind === 'scroll') {
+        _raiseHistory(r, priority, want)
+        // ⛔ (review of #3665) the job is the KEY's: when the key's last subscriber leaves (a hidden layer that held it
+        // alone), `stop` aborts it, and a caller with no subscription of its own (the symbol hand-off) would lose the
+        // answer it was promised. It then asks for itself, as it did before it could join the job.
+        return r.inflight.promise.then((res) => {
+          if (res?.aborted && !signal?.aborted && api.deepPending(key)) return api.deepPrime(key, { priority, want, signal, wantSignal })
+          return !!res?.ok
+        }, () => false)
+      }
       // ⛔ (2026-11-28, lead's capacity rules) A JOINED PRIME IS DETACHED, NEVER ABORTED. Each caller attaches with its own
       // signal (none: held for good, as the switch's own and the history job's are); the request is aborted only when every
       // attached caller has aborted, so the next text cancels a prime nobody else is waiting on, and never Enter's.
@@ -2206,22 +2342,45 @@ export function createNetwork({
         if (!signal) { e.pinned = true; return }
         if (signal.aborted) return
         e.holders += 1
-        signal.addEventListener?.('abort', () => { if (--e.holders <= 0 && !e.pinned) e.ac?.abort() }, { once: true })
+        signal.addEventListener?.('abort', () => {
+          if (--e.holders > 0 || e.pinned) return
+          e.ac?.abort()
+          // (review of #3708) every caller has left: an ANSWERED prime stays for a return inside its TTL, but as the first
+          // to leave a full map, never holding a slot at the rank of the chart that is gone (`_evictPrimes`)
+          e.rank = 'background'
+        }, { once: true })
       }
-      const held = deepPrimes.get(url)
-      const have = _primed(url)
-      if (have) { attach(held); return have.then(() => true, () => false) }
+      let held = deepPrimes.get(url)
+      // ⛔ (review of #3665) A PRIME EVERY CALLER GAVE UP IS NO PRIME: its request is already aborted (or will leave with
+      // an aborted signal when its yield ends), so a press joining it inside those 1.5 s was refused at once.
+      if (held?.ac?.signal.aborted) { deepPrimes.delete(url); held = null }
+      const have = held ? _primed(url) : null
+      if (have) { attach(held); _raisePrime(url, held, priority, want); return have.then(() => true, () => false) }
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
       // ⭐ (2026-12-01) a LIST's deep read waits while a shown chart's first answer is out (LIST_DEEP_YIELD_MAX_MS at most);
       // the shown chart's own (visible / urgent) and a display that waits on the join (`want`) never wait
       const yieldFirst = (priority === 'grid' || priority === 'background') && !want
-      const p = (yieldFirst ? _afterShownFirst(LIST_DEEP_YIELD_MAX_MS) : Promise.resolve())
-        .then(() => { if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' }); return request(url, { priority, ...(signal && ac ? { signal: ac.signal } : {}) }) })
-      const entry = { p, at: now(), ac, holders: 0, pinned: false }
+      // (`_evictPrimes`) a list's WARM of a history this page already fetched and could not keep: nothing to ask. Only the
+      // caller that says so (`skipFetched`: prefetch `_warmFromEdge`, which waits on nothing): a shown chart's own ask, a
+      // display waiting on the join and a neighbour row's join (`_joinDeepDate`, which waits for the key's history job,
+      // review of #3708) always ask (the HTTP cache answers them).
+      if (skipFetched && yieldFirst && _fetchedLately(url)) return Promise.resolve(true)
+      // (`rank`: the best rank asked of this request so far, read when it leaves; `go`: ends the yield, `_raisePrime`)
+      const entry = { p: null, at: now(), ac, holders: 0, pinned: false, rank: priority, go: null, done: false }
+      const yielded = yieldFirst
+        ? Promise.race([_afterShownFirst(LIST_DEEP_YIELD_MAX_MS), new Promise((resolve) => { entry.go = resolve })])
+        : Promise.resolve()
+      const p = yielded.then(() => {
+        entry.go = null
+        // (given up only when EVERY caller has: a display that joined during the yield keeps it)
+        if (signal?.aborted && entry.holders <= 0 && !entry.pinned) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+        return request(url, { priority: entry.rank, ...(signal && ac ? { signal: ac.signal } : {}) })
+      })
+      entry.p = p
       attach(entry)
       deepPrimes.set(url, entry)
-      p.catch(() => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
-      while (deepPrimes.size > DEEP_PRIME_MAX) deepPrimes.delete(deepPrimes.keys().next().value)
+      p.then(() => { entry.done = true }, () => { if (deepPrimes.get(url)?.p === p) deepPrimes.delete(url) })
+      _evictPrimes()
       return p.then(() => true, () => false)
     },
     /** Resolves true when `key`'s history join settles (at once when it is not due), false after

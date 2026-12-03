@@ -62,7 +62,20 @@ REFUSE_SHAPE = "`{id}` is not a FRED series id (capitals, digits and _ only, at 
 # ── bounds ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 OBS_LOOKBACK_YEARS = 20          # observations older than this are not asked for
 PAGE_LIMIT = 100000              # FRED's own per-request maximum
-MAX_PAGES = 3                    # one series' fetch never exceeds this many observation pages
+#: ⭐ (2026-12-01) one real-time window's fetch never exceeds this many observation pages. It was 3 (300,000 rows), and
+#: NFCI's ALFRED history is 312,496 rows (each weekly release revises every older week): the newest observation dates
+#: (2023-08 on; ALFRED sorts by date ascending) were never read. Superseded rows are dropped as each page lands
+#: (`superseded_dropped`), so the pages are read but never all held.
+MAX_PAGES = 10
+#: ⭐ (2026-12-01) ALFRED refuses an observations request whose real-time period holds more than 2000 vintage dates
+#: ("This exceeds the maximum number of vintage dates allowed for this file type (2000)", HTTP 400): DGS10 holds 5160,
+#: DFF 5175. A read is split into real-time windows of at most this many vintage dates (`realtime_windows`), a margin
+#: under FRED's 2000.
+MAX_VINTAGE_DATES = 1800
+VINTAGE_DATES_LIMIT = 10000      # FRED's own per-request maximum for `series/vintagedates`
+#: ⭐ (2026-12-01) a series whose state predates this read version is read once more from ALFRED's first vintage: the
+#: first reads were cut at 300,000 rows (NFCI), and the store must hold every vintage a reader uses.
+READ_VERSION = 2
 MAX_HELD = 150                   # series UCT holds in all
 MAX_NEW_PER_DAY = 40             # series new to UCT in one New York day
 SERIES_PER_TICK = 4              # series refreshed in one pass of the service loop
@@ -96,6 +109,18 @@ SERIES: dict[str, tuple[str, str]] = {
     "WALCL": ("W", "the Federal Reserve's total assets, millions of dollars"),
     "MORTGAGE30US": ("W", "the 30-year fixed mortgage rate average, percent"),
     "M2SL": ("M", "the M2 money stock, billions of dollars"),
+    # ⭐⭐ LANE D2 (2026-12-01) the economic series members see under Economic whose UCT history is an L-class backfill
+    # (latest revised values, never a formula read): the same series from ALFRED's vintages, as each was published
+    "GDP": ("Q", "nominal GDP (gross domestic product), billions of dollars, annual rate"),
+    "GDPC1": ("Q", "real GDP, billions of chained dollars, annual rate"),
+    "PAYEMS": ("M", "nonfarm payrolls (NFP), thousands"),
+    "PCEPI": ("M", "the PCE price index (inflation)"),
+    "PCEPILFE": ("M", "the core PCE price index"),
+    "PCE": ("M", "personal consumption expenditures (consumer spending), billions"),
+    "PPIFIS": ("M", "the producer price index (PPI), final demand"),
+    "RSAFS": ("M", "retail sales (retail trade and food services), millions of dollars"),
+    "JTSJOL": ("M", "JOLTS job openings, thousands"),
+    "GACDISA066MSFRBNY": ("M", "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed)"),
 }
 
 #: Days a value stands with no newer one before it is late, by FRED frequency (`data_freshness.member_due`'s cadence).
@@ -245,6 +270,69 @@ def new_vintages(stored: Iterable, fetched: Iterable[dict]) -> list[dict]:
 
 
 # ── the fetch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def superseded_dropped(rows: Iterable[dict]) -> list[dict]:
+    """ALFRED's raw rows less every row NO reader can use: a row is dropped when a NEWER observation date already had a
+    vintage on an EARLIER day (``realtime_start``). The web tier reads a FRED series as the newest period known on each
+    day (`pine_financial_econ.econ_points`: "a revision of an older period is not the series' value on that day"), so
+    such a row is never read; keeping it is what made NFCI 312,496 rows for ~1,000 weeks. Order-free; a row is never
+    moved, re-valued or re-dated, and a gap ('.') is kept or dropped by the same rule as a value."""
+    rows = [r for r in rows if isinstance(r, dict) and r.get("date") and r.get("realtime_start")]
+    first: dict[str, str] = {}
+    for r in rows:
+        d, rs = str(r["date"])[:10], str(r["realtime_start"])[:10]
+        if d not in first or rs < first[d]:
+            first[d] = rs
+    # newer[d]: the earliest vintage day of any observation date strictly after d
+    newer: dict[str, Optional[str]] = {}
+    m: Optional[str] = None
+    for d in sorted(first, reverse=True):
+        newer[d] = m
+        if m is None or first[d] < m:
+            m = first[d]
+    out = []
+    for r in rows:
+        bar = newer[str(r["date"])[:10]]
+        if bar is None or str(r["realtime_start"])[:10] <= bar:
+            out.append(r)
+    return out
+
+
+def newest_only(stored: Iterable, fetched: list[dict]) -> list[dict]:
+    """The fetched vintages ``{ps, t, ...}`` a reader can use AGAINST WHAT THE STORE HOLDS: one is dropped when a newer
+    period was already known at an earlier instant (stored or fetched): `superseded_dropped`'s rule at the store's
+    instants, so an incremental read of an old period's revision appends nothing no reader reads."""
+    best: dict[int, str] = {}
+    pts = [(int(r.available_at), str(r.period_start)) for r in stored or []]
+    pts += [(int(f["t"]), str(f["ps"])) for f in fetched]
+    for t, ps in pts:
+        if t not in best or ps > best[t]:
+            best[t] = ps
+    before: dict[int, str] = {}
+    m = ""
+    for t in sorted(best):
+        before[t] = m
+        m = max(m, best[t])
+    return [f for f in fetched if str(f["ps"]) >= before[int(f["t"])]]
+
+
+def realtime_windows(since: str, vintage_dates: Iterable[str], per: Optional[int] = None) -> list[tuple[str, str]]:
+    """``[(realtime_start, realtime_end)]`` covering ``since`` .. ``REALTIME_END``, each holding at most ``per`` of the
+    series' vintage dates (ALFRED's 2000 limit). None known -> the one window (ALFRED answers it, or says the series has
+    no vintages). A row spanning a boundary is CLIPPED by ALFRED to the later window's start: its value is the one
+    already in force, so `new_vintages` appends nothing for it."""
+    per = int(per or MAX_VINTAGE_DATES)
+    vds = sorted({str(v)[:10] for v in vintage_dates or [] if str(v)[:10] >= since})
+    if len(vds) <= per:
+        return [(since, REALTIME_END)]
+    out = []
+    for i in range(0, len(vds), per):
+        start = since if i == 0 else vds[i]
+        end = ((date.fromisoformat(vds[i + per]) - timedelta(days=1)).isoformat() if i + per < len(vds)
+               else REALTIME_END)
+        out.append((start, end))
+    return out
+
+
 class FredUnknown(LookupError):
     """FRED holds no series of this id."""
 
@@ -263,12 +351,18 @@ def _error_message(resp) -> str:
 
 def _get(http, path: str, params: dict, k: str) -> dict:
     resp = http.get(f"{API}/{path}", params={**params, "api_key": k, "file_type": "json"})
-    if resp.status == 400:
-        msg = _error_message(resp).lower()
-        if "does not exist in alfred" in msg:
+    if resp.status >= 400:
+        said = _error_message(resp)
+        msg = said.lower()
+        if resp.status == 400 and "does not exist in alfred" in msg:
             raise NoVintages(params.get("series_id"))
-        if "does not exist" in msg:
+        if resp.status == 400 and "does not exist" in msg:
             raise FredUnknown(params.get("series_id"))
+        if said:
+            # ⭐ (2026-12-01) FRED's own words name the reason ("... exceeds the maximum number of vintage dates ...");
+            # the pass log and the status document carry them, redacted, never the request URL (it holds the key)
+            raise SourceUnavailable(f"FRED {path} {params.get('series_id')}: HTTP {resp.status}: "
+                                    f"{secrets.redact(' '.join(said.split()))[:300]}")
     resp.raise_for_status()
     try:
         doc = resp.json()
@@ -292,21 +386,46 @@ def fetch_meta(http, k: str, series_id: str) -> dict:
             "lastUpdated": str(s.get("last_updated") or "")[:32]}
 
 
-def fetch_observations(http, k: str, series_id: str, *, realtime_start: Optional[str], obs_start: str) -> list[dict]:
-    """Every observation row (paged, at most ``MAX_PAGES``). ``realtime_start`` None reads FRED's current values."""
-    params = {"series_id": series_id, "observation_start": obs_start, "limit": PAGE_LIMIT}
-    if realtime_start is not None:
-        params.update({"realtime_start": realtime_start, "realtime_end": REALTIME_END})
-    out: list[dict] = []
+def fetch_vintage_dates(http, k: str, series_id: str, since: str) -> list[str]:
+    """ALFRED's vintage dates of the series from ``since`` (paged)."""
+    out: list[str] = []
+    for page in range(MAX_PAGES):
+        doc = _get(http, "series/vintagedates", {"series_id": series_id, "realtime_start": since,
+                                                 "realtime_end": REALTIME_END, "limit": VINTAGE_DATES_LIMIT,
+                                                 "offset": page * VINTAGE_DATES_LIMIT}, k)
+        got = [str(v) for v in (doc.get("vintage_dates") or []) if v]
+        out.extend(got)
+        if len(got) < VINTAGE_DATES_LIMIT or len(out) >= int(doc.get("count") or 0):
+            break
+    return out
+
+
+def _read_window(http, k: str, params: dict, series_id: str) -> list[dict]:
+    kept: list[dict] = []
+    seen = 0
     for page in range(MAX_PAGES):
         doc = _get(http, "series/observations", {**params, "offset": page * PAGE_LIMIT}, k)
-        rows = doc.get("observations") or []
-        out.extend(r for r in rows if isinstance(r, dict))
-        count = int(doc.get("count") or 0)
-        if len(rows) < PAGE_LIMIT or len(out) >= count:
-            return out
-    log.warning("econ.fred: %s holds more than %d rows; the oldest past them are not read", series_id,
-                MAX_PAGES * PAGE_LIMIT)
+        rows = [r for r in (doc.get("observations") or []) if isinstance(r, dict)]
+        seen += len(rows)
+        kept = superseded_dropped(kept + rows)          # a window's pages are never all held at once
+        if len(rows) < PAGE_LIMIT or seen >= int(doc.get("count") or 0):
+            return kept
+    log.warning("econ.fred: %s real-time %s..%s holds more than %d rows; the observation dates past them are not "
+                "read", series_id, params.get("realtime_start"), params.get("realtime_end"), MAX_PAGES * PAGE_LIMIT)
+    return kept
+
+
+def fetch_observations(http, k: str, series_id: str, *, realtime_start: Optional[str], obs_start: str) -> list[dict]:
+    """Every observation row a reader can use (paged, at most ``MAX_PAGES`` a window; superseded rows dropped). With
+    ``realtime_start`` the read is split into real-time windows of at most ``MAX_VINTAGE_DATES`` vintage dates
+    (ALFRED's limit); ``realtime_start`` None reads FRED's current values."""
+    params = {"series_id": series_id, "observation_start": obs_start, "limit": PAGE_LIMIT}
+    if realtime_start is None:
+        return _read_window(http, k, params, series_id)
+    out: list[dict] = []
+    for lo, hi in realtime_windows(realtime_start, fetch_vintage_dates(http, k, series_id, realtime_start)):
+        got = _read_window(http, k, {**params, "realtime_start": lo, "realtime_end": hi}, series_id)
+        out = superseded_dropped(out + got)
     return out
 
 
@@ -391,7 +510,7 @@ def refresh_one(store, http, k: str, sid: str, st: dict, now: int) -> dict:
     try:
         if basis == "vintage":
             since = REALTIME_START
-            if st.get("lastVintageDay"):
+            if st.get("lastVintageDay") and int(st.get("readVersion") or 0) >= READ_VERSION:
                 since = (date.fromisoformat(st["lastVintageDay"]) - timedelta(days=INCREMENT_OVERLAP_DAYS)).isoformat()
             try:
                 rows = alfred_vintages(fetch_observations(http, k, sid, realtime_start=since,
@@ -404,7 +523,8 @@ def refresh_one(store, http, k: str, sid: str, st: dict, now: int) -> dict:
     except Exception as e:  # noqa: BLE001 -- recorded on the acquisition, then raised
         store.finish_acquisition(acq, outcome="error", error=secrets.safe_exc(e), finished_at=int(time.time()))
         raise
-    fresh = new_vintages(store.vintages(store_id(sid)), rows)
+    held = store.vintages(store_id(sid))
+    fresh = new_vintages(held, newest_only(held, rows))
     appended = []
     for r in fresh:
         rid = store.upsert_release(f"fred:{sid}:{r['t']}", None, "backfill" if r["t"] < now - 2 * 86400 else "live",
@@ -416,6 +536,8 @@ def refresh_one(store, http, k: str, sid: str, st: dict, now: int) -> dict:
     st.update({"basis": basis, "meta": meta, "lastRefresh": now, "error": None, "failedAt": None})
     if basis == "vintage" and rows:
         st["lastVintageDay"] = max(r["day"] for r in rows)
+    if basis == "vintage":
+        st["readVersion"] = READ_VERSION
     if basis == "recorded" and not st.get("recordedFrom"):
         st["recordedFrom"] = datetime.fromtimestamp(now, ET).date().isoformat()
     return {"written": n, "basis": basis}

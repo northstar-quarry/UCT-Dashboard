@@ -898,12 +898,18 @@ def save_checkpoint(force: bool = False) -> bool:
         return False
     from api.services import bars_sqlite
     try:
+        _ph = bars_sqlite.WritePhases("save_checkpoint")
         with bars_sqlite._WRITE_LOCK:
+            _ph.mark("lock")
             c = bars_sqlite._conn()
             c.execute(_CKPT_DDL)
+            _ph.mark("ddl")
             c.execute("INSERT OR REPLACE INTO live_cov_ckpt(id, saved_at, body) VALUES (1, ?, ?)",
                       (time.time(), json.dumps(body, separators=(",", ":"))))
+            _ph.mark("insert")
             c.commit()
+            _ph.mark("commit")
+        _ph.done()
         _ckpt["saves"] += 1
         return True
     except Exception as e:  # noqa: BLE001
@@ -1193,6 +1199,14 @@ def _backfill_pass() -> None:
     universe = _universe()
     # Previously covered tickers are one small call each; do them before cold ones.
     todo = sorted((s_ for s_ in universe if s_ not in _covered5), key=lambda s_: s_ not in _gap_from)
+    # (2026-12-01) the members' own list FIRST, inside the universe or outside it: a watchlist name outside
+    # cap_universe used to pay the 5m read-through on its first open in every epoch
+    members = [s_ for s_ in _clean_syms((_json_load("live_1m_seed_members.json", {}) or {}).get("symbols"))
+               if s_ not in _covered5]
+    if members:
+        first = set(members)
+        todo = members + [s_ for s_ in todo if s_ not in first]
+        _state["backfill_members"] = len(members)
     ffb_s = ffb // 1000
     pos = [0]
 
@@ -1316,9 +1330,22 @@ def _repair1_inner(sym: str, epoch) -> bool:
 _SEED_WAIT = "\0seed-wait"
 
 
-def _next1():
+def _seed_paused() -> bool:
+    """(review of #3578, S1) the seed yields the vendor budget while the settle or a reseal run is reading it: a socket
+    epoch that starts during the evening settle would otherwise push its seed reads past the shared limit."""
+    if _settle.get("running") or _settle_gate.locked():
+        return True
+    try:
+        from api.services import reseal_backfill
+        return reseal_backfill.running()
+    except Exception:  # noqa: BLE001 - unknown: pause (the seed is never urgent)
+        return True
+
+
+def _next1(allow_seed: bool = True):
     """The next 1m repair: a ticker a member is waiting on first, then the re-covers, then the epoch's seed, paced at
-    SEED1_RATE_PER_MIN (`_SEED_WAIT` when only seed work is left and its next turn has not come)."""
+    SEED1_RATE_PER_MIN (`_SEED_WAIT` when only seed work is left and its next turn has not come, while the seed is
+    paused, or on a worker that never takes seed work, `allow_seed=False`, S2: it stays free for a member's read)."""
     with _lock:
         while _urgent1 or _recover1:
             sym = (_urgent1 or _recover1).pop(0)
@@ -1327,6 +1354,8 @@ def _next1():
                 continue
             _repairing1.add(sym)
             return sym
+        if _seed1 and (not allow_seed or _seed_paused()):
+            return _SEED_WAIT
         while _seed1:
             now = _now_mono()
             if now < _seed1_meta["next_at"]:
@@ -1350,12 +1379,12 @@ def _m1_pass() -> int:
         return 0
     done = [0]
 
-    def _worker() -> None:
+    def _worker(allow_seed: bool = True) -> None:
         while True:
             with _lock:
                 if _state["epoch_ms"] != epoch:
                     return
-            sym = _next1()
+            sym = _next1(allow_seed)
             if sym is None:
                 return
             if sym is _SEED_WAIT:
@@ -1375,8 +1404,11 @@ def _m1_pass() -> int:
                 else:
                     _retry1_after[sym] = _now_mono() + RETRY1_S
 
-    workers = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-1m-{i}")
-               for i in range(max(1, REPAIR1_WORKERS))]
+    n = max(1, REPAIR1_WORKERS)
+    # (review of #3578, S2) worker 0 never takes seed work while there is more than one: a member's read never waits
+    # behind an in-flight seed fetch
+    workers = [threading.Thread(target=_cpu_pin.bg(lambda i=i: _worker(i != 0 or n == 1)), daemon=True,
+                                name=f"bars-live-1m-{i}") for i in range(n)]
     for w in workers:
         w.start()
     for w in workers:
@@ -1620,6 +1652,48 @@ def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tu
     return out
 
 
+# ⭐ THE FIRST POLL AFTER A RESTART WRITES ONLY WHAT MOVED TOO (2026-12-01, measured on production). `last` lives in the
+# daily child's memory, so after every bars-api restart the first poll rewrote EVERY ticker's daily row: 19:09:32Z
+# `[bars-write-phases] put_bars_many tf=D rows=11417 total=27037ms hist=21609ms insert=3070ms commit=1919ms`, one
+# BEGIN IMMEDIATE transaction holding SQLite's write lock 27 s on the fresh pod, so every other writer (the live 5m/1m
+# pushes, tail heals, deltas, the coverage checkpoint) queued 10-26 s behind it and member reads waited on their tail
+# repairs. Steady polls write ~4.5k moved rows. Now, when `last` is empty, the stored rows for today are read first,
+# OUTSIDE any write transaction, and the ones already exact seed `last`: the write is what actually moved.
+_SEED_CHUNK = 400
+
+
+# ⭐ (2026-12-01) THE DAILY WRITE IN SHORT TRANSACTIONS. At the 20:59Z bars-api boot (after the close, when every day
+# bar had moved) the first daily write was ONE transaction of 10,619 rows: 13.1 s under SQLite's write lock (hist
+# 12.8 s on a cold cache), with the live pushes, tail repairs and the coverage checkpoint queued behind it (save_checkpoint
+# lock=10,809 ms). Each slice is its own transaction (one row per ticker, so no ticker is split), with a short rest so
+# the waiting writers get in. Every row still lands in the same poll; the per-ticker proof follows each slice.
+DAILY_WRITE_CHUNK = 1000
+DAILY_WRITE_REST_S = 0.05
+
+
+def _seed_last_from_store(last: dict, cand: list, today: int) -> int:
+    """Put every candidate row the store already holds exactly into `last`. Returns how many. Never raises (an
+    unreadable store seeds nothing: the poll writes everything, as before)."""
+    from api.services import bars_sqlite
+    n = 0
+    try:
+        c = bars_sqlite._conn()
+        want = {r[0]: r for r in cand}
+        syms = list(want)
+        for i in range(0, len(syms), _SEED_CHUNK):
+            part = syms[i:i + _SEED_CHUNK]
+            q = ("SELECT ticker, o, h, l, c, v FROM ohlcv WHERE tf='D' AND ts=? AND ticker IN (%s)"
+                 % ",".join("?" * len(part)))
+            for t, o, h, l, cl, v in c.execute(q, [today, *part]).fetchall():
+                r = want.get(t)
+                if r is not None and (float(o), float(h), float(l), float(cl), int(v or 0)) == tuple(r[2:7]):
+                    last[t] = r
+                    n += 1
+    except Exception:  # noqa: BLE001
+        return n
+    return n
+
+
 def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     """One whole-market snapshot -> today's daily rows. Returns (rows written, every
     ticker seen). Runs in the CHILD process (`_daily_child`): parsing a ~13k-ticker
@@ -1646,9 +1720,15 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     opened = massive._regular_session_has_opened_today()
     # Only bars that moved since the last poll: an unchanged ticker's stored row is
     # already exact, and rewriting ~13k rows every poll would crowd the write lock.
-    rows = ([r for r in daily_rows_from_snapshot(tickers, today) if last.get(r[0]) != r]
-            if opened else [])
-    n = _write_rows("D", rows) if rows else 0
+    cand = daily_rows_from_snapshot(tickers, today) if opened else []
+    if cand and not last:
+        _seed_last_from_store(last, cand, today)
+    rows = [r for r in cand if last.get(r[0]) != r]
+    n = 0
+    for i in range(0, len(rows), DAILY_WRITE_CHUNK):
+        if i:
+            time.sleep(DAILY_WRITE_REST_S)              # let the writers that queued behind this slice in
+        n += _write_rows("D", rows[i:i + DAILY_WRITE_CHUNK])
     for r in rows:
         last[r[0]] = r
     from api.services.vendor_symbols import app_symbol

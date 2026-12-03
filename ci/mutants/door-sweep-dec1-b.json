@@ -78,8 +78,8 @@
    "id": "SB8",
    "mutant": "a question keeps a choice UCT cannot build",
    "file": "api/services/definition_conversation.py",
-   "from": "                markets = data_catalogue.unheld_markets(c) if isinstance(c, str) else []",
-   "to": "                markets = []",
+   "from": "                markets = ((data_catalogue.unheld_markets(c) + data_catalogue.unreadable_indexes(c))   # (S150 re-sweep)",
+   "to": "                markets = (([])   # (S150 re-sweep)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k loses_those_choices",
    "expectRed": "failed"
   },
@@ -123,8 +123,8 @@
    "id": "SB13",
    "mutant": "the stand-in rule leaves the formula lane's instructions",
    "file": "api/services/definition_conversation.py",
-   "from": "            + data_catalogue.index_text() + \"\\n\\n\" + data_catalogue.STAND_IN_RULE)",
-   "to": "            + data_catalogue.index_text())",
+   "from": "            + data_catalogue.index_text() + \"\\n\\n\" + data_catalogue.STAND_IN_RULE",
+   "to": "            + data_catalogue.index_text()",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k every_lanes_instructions",
    "expectRed": "failed"
   }

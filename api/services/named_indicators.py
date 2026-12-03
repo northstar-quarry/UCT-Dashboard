@@ -79,6 +79,121 @@ def phrases() -> Tuple[Tuple[str, str], ...]:
                  for spelling in list(e["aliases"]) + list(e.get("acronyms") or ()))
 
 
+# ── a misspelt name (2026-12-02 final sweep, T019 "demarkr", lane L1) ─────────
+
+#: A spelling is read as a library name it is this many edits from (insert, delete, change, swap two letters) when it
+#: is at least TYPO_MIN_CHARS long: one edit below TYPO_LONG_CHARS characters, two from there.
+TYPO_MIN_CHARS = 5
+TYPO_LONG_CHARS = 8
+#: ...and only when the next nearest OTHER entry is at least this many edits further: never a coin toss.
+TYPO_MARGIN = 2
+#: A word is only ever corrected into another word when both are at least this long.
+TYPO_WORD_CHARS = 4
+
+
+def _is_known(word: str, vocabulary: Any) -> bool:
+    """Is this word one the product knows (as written, or by the planner's own stem of it)?"""
+    if word in vocabulary:
+        return True
+    try:
+        from api.services import definition_concierge as dc          # noqa: PLC0415 -- the planner's own stemming
+        stems, _cost = dc._stem_key(dc._form_tokens(word))
+    except Exception:                              # noqa: BLE001 -- unknown is the cautious answer for a stem
+        return False
+    return bool(stems) and all(s in vocabulary for s in stems)
+
+
+def edit_distance(a: str, b: str, cap: int = 3) -> int:
+    """Optimal-string-alignment distance (a swap of two neighbouring letters is one edit), stopped at ``cap``."""
+    if abs(len(a) - len(b)) >= cap:
+        return cap
+    prev2: List[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        if min(cur) >= cap:
+            return cap
+        prev2, prev = prev, cur
+    return min(prev[-1], cap)
+
+
+def _allowed_edits(spelling: str) -> int:
+    return 1 if len(spelling) < TYPO_LONG_CHARS else 2
+
+
+def typo_reading(text: Any, vocabulary: Any = frozenset(),
+                 term_of: Any = None) -> Tuple[str, List[Dict[str, str]]]:
+    """⭐⭐ A MISSPELT LIBRARY NAME IS READ AS THE NAME ("demarkr 14" was asked about, T019). Each run of one to four
+    words of the request (separated by spaces only), at least ``TYPO_MIN_CHARS`` letters, that is no spelling the
+    library holds and holds a word the product does not know (``vocabulary``), is read as the library spelling it is
+    one edit from (two from eight letters), when that spelling's entry is the ONLY one that near: the next nearest
+    other entry is at least ``TYPO_MARGIN`` edits further. Returns the text with each such run replaced by the spelling
+    (everything else exactly as written), and ``[{wrote, read_as, id}]`` for the door to say.
+    ``term_of(phrase)`` (the door's lexicon) names what a phrase is a term of: a correction that, with the word before
+    or after it, makes another term ("average true rang" is the ATR, not the True Range) is not made."""
+    raw = str(text or "")
+    tokens = list(re.finditer(r"[A-Za-z][A-Za-z0-9']*", raw))
+    if not tokens:
+        return raw, []
+    spellings = [(sp.lower(), i) for sp, i in phrases() if len(sp) >= TYPO_MIN_CHARS]
+    known = {sp for sp, _i in spellings}
+    found: List[Dict[str, str]] = []
+    edits: List[Tuple[int, int, str]] = []
+    i = 0
+    while i < len(tokens):
+        took = None
+        for n in (4, 3, 2, 1):
+            run = tokens[i:i + n]
+            if len(run) < n or any(raw[x.end():y.start()] != " " for x, y in zip(run, run[1:])):
+                continue
+            words = [t.group(0).lower() for t in run]
+            wrote = " ".join(words)
+            if len(wrote) < TYPO_MIN_CHARS or wrote in known or all(_is_known(w, vocabulary) for w in words):
+                continue
+            best: Dict[str, int] = {}
+            spell_of: Dict[str, str] = {}
+            for spelling, entry_id in spellings:
+                if spelling.count(" ") != n - 1:
+                    continue
+                d = edit_distance(wrote, spelling, cap=2 + TYPO_MARGIN + 1)   # (past two edits plus the margin)
+                if d < best.get(entry_id, 99):
+                    best[entry_id], spell_of[entry_id] = d, spelling
+            if not best:
+                continue
+            ranked = sorted(best.items(), key=lambda kv: kv[1])
+            entry_id, d = ranked[0]
+            runner_up = ranked[1][1] if len(ranked) > 1 else 99
+            if 1 <= d <= _allowed_edits(spell_of[entry_id]) and runner_up - d >= TYPO_MARGIN:
+                if term_of is not None:
+                    before = tokens[i - 1].group(0).lower() if i > 0 else None
+                    after = tokens[i + n].group(0).lower() if i + n < len(tokens) else None
+                    wider = [p for p in (f"{before} {spell_of[entry_id]}" if before else None,
+                                         f"{spell_of[entry_id]} {after}" if after else None) if p]
+                    if any(term_of(p) not in (None, entry_id) for p in wider):
+                        continue
+                if any(w != s and (len(w) < TYPO_WORD_CHARS or len(s) < TYPO_WORD_CHARS)
+                       for w, s in zip(words, spell_of[entry_id].split())):
+                    continue                       # a short word is never "corrected" ("the" is not "t3")
+                took = (n, spell_of[entry_id], entry_id)
+                break
+        if took:
+            n, spelling, entry_id = took
+            start, end = tokens[i].start(), tokens[i + n - 1].end()
+            edits.append((start, end, spelling))
+            found.append({"wrote": raw[start:end], "read_as": spelling, "id": entry_id})
+            i += n
+        else:
+            i += 1
+    for start, end, spelling in reversed(edits):
+        raw = raw[:start] + spelling + raw[end:]
+    return raw, found
+
+
 def initials(name: Any) -> str:
     """"On Balance Volume" -> "obv"."""
     return "".join(word[0] for word in re.findall(r"[A-Za-z]+", str(name or ""))).lower()
@@ -332,6 +447,20 @@ def checked_as(e: Any) -> Optional[Dict[str, Any]]:
     return target if target is not None and passes(target) else None
 
 
+def formula_read(e: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-02, capability sweep T052 / T078) the formula DATA READ that holds this built-in's own value
+    (``built_in.formula_read``: "UCT RS Rating" is ``EV-FRR-D0``, the rating as UCT's nightly job recorded it), or None.
+    A built-in with one is still offered by name when the member only wants it added; a request that USES its value (a
+    cross, an alert, a threshold, a comparison) is built in the formula lane over that read. Only a read the formula
+    vocabulary serves counts (`definition_conversation.formula_data_reads`): one it stops serving falls back closed."""
+    b = built_in(e)
+    ticker = b.get("formula_read") if b is not None else None
+    if not isinstance(ticker, str) or not ticker:
+        return None
+    from api.services.definition_conversation import formula_data_reads   # noqa: PLC0415 -- the vocabulary is the authority
+    return ticker if ticker in formula_data_reads() else None
+
+
 def needs_script(e: Any) -> Optional[str]:
     """Why a held name can only be a script (its published form is more than a formula holds), or None."""
     because = e.get("needs_script") if isinstance(e, Mapping) else None
@@ -550,12 +679,154 @@ def output_in(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
     return None
 
 
+def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
+              inputs: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+    """Is `tree` this library output AT ITS ROOT -- the whole line, not a line that holds it inside?
+    The same match as `output_in` (shape, numbers, one parameter one number), read at the root only.
+
+    ⭐ E1 (2026-12-02): `output_in` answers "is the checked formula anywhere inside", which is right for
+    a rule over the named line (crosses, thresholds) and wrong for the line itself: a double-smoothed
+    signal wrapped around a checked SMI held the SMI inside it and was accepted as the SMI."""
+    if not isinstance(tree, dict):
+        return None
+    params = {p["key"]: p for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if _same(tree, output["tree"], (), sites, params, frozenset(inputs), bound):
+        return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
+    return None
+
+
 def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
     """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers)."""
     out: List[Tuple[int, str, Dict[str, Any]]] = []
+    lines = twin_keys(e)
+    whole = not lines or ribbon_whole(trees, e, inputs)
     for i, tree in enumerate(trees):
         for o in e["outputs"]:
+            if not whole and o["key"] in lines:
+                continue                        # one EMA is not Guppy's ribbon (`ribbon_whole`)
             got = output_in(tree, e, o, inputs)
             if got is not None:
                 out.append((i, o["key"], got))
     return out
+
+
+def bind(e: Mapping[str, Any], found: Sequence[Tuple[Mapping[str, Any], Dict[str, Any]]],
+         taken: Optional[set] = None) -> Optional[Tuple[Mapping[str, Any], Dict[str, Any]]]:
+    """⭐ (lane L1 part 3, 2026-12-01) WHICH OUTPUT a line is, when several outputs of one entry hold the WHOLE line.
+
+    Guppy's ribbon is twelve lines of ONE shape (`ema(close, n)`), so `ema(close, 8)` IS every one of them with a
+    different number, and the first-found rule read the 5, 8, 10 ... lines all as line 1. In a formula holding the
+    whole ribbon (`ribbon_whole`) a line is bound BY ITS ORDER: the first line of the entry not already bound to an
+    earlier line of the same formula (`taken`, the output keys bound so far, updated). So a member who moves line 2
+    from 5 to 8 (the third line's length) still has line 2. `found` is (output, numbers) in the entry's order. The
+    window's port is `checkedLibrary.js::partAt`."""
+    if not found:
+        return None
+    # ⛔ (review of #3677) never past the last line: once every output is bound a further line of the shape is none
+    # of them (it used to fall back to the first, so an EMA 200 after the twelve was bound as line 1 again)
+    got = next((f for f in found if not taken or f[0]["key"] not in taken), None)
+    if got is not None and taken is not None:
+        taken.add(got[0]["key"])
+    return got
+
+
+def whole_output(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = (), taken: Optional[set] = None,
+                 ribbon: bool = False) -> Optional[Tuple[Mapping[str, Any], Dict[str, Any]]]:
+    """The ONE output of `e` the WHOLE tree is, or None. A line that is several of its outputs at once is one only in a
+    formula holding the whole ribbon (`ribbon`, from `ribbon_whole`), bound by its order (`bind`)."""
+    params = {p["key"]: p for p in e["params"]}
+    found = []
+    for o in e["outputs"]:
+        sites = {tuple(path): key for key, paths in (o.get("sites") or {}).items() for path in paths}
+        bound: Dict[str, Any] = {}
+        if _same(tree, o["tree"], (), sites, params, frozenset(inputs), bound):
+            found.append((o, {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}))
+    if len(found) > 1 and not ribbon:
+        return None
+    return bind(e, found, taken)
+
+
+def twin_keys(e: Mapping[str, Any]) -> frozenset:
+    """The keys of the outputs that share their WHOLE shape with another output of the entry (Guppy's twelve EMAs of
+    the close); empty for every entry whose lines differ in shape."""
+    return frozenset(o["key"] for o in e["outputs"] if twins_of(o["tree"], e) > 1)
+
+
+def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> bool:
+    """⭐ (lane L1 part 3) DO THESE LINES HOLD THE WHOLE RIBBON? A line of one shape with others (one EMA of the close)
+    says nothing on its own: an EMA 10 or an EMA 50 is not Guppy's indicator. Lines of that shape count as the entry
+    only when the formula has at least as many of them as the entry has, and are then bound by `bind`."""
+    need = len(twin_keys(e))
+    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need
+
+
+def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:
+    """⭐ (re-review of #3677, 2026-12-02) WHICH `size` of `n` lines of one shape are the ribbon, as their indices, in order;
+    None when none is. `fit(i, j)`: line i sits on the entry's default number for its j-th line.
+
+    The ribbon is the `size` lines, IN ORDER but not necessarily side by side, that sit on the most default numbers;
+    among those the fewest lines skipped between its first and last, then the earliest. So an extra EMA 20 inside
+    the twelve (between 15 and 30) is skipped, not bound as the 30 while the 60 goes unbound, and an EMA 200 before or
+    after them is left out. ⛔ With MORE lines than the entry has and NOT ONE of them on a default number there is no
+    telling which are the ribbon, so none is bound (an exactly-`size` ribbon retuned throughout is still bound by order).
+    A dynamic programme over (line, place in the ribbon); the window's twin is `checkedLibrary.js::ribbonChoice`."""
+    if size <= 0 or n < size:
+        return None
+    # best[j][i]: (lines on a default, -lines skipped) for the ribbon's places j.. with place j on line i
+    best: List[List[Optional[Tuple[int, int]]]] = [[None] * n for _ in range(size)]
+    for j in range(size - 1, -1, -1):
+        for i in range(j, n - size + j + 1):
+            here = 1 if fit(i, j) else 0
+            if j == size - 1:
+                best[j][i] = (here, 0)
+                continue
+            best[j][i] = max((best[j + 1][k][0] + here, best[j + 1][k][1] - (k - i - 1))
+                             for k in range(i + 1, n - size + j + 2))
+    top = max(best[0][i] for i in range(n - size + 1))
+    if n > size and top[0] == 0:
+        return None
+    pick = [min(i for i in range(n - size + 1) if best[0][i] == top)]
+    for j in range(1, size):
+        i = pick[-1]
+        here = 1 if fit(i, j - 1) else 0
+        pick.append(min(k for k in range(i + 1, n - size + j + 1)
+                        if (best[j][k][0] + here, best[j][k][1] - (k - i - 1)) == best[j - 1][i]))
+    return pick
+
+
+def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Optional[str]]:
+    """⭐ (review of #3677, 2026-12-02) WHICH output each WHOLE line of a formula is bound to as one of the entry's lines of
+    one shape (Guppy's twelve EMAs of the close), or None: one per tree, in order.
+
+    EXACTLY the entry's lines are bound, never more. With an extra EMA beside the ribbon (an EMA 200 before or after the
+    twelve) the order rule ran past the last line and bound the extra one as line 1 again. Now the ribbon's lines are
+    chosen by `ribbon_choice` (in order, on the most default numbers) and bound by their order; a line not chosen is no
+    library output (a plain EMA). A moved line keeps its place: the numbers choose WHICH lines, never a line's place
+    among them. Fewer such lines than the entry has: none is bound (`ribbon_whole`).
+    The window's port is `checkedLibrary.js::ribbonContext`."""
+    keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
+    out: List[Optional[str]] = [None] * len(trees)
+    shaped = [i for i, t in enumerate(trees) if isinstance(t, dict) and twins_of(t, e, inputs) > 1]
+    if not keys:                                    # fewer lines than the entry has: `ribbon_choice` binds none
+        return out
+    outputs = {o["key"]: o for o in e["outputs"]}
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+
+    def fits(i: int, j: int) -> bool:
+        got = output_at(trees[shaped[i]], e, outputs[keys[j]], inputs)
+        return got is not None and all(v == defaults.get(k) for k, v in got.items())
+
+    for j, i in enumerate(ribbon_choice(len(shaped), len(keys), fits) or ()):
+        out[shaped[i]] = keys[j]
+    return out
+
+
+def twins_of(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = ()) -> int:
+    """How many outputs of `e` the WHOLE tree is (more than one only for lines of one shape, as Guppy's)."""
+    params = {p["key"]: p for p in e["params"]}
+    return sum(1 for o in e["outputs"] if _same(
+        tree, o["tree"], (), {tuple(path): key for key, paths in (o.get("sites") or {}).items() for path in paths},
+        params, frozenset(inputs), {}))
+

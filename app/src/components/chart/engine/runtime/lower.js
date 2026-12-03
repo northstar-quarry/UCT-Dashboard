@@ -22,6 +22,7 @@
 // IR lands, this becomes one of its lowering targets rather than the only door.
 
 import { interpret } from '../ast/interpret.js'
+import { RECURRENCE_CLASS_BUDGET } from '../ast/budget.js'
 import { OP, SERIES_NAMES, makeProgram } from './program.js'
 
 const OP_FOR = Object.freeze({
@@ -66,7 +67,7 @@ export function lowerTree(ast, bars, inputs, opts) {
     if (columnKey.has(node)) return columnKey.get(node)
     let col
     try {
-      col = interpret(node, bars, inputs || {}, undefined, undefined, opts)
+      col = interpret(node, bars, inputs || {}, RECURRENCE_CLASS_BUDGET, undefined, opts)   // E1b: the ruling's cap
     } catch (e) {
       // ⛔ A REFUSAL FROM THE COLUMNAR LANE IS NOT A LOWERING BUG. It is the
       // table declining what the member wrote, and it must reach the caller

@@ -52,7 +52,7 @@ import { maxLookback, nodeCount, sessionAnchoredIn, TableRefusal, isDailyRead, d
 // ⭐ THE CAP READS THE SESSION CONSTANT FROM THE TABLE'S OWN READER, not from a
 // digit of its own — see `DEFAULT_BUDGET`. `parse.js` is already in this module's
 // graph through `interpret.js`, so this adds no reach: it names what was implicit.
-import { SESSION_MAX_BARS } from './parse.js'
+import { SESSION_MAX_BARS, RECURRENCES, MULTI_STATES, SUPERLINEAR_WINDOWS } from './parse.js'
 
 // --------------------------------------------------------------------------- //
 // the caps
@@ -201,6 +201,134 @@ export const DEFAULT_BUDGET = Object.freeze({
   maxSeriesRefs: 8,
 })
 
+// --------------------------------------------------------------------------- //
+// the lookback cap, by the class of the tree (E1b, 2026-12-02)
+// --------------------------------------------------------------------------- //
+
+/** ⭐⭐ E1b — THE LOOKBACK CAP IS TWO NUMBERS, AND WHICH ONE A TREE GETS IS A PROPERTY OF THE TREE.
+ *
+ *  The compute-cap ruling (`docs/pine/evidence/2026-11-17-compute-caps/EVIDENCE.md`) measured that
+ *  the lookback cap is the only bound on RECURRENCE work: a running value (`accum`, `accumK`: a Pine
+ *  `var`) re-runs from its warm-up on every bar, so its cost is bars x warm-up, and a raise let
+ *  nested-recurrence scripts onto this lane at 18 to 441 s a compute. That is a cost of WORK. For a
+ *  tree with no running value the lookback is only REACH: `sma`, `highest`, `stdev`, `close[k]`,
+ *  `percentrank` do at most one pass over their window a bar, so reading 4,600 bars back costs a
+ *  bounded multiple of reading one session (`lookbackClassCost.test.js` measures it), never a new order.
+ *
+ *  So the cap is split by what the tree HOLDS (`lookbackClass`, read off the manifest's own
+ *  declarations, never a list of names):
+ *    'recurrence' — a call declaring `recurrence` or `multiState` (bar-to-bar state), or one declaring
+ *                   `windowWork: "superlinear"` (`median`, `rci`, the percentiles: work per bar that grows
+ *                   faster than the window: `median` at today's cap already costs 6.6 s a compute).
+ *                   EXACTLY today's cap, `DEFAULT_BUDGET.maxLookback`: nothing the ruling measured moves.
+ *    'reach'      — anything else: the deepest lookback the alert and sweep window still serves whole,
+ *                   `SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS`. Both lanes fetch
+ *                   `min(5,000, lookback + 400)` bars for a tree (`indicator_alert_evaluator.bars_wanted`,
+ *                   `scan_evaluator`'s `want`), so a lookback past 4,600 would be clipped there and answer
+ *                   on fewer bars than its own prefix: the number is the window's, not chosen.
+ *  ⛔ `DEFAULT_BUDGET` IS UNCHANGED, AND IT IS STILL THE CEILING ANYTHING THAT CANNOT NAME ITS TREE READS
+ *  (`pineRuntimeFrontend.js`' offset routing, `effectiveBudget` with no tree): the strictest class is the
+ *  safe default. `budgetCeiling(ast)` is the one place a tree's class raises the lookback cap, and only
+ *  that cap; nodes and series are the same for both classes. */
+export const SERVER_WINDOW_BARS = 5000
+/** The warm-up prefix the alert and sweep window fetch beyond a tree's own lookback
+ *  (`indicator_alert_evaluator.BARS_MIN`, `scan_evaluator._MIN_BARS`; `tests/test_ast_budget.py` holds
+ *  the three equal, and `SERVER_WINDOW_BARS` to the server's own history window, `bars_window`). */
+export const WINDOW_PREFIX_BARS = 400
+
+export const LOOKBACK_CLASS = Object.freeze({ RECURRENCE: 'recurrence', REACH: 'reach' })
+
+/** class -> its lookback cap. `recurrence` IS `DEFAULT_BUDGET.maxLookback`, read, never restated. */
+export const LOOKBACK_CAP = Object.freeze({
+  [LOOKBACK_CLASS.RECURRENCE]: DEFAULT_BUDGET.maxLookback,
+  [LOOKBACK_CLASS.REACH]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,
+})
+
+/** The calls that put a tree in the recurrence class, by name, sorted and distinct: every call that
+ *  declares bar-to-bar state (`recurrence` / `multiState`) or superlinear window work. Iterative, like
+ *  every walk here, and it refuses nothing: a malformed tree is the other guards' to name. */
+export function workCallsIn(ast) {
+  const found = new Set()
+  const stack = [ast]
+  while (stack.length) {
+    const node = stack.pop()
+    if (!node || typeof node !== 'object') continue
+    if (Array.isArray(node)) { for (const child of node) stack.push(child); continue }
+    if (node.type === 'call' && typeof node.name === 'string'
+      && (Object.prototype.hasOwnProperty.call(RECURRENCES, node.name)
+        || Object.prototype.hasOwnProperty.call(MULTI_STATES, node.name)
+        || SUPERLINEAR_WINDOWS.has(node.name))) found.add(node.name)
+    if (Array.isArray(node.args)) for (const arg of node.args) stack.push(arg)
+  }
+  return [...found].sort()
+}
+
+/** `'recurrence'` when the tree holds a call `workCallsIn` names, else `'reach'`. */
+export function lookbackClass(ast) {
+  return workCallsIn(ast).length ? LOOKBACK_CLASS.RECURRENCE : LOOKBACK_CLASS.REACH
+}
+
+const REACH_BUDGET = Object.freeze({ ...DEFAULT_BUDGET, maxLookback: LOOKBACK_CAP[LOOKBACK_CLASS.REACH] })
+
+/** The ceiling this tree's budget is clamped under: `DEFAULT_BUDGET` for the recurrence class, the same
+ *  caps with the reach class's lookback otherwise. */
+export function budgetCeiling(ast) {
+  return lookbackClass(ast) === LOOKBACK_CLASS.REACH ? REACH_BUDGET : DEFAULT_BUDGET
+}
+
+const isWorkCall = (n) => n.type === 'call' && typeof n.name === 'string'
+  && (Object.prototype.hasOwnProperty.call(RECURRENCES, n.name)
+    || Object.prototype.hasOwnProperty.call(MULTI_STATES, n.name) || SUPERLINEAR_WINDOWS.has(n.name))
+
+/** Does anything in this value — a whole `compute` block: its trees, its object program, every
+ *  nested value — hold a call that puts a tree in the recurrence class? Iterative, every own value. */
+function holdsWork(value) {
+  const stack = [value]
+  const seen = new Set()
+  while (stack.length) {
+    const node = stack.pop()
+    if (!node || typeof node !== 'object' || seen.has(node)) continue
+    seen.add(node)
+    if (!Array.isArray(node) && isWorkCall(node)) return true
+    for (const child of Array.isArray(node) ? node : Object.values(node)) {
+      if (child && typeof child === 'object') stack.push(child)
+    }
+  }
+  return false
+}
+
+/** ⭐⭐ E1b — THE STORED-BUDGET SHAPE OF "THE RECURRENCE CLASS'S CAP, WHATEVER THE TREE": what a caller that
+ *  cannot name its tree's document hands `interpret` / `checkBudget` (downward only, so it can only hold a tree to
+ *  today's cap). The Pine RUNTIME lane's columnar subtrees pass it: each is a piece of a script whose `var` state
+ *  the runtime carries itself, so its class is not readable off the piece, and holding the runtime lane to the
+ *  ruling's cap keeps every runtime decline exactly as it was (no script changes lane through the runtime). */
+export const RECURRENCE_CLASS_BUDGET = Object.freeze({ maxLookback: LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE] })
+
+/** ⭐⭐ E1b — THE BUDGET A WHOLE DOCUMENT'S TREES RUN UNDER: its stored `compute.budget`, and when ANY
+ *  part of the document holds a running value or a superlinear reducer, that budget with the lookback
+ *  clamped to the recurrence class's cap for EVERY tree in it (plots, colours, the object program).
+ *
+ *  ⛔ WHY THE DOCUMENT AND NOT ONLY THE TREE. A document's compute is the sum of its trees, and the host
+ *  lane recomputes all of them on every update. A Pine import whose plots carry `var` state would
+ *  otherwise newly install on this lane for one recurrence-free long window, costing its recurrences on
+ *  every update where today it is refused (measured: with the class per tree alone, the lookback
+ *  agreement walk admitted 22 more Pine trees). A document with no running value anywhere is window work
+ *  only, which `lookbackClassCost.test.js` bounds. So a document that holds recurrence work keeps exactly
+ *  today's cap everywhere: no script changes lane through this file.
+ *  ⛔ DOWNWARD ONLY, as every stored budget: it can only tighten what `effectiveBudget` already allows.
+ *  A pure function of the document (no memo: this module holds no state); callers that compute many
+ *  trees of one document ask once. The Python twin is `ast_budget.document_budget`. */
+export function documentBudget(compute) {
+  if (!compute || typeof compute !== 'object') return undefined
+  const stored = compute.budget
+  if (!holdsWork(compute)) return stored
+  const from = (stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {}
+  const asked = from.maxLookback
+  const cap = LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE]
+  const tighter = typeof asked === 'number' && Number.isInteger(asked) && asked >= 1 && asked < cap
+  return Object.freeze({ ...from, maxLookback: tighter ? asked : cap })
+}
+
 /** cap key → the guard that refuses it. */
 export const CAP_GUARD = Object.freeze({
   maxNodes: 'budget:nodes',
@@ -318,11 +446,13 @@ const CAP_ORDER = Object.freeze(['maxNodes', 'maxLookback', 'maxSeriesRefs'])
  *  tighten relative to no budget at all, and a malformed stored blob must not be
  *  able to make a chart un-drawable. Whether the blob is well-formed is
  *  `defSchema`'s question, at a different door. */
-export function effectiveBudget(stored) {
+export function effectiveBudget(stored, ceiling = DEFAULT_BUDGET) {
+  // ⭐ E1b: `ceiling` is `budgetCeiling(tree)` from `checkBudget`; anything else gets the strictest.
+  const top = ceiling === REACH_BUDGET ? REACH_BUDGET : DEFAULT_BUDGET
   const from = (stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {}
   const out = {}
   for (const key of Object.keys(DEFAULT_BUDGET)) {
-    const cap = DEFAULT_BUDGET[key]
+    const cap = top[key]
     const asked = from[key]
     out[key] = (typeof asked === 'number' && Number.isInteger(asked) && asked >= 1 && asked < cap)
       ? asked
@@ -364,24 +494,43 @@ export function effectiveBudget(stored) {
  *  ⛔ IT CHANGES NO VERDICT. The refusal is decided by the number, above; this
  *  is the sentence after the dash. And it is DERIVED — `sessionAnchoredIn` reads
  *  the manifest, so a third session-anchored entry names itself here on the day
- *  it lands, and this module still spells `session` nowhere. */
-function whyOverBudget(key, ast) {
+ *  it lands, and this module still spells `session` nowhere.
+ *
+ *  ⭐⭐ E1b (2026-12-02) — `crossOver(close, vwap())` NOW DRAWS: it holds no running
+ *  value, so it is the reach class and one session is a fraction of its cap. The
+ *  session clause is said only for the recurrence class, where it is still true,
+ *  and beside it the clause naming the call that keeps the tree on that class. */
+function whyOverBudget(key, ast, value) {
   // ⛔ NO `try` HERE, AND THAT IS A RAIL RATHER THAN A PREFERENCE: this module
   // may not contain one at all, because a caught `RangeError` is one line from
   // being dressed up as a budget refusal. It needs none — `MEASURE[key](ast)`
   // has already walked this tree above, so anything malformed enough to throw
   // has thrown before this line is reached.
   if (key !== 'maxLookback') return ''
+  // ⭐ E1b — only the recurrence class spends its whole budget on one session; a reach-class tree
+  // has the chart's history, so the session clause would be false there.
+  const work = workCallsIn(ast)
+  if (!work.length) return ''
+  let why = ''
   const names = sessionAnchoredIn(ast)
-  if (!names.length) return ''
-  const list = names.map((n) => `\`${n}()\``).join(' and ')
-  return `. ${list} reaches back one whole trading session, which is the entire `
-    + 'lookback budget — so it can be compared and combined, but nothing can be '
-    + 'wrapped around it (no moving average of it, no bar offset on it)'
+  if (names.length) {
+    const list = names.map((n) => `\`${n}()\``).join(' and ')
+    why += `. ${list} reaches back one whole trading session, which is the entire `
+      + 'lookback budget — so it can be compared and combined, but nothing can be '
+      + 'wrapped around it (no moving average of it, no bar offset on it)'
+  }
+  // ⭐ E1b — why this tree has the smaller cap, when the larger one would have held it.
+  if (value <= LOOKBACK_CAP[LOOKBACK_CLASS.REACH]) {
+    const list = work.map((n) => `\`${n}()\``).join(' and ')
+    why += `. ${list} ${work.length > 1 ? 'do' : 'does'} work on every bar that grows with how far back `
+      + `it reaches, so a formula holding one keeps the ${LOOKBACK_CAP[LOOKBACK_CLASS.RECURRENCE]}-bar budget; a formula without `
+      + `one may reach back ${LOOKBACK_CAP[LOOKBACK_CLASS.REACH]} bars`
+  }
+  return why
 }
 
 export function checkBudget(ast, budget, held) {
-  const caps = effectiveBudget(budget)
+  const caps = effectiveBudget(budget, budgetCeiling(ast))
   const measured = {}
   for (const key of CAP_ORDER) {
     // ⭐ C19 — `held` reaches ONLY the node count: the columns a pass already
@@ -395,7 +544,7 @@ export function checkBudget(ast, budget, held) {
         ok: false,
         guard,
         error: `${REFUSALS[guard]} — this formula measures ${value} and the cap is ${caps[key]}`
-          + whyOverBudget(key, ast),
+          + whyOverBudget(key, ast, value),
         caps,
         measured,
       }

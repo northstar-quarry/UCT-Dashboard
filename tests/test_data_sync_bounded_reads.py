@@ -153,6 +153,9 @@ def test_bounded_reader_clamps_unbounded_requests():
 _WHOLE_READ_ALLOWED = {
     "get_bytes", "get_latest_snapshot_ts", "get_hotset", "upload_delta",
     "_list_remote_deltas",
+    # aad5708aa2 (2026-12-01): member_lists.json, the members' tracked symbols as one small JSON
+    # object ({symbols, at, n}), get_hotset's twin.
+    "get_member_lists",
 }
 
 

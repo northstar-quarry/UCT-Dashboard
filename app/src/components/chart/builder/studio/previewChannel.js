@@ -10,7 +10,7 @@
 // chart handle UCT Agent drives (`kind: 'agent'`).
 //
 // ⭐ `installPreview` is the dock's own install-and-show step, MOVED here from
-// `CreateIndicatorPanel` so the dock and the Agent preview through ONE path: install the
+// the old dock panel (now `IndicatorStudio`) so the dock and the Agent preview through ONE path: install the
 // working definition under the preview id (the registry is also the validation door), then
 // hand the chart the instance Save would add — or, for an edit, the instance it stands in for.
 // ⛔ Never persisted: StockChart strips the preview from every settings write (`stripPreview`).

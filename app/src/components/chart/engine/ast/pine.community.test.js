@@ -73,6 +73,9 @@ describe('the community corpus, by name', () => {
     '13-relative-strength-vs-benchmark-spy.pine',
     '15-inside-bar.pine',
     '16-nr4-nr7.pine',
+    // ⭐ E1b (2026-12-02): its Futures VWAP plot (`sma(vwap(), 3)`, no running value: the reach class) draws;
+    // the ETF plots still refuse `pine:request` by name, with the `session.regular` offer.
+    '26-spy-to-es-qqq-to-nq.pine',
     // 🔴🔴 `17-pocket-pivot-breakout.pine` REMOVED (RISK-043, 2026-09-07) — it
     // was a SILENT_WRONG_RESULT, not a real pass. `ppchk` is mutated inside a
     // top-level `for` loop (`ppchk += 1`), then read by an `if ppchk < 1 and

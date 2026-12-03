@@ -100,6 +100,56 @@ loads hard-capped at MAX_LOADS (oldest deleted in the same transaction). The
 switch days are kept SWITCH_RETENTION_DAYS (at most one row per day, client and
 combination, so they are bounded by the calendar).
 
+Interactions: the third kind of report (2026-12-01, zero-network design C1)
+-------------------------------------------------------------------------
+`app/src/lib/interactionSpeed.js` counts what a member feels on EVERY
+interaction (the browser's Event Timing, input to the next paint), the switch
+samples again with the board's shape and the device's class, and where long
+animation frames spend their time. `{page, client, kind: "interactions",
+interactions: {v, env, build, cells, counters, loaf}}`, where
+
+  * `env`       five whole numbers: memory, cores, pixel-ratio and viewport
+                classes (RUM_MEM / RUM_CORES / RUM_DPR / RUM_VW) and a cohort
+                bitmask (RUM_COHORT; its `rig` bit, 2026-12-02, is an
+                automated browser: `navigator.webdriver`, the speed rig)
+  * `build`     the entry chunk's 8-character content hash, or ''
+  * `cells`     up to RUM_MAX_CELLS lists of 19 whole numbers: measure, type,
+                charts, widget-type bitmask (RUM_WIDGETS), linked groups, most
+                charts in one group, finest timeframe class (RUM_TF); one count
+                per bucket of RUM_BUCKET_EDGES_MS (a sample AT an edge is in the
+                bucket below it here); and the longest sample in ms (p100)
+  * `counters`  one whole number per RUM_COUNTERS
+  * `loaf`      null, or `{s, opt, scripts}`: a 0-99 draw made once per page, 1
+                when the page opted in (localStorage `uct.rum.detail`), and up to
+                RUM_MAX_SCRIPTS `[chunk, fn, pos, count, total_ms, max_ms,
+                forced_ms]`. A chunk is an /assets/ file's name WITHOUT its hash
+                or one of RUM_CHUNK_BUCKETS; a function a JS identifier path.
+                KEPT only for a page whose draw is under PERF_RUM_DETAIL_PCT (25
+                when unset, 0 keeps none) or that opted in: the rest is counted
+                as `rum:detail-skipped` and dropped.
+  * `buf`       OPTIONAL (2026-12-02; a page that made no such decision, and a
+                page from before it, send none): what the chart's double buffer
+                decided per chart per press, `[type, outcome, count]` rows, each
+                (type, outcome) once: `type` a RUM_TYPES index (the press's own),
+                `outcome` a RUM_BUFFER index ('flip', or the reason the prepared
+                layer was refused and the chart took the full switch). Summed
+                per ET day and client as `buf:<type>:<outcome>` in
+                `perf_switch_counters` (no new table; a report whose cohort has
+                the `rig` bit is summed apart, as `bufrig:<type>:<outcome>`);
+                the read's `buffer` gives flips, full switches, the hit rate and
+                the reasons per client, type and `rig` (false: members).
+
+Every number is rebuilt from a checked whole number and every name matched by an
+anchored pattern (`validate_interaction_report`), so nothing else can be stored:
+no symbol, no text, no URL beyond a chunk name, no member id. Merged per ET day
+into `perf_interaction_days` (one row per day, client, cell and env: the summed
+counts, the longest sample, how many reports) and `perf_loaf_scripts` (one row
+per day, build and script: count, total, longest and forced-layout ms, reports).
+Quota: INTERACTION_RATE_LIMIT reports per IP hash an hour (its own table,
+`perf_interaction_sends`, deleted once an hour old); both tables kept
+INTERACTION_RETENTION_DAYS and capped at a row ceiling (a report that would open
+a row past it is dropped whole).
+
 Kill switch
 -----------
 `PERF_BEACON_ENABLED`: unset or anything but `0/false/no/off` means ON. OFF
@@ -143,7 +193,7 @@ RETENTION_DAYS = 30
 PRUNE_EVERY_S = 3600
 
 # -- chart-switch speed (the module docstring says what each is; app/src/lib/switchSpeed.js holds the same lists) --
-KINDS = frozenset({"load", "switches", "ew"})
+KINDS = frozenset({"load", "switches", "ew", "interactions"})
 # -- the edge-window shadow week (2026-11-29, app/src/data/deviceStore/ewShadow.js holds the same lists): one count per
 # (timeframe, outcome) of comparing the edge's seed window with the painted /api/bars answer. Stored as day counters
 # named `ew:<tf>:<outcome>` in perf_switch_counters (no new table), under the switch reports' own quotas.
@@ -177,6 +227,56 @@ _SWITCH_UNDER = SWITCH_BUCKET_EDGES_MS.index(SWITCH_UNDER_MS) + 1   # the bucket
 _SWITCH_B = tuple(f"b{i}" for i in range(_SWITCH_NB))
 _SWITCH_KEY = ("day", "client", "tf", "dev_store", "trig", "route", "rth")
 _ET = ZoneInfo("America/New_York")
+
+# -- interactions (the module docstring says what each is; app/src/lib/interactionSpeed.js holds the same lists) --
+RUM_VERSION = 1
+RUM_BUCKET_EDGES_MS = SWITCH_BUCKET_EDGES_MS
+RUM_UNDER_MS = 40
+RUM_MEASURES = ("input", "content")
+RUM_TYPES = ("flip-key", "flip-click", "typed", "tf", "scroll", "menu", "other")
+RUM_WIDGETS = ("chart", "watchlist", "themes", "scanner", "fundamentals", "breadth", "indexes", "marketcontext", "aisearch",
+               "news", "notebook", "profile", "alerts", "calendar", "optionsflow", "periodsort", "nhnl", "nhnlPulse",
+               "volumescan", "scatter", "tradeExchangeNews", "researchLibrary", "screener", "cot", "modelbook",
+               "tradeExchangeHeadline", "other")
+RUM_TF = ("intraday-1m", "intraday-other", "daily-plus", "none")
+RUM_MEM = ("unknown", "<=1", "2", "4", ">=8")
+RUM_CORES = ("unknown", "<=2", "<=4", "<=8", "<=16", ">16")
+RUM_DPR = ("unknown", "1x", "1.5x", "2x", "3x+")
+RUM_VW = ("unknown", "<=640", "<=1024", "<=1440", "<=1920", "<=2560", ">2560")
+RUM_COHORT = ("device-store", "board-keepalive", "board-premount", "rum-detail", "rig")
+RUM_COUNTERS = ("overflow", "fast-inferred", "loaf-overflow", "unclocked", "unmatched-mark")
+RUM_BUFFER = ("flip", "stale", "no-front", "no-slot", "no-shadow", "shadow-other-row", "shadow-other-tf", "shadow-other-session", "shadow-unreported", "shadow-short", "sym", "tf", "session", "settings", "cutoff", "anchor", "tf-replay", "ext-dated", "sym-and-tf", "view-short", "view-frame", "view-lock", "view-zoom", "view-anchor", "view-price", "view-reserve", "view-dwm", "view-offset", "view-locked-past", "view-unknown", "other", "shadow-abandoned", "device-hold")
+BUFFER_PREFIX = "buf:"
+BUFFER_RIG_PREFIX = "bufrig:"         # the same decisions from an automated browser (cohort `rig`), kept apart
+_RIG_BIT = 1 << RUM_COHORT.index("rig")
+RUM_CHUNK_BUCKETS = ("(none)", "(ext)", "(blob)", "(3p)", "(page)", "(asset)", "(unattributed)")
+RUM_MAX_CELLS = 64
+RUM_MAX_SCRIPTS = 20
+RUM_MAX_COUNT = 100_000
+RUM_MAX_TOTAL = 6_000
+RUM_MAX_MS = 60_000
+RUM_MAX_CHARTS = 16
+RUM_MAX_GROUPS = 8
+RUM_MAX_POS = 100_000_000
+RUM_MAX_SCRIPT_MS = 10_000_000
+RUM_DETAIL_FLAG = "PERF_RUM_DETAIL_PCT"
+RUM_DETAIL_DEFAULT_PCT = 25
+INTERACTION_RATE_LIMIT = 30
+INTERACTION_RETENTION_DAYS = 30
+MAX_INTERACTION_ROWS = 200_000
+MAX_LOAF_ROWS = 100_000
+_RUM_NB = len(RUM_BUCKET_EDGES_MS) + 1
+_RUM_B = tuple(f"b{i}" for i in range(_RUM_NB))
+_RUM_DIMS = (len(RUM_MEASURES), len(RUM_TYPES), RUM_MAX_CHARTS + 1, 2 ** len(RUM_WIDGETS), RUM_MAX_GROUPS + 1,
+             RUM_MAX_CHARTS + 1, len(RUM_TF))
+_RUM_ENV = (len(RUM_MEM), len(RUM_CORES), len(RUM_DPR), len(RUM_VW), 2 ** len(RUM_COHORT))
+_RUM_CELL_COLS = ("measure", "itype", "charts", "wmask", "groups", "maxg", "tf")
+_RUM_ENV_COLS = ("mem", "cores", "dpr", "vw", "cohort")
+_RUM_KEY = ("day", "client", *_RUM_CELL_COLS, *_RUM_ENV_COLS, "build")
+_RUM_UNDER = RUM_BUCKET_EDGES_MS.index(RUM_UNDER_MS) + 1     # buckets 0..3 hold samples <= 40 ms
+_BUILD_RE = re.compile(r"(?:[A-Za-z0-9_-]{8})?")
+_CHUNK_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+_FN_RE = re.compile(r"(?:[A-Za-z_$][\w$.]{0,59})?", re.ASCII)
 
 _PAGE_RE = re.compile(r"/[a-z0-9-]{0,40}")
 _API_RE = re.compile(r"/api/[a-z][a-z0-9_-]{0,40}(?:/[a-z][a-z-]{0,40})?")
@@ -245,6 +345,28 @@ CREATE TABLE IF NOT EXISTS perf_switch_sends (
     switches   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_perf_switch_sends ON perf_switch_sends(rate_key, created_at);
+CREATE TABLE IF NOT EXISTS perf_interaction_days (
+    day TEXT NOT NULL, client TEXT NOT NULL,
+    measure INTEGER NOT NULL, itype INTEGER NOT NULL, charts INTEGER NOT NULL, wmask INTEGER NOT NULL,
+    groups INTEGER NOT NULL, maxg INTEGER NOT NULL, tf INTEGER NOT NULL,
+    mem INTEGER NOT NULL, cores INTEGER NOT NULL, dpr INTEGER NOT NULL, vw INTEGER NOT NULL, cohort INTEGER NOT NULL,
+    build TEXT NOT NULL,
+    {", ".join(f"{b} INTEGER NOT NULL" for b in _RUM_B)},
+    max_ms  INTEGER NOT NULL,
+    reports INTEGER NOT NULL,
+    PRIMARY KEY ({", ".join(_RUM_KEY)})
+);
+CREATE TABLE IF NOT EXISTS perf_loaf_scripts (
+    day TEXT NOT NULL, build TEXT NOT NULL, chunk TEXT NOT NULL, fn TEXT NOT NULL, pos INTEGER NOT NULL,
+    n INTEGER NOT NULL, total_ms INTEGER NOT NULL, max_ms INTEGER NOT NULL, forced_ms INTEGER NOT NULL,
+    reports INTEGER NOT NULL,
+    PRIMARY KEY (day, build, chunk, fn, pos)
+);
+CREATE TABLE IF NOT EXISTS perf_interaction_sends (
+    created_at REAL NOT NULL,
+    rate_key   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_perf_interaction_sends ON perf_interaction_sends(rate_key, created_at);
 """
 
 _lock = threading.Lock()
@@ -457,6 +579,197 @@ def validate_ew_report(report: Any) -> dict[str, Any]:
     return {"client": client, "names": names}
 
 
+def _rum_bucket_of(ms: int) -> int:
+    """The bucket of a sample in the interactions report: the first edge it does not exceed (an edge is IN its bucket)."""
+    b = 0
+    while b < len(RUM_BUCKET_EDGES_MS) and ms > RUM_BUCKET_EDGES_MS[b]:
+        b += 1
+    return b
+
+
+def validate_interactions(f: Any) -> dict[str, Any]:
+    """The `interactions` field as {'env','build','cells','counters','loaf'}, or ValueError. Pure: no I/O. Every
+    number a whole one in its range, every name an anchored match, and nothing else: there is nothing to clean."""
+    if not isinstance(f, dict) or set(f) - {"buf"} != {"v", "env", "build", "cells", "counters", "loaf"}:
+        raise ValueError("interactions keys")
+    if type(f["v"]) is not int or f["v"] != RUM_VERSION:
+        raise ValueError("interactions version")
+    env = f["env"]
+    if not isinstance(env, list) or len(env) != len(_RUM_ENV):
+        raise ValueError("interactions env")
+    env_t = tuple(_whole(v, size - 1) for v, size in zip(env, _RUM_ENV))
+    build = f["build"]
+    if not isinstance(build, str) or not _BUILD_RE.fullmatch(build):
+        raise ValueError("interactions build")
+    cells, counters = f["cells"], f["counters"]
+    if not isinstance(cells, list) or len(cells) > RUM_MAX_CELLS:
+        raise ValueError("interactions cells")
+    if not isinstance(counters, list) or len(counters) != len(RUM_COUNTERS):
+        raise ValueError("interactions counters")
+    out, seen = [], set()
+    for c in cells:
+        if not isinstance(c, list) or len(c) != len(_RUM_DIMS) + _RUM_NB + 1:
+            raise ValueError("interaction cell")
+        key = tuple(_whole(v, size - 1) for v, size in zip(c, _RUM_DIMS))
+        counts = [_whole(v, RUM_MAX_COUNT) for v in c[len(_RUM_DIMS):-1]]
+        mx = _whole(c[-1], RUM_MAX_MS)
+        if key in seen or not any(counts):
+            raise ValueError("interaction cell twice or empty")
+        top = max(i for i, n in enumerate(counts) if n)
+        # the longest sample sits in the highest bucket counted (0 only when every sample was too fast to time)
+        if (mx == 0 and top != 0) or (mx > 0 and _rum_bucket_of(mx) != top):
+            raise ValueError("interaction cell max")
+        seen.add(key)
+        out.append((key, counts, mx))
+    if sum(sum(counts) for _, counts, _ in out) > RUM_MAX_TOTAL:
+        raise ValueError("interactions total")
+    totals = [_whole(v, RUM_MAX_COUNT) for v in counters]
+    loaf = f["loaf"]
+    scripts = None
+    if loaf is not None:
+        if not isinstance(loaf, dict) or set(loaf) != {"s", "opt", "scripts"}:
+            raise ValueError("loaf keys")
+        draw, opt = _whole(loaf["s"], 99), _whole(loaf["opt"], 1)
+        rows = loaf["scripts"]
+        if not isinstance(rows, list) or len(rows) > RUM_MAX_SCRIPTS:
+            raise ValueError("loaf scripts")
+        found, seen_s = [], set()
+        for r in rows:
+            if not isinstance(r, list) or len(r) != 7:
+                raise ValueError("loaf script")
+            chunk, fn = r[0], r[1]
+            if not isinstance(chunk, str) or not (chunk in RUM_CHUNK_BUCKETS or _CHUNK_RE.fullmatch(chunk)):
+                raise ValueError("loaf chunk")
+            if not isinstance(fn, str) or not _FN_RE.fullmatch(fn):
+                raise ValueError("loaf fn")
+            pos = _whole(r[2], RUM_MAX_POS)
+            if chunk in RUM_CHUNK_BUCKETS and (fn or pos):
+                raise ValueError("loaf bucket with a name")      # not one of our chunks: the page never names it
+            n = _whole(r[3], RUM_MAX_COUNT)
+            total, mx, forced = _whole(r[4], RUM_MAX_SCRIPT_MS), _whole(r[5], RUM_MAX_MS), _whole(r[6], RUM_MAX_SCRIPT_MS)
+            if n < 1 or mx > total or forced > total or (chunk, fn, pos) in seen_s:
+                raise ValueError("loaf script numbers")
+            seen_s.add((chunk, fn, pos))
+            found.append((chunk, fn, pos, n, total, mx, forced))
+        scripts = {"draw": draw, "opt": opt, "scripts": found}
+    buf: list[tuple[int, int, int]] = []
+    if "buf" in f:
+        rows_b = f["buf"]
+        if not isinstance(rows_b, list) or not rows_b or len(rows_b) > len(RUM_TYPES) * len(RUM_BUFFER):
+            raise ValueError("interactions buf")
+        seen_b = set()
+        for r in rows_b:
+            if not isinstance(r, list) or len(r) != 3:
+                raise ValueError("buf row")
+            itype, outcome, n = _whole(r[0], len(RUM_TYPES) - 1), _whole(r[1], len(RUM_BUFFER) - 1), _whole(r[2], RUM_MAX_COUNT)
+            if n < 1 or (itype, outcome) in seen_b:
+                raise ValueError("buf row twice or empty")
+            seen_b.add((itype, outcome))
+            buf.append((itype, outcome, n))
+    if not out and not any(totals) and not (scripts and scripts["scripts"]) and not buf:
+        raise ValueError("interactions empty")
+    return {"env": env_t, "build": build, "cells": out, "counters": totals, "loaf": scripts, "buf": buf}
+
+
+def validate_interaction_report(report: Any) -> dict[str, Any]:
+    """A `kind: "interactions"` report, or ValueError: page, client, kind and interactions, and nothing else."""
+    if not isinstance(report, dict) or set(report) != {"page", "client", "kind", "interactions"}:
+        raise ValueError("interaction report keys")
+    page, client = report["page"], report["client"]
+    if not isinstance(page, str) or not _PAGE_RE.fullmatch(page):
+        raise ValueError("page")
+    if not isinstance(client, str) or client not in CLIENTS:
+        raise ValueError("client")
+    return {"client": client, **validate_interactions(report["interactions"])}
+
+
+def rum_detail_pct() -> int:
+    """PERF_RUM_DETAIL_PCT: the share of pages (by their 0-99 draw) whose long-frame detail is kept. 25 when unset or
+    unreadable; clamped to 0..100."""
+    raw = (os.environ.get(RUM_DETAIL_FLAG) or "").strip()
+    try:
+        return max(0, min(100, int(raw))) if raw else RUM_DETAIL_DEFAULT_PCT
+    except ValueError:
+        return RUM_DETAIL_DEFAULT_PCT
+
+
+_RUM_UPSERT = (
+    f"INSERT INTO perf_interaction_days ({', '.join(_RUM_KEY)}, {', '.join(_RUM_B)}, max_ms, reports)"
+    f" VALUES ({', '.join('?' * (len(_RUM_KEY) + _RUM_NB + 1))}, 1)"
+    f" ON CONFLICT({', '.join(_RUM_KEY)}) DO UPDATE SET "
+    + ", ".join(f"{b} = {b} + excluded.{b}" for b in _RUM_B)
+    + ", max_ms = MAX(max_ms, excluded.max_ms), reports = reports + 1"
+)
+_LOAF_UPSERT = (
+    "INSERT INTO perf_loaf_scripts (day, build, chunk, fn, pos, n, total_ms, max_ms, forced_ms, reports)"
+    " VALUES (?,?,?,?,?,?,?,?,?,1) ON CONFLICT(day, build, chunk, fn, pos) DO UPDATE SET"
+    " n = n + excluded.n, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms),"
+    " forced_ms = forced_ms + excluded.forced_ms, reports = reports + 1"
+)
+_RUM_WHERE = " AND ".join(f"{k}=?" for k in _RUM_KEY)
+_LOAF_WHERE = "day=? AND build=? AND chunk=? AND fn=? AND pos=?"
+
+
+def _new_rows(conn: sqlite3.Connection, table: str, where: str, keys: list[tuple]) -> int:
+    """How many of `keys` have no row yet in `table` (`where` names the key columns)."""
+    return sum(1 for k in keys if conn.execute(f"SELECT 1 FROM {table} WHERE {where}", k).fetchone() is None)
+
+
+def _record_interactions(row: dict[str, Any], ip: str | None, now: float) -> dict[str, int]:
+    """Merge one interactions report into its day under its own hourly quota and the global one; a report over a
+    quota, or one that would open rows past the cells' ceiling, is dropped whole (detail past ITS ceiling: dropped)."""
+    global _last_prune
+    key, key_before = _rate_keys(ip, now)
+    loaf = row["loaf"]
+    keep_detail = bool(loaf and loaf["scripts"] and (loaf["opt"] == 1 or loaf["draw"] < rum_detail_pct()))
+    with _report_lock() as locked:
+        if not locked:
+            return {"stored": 0, "dropped": 1, "invalid": 0}
+        conn = _connect()
+        try:
+            hour_ago = now - 3600
+            mine = conn.execute("SELECT COUNT(*) FROM perf_interaction_sends WHERE rate_key IN (?,?) AND created_at>?",
+                                (key, key_before, hour_ago)).fetchone()[0]
+            if mine >= INTERACTION_RATE_LIMIT:
+                return {"stored": 0, "dropped": 1, "invalid": 0}
+            total = conn.execute("SELECT COUNT(*) FROM perf_interaction_sends WHERE created_at>?", (hour_ago,)).fetchone()[0]
+            if total >= GLOBAL_LIMIT_PER_HOUR:
+                return {"stored": 0, "dropped": 1, "invalid": 0}
+            day, client, build, env = switch_day(now), row["client"], row["build"], row["env"]
+            cell_keys = [(day, client, *cell, *env, build) for cell, _, _ in row["cells"]]
+            rows_now = conn.execute("SELECT COUNT(*) FROM perf_interaction_days").fetchone()[0]
+            if rows_now + _new_rows(conn, "perf_interaction_days", _RUM_WHERE, cell_keys) > MAX_INTERACTION_ROWS:
+                return {"stored": 0, "dropped": 1, "invalid": 0}
+            if keep_detail:
+                script_keys = [(day, build, s[0], s[1], s[2]) for s in loaf["scripts"]]
+                loaf_now = conn.execute("SELECT COUNT(*) FROM perf_loaf_scripts").fetchone()[0]
+                if loaf_now + _new_rows(conn, "perf_loaf_scripts", _LOAF_WHERE, script_keys) > MAX_LOAF_ROWS:
+                    keep_detail = False
+            with conn:
+                conn.execute("DELETE FROM perf_interaction_sends WHERE created_at <= ?", (hour_ago,))
+                conn.execute("INSERT INTO perf_interaction_sends (created_at, rate_key) VALUES (?,?)", (now, key))
+                for k, (_, counts, mx) in zip(cell_keys, row["cells"]):
+                    conn.execute(_RUM_UPSERT, (*k, *counts, mx))
+                if keep_detail:
+                    conn.executemany(_LOAF_UPSERT, [(day, build, *s) for s in loaf["scripts"]])
+                names = [(f"rum:{name}", n) for name, n in zip(RUM_COUNTERS, row["counters"]) if n]
+                if loaf and loaf["scripts"] and not keep_detail:
+                    names.append(("rum:detail-skipped", 1))
+                buf_prefix = BUFFER_RIG_PREFIX if env[4] & _RIG_BIT else BUFFER_PREFIX
+                names.extend((f"{buf_prefix}{RUM_TYPES[t]}:{RUM_BUFFER[o]}", n) for t, o, n in row["buf"])
+                if names:
+                    conn.executemany(
+                        "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
+                        " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
+                        [(day, client, name, n) for name, n in names])
+                if now - _last_prune > PRUNE_EVERY_S:
+                    _prune(conn, now)
+                    _last_prune = now
+            return {"stored": 1, "dropped": 0, "invalid": 0}
+        finally:
+            conn.close()
+
+
 def _record_ew(row: dict[str, Any], ip: str | None, now: float, authed: bool = False) -> dict[str, int]:
     """Add one shadow report's counts to its day, under the switch reports' quotas (one send, `held` = its counts).
     `authed`: the report came with a valid member session (the router decides); only those count toward the gate."""
@@ -555,6 +868,7 @@ def _delete_outlived(conn: sqlite3.Connection, now: float) -> dict[str, int]:
         "load_sends": conn.execute("DELETE FROM perf_load_sends WHERE created_at <= ?", (now - 3600,)).rowcount,
         "switch_sends": conn.execute("DELETE FROM perf_switch_sends WHERE created_at <= ?", (now - 3600,)).rowcount,
         "senders": conn.execute("DELETE FROM perf_switch_senders WHERE day < ?", (switch_day(now),)).rowcount,
+        "interaction_sends": conn.execute("DELETE FROM perf_interaction_sends WHERE created_at <= ?", (now - 3600,)).rowcount,
     }
 
 
@@ -563,6 +877,9 @@ def _prune(conn: sqlite3.Connection, now: float) -> None:
     first = switch_day(now - SWITCH_RETENTION_DAYS * 86400)
     conn.execute("DELETE FROM perf_switch_days WHERE day < ?", (first,))
     conn.execute("DELETE FROM perf_switch_counters WHERE day < ?", (first,))
+    rum_first = switch_day(now - INTERACTION_RETENTION_DAYS * 86400)
+    conn.execute("DELETE FROM perf_interaction_days WHERE day < ?", (rum_first,))
+    conn.execute("DELETE FROM perf_loaf_scripts WHERE day < ?", (rum_first,))
     _delete_outlived(conn, now)
 
 
@@ -573,7 +890,7 @@ def housekeep(now: float | None = None) -> dict[str, int]:
     _forget_keys(now)
     # (while the one-time rebuild has the store this does not wait for it either: the next beat deletes)
     if _migrating.is_set() or not os.path.exists(_db_path()):
-        return {"load_sends": 0, "switch_sends": 0, "senders": 0}
+        return {"load_sends": 0, "switch_sends": 0, "senders": 0, "interaction_sends": 0}
     with _lock:
         conn = _connect()
         try:
@@ -850,7 +1167,7 @@ def record(report: Any, *, ip: str | None, country_header: str | None, now: floa
     try:
         kind = report_kind(report)
         row = (validate_switch_report(report) if kind == "switches" else validate_ew_report(report) if kind == "ew"
-               else validate(report))
+               else validate_interaction_report(report) if kind == "interactions" else validate(report))
     except ValueError:
         return {"stored": 0, "dropped": 0, "invalid": 1}
     _forget_keys(now)
@@ -858,6 +1175,8 @@ def record(report: Any, *, ip: str | None, country_header: str | None, now: floa
         return _record_switches(row, ip, now)
     if kind == "ew":
         return _record_ew(row, ip, now, authed=authed)
+    if kind == "interactions":
+        return _record_interactions(row, ip, now)
     key, key_before = _rate_keys(ip, now)
     with _report_lock() as locked:
         if not locked:
@@ -1049,3 +1368,303 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
                        **{name: counters.get(day, {}).get(name, 0) for name in SWITCH_COUNTERS}})
     return {"days": days, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS), "under_ms": SWITCH_UNDER_MS,
             "by_day": by_day, "cells": cells, "legend": SWITCH_LEGEND}
+
+
+# -- the interactions read (GET /api/admin/perf `interactions`) ----------------------------------------------------
+
+#: What the read's names mean. Fixed text: nothing here comes from a report.
+RUM_LEGEND: dict[str, Any] = {
+    "input": "the browser's Event Timing for one interaction: from the input's timestamp to the next paint after its "
+             "handlers ran (8 ms steps). Under 16 ms the browser reports nothing: a marked interaction with no entry, "
+             "and the interactions the browser's own count says happened unseen, are counted in the first bucket "
+             "(`fast-inferred`).",
+    "content": "the switch-speed sample: press to every chart of the linked group drawn WITH bars (the `switches` "
+               "report's number), here with board shape, device class, cohort and build.",
+    "types": {
+        "flip-key": "a symbol switch from a list key or a hotkey", "flip-click": "a symbol switch from a pointer",
+        "typed": "a symbol typed or picked in a search field, or any key pressed in a text field",
+        "tf": "a timeframe button or a timeframe menu choice", "menu": "a menu opened (timeframe, symbol, add widget)",
+        "scroll": "the WORST frame gap of one scroll gesture (between two scroll events, or a long frame inside it)",
+        "other": "any other interaction",
+    },
+    "percentiles": "p50 and p95 are read from the buckets: the bucket's upper edge (`<=` that), the longest sample "
+                   "when it falls in the open bucket. p100 is the longest sample itself. le_40_pct is the share at or "
+                   "under 40 ms (here an edge is IN its bucket, unlike the switches read).",
+    "board": "the /charts board when the sample was taken: charts, widget types, linked groups (colors with 2 or more "
+             "widgets), most charts in one group, finest chart timeframe. 0 charts: no board on screen.",
+    "loaf": "long-animation-frame scripts, from the pages whose detail is kept (PERF_RUM_DETAIL_PCT of pages, and every "
+            "page with localStorage uct.rum.detail = '1'). A chunk is a build file's name without its hash; '(3p)' "
+            "another origin, '(ext)' an extension, '(page)' the page itself, '(unattributed)' frame time no script "
+            "accounts for. `source` is the original file and line, for the build this server is serving only.",
+    "buffer": "what the chart's double buffer decided, per chart per press: `flips` showed the prepared layer, `full` "
+              "took the full switch for the reason named (`reasons`); hit_pct = flips of all decisions. `type` is the "
+              "press's own (flip-key: a list key). `rig` true: an automated browser (the speed rig), never a member.",
+    "rig": "cohort `rig` is an automated browser (navigator.webdriver: the speed rig or a test driver). Each cell names "
+           "it in `cohort`; `by_type_members` is `by_type` without those cells.",
+    "senders": "not counted for interactions: one page behind most of a cell shows as a high p100 with few `reports`.",
+}
+
+
+def _hist_pct(counts: list[int], max_ms: int, p: float) -> int | None:
+    """The p-th percentile read from the buckets: the bucket's upper edge, the longest sample in the open bucket."""
+    total = sum(counts)
+    if not total:
+        return None
+    rank = max(1, math.ceil(p / 100 * total))
+    cum = 0
+    for b, n in enumerate(counts):
+        cum += n
+        if cum >= rank:
+            if b >= len(RUM_BUCKET_EDGES_MS):
+                return max_ms
+            edge = RUM_BUCKET_EDGES_MS[b]
+            return min(edge, max_ms) if max_ms > 0 else edge
+    return max_ms
+
+
+def _bits(mask: int, names: tuple[str, ...]) -> list[str]:
+    return [n for i, n in enumerate(names) if mask & (1 << i)]
+
+
+def _rum_stats(counts: list[int], max_ms: int) -> dict[str, Any]:
+    total = sum(counts)
+    le = sum(counts[:_RUM_UNDER])
+    return {"samples": total, "p50": _hist_pct(counts, max_ms, 50), "p95": _hist_pct(counts, max_ms, 95),
+            "p100": max_ms if total else None, "le_40": le, "le_40_pct": round(100 * le / total, 1) if total else None,
+            "n": counts}
+
+
+def _dist_dir() -> str:
+    return os.environ.get("PERF_RUM_DIST_DIR") or os.path.join(os.path.dirname(__file__), "..", "..", "app", "dist")
+
+
+# the ENTRY script (a module script tag), never a stylesheet or a preload of another index-*.js chunk
+_INDEX_RE = re.compile(r'<script[^>]*type="module"[^>]*src="/assets/index-([A-Za-z0-9_-]{8})\.js"')
+
+
+def serving_build() -> str:
+    """The build this server serves: the entry chunk's hash in its index.html, or ''."""
+    try:
+        with open(os.path.join(_dist_dir(), "index.html"), encoding="utf-8") as fh:
+            m = _INDEX_RE.search(fh.read())
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+_B64 = {c: i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
+
+
+def _vlq(seg: str) -> list[int]:
+    out, val, shift = [], 0, 0
+    for ch in seg:
+        d = _B64[ch]
+        val += (d & 31) << shift
+        if d & 32:
+            shift += 5
+            continue
+        out.append(-(val >> 1) if val & 1 else val >> 1)
+        val, shift = 0, 0
+    return out
+
+
+#: ⛔ THE WEB POD HAS RUN OUT OF MEMORY BEFORE (a member outage, twice). A source map over this many bytes is not read at
+#: all (its scripts show no source line); a map is never kept decoded: one is read, decoded for the lines asked of it
+#: only, and let go. What is kept is the ANSWERS (a few hundred short strings).
+MAX_MAP_BYTES = 8 * 1024 * 1024
+_LOC_CACHE_MAX = 512
+_loc_cache: dict[tuple[str, float, int], str | None] = {}
+
+
+def _segments_for(mappings: str, wanted: set[int]) -> dict[int, list[tuple[int, int, int]]]:
+    """[(generated col, source index, original line)] of each generated line in `wanted`, decoding the VLQ stream once
+    and keeping only those lines (source index and original line are relative across the whole stream)."""
+    out: dict[int, list[tuple[int, int, int]]] = {}
+    last = max(wanted) if wanted else -1
+    src = oline = 0
+    for i, line in enumerate(mappings.split(";")):
+        if i > last:
+            break
+        col, segs = 0, []
+        for seg in line.split(","):
+            if not seg:
+                continue
+            v = _vlq(seg)
+            col += v[0]
+            if len(v) >= 4:
+                src += v[1]
+                oline += v[2]
+                if i in wanted:
+                    segs.append((col, src, oline))
+        if i in wanted:
+            out[i] = segs
+    return out
+
+
+def _locate(js_path: str, map_path: str, positions: list[int]) -> dict[int, str | None]:
+    """`src/file:line` for each character position in one served chunk (None where it cannot be told). The chunk is read
+    once and the map is decoded once, for the asked lines only."""
+    out: dict[int, str | None] = {p: None for p in positions}
+    try:
+        mtime = os.path.getmtime(map_path)
+        if os.path.getsize(map_path) > MAX_MAP_BYTES:
+            return out
+    except OSError:
+        return out
+    todo = [p for p in positions if (map_path, mtime, p) not in _loc_cache]
+    if todo:
+        import json as _json
+        try:
+            with open(js_path, encoding="utf-8", newline="") as fh:     # positions count every character
+                text = fh.read(max(todo))
+            with open(map_path, encoding="utf-8") as fh:
+                sm = _json.load(fh)
+            sources = [str(s) for s in sm.get("sources") or []]
+            mappings = str(sm.get("mappings") or "")
+            del sm                                                       # sourcesContent goes now, not at return
+        except (OSError, ValueError, TypeError, AttributeError):
+            return out
+        where: dict[int, tuple[int, int]] = {}
+        for p in todo:
+            if len(text) < p:
+                continue
+            head = text[:p]
+            where[p] = (head.count("\n"), p - (head.rfind("\n") + 1))
+        try:
+            segs = _segments_for(mappings, {ln for ln, _ in where.values()})
+        except (KeyError, IndexError):
+            segs = {}
+        for p in todo:
+            found = None
+            if p in where:
+                ln, col = where[p]
+                best = None
+                for seg in segs.get(ln, []):
+                    if seg[0] > col:
+                        break
+                    best = seg
+                if best and 0 <= best[1] < len(sources):
+                    found = f"{re.sub(r'^(?:[.][.]/)+', '', sources[best[1]])}:{best[2] + 1}"
+            if len(_loc_cache) >= _LOC_CACHE_MAX:
+                _loc_cache.pop(next(iter(_loc_cache)))
+            _loc_cache[(map_path, mtime, p)] = found
+    return {p: _loc_cache.get((map_path, mtime, p)) for p in positions}
+
+
+def source_locations(wanted: list[tuple[str, int]]) -> dict[tuple[str, int], str | None]:
+    """`src/path/File.jsx:123` for each (chunk, character position) of the SERVED build, from its server-held source maps
+    (app/dist/.maps, never public): the assets directory listed once, each chunk read once. None where not found."""
+    out: dict[tuple[str, int], str | None] = {w: None for w in wanted}
+    assets = os.path.join(_dist_dir(), "assets")
+    try:
+        files = os.listdir(assets)
+    except OSError:
+        return out
+    by_chunk: dict[str, list[int]] = {}
+    for chunk, pos in wanted:
+        if isinstance(chunk, str) and _CHUNK_RE.fullmatch(chunk) and isinstance(pos, int) and pos > 0:
+            by_chunk.setdefault(chunk, []).append(pos)
+    for chunk, positions in by_chunk.items():
+        pattern = re.compile(re.escape(chunk) + r"-[A-Za-z0-9_-]{8}\.js")
+        names = [n for n in files if pattern.fullmatch(n)]
+        if len(names) != 1:
+            continue
+        found = _locate(os.path.join(assets, names[0]), os.path.join(_dist_dir(), ".maps", names[0] + ".map"), positions)
+        for p, v in found.items():
+            out[(chunk, p)] = v
+    return out
+
+
+def source_location(chunk: str, pos: int) -> str | None:
+    """One position's source line (see `source_locations`)."""
+    return source_locations([(chunk, pos)]).get((chunk, pos))
+
+
+def interaction_summary(days: int = 7, now: float | None = None, limit: int = 500) -> dict[str, Any]:
+    """The interactions read: per measure x type x board shape x device class x cohort x build x client (merged over the
+    last `days` ET days) the histogram, p50/p95/p100 and the share <= 40 ms; the same rolled up per measure x type; the
+    days' counters; and the top long-frame scripts with their source line where this server holds the build's map."""
+    now = time.time() if now is None else now
+    housekeep(now)
+    first = switch_day(now - (max(1, days) - 1) * 86400)
+    group_cols = ("client", *_RUM_CELL_COLS, *_RUM_ENV_COLS, "build")
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            f"SELECT {', '.join(group_cols)}, {', '.join(f'SUM({b})' for b in _RUM_B)}, MAX(max_ms), SUM(reports)"
+            f" FROM perf_interaction_days WHERE day >= ? GROUP BY {', '.join(group_cols)}", (first,)).fetchall()
+        scripts = conn.execute(
+            "SELECT build, chunk, fn, pos, SUM(n), SUM(total_ms), MAX(max_ms), SUM(forced_ms), SUM(reports)"
+            " FROM perf_loaf_scripts WHERE day >= ? GROUP BY build, chunk, fn, pos ORDER BY SUM(total_ms) DESC LIMIT 50",
+            (first,)).fetchall()
+        counter_rows = conn.execute(
+            "SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND name LIKE 'rum:%'"
+            " GROUP BY day, name ORDER BY day DESC", (first,)).fetchall()
+        buffer_rows = conn.execute(
+            "SELECT client, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND (name LIKE ? OR name LIKE ?)"
+            " GROUP BY client, name", (first, BUFFER_PREFIX + "%", BUFFER_RIG_PREFIX + "%")).fetchall()
+    finally:
+        conn.close()
+    cells, rollup, members = [], {}, {}
+    nk = len(group_cols)
+    for r in rows:
+        (client, measure, itype, charts, wmask, groups, maxg, tf, mem, cores, dpr, vw, cohort, build) = r[:nk]
+        counts, mx, reports = list(r[nk:nk + _RUM_NB]), r[nk + _RUM_NB], r[nk + _RUM_NB + 1]
+        cells.append({
+            "measure": RUM_MEASURES[measure], "type": RUM_TYPES[itype], "client": client,
+            "board": {"charts": charts, "widgets": _bits(wmask, RUM_WIDGETS), "groups": groups, "max_per_group": maxg,
+                      "tf": RUM_TF[tf]},
+            "device": {"memory": RUM_MEM[mem], "cores": RUM_CORES[cores], "dpr": RUM_DPR[dpr], "viewport": RUM_VW[vw]},
+            "cohort": _bits(cohort, RUM_COHORT), "build": build, "reports": reports, **_rum_stats(counts, mx)})
+        for into in ((rollup,) if cohort & _RIG_BIT else (rollup, members)):
+            agg = into.setdefault((measure, itype), [[0] * _RUM_NB, 0])
+            agg[0] = [a + b for a, b in zip(agg[0], counts)]
+            agg[1] = max(agg[1], mx)
+    cells.sort(key=lambda c: -c["samples"])
+    served = serving_build()
+    located = source_locations([(r[1], r[3]) for r in scripts if served and r[0] == served])
+    loaf = []
+    for build, chunk, fn, pos, n, total, mx, forced, reports in scripts:
+        loaf.append({"build": build, "chunk": chunk, "fn": fn, "pos": pos, "count": n, "total_ms": total, "max_ms": mx,
+                     "forced_ms": forced, "reports": reports,
+                     "source": located.get((chunk, pos)) if served and build == served else None})
+    counters: dict[str, dict[str, int]] = {}
+    for day, name, n in counter_rows:
+        counters.setdefault(day, {})[name[len("rum:"):]] = n
+    return {
+        "days": days, "bucket_edges_ms": list(RUM_BUCKET_EDGES_MS), "under_ms": RUM_UNDER_MS,
+        "detail_pct": rum_detail_pct(), "serving_build": served,
+        "by_type": [{"measure": RUM_MEASURES[m], "type": RUM_TYPES[t], **_rum_stats(c, mx)}
+                    for (m, t), (c, mx) in sorted(rollup.items())],
+        "by_type_members": [{"measure": RUM_MEASURES[m], "type": RUM_TYPES[t], **_rum_stats(c, mx)}
+                            for (m, t), (c, mx) in sorted(members.items())],
+        "cells": cells[:limit], "cells_total": len(cells),
+        "loaf": loaf, "counters": [{"day": d, **c} for d, c in sorted(counters.items(), reverse=True)],
+        "buffer": _buffer_summary(buffer_rows),
+        "legend": RUM_LEGEND,
+    }
+
+
+def _buffer_summary(rows: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+    """The double buffer's decisions per client, press type and `rig` (an automated browser's, kept apart from the
+    members'): flips, full switches, the hit rate (flips of all, in percent) and the refusal reasons, most frequent
+    first. A name outside the two lists is not read."""
+    by: dict[tuple[str, str, bool], dict[str, int]] = {}
+    for client, name, n in rows:
+        rig = name.startswith(BUFFER_RIG_PREFIX)
+        if not rig and not name.startswith(BUFFER_PREFIX):
+            continue
+        itype, _, outcome = name[len(BUFFER_RIG_PREFIX if rig else BUFFER_PREFIX):].rpartition(":")
+        if itype not in RUM_TYPES or outcome not in RUM_BUFFER or not n:
+            continue
+        slot = by.setdefault((client, itype, rig), {})
+        slot[outcome] = slot.get(outcome, 0) + int(n)
+    out = []
+    for (client, itype, rig), counts in by.items():
+        flips = counts.get("flip", 0)
+        total = sum(counts.values())
+        reasons = sorted(((k, v) for k, v in counts.items() if k != "flip"), key=lambda kv: (-kv[1], kv[0]))
+        out.append({"client": client, "type": itype, "rig": rig, "decisions": total, "flips": flips, "full": total - flips,
+                    "hit_pct": round(100.0 * flips / total, 1) if total else None, "reasons": dict(reasons)})
+    out.sort(key=lambda r: (r["rig"], RUM_TYPES.index(r["type"]), r["client"]))
+    return out

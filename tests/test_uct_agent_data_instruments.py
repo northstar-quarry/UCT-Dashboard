@@ -38,6 +38,10 @@ def _gateway(monkeypatch):
     monkeypatch.setenv(gw.KINDS_ENV, "instrument.resolve")
     # a resolve must never reach a provider: make any Massive client creation explode
     from api.services import massive
+    # `quotes` imports `bars_fetch` lazily, and `bars_fetch` does `from massive import _get_client`.
+    # Imported for the first time while the patch below stands, it would keep the exploding lambda after
+    # the patch is undone (the conftest binding rail; red when this file runs alone). Import it first.
+    from api.services import bars_fetch  # noqa: F401
     monkeypatch.setattr(massive, "_get_client", lambda: (_ for _ in ()).throw(AssertionError("provider call")))
     gw._reset_for_test(None)
     yield

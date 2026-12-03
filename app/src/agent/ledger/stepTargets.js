@@ -25,8 +25,32 @@ import { parseTimeframe } from '../capabilities/timeframeWords'
 import { CHART_TIMEFRAMES } from '../capabilities/chart'
 
 const ANAPHOR = /\b(?:it|its|that\s+(?:chart|one|ticker|stock|symbol|name)|them|those)\b/i
+// "…on the other chart", "…to my other chart" — the DESTINATION named by contrast with the chart the request is anchored on. Only
+// after a destination preposition: "make it look like the other chart" names a SOURCE (the anchor is still what is written), and
+// "the other one" is as often an indicator or a line as a chart — both stay with the readers below.
+const OTHER_CHART = /\b(?:to|on|onto|into|in)\s+(?:the|my|your|that)\s+other\s+(?:chart|cell)\b/i
 const CHART_WORD = /\b(?:chart|charts|one|ones|cell|pane|left|right|top|bottom|upper|lower|middle|first|second|third|fourth|last)\b/i
 const slice = (message, span) => (span ? String(message || '').slice(span.start, span.end) : '')
+// a deictic with no noun ("do that", "those too", "over there"): a pointer, never an elided object
+const DEICTIC = /\b(?:that|these|those|there)\b/i
+// (AUDIT-1, 12-01) the join right before a clause: the separator characters (compound.js' SEP: "," ";" ". " "? " "! ") and an
+// "and" / "then" / "and then" between the clause before it and this one. A sentence end in it (".", "?", "!") or a line break
+// is a SENTENCE break — never a join inside one sentence.
+const JOIN_TAIL = /[^\p{L}\p{N}$]*(?:\b(?:and\s+then|and|then)\b[^\p{L}\p{N}$]*)?$/iu
+const SENTENCE_BREAK = /[.!?\n\r]/
+const sentenceBreakBefore = (message, at) => SENTENCE_BREAK.test(JOIN_TAIL.exec(String(message || '').slice(0, at))?.[0] || '')
+// the clause right before `span` in the SAME SENTENCE (segmentSpans): the part of span's own clause before it when span starts
+// inside one (deriveSteps reads a joined clause part by part), else the last clause that ends before it. null for the first
+// clause, and null across a sentence break (AUDIT-1: "What's SPY doing? Switch to weekly." stays master's: the click / the only
+// chart / unresolved).
+function clauseBefore(message, span, ctx) {
+  if (!span || !(span.start > 0)) return null
+  if (sentenceBreakBefore(message, span.start)) return null
+  const segs = segmentSpans(message, { live: ctx.live || null, sel: ctx.sel || null })
+  const inside = segs.find(s => s.start < span.start && span.start < s.end)
+  if (inside) return slice(message, { start: inside.start, end: span.start }).trim() ? { start: inside.start, end: span.start } : null
+  return segs.filter(s => s.end <= span.start).pop() || null
+}
 const ref = (kind, r, method, extra = {}) => ({ kind, ref: r, quote: null, method, ...extra })
 
 /**
@@ -51,11 +75,36 @@ export function groundSpan(span, ctx = {}) {
     // pronoun's clause, and ONLY when that step grounds to EXACTLY ONE chart (or one placeholder of a chart it creates). 0 or 2+
     // fall through to the click / subject / set chain: never a pick among them. The click outranks the conversation's memory (S6).
     if (sel && pointsAtClick(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
+    // (criterion F, 11-30) "…on the other chart" / "…to my other chart" names the chart that is NOT the one the request is anchored on — the
+    // click, else the chart of the step right before it, else the conversation's subject. It is never that anchor: a pronoun in the
+    // same words ("put IT on the other chart too") is the thing moved, not the chart. Exactly one other chart → that chart; otherwise
+    // the existing chain decides (AUDIT R2: never unresolved here — an unjudged write would loosen the wrong-chart check).
+    if (OTHER_CHART.test(text) && !wordsNameASet(text)) {
+      const prev = [...(ctx.before?.entries?.() || [])].pop()
+      const prevOne = prev ? prev[1].filter(t => t.ref && t.method !== 'unresolved') : []
+      const anchor = sel || (prevOne.length === 1 ? prevOne[0].ref : null) || (ctx.subject && live.some(c => c.ref === ctx.subject) ? ctx.subject : null)
+      const others = anchor ? live.filter(c => c.ref !== anchor) : []
+      if (others.length === 1) return [ref('chart', others[0].ref, 'named')]
+      // (AUDIT R2) no anchor, or 2+ other charts: NOT unresolved (never judged) — the chain below, as before this rule
+    }
     const anaphor = ANAPHOR.test(text)
     if (anaphor) {
       const prev = [...(ctx.before?.entries?.() || [])].pop()
       const one = prev ? prev[1].filter(t => t.ref && t.method !== 'unresolved') : []
       if (one.length === 1) return [ref('chart', one[0].ref, 'pronoun', { antecedent: { step: prev[0] } })]
+    }
+    // (12-01, implicit target) a clause that refers to NO chart at all — nothing named, no pronoun, no pointer, no chart word, no
+    // set ("Add a 20 EMA to SPY and switch to the 1-hour timeframe", "Put SPY on a log scale and make 1-hour") continues the
+    // clause before it IN THIS MESSAGE: its elided object is that clause's chart(s), as the pronoun rule above takes the step
+    // before it. Only when the clause before grounds (from its own words, recursively) to a resolved chart; otherwise the click,
+    // the board's only chart, or unresolved, as before. A clause that stands alone (the first, or the whole message) never takes it:
+    // "switch to weekly" with a chart clicked is the click.
+    if (!anaphor && !CHART_WORD.test(text) && !wordsNameASet(text) && !pointsAtClick(text) && !DEICTIC.test(text)) {
+      const prev = clauseBefore(message, span, ctx)
+      if (prev) {
+        const g = groundSpan(prev, { ...ctx, before: new Map() }).filter(t => t.ref && t.method !== 'unresolved')
+        if (g.length) return g.map(t => ref('chart', t.ref, t.method === 'set' ? 'set' : 'pronoun', t.method === 'set' ? { set: t.set } : { antecedent: { clause: 'elided' } }))
+      }
     }
     if (sel && !CHART_WORD.test(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
     if (anaphor && ctx.subject && live.some(c => c.ref === ctx.subject)) return [ref('chart', ctx.subject, 'pronoun', { antecedent: { memory: 'subject' } })]
@@ -254,7 +303,21 @@ export function checkSteps(steps, ctx, { writtenOf, recheck = null, messageSegme
       // only plain chart refs; a chart-scoped id → a card). Every T0 rail is re-run on the remapped ops; an objection → a card.
       const single = judged.every(s => refsOf(grounded.get(s.id)).size === 1)
       const plain = wrong.every(w => !chartScoped(w.op))
-      if (single && plain) {
+      // (AUDIT-1, 12-01) the one-click "Apply as I read it" never moves an op OFF a chart the member's words name ONTO a chart its
+      // step reaches by the CLICK alone (every grounding of that step is method 'click'): the click is not words, and a re-aim it
+      // alone chose is the wrong-chart write this check exists to stop. Such a crossing → a card (the plan as the model made it,
+      // for approval), never the remap. A step whose OWN words point at the click ("make this chart weekly") chose it in words: not
+      // the click alone (stepTargets.test "click-agree crossed" stays asked).
+      const wordNamed = (() => { try { return chartsNamedBy(changeWordsOf(String(ctx.message || '')), Array.isArray(ctx.live) ? ctx.live : [], ctx.sel || null) } catch { return new Set() } })()
+      const stepById = new Map((steps || []).map(s => [s.id, s]))
+      const clickOnly = (id) => {
+        const g = (grounded.get(id) || []).filter(t => t.ref && t.method !== 'unresolved')
+        const st = stepById.get(id)
+        return g.length > 0 && g.every(t => t.method === 'click') && !(st?.span && pointsAtClick(slice(ctx.message, st.span)))
+      }
+      const clickMove = wrong.some(w => clickOnly(w.step) && w.chart !== ctx.sel && wordNamed.has(w.chart))
+      if (clickMove) hits.clickMove = true
+      if (single && plain && !clickMove) {
         const remap = (steps || []).flatMap(s => {
           const g = [...refsOf(grounded.get(s.id))][0]
           return (s.ops || []).map(op => (wrong.some(w => w.op === op) && g ? { ...op, target: g } : op))

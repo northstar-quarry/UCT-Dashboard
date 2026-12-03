@@ -88,9 +88,14 @@ test("wrangler.json: the production routes, bindings and variables, so a deploy 
     // 2026-11-29: the deep-history route, so only an entitled read meets the zone's cache (bars_history.js)
     "uctintelligence.com/api/bars-history/*",
     "uctintelligence.com/api/bars/*",
+    // 2026-12-01 (e0b376d962, 9ff0e8ce23): the per-symbol reference reads (reference.js), live since that day's deploy
+    "uctintelligence.com/api/chart/markers/*",
     "uctintelligence.com/api/hist/*",
+    "uctintelligence.com/api/research/snapshot/*",
     "uctintelligence.com/api/seed/*",
     "uctintelligence.com/api/stream/bars*",
+    "uctintelligence.com/api/ticker-ipo/*",
+    "uctintelligence.com/api/ticker-meta/*",
   ]);
   assert.deepEqual(CONFIG.r2_buckets, [
     { binding: "HISTORY", bucket_name: "uct-bars-snapshots" },

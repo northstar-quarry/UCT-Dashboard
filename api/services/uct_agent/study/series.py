@@ -47,7 +47,12 @@ def check_ref(ref: Any, *, single: bool = False) -> Optional[str]:
     from api.services.uct_agent.study import catalog
     if not isinstance(ref, dict) or not set(ref) <= {"ds", "key", "field", "params"} or "ds" not in ref:
         return "a series is {ds, key, field}"
-    spec = catalog.registry().get(ref["ds"]) if isinstance(ref["ds"], str) else None
+    why = catalog.dataset_refusal(ref["ds"], gates=False)   # THE access check (the list), before any field is named
+    if why == "unknown dataset":
+        return "unknown series dataset"
+    if why:
+        return why
+    spec = catalog.resolve(ref["ds"])
     if spec is None or spec.grain not in SERIES_GRAINS:
         return "unknown series dataset"
     if not catalog.available(spec):
@@ -129,7 +134,9 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
     Each field's read is bounded by `timeout` (default LOAD_TIMEOUT_S, read at call time) and MAX_ROWS."""
     from api.services.uct_agent.study import catalog
     timeout = LOAD_TIMEOUT_S if timeout is None else timeout
-    spec = catalog.registry().get(ref["ds"])
+    spec = catalog.resolve(ref["ds"])
+    if spec is None:                                 # never loads a dataset the access check refuses
+        return None, {"code": "dataset_unavailable", "detail": catalog.dataset_refusal(ref["ds"]) or "unknown dataset"}
     by_key = {f.key: f for f in spec.fields()}
     key = ref.get("key") or {}
     n = (ref.get("params") or {}).get("n")

@@ -2184,7 +2184,8 @@ def _admit_new_maths(definition: dict, verdict: Mapping[str, str],
     knobs = _inputs_for(definition, None)
     for key, tree in _lanes(definition):
         try:
-            result = ast_budget.budget_result(prune_knob_arms(tree, knobs), compute.get("budget"))
+            # E1b: under the DOCUMENT's budget (a running value anywhere keeps the recurrence cap on every plot)
+            result = ast_budget.budget_result(prune_knob_arms(tree, knobs), ast_budget.document_budget(compute))
         except TableRefusal as exc:
             raise SaveRefused(
                 "tree",

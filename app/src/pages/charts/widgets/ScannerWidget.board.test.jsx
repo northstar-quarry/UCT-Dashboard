@@ -35,6 +35,8 @@ const META = {
 }
 const scanBodies = []
 const asofBodies = []
+// the server's entry rule (asof_scan.ENTRY_RULE); B5b clears it to play a pre-fix server's answer
+const asofEntryRule = { v: 'next_session_close' }
 const realFetch = globalThis.fetch
 const RealRO = globalThis.ResizeObserver
 const realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
@@ -53,7 +55,8 @@ beforeAll(() => {
       asofBodies.push(JSON.parse(init.body))
       return ok({ job: 'j1', state: 'done', done: 2, total: 2, result: {
         requested: '2024-11-28', session: '2024-11-27', market_closed: true, universe: 3381, total: 1,
-        rows: [{ ticker: 'AAA', price: 10, chg_pct_1d: 1.5, adr_pct: 4.2, close_cv_pct: 0.9, close_then: 10, fwd_1m: 12.5, fwd_3m: -3, since_pct: 40 }],
+        entry: '2024-11-29', ...(asofEntryRule.v ? { entry_rule: asofEntryRule.v } : {}),
+        rows: [{ ticker: 'AAA', price: 10, chg_pct_1d: 1.5, adr_pct: 4.2, close_cv_pct: 0.9, close_then: 10, entry_move_pct: 2, fwd_1m: 12.5, fwd_3m: -3, since_pct: 40 }],
       } })
     }
     if (u.includes('/api/screener/scan')) {
@@ -69,7 +72,7 @@ afterAll(() => {
   window.ResizeObserver = RealRO
   if (realWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', realWidth)
 })
-afterEach(() => { cleanup(); tableProps.length = 0; scanBodies.length = 0; asofBodies.length = 0 })
+afterEach(() => { cleanup(); tableProps.length = 0; scanBodies.length = 0; asofBodies.length = 0; asofEntryRule.v = 'next_session_close' })
 
 function Board({ initial = {} }) {
   const [opts, setOpts] = useState(initial)
@@ -128,13 +131,25 @@ describe('Scanner widget on the board', () => {
     const p = tableProps.at(-1)
     // no live watchlist column: ADR is read from that day's row, not the live `adr` column
     expect(p.defaultColCfg.order).toEqual(['flag', 'sym', 'h:close', 'h:chg', 'sc:adr_pct', 'sc:ema20_rising', 'sc:close_cv_pct',
-      'h:fwd1w', 'h:fwd1m', 'h:fwd3m', 'h:fwd6m', 'h:since'])
+      'h:entry', 'h:fwd1w', 'h:fwd1m', 'h:fwd3m', 'h:fwd6m', 'h:since'])
     expect(p.scanColumns['sc:adr_pct'].cells.AAA.v).toBeCloseTo(4.2)
+    expect(p.scanColumns['h:entry'].cells.AAA.t).toBe('+2.0%')
     expect(p.scanColumns['h:fwd1m'].cells.AAA.t).toBe('+12.5%')
     expect(p.scanColumns['h:fwd3m'].cells.AAA.t).toBe('-3.0%')
     render(p.pickSubHeader)
-    expect(screen.getByText(/As of Wed, Nov 27, 2024 close/)).toBeTruthy()
+    // ⛔ the receipt names the screened day AND the entry day (the next session's close), never "as of T close"
+    expect(screen.getByText(/Screened on Wed, Nov 27, 2024's data \(published the next morning\), entered at Fri, Nov 29, 2024's close/)).toBeTruthy()
+    expect(screen.queryByText(/As of Wed, Nov 27, 2024 close/)).toBeNull()
     expect(screen.getByText(/market closed Nov 28, 2024/)).toBeTruthy()
+    // the today-sourced classification is disclosed where the member reads the result
+    expect(screen.getByText(/Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's./)).toBeTruthy()
+  })
+
+  it('B5b a past-day result measured the old way (no entry rule) is never shown', async () => {
+    asofEntryRule.v = null
+    render(<Board initial={{ scanKey: 'starter:starter_x', scanName: 'Leaders test', scanSpec: STARTER.spec, scanAsOf: '2024-11-28' }} />)
+    expect(await screen.findByText(/measured the old way/)).toBeTruthy()
+    expect(tableProps.some((p) => (p.scanSymbols || []).includes('AAA'))).toBe(false)
   })
 
   it('B6 the As-of picker sets a past day and Back to today returns', async () => {

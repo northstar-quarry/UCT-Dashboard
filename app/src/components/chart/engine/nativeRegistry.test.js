@@ -45,7 +45,7 @@ import {
 } from './defSchema'
 import { SHIPPED_DEF_IDS, REGISTRY_SIZES, REGISTRY_LANES, idsByLane } from './registrySizes'
 import { parseFormula, astHash } from './ast/parse'
-import { DEFAULT_BUDGET } from './ast/budget'
+import { LOOKBACK_CAP, LOOKBACK_CLASS } from './ast/budget'
 import { migrateLegacyToInstances, normalizeInstances } from './instances'
 import { computePaneLayout } from './paneLayout'
 // ⚠️ FROM `flipState`, NOT `StockChart`. `StockChart.jsx` re-exports this set
@@ -1174,7 +1174,7 @@ describe('the `ast` lane REGISTERS, and the gates it registers through', () => {
     // while typing; `assertBudget` inside `interpret` is the safety half that
     // throws at compute. Registration-only lets a definition registered under one
     // budget run forever under a later, smaller one.
-    const deep = `sma(${'sma('.repeat(0)}close, ${DEFAULT_BUDGET.maxLookback + 10})`
+    const deep = `sma(${'sma('.repeat(0)}close, ${LOOKBACK_CAP[LOOKBACK_CLASS.REACH] + 10})`
     const res = validateUserDefinitions([astDef(deep)])
     expect(res.defs).toEqual([])
     expect(res.errors.join('\n')).toMatch(/exceeds the lookback budget/)

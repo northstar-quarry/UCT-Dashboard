@@ -10,6 +10,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['multichart_state']
 import { beginPrefsOp } from '../../../lib/prefsSession'
 import {
   sanitizeState, sanitizeCellSettings, makeDefaultState, parseLayoutId, reconcileCells, makeLayout,
@@ -43,7 +46,7 @@ function parseRaw(raw) {
  * how a phone would write its answer into the desktop's field.
  */
 export default function useMultiChartState(deviceClass = 'desktop') {
-  const { prefs, setPref, loading: prefsLoading } = usePreferences()
+  const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: PREF_KEYS })
   const [persisted, setState] = useState(
     () => parseRaw(prefs?.multichart_state) || { mode: 'workspace', ...makeDefaultState() },
   )

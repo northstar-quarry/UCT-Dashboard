@@ -218,7 +218,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
-  dbm.__setDoubleBufferForTests(null); dbm.__setThirdLayerForTests(null); dbm.__setExtFlipForTests(null); dbm.__resetSessionUseForTests(false)
+  dbm.__setDoubleBufferForTests(null); dbm.__setThirdLayerForTests(null); dbm.__setFourthLayerForTests(null); dbm.__setExtFlipForTests(null); dbm.__resetSessionUseForTests(false)
   nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
 })
 
@@ -226,10 +226,22 @@ async function ready() {
   render(<WrapExt />)
   await settle()
   await settle(2500)
+  await settle(2500)   // (2026-12-02) one hidden layer is set at a time: the session layer is the third
 }
-test('WE1 three layers: the row ahead, and the front in the OTHER session drawn with the toggle blob', async () => {
+// ⛔ (2026-12-02, rig bisect 46967272445) the fourth layer is OPT-IN (doubleBuffer.layerCount, `uct.fourthLayer` = '1'):
+// WE1 and WE9 ask for it explicitly; WE1d is the default the member gets, three layers
+test('WE1d the default, three layers: the row ahead, and the front in the OTHER session drawn with the toggle blob', async () => {
   await ready()
   expect(layers()).toHaveLength(3)
+  const extAAA = (renders.props.AAA || []).filter((p) => p.settingsOverride?.extendedHoursShading === true)
+  expect(extAAA.length, 'a hidden AAA chart draws the extended session').toBeGreaterThan(0)
+  expect((renders.props.BBB || []).length, 'the row ahead is held').toBeGreaterThan(0)
+})
+
+test('WE1 four layers (opt-in): the two rows ahead, and the front in the OTHER session drawn with the toggle blob', async () => {
+  dbm.__setFourthLayerForTests(true)
+  await ready()
+  expect(layers()).toHaveLength(4)
   const props = renders.props.AAA || []
   const extAAA = props.filter((p) => p.settingsOverride?.extendedHoursShading === true)
   expect(extAAA.length, 'a hidden AAA chart draws the extended session').toBeGreaterThan(0)
@@ -332,11 +344,12 @@ test('WE8 (review) the first toggle of a visit, no hover: today’s path, nothin
 // ⚡ (2026-11-30, the React profile run 46535445065: `props:onStore` on 32 of a flip sweep's 89 pane renders) a layer's
 // write sink is ONE function for its life (layerSinks.js), whatever its role: a flip, a session press, a pin, hands no
 // pane a new `onStore`, so the memo'd pane is not rendered for it
-test('WE9 (red first) a session flip and the press back hand no pane a new onStore', async () => {
+test('WE9 (red first) a session flip and the press back hand no pane a new onStore (four layers, opt-in)', async () => {
+  dbm.__setFourthLayerForTests(true)
   paneStores.clear()
   await ready()
   const before = new Map([...paneStores].map(([k, v]) => [k, v.length]))
-  expect(before.size, 'NON-VACUITY: three panes recorded').toBe(3)
+  expect(before.size, 'NON-VACUITY: four panes recorded').toBe(4)
   act(() => { fireEvent.click(sessionButton(true)) })
   await settle(2500)
   act(() => { fireEvent.click(sessionButton(false)) })

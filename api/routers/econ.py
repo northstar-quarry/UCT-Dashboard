@@ -114,6 +114,21 @@ def econ_latest(request: Request,
     return _answer(request, status, body, etag, _CACHE)
 
 
+@router.get("/api/econ/bars/{symbol}")
+def econ_formula_bars(symbol: str,
+                      tf: str = Query(default="D", max_length=4),
+                      bars: int = Query(default=5000, ge=1, le=60000),
+                      _access: dict = Depends(require_bars_access)):
+    """⭐⭐ LANE D2 (2026-12-01) A FORMULA'S READ of an economic series (`sym('ECON:<SYMBOL>', close)`): daily bars, one
+    per session, each carrying the value UCT knew by that session (`econ.formula_bars.build_bars`), in the shape of
+    `/api/bars` so the chart's secondary series reads it as any other. ⛔ Served HERE, by the econ door, never by the
+    stock bars route (`routers/bars.py::is_econ_symbol`). A series a formula may not read (PIT class L or X, not shown
+    to members) answers a `note` that names why, never an empty 200 that reads as a flat line."""
+    from api.services.econ import formula_bars
+    body = formula_bars.build_bars(symbol, tf, bars)
+    return JSONResponse(body, headers={"Cache-Control": "private, no-cache"})
+
+
 @router.get("/api/econ/status")
 def econ_status(request: Request):
     status, body, etag = serving.status()

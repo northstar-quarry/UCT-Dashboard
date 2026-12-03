@@ -93,7 +93,9 @@ def ticker_ipo_follower(ticker: str, response: Response = None):
     """The follower's answer: a cached FINAL first-trade answer only (exactly what `get_ipo_date` returns for one);
     a non-final or missing one is the leader's, which asks the vendor and kicks the resolve."""
     hit = _ticker_ipo.peek(ticker)
-    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True):
+    # (2026-12-02) ...and one that says whether the history starts there (`history_from_first_trade`): a final answer
+    # cached before that fact existed is the leader's, which resolves it once more
+    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True and "history_from_first_trade" in hit):
         return route_lanes.HAND_OFF
     reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)
     return hit
@@ -106,7 +108,7 @@ def ticker_ipo(ticker: str, response: Response = None):
     exists than is on screen'. Cheap + heavily cached (list_date is immutable)."""
     try:
         out = get_ipo_date(ticker.upper())
-        if isinstance(out, dict) and out.get("first_trade_final") is True:
+        if isinstance(out, dict) and out.get("first_trade_final") is True and "history_from_first_trade" in out:
             # Only a FINAL first-trade day is kept. A non-final answer is re-asked (the page polls
             # it every 65 s) until the resolve lands, exactly as before.
             reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)

@@ -829,12 +829,8 @@ def run_prewarmer_forever():
     # cap_universe long tail still gets light Daily/Weekly/Monthly + the
     # on-demand-correct Part-1 path — just not proactive 5-TF intraday.
     _active = set(tickers)
-    try:
-        # the members' own lists first, then the rest of the active set: bars-api's 1m epoch pre-cover seed
-        from api.services import bars_m1_seed_push
-        bars_m1_seed_push.maybe_push(sorted(_members), sorted(_active - set(_members)))
-    except Exception:  # noqa: BLE001 - never a prewarm failure
-        pass
+    # (2026-12-01) bars-api's 1m seed list is pushed by `bars_m1_seed_push._web_loop` alone (one source, relevance
+    # order): a second push from here overwrote it with an alphabetical one.
     try:
         cap_path = os.path.join(os.path.dirname(__file__), "..", "data", "cap_universe.json")
         if os.path.exists(cap_path):
