@@ -195,7 +195,7 @@
       "id": "VR-22",
       "mutant": "a stretch, a colour wish or a past event in a window reads as an event ask",
       "file": "api/services/definition_conversation.py",
-      "from": "        if _EVENT_PAST.search(m.group(0)) and _EVENT_WINDOW_AFTER.search(rest):\n            continue\n",
+      "from": "        if _EVENT_PAST.search(m.group(0)) and (_EVENT_WINDOW_AFTER.search(rest)\n                                               or _EVENT_WINDOW_BEFORE.search(clause[:m.start()])):\n            continue\n",
       "to": "        pass\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_H2_words_that_are_not\"",
       "expectRed": "test_REVIEW_H2_words_that_are_not"

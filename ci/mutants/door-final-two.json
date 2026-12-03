@@ -132,8 +132,8 @@
    "id": "FT-15",
    "mutant": "a denial AFTER the bars (does not count, ignored) is not read (review M3)",
    "file": "api/services/definition_conversation.py",
-   "from": "                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):",
-   "to": "                    or _TIMEFRAME_DENIED.search(before):",
+   "from": "                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)) \\",
+   "to": "                    or _TIMEFRAME_DENIED.search(before) \\",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
@@ -141,8 +141,8 @@
    "id": "FT-16",
    "mutant": "a denial before the bars is not read",
    "file": "api/services/definition_conversation.py",
-   "from": "                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):",
-   "to": "                    or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):",
+   "from": "                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)) \\",
+   "to": "                    or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)) \\",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "offers_denials_lengths_and_served_bars_pass"
   },
@@ -168,7 +168,7 @@
    "id": "FT-19",
    "mutant": "a phrase fronted before its clause is not read with the clause after it (re-review N3)",
    "file": "api/services/definition_conversation.py",
-   "from": "                clause += \" \" + parts[1]",
+   "from": "                clause += \" \" + parts[1]           # \"for 5-minute bars, | open that chart and ask again\"",
    "to": "                pass",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "offers_denials_lengths_and_served_bars_pass"

@@ -55,9 +55,29 @@ ONE_SIDED_STOP_RULE = (
 
 #: words that ask for the flip (both sides): the house stop is what they asked for
 _FLIP_ASK = re.compile(
-    r"\b(?:flips?|flipping|flipped|revers(?:es?|ing)\s+(?:sides?|direction|on|after|when|once|if)|"
+    r"\b(?:flips?|flipping|flipped|revers(?:es?|ing)\s+(?:sides?|direction)|"
     r"switch(?:es)?\s+sides?|longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?|"
     r"both\s+(?:sides|directions|ways))\b", re.I)
+#: (review of #3800, item 1) "reverses on / when / after a close below" names WHEN the stop restarts, never WHERE: a flip
+#: ask unless the member says where it restarts, on its own side (`_OWN_SIDE_RESTART`)
+_WEAK_FLIP_ASK = re.compile(r"\brevers(?:es?|ing)\s+(?:on|after|when|once|if)\b", re.I)
+#: the member says the stop restarts on the side's own side of price: "restart below price", "starts again under the
+#: close" for a long; the mirror for a short
+_RESTART = r"\b(?:re-?starts?|re-?starting|resets?|resetting|re-?seeds?|starts?\s+(?:again|over)|begins?\s+again)\s+(?:\w+\s+){0,2}?"
+_OWN_SIDE_RESTART = {
+    "long": re.compile(_RESTART + r"(?:below|under(?:neath)?)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I),
+    "short": re.compile(_RESTART + r"(?:above|over)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I)}
+#: (review of #3800, item 1) words about the MEMBER, never about the stop: "(I trade longs and shorts)", "the short side
+#: I handle myself", "I manage the short side on my own". They name no side the stop is for and ask for no flip.
+_SELF_DONE = r"(?:myself|on\s+my\s+own|by\s+hand|manually|separately)"
+_SELF_VERB = r"(?:handle|manage|do|trade|run|cover|watch|take\s+care\s+of|deal\s+with)"
+_ABOUT_THE_MEMBER = re.compile(
+    r"\bI\s+(?:also\s+|both\s+)?(?:trade|take|play|swing|run|hold|do)\s+(?:both\s+)?"
+    r"(?:longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?)\b"
+    r"|\b(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+I\s+(?:will\s+|['’]ll\s+|can\s+)?" + _SELF_VERB
+    + r"\s+(?:it\s+|them\s+)?" + _SELF_DONE + r"\b"
+    r"|\bI(?:['’]ll|\s+will|\s+can)?\s+" + _SELF_VERB + r"\s+(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+"
+    + _SELF_DONE + r"\b", re.I)
 #: a flip the words DENY ("never flips", "does not flip", "without flipping") is no flip ask
 _FLIP_DENIED = re.compile(
     r"\b(?:never|not|no|without|don'?t|doesn'?t|does\s+not|do\s+not|won'?t|shouldn'?t|must\s+not|instead\s+of)\s+"
@@ -67,6 +87,8 @@ _SIDE_WORDS = {
         # (review of #3794, M1) a SIDE is "longs", "long only", the long side or long positions: never a bare
         # "long" ("for the long haul", "for long periods", "long swings")
         r"\bfor\s+(?:my\s+|the\s+)?longs\b|\blongs?[\s-]+(?:side[\s-]+)?only\b|"
+        # (review of #3800, item 1) "for my long", ending its clause ("for my long-term ...", "for my long haul" are not)
+        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?longs\b|\blong[\s-]+side\b|"
         r"\blong\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|drops?|ratchets?|ticks?|comes?)\s+(?:back\s+)?down\b|"
@@ -75,6 +97,7 @@ _SIDE_WORDS = {
         r"\bratchets?\s+(?:only\s+)?up(?:wards?)?\b", re.I),
     "short": re.compile(
         r"\bfor\s+(?:my\s+|the\s+)?shorts\b|\bshorts?[\s-]+(?:side[\s-]+)?only\b|"
+        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?shorts\b|\bshort[\s-]+side\b|"
         r"\bshort\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|ratchets?|ticks?|comes?)\s+(?:back\s+)?up\b|"
@@ -90,17 +113,27 @@ def stop_side(message: Any) -> Optional[str]:
     both sides, or name neither. Pure; never raises."""
     if not isinstance(message, str) or not message.strip():
         return None
-    text = _FLIP_DENIED.sub(" ", message)
+    text = _side_text(message)
     if _FLIP_ASK.search(text):
         return None
     sides = [side for side, rx in _SIDE_WORDS.items() if rx.search(text)]
-    return sides[0] if len(sides) == 1 else None
+    if len(sides) != 1:
+        return None
+    if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):
+        return None                                # it reverses, and nothing says it restarts on its own side
+    return sides[0]
+
+
+def _side_text(message: Any) -> str:
+    """The member's words a side is read from: a flip they deny, and words about THEMSELVES (`_ABOUT_THE_MEMBER`),
+    taken out."""
+    return _ABOUT_THE_MEMBER.sub(" ", _FLIP_DENIED.sub(" ", str(message or "")))
 
 
 def side_words(message: Any, side: str) -> str:
     """The member's own words that fixed the side, as said (for the repair and the note)."""
     rx = _SIDE_WORDS.get(side)
-    found = [m.group(0) for m in rx.finditer(_FLIP_DENIED.sub(" ", str(message or "")))] if rx else []
+    found = [m.group(0) for m in rx.finditer(_side_text(message))] if rx else []
     return ", ".join(dict.fromkeys(f'"{w.strip()}"' for w in found)) or f'"{side} only"'
 
 
@@ -167,8 +200,7 @@ def flip_reason(tree: Any, side: str) -> Optional[str]:
     Trailing Stop does both after a close through it: that is its flip."""
     dc = _dc()
     wrong_fn, wrong_place = ("min", "above") if side == "long" else ("max", "below")
-    for node in dc._accum_nodes(tree):
-        init, body = node["args"][0], node["args"][1]
+    for init, body in _running_values(tree):
         if not dc._ratchets_on_a_distance(body):
             continue
         for n in list(_values(init)) + list(_values(body)):
@@ -182,6 +214,86 @@ def flip_reason(tree: Any, side: str) -> Optional[str]:
                 return (f"it puts the stop {wrong_place.upper()} price, {formula_for(n)}, on the other side of "
                         "price")
     return None
+
+
+#: the names an update of a several-value running value (`accum2`..`accum4`) reads the values by (`running_values`)
+_STATES = {"accum2": 2, "accum3": 3, "accum4": 4}
+
+
+def _as_self(node: Any, names: frozenset) -> Any:
+    """``node`` with each read of a state in ``names`` written as ``self``."""
+    if not isinstance(node, Mapping):
+        return node
+    if node.get("type") == "series" and node.get("name") in names:
+        return {**node, "name": "self"}
+    args = node.get("args")
+    return {**node, "args": [_as_self(a, names) for a in args]} if isinstance(args, list) else node
+
+
+def _running_values(tree: Any) -> List[Tuple[Any, Any]]:
+    """``(seed, update)`` of every running value of ``tree``, its earlier values read as ``self``: each ``accum``, and
+    (review of #3800, item 1) each value of an ``accum2``..``accum4`` (a flip stop written as a direction state and a
+    stop: ``accum2(2, w, 1, D, dir', dir > 0 ? max(state2, D) : min(state2, U))``)."""
+    out: List[Tuple[Any, Any]] = []
+    for node in _nodes(tree):
+        args = node.get("args") if isinstance(node.get("args"), list) else []
+        if node.get("type") != "call":
+            continue
+        if node.get("name") == "accum" and len(args) == 3:
+            out.append((args[0], args[1]))
+        k = _STATES.get(str(node.get("name")))
+        if k and len(args) == 2 + 2 * k:
+            names = frozenset(f"state{i}" for i in range(1, k + 1))
+            out.extend((_as_self(args[2 + i], names), _as_self(args[2 + k + i], names)) for i in range(k))
+    return out
+
+
+#: (review of #3800, item 1) the built-ins that ARE a flip stop: each moves to the other side of price after a close
+#: through it
+FLIP_CALLS = frozenset({"supertrend", "sar", "psar"})
+_DIRECTION_CALLS = frozenset({"supertrendDirection", "sarDirection"})
+#: the member's words naming one: their named indicator is what they asked for
+_FLIP_CALL_NAMED = re.compile(r"\bsuper[\s-]*trend\b|\bparabolic\b|\bp?sar\b", re.I)
+
+
+def flip_call_reason(tree: Any, message: Any = None) -> Optional[str]:
+    """Why ``tree`` puts a flip built-in (`FLIP_CALLS`) where a one-sided stop should be, or None: a supertrend or SAR
+    that IS the drawn level (`_plotted`: never one only compared with), not shown only on one side of a choice that reads its direction or
+    itself (``supertrendDirection(3, 10) < 0 ? supertrend(3, 10) : na`` is the member's one-sided view). A member who
+    names the built-in gets it."""
+    if _FLIP_CALL_NAMED.search(str(message or "")):
+        return None
+    gated = [n for n in _nodes(tree) if n.get("type") == "op" and n.get("name") == "?:" and (n.get("args") or [])
+             and any(m.get("type") == "call" and m.get("name") in FLIP_CALLS | _DIRECTION_CALLS
+                     for m in _nodes(n["args"][0]))]
+    if gated:
+        return None
+    for n in _plotted(tree):
+        if n.get("type") == "call" and n.get("name") in FLIP_CALLS:
+            return f"it is a {n['name']}(...) line, which moves to the other side of price after a close through it"
+    return None
+
+
+#: the ops and calls a drawn line passes through and stays a price level (never a comparison: its yes / no is no line)
+_LEVEL_OPS = frozenset({"+", "-", "*", "/", "u-"})
+_LEVEL_CALLS = frozenset({"nz", "max", "min"})
+
+
+def _plotted(node: Any):
+    """Every node of a tree that IS the drawn level: through arithmetic, ``nz`` / ``max`` / ``min`` and the values a
+    ``?:`` picks; a comparison or any other call ends the walk."""
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Mapping):
+            continue
+        yield n
+        args = n.get("args") if isinstance(n.get("args"), list) else []
+        if n.get("type") == "op" and n.get("name") == "?:":
+            stack.extend(args[1:])
+        elif (n.get("type") == "op" and n.get("name") in _LEVEL_OPS) or (
+                n.get("type") == "call" and n.get("name") in _LEVEL_CALLS):
+            stack.extend(args)
 
 
 def flips_in_entry(entry: Mapping[str, Any]) -> bool:
@@ -282,8 +394,13 @@ _TURNED_AWAY = re.compile(r"\b(?:not|unlike|instead\s+of|rather\s+than|other\s+t
                           re.I)
 #: the words, written right after the term, that ADD to the house rule ("the trend template plus ...")
 _ADDS = (r"\s*,?\s+(?:plus|and\s+also|along\s+with|together\s+with|as\s+well\s+as|and\s+add|then\s+add|on\s+top|"
-         r"with\s+(?!(?:(?:these|those|the\s+following|this|only|just|exactly|my\s+own|\w+\s+(?:rules?|conditions?|"
+         r"(with)\s+(?!(?:(?:these|those|the\s+following|this|only|just|exactly|my\s+own|\w+\s+(?:rules?|conditions?|"
          r"criteria|checks?))\b|\(?\d|\(?[a-h]\))))")
+
+
+#: (review of #3800, item 5) "a / my trend template with the 150 above the 200 ..." describes the member's OWN template:
+#: "with" adds to the house rule only after "the" or "UCT's" ("the trend template with RSI above 60")
+_OWN_ARTICLE = re.compile(r"\b(?:a|an|my|our)\s+$", re.I)
 
 
 def _term_alternation(t: Optional[Mapping[str, Any]]) -> Optional[str]:
@@ -309,7 +426,8 @@ def house_version_asked(message: Any, t: Optional[Mapping[str, Any]] = None) -> 
         if not _TURNED_AWAY.search(text[max(0, m.start() - 40):m.start()]):
             return True
     return bool(
-        re.search(r"\b" + term + r"\b" + _ADDS, text, re.I)
+        any(not (m.group(1) and _OWN_ARTICLE.search(text[:m.start()]))
+            for m in re.finditer(r"\b" + term + r"\b" + _ADDS, text, re.I))
         or re.search(r"(?:^|[\s(;:,])\(?(?:\d{1,2}|[a-h])[).]\s+(?:(?:the|a|an|my|our|uct['’]?s)\s+)?" + term + r"\b",
                      text, re.I | re.M)
         or re.search(r"^\s*[-*•]\s+(?:(?:the|a|an|my|our|uct['’]?s)\s+)?" + term + r"\b", text, re.I | re.M))
@@ -493,16 +611,27 @@ def _ratio_class(part: Any, rule: Tuple[str, float, Any, str]) -> bool:
     return has_extreme and has_ratio
 
 
+#: (review of #3800, item 5) an extreme named as a NEW one ("no new lows", "higher highs") is another rule (a new
+#: extreme made), never the distance from it
+_NEW_EXTREME = re.compile(r"\b(?:new|fresh|higher|lower)\s+(?:\d+[\s-]*\w+\s+|\w+[\s-]+(?:week|month|day|year)\s+)?$",
+                          re.I)
+#: (review of #3800, item 5) a threshold WITH ITS UNIT: "30%", "30 percent", "1.3x", "1.3 times" (a bare shared number,
+#: "30-week", "ADX 25", is no threshold of this rule)
+_THRESHOLD = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b|pct\b|x\b|times\b)", re.I)
+
+
 def _ratio_asked(rule: Tuple[str, float, Any, str], message: Any) -> bool:
-    """Do the member's LIST ITEMS (`list_text`) ask for this ratio condition: they name its extreme (high, peak, top; low,
-    bottom, trough) or write its ratio in any spelling (30%, 1.3 times)? No span is needed. In doubt, yes."""
+    """Do the member's LIST ITEMS (`list_text`) ask for this ratio condition, by the rule itself: they name its extreme
+    (high, peak, top; low, bottom, trough), never as a new one ("no new lows"), or write its threshold with its unit in
+    any spelling (30%, 1.3 times)? No span is needed, and a bare number they share with the rule ("30-week", "ADX 25")
+    is none. In doubt, yes."""
     from api.services import trader_terms
     name, k, _accept, _words = rule
     items = list_text(message)
-    if _EXTREME_WORDS[name].search(items):
+    if any(not _NEW_EXTREME.search(items[:m.start()]) for m in _EXTREME_WORDS[name].finditer(items)):
         return True
     said = trader_terms._said_as(k)
-    return any(round(float(n), 6) in said for n in _NUM.findall(items))
+    return any(round(float(n), 6) in said for n in _THRESHOLD.findall(items))
 
 
 def house_extras(t: Mapping[str, Any], trees: List[Any], message: Any, tf: str = "D") -> List[Tuple[Any, str]]:
