@@ -67,10 +67,10 @@
   },
   {
    "id": "E8",
-   "mutant": "the widget's banner stops naming the entry day",
+   "mutant": "the widget's banner stops naming the entry day (the count line's hover, owner 12-03)",
    "file": "app/src/pages/charts/widgets/HistoryScanResults.jsx",
-   "from": "{result.entry ? <>, entered at {fmtDay(result.entry, true)}'s close</> : null}",
-   "to": "",
+   "from": "result.entry ? `\"After entry\" columns are measured from ${fmtDay(result.entry, true)}'s close (the screened day's rows publish the next morning).` : null,",
+   "to": "null,",
    "rail": "cd app && npx vitest run src/pages/charts/widgets/ScannerWidget.board.test.jsx",
    "expectRed": "B5"
   },
