@@ -1951,6 +1951,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const applyThemeAllWidgetsRef = useRef(null)
   const applyAppearanceAllRef = useRef(null)
   const setMatchChartRef = useRef(null)
+  // Scanner "As of" → "Replay this day" (owner 12-03): the replay cutoff set from a widget (startReplay, below)
+  const startReplayAtRef = useRef(null)
   // The link as the controls read it: on (default) / off, and which chart leads right now.
   const matchChartOnNow = matchChartOn(layout)
   const matchChartLeadId = matchChartOnNow ? (leadChartWidget(layout.widgets, layout.matchChart?.chartId)?.id ?? null) : null
@@ -1972,6 +1974,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     countOtherCharts: (source) => countOtherCharts(layoutRef.current?.widgets, source),
     applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0,
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
+    startReplayAt: (iso) => startReplayAtRef.current?.(iso),
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
     () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
@@ -2939,6 +2942,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setReplayOpen(false)
   }, [applyTfToCharts])
   const exitReplayMode = useCallback(() => { setReplayCutoff(null); setStartMarker(null); setReplayOpen(false); setReplayArmPick(false) }, [])
+  startReplayAtRef.current = (iso) => startReplay(iso || null)
   // "Pick on chart": close the dialog + arm the drag so the chart is visible to click on.
   const armReplayPick = useCallback(() => { setReplayOpen(false); setReplayArmPick(true) }, [])
 
