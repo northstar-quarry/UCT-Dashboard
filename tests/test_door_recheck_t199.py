@@ -87,6 +87,10 @@ CHANGE_SHAPES = {
     "!(r == r[1])": lambda r: op("!", op("==", r, _r1(r))),
     "r[1] - r alone": lambda r: op("-", _r1(r), r),
     "r[1] < r || r[1] > r": lambda r: op("||", op("<", _r1(r), r), op(">", _r1(r), r)),
+    # (re-review of #3788, optional) how far it moved
+    "abs(r - r[1]) > 0": lambda r: op(">", call("abs", op("-", r, _r1(r))), N(0)),
+    "0 < abs(change(r))": lambda r: op("<", N(0), call("abs", call("change", r))),
+    "abs(r - r[1]) != 0": lambda r: op("!=", call("abs", op("-", r, _r1(r))), N(0)),
 }
 
 
@@ -148,8 +152,9 @@ def test_F1_a_change_word_that_does_not_name_the_reads_lets_nothing_through(repl
 def test_F1_a_request_for_the_sahm_rule_an_average_or_months_never_escapes():
     says = built(sahm(UR, change_only), reply="The average of the unemployment rate's last three changes.",
                  label="Average of the last 3 changes")
-    for message in (SAHM_ASKED, "3 month average of unemployment", "unemployment over the last six months",
-                    "average of the unemployment releases"):
+    for message in (SAHM_ASKED, "3 month average of unemployment", "3-month moving average of unemployment",
+                    "average of the unemployment releases", "average of the last 3 releases",
+                    "average of the past six months of unemployment"):
         assert refused(says, message=message) is not None, message
     assert refused(says, message=CHANGES_ASKED) is None                   # CONTROL: the member asked for changes
 
@@ -221,3 +226,44 @@ def test_THE_VALUE_RAIL_the_repaired_count_reads_one_release_a_month():
     got = [_kth(e, v, k) for k in range(5)]
     assert got == [4.3, 4.2, 4.2, 4.0, 4.0]         # May, April (a repeat), March, February (a repeat), January
     assert sum(got[:3]) / 3 == pytest.approx(12.7 / 3)
+
+
+# ── (re-review of #3788, N1) a request for changes that says "average" or "3 month" elsewhere is still one ─────────
+
+BEFORE_LAST_CHANGE = call("valuewhenOccurrence", op("!=", UR, back(1, UR)), UR, N(1))
+
+
+@pytest.mark.parametrize("message", [
+    "no, I mean the unemployment rate before it last changed",
+    "average of the last 3 changes in the unemployment rate",
+    "the unemployment rate before its last change, on the 3 month chart",
+    "the unemployment rate before its last change (I averaged it by hand)",
+])
+def test_CONTROL_N1_a_changes_request_with_average_or_months_in_it_passes(message):
+    env = built(BEFORE_LAST_CHANGE, reply="The unemployment rate before its last change.",
+                label="Rate before last change")
+    assert refused(env, message=message) is None, message
+
+
+# ── (re-review of #3788, N2) the figure is named by its meaning, never by its ticker ─────────────────────────────────
+
+@pytest.mark.parametrize("read, reply", [
+    ("FRED:PAYEMS", "The changes in nonfarm payrolls, the newest one."),
+    ("ECON:USCPIYOY", "Changes in CPI YoY, the one before the latest."),
+    ("FRED:ICSA", "The latest change in initial jobless claims."),
+])
+def test_CONTROL_N2_a_fred_or_econ_figure_is_named_by_its_meaning(read, reply):
+    r = sym(read)
+    env = built(call("valuewhenOccurrence", op("!=", r, back(1, r)), r, N(1)), reply=reply, label="Figure")
+    assert refused(env, message="show the changes in " + read) is None, reply
+    # CONTROL: the same reply about another figure is not a name for this one
+    other = built(call("valuewhenOccurrence", op("!=", UR, back(1, UR)), UR, N(1)), reply=reply, label="Figure")
+    assert refused(other, message="show the changes") is not None, reply
+
+
+def test_N2_the_hint_names_the_figure_not_its_ticker():
+    r = sym("FRED:PAYEMS")
+    vague = built(call("valuewhenOccurrence", op("!=", r, back(1, r)), r, N(1)), reply="The figure before.")
+    got = refused(vague, message="show the last changes in payrolls")
+    assert got is not None and "the last changes of the nonfarm payrolls" in got.detail
+    assert "of the fred:payems" not in got.detail.lower()

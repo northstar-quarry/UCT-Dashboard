@@ -3264,9 +3264,13 @@ _SAYS_RELEASES = re.compile(
     r"(?:moving\s+)?(?:average|avg|mean)\b", re.I)
 #: (review of #3788, F1) A member's request a count of RELEASES answers (the Sahm rule, an average, a span of months or
 #: weeks): it never lets a count of changes through, whatever the build says.
+#: (re-review of #3788, N1) never a bare "average" or "3 month": "average of the last 3 changes", "on the 3 month chart"
+#: and "I averaged it by hand" are requests for changes
+_N_WORD = r"(?:\d+|one|two|three|four|five|six|twelve)"
 _ASKS_RELEASES = re.compile(
-    r"\bsahm\b|\baverage|\bavg\b|\bmean\b|\breleases?\b|"
-    r"\b(?:\d+|one|two|three|four|five|six|twelve)[\s-]*(?:months?|weeks?)\b", re.I)
+    r"\bsahm\b|\breleases?\b|\b" + _N_WORD + r"[\s-]*(?:months?|weeks?)[\s-]+(?:moving\s+)?(?:average|avg|mean)\b|"
+    r"\b(?:average|avg|mean)\s+of\s+(?:the\s+)?(?:last|latest|past|previous|prior)\s+" + _N_WORD
+    + r"\s+(?:releases?|months?|weeks?|readings?|prints?)\b", re.I)
 #: A member's request for the figure's CHANGES.
 _ASKS_CHANGES = re.compile(r"\bchang(?:e|es|ed)\b|\bmov(?:e|es|ed)\b|\bdifferent\s+values?\b", re.I)
 _CHANGE_WORD = r"(?:chang(?:e|es|ed)|mov(?:e|es|ed)|different\s+values?)"
@@ -3275,12 +3279,21 @@ _COUNTED_CHANGES = re.compile(
     r"\b(?:last|latest|previous|prior|recent)\s+(?:\w+\s+)?(?:changes|moves|different\s+values)\b", re.I)
 
 
+#: (re-review of #3788, N2) what leads a read's meaning without naming the figure
+_FIGURE_LEAD = re.compile(r"^(?:the\s+)?(?:latest\s+)?(?:daily\s+|weekly\s+|monthly\s+)?", re.I)
+
+
 def _figure_words(read: str) -> str:
-    """The words that name a read's figure (UCT_UNEMPLOYMENT_RATE: 'unemployment rate'), or ''."""
+    """The words that name a read's figure, from the catalogue's own meaning up to its first "," or "(" ("the latest
+    daily unemployment rate (percent) ...": 'unemployment rate'; "nonfarm payrolls (NFP), thousands ...": 'nonfarm
+    payrolls'; "CPI YoY % (headline), ...": 'cpi yoy'), or ''. (re-review of #3788, N2) never the catalogue `field`,
+    which for a FRED or ECON read is its ticker."""
     from api.services import data_catalogue                       # noqa: PLC0415
     r = data_catalogue.reads().get(read)
-    field = str(r.get("field") or "") if isinstance(r, Mapping) else ""
-    return field.removeprefix("UCT_").replace("_", " ").lower().strip()
+    words = str(r.get("words") or "") if isinstance(r, Mapping) else ""
+    head = re.split(r"[,(]", words, maxsplit=1)[0]
+    head = _FIGURE_LEAD.sub("", head.strip())
+    return " ".join(re.findall(r"[a-z0-9]+", head.lower()))
 
 
 def _names_its_changes(text: str, figure: str) -> bool:
@@ -3348,9 +3361,18 @@ def _unequal(a: Any, b: Any) -> Optional[Mapping[str, Any]]:
         r = _a_read(x)
         if r is not None and _prev_of(y) == r:
             return r
-        st = _step(x)
+        st = _step(x) or _size_of_step(x)
         if st and _is_bare_zero(y):
             return st[0]
+    return None
+
+
+def _size_of_step(x: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, 1) when x is abs(r - r[1]) or abs(change(r)): how far the read moved from the bar before."""
+    x = _bare(x)
+    if isinstance(x, Mapping) and x.get("type") == "call" and x.get("name") == "abs" and len(x.get("args") or []) == 1:
+        st = _step(x["args"][0])
+        return (st[0], 1) if st else None
     return None
 
 
@@ -3382,12 +3404,16 @@ def _change_only_read(cond: Any) -> Optional[str]:
     c = _bare(cond)
     if not isinstance(c, Mapping):
         return None
-    st = _step(c)
+    st = _step(c) or _size_of_step(c)
     if st:
         return str(st[0].get("value"))
     if c.get("type") != "op":
         return None
     name, args = c.get("name"), c.get("args") or []
+    if name in (">", "<") and len(args) == 2:                      # abs(r - r[1]) > 0, 0 < abs(change(r))
+        size, zero = (args[0], args[1]) if name == ">" else (args[1], args[0])
+        sized = _size_of_step(size)
+        return str(sized[0].get("value")) if sized and _is_bare_zero(zero) else None
     found: Optional[Mapping[str, Any]] = None
     if name == "&&":
         return next((r for r in (_change_only_read(a) for a in args) if r), None)

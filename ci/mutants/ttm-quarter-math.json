@@ -163,6 +163,33 @@
       "to": "    r\"\\breleases?\\b|\\bprints?\\b|\\b(?:\\d+|one|two|three|four|five|six|twelve)[\\s-]*(?:months?|weeks?)['’]?[\\s-]+\"",
       "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
       "expectRed": "test_CONTROL_a_build_of_the_figures_changes_passes_when_the_member_asked_for_changes"
+    },
+    {
+      "id": "RC11",
+      "mutant": "(re-review N1) a bare 'average' in the member's words forbids changes again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\bsahm\\b|\\breleases?\\b|\\b\" + _N_WORD + r\"[\\s-]*(?:months?|weeks?)[\\s-]+(?:moving\\s+)?(?:average|avg|mean)\\b|\"",
+      "to": "    r\"\\bsahm\\b|\\baverag|\\breleases?\\b|\\b\" + _N_WORD + r\"[\\s-]*(?:months?|weeks?)[\\s-]+(?:moving\\s+)?(?:average|avg|mean)\\b|\"",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_N1_a_changes_request_with_average_or_months_in_it_passes"
+    },
+    {
+      "id": "RC12",
+      "mutant": "(re-review N2) the figure named by the catalogue field (a FRED ticker) again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    words = str(r.get(\"words\") or \"\") if isinstance(r, Mapping) else \"\"",
+      "to": "    words = str(r.get(\"field\") or \"\") if isinstance(r, Mapping) else \"\"",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_N2_a_fred_or_econ_figure_is_named_by_its_meaning"
+    },
+    {
+      "id": "RC13",
+      "mutant": "(re-review, optional) abs(r - r[1]) is not read as a change",
+      "file": "api/services/definition_conversation.py",
+      "from": "        st = _step(x) or _size_of_step(x)",
+      "to": "        st = _step(x)",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F2_each_way_of_writing_a_change_is_found"
     }
   ]
 }
