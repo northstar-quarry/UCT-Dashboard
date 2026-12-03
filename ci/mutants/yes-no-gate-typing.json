@@ -1,0 +1,186 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The yes/no gate's typing (review of #3809): an output read by its key is typed as the tree it names (this change's, then the view's; a visited set stops a cycle, a cap the length; a setting stays untyped), a function handing back one of its yes/no values (nz, max, min, valuewhen, valuewhenOccurrence, boolNaWithheld, by the table's argRoles) is a yes/no, and a data read is typed by the vocabulary (a screener read by the table's own column; every other family a number; a read the vocabulary does not hold, untyped). Every rule, broken once, must turn its rail red; the controls (yes/no keys, settings, screener flags, journal series, latches) must stay green.",
+ "mutants": [
+  {
+   "id": "YT-1",
+   "mutant": "an output read by its key is never followed to its tree (gap 1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            return _typed_for_yes_no(outputs[name], outputs, seen | {name})\n",
+   "to": "            return _UNTYPED_LEAF\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_an_output_read_by_its_key\"",
+   "expectRed": "test_GAP1_an_output_read_by_its_key"
+  },
+  {
+   "id": "YT-2",
+   "mutant": "the view's existing outputs never reach the gate (gap 1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            trees[o[\"key\"]] = o[\"tree\"]\n    trees.update({k: t for k, t in _authored_output_trees",
+   "to": "            pass\n    trees.update({k: t for k, t in _authored_output_trees",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_a_view_output\"",
+   "expectRed": "test_GAP1_a_view_output"
+  },
+  {
+   "id": "YT-3",
+   "mutant": "the view's tree for a key wins over this change's own (gap 1: this change's trees come first)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    trees.update({k: t for k, t in _authored_output_trees(envelope).items() if isinstance(k, str)})\n",
+   "to": "    trees = {**{k: t for k, t in _authored_output_trees(envelope).items() if isinstance(k, str)}, **trees}\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_a_view_output\"",
+   "expectRed": "test_GAP1_a_view_output"
+  },
+  {
+   "id": "YT-4",
+   "mutant": "a setting named like an output is typed as the output (gap 1: settings stay untyped)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        trees.pop(k, None)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_CONTROL\"",
+   "expectRed": "envelope5"
+  },
+  {
+   "id": "YT-5",
+   "mutant": "a cycle of keys is followed with no visited set (gap 1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "name in outputs and name not in seen and len(seen) < _OUTPUT_KEY_DEPTH:",
+   "to": "name in outputs and len(seen) < _OUTPUT_KEY_DEPTH:",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_a_cycle_of_keys\"",
+   "expectRed": "test_GAP1_a_cycle_of_keys"
+  },
+  {
+   "id": "YT-6",
+   "mutant": "a chain of keys is cut short (gap 1: the depth cap is the most outputs one indicator holds)",
+   "file": "api/services/definition_conversation.py",
+   "from": "_OUTPUT_KEY_DEPTH = 16\n",
+   "to": "_OUTPUT_KEY_DEPTH = 4\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_a_chain_of_keys\"",
+   "expectRed": "test_GAP1_a_chain_of_keys"
+  },
+  {
+   "id": "YT-7",
+   "mutant": "a marker or colour state on a key is judged as the bare key, not the tree it names (gap 1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        inner = _scope_peeled(outputs[inner.get(\"name\")])\n",
+   "to": "        break\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_a_marker_or_a_colour_state\"",
+   "expectRed": "test_GAP1_a_marker_or_a_colour_state"
+  },
+  {
+   "id": "YT-8",
+   "mutant": "a colour state's condition is typed without the output trees (gap 1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if \".states[\" in where and _surely_a_number(tree, outputs):\n",
+   "to": "        if \".states[\" in where and _surely_a_number(tree):\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP1_a_marker_or_a_colour_state\"",
+   "expectRed": "test_GAP1_a_marker_or_a_colour_state"
+  },
+  {
+   "id": "YT-9",
+   "mutant": "the door no longer hands the view to the gate (gap 1: a marker added on a view's count)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)\n",
+   "to": "            check_yes_no_conditions(envelope)                  # a number is never a yes/no (T057)\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_the_view_reaches_the_gate\"",
+   "expectRed": "test_AT_THE_DOOR_the_view_reaches_the_gate"
+  },
+  {
+   "id": "YT-10",
+   "mutant": "a function handing back one of its yes/no values is typed as a number (gap 2)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if at and all(i < len(typed) and scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in at):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP2_CONTROL\"",
+   "expectRed": "test_GAP2_CONTROL"
+  },
+  {
+   "id": "YT-11",
+   "mutant": "every argument is read as a value, whatever its role (gap 2: boolNaWithheld's flag is no value)",
+   "file": "api/services/definition_conversation.py",
+   "from": "if keeping and role in keeping]",
+   "to": "if keeping]",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP2_CONTROL\"",
+   "expectRed": "tree6"
+  },
+  {
+   "id": "YT-12",
+   "mutant": "ONE yes/no value is enough (gap 2: every value must be a yes/no)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if at and all(i < len(typed)",
+   "to": "        if at and any(i < len(typed)",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP2_a_function_handing_back_a_number\"",
+   "expectRed": "test_GAP2_a_function_handing_back_a_number"
+  },
+  {
+   "id": "YT-13",
+   "mutant": "a data read the vocabulary knows to be a number is left untyped (gap 3)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return _NUMBER_LEAF\n",
+   "to": "        return _UNTYPED_LEAF\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP3_a_bare_numeric\"",
+   "expectRed": "test_GAP3_a_bare_numeric"
+  },
+  {
+   "id": "YT-14",
+   "mutant": "a screener read is left untyped when the table types its column (gap 3: SCR:BETA is a number)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return {\"type\": \"series\", \"name\": field}\n",
+   "to": "        return _UNTYPED_LEAF\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP3_a_bare_numeric\"",
+   "expectRed": "SCR:BETA"
+  },
+  {
+   "id": "YT-15",
+   "mutant": "a screener flag is typed as a number (gap 3: only the screener family may be a 1 / 0 flag)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if entry.get(\"family\") != SCREENER_READ_FAMILY:\n",
+   "to": "    if True:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP3_CONTROL\"",
+   "expectRed": "test_GAP3_CONTROL"
+  },
+  {
+   "id": "YT-16",
+   "mutant": "a read the vocabulary does not hold (a member's journal series) is typed as a number (gap 3)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not isinstance(entry, Mapping):\n        return _UNTYPED_LEAF\n",
+   "to": "    if not isinstance(entry, Mapping):\n        return _NUMBER_LEAF\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP3_CONTROL\"",
+   "expectRed": "MY:OWN_ENTRIES"
+  },
+  {
+   "id": "YT-17",
+   "mutant": "a data read is typed as whatever its child is (gap 3: the data read is never typed)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return _data_read_typed(node.get(\"value\"))\n",
+   "to": "        return _UNTYPED_LEAF\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP3_a_bare_numeric\"",
+   "expectRed": "test_GAP3_a_bare_numeric"
+  },
+  {
+   "id": "YT-18",
+   "mutant": "a function handing back one of its yes/no values is typed as a number, at the door (gap 2)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if at and all(i < len(typed) and scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in at):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_a_value_keeping\"",
+   "expectRed": "test_AT_THE_DOOR_a_value_keeping"
+  },
+  {
+   "id": "YT-19",
+   "mutant": "a numeric data read is left untyped, at the door (gap 3)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return _NUMBER_LEAF\n",
+   "to": "        return _UNTYPED_LEAF\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_a_bare_event_read\"",
+   "expectRed": "test_AT_THE_DOOR_a_bare_event_read"
+  },
+  {
+   "id": "YT-20",
+   "mutant": "only this change's own outputs are checked for a marker or yes/no alert (gap 1: a view's output too)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    for key, tree in outputs.items():                 # (gap 1) a view's output a marker is added on, too\n",
+   "to": "    for key, tree in _authored_output_trees(envelope).items():\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_the_view_reaches_the_gate or test_GAP1_a_marker_or_a_colour_state\"",
+   "expectRed": "test_AT_THE_DOOR_the_view_reaches_the_gate"
+  }
+ ]
+}

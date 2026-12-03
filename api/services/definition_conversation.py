@@ -4835,37 +4835,115 @@ def _scope_peeled(node: Any) -> Any:
 
 #: The leaf a tree the table cannot type is read as before the table's resolver is asked: a 0/1, so it never decides.
 _UNTYPED_LEAF = {"type": "num", "value": 1}
+#: The leaf a data read the vocabulary knows to be a NUMBER is read as: a literal other than 0 / 1, a number to the resolver.
+_NUMBER_LEAF = {"type": "num", "value": 2}
+#: The family of the formula vocabulary whose reads may be a 1 / 0 flag (``SCR:STAGE2``): the chart symbol's own screener
+#: value, its ``field`` the screener column the formula table's ``scalars`` section types (``pattern_engine_vcp``: bool).
+SCREENER_READ_FAMILY = "uct_screener_symbol"
+#: ⭐⭐ (review of #3809, gap 1) How many output keys deep a read of another output is followed: ``a && up`` where ``a``
+#: reads ``b`` and ``b`` reads ``c``. The most outputs one indicator holds (the view's ``capabilities.maxOutputs``), so
+#: the cap never cuts a real chain short; a key past it, or one already on the path (a cycle), is left untyped.
+_OUTPUT_KEY_DEPTH = 16
+#: ⭐⭐ (review of #3809, gap 2) THE FUNCTIONS THAT HAND BACK ONE OF THEIR VALUES, by the ROLES (the table's ``argRoles``)
+#: of the arguments a value comes from: ``nz(cond[1], 0)`` is ``cond[1]`` or 0, ``max(a, b)`` / ``min(a, b)`` is one of
+#: ``a`` and ``b`` (``a || b`` / ``a && b`` over yes/no), ``valuewhen(c, src, n)`` and ``valuewhenOccurrence`` are a past
+#: ``src``, ``boolNaWithheld(x, flag)`` is ``x``. When every argument in those roles is a yes/no, so is the answer.
+_YES_NO_KEEPING_ROLES: Dict[str, Tuple[str, ...]] = {
+    "nz": ("left", "right"), "max": ("left", "right"), "min": ("left", "right"),
+    "valuewhen": ("source",), "valuewhenOccurrence": ("source",), "boolNaWithheld": ("source",)}
 
 
-def _typed_for_yes_no(node: Any) -> Any:
+def _data_read_typed(value: Any) -> Any:
+    """⭐⭐ (review of #3809, gap 3) What a UCT data read is to the resolver. A read the vocabulary does not hold (a
+    member's journal series, ``MY:OWN_*``: a count of the member's own, read as a yes/no by the member's choice) is
+    left untyped. A screener read
+    (``SCREENER_READ_FAMILY``) is its column as the table's ``scalars`` section types it (``SCR:PATTERN_ENGINE_VCP``: a
+    yes/no; ``SCR:BETA``: a number), and untyped where the section names no such column (``SCR:STAGE2``, a 1 / 0 flag not
+    yet promoted there). Every other read (an event's value, a COT position, a FRED or economic series, a breadth
+    count) is a NUMBER: ``sym('EV-FOR-D0', close) && x`` is YES on every bar the read is not 0."""
+    from api.services import ast_table
+    entry = formula_data_reads().get(value)
+    if not isinstance(entry, Mapping):
+        return _UNTYPED_LEAF
+    if entry.get("family") != SCREENER_READ_FAMILY:
+        return _NUMBER_LEAF
+    field = entry.get("field")
+    if isinstance(field, str) and field in (ast_table.TABLE.get(ast_table.SCALARS_SECTION) or {}):
+        return {"type": "series", "name": field}
+    return _UNTYPED_LEAF
+
+
+def _setting_keys(envelope: Mapping[str, Any], view: Any) -> set:
+    """The keys of every setting this change adds and the view already declares (``memberInputs``)."""
+    keys = set()
+    for o in envelope.get("ops") or []:
+        if isinstance(o, Mapping):
+            for i in (o.get("inputs") or []) + ([o["input"]] if isinstance(o.get("input"), Mapping) else []):
+                if isinstance(i, Mapping) and isinstance(i.get("key"), str):
+                    keys.add(i["key"])
+    definition = view.get("definition") if isinstance(view, Mapping) else None
+    for i in (definition.get("memberInputs") if isinstance(definition, Mapping) else None) or []:
+        if isinstance(i, Mapping) and isinstance(i.get("key"), str):
+            keys.add(i["key"])
+    return keys
+
+
+def _output_trees_for_yes_no(envelope: Mapping[str, Any], view: Any = None) -> Dict[str, Any]:
+    """⭐⭐ (review of #3809, gap 1) ``{output key: tree}`` a series named after an output reads: this change's own trees
+    first (``_authored_output_trees``), then the view's existing outputs. A name that is also a setting is the setting's
+    (left untyped, a member's 0/1)."""
+    trees: Dict[str, Any] = {}
+    definition = view.get("definition") if isinstance(view, Mapping) else None
+    for o in (definition.get("outputs") if isinstance(definition, Mapping) else None) or []:
+        if isinstance(o, Mapping) and isinstance(o.get("key"), str) and isinstance(o.get("tree"), Mapping):
+            trees[o["key"]] = o["tree"]
+    trees.update({k: t for k, t in _authored_output_trees(envelope).items() if isinstance(k, str)})
+    for k in _setting_keys(envelope, view):
+        trees.pop(k, None)
+    return trees
+
+
+def _typed_for_yes_no(node: Any, outputs: Optional[Mapping[str, Any]] = None, seen: frozenset = frozenset()) -> Any:
     """``node`` with every leaf NO TABLE CAN TYPE written as a 0/1, so the table's resolver judges only what it types.
 
-    ⭐⭐ (review of #3809, F1) The untyped leaves: a series no section of the table names (a member's setting, another
-    output read by its key, a running value's own ``self``), a UCT data read or a member's journal series (the
-    vocabulary carries no kind; a screener flag is 1 / 0), ``0 / 0`` (the language's blank), a node of a kind the
-    resolver does not read (a text question), and a running value whose start and step are yes/no (a latch: its own
-    previous value counted as a yes/no) or one of several running values (its state is not typed here). Judged as a
-    whole tree, so ``(useFilter ? trendOk : 1) && x`` passes exactly as a bare ``trendOk && x`` does."""
+    ⭐⭐ (review of #3809, F1) The untyped leaves: a series no section of the table names (a member's setting, a running
+    value's own ``self``), a member's journal series or a screener read whose column the table does not type
+    (``_data_read_typed``), ``0 / 0`` (the language's blank), a node of a kind the resolver does not read (a text
+    question), and a running value whose start and step are yes/no (a latch: its own previous value counted as a yes/no)
+    or one of several running values (its state is not typed here). Judged as a whole tree, so
+    ``(useFilter ? trendOk : 1) && x`` passes exactly as a bare ``trendOk && x`` does.
+
+    ⭐⭐ (review of #3809, gaps 1-3) TYPED, never waved through: another output read by its key is that output's tree
+    (``outputs``, ``_output_trees_for_yes_no``; ``seen`` stops a cycle, ``_OUTPUT_KEY_DEPTH`` caps the path), so
+    ``priceLine && up`` over ``priceLine = sma(close, 20)`` is the price it is; a function that hands back one of its
+    values (``_YES_NO_KEEPING_ROLES``) over yes/no values is a yes/no; a data read is what ``_data_read_typed`` says."""
     from api.services import ast_table, scan_definition
     if not isinstance(node, Mapping):
         return node
     kind = node.get("type")
     args = node.get("args") if isinstance(node.get("args"), list) else []
     if kind == "sym" and (node.get("value") in formula_data_reads() or _own_ticker(node.get("value"))):
-        return _UNTYPED_LEAF
+        return _data_read_typed(node.get("value"))
     if kind not in ("num", "series", "op", "call", "offset") + SCOPE_NODES:
         return _UNTYPED_LEAF
     if kind == "series" and not any(node.get("name") in (ast_table.TABLE.get(section) or {})
                                     for section in ("series", ast_table.CLOCK_SECTION, ast_table.SCALARS_SECTION)):
+        name = node.get("name")
+        if outputs and isinstance(name, str) and name in outputs and name not in seen and len(seen) < _OUTPUT_KEY_DEPTH:
+            return _typed_for_yes_no(outputs[name], outputs, seen | {name})
         return _UNTYPED_LEAF
     if kind == "op" and node.get("name") == "/" and len(args) == 2 and all(
             isinstance(a, Mapping) and a.get("type") == "num" and a.get("value") == 0 for a in args):
         return _UNTYPED_LEAF
-    typed = [_typed_for_yes_no(a) for a in args]
+    typed = [_typed_for_yes_no(a, outputs, seen) for a in args]
     if kind == "call":
         spec = (ast_table.TABLE.get("functions") or {}).get(node.get("name")) or {}
         if spec.get("multiState"):
             return _UNTYPED_LEAF
+        keeping = _YES_NO_KEEPING_ROLES.get(node.get("name"))
+        at = [i for i, role in enumerate(spec.get("argRoles") or ()) if keeping and role in keeping]
+        if at and all(i < len(typed) and scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in at):
+            return _UNTYPED_LEAF               # one of its values, each a yes/no (gap 2)
         rec = spec.get("recurrence")
         if isinstance(rec, Mapping) and isinstance(rec.get("seed"), int) and isinstance(rec.get("body"), int) \
                 and max(rec["seed"], rec["body"]) < len(typed):
@@ -4876,15 +4954,15 @@ def _typed_for_yes_no(node: Any) -> Any:
     return {**node, "args": typed} if args else node
 
 
-def _may_be_yes_no(node: Any) -> bool:
+def _may_be_yes_no(node: Any, outputs: Optional[Mapping[str, Any]] = None) -> bool:
     """Could ``node`` be a yes/no (0/1) column? ⛔ ASKED OF THE FORMULA TABLE'S ONE ``yields`` RESOLVER
     (``scan_definition.is_boolean_tree``: comparisons, crosses, ``rising`` / ``falling`` / ``na``, a 0/1 literal, a
-    ``cond ? 1 : 0``), never re-derived here, over the tree with every leaf no table can type read as a 0/1
-    (``_typed_for_yes_no``): what no table can type passes. A tree the resolver cannot read is the schema's and the
-    scope checks' to refuse: it passes here."""
+    ``cond ? 1 : 0``), never re-derived here, over the tree with every leaf no table can type read as a 0/1 and every
+    output read by its key read as that output's tree (``_typed_for_yes_no``): what no table can type passes. A tree the
+    resolver cannot read is the schema's and the scope checks' to refuse: it passes here."""
     from api.services import ast_table, scan_definition
     try:
-        return bool(scan_definition.is_boolean_tree(_typed_for_yes_no(node), ast_table.TABLE))
+        return bool(scan_definition.is_boolean_tree(_typed_for_yes_no(node, outputs), ast_table.TABLE))
     except Exception:                              # noqa: BLE001 -- not a canonical tree: refused elsewhere, by name
         return True
 
@@ -4900,14 +4978,20 @@ def _counts_since(node: Any) -> bool:
     return "condition" in (spec.get("argRoles") or ()) and spec.get("yields") == "num"
 
 
-def _surely_a_number(node: Any) -> bool:
+def _surely_a_number(node: Any, outputs: Optional[Mapping[str, Any]] = None) -> bool:
     """For the condition a marker, an alert or a colour state is DRAWN on (where a value that is blank off its event, a
     pivot's price, still marks the right bars): only what is a number on EVERY bar it has a value is refused there: a
-    count since an event, arithmetic, a bar's own price, a literal other than 0 / 1."""
+    count since an event, arithmetic, a bar's own price, a literal other than 0 / 1. ⭐⭐ (review of #3809, gap 1) An
+    output read by its key is judged as the tree it names (``outputs``)."""
     from api.services import ast_table
-    if _may_be_yes_no(node):
+    if _may_be_yes_no(node, outputs):
         return False
     inner = _scope_peeled(node)
+    followed: set = set()
+    while (outputs and isinstance(inner, Mapping) and inner.get("type") == "series" and inner.get("name") in outputs
+           and inner.get("name") not in followed and len(followed) < _OUTPUT_KEY_DEPTH):
+        followed.add(inner.get("name"))
+        inner = _scope_peeled(outputs[inner.get("name")])
     if not isinstance(inner, Mapping):
         return False
     kind = inner.get("type")
@@ -4939,24 +5023,27 @@ def _yes_no_repair(where: str, node: Any, position: str) -> str:
     return f"{where}: {position} must be a yes/no (a comparison, a cross, a yes/no function or setting). {how}"
 
 
-def check_yes_no_conditions(envelope: Mapping[str, Any]) -> None:
+def check_yes_no_conditions(envelope: Mapping[str, Any], view: Any = None) -> None:
     """⭐⭐ (2026-12-03 regression re-check, T057) EVERY CONDITION IS A YES/NO, by the formula table's own types.
 
     Held: each operand of ``&&`` / ``||`` / ``!`` and the condition of ``?:`` is a yes/no (``_may_be_yes_no``); the
     condition a marker, a yes/no alert (``triggerPolicy``) or a colour state is drawn on is not a number on every bar
-    (``_surely_a_number``). Not held: ``cond ? 1 : 0`` (a yes/no by the table), a member's 0/1 setting, a UCT data read
-    (a screener flag is 1 / 0), a pivot's price drawn as a marker (blank off its event).
+    (``_surely_a_number``). Not held: ``cond ? 1 : 0`` (a yes/no by the table), a member's 0/1 setting, a screener flag
+    (1 / 0) or a member's journal series, a pivot's price drawn as a marker (blank off its event). ⭐⭐ (review of #3809)
+    Another output read by its key is judged as its tree (this change's, then the ``view``'s), a function that hands back
+    one of its yes/no values is a yes/no, and a data read the vocabulary knows to be a number is one.
 
     HARD (structural): a count read as a condition is the opposite answer on every event bar, whatever the words."""
     if envelope.get("disposition") not in (None, "change"):
         return
-    found = _number_as_yes_no(envelope)
+    found = _number_as_yes_no(envelope, view)
     if found is not None:
         raise _Refused("envelope:number-as-yes-no", _yes_no_repair(*found))
 
 
-def _number_as_yes_no(envelope: Mapping[str, Any]) -> Optional[Tuple[str, Any, str]]:
+def _number_as_yes_no(envelope: Mapping[str, Any], view: Any = None) -> Optional[Tuple[str, Any, str]]:
     """The first ``(where, node, position)`` of `check_yes_no_conditions`' rule, or None."""
+    outputs = _output_trees_for_yes_no(envelope, view)
     for where, tree in _trees_of(envelope):
         stack = [(tree, where)]
         while stack:
@@ -4966,19 +5053,19 @@ def _number_as_yes_no(envelope: Mapping[str, Any]) -> Optional[Tuple[str, Any, s
             args = node.get("args") if isinstance(node.get("args"), list) else []
             if node.get("type") == "op" and node.get("name") in _YES_NO_OPERATORS:
                 for a in args:
-                    if not _may_be_yes_no(a):
+                    if not _may_be_yes_no(a, outputs):
                         return at, a, f"an operand of {node.get('name')}"
-            elif node.get("type") == "op" and node.get("name") == "?:" and args and not _may_be_yes_no(args[0]):
+            elif node.get("type") == "op" and node.get("name") == "?:" and args and not _may_be_yes_no(args[0], outputs):
                 return at, args[0], "the condition of ?:"
             stack.extend((a, at) for a in args)
-        if ".states[" in where and _surely_a_number(tree):
+        if ".states[" in where and _surely_a_number(tree, outputs):
             return where, tree, "a colour state's condition"
     drawn = {o.get("output"): "the condition a marker is drawn on" for o in envelope.get("ops") or []
              if isinstance(o, Mapping) and o.get("op") == "set_marker"}
     drawn.update({o.get("output"): "the condition a yes/no alert fires on" for o in envelope.get("ops") or []
                   if isinstance(o, Mapping) and o.get("op") == "request_alert" and o.get("triggerPolicy")})
-    for key, tree in _authored_output_trees(envelope).items():
-        if key in drawn and _surely_a_number(tree):
+    for key, tree in outputs.items():                 # (gap 1) a view's output a marker is added on, too
+        if key in drawn and _surely_a_number(tree, outputs):
             return f"output {key!r}", tree, drawn[key]
     return None
 
@@ -14010,7 +14097,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
-            check_yes_no_conditions(envelope)                  # a number is never a yes/no (T057)
+            check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
                                             final=attempts >= MAX_MODEL_CALLS, softened=softened)
