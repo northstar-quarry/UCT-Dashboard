@@ -32710,6 +32710,146 @@
     "SCCO",
     "TK"
    ]
+  },
+  {
+   "id": "cloud/47016170406-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T02:06:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RPAY",
+    "WOR",
+    "WRB",
+    "CLB",
+    "JXN",
+    "GPN",
+    "BSAC",
+    "ABR",
+    "JKHY",
+    "BUD",
+    "TUYA",
+    "CRI",
+    "BBY"
+   ],
+   "reused": [
+    "RPAY",
+    "WOR",
+    "WRB",
+    "CLB",
+    "JXN",
+    "GPN",
+    "BSAC",
+    "ABR",
+    "JKHY",
+    "BUD",
+    "TUYA",
+    "CRI",
+    "BBY"
+   ]
+  },
+  {
+   "id": "cloud/47016170406-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T02:06:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SPFI",
+    "MGRC",
+    "CABA",
+    "THO",
+    "LXU",
+    "MHO",
+    "JBHT",
+    "CAKE",
+    "VSTM",
+    "QCOM",
+    "BALY",
+    "NMM",
+    "LMT"
+   ],
+   "reused": [
+    "SPFI",
+    "MGRC",
+    "CABA",
+    "THO",
+    "LXU",
+    "MHO",
+    "JBHT",
+    "CAKE",
+    "VSTM",
+    "QCOM",
+    "BALY",
+    "NMM",
+    "LMT"
+   ]
+  },
+  {
+   "id": "cloud/47016170406-1/ACT-score-owner-basetrace-ab",
+   "at": "2026-12-03T02:06:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BKNG",
+    "IR",
+    "YALA",
+    "RLI",
+    "UPB",
+    "FERG",
+    "ABAT",
+    "CRON",
+    "DRS",
+    "LGND",
+    "RNW",
+    "AMKR",
+    "CRSP"
+   ],
+   "reused": [
+    "BKNG",
+    "IR",
+    "YALA",
+    "RLI",
+    "UPB",
+    "FERG",
+    "ABAT",
+    "CRON",
+    "DRS",
+    "LGND",
+    "RNW",
+    "AMKR",
+    "CRSP"
+   ]
+  },
+  {
+   "id": "cloud/47016170406-1/ACT-score-owner-basetrace2-ab",
+   "at": "2026-12-03T02:06:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ACI",
+    "DUK",
+    "FOX",
+    "TSHA",
+    "JEF",
+    "NMAX",
+    "MRX",
+    "EDN",
+    "DGII",
+    "OPTU",
+    "FLNG",
+    "ZBRA",
+    "SIGA"
+   ],
+   "reused": [
+    "ACI",
+    "DUK",
+    "FOX",
+    "TSHA",
+    "JEF",
+    "NMAX",
+    "MRX",
+    "EDN",
+    "DGII",
+    "OPTU",
+    "FLNG",
+    "ZBRA",
+    "SIGA"
+   ]
   }
  ]
 }
