@@ -13,7 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, waitFor, screen } from '@testing-library/react'
 import { buildIndicatorAlertSource, buildChartSource } from '../../host'
 import { GRID_BOARD_KEY, gridCellKey } from '../../../pages/charts/grid/gridAgentAdapter'
-import { _resetIndicatorAlertCache, loadIndicatorAlerts } from '../../capabilities/indicatorAlerts'
+import { _resetIndicatorAlertCache, loadIndicatorAlerts, indicatorAlertLibraryKind } from '../../capabilities/indicatorAlerts'
 import { registerBuiltins } from '../../builtins'
 import { buildContext } from '../../capabilities'
 import { planOps, collectTargets, prepareOps } from '../../executor'
@@ -232,6 +232,146 @@ describe('review (2): a dropped scope is taken back, the delete is read back, an
     await waitFor(() => expect(told()).toMatch(/and I couldn't remove it \(network down\)\. A GLOBAL alert is now active on every chart\. To remove it, say “delete my NVDA RSI alert”/))
     expect(srv.rows).toMatchObject([{ sym: 'NVDA', scope: null }])
     expect(told()).not.toMatch(/nothing was left changed/)
+  }, 40000)
+})
+
+// ── review (2) S3: the scope-dropped alert is taken back ONCE, by its own step — never again by the runtime's compensation ──
+// Two creates in ONE request: #0 a global "RSI below 30" (lands as asked) BEFORE #1 "RSI above 70, only on this chart" (the
+// server drops its scope). #0 keeps the step's `e.created` non-empty, so the runtime compensates; the dropped #1 must not be
+// in that set (its own step already removed it, or told the member it could not). Removes are counted per id at the source.
+describe('review (2) S3: a scope-dropped id is never in the compensation set (an earlier create in the same request)', () => {
+  async function runTwo({ wrap = (s) => s, lag = false } = {}) {
+    const m = mounted()
+    const post = srv.handle
+    srv.handle = (u, i) => (i?.method === 'POST' && String(u) === ROUTE ? post(u, { ...i, body: JSON.stringify({ ...JSON.parse(i.body), scope: undefined }) }) : post(u, i))
+    if (lag) {
+      // a list read that lags behind a delete (a replica that has not seen it): the step's own read-back is fresh, the reads
+      // after it still list the removed row
+      const inner = srv.handle
+      let ghost = null, reads = 0
+      srv.handle = async (u, i) => {
+        const m2 = (i?.method || 'GET').toUpperCase()
+        const d = /^\/api\/indicator-alerts\/(\d+)$/.exec(String(u))
+        if (d && m2 === 'DELETE' && !ghost) { ghost = srv.rows.find(r => r.id === Number(d[1])) || null; reads = 0 }
+        if (String(u) === ROUTE && m2 === 'GET' && ghost && ++reads >= 2 && !srv.rows.some(r => r.id === ghost.id)) {
+          return new Response(JSON.stringify({ alerts: [...srv.rows, ghost] }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        return inner(u, i)
+      }
+    }
+    const removes = []
+    const src = wrap(m.h.indicatorAlerts)
+    m.h.indicatorAlerts = { ...src, remove: async (id) => { removes.push(String(id)); return src.remove(id) } }
+    const comp = vi.spyOn(indicatorAlertLibraryKind, 'compensatePatch')
+    const args = { instance: 'inst:r', plot: null, crossWith: null, trigger: null, timeframe: null, settings: null }
+    p.st.envelopes.push((body) => p.env('propose', [
+      { action: 'indicatorAlert.create', target: libRef(body), args: { ...args, condition: 'below', threshold: 30, chartOnly: null, chart: chartRef(body, 'cl') } },
+      { action: 'indicatorAlert.create', target: libRef(body), args: { ...args, condition: 'above', threshold: 70, chartOnly: true, chart: chartRef(body, 'cl') } },
+    ]))
+    await m.say('alert me when rsi drops below 30, and when it is above 70 only on this chart')
+    expect(screen.queryAllByTestId('agent-proposal')).toHaveLength(1)
+    expect(srv.posts).toEqual([])
+    const before = screen.getByTestId('agent-transcript').textContent.length
+    await m.click(/^Apply/)
+    await waitFor(() => expect(srv.posts).toHaveLength(2))
+    expect(srv.posts.map(x => [x.condition, x.threshold])).toEqual([['below', 30], ['above', 70]])   // #0 the EARLIER create
+    const told = () => screen.getByTestId('agent-transcript').textContent.slice(before)
+    const compSets = () => comp.mock.results.map(r => r.value?.deleteCreated || [])
+    const count = (id) => removes.filter(x => x === String(id)).length
+    return { told, compSets, count, removes, comp }
+  }
+
+  it('S3(a): the step\'s delete fails, a later one would succeed: the dropped id is removed ONCE (not by compensation) — the GLOBAL alert it reports IS there', async () => {
+    let failed = false
+    const { told, compSets, count, comp } = await runTwo({
+      wrap: (s) => ({ ...s, remove: async (id) => { if (String(id) === '102' && !failed) { failed = true; throw new Error('network down') } return s.remove(id) } }),
+    })
+    try {
+      await waitFor(() => expect(told()).toMatch(/and I couldn't remove it \(network down\)\. A GLOBAL alert is now active on every chart\. To remove it, say “delete my NVDA RSI alert”/))
+      await waitFor(() => expect(compSets().length).toBeGreaterThan(0))
+      expect(count('102')).toBe(1)                                                       // the dropped id: its own step's one delete
+      expect(count('101')).toBe(1)                                                       // the earlier create: compensated once
+      for (const set of compSets()) { expect(set).not.toContain('102'); expect(set).toContain('101') }
+      // what the member was told is TRUE: the global alert is still there (and only it)
+      await waitFor(() => expect(srv.rows).toMatchObject([{ id: 102, sym: 'NVDA', condition: 'above', threshold: 70, scope: null }]))
+      expect(srv.rows).toHaveLength(1)
+      expect(told()).not.toMatch(/nothing was left changed/)
+    } finally { comp.mockRestore() }
+  }, 40000)
+
+  it('S3(b): the step\'s delete is fine, a re-delete of the missing id would error: removed ONCE, told "nothing was left changed" with no not-reversed tail', async () => {
+    const { told, compSets, count, comp } = await runTwo({
+      lag: true,
+      // the server's answer to deleting an id it no longer holds (404), surfaced as an error by the source
+      wrap: (s) => ({ ...s, remove: async (id) => { if (!srv.rows.some(r => String(r.id) === String(id))) throw new Error('not found (404)'); return s.remove(id) } }),
+    })
+    try {
+      await waitFor(() => expect(told()).toMatch(/alert didn't take effect: UCT saved NVDA RSI .*above threshold 70 for every chart instead of only Chart \(NVDA\), so I removed it again — nothing was left changed\./))
+      await waitFor(() => expect(compSets().length).toBeGreaterThan(0))
+      expect(count('102')).toBe(1)
+      expect(count('101')).toBe(1)
+      for (const set of compSets()) { expect(set).not.toContain('102'); expect(set).toContain('101') }
+      expect(told()).not.toMatch(/could not be reversed/)
+      expect(told()).not.toMatch(/GLOBAL alert is now active/)
+      await waitFor(() => expect(srv.rows).toEqual([]))
+    } finally { comp.mockRestore() }
+  }, 40000)
+})
+
+// ── review D3: the COMMIT-time duplicate check reads a fresh book with the cover rule, not the old strict-scope one ─────────
+describe('review D3: a GLOBAL alert armed elsewhere after the card was shown covers a chart-only create at commit', () => {
+  it('the fresh book at commit holds the matching global: the chart-only create is refused, nothing created or posted', async () => {
+    const m = mounted()
+    const creates = []
+    const src = m.h.indicatorAlerts
+    m.h.indicatorAlerts = { ...src, create: (b) => { creates.push(b); return src.create(b) } }
+    scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+    await m.say('alert me when rsi is above 70, only on this chart')
+    expect(screen.queryAllByTestId('agent-proposal')).toHaveLength(1)                   // no duplicate when the card was shown
+    // armed in another tab AFTER the card was shown: the same rule, listed on every chart
+    srv.rows.push({ id: 1, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: null, state: 'armed' })
+    const before = screen.getByTestId('agent-transcript').textContent.length
+    await m.click(/^Apply/)
+    const told = () => screen.getByTestId('agent-transcript').textContent.slice(before)
+    await waitFor(() => expect(told()).toMatch(/you already have an active alert for NVDA RSI above 70 \(D\)/i))
+    expect(creates).toEqual([])
+    expect(srv.posts).toEqual([])
+    expect(srv.rows).toMatchObject([{ id: 1, scope: null }])
+    expect(srv.rows).toHaveLength(1)
+    expect(told()).not.toMatch(/listed only on Chart \(NVDA\) —/)
+  }, 40000)
+
+  // Apply re-reads the book and re-checks the card (the preview-time rule) — so the COMMIT-time check is the one that holds
+  // when the global lands in the window after that re-read: armed in another tab as this commit starts.
+  it('armed as the commit starts (after Apply\'s re-check): the commit-time check on the fresh book refuses it, nothing created or posted', async () => {
+    const m = mounted()
+    const creates = []
+    const src = m.h.indicatorAlerts
+    m.h.indicatorAlerts = { ...src, create: (b) => { creates.push(b); return src.create(b) } }
+    const commit = indicatorAlertLibraryKind.commit
+    let armed = false
+    const spy = vi.spyOn(indicatorAlertLibraryKind, 'commit').mockImplementation(async function (host, ref, patch) {
+      if (patch?.create && !armed) {
+        armed = true
+        srv.rows.push({ id: 1, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: null, state: 'armed' })
+      }
+      return commit.call(this, host, ref, patch)
+    })
+    try {
+      scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+      await m.say('alert me when rsi is above 70, only on this chart')
+      expect(screen.queryAllByTestId('agent-proposal')).toHaveLength(1)
+      const before = screen.getByTestId('agent-transcript').textContent.length
+      await m.click(/^Apply/)
+      const told = () => screen.getByTestId('agent-transcript').textContent.slice(before)
+      await waitFor(() => expect(armed).toBe(true))
+      await waitFor(() => expect(told()).toMatch(/you already have an active alert for NVDA RSI above 70 \(D\)/i))
+      expect(creates).toEqual([])
+      expect(srv.posts).toEqual([])
+      expect(srv.rows).toMatchObject([{ id: 1, scope: null }])
+      expect(srv.rows).toHaveLength(1)
+      expect(told()).not.toMatch(/listed only on Chart \(NVDA\) —/)
+    } finally { spy.mockRestore() }
   }, 40000)
 })
 
