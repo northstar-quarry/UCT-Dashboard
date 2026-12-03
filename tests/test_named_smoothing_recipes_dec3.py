@@ -468,36 +468,91 @@ def _alligator_lines(keys, named=True, values=None):
              "tree": ni.tree_at(out[k], values or {})} for i, k in enumerate(keys)]
 
 
-@pytest.mark.parametrize("keys,said", [(("jaw", "teeth"), "Only its Jaw and Teeth lines are drawn."),
-                                       (("teeth",), "Only its Teeth line is drawn."),
-                                       (("lips", "jaw"), "Only its Jaw and Lips lines are drawn.")])
-def test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built_and_said_as_part(conv, keys, said):
-    """"Just the jaw and teeth": each line keyed for one of the Alligator's lines IS that line, held to its checked
-    formula, and the read-back says which lines are drawn (never the whole indicator)."""
-    e = ni.entry("williams_alligator")
+def _alligator_named(words):
+    """The Alligator as the turn hands it on: with the lines the member's words asked for (`lines_asked`)."""
+    (e,) = [x for x in conv_named(words) if x["id"] == "williams_alligator"]
+    return e
+
+
+def _alligator_view(keys):
+    from tests.test_p2_truth_server import view
+    lines = _alligator_lines(keys)
+    return view(2, [{"key": x["key"], "label": {"untrusted_text": x["label"]}, "tree": x["tree"]} for x in lines],
+                name="Williams Alligator")
+
+
+@pytest.mark.parametrize("words,keys,said", [
+    ("add the williams alligator, just the jaw and teeth lines", ("jaw", "teeth"), "Only its Jaw and Teeth lines are drawn."),
+    ("williams alligator, only the teeth line", ("teeth",), "Only its Teeth line is drawn."),
+    ("alligator with only the lips and the jaw", ("lips", "jaw"), "Only its Jaw and Lips lines are drawn."),
+])
+def test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built_and_said_as_part(conv, words, keys, said):
+    """"Just the jaw and teeth": the member's words name the lines, and each line keyed for one of them IS that line,
+    held to its checked formula; the read-back says which lines are drawn (never the whole indicator)."""
+    e = _alligator_named(words)
+    assert sorted(e["lines_asked"]) == sorted(keys)
     built = patch(create(_alligator_lines(keys)))
     conv.check_named(built, None, [e])
     conv.check_named_lines_exact(built, None, [e])
     (note,) = conv.named_notes(built, None, [e])
     assert note["text"].startswith("Built to UCT's checked formula for Williams Alligator") and note["text"].endswith(said)
     assert len(note["text"]) <= ni.SENTENCE_MAX
-    # THE FINDING: the same lines held without their keys were refused (a lone shifted SMMA is no Alligator)
-    trees = [x["tree"] for x in _alligator_lines(keys)]
-    assert ni.held(trees, e) == [] and ni.held(trees, e, (), [x["key"] for x in _alligator_lines(keys)])
+    # THE FINDING: the same lines held without their keys, or without the words asking for them, are no Alligator
+    lines = _alligator_lines(keys)
+    trees, names = [x["tree"] for x in lines], [x["key"] for x in lines]
+    assert ni.held(trees, e) == [] and ni.held(trees, e, (), names) == []
+    assert ni.held(trees, e, (), names, e["lines_asked"])
 
 
-def test_FOLLOWUP_the_whole_alligator_is_said_as_before(conv):
-    e = ni.entry("williams_alligator")
+def test_FOLLOWUP_REVIEW_B3_the_whole_alligator_asked_for_is_never_one_line(conv):
+    """(review of #3833, B3) One line keyed `jaw` for "add the Williams Alligator" is refused, and the repair asks for
+    every line: the member named the whole indicator."""
+    e = _alligator_named("add the Williams Alligator")
+    assert "lines_asked" not in e
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create(_alligator_lines(("jaw",)))), None, [e])
+    assert caught.value.gate == conv.NAMED_GATE
+    assert "build every one of its lines ('jaw', 'teeth', 'lips')" in caught.value.detail
+    with pytest.raises(conv._Refused):
+        conv.check_named_lines_exact(patch(create(_alligator_lines(("jaw",)))), None, [e])
+    # a line asked for by a SETTING is no line asked for alone ("jaw 21" changes the jaw's length)
+    assert "lines_asked" not in _alligator_named("add the williams alligator with jaw 21")
+    # CONTROL: the whole Alligator still passes and is said as before
+    conv.check_named(patch(create(_alligator_lines(("jaw", "teeth", "lips")))), None, [e])
     (note,) = conv.named_notes(patch(create(_alligator_lines(("jaw", "teeth", "lips")))), None, [e])
     assert "Only its" not in note["text"]
 
 
+def test_FOLLOWUP_REVIEW_B2_the_read_back_counts_the_lines_already_on_the_chart(conv):
+    """(review of #3833, B2) With the whole Alligator on the chart, an edit of the jaw to length 21 still draws all three
+    (no "Only its Jaw line"); with only the jaw on the chart, adding the teeth draws the jaw AND the teeth."""
+    whole = _alligator_view(("jaw", "teeth", "lips"))
+    e = _alligator_named("make the alligator's jaw length 21")
+    jaw21 = {"op": "set_output_tree", "output": "jaw",
+             "tree": ni.tree_at(next(o for o in ni.entry("williams_alligator")["outputs"] if o["key"] == "jaw"),
+                                {"jaw_length": 21})}
+    edit = patch(jaw21)
+    (note,) = conv.named_notes(edit, whole, [e])
+    assert "jaw length 21" in note["text"] and "Only its" not in note["text"], note
+    jaw_only = _alligator_view(("jaw",))
+    e = _alligator_named("add the alligator's teeth line")
+    (teeth,) = _alligator_lines(("teeth",))
+    add = patch({"op": "add_output", **teeth})
+    conv.check_named(add, jaw_only, [e])
+    (note,) = conv.named_notes(add, jaw_only, [e])
+    assert note["text"].endswith("Only its Jaw and Teeth lines are drawn."), note
+    # ... and a line taken away is not counted
+    gone = patch({"op": "remove_output", "output": "lips"}, jaw21)
+    (note,) = conv.named_notes(gone, whole, [e])
+    assert note["text"].endswith("Only its Jaw and Teeth lines are drawn."), note
+
+
 def test_FOLLOWUP_CONTROL_part_of_the_alligator_unkeyed_or_wrong_is_still_refused(conv):
-    e = ni.entry("williams_alligator")
+    e = _alligator_named("add the williams alligator, just the jaw and teeth lines")
     with pytest.raises(conv._Refused) as caught:
         conv.check_named(patch(create(_alligator_lines(("jaw", "teeth"), named=False))), None, [e])
     assert caught.value.gate == conv.NAMED_GATE
-    assert "build only those, each keyed and labelled as that output ('jaw', 'teeth', 'lips')" in caught.value.detail
+    assert "The member asked for only its 'jaw', 'teeth' line(s): build only those" in caught.value.detail
     # one line keyed twice is not two lines
     with pytest.raises(conv._Refused):
         conv.check_named(patch(create([dict(x, key=k) for x, k in zip(_alligator_lines(("jaw", "jaw")), ("jaw", "jaw2"))]
@@ -506,6 +561,9 @@ def test_FOLLOWUP_CONTROL_part_of_the_alligator_unkeyed_or_wrong_is_still_refuse
     ema = {"type": "call", "name": "ema", "args": [S("close"), N(13)]}
     with pytest.raises(conv._Refused):
         conv.check_named(patch(create([{"key": "jaw", "label": "Jaw", "tree": ema}])), None, [e])
+    # a line the words did not ask for (the lips, for "the jaw and teeth") is not one of them
+    with pytest.raises(conv._Refused):
+        conv.check_named(patch(create(_alligator_lines(("lips",)))), None, [e])
 
 
 def test_FOLLOWUP_AT_THE_DOOR_just_the_jaw_and_teeth_is_built_in_one_call(conv, clean_env, model):

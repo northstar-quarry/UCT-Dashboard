@@ -766,7 +766,11 @@ def long_restart_at(node: Any, e: Mapping[str, Any], output: Mapping[str, Any],
     far back as that period needs (`restart_for`) and no further than the recurrence class's lookback cap? Its numbers
     as `output_at` gives them, or None. A period a member's setting drives is never one: no restart is sized from it."""
     rule = long_restart_rule(e, output)
-    lib_restart = _restart_node(output["tree"], rule["at"]) if rule is not None else None
+    # (review of #3833) the cheap shape test first: most trees are no such filter, and are never copied
+    if rule is None or not isinstance(node, dict) or node.get("type") != output["tree"].get("type") \
+            or node.get("name") != output["tree"].get("name"):
+        return None
+    lib_restart = _restart_node(output["tree"], rule["at"])
     here = _restart_node(node, rule["at"]) if rule is not None else None
     if not (isinstance(here, dict) and here.get("type") == "num" and isinstance(here.get("value"), int)
             and not isinstance(here.get("value"), bool) and here.get("value") != lib_restart["value"]):
@@ -807,13 +811,13 @@ def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
 
 
 def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
-         names: Optional[Sequence[Any]] = None) -> List[Tuple[int, str, Dict[str, Any]]]:
+         names: Optional[Sequence[Any]] = None, asked: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
     """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers). ``names``, per
-    tree (a key, or a (key, label) pair), lets lines of one shape keyed for the entry's lines count as those lines
-    (`ribbon_whole`)."""
+    tree (a key, or a (key, label) pair), lets lines of one shape keyed for the entry's lines the member's words ASKED
+    for (``asked``, `lines_named_in`) count as those lines (`ribbon_whole`)."""
     out: List[Tuple[int, str, Dict[str, Any]]] = []
     lines = twin_keys(e)
-    whole = not lines or ribbon_whole(trees, e, inputs, names)
+    whole = not lines or ribbon_whole(trees, e, inputs, names, asked)
     for i, tree in enumerate(trees):
         for o in e["outputs"]:
             if not whole and o["key"] in lines:
@@ -869,7 +873,7 @@ def twin_keys(e: Mapping[str, Any]) -> frozenset:
 
 
 def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
-                 names: Optional[Sequence[Any]] = None) -> bool:
+                 names: Optional[Sequence[Any]] = None, asked: Sequence[str] = ()) -> bool:
     """⭐ (lane L1 part 3) DO THESE LINES HOLD THE WHOLE RIBBON? A line of one shape with others (one EMA of the close)
     says nothing on its own: an EMA 10 or an EMA 50 is not Guppy's indicator. Lines of that shape count as the entry
     only when the formula has at least as many of them as the entry has, and are then bound by `bind`.
@@ -877,12 +881,35 @@ def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[st
     ⭐⭐ (2026-12-03, door follow-ups) ...or when EVERY such line is keyed or labelled for a distinct one of the entry's
     lines (`lines_by_name`, ``partial``): "just the Alligator's jaw and teeth" built as two lines keyed ``jaw`` and
     ``teeth`` IS the jaw and the teeth, each still held to its checked formula. A lone line of the shape with no such
-    name is still no indicator."""
+    name is still no indicator. (review of #3833, B3) ...and ONLY lines the member's words named (``asked``,
+    `lines_named_in`): one line keyed ``jaw`` for "add the Williams Alligator" is not the Alligator."""
     need = len(twin_keys(e))
     if need == 0:
         return True
     shaped = [i for i, t in enumerate(trees) if twins_of(t, e, inputs) > 1]
-    return len(shaped) >= need or bool(shaped and lines_by_name(names, shaped, e, partial=True))
+    if len(shaped) >= need:
+        return True
+    named = lines_by_name(names, shaped, e, partial=True) if shaped else None
+    return bool(named) and set(named.values()) <= set(asked)
+
+
+def lines_named_in(words: Any, e: Mapping[str, Any]) -> List[str]:
+    """(review of #3833, B3) The keys of the entry's lines of one shape that the member's words NAME, by that line's own
+    key or label (or the label without its trailing number: Guppy's "short-term EMAs"), as whole words. A name followed
+    by a number or by its setting's word ("jaw 21", "jaw length 21", "teeth shift 3") is a SETTING the member gave, not
+    a line asked for alone. Empty for an entry whose lines differ in shape."""
+    keys = twin_keys(e)
+    text = str(words or "")
+    out: List[str] = []
+    for o in e["outputs"]:
+        if o["key"] not in keys:
+            continue
+        label = str(o.get("label") or "")
+        names = {n.strip() for n in (o["key"], label, re.sub(r"\s*\d+$", "", label)) if len(n.strip()) >= 3}
+        if any(re.search(rf"(?<![\w-]){re.escape(n)}s?(?![\w-])(?!\s*(?:length|shift|period|smoothing)?\s*[:=]?\s*\d)",
+                         text, re.I) for n in names):
+            out.append(o["key"])
+    return out
 
 
 def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:

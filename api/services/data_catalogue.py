@@ -619,8 +619,8 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
 #: false claim is not.
 #: (door follow-ups 2026-12-03) "including on your phone, where they are on" left WHAT is on unsaid: it is push, on each
 #: device the member turned it on for (`web_push.dispatch`)
-_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, and as push or browser notifications, on your phone "
-                  "too where you have turned push on")
+_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, as push or browser notifications, and on your phone "
+                  "where you have turned on push")
 #: (review of #3804, M2) a verb whose object is a thing, not an order to UCT ("the message in discord", "a post on X")
 _NOT_A_THING = r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)(?<!\bmy\s)(?<!\byour\s)(?<!\bour\s)"
 #: (re-review of #3804, M) an order named as ADVICE to the member ("tell me when to sell when it fires"), never as an
@@ -691,10 +691,16 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     at = text.lower().rfind("this does not:")
     tail = text[at:] if at >= 0 else ""
     opens = at == 0 or (at > 0 and (text[at - 1] == "\n" or re.match(r"[.!?]\s", text[at - 2:at])))
-    if at >= 0 and opens and re.fullmatch(r"this does not:[ \t]*(?:\n[ \t]*[-*•][^\n]*)+", tail, re.I):
-        # the line is a list, one item a line: each action is one more item of it
-        bullet = re.findall(r"\n([ \t]*[-*•][ \t]*)", tail)[-1]
-        return text + "".join(f"\n{bullet}{m}" for m in missing)
+    listed = re.match(r"this does not:[ \t]*(?:\n[ \t]*(?:[-*•]|\d+[.)])[^\n]*)+", tail, re.I) if at >= 0 else None
+    if listed and opens:
+        # the line is a list, one item a line (bullets or numbers, a paragraph after it or not): each action is one more
+        # item of it, written right after its last item
+        last = re.findall(r"\n([ \t]*)([-*•]|(\d+)([.)]))([ \t]*)", listed.group(0))[-1]
+        def item(n: int) -> str:
+            mark = f"{int(last[2]) + n}{last[3]}" if last[2] else last[1]
+            return f"\n{last[0]}{mark}{last[4] or ' '}"
+        end = at + listed.end()
+        return text[:end] + "".join(item(i + 1) + m for i, m in enumerate(missing)) + text[end:]
     if (at >= 0 and opens and "\n" not in tail and not _SENTENCE_END.search(tail)
             and (text.endswith(".") or text[-1].isalnum() or text.endswith(")"))):
         return (text[:-1] if text.endswith(".") else text) + "; " + "; ".join(missing) + "."

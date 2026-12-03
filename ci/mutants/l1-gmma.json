@@ -33,8 +33,8 @@
    "id": "GM-4",
    "mutant": "the door counts one EMA of the close as the whole ribbon",
    "file": "api/services/named_indicators.py",
-   "from": "    return len(shaped) >= need or bool(shaped and lines_by_name(names, shaped, e, partial=True))",
-   "to": "    return len(shaped) >= 1 or bool(shaped and lines_by_name(names, shaped, e, partial=True))",
+   "from": "    if len(shaped) >= need:\n        return True",
+   "to": "    if len(shaped) >= 1:\n        return True",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
    "expectRed": "test_a_lone_ema_or_a_few_is_not_guppys_indicator"
   },

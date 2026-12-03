@@ -192,6 +192,41 @@ def test_FOLLOWUP_CONTROL_an_unknown_name_the_chart_does_not_hold_is_still_refus
     assert part["refusal"] is not None and conv.refused_names(part["refusal"]["not_understood"]) == ["Swing Line Thing"]
 
 
+@pytest.mark.parametrize("words,unknown", [
+    ("add Swing Line Pro and alert when close crosses above Swing Line", ["Swing Line Pro"]),
+    ("alert when the Swing Line Thing crosses Swing Line", ["Swing Line Thing"]),
+    ("add Swing Line Pro and Ripster Cloud then alert when close crosses Swing Line", ["Swing Line Pro", "Ripster Cloud"]),
+])
+def test_FOLLOWUP_REVIEW_B1_a_chart_name_inside_a_longer_unknown_name_lets_nothing_through(conv, words, unknown):
+    """(review of #3833, B1) The chart's "Swing Line" is kept only where it stands WHOLE, and FAILS CLOSED: every other
+    refused phrase is still refused, and none of them reaches the model."""
+    got = conv.understand_turn(words, CHART, ON_CHART)
+    refused = conv.refused_names((got["refusal"] or got).get("not_understood"))
+    assert all(u in refused for u in unknown), (refused, got.get("request_text"))
+    assert not any(u in (got.get("request_text") or "") for u in unknown), got.get("request_text")
+    assert "chartline" not in json.dumps(got, default=str)
+
+
+def test_FOLLOWUP_REVIEW_B1_it_fails_closed_when_the_second_reading_loses_another_refused_phrase(conv):
+    """The second reading must refuse every refused phrase that is no chart name; when it does not, the first reading
+    stands unchanged (nothing kept)."""
+    plain = "alert when close crosses Swing Line"
+    first = {"understood": "", "not_understood": [{"phrase": "Swing Line", "clause": plain},
+                                                   {"phrase": "Ghost Name", "clause": plain}]}
+    args = dict(lexicon=conv.CHART_LEXICON, strict_names=True, name_refusal=conv.UNKNOWN_NAME_REASON)
+    assert conv._keep_chart_names(first, plain, ON_CHART, **args) == (first, [])
+    # CONTROL: with nothing else refused, the chart name is kept
+    alone = {"understood": "", "not_understood": [{"phrase": "Swing Line", "clause": plain}]}
+    again, kept = conv._keep_chart_names(alone, plain, ON_CHART, **args)
+    assert kept == ["Swing Line"] and again["understood"] == plain
+
+
+def test_FOLLOWUP_a_chart_name_read_with_a_possessive_is_found(conv):
+    got = conv.understand_turn("mark when close crosses above Swing Line's average", CHART, ON_CHART)
+    assert got["refusal"] is None and [n["name"] for n in got["notes"]["chart_names"]] == ["Swing Line"]
+    assert "Swing Line's average" in got["request_text"]
+
+
 def test_FOLLOWUP_CONTROL_a_library_name_on_the_chart_is_still_the_library_entry(conv):
     got = conv.understand_turn("add the Super Smoother and mark when close crosses above it", CHART,
                                _chart_with("Super Smoother", ["Super Smoother"]))

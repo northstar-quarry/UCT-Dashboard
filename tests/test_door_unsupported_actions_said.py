@@ -167,7 +167,8 @@ def test_TRUTH_email_push_and_browser_notifications_ARE_alert_channels_so_they_a
         assert not re.search(r"\b(?:e-?mail|push|notif\w*|bell|png|export\w*|upload\w*)\b", declined, re.I), row[2]
     # (door follow-ups 2026-12-03) the phone gets PUSH, where the member turned it on: the line says what is on
     line = cat.with_actions_line("", cat.actions_asked("text me"))
-    assert "on your phone too where you have turned push on" in line and "where they are on" not in line
+    assert ("by email, as push or browser notifications, and on your phone where you have turned on push" in line
+            and "where they are on" not in line)
 
 
 def test_TRUTH_a_chart_DOES_download_as_a_png_from_share_chart_as_the_file_line_says():
@@ -384,6 +385,18 @@ def test_FOLLOWUP_a_line_written_as_a_list_gets_one_more_item():
     reply = NL.join(["Built it.", "This does not:", "- tick data", "- the order book"])
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
     assert got == reply + NL + "- " + TEXT_REAL, got
+
+
+@pytest.mark.parametrize("head,items,after,want", [
+    ("Built it.", ["1. tick data", "2. the order book"], [], "3. "),            # a numbered list
+    ("Built it.", ["1) tick data"], ["", "It marks each cross."], "2) "),        # ... with a paragraph after it
+    ("Built it.", ["* tick data"], ["", "It marks each cross."], "* "),
+])
+def test_FOLLOWUP_REVIEW_a_numbered_list_or_a_list_before_a_paragraph_gets_one_more_item(head, items, after, want):
+    reply = NL.join([head, "This does not:"] + items + after)
+    got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
+    assert got.count("This does not:") == 1, got
+    assert got == NL.join([head, "This does not:"] + items + [want + TEXT_REAL] + after), got
 
 
 def test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own():
