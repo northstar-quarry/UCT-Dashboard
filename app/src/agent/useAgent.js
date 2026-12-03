@@ -37,6 +37,7 @@ import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, c
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
+import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY } from './symbolExclusion'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
@@ -1849,6 +1850,35 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (suggested === 'apply') suggested = 'propose'
         // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card
         push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
+      }
+    }
+    // ⛔ EXCLUDE-SYMBOL (symbolExclusion.js): a SYMBOL the member's words set aside is never written — the same words as the
+    // excluded-chart gate above (an approved card's are the words it was proposed from), every op that writes a symbol
+    {
+      const sx = excludedSymbolPlan(opsIn, gateWords)
+      // at APPLY: an approved card is re-checked — one that carries a set-aside symbol runs nothing of it
+      if (path === 'approved' && (sx.dropped.length || sx.unread.length)) {
+        const text = sx.unread.length ? setAsideAsk(sx.unread) : boundRefusal(SET_ASIDE_APPLY)
+        push({ role: sx.unread.length ? 'agent' : 'refusal', text })
+        record({ member, outcome: sx.unread.length ? SET_ASIDE_ASKED : boundRefusal(SET_ASIDE_APPLY), outcomeData: { kind: 'refused-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, refused: true, voice } })
+        return undefined
+      }
+      // before any card: a symbol named after a negation the reading can't place is ASKED about — nothing written
+      if (path !== 'approved' && sx.unread.length) {
+        push({ role: 'agent', text: setAsideAsk(sx.unread) })
+        record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
+        return undefined
+      }
+      // …and a set-aside symbol is DROPPED: the rest is only PROPOSED (#988's rule), the member told which; nothing left → said
+      if (path !== 'approved' && sx.dropped.length) {
+        if (!sx.ops.length) {
+          push({ role: 'agent', text: setAsideNothingLeft(sx.dropped) })
+          record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
+          return undefined
+        }
+        opsIn = sx.ops
+        if (suggested === 'apply') suggested = 'propose'
+        push({ role: 'agent', text: `${setAsideLine(sx.dropped)} Nothing has changed yet.` })
       }
     }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —

@@ -1099,6 +1099,8 @@ const CAPABILITIES = [
     // Entries are exactly the panel's: {sym, enabled:true, color: pickComparisonColor, scaleMode:'new'};
     // clear also leaves "Group only", and (as the open panel does) a percent scale is switched off.
     name: 'chart.compare',
+    // exclude-symbol (symbolExclusion.js): add / remove name tickers — the gate never writes one the member's words set aside
+    symbolArgs: { add: 'writes', remove: 'writes' },
     // Compare family (11-23): the general reader (comparePhrases.compareOfWords) — whole sentences, since a list is inside them
     fastWhole: true,
     fast: (p) => compareOfWords(p),
