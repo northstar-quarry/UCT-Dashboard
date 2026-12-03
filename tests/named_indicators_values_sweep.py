@@ -175,6 +175,156 @@ def twiggs_money_flow(bars, length=21):
     return [x / y if ok(x) and ok(y) and y != 0 else NAN for x, y in zip(a, v)]
 
 
+# ── (2026-12-03, checked smoothing recipes) six catalogue-only names, each from its originator's definition ──────────
+#: The running values (FRAMA, the SuperSmoother) restart this many bars back on every bar, as each entry's text says.
+RESTART = 300
+
+
+def _midpoints(bars):
+    return [(b["h"] + b["l"]) / 2 for b in bars]
+
+
+def _frama_alphas(bars, half):
+    """John Ehlers, 'FRAMA - Fractal Adaptive Moving Average' (mesasoftware.com/papers/FRAMA.pdf), with N = 2 x half:
+    N1 = (highest high - lowest low) of the newest N/2 bars / (N/2), N2 the same of the N/2 bars before them, N3 the
+    same of all N bars / N; Dimen = (log(N1 + N2) - log(N3)) / log(2) when all three are above 0, else its last value;
+    alpha = exp(-4.6 x (Dimen - 1)), floored at 0.01 and capped at 1. Loops over the bars, as his code does."""
+    h, lo = col(bars, "h"), col(bars, "l")
+    n = 2 * half
+    alphas, dimen = [], None
+    for j in range(len(bars)):
+        if j < n - 1:
+            alphas.append(NAN)
+            continue
+        new_h, new_l = max(h[j - half + 1:j + 1]), min(lo[j - half + 1:j + 1])
+        old_h, old_l = max(h[j - n + 1:j - half + 1]), min(lo[j - n + 1:j - half + 1])
+        n1, n2 = (new_h - new_l) / half, (old_h - old_l) / half
+        n3 = (max(h[j - n + 1:j + 1]) - min(lo[j - n + 1:j + 1])) / n
+        if n1 > 0 and n2 > 0 and n3 > 0:
+            dimen = (math.log(n1 + n2) - math.log(n3)) / math.log(2)
+        if dimen is None:
+            alphas.append(NAN)
+            continue
+        alphas.append(min(max(math.exp(-4.6 * (dimen - 1)), 0.01), 1.0))
+    return alphas
+
+
+def frama(bars, half=8):
+    """Filt = alpha x price + (1 - alpha) x previous Filt, price the bar's midpoint; started from the midpoint
+    ``RESTART`` bars back on every bar (the entry's restart, where Ehlers starts at the chart's first bars)."""
+    price, alpha = _midpoints(bars), _frama_alphas(bars, half)
+    out = []
+    for i in range(len(bars)):
+        if i < RESTART:
+            out.append(NAN)
+            continue
+        filt = price[i - RESTART]
+        for j in range(i - RESTART + 1, i + 1):
+            filt = alpha[j] * price[j] + (1 - alpha[j]) * filt if ok(alpha[j]) and ok(filt) else NAN
+        out.append(filt)
+    return out
+
+
+def super_smoother(bars, length=10):
+    """John Ehlers' SuperSmoother ('Predictive Indicators', Code Listing 1): a1 = exp(-1.414 x 3.14159 / period);
+    b1 = 2 x a1 x cos(1.414 x 180 / period, in DEGREES); c2 = b1; c3 = -a1^2; c1 = 1 - c2 - c3;
+    Filt = c1 x (close + close[1]) / 2 + c2 x Filt[1] + c3 x Filt[2]. Restarted from the close ``RESTART`` bars back."""
+    c = col(bars, "c")
+    a1 = math.exp(-1.414 * 3.14159 / length)
+    b1 = 2 * a1 * math.cos(math.radians(1.414 * 180 / length))
+    c2, c3 = b1, -a1 * a1
+    c1 = 1 - c2 - c3
+    out = []
+    for i in range(len(bars)):
+        if i < RESTART:
+            out.append(NAN)
+            continue
+        f1 = f2 = c[i - RESTART]
+        for j in range(i - RESTART + 1, i + 1):
+            f1, f2 = c1 * (c[j] + c[j - 1]) / 2 + c2 * f1 + c3 * f2, f1
+        out.append(f1)
+    return out
+
+
+def _impulse_parts(bars, ema_length, fast, slow, signal):
+    """Alexander Elder's Impulse System: the 13-bar EMA and the MACD-Histogram of MACD(12, 26, 9), every one an EMA."""
+    c = col(bars, "c")
+    trend = ema(c, ema_length)
+    f, s = ema(c, fast), ema(c, slow)
+    line = [a - b if ok(a) and ok(b) else NAN for a, b in zip(f, s)]
+    sig = ema(line, signal)
+    hist = [a - b if ok(a) and ok(b) else NAN for a, b in zip(line, sig)]
+    return trend, hist
+
+
+def impulse(colour):
+    """Green: the EMA AND the histogram both above the bar before (strictly); red: both below; blue: neither."""
+    def ref(bars, ema_length=13, fast=12, slow=26, signal=9):
+        trend, hist = _impulse_parts(bars, ema_length, fast, slow, signal)
+        out = [NAN]
+        for i in range(1, len(bars)):
+            vals = (trend[i], trend[i - 1], hist[i], hist[i - 1])
+            if not all(ok(v) for v in vals):
+                out.append(NAN)
+                continue
+            green = trend[i] > trend[i - 1] and hist[i] > hist[i - 1]
+            red = trend[i] < trend[i - 1] and hist[i] < hist[i - 1]
+            out.append(float(green if colour == "green" else red if colour == "red" else not (green or red)))
+        return out
+    return ref
+
+
+def smma(xs, n):
+    """Bill Williams' smoothed moving average (MetaQuotes' SMMA): the simple average of the first N values, then
+    (previous SMMA x (N - 1) + this value) / N."""
+    out, prev, seen = [], None, []
+    for x in xs:
+        if prev is None:
+            seen.append(x)
+            if len(seen) == n:
+                prev = sum(seen) / n
+        else:
+            prev = (prev * (n - 1) + x) / n
+        out.append(NAN if prev is None else prev)
+    return out
+
+
+def _shifted(xs, k):
+    """A line drawn k bars forward: on each bar, the value worked out k bars before."""
+    return [NAN] * k + xs[:len(xs) - k]
+
+
+def _alligator(bars, length, shift):
+    return _shifted(smma(_midpoints(bars), length), shift)
+
+
+def alligator_jaw(bars, jaw_length=13, jaw_shift=8, **_others):
+    return _alligator(bars, jaw_length, jaw_shift)
+
+
+def alligator_teeth(bars, teeth_length=8, teeth_shift=5, **_others):
+    return _alligator(bars, teeth_length, teeth_shift)
+
+
+def alligator_lips(bars, lips_length=5, lips_shift=3, **_others):
+    return _alligator(bars, lips_length, lips_shift)
+
+
+def gator_upper(bars, jaw_length=13, jaw_shift=8, teeth_length=8, teeth_shift=5, **_others):
+    jaw, teeth = _alligator(bars, jaw_length, jaw_shift), _alligator(bars, teeth_length, teeth_shift)
+    return [abs(a - b) if ok(a) and ok(b) else NAN for a, b in zip(jaw, teeth)]
+
+
+def gator_lower(bars, teeth_length=8, teeth_shift=5, lips_length=5, lips_shift=3, **_others):
+    teeth, lips = _alligator(bars, teeth_length, teeth_shift), _alligator(bars, lips_length, lips_shift)
+    return [-abs(a - b) if ok(a) and ok(b) else NAN for a, b in zip(teeth, lips)]
+
+
+def market_facilitation_index(bars):
+    """Bill Williams: (high - low) / volume, unscaled."""
+    return [(b["h"] - b["l"]) / b["v"] if b["v"] else NAN for b in bars]
+
+
 REFERENCES_SWEEP = {
     "heikin_ashi_trend": {"ha_open": ha_open, "ha_close": ha_close, "strong_bull": ha_strong(True),
                           "strong_bear": ha_strong(False)},
@@ -184,6 +334,13 @@ REFERENCES_SWEEP = {
     "kalman_filter": {"kalman": kalman},
     # (2026-12-03 regression re-check, T046) Twiggs' Wilder smoothing, never a 21-bar EMA
     "twiggs_money_flow": {"tmf": twiggs_money_flow},
+    # (2026-12-03, checked smoothing recipes) each fixes a smoothing or a formula a model gets wrong from memory
+    "fractal_adaptive_moving_average": {"frama": frama},
+    "super_smoother": {"filter": super_smoother},
+    "elder_impulse_system": {"green": impulse("green"), "red": impulse("red"), "blue": impulse("blue")},
+    "williams_alligator": {"jaw": alligator_jaw, "teeth": alligator_teeth, "lips": alligator_lips},
+    "gator_oscillator": {"upper": gator_upper, "lower": gator_lower},
+    "market_facilitation_index": {"mfi": market_facilitation_index},
 }
 
 OTHER_SWEEP = {
@@ -193,6 +350,14 @@ OTHER_SWEEP = {
     "darvas_box": {"lookback": 20},
     "kalman_filter": {"q": 0.05, "r": 0.5},
     "twiggs_money_flow": {"length": 14},
+    "fractal_adaptive_moving_average": {"half": 10},
+    "super_smoother": {"length": 20},
+    "elder_impulse_system": {"ema_length": 21, "fast": 8, "slow": 21, "signal": 5},
+    "williams_alligator": {"jaw_length": 21, "jaw_shift": 13, "teeth_length": 13, "teeth_shift": 8, "lips_length": 8,
+                           "lips_shift": 5},
+    "gator_oscillator": {"jaw_length": 21, "jaw_shift": 13, "teeth_length": 13, "teeth_shift": 8, "lips_length": 8,
+                         "lips_shift": 5},
+    "market_facilitation_index": {},
 }
 
 #: The outputs that are BLANK on some compared bars by definition (a Darvas bottom before three bars have held above it):

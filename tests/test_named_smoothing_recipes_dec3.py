@@ -1,0 +1,172 @@
+"""CHECKED SMOOTHING RECIPES (2026-12-03): six names that lived only in the name catalogue are checked library entries.
+
+Each of these names FIXES a computation a model often gets wrong from memory: a smoothing kind (Bill Williams' SMMA is
+Wilder's average, never an EMA; Ehlers' SuperSmoother is a two-pole filter of the two-bar average; FRAMA's alpha follows
+the fractal dimension of the bar's MIDPOINT range), or an exact formula (Elder's Impulse is EMAs throughout; the Market
+Facilitation Index is the bare range over volume). Until today nothing held a build of them: the catalogue has names and
+no formulas. Twiggs Money Flow (#3809) showed the cost: its build swapped Wilder's smoothing for an EMA.
+
+Held here, per entry:
+  * the entry is in the library with its originator's settings and its published smoothing;
+  * the member's words reach it;
+  * its checked formula passes `check_named`, and ONE lookalike (the mistake a model makes) is refused by the named gate,
+    with the checked formula as the repair.
+The values themselves are `tests/test_named_indicators_values.py` (references in `tests/named_indicators_values_sweep.py`).
+No paid calls.
+"""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from api.services import named_indicators as ni
+from tests.test_door_variety_rule_classes_dec2 import N, S, call, create, op, patch
+from tests.test_p2_truth_server import conv  # noqa: F401 -- fixture by name
+
+CHART = {"sym": "AAPL", "tf": "D"}
+NEW = ("fractal_adaptive_moving_average", "super_smoother", "elder_impulse_system", "williams_alligator",
+       "gator_oscillator", "market_facilitation_index")
+HL2 = op("/", op("+", S("high"), S("low")), N(2))
+
+
+def _replace(tree, find, put):
+    """A copy of ``tree`` with every subtree equal to ``find`` replaced by ``put``."""
+    if tree == find:
+        return copy.deepcopy(put)
+    if isinstance(tree, dict) and tree.get("args"):
+        return {**tree, "args": [_replace(a, find, put) for a in tree["args"]]}
+    return tree
+
+
+def _rename(tree, old, new, when=lambda node: True):
+    """A copy of ``tree`` with every call named ``old`` (that ``when`` accepts) renamed ``new``."""
+    if not isinstance(tree, dict):
+        return tree
+    out = {**tree}
+    if tree.get("type") == "call" and tree.get("name") == old and when(tree):
+        out["name"] = new
+    if tree.get("args"):
+        out["args"] = [_rename(a, old, new, when) for a in tree["args"]]
+    return out
+
+
+def _names(tree):
+    found = set()
+    if isinstance(tree, dict):
+        if tree.get("type") == "call":
+            found.add(tree["name"])
+        for a in tree.get("args") or []:
+            found |= _names(a)
+    return found
+
+
+def _out(entry_id, key):
+    return next(o for o in ni.entry(entry_id)["outputs"] if o["key"] == key)
+
+
+def _lookalike(entry_id):
+    """(key, label, tree): the build a model makes from memory, one detail off the originator's."""
+    if entry_id == "fractal_adaptive_moving_average":
+        # the dimension and alpha right, the average run over the CLOSE instead of Ehlers' midpoint
+        o = _out(entry_id, "frama")
+        return "frama", "FRAMA", _replace(o["tree"], HL2, S("close"))
+    if entry_id == "super_smoother":
+        # the two-pole coefficients right, fed the close instead of the average of this close and the last
+        o = _out(entry_id, "filter")
+        two_bar = op("+", S("close"), {"type": "offset", "value": 1, "args": [S("close")]})
+        return "filter", "Super Smoother", _replace(o["tree"], two_bar, op("+", S("close"), S("close")))
+    if entry_id == "elder_impulse_system":
+        # the trend read off a 13-bar SIMPLE average
+        o = _out(entry_id, "green")
+        return "green", "Impulse green", _rename(o["tree"], "ema", "sma", lambda n: n["args"][1].get("value") == 13)
+    if entry_id == "williams_alligator":
+        # the SMMA written as an EMA (alpha 2 / (n + 1) where Williams' is 1 / n)
+        o = _out(entry_id, "jaw")
+        return "jaw", "Jaw", _rename(o["tree"], "rma", "ema")
+    if entry_id == "gator_oscillator":
+        o = _out(entry_id, "upper")
+        return "upper", "Upper (jaw - teeth)", _rename(o["tree"], "rma", "sma")
+    if entry_id == "market_facilitation_index":
+        # a platform's scaling multiplied in: the named line holds the formula inside something else
+        o = _out(entry_id, "mfi")
+        return "mfi", "Market Facilitation Index", op("*", o["tree"], N(100000000))
+    raise KeyError(entry_id)
+
+
+# ═══ 1. the entries ══════════════════════════════════════════════════════════
+
+def test_each_is_a_checked_entry_with_its_originators_settings():
+    want = {"fractal_adaptive_moving_average": {"half": 8}, "super_smoother": {"length": 10},
+            "elder_impulse_system": {"ema_length": 13, "fast": 12, "slow": 26, "signal": 9},
+            "williams_alligator": {"jaw_length": 13, "jaw_shift": 8, "teeth_length": 8, "teeth_shift": 5,
+                                   "lips_length": 5, "lips_shift": 3},
+            "gator_oscillator": {"jaw_length": 13, "jaw_shift": 8, "teeth_length": 8, "teeth_shift": 5,
+                                 "lips_length": 5, "lips_shift": 3},
+            "market_facilitation_index": {}}
+    for entry_id in NEW:
+        e = ni.entry(entry_id)
+        assert e is not None and e in ni.entries() and ni.passes(e), entry_id
+        assert ni.defaults(e) == want[entry_id], entry_id
+        assert e["evidence"]["published"]["by"] and e["evidence"]["capture"] is None, entry_id
+
+
+def test_the_smoothing_each_fixes_is_the_published_one():
+    # Williams' SMMA is Wilder's average: every Alligator / Gator line is rma, never ema or sma
+    for entry_id in ("williams_alligator", "gator_oscillator"):
+        for o in ni.entry(entry_id)["outputs"]:
+            assert _names(o["tree"]) & {"rma"} and not _names(o["tree"]) & {"ema", "sma", "wma"}, (entry_id, o["key"])
+    # Elder's Impulse: EMAs throughout (the trend, MACD and its signal)
+    for o in ni.entry("elder_impulse_system")["outputs"]:
+        assert "ema" in _names(o["tree"]) and not _names(o["tree"]) & {"sma", "rma", "wma", "macd"}, o["key"]
+    # the SuperSmoother: two linked running values, Ehlers' constants
+    ssf = _out("super_smoother", "filter")["formula"]
+    assert ssf.startswith("accum2(") and "-1.414 * 3.14159 / {length}" in ssf and "(close + close[1]) / 2" in ssf
+    # FRAMA: alpha = exp(-4.6 (D - 1)), floored at 0.01 and capped at 1, over the midpoint
+    frama = _out("fractal_adaptive_moving_average", "frama")["formula"]
+    assert frama.startswith("accum((high + low) / 2,") and "exp(-4.6 * valuewhen(" in frama and "0.01), 1)" in frama
+    assert _out("market_facilitation_index", "mfi")["formula"] == "(high - low) / volume"
+
+
+@pytest.mark.parametrize("words,entry_id", [
+    ("plot the FRAMA with length 16", "fractal_adaptive_moving_average"),
+    ("add the ehlers super smoother, period 10", "super_smoother"),
+    ("color bars with the elder impulse system", "elder_impulse_system"),
+    ("add the williams alligator", "williams_alligator"),
+    ("show the gator oscillator below", "gator_oscillator"),
+    ("plot the market facilitation index", "market_facilitation_index"),
+])
+def test_the_words_reach_the_entry(conv, words, entry_id):
+    r = conv.understand_turn(words, CHART)
+    assert r["refusal"] is None and [x["id"] for x in r["named"]] == [entry_id], r
+
+
+# ═══ 2. check_named holds each one ═══════════════════════════════════════════
+
+@pytest.mark.parametrize("entry_id", NEW)
+def test_the_checked_formula_is_accepted(conv, entry_id):
+    e = ni.entry(entry_id)
+    outputs = [{"key": o["key"], "label": o["label"], "tree": o["tree"]} for o in e["outputs"]]
+    conv.check_named(patch(create(outputs, placement="pane" if e["placement"] == "pane" else "price")), None, [e])
+
+
+@pytest.mark.parametrize("entry_id", NEW)
+def test_the_lookalike_is_refused_with_the_checked_formula_as_the_repair(conv, entry_id):
+    e = ni.entry(entry_id)
+    key, label, tree = _lookalike(entry_id)
+    assert tree != _out(entry_id, key)["tree"], "the lookalike must differ from the checked tree"
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create([{"key": key, "label": label, "tree": tree}],
+                                      placement="pane" if e["placement"] == "pane" else "price")), None, [e])
+    assert caught.value.gate == conv.NAMED_GATE
+    repair = caught.value.detail
+    assert e["name"] in repair and ni.formula_at(_out(entry_id, key)["formula"], ni.defaults(e)) in repair, repair
+
+
+def test_CONTROL_another_number_the_member_asked_for_is_still_the_formula(conv):
+    """Only a declared parameter may differ: the Alligator at the member's own lengths and shifts is held."""
+    e = ni.entry("williams_alligator")
+    values = {"jaw_length": 21, "jaw_shift": 13, "teeth_length": 13, "teeth_shift": 8, "lips_length": 8, "lips_shift": 5}
+    outputs = [{"key": o["key"], "label": o["label"], "tree": ni.tree_at(o, values)} for o in e["outputs"]]
+    conv.check_named(patch(create(outputs)), None, [e])
+

@@ -73,6 +73,9 @@
    "1": "sha256:be6e98291a2d8947fb1315b060523006deaa4381e383feb1f3270012e7428c19",
    "2": "sha256:4642ee7de7b75ebef42618ebf69a1b3c106941845ded54b537637a245893bb6e"
   },
+  "elder_impulse_system": {
+   "1": "sha256:d1b1f11f2f975319f58691c6cfc919b4fc6adda06df6f8fa30eddf403839d660"
+  },
   "elder_ray": {
    "1": "sha256:4e4b1dc5174c708d07affc689a6c199f3823352c9ae20c2fc8aaee746d4849dd"
   },
@@ -90,6 +93,12 @@
   },
   "force_index": {
    "1": "sha256:e4359bd70d5f5b6ae9f923824ad9f5d27ac532e1f67fe63f1f1ac834873f651e"
+  },
+  "fractal_adaptive_moving_average": {
+   "1": "sha256:a1480673307f1a41d81c9c79c35ca68f2fc27b5af0905cdb314ff2db286822e8"
+  },
+  "gator_oscillator": {
+   "1": "sha256:7b013501618772b47e3f69811ebabcf8b45c08d5d38061d7270dfb8ac1909b07"
   },
   "guppy_multiple_moving_average": {
    "1": "sha256:a78df6b18acd00dd2a22ec8c79907ed18a63c0521abd8006cb9878d771c212e9"
@@ -138,6 +147,9 @@
   },
   "linear_regression_slope": {
    "1": "sha256:e65da1735f3c3742da3cd5f9cfe7010eb1d6bdf463ec1cda61dc87721765ae3c"
+  },
+  "market_facilitation_index": {
+   "1": "sha256:72cae96e8139e71c9d7a9ec0c5453e25b857e89ba69f7d61b5929678ab79f2da"
   },
   "mass_index": {
    "1": "sha256:fc7dae0155197a50974582ffd9774ab0f9ef50080792e5ec3d9c5d54c17b0734"
@@ -191,6 +203,9 @@
   "stochastic_rsi": {
    "1": "sha256:1f81be2d9aa61bd1d5d98f7b80e95d8ffd7275e7472d4e4b62daa4f0d20d47ab"
   },
+  "super_smoother": {
+   "1": "sha256:ef483cf970edea6bcacc7cd22b377674e480c6727b792131a23581e6aa80e96b"
+  },
   "symmetrically_weighted_moving_average": {
    "1": "sha256:4ae050a112c43dda40d43295ab1f6bf08ad32f9081f447a3c4076eb42900aec7"
   },
@@ -227,6 +242,9 @@
   },
   "vortex_indicator": {
    "1": "sha256:c0b7229f3ed3f9b37a55ef9d0b9506c64817bb1e8b8fa0ce148a77244d7225de"
+  },
+  "williams_alligator": {
+   "1": "sha256:9bbd1d5c4a4c46b9fd5fc4c26efad428eeda063bcc96845df32fbecaa0b3f01f"
   },
   "williams_fractals": {
    "1": "sha256:3eb21d0cc50c5a9fa3a67a4a4cf175e8523c98c4be1deceb9cdbc9729b3abef9"
