@@ -33165,6 +33165,76 @@
     "CD",
     "LAES"
    ]
+  },
+  {
+   "id": "cloud/47041480971-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T05:20:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CSV",
+    "LZB",
+    "BSX",
+    "STGW",
+    "GLNG",
+    "MBC",
+    "EGBN",
+    "PCG",
+    "LW",
+    "ALF",
+    "GLP",
+    "WSBF",
+    "IBN"
+   ],
+   "reused": [
+    "CSV",
+    "LZB",
+    "BSX",
+    "STGW",
+    "GLNG",
+    "MBC",
+    "EGBN",
+    "PCG",
+    "LW",
+    "ALF",
+    "GLP",
+    "WSBF",
+    "IBN"
+   ]
+  },
+  {
+   "id": "cloud/47041480971-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T05:20:23+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KYMR",
+    "WNC",
+    "AMRC",
+    "AKO-A",
+    "CRDO",
+    "ARCB",
+    "STAA",
+    "NIC",
+    "RXO",
+    "QUBT",
+    "BULL",
+    "OLN",
+    "BEKE"
+   ],
+   "reused": [
+    "KYMR",
+    "WNC",
+    "AMRC",
+    "AKO-A",
+    "CRDO",
+    "ARCB",
+    "STAA",
+    "NIC",
+    "RXO",
+    "QUBT",
+    "BULL",
+    "OLN",
+    "BEKE"
+   ]
   }
  ]
 }
