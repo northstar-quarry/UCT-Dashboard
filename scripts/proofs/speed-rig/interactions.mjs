@@ -1475,7 +1475,12 @@ export async function runActs(ctx) {
           // (2026-12-03, the lead: classify the tf tail) where the press's bars came from: the tf-edge counters (current = no hold,
           // closed/live = released by proof, asked = held for the server's answer) and the hold-bound count, before and after
           const edge0 = await run(`(()=>{const e=window.__uctTfEdge||{};const h=window.__uctTfHold||{};return {e:{...e},hb:h.bound||0}})()`).catch(() => null)
-          const C = await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
+          // (2026-12-03) --human-tf=1: the item is pressed as a hand does (the pointer rests on it HUMAN_HOVER_MS, not timed;
+          // the press held HUMAN_HOLD_MS before its release), so a press-time preparation (useDoubleBuffer prepareTf) shows
+          const C = arg('human-tf', '') === '1'
+            ? (await mouse('mouseMoved', item.x, item.y), await sleep(HUMAN_HOVER_MS), await one(`tf: ${lab}`, { kind: 'tf', from }, async () => { await mouse('mousePressed', item.x, item.y, { button: 'left', buttons: 1, clickCount: 1 }); await sleep(HUMAN_HOLD_MS); await mouse('mouseReleased', item.x, item.y, { button: 'left', buttons: 0, clickCount: 1 }) }, 5000))
+            : await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000)
+          await sleep(400)
           // (2026-12-03, the layer-flag A/B) the chart passes this press caused (lib paintLog: window.__uctPaints, one per updateChart)
           const paints = pT0 == null ? null : await run(`(()=>{const L=window.__uctPaints||[];return L.filter((p)=>p.at>=${Math.floor(pT0)}).map((p)=>[p.at-${Math.floor(pT0)},p.sym,p.tf,p.mode,p.bars])})()`).catch(() => null)
           const d = n0 == null ? null : await run(`(()=>{const s=window.__uctDoubleBuffer;if(!s)return null;const n=s.flips+s.switches-${n0};return n>0?JSON.parse(JSON.stringify(s.log.slice(-Math.min(n,s.log.length)))):[]})()`).catch(() => null)
