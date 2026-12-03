@@ -2518,7 +2518,9 @@ _PRIOR_NOT_A_VALUE = frozenset((
     # (re-review of #3791, N2) the indicator's own parts and the conversation's, never a bar's value
     "indicator", "indicators", "study", "name", "chart", "attempt", "example", "plot", "default", "defaults", "formula",
     "style", "instruction", "instructions", "rule", "arrow", "output", "alert", "marker", "label", "knowledge",
-    "behaviour", "behavior", "conversation", "script"))
+    "behaviour", "behavior", "conversation", "script",
+    # (delta check of #3806) drawn things of the chart: "the new box replaces the previous one"
+    "box", "signal", "drawing", "object"))
 #: the unit of an earlier word: "the prior day" is itself the earlier bar; "the prior day's X" is about X
 _PRIOR_UNITS = frozenset(("day", "days", "session", "sessions", "bar", "bars", "candle", "candles", "week", "weeks",
                           "month", "months", "period", "periods"))
@@ -2534,15 +2536,29 @@ _PRIOR_COUNTED = frozenset((
 _PRIOR_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*(?:['’]s?)?|[^\sA-Za-z0-9]")
 
 
+def _lead_words(lead: str) -> List[str]:
+    """The last six words of the clause before an earlier word, lower case, a possessive taken off."""
+    return [re.sub(r"['\u2019]s?$", "", w.lower()) for w in
+            _PRIOR_TOKEN.findall(re.split(r"[,;:(\u2014\u2013.!?]", lead)[-1])[-6:] if w[:1].isalnum()]
+
+
 def _bare_day_is_a_value(lead: str) -> bool:
     """With a bare earlier day after ``lead`` ("... the previous day", "... yesterday"): is the clause before it about a
     value (a `_PRIOR_VALUE_NOUNS` word: "the high of the previous day", "close above the prior day") or about nothing
     counted (a `_PRIOR_COUNTED` word: "the filings made on the previous day")? A value, or neither, is a claim."""
-    words = [re.sub(r"['\u2019]s?$", "", w.lower()) for w in
-             _PRIOR_TOKEN.findall(re.split(r"[,;:(\u2014\u2013.!?]", lead)[-1])[-6:] if w[:1].isalnum()]
+    words = _lead_words(lead)
     if any(w in _PRIOR_VALUE_NOUNS for w in words):
         return True
     return not any(w in _PRIOR_COUNTED for w in words)
+
+
+#: (re-review of #3800, H1) the words of a clause before "the previous one" that name nothing it could stand for
+_PRIOR_EMPTY_LEAD = frozenset(("the", "a", "an", "and", "it", "this", "each"))
+
+
+def _lead_names_a_value(lead: str) -> bool:
+    """Does the clause before an earlier word name a value (a `_PRIOR_VALUE_NOUNS` word in its last six words)?"""
+    return any(w in _PRIOR_VALUE_NOUNS for w in _lead_words(lead))
 
 
 def says_a_prior_value(text: str) -> bool:
@@ -2578,6 +2594,16 @@ def says_a_prior_value(text: str) -> bool:
                 break
             if bare in _PRIOR_UNITS and bare == low:
                 claim = _bare_day_is_a_value(lead)   # "the prior bar": the bar itself, unless it names what was counted
+                break
+            if bare in ("one", "ones") and bare == low:
+                # (review of #3800, item 3; re-review H1) "the previous one" stands for a noun said before it. A CLAIM
+                # by default ("each bar is above the previous one", "compares this bar with the previous one"),
+                # taken back only when the clause before it names nothing ("The previous one is replaced") or names
+                # a thing of the conversation ("the line replaces the previous one"). "the previous one's high" is
+                # possessive and reads on to its value.
+                words = _lead_words(lead)
+                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_EMPTY_LEAD for w in words)
+                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))
                 break
             # a unit's possessive, a modifier, a number, any other word ("swing", "typical", "20-period"): read on
         if claim:
@@ -3001,7 +3027,9 @@ def check_stop_side(envelope: Mapping[str, Any], message: Any = None) -> None:
     if side is None:
         return
     for where, tree in _trees_of(envelope):
-        why = door_member_spec.flip_reason(tree, side)
+        # (review of #3800, item 1) a flip written as a direction state (accum2..4) is read by `flip_reason`; one
+        # written as a supertrend or SAR by `flip_call_reason`
+        why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)
         if why:
             raise _Refused("envelope:stop-flips-side", door_member_spec.one_sided_stop_repair(where, side, message, why))
 
@@ -3487,7 +3515,22 @@ _N_WORD = r"(?:\d+|one|two|three|four|five|six|twelve)"
 _ASKS_RELEASES = re.compile(
     r"\bsahm\b|\breleases?\b|\b" + _N_WORD + r"[\s-]*(?:months?|weeks?)[\s-]+(?:moving\s+)?(?:average|avg|mean)\b|"
     r"\b(?:average|avg|mean)\s+of\s+(?:the\s+)?(?:last|latest|past|previous|prior)\s+" + _N_WORD
-    + r"\s+(?:releases?|months?|weeks?|readings?|prints?)\b", re.I)
+    # (review of #3800, item 4) "the past 3 monthly readings"
+    + r"\s+(?:monthly\s+|weekly\s+)?(?:releases?|months?|weeks?|readings?|prints?)\b|"
+    # (review of #3800, item 4) the paraphrases: "averaged over the last 3 months", "a quarterly average", and the last
+    # N months or weeks said in the same clause as an average, either side of it
+    r"\b(?:average[ds]?|avg|mean)\b[^.;!?]{0,40}?\b(?:last|latest|past|previous|prior)\s+" + _N_WORD
+    + r"\s+(?:months?|weeks?)\b|"
+    r"\b(?:last|latest|past|previous|prior)\s+" + _N_WORD + r"\s+(?:months?|weeks?)\b[^.;!?]{0,40}?\b(?:average[ds]?|avg|mean)\b|"
+    r"\bquarterly\s+(?:moving\s+)?(?:average|avg|mean)\b", re.I)
+#: (review of #3800, item 4) an explicit count of CHANGES ("the 3 changes before the last release", "average of the last
+#: three changes") is a request for changes, whatever else the request says (never the Sahm rule)
+#: (re-review M2) only the reads counted: "(the) (last) 3 changes", no word between the count and "changes" ("the 2
+#: biggest moves", "one month moves" and "two different values" count nothing the build reads)
+_ASKS_N_CHANGES = re.compile(
+    r"\b(?:the\s+)?(?:(?:last|latest|past|previous|prior)\s+)?" + _N_WORD
+    # (delta check of #3806) "the 3 most recent changes", "3 latest changes": still only the changes counted
+    + r"\s+(?:most\s+recent\s+|latest\s+|last\s+)?changes\b", re.I)
 #: A member's request for the figure's CHANGES.
 _ASKS_CHANGES = re.compile(r"\bchang(?:e|es|ed)\b|\bmov(?:e|es|ed)\b|\bdifferent\s+values?\b", re.I)
 _CHANGE_WORD = r"(?:chang(?:e|es|ed)|mov(?:e|es|ed)|different\s+values?)"
@@ -3513,6 +3556,10 @@ def _figure_words(read: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", head.lower()))
 
 
+#: (review of #3800, item 4) leading figure words that name no figure on their own
+_GENERIC_FIGURE_LEADS = frozenset(("total", "average", "real", "new", "core", "us", "the", "all"))
+
+
 def _names_its_changes(text: str, figure: str) -> bool:
     """(review of #3788, F1 / F4) Does a sentence call the reads the FIGURE's changes? A count of changes ("the last 3
     changes"), "changes in / of the <figure>", "the times the <figure> changed / moved", "the different values of the
@@ -3522,7 +3569,15 @@ def _names_its_changes(text: str, figure: str) -> bool:
         return True
     if not figure:
         return False
-    f = r"\s+".join(re.escape(w) for w in figure.split())
+    # (review of #3800, item 4) the figure's LEADING words name it ("changes in CPI" for 'cpi year over year'): its first
+    # word, then as many of the rest, in order, as are said; a first word that names no figure alone ("total", "core",
+    # "new", "u") needs the next one too
+    words = figure.split()
+    need = 1 if len(words[0]) >= 3 and words[0] not in _GENERIC_FIGURE_LEADS and not words[0].isdigit() else 2
+    need = min(need, len(words))
+    rest = words[need:]
+    f = (r"\s+".join(re.escape(w) for w in words[:need])
+         + "".join(r"(?:\s+" + re.escape(w) for w in rest) + ")?" * len(rest))
     return bool(re.search(
         rf"\b{_CHANGE_WORD}\s+(?:in|of)\s+(?:the\s+)?(?:\w+\s+){{0,2}}{f}\b|"
         rf"\btimes?\s+(?:that\s+)?(?:the\s+)?{f}\s+(?:has\s+|had\s+)?(?:changed|moved)\b", text, re.I))
@@ -3676,7 +3731,8 @@ def check_release_changes(envelope: Mapping[str, Any], chart: Any, message: Any 
     tf = str((chart or {}).get("tf") or "").strip().upper() if isinstance(chart, Mapping) else ""
     tf = {"1D": "D", "1W": "W", "1M": "M"}.get(tf, tf)
     asked = _words_of(message) if message is not None else ""
-    may_mean_changes = not _ASKS_RELEASES.search(asked)
+    may_mean_changes = not _ASKS_RELEASES.search(asked) or (
+        bool(_ASKS_N_CHANGES.search(asked)) and not re.search(r"\bsahm\b", asked, re.I))
     said, labels = _built_texts(envelope)
     says_releases = bool(_SAYS_RELEASES.search(" ".join(said + labels)))
     labelled_changes = any(re.search(rf"\b{_CHANGE_WORD}", label, re.I) for label in labels)
@@ -4269,6 +4325,17 @@ _EVENT_EVERY_BAR = re.compile(
 _EVENT_PAST = re.compile(r"\b(?:crossed|turned|flipped|started|began|begun)\b", re.I)
 _EVENT_WINDOW_AFTER = re.compile(
     r"\bin\s+the\s+(?:last|past|previous|prior)\b|\bwithin\b|\bago\b|\bsince\b|\bafter\b", re.I)
+#: (review of #3800, item 2) and the window written BEFORE it: "above the 20 SMA after it crossed", "since price crossed"
+#: (never "the bar after it crossed": one bar)
+_EVENT_WINDOW_BEFORE = re.compile(
+    r"(?<!\bbar )(?<!\bday )(?<!\bcandle )\b(?:after|since|once)\s+(?:[\w'’-]+\s+){0,3}$", re.I)
+#: (review of #3800, item 2) an event the MEMBER watches for themselves ("I will watch when price crosses VWAP myself",
+#: "I'll spot the crosses by eye") asks the build for nothing: blanked before an event is read. Never a negated one ("I
+#: can't watch it myself"), and only an event inside the span the member's verb governs.
+_EVENT_SELF_WATCHED = re.compile(
+    r"\bI(?:['’]ll|\s+will|\s+can|['’]m\s+going\s+to|\s+am\s+going\s+to)?\s+(?:watch|track|spot|look|catch|"
+    r"see|monitor|follow|handle|trade)\b[^.;!?\n]*?\b(?:myself|on\s+my\s+own|by\s+hand|manually|by\s+eye)\b",
+    re.I)
 #: ⭐⭐ (review of 2026-12-02, H2) the stretch an event begins is a state: "golden cross periods", "crossover zones";
 #: and a method named for it is no ask for the event's bar: "a triple EMA crossover system", "a crossover strategy".
 _EVENT_STRETCH_AFTER = re.compile(
@@ -4302,14 +4369,15 @@ def _event_said(clause: str) -> List[str]:
         rest = clause[m.end():]
         if _EVENT_STRETCH_AFTER.match(rest) or _EVENT_COLOUR.match(clause[m.start():]):
             continue
-        if _EVENT_PAST.search(m.group(0)) and _EVENT_WINDOW_AFTER.search(rest):
+        if _EVENT_PAST.search(m.group(0)) and (_EVENT_WINDOW_AFTER.search(rest)
+                                               or _EVENT_WINDOW_BEFORE.search(clause[:m.start()])):
             continue
         out.append(_event_stem(m.group(0).split()[0]))
     return out
 
 
 def _event_clause_rows(message: Any) -> List[Tuple[str, List[str]]]:
-    text = message if isinstance(message, str) else ""
+    text = _EVENT_SELF_WATCHED.sub(" ", message) if isinstance(message, str) else ""
     out = []
     for clause in re.split(r"[.;!?\n]+|,\s*(?:\b(?:and|but|then)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
         if _EVENT_EVERY_BAR.search(clause):
@@ -5508,9 +5576,20 @@ _TIMEFRAME_OFFER = re.compile(
 #: (re-review of #3791, N4) where the indicator WORKS ("works on", "add it to", "try it on", "unlike") describes no
 #: build only when what follows is a CHART ("it works on 5-minute bars" is a description)
 _TIMEFRAME_WHERE = re.compile(
-    r"(?:\bworks?\s+(?:\w+\s+)?on\b|\b(?:add|try|apply|put|use|drop|load)\s+(?:it|this|one)\s+(?:on|to)\b|\bunlike\b)"
+    # (review of #3800, item 3) "works the same on", "works just as well on": up to three words before "on"
+    r"(?:\bworks?\s+(?:\w+\s+){0,3}?on\b|\b(?:add|try|apply|put|use|drop|load)\s+(?:it|this|one)\s+(?:on|to)\b|\bunlike\b)"
     r".*\bcharts?\b",
     re.I)
+#: (review of #3800, item 3) a clause after the bars that puts the sentence ON that chart ("it works on 5-minute bars
+#: too, | once applied to that chart") belongs to their clause
+_ON_THAT_CHART = re.compile(
+    r"^\s*(?:once|when|if|after)\s+(?:it\s+is\s+|it['’]s\s+)?(?:applied|added|opened|put|loaded|used)\s+(?:on|to)\s+"
+    r"(?:that|such\s+a)\s+(?:[\w-]+\s+)?charts?\b", re.I)
+#: (review of #3800, item 3) a which-clause right after the bars that denies the BAR ITSELF ("the first 5-minute bar, |
+#: which is not counted here, | ..."): never one that denies a property of it ("which does not close above the high")
+_WHICH_DENIES_THE_BAR = re.compile(
+    r"^\s*which\s+(?:is|are|was|were)\s+(?:not|never)\s+(?:counted|used|read|marked|included|considered|drawn|shown|"
+    r"seen|plotted|ignored|excluded)(?:\s+(?:here|at\s+all|by\s+(?:it|this)))?\s*$", re.I)
 #: (re-review of #3791, N3) a phrase FRONTED before its clause ("for 5-minute bars, open that chart") belongs to the clause
 #: after it
 _FRONTED = re.compile(r"^\s*(?:and\s+|but\s+)?(?:for|on|with|in)\s+(?:the\s+|a\s+|an\s+|your\s+)?$", re.I)
@@ -5574,9 +5653,13 @@ def unserved_bar_sentences(text: Any, chart: Any) -> List[Tuple[str, str]]:
             clause = before + m.group(0) + after
             if _FRONTED.match(before) and not after.strip() and len(parts) > 1:
                 clause += " " + parts[1]           # "for 5-minute bars, | open that chart and ask again"
+            if len(parts) > 1 and _ON_THAT_CHART.match(parts[1]):
+                clause += " " + parts[1]           # "it works on 5-minute bars too, | once applied to that chart"
             relative = re.match(r"\s*(?:that|which|who)\b", after, re.I)   # (N4) "the bar that doesn't ..." describes it
+            denied = not after.strip() and len(parts) > 1 and _WHICH_DENIES_THE_BAR.match(parts[1])
             if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) or _TIMEFRAME_WHERE.search(clause) \
-                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)):
+                    or _TIMEFRAME_DENIED.search(before) or (not relative and _TIMEFRAME_DENIED_AFTER.search(after)) \
+                    or denied:
                 continue
             out.append((sentence.strip(), m.group(0)))
             break
