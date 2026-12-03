@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { waitFor } from '@testing-library/react'
+import { waitFor, fireEvent, screen } from '@testing-library/react'
 import { replay } from './qa/capabilityRegression/testing/run'
 import { registerBuiltins } from './builtins'
 import { getCapability, normalizeArgs, shapeError, manifestFor } from './capabilities'
@@ -23,7 +23,7 @@ import { planOps, collectTargets, prepareOps } from './executor'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry } from './runtime'
 import { _resetScreenerCache, loadSaved, loadMeta } from './capabilities/screener'
-import { canonSpec } from './capabilities/savedScreens'
+import { canonSpec, STALE_EDIT } from './capabilities/savedScreens'
 import { makeBoard } from './__fixtures__/board'
 import { _resetAgentConfig } from './agentClient'
 
@@ -169,6 +169,57 @@ describe('negative controls: nothing is written', () => {
     [{ say: 'find stocks with ADR above 9', model: { ops: [RUN({ filters: [F('adr_pct', 'gt', 9)] })] }, expect: { unchanged: true } }])
 })
 
+// ── the member's sentences, rendered by the real panel (AUDIT-1 conditions 2, 3 and 6) ──
+describe('what the member is told when the screen moved or the save did not land as proposed', () => {
+  const transcript = () => screen.getByTestId('agent-transcript').textContent
+  const apply = async (m) => { fireEvent.click(screen.getAllByRole('button', { name: 'Apply' }).at(-1)); await m.p.idle() }
+  const proposed = () => replay({ board: 'SCAN', seed: seed(), steps: [{
+    say: 'tighten my momentum scan to ADR over 7', model: EDIT('7', { filters: [F('adr_pct', 'gt', 7)] }),
+    expect: { proposal: true, unchanged: true, proposalSays: ['Momentum Scan'], noCalls: NO_WRITE },
+  }] }, 'proposed')
+
+  it('the stored screen changed between the proposal and Apply (its columns only): nothing written, told it changed since the proposal and to ask again', async () => {
+    const m = await proposed()
+    m.st.screens = m.st.screens.map(x => (x.id === 7 ? { ...x, spec: { ...x.spec, columns: ['ticker'] } } : x))
+    await apply(m)
+    // the approval binding re-reads the screens before Apply and refuses first (its drift covers the whole stored spec:
+    // approvalState); the commit's own compare-and-set (STALE_EDIT) covers a change that lands after that re-read — pinned
+    // at the capability level below
+    await waitFor(() => expect(transcript()).toMatch(/That proposal can’t run as you approved it — what it acts on has changed since I showed it to you — so nothing was changed — ask again/))
+    expect(puts(m)).toHaveLength(0)
+    expect(stored(m).columns).toEqual(['ticker'])
+  }, 40000)
+
+  it('the screen changed after the Agent saved it: Undo refuses visibly and never overwrites it', async () => {
+    const m = await proposed()
+    await apply(m)
+    await waitFor(() => expect(puts(m)).toHaveLength(1))
+    m.st.screens = m.st.screens.map(x => (x.id === 7 ? { ...x, spec: { ...x.spec, columns: ['ticker'] } } : x))
+    await sayUndo(m)
+    await waitFor(() => expect(transcript()).toMatch(/“Momentum Scan” changed after I saved it, so Undo won't overwrite it\. Nothing was undone\./))
+    expect(puts(m)).toHaveLength(1)
+    expect(stored(m).columns).toEqual(['ticker'])
+  }, 40000)
+
+  it('the server stored something other than what was sent: told it did not save as proposed; Undo is not offered blindly', async () => {
+    const m = await proposed()
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      if ((init.method || 'GET').toUpperCase() === 'PUT' && String(url).startsWith('/api/screener/saved-screens/')) {
+        const b = JSON.parse(init.body); b.spec = { ...b.spec, filters: b.spec.filters.slice(1) }
+        return real(url, { ...init, body: JSON.stringify(b) })
+      }
+      return real(url, init)
+    })
+    await apply(m)
+    await waitFor(() => expect(transcript()).toMatch(/“Momentum Scan” didn't save as proposed: the Screener now holds a different definition than the one I sent, so I won't offer Undo for it/))
+    const n = puts(m).length
+    await sayUndo(m)
+    expect(puts(m)).toHaveLength(n)                                     // nothing restored over it
+    globalThis.fetch = real
+  }, 40000)
+})
+
 // ── capability level: the compare-and-set, the starter rule and Undo's guard (the harness server has no starters) ──
 describe('screener.saveAs over, at the capability level', () => {
   let server, calls, host
@@ -224,8 +275,43 @@ describe('screener.saveAs over, at the capability level', () => {
     server.saved[0].spec = { ...server.saved[0].spec, filters: [{ key: 'adr_pct', op: 'gt', min: 3 }] }
     const res = await commitPlan(host, p, { env })
     expect(res.ok).toBe(false)
+    expect(res.failed[0].say).toBe(STALE_EDIT('Momentum Scan'))
     expect(writes()).toHaveLength(0)
     expect(server.saved[0].spec.filters).toEqual([{ key: 'adr_pct', op: 'gt', min: 3 }])
+  })
+  it.each([
+    ['its columns only', (sp) => ({ ...sp, columns: ['ticker'] })],
+    ['its view only', (sp) => ({ ...sp, view: 'cards' })],
+    ['its order only', (sp) => ({ ...sp, sort: { key: 'price', dir: 'asc' } })],
+  ])('the compared fingerprint is the WHOLE stored spec: a change to %s between plan and Apply → no PUT', async (_w, change) => {
+    await run('7', [F('price', 'gt', 50)])
+    const { host, env, p } = await plan([op('7')])
+    server.saved[0].spec = change(server.saved[0].spec)
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(false)
+    expect(res.failed[0].say).toBe(STALE_EDIT('Momentum Scan'))
+    expect(writes()).toHaveLength(0)
+  })
+  it('the CAS re-read is the LAST server call before the PUT (nothing else between them), and the read-back comes right after', async () => {
+    await run('7', [F('price', 'gt', 50)])
+    const { host, env, p } = await plan([op('7')])
+    const from = calls.length
+    expect((await commitPlan(host, p, { env })).ok).toBe(true)
+    expect(calls.slice(from).map(c => `${c[0]} ${c[1]}`)).toEqual(['GET /api/screener/saved-screens', 'PUT /api/screener/saved-screens/7', 'GET /api/screener/saved-screens'])
+  })
+  it('READ BACK: the server stores something other than what was sent → the member is told; no Undo is offered', async () => {
+    await run('7', [F('price', 'gt', 50)])
+    const { host, env, p } = await plan([op('7')])
+    const put = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      if ((init.method || 'GET').toUpperCase() === 'PUT') { const b = JSON.parse(init.body); delete b.spec.columns; return put(url, { ...init, body: JSON.stringify(b) }) }
+      return put(url, init)
+    })
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(false)
+    expect(res.undo).toBe(null)
+    expect(res.failed[0].say).toMatch(/^“Momentum Scan” didn't save as proposed: the Screener now holds a different definition than the one I sent, so I won't offer Undo for it/)
+    expect(res.failed[0].say).toMatch(/could not be reversed/)                    // the write that landed is said to stay
   })
   it('Undo is refused once the screen was changed again elsewhere (the newer edit is never overwritten)', async () => {
     await run('7', [F('price', 'gt', 50)])
@@ -238,7 +324,7 @@ describe('screener.saveAs over, at the capability level', () => {
     const u = await undoEntry(host, res.undo)
     expect(u.ok).toBe(false)
     // refused by Undo's own guard (the definition is part of the fingerprint), before any write is attempted
-    expect(u.reason).toMatch(/has changed since I made that change/)
+    expect(u.reason).toBe("“Momentum Scan” changed after I saved it, so Undo won't overwrite it. Nothing was undone.")
     expect(server.saved[0].spec.filters).toEqual([{ key: 'price', op: 'gt', min: 99 }])
     expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(1)
   })

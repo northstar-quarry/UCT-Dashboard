@@ -52,9 +52,17 @@ Evidence labels:
 ## 6. Saved-screen revision protection is missing [V]
 
 - **Where:** `screener_saved_screens` has no revision column. `PUT /api/screener/saved-screens/{id}` is last-write-wins. History exists only when `ARTIFACT_VERSIONS_ENABLED` is on.
-- **Agent:** save as, copy, rename and delete re-read the list immediately before writing, and refuse on any mismatch. Since 2026-12-02 (branch `agent/pl/scan-create`, pending AUDIT), the Agent also edits a member's own saved screen in place, but only when the member asks for that change. It runs the screen with the changes first (`screener.run` with `base` and `remove`), then saves that run over the screen (`screener.saveAs` with `over`). The edit is compare-and-set on the client: the definition the plan was made on must still be the stored one when the list is re-read just before the PUT. The PUT carries only `{spec}`. Undo writes the exact previous definition back under the same check. The race window between that re-read and the PUT stays open until this fix lands.
+- **Agent:** save as, copy, rename and delete re-read the list immediately before writing, and refuse on any mismatch. Since 2026-12-02 (PR #3786, branch `agent/pl/scan-create`) the Agent can also edit a member's own saved screen in place, and only when the member asks for that change. It runs the screen with the changes first (`screener.run` with `base` and `remove`), then saves that run over the screen (`screener.saveAs` with `over`). The PUT carries only `{spec}`.
+- **Decision:** AUDIT-1 ruling 2026-12-03: ship with client compare-and-set (re-read last before PUT, whole-spec fingerprint) and a fingerprint-guarded exact Undo.
+  - The re-read is the last server call before the PUT, with no other await between them.
+  - A mismatch writes nothing, and the member is told the screen changed since the proposal and to ask again.
+  - After the PUT the stored spec is read back. If it is not exactly the spec sent, the member is told it did not save as proposed, and no Undo is offered.
+  - Undo restores the exact previous definition only if the screen still holds what the Agent wrote. Otherwise it refuses visibly and overwrites nothing.
+  - Pinned in `app/src/agent/agentSavedScreenEdit.test.jsx`.
+- **ACCEPTED RISK (admin-only):** the window between that re-read and the PUT stays open. AUDIT accepts this while the Agent is admin-only.
+- **HARD PRECONDITION before `over` is exposed to members:** a server-side conditional write (a revision column or If-Match, 409 on stale). This is also listed in `docs/agent/ROADMAP.md`, "Rollout checklist (before the Agent leaves admin-dark)".
 - **Owner:** Screener.
-- **Smallest fix:** add a `revision` column and require it on PUT (409 when stale), as the workspace documents already do.
+- **FOLLOW-UP (smallest fix):** add a `revision` column and require it on PUT (409 when stale), as the workspace documents already do. When it exists the Agent switches to it in `replaceDefinition` (`app/src/agent/capabilities/savedScreens.js`, marked in the file): it sends the revision it read and treats a 409 as "changed since the proposal".
 
 ## 7. Watchlist save-as is behind a disabled flag [V]
 

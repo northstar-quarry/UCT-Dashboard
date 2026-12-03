@@ -42,6 +42,34 @@ async function json(r, what) {
 }
 // one definition, one text: key order never makes two equal definitions differ (the compare-and-set and the read-back)
 export const canonSpec = (v) => JSON.stringify(v ?? null, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x))
+// A sentence the member reads as it is (runtime: `complete` → said once, never wrapped in "failed (…)").
+const said = (message, extra = {}) => Object.assign(new Error(message), { complete: true }, extra)
+export const STALE_EDIT = (name) => `${quote(name)} changed since I proposed this, so I saved nothing. Ask me again and I'll start from how it is now.`
+export const NOT_AS_PROPOSED = (name) => `${quote(name)} didn't save as proposed: the Screener now holds a different definition than the one I sent, so I won't offer Undo for it. Open it in the Screener to check it.`
+export const UNDO_STALE = (name) => `${quote(name)} changed after I saved it, so Undo won't overwrite it. Nothing was undone.`
+
+// ── REPLACING A SAVED SCREEN'S DEFINITION (screener.saveAs over, and its Undo) ──
+// AUDIT-1 ruling 2026-12-03: client compare-and-set. The server's list is re-read and that read is the LAST server call
+// before the PUT: nothing else is awaited between them, so the window is the one round trip. The compared fingerprint is
+// the WHOLE stored spec (canonSpec), never the name alone. After the PUT the list is read back and the stored spec must
+// be exactly the one sent; otherwise the member is told it did not land as proposed (`unreverted`: the write stays,
+// no Undo is offered for it).
+// ⛔ FOLLOW-UP (PRODUCT-HANDOFFS.md §6): when the saved-screens route takes a revision (a revision column / If-Match,
+// 409 on stale), THIS is where the Agent switches: send the revision read here with the PUT and treat a 409 as
+// STALE_EDIT, instead of comparing the re-read spec. It is a hard precondition before `over` is exposed to members.
+async function replaceDefinition(patch) {
+  const fresh = await loadSaved({ force: true })                  // the server's list, never the cache — the LAST read before the PUT
+  const cur = (fresh?.saved || []).find(x => String(x.id) === String(patch.id))
+  if (!cur) throw said(`${quote(patch.fromName || 'That screen')} is gone, so I saved nothing.`)
+  // (an Undo: the screen must still hold exactly what the Agent wrote — else it is never overwritten)
+  if (cur.name !== patch.fromName || canonSpec(cur.spec) !== canonSpec(patch.fromSpec)) throw said(patch.undo ? UNDO_STALE(patch.fromName) : STALE_EDIT(patch.fromName))
+  await json(await req(`${ROUTE}/${encodeURIComponent(String(cur.id))}`, send('PUT', { spec: patch.respec })), 'Saving the screen')
+  // READ BACK: the stored definition must be exactly the one sent
+  const back = await loadSaved({ force: true })
+  const now = (back?.saved || []).find(x => String(x.id) === String(patch.id))
+  if (!now || canonSpec(now.spec) !== canonSpec(patch.respec)) throw said(NOT_AS_PROPOSED(patch.fromName), { unreverted: true })
+  return true
+}
 const send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 function snap() {
@@ -89,6 +117,7 @@ export const savedScreensKind = {
   stateOf: (s) => ({ ...s, op: null }),
   patch: (before, after) => after.op || null,
   async commit(host, ref, patch) {
+    if (patch.respec) return replaceDefinition(patch)
     const fresh = await loadSaved({ force: true })                  // the server's list, never the cache
     const mine = (fresh?.saved || []).map(s => ({ id: String(s.id), name: s.name, spec: s.spec }))
     const taken = (n, except = null) => mine.some(s => s.id !== except && norm(s.name) === norm(n))
@@ -101,11 +130,7 @@ export const savedScreensKind = {
     const cur = mine.find(s => s.id === String(patch.id))
     if (!cur) throw new Error(`${quote(patch.fromName || 'that screen')} is already gone`)
     if (cur.name !== patch.fromName) throw new Error('that screen changed since I read it — ask again')
-    if (patch.respec) {
-      // compare-and-set: exactly the definition this edit was planned on (another tab, the Screener's own Save, an earlier edit)
-      if (canonSpec(cur.spec) !== canonSpec(patch.fromSpec)) throw new Error(`${quote(cur.name)} changed since I read it — ask again`)
-      await json(await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, send('PUT', { spec: patch.respec })), 'Saving the screen')
-    } else if (patch.rename) {
+    if (patch.rename) {
       if (taken(patch.rename, cur.id)) throw new Error(`you already have a saved screen named ${quote(patch.rename)}`)
       await json(await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, send('PUT', { name: patch.rename })), 'Renaming the screen')
     } else if (patch.remove) {
@@ -126,7 +151,7 @@ export const savedScreensKind = {
   // deleted again. A delete has none.
   undoPatch(item) {
     const p = item.patch || {}
-    if (p.respec) return { id: p.id, fromName: p.fromName, fromSpec: p.respec, respec: p.fromSpec }
+    if (p.respec) return { id: p.id, fromName: p.fromName, fromSpec: p.respec, respec: p.fromSpec, undo: true }
     if (p.rename) return { id: p.id, fromName: p.rename, rename: p.fromName }
     if (p.create) {
       const id = Object.values(item.created || {})[0]
@@ -135,6 +160,7 @@ export const savedScreensKind = {
     return null
   },
   fingerprint: (s) => JSON.stringify(s.mine.map(x => [x.id, x.name])),
+  changedReason: (item) => (item.patch?.respec ? UNDO_STALE(item.patch.fromName) : null),
   // ⛔ APPROVAL BINDING: the material state of a saved-screen change includes the screen it would save
   // (the LAST screen run here) and each saved screen's definition — not only names.
   approvalState: (s) => [s.mine.map(x => [x.id, x.name, x.spec ?? null]), s.last ?? null],

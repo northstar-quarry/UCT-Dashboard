@@ -236,7 +236,10 @@ async function runUndoEntry(host, entry) {
       return { ok: false, lines: [], reason: why || `${it.label} is no longer on the workspace, so I can't undo that.` }
     }
     if (fpOf(kind, host, cur, it) !== it.afterFp) {
-      return { ok: false, lines: [], reason: `${it.label} has changed since I made that change, so undoing it would overwrite your newer edits. Nothing was undone.` }
+      // a kind may say it in its own words (`changedReason`: savedScreens names the screen); else the generic sentence
+      let why = null
+      try { why = typeof kind.changedReason === 'function' ? kind.changedReason(it) : null } catch { why = null }
+      return { ok: false, lines: [], reason: why || `${it.label} has changed since I made that change, so undoing it would overwrite your newer edits. Nothing was undone.` }
     }
   }
   const restores = []
