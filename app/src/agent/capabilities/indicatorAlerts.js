@@ -209,7 +209,17 @@ const labelFor = (a) => {
   for (const e of cache.catalog || []) for (const p of plotsOf(e)) if (p.value === a.indicator) return p.label || e.label || a.indicator
   return a.indicator
 }
-const phrase = (a) => indicatorAlertPhrase(a, labelFor(a))
+// C2-094 review (1b): a chart-only alert reads apart from a global one wherever it is said (receipts, refusals, lists).
+// The chart is named by its board label when it is on this board (the host's `alertScope`), else as "one chart".
+function scopeLabel(scope) {
+  if (!scope) return 'every chart'
+  let charts = []
+  try { charts = hostRef?.charts?.list?.() || [] } catch { charts = [] }
+  const c = charts.find(x => x && x.alertScope != null && String(x.alertScope) === String(scope))
+  return c ? (c.label || 'that chart') : 'one chart'
+}
+const listedWords = (a) => (a.scope ? `listed only on ${scopeLabel(a.scope)}` : 'listed on every chart')
+const phrase = (a) => `${indicatorAlertPhrase(a, labelFor(a))}${a.scope ? `, ${listedWords(a)}` : ''}`
 const statusOf = (a) => (a.active ? 'active' : 'paused')
 
 /** The indicator half of "what alerts do I have" (alert.list), read as indicatorAlert.list reads it: { rows: [line] },
@@ -266,7 +276,29 @@ export const indicatorAlertLibraryKind = {
       created[`#${i}`] = String(res.id)
     }
     // the receipt words what the server STORED (normalize_params may change a value), read back from the fresh list
-    const book = await loadIndicatorAlerts(host, { force: true })
+    let book = await loadIndicatorAlerts(host, { force: true })
+    // C2-094 review (2): a "this chart only" alert the server stored on EVERY chart is not what was asked. It is deleted
+    // here and the delete READ BACK; whatever happens, the member is told — never a silent global alert.
+    for (const [i, c] of patch.create.entries()) {
+      const id = created[`#${i}`]
+      const row = book.find(a => a.id === id)
+      if (!c.scope || !row || (row.scope || null) === c.scope) continue
+      const where = c.chartLabel || 'that chart'
+      const what = `${c.sym} ${c.label} ${c.condLabel.toLowerCase()}${c.threshold != null && !c.triggerPolicy ? ` ${money(c.threshold)}` : ''}`
+      delete created[`#${i}`]
+      let removed = false, why = null
+      try { await src.remove(id); book = await loadIndicatorAlerts(host, { force: true }); removed = !book.some(a => a.id === id); if (!removed) why = 'it is still in your list' } catch (err) { why = err?.message || 'the delete was refused' }
+      const e = new Error(removed ? 'did not take effect' : 'left a global alert')
+      e.created = created
+      e.complete = true
+      if (removed) {
+        e.message = `That alert didn't take effect: UCT saved ${what} for every chart instead of only ${where}, so I removed it again — nothing was left changed.`
+      } else {
+        e.keptNote = 'a global alert was left'
+        e.message = `That alert didn't take effect as asked: UCT saved ${what} for EVERY chart instead of only ${where}, and I couldn't remove it (${why}). A GLOBAL alert is now active on every chart. To remove it, say “delete my ${c.sym} ${c.plotName || c.label} alert” or delete it in the chart's Indicator Alerts list.`
+      }
+      throw e
+    }
     const lines = patch.create.map((c, i) => { const row = book.find(a => a.id === created[`#${i}`]); return createLine(c, row ? row.params : null) })
     return { created, lines }
   },
@@ -363,8 +395,10 @@ function createLine(c, stored) {
   const level = c.threshold != null && !c.triggerPolicy ? ` ${money(c.threshold)}` : ''
   const where = c.tf === c.chartTf ? `on the ${c.tf} chart` : `on ${tfLabel(c.tf)} bars (the chart shows ${tfLabel(c.chartTf)})`
   // C2-094: where it is LISTED — only in that chart's alert set, or on every chart (the server still watches both the same way)
-  const shown = c.scope ? `, listed only on ${c.chartLabel || 'that chart'}` : ''
-  return `Indicator alert: ${c.sym} ${c.label} ${c.condLabel.toLowerCase()}${level} ${where}${shown} — ${settingsWords(c, stored)}`
+  const shown = c.scope ? `, listed only on ${c.chartLabel || 'that chart'}` : c.twinScoped ? ', listed on every chart' : ''
+  // C2-094 review (1a): the same rule already listed only on a chart — said, so the two are never mistaken for one
+  const twin = c.twinScoped ? `. You also have the same alert listed only on ${c.twinScoped} — that one stays` : ''
+  return `Indicator alert: ${c.sym} ${c.label} ${c.condLabel.toLowerCase()}${level} ${where}${shown} — ${settingsWords(c, stored)}${twin}`
 }
 
 let registered = false
@@ -432,8 +466,8 @@ export function registerIndicatorAlertCapabilities() {
       return {
         text: `You have ${rowsNow.length} ${rowsNow.length === 1 ? what.replace('alerts', 'alert') : what}.`,
         table: {
-          columns: [{ key: 'symbol', label: 'Symbol' }, { key: 'indicator', label: 'Indicator' }, { key: 'when', label: 'When' }, { key: 'tf', label: 'Timeframe' }, { key: 'status', label: 'Status' }, { key: 'note', label: 'Note' }],
-          rows: rowsNow.map(a => ({ symbol: a.sym, indicator: labelFor(a), when: policyWords(a) || `${a.condition ? a.condition.replace(/_/g, ' ') : ''}${a.threshold != null ? ` ${a.threshold}` : ''}`.trim(), tf: a.tf, status: statusOf(a), note: note(a) })),
+          columns: [{ key: 'symbol', label: 'Symbol' }, { key: 'indicator', label: 'Indicator' }, { key: 'when', label: 'When' }, { key: 'tf', label: 'Timeframe' }, { key: 'status', label: 'Status' }, { key: 'listed', label: 'Listed on' }, { key: 'note', label: 'Note' }],
+          rows: rowsNow.map(a => ({ symbol: a.sym, indicator: labelFor(a), when: policyWords(a) || `${a.condition ? a.condition.replace(/_/g, ' ') : ''}${a.threshold != null ? ` ${a.threshold}` : ''}`.trim(), tf: a.tf, status: statusOf(a), listed: a.scope ? scopeLabel(a.scope) : 'every chart', note: note(a) })),
         },
       }
     },
@@ -486,10 +520,17 @@ export function registerIndicatorAlertCapabilities() {
       const c = toCreate(r)
       // the list prepare() just re-read (an instant reading has no context refresh before it: the snapshot may be stale)
       const dup = (env?.iaBookFresh ? rows() : st.alerts).find(a => a.active && coveredBy(a, c))
+      // C2-094 review (1a): a global one already there covers a chart-only ask — said as such
+      if (dup && dup.scope == null && c.scope) return `You already have an active alert for ${phrase(dup)}, listed on every chart — it already covers ${c.chartLabel || 'that chart'}, so nothing was created.`
       if (dup || st.creates.find(x => coveredBy(x, c))) return `You already have an active alert for ${phrase(dup || c)}.`
       return null
     },
-    apply: (st, args, env) => ({ ...st, creates: [...st.creates, toCreate(resolveCreate(args, env))] }),
+    apply: (st, args, env) => {
+      const c = toCreate(resolveCreate(args, env))
+      // C2-094 review (1a): a NEW global alert whose rule already exists listed only on a chart: the card and receipt say so
+      const twin = c.scope ? null : (env?.iaBookFresh ? rows() : st.alerts).find(a => a.active && a.scope && sameAlert(a, c))
+      return { ...st, creates: [...st.creates, twin ? { ...c, twinScoped: scopeLabel(twin.scope) } : c] }
+    },
     describe(b, a) {
       if (a.creates.length <= b.creates.length) return null
       return createLine(a.creates[a.creates.length - 1])
@@ -768,7 +809,7 @@ function resolveCreate({ instance, plot, condition, threshold, crossWith = null,
 
 /** The alert to create, from the chart the instance is on and the catalog's plot — the popover's own fields. */
 function toCreate({ found, p, tf, policy, condition, threshold, cross, scope = null, override = null }) {
-  const common = { sym: String(found.chart.symbol || '').toUpperCase(), tf, chartTf: String(found.chart.tf || 'D'), indicator: p.value,
+  const common = { sym: String(found.chart.symbol || '').toUpperCase(), tf, chartTf: String(found.chart.tf || 'D'), indicator: p.value, plotName: plotLabel(p),
     ...(scope ? { scope, chartLabel: found.chart.label || null } : {}) }
   if (cross) {
     const t = cross.params.ma_type.toUpperCase()

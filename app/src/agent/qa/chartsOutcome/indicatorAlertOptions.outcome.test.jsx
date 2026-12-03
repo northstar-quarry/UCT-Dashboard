@@ -134,8 +134,42 @@ describe('C2-094 "this chart only": the alert is listed on THAT chart and no oth
     const { say } = mounted()
     scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
     const out = await say('alert me when rsi is above 70, only on this chart')
-    expect(out).toMatch(/already have an active alert/)
+    // review (1a), the reverse direction: the member is told the GLOBAL one already covers this chart
+    expect(out).toMatch(/You already have an active alert for NVDA RSI above 70 \(D\), listed on every chart — it already covers Chart \(NVDA\), so nothing was created\./)
     expect(srv.posts).toEqual([])
+  }, 40000)
+
+  it('review (1a): a chart-only alert exists and a GLOBAL one is asked: the card and the receipt say both exist, and which is which', async () => {
+    srv.rows.push({ id: 1, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: 'cl', state: 'armed' })
+    const { say, click } = mounted()
+    scriptCreate('cl', { instance: 'inst:r', chartOnly: null })
+    const card = await say('alert me when rsi is above 70 on every chart')
+    const TOLD = /NVDA RSI .*above threshold 70 on the D chart, listed on every chart — .*\. You also have the same alert listed only on Chart \(NVDA\) — that one stays/
+    expect(card).toMatch(TOLD)
+    const before = screen.getByTestId('agent-transcript').textContent.length
+    await click(/^Apply/)
+    await waitFor(() => expect(srv.rows).toHaveLength(2))
+    expect(srv.rows.map(r => r.scope)).toEqual(['cl', null])
+    await waitFor(() => expect(screen.getByTestId('agent-transcript').textContent.slice(before)).toMatch(TOLD))
+  }, 40000)
+
+  it('review (1b): the list shows where each is listed — every chart vs the one chart', async () => {
+    srv.rows.push({ id: 1, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: null, state: 'armed' })
+    srv.rows.push({ id: 2, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: 'cl', state: 'armed' })
+    const { say } = mounted()
+    const out = await say('show my indicator alerts')
+    expect(p.turns()).toBe(0)
+    expect(out).toMatch(/Listed on/)
+    expect(out).toMatch(/every chart/)
+    expect(out).toMatch(/Chart \(NVDA\)/)
+  }, 40000)
+
+  it('review (1b): a chart-only alert is described as such when it is acted on (the delete card names where it is listed)', async () => {
+    srv.rows.push({ id: 2, sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params_json: { period: 14 }, active: true, scope: 'cl', state: 'armed' })
+    const { say } = mounted()
+    p.st.envelopes.push((body) => p.env('propose', [{ action: 'indicatorAlert.delete', target: body.context.indicatorAlerts.find(a => a.chartOnly).ref, args: {} }]))
+    const out = await say('delete my chart-only rsi alert')
+    expect(out).toMatch(/NVDA RSI .*above 70 \(D\), listed only on Chart \(NVDA\)/)
   }, 40000)
 
   it('the same alert listed only on ANOTHER chart does not cover it: armed, on this chart', async () => {
@@ -148,18 +182,52 @@ describe('C2-094 "this chart only": the alert is listed on THAT chart and no oth
     expect(srv.rows[1]).toMatchObject({ sym: 'NVDA', scope: 'cl' })
   }, 40000)
 
-  it('a server that drops the scope (stores it global) is NOT reported as done', async () => {
-    const { say, click } = mounted()
+})
+
+// ── review (2): the server stores a "this chart only" alert as GLOBAL. Three outcomes, each told — never silent ──────────
+describe('review (2): a dropped scope is taken back, the delete is read back, and a failure is said', () => {
+  const dropScope = () => {
     const handle = srv.handle
     srv.handle = (u, i) => (i?.method === 'POST' && String(u) === ROUTE ? handle(u, { ...i, body: JSON.stringify({ ...JSON.parse(i.body), scope: undefined }) }) : handle(u, i))
+    return handle
+  }
+  const deletes = () => srv.deletes
+  async function run(setup) {
+    const m = mounted()
+    dropScope()
+    srv.deletes = 0
+    const handle = srv.handle
+    srv.handle = (u, i) => { if ((i?.method || '').toUpperCase() === 'DELETE') srv.deletes++; return handle(u, i) }
+    setup?.(m)
     scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
-    await say('alert me when rsi is above 70, only on this chart')
+    await m.say('alert me when rsi is above 70, only on this chart')
     const before = screen.getByTestId('agent-transcript').textContent.length
-    await click(/^Apply/)
+    await m.click(/^Apply/)
     await waitFor(() => expect(srv.posts).toHaveLength(1))
-    await waitFor(() => expect(screen.getByTestId('agent-transcript').textContent.slice(before)).toMatch(/did not take effect — nothing was left changed/))
+    const told = () => screen.getByTestId('agent-transcript').textContent.slice(before)
+    return { told }
+  }
+  it('scope dropped + delete OK and read back gone: told it did not take effect, nothing left', async () => {
+    const { told } = await run()
+    await waitFor(() => expect(told()).toMatch(/alert didn't take effect: UCT saved NVDA RSI .*above threshold 70 for every chart instead of only Chart \(NVDA\), so I removed it again — nothing was left changed\./))
+    expect(deletes()).toBe(1)
+    expect(srv.rows).toEqual([])
     expect(p.summaries().join(' ')).not.toMatch(/listed only on/)
-    await waitFor(() => expect(srv.rows).toEqual([]))                                   // the global row it did store is taken back
+  }, 40000)
+  it('scope dropped + the delete read back shows the row STILL there: told a GLOBAL alert now exists and how to remove it', async () => {
+    const { told } = await run(() => {
+      const handle = srv.handle
+      srv.handle = (u, i) => ((i?.method || '').toUpperCase() === 'DELETE' ? (handle(u, { ...i, method: 'NOOP' }), new Response('{}', { status: 500 })) : handle(u, i))
+    })
+    await waitFor(() => expect(told()).toMatch(/UCT saved NVDA RSI .*above threshold 70 for EVERY chart instead of only Chart \(NVDA\), and I couldn't remove it \(it is still in your list\)\. A GLOBAL alert is now active on every chart\. To remove it, say “delete my NVDA RSI alert” or delete it in the chart's Indicator Alerts list\./))
+    expect(srv.rows).toMatchObject([{ sym: 'NVDA', scope: null }])
+    expect(told()).not.toMatch(/nothing was left changed/)
+  }, 40000)
+  it('scope dropped + the delete CALL fails: told a GLOBAL alert now exists, why, and how to remove it', async () => {
+    const { told } = await run((m) => { m.h.indicatorAlerts = { ...m.h.indicatorAlerts, remove: async () => { throw new Error('network down') } } })
+    await waitFor(() => expect(told()).toMatch(/and I couldn't remove it \(network down\)\. A GLOBAL alert is now active on every chart\. To remove it, say “delete my NVDA RSI alert”/))
+    expect(srv.rows).toMatchObject([{ sym: 'NVDA', scope: null }])
+    expect(told()).not.toMatch(/nothing was left changed/)
   }, 40000)
 })
 
