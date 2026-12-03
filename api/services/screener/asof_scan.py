@@ -125,43 +125,29 @@ def _static_rows() -> dict:
 
 # ── the row builder (runs in the worker PROCESS) ────────────────────────────────
 
-#: {TICKER: first YYYYMMDD of its CURRENT listing}, per worker process (a run never outlives a listing change)
-_LISTING_START: dict = {}
-
-
-def listing_start(ticker: str) -> int:
-    """The first session of the ticker's CURRENT listing, judged on its WHOLE history (listing_break, the chart's
-    own rule); 0 when it has no earlier listing. ⛔ Owner 12-03: judging it on bars CUT at a past session called
-    the old company current (cut at 2008, HCC Insurance had no later break in view), so a 2008 scan listed it as
-    today's HCC (Warrior Met Coal, listed 2017) and the replayed chart had nothing there. 513 of 3,639 universe
-    tickers have an earlier listing in the bars store."""
-    t = str(ticker).upper()
-    if t in _LISTING_START:
-        return _LISTING_START[t]
-    from api.services import bars_sqlite, listing_break
-    start = 0
-    try:
-        raw = bars_sqlite.get_bars_before(t, "D", 20000, 99991231) or []
-        ts = [int(r[0]) for r in raw]
-        i = listing_break.start_index(ts, [r[4] for r in raw]) if len(ts) > 1 else 0
-        start = ts[i] if i > 0 else 0
-    except Exception:                                                  # noqa: BLE001
-        start = 0
-    _LISTING_START[t] = start
-    return start
+def served_daily(ticker: str) -> list:
+    """The ticker's daily bars EXACTLY as the chart is served them (bars_fetch._fmt_sqlite_bars with the ticker:
+    corrections ledger, rebuilt histories, the listing cutoff, a renamed company's borrowed history, split heals;
+    cache-only metadata, no network), oldest first, `t` as YYYYMMDD ints.
+    ⛔ Owner 12-03: a 2008 RS New Highs scan listed HCC and GOLD and their replayed charts were empty. The backfill
+    read the RAW store and judged the listing on bars CUT at the session, so it scored HCC Insurance (2008) under
+    today's HCC (Warrior Met Coal, charted from 2017-04-13) and Randgold under GOLD (charted as A-Mark from
+    2014-03-17). A past day now has a row only where the chart has that day's bar, from the same series."""
+    from api.services import bars_fetch, bars_sqlite
+    rows = bars_sqlite.get_bars(str(ticker).upper(), "D", 20000) or []
+    out = []
+    for b in bars_fetch._fmt_sqlite_bars(rows, "D", str(ticker).upper()) or []:
+        try:
+            out.append({"t": int(str(b["t"])[:10].replace("-", "")), "o": b["o"], "h": b["h"], "l": b["l"],
+                        "c": b["c"], "v": b.get("v")})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def _bars_upto(ticker: str, session: int) -> list:
-    from api.services import bars_sqlite
-    start = listing_start(ticker)
-    out = []
-    for r in bars_sqlite.get_bars_before(ticker, "D", DEEP_BARS, int(session)) or []:
-        try:
-            if int(r[0]) >= start:
-                out.append({"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]})
-        except Exception:                                              # noqa: BLE001
-            continue
-    return out
+    s = int(session)
+    return [b for b in served_daily(ticker) if b["t"] <= s][-DEEP_BARS:]
 
 
 def _cache_flags_in_worker(snapshot_builder) -> None:
@@ -580,18 +566,13 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict) -> dict:
         reports = {}
     for t in tickers:
         try:
-            from api.services import bars_sqlite
-            raw = bars_sqlite.get_bars_before(t, "D", DEEP_BARS + len(sessions) + 10, last) or []
-            start = listing_start(t)                   # the current listing, judged on the whole history
-            allbars = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in raw
-                       if int(r[0]) >= start]
+            # the chart's own daily series (served_daily), not the raw store: same listing, same lineage
+            allbars = [b for b in served_daily(t) if b["t"] <= last][-(DEEP_BARS + len(sessions) + 10):]
         except Exception:                                              # noqa: BLE001
             continue
         st = statics.get(t) or {}
         for s in sessions:
             try:
-                if s < start:
-                    continue                           # that day belongs to an earlier company on this symbol
                 bars = cut(allbars, s)[-DEEP_BARS:]
                 if not bars or int(bars[-1]["t"]) != s:
                     continue

@@ -93,12 +93,21 @@ def test_a4_rows_are_built_from_bars_cut_at_the_session(monkeypatch):
     series = _bars(500)
     session = series[300][0]
 
-    def get_bars_before(ticker, tf, n, to_key):
+    from api.services import bars_fetch
+
+    def get_bars(ticker, tf, n):
         if ticker == "GONE":
             return [b for b in series if b[0] < session][-n:]       # stopped trading before the session
-        return [b for b in series if b[0] <= int(to_key)][-n:]
+        return series[-n:]
 
+    def get_bars_before(ticker, tf, n, to_key):
+        return [b for b in get_bars(ticker, tf, 100000) if b[0] <= int(to_key)][-n:]
+
+    real_fmt = bars_fetch._fmt_sqlite_bars
+    monkeypatch.setattr(bars_sqlite, "get_bars", get_bars)
     monkeypatch.setattr(bars_sqlite, "get_bars_before", get_bars_before)
+    # the served series without the serve-time sanitize (no store here): the plain formatter
+    monkeypatch.setattr(bars_fetch, "_fmt_sqlite_bars", lambda rows, tf, ticker=None: real_fmt(rows, tf, None))
     monkeypatch.setattr(listing_break, "current_listing", lambda bars: bars)
     rows = asof_scan._build_chunk(session, ["AAA", "GONE"], {"AAA": {"sector": "Tech", "ipo_date": "2020-01-02"}})
     assert set(rows) == {"AAA"}
@@ -315,26 +324,25 @@ def test_a9c_every_dollar_level_in_a_row_is_converted():
         assert col in b.SHARE_COUNT_COLUMNS, col
 
 
-def test_a10_the_current_listing_is_judged_on_the_whole_history(monkeypatch):
+def test_a10_a_past_day_uses_the_charts_own_daily_series(monkeypatch):
     """Owner 12-03: a 2008 RS New Highs scan listed HCC and GOLD, and their replayed charts were empty there --
-    in 2008 those symbols were HCC Insurance and Randgold. Cut at 2008, the old company had no later break in view
-    and was called current. The listing start must come from the WHOLE history (the chart's own rule)."""
-    from api.services import bars_sqlite, listing_break
+    in 2008 those symbols were HCC Insurance and Randgold. The backfill now reads the series the CHART is served
+    (bars_fetch._fmt_sqlite_bars with the ticker: listing cutoff, a renamed company's history), so a past day has a
+    row only where the chart has that day's bar."""
+    from api.services import bars_fetch, bars_sqlite
     from api.services.screener import asof_scan as S
     old = [(20080101 + i, 50.0, 50.0, 50.0, 50.0, 1e6) for i in range(5)]           # the earlier company
     new = [(20170413 + i, 10.0, 10.0, 10.0, 10.0, 1e6) for i in range(5)]           # today's company
-    full = old + new
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda t, tf, n: old + new)
+    seen = []
 
-    def get_bars_before(t, tf, n, before):
-        return [r for r in full if r[0] <= before][-n:]
-    monkeypatch.setattr(bars_sqlite, "get_bars_before", get_bars_before)
-    monkeypatch.setattr(listing_break, "start_index", lambda ts, cs: ts.index(20170413) if 20170413 in ts else 0)
-    S._LISTING_START.clear()
-    assert S.listing_start("HCC") == 20170413
-    # a 2008 cut used to keep the old company: now nothing before today's listing reaches a past day
-    assert S._bars_upto("HCC", 20080104) == []
-    assert [b["t"] for b in S._bars_upto("HCC", 20170415)] == [20170413, 20170414, 20170415]
-    # no earlier listing: everything stays
-    monkeypatch.setattr(listing_break, "start_index", lambda ts, cs: 0)
-    S._LISTING_START.clear()
-    assert S.listing_start("AZO") == 0 and len(S._bars_upto("AZO", 20080104)) == 4
+    def served(rows, tf, ticker=None):
+        seen.append((tf, ticker))                       # the ticker is passed: the serve-time sanitize runs
+        keep = [r for r in rows if r[0] >= 20170413]    # the chart's listing cutoff (sanitize_daily_bars)
+        return [{"t": f"{str(r[0])[:4]}-{str(r[0])[4:6]}-{str(r[0])[6:]}", "o": r[1], "h": r[2], "l": r[3],
+                 "c": r[4], "v": r[5]} for r in keep]
+    monkeypatch.setattr(bars_fetch, "_fmt_sqlite_bars", served)
+    assert S._bars_upto("HCC", 20080104) == []          # 2008: not this company, no row
+    got = S._bars_upto("HCC", 20170415)
+    assert [b["t"] for b in got] == [20170413, 20170414, 20170415] and got[0]["c"] == 10.0
+    assert seen[0] == ("D", "HCC")
