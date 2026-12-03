@@ -2,9 +2,13 @@
 // press showed) A PASS THAT CHANGES NOTHING ASKS THE LIBRARY FOR NOTHING. StockChart's updateChart re-applied the chart's
 // whole option set on every pass, 'noop' passes included, and `applyOptions` is a FULL invalidation in lightweight-charts:
 // every pane, both axes and the axis-width measure redrawn in the next frame, on the shown chart and on every hidden
-// double-buffer layer that re-rendered. It is now applied only when an option it names differs from what the LIBRARY holds
-// right now: compared with the library's live state, never with what this chart applied last, so a value the member or
-// the library changed since (a price-axis drag, a crosshair toggle) is put back exactly as the unconditional apply did.
+// double-buffer layer that re-rendered. It is now applied only when an option it names differs from what the LIBRARY's
+// `options()` holds: never what this chart applied last, so an option the member or the library changed since (a
+// price-axis drag's autoscale-off, a crosshair toggle) is put back exactly as the unconditional apply did.
+// ⛔ BUT `options()` IS NOT THE LIVE STATE FOR EVERY KEY (review of #3787). The time scale's `rightOffset` and `barSpacing`
+// answer the LAST-APPLIED values: a scroll or a zoom moves only the library's private offset and spacing, so a re-apply that
+// snaps the view back would compare equal and do nothing. Those keys always apply when named (`UNREFLECTED`, below), and so
+// does a price scale's standalone `{ autoScale: true }` (a KICK: it re-fits the range even when autoscale is already on).
 
 /** A plain object or array (compared by content); anything else (a function, an element, an Image) by identity. */
 function plain(v) {
@@ -60,10 +64,26 @@ export function sameSnapshot(a, b) {
   return false
 }
 
+/** Time-scale options whose `options()` answer is the last-applied value, not the view (a scroll / zoom moves neither). */
+export const UNREFLECTED_TIME_SCALE = Object.freeze(['rightOffset', 'barSpacing'])
+/** Does this patch name something that must always apply: a time-scale key `options()` does not reflect (`timeScale:
+ *  true` when the patch is the time scale's own, else under `.timeScale`), or a price scale's autoscale kick? */
+export function mustApply(opts, { timeScale = false, priceScale = false } = {}) {
+  if (!opts || typeof opts !== 'object') return false
+  const ts = timeScale ? opts : opts.timeScale
+  if (ts && typeof ts === 'object' && UNREFLECTED_TIME_SCALE.some((k) => ts[k] !== undefined)) return true
+  // the KICK: a patch that names nothing but `autoScale: true` (a price scale's re-fit), never a full scale configuration
+  // that happens to carry it (the volume scale's, every pass: compared as any other)
+  if (priceScale && opts.autoScale === true && Object.keys(opts).every((k) => k === 'autoScale' || opts[k] === undefined)) return true
+  return false
+}
+
 /** `target.applyOptions(opts)` unless `target.options()` already holds every value `opts` names (a series, a price
- *  scale, the time scale). Returns whether it applied. A read that fails applies. */
-export function applyChangedOptions(target, opts) {
+ *  scale, the time scale). Returns whether it applied. A read that fails applies; so does a patch `mustApply` names
+ *  (`kind`: { timeScale } / { priceScale }). */
+export function applyChangedOptions(target, opts, kind = {}) {
   if (!target || !opts) return false
+  if (mustApply(opts, kind)) { target.applyOptions(opts); return true }
   let held = null
   try { held = typeof target.options === 'function' ? target.options() : null } catch { held = null }
   if (held && optionsCovered(held, opts)) return false
@@ -71,14 +91,17 @@ export function applyChangedOptions(target, opts) {
   return true
 }
 
-/** Is `item` (a series point about to be handed) already the library's row `held`? Every key `item` names must match:
- *  numbers within a relative 1e-12 (the same average summed in another order differs in its last bits and draws the
- *  same pixel), everything else as optionsCovered. */
+/** Is `item` (a series point about to be handed) already the library's row `held`? The two must name the SAME keys
+ *  (both ways: a point handed as `{ time }` turns a held value into whitespace, and a point that drops a per-bar `color`
+ *  takes the series colour back; review of #3787), and every value must match: numbers within a relative 1e-12 (the same
+ *  average summed in another order differs in its last bits and draws the same pixel), everything else as optionsCovered. */
 export function pointCovered(held, item) {
   if (!held || !item || typeof item !== 'object') return false
-  for (const k of Object.keys(item)) {
+  const named = (o) => Object.keys(o).filter((k) => o[k] !== undefined).sort()
+  const kh = named(held); const ki = named(item)
+  if (kh.length !== ki.length || kh.some((k, i) => k !== ki[i])) return false
+  for (const k of ki) {
     const a = held[k]; const b = item[k]
-    if (b === undefined) continue
     if (typeof a === 'number' && typeof b === 'number') {
       if (!(a === b || Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(a), Math.abs(b)))) return false
     } else if (!optionsCovered(a, b)) return false

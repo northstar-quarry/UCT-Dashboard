@@ -1973,7 +1973,7 @@ import { parseTf, tfLabel } from './chart/timeframes'
 import { bucketEventDate, barLookupFor } from './chart/eventBarLookup'
 import { _hollowFill, installNetChangePaint } from './chart/netChangePaint'
 import { barsRenderPlan, appendSeriesOps, lwcSafePoint, lwcSafeData } from './chart/renderPlan'
-import { optionsCovered, applyChangedOptions } from './chart/optionsCovered'
+import { optionsCovered, applyChangedOptions, mustApply } from './chart/optionsCovered'
 import { settleBoardReady } from './chart/metaSettleGuard'
 import ChartSkeleton from './chart/ChartSkeleton'
 import { normalizeToPctChange } from './chart/comparisonUtils'
@@ -13084,7 +13084,7 @@ function StockChartBody({
       try {
         _held = { ...chart.options(), rightPriceScale: chart.priceScale('right').options(), timeScale: chart.timeScale().options() }
       } catch { _held = null }
-      if (!_held || !optionsCovered(_held, _wantOpts)) chart.applyOptions(_wantOpts)
+      if (!_held || mustApply(_wantOpts) || !optionsCovered(_held, _wantOpts)) chart.applyOptions(_wantOpts)
     }
 
     // ── Symbol watermark (custom v5 pane primitive, behind series) ──

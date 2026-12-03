@@ -2,7 +2,7 @@
 // (noopPassWritesNothing.test.jsx is the chart-level rail). Every rail here has its control: the compare must say
 // "changed" for a real change, for a value mutated in place, and for anything it cannot prove unchanged.
 import { describe, it, expect, vi } from 'vitest'
-import { optionsCovered, snapshotOf, sameSnapshot, applyChangedOptions, pointCovered, handedMemo } from './optionsCovered'
+import { optionsCovered, snapshotOf, sameSnapshot, applyChangedOptions, pointCovered, handedMemo, mustApply } from './optionsCovered'
 import { createWatermarkPrimitive } from './watermarkPrimitive'
 import { createSwingLabelsPrimitive } from './swingLabelsPrimitive'
 import { createPrevDayLevelsPrimitive } from './prevDayLevelsPrimitive'
@@ -119,5 +119,39 @@ describe('primitives: a setter handed what it holds asks for no frame; a real or
     expect(ru.mock.calls.length).toBe(n)
     pd.setLines([{ price: 1, label: 'PDH' }], 200)
     expect(ru.mock.calls.length).toBe(n + 1)
+  })
+})
+
+describe('review of #3787: a point that names fewer keys than the held row is a change', () => {
+  it('P2 a point handed as { time } (an undrawable value) is not covered: the held value must turn into whitespace', () => {
+    expect(pointCovered({ time: 10, value: 1 }, { time: 10 })).toBe(false)
+    expect(pointCovered({ time: 10, open: 1, high: 2, low: 0, close: 1 }, { time: 10 })).toBe(false)
+  })
+  it('P3 a point that drops a per-bar colour the held row has is not covered (the series colour comes back)', () => {
+    expect(pointCovered({ time: 10, value: 1, color: '#f00' }, { time: 10, value: 1 })).toBe(false)
+    expect(pointCovered({ time: 10, open: 1, high: 2, low: 0, close: 1, wickColor: '#0f0' }, { time: 10, open: 1, high: 2, low: 0, close: 1 })).toBe(false)
+    expect(pointCovered({ time: 10, value: 1, color: '#f00' }, { time: 10, value: 1, color: '#f00' })).toBe(true)
+  })
+})
+
+describe('review of #3787: what options() does not reflect always applies', () => {
+  const target = (opts) => ({ o: opts, options() { return this.o }, applyOptions: vi.fn() })
+  it('T1 the time scale\'s rightOffset / barSpacing apply even when options() answers the same value (a scroll / zoom moves neither)', () => {
+    const t = target({ rightOffset: 5, barSpacing: 6, borderVisible: false })
+    expect(applyChangedOptions(t, { rightOffset: 5 }, { timeScale: true })).toBe(true)
+    expect(applyChangedOptions(t, { barSpacing: 6 }, { timeScale: true })).toBe(true)
+    expect(applyChangedOptions(t, { borderVisible: false }, { timeScale: true }), 'CONTROL: a reflected key is still compared').toBe(false)
+    expect(t.applyOptions).toHaveBeenCalledTimes(2)
+  })
+  it('T2 the chart-level patch: timeScale.rightOffset named => mustApply; not named => compared', () => {
+    expect(mustApply({ timeScale: { rightOffset: 3 } })).toBe(true)
+    expect(mustApply({ timeScale: { borderVisible: false }, layout: {} })).toBe(false)
+  })
+  it('K1 a price scale\'s autoScale: true KICK applies even when autoscale is already on', () => {
+    const t = target({ autoScale: true, mode: 0 })
+    expect(applyChangedOptions(t, { autoScale: true }, { priceScale: true })).toBe(true)
+    expect(applyChangedOptions(t, { mode: 0 }, { priceScale: true }), 'CONTROL: another held option is still compared').toBe(false)
+    expect(applyChangedOptions(t, { autoScale: true, mode: 0 }, { priceScale: true }), 'CONTROL: a configuration that carries autoScale is compared').toBe(false)
+    expect(t.applyOptions).toHaveBeenCalledTimes(1)
   })
 })

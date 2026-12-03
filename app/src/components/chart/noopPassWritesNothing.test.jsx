@@ -124,6 +124,19 @@ describe('a pass that changes nothing draws nothing (rig 46990435020)', () => {
     expect(JSON.stringify(c.chart.options().layout.background)).not.toBe(bg0)
   })
 
+  it('N7 WRONG CHART: a newest point that turns undrawable (volume NaN) becomes whitespace in the library, never the old bar', async () => {
+    const c = await mount({})
+    const vol = () => c.chart.panes().flatMap((p) => p.getSeries()).find((x) => x.seriesType() === 'Histogram')
+    const last = BARS[BARS.length - 1]
+    const lib0 = vol().data().at(-1)
+    expect(lib0.value, 'non-vacuity: the newest volume bar is drawn').toBe(last.v)
+    await c.again({ barsOverride: [...BARS.slice(0, -1), { ...last, v: NaN }] })
+    // (the library's `data()` leaves whitespace rows out: the newest slot holds no drawn row at all)
+    const at = vol().data().find((p) => p.time === lib0.time)
+    expect(at?.value, 'the newest slot no longer draws the old volume').toBeUndefined()
+    expect(vol().data().at(-1).value, 'non-vacuity: the bars before it are still drawn').toBe(BARS[BARS.length - 2].v)
+  })
+
   it('N6 RE-ASSERTION as master: a scale or crosshair the library moved outside the pass is put back by the next equal pass', async () => {
     const c = await mount({})
     const ps = c.chart.priceScale('right')

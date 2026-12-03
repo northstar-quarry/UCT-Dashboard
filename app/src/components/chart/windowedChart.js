@@ -479,7 +479,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }
         case 'scrollToRealTime': return (...a) => { dropEnd(); return raw.scrollToRealTime(...a) }
         // (2026-12-02) handed only what the time scale does not already hold (see gatedScale below)
-        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) dropEnd(); applyChangedOptions(raw, o) }
+        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) dropEnd(); applyChangedOptions(raw, o, { timeScale: true }) }
         case 'scrollPosition': return () => {
           const v = raw.scrollPosition()
           const full = primary ? series.get(primary)?.full : null
@@ -811,7 +811,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     if (!g) {
       g = new Proxy(s, {
         get(t, prop) {
-          if (prop === 'applyOptions' && typeof t.applyOptions === 'function') return (o) => { applyChangedOptions(t, o) }
+          if (prop === 'applyOptions' && typeof t.applyOptions === 'function') return (o) => { applyChangedOptions(t, o, { priceScale: true }) }
           if (prop === RAW) return t
           const v = t[prop]
           return typeof v === 'function' ? v.bind(t) : v
