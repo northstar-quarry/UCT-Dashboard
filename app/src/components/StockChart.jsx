@@ -1965,6 +1965,7 @@ import { idbDelete, _closeMismatch, _findRecentBarByT, idbPutHistory } from '../
 import { createHistoryLoader, wantsOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS } from '../utils/historyPrepend'
 import { memPeek } from '../utils/barsMemCache'
 import { timingStart, timingMark, timingMarkPaint, timingMarkEmpty } from '../utils/intradayTiming'
+import { axisPinWidth } from './chart/axisWidth'
 import { makeLiveSane } from './chart/liveTickBaseline'
 import { isCurrentEnoughForPaint, dailyMissingSessionsForPaint, DAILY_PAINT_MAX_GAP, isHolidayISO, intradayBarCurrentness, isCurrentnessSettled } from '../utils/marketSession'
 import { tradingSessionTodayET } from './chart/tradingTodayMemo'   // isTradingSessionTodayET, one answer per minute
@@ -12889,7 +12890,9 @@ function StockChartBody({
     try { _measuredAxis = chartRef.current?.priceScale('right')?.width() || 0 } catch { /* no chart yet */ }
     if (_measuredAxis > axisWidthRatchetRef.current) axisWidthRatchetRef.current = _measuredAxis
     const _axisMinWidth = Math.max(
-      compactAxes ? 0 : Math.ceil((axisFloor ?? 76) * Math.max(1, (cs.textSize ?? 11) / 11)),
+      // ⚡ (2026-12-02) ONE WIDTH FOR EVERY CHART, at least as wide as the widest realistic label (chart/axisWidth.js), so
+      // the column never re-measures to a new width between symbols: a host's `axisFloor` can raise it, never lower it
+      compactAxes ? 0 : Math.max(axisPinWidth(cs.textSize ?? 11), axisFloor ?? 0),
       axisWidthRatchetRef.current,
     )
     const chartOpts = {
@@ -12952,6 +12955,8 @@ function StockChartBody({
       // the shown/hidden shapes stay identical. (`hideCrosshair`, the Setup-Library
       // host override, is already folded into `crosshairVisible`.)
       crosshair: buildCrosshairOpts(crosshairVisibleRef.current),
+      // (2026-12-02) the left column, if a pane ever shows one, takes the same pin (chart/axisWidth.js)
+      leftPriceScale: { minimumWidth: _axisMinWidth },
       rightPriceScale: {
         borderColor: themeColors.borderColor,
         // No vertical separator line between the plot and the axis — the values sit
