@@ -150,7 +150,7 @@
       "id": "GV-17",
       "mutant": "a line named for the order book ships: the gate is never run (review H1, N4)",
       "file": "api/services/definition_conversation.py",
-      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]\n",
+      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]\n",
       "to": "              (check_event_windows, message), (check_price_over_company_total,)]\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H1_a_line_named",
       "expectRed": "test_REVIEW_H1_a_line_named"
@@ -159,8 +159,8 @@
       "id": "GV-18",
       "mutant": "a family WITH a stand-in is refused too (review H1, N4)",
       "file": "api/services/definition_conversation.py",
-      "from": "    families = [(rx, real) for _fid, rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]\n",
-      "to": "    families = [(rx, real) for _fid, rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES]\n",
+      "from": "    families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]\n",
+      "to": "    families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES]\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_no_data_gate_leaves_alone",
       "expectRed": "test_CONTROL_what_the_no_data_gate_leaves_alone"
     },
@@ -258,8 +258,8 @@
       "id": "GV-29",
       "mutant": "a reply that says the book is NOT held is refused too (re-review N4)",
       "file": "api/services/definition_conversation.py",
-      "from": "        said = [s for s in sentences if re.search(rx, s, re.I) and not _NO_DATA_DENIED.search(s)]\n",
-      "to": "        said = [s for s in sentences if re.search(rx, s, re.I)]\n",
+      "from": "                if data_catalogue.presents(fid, s, fid in asked) and not _NO_DATA_DENIED.search(s)]\n",
+      "to": "                if data_catalogue.presents(fid, s, fid in asked)]\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_no_data_gate_leaves_alone",
       "expectRed": "test_CONTROL_what_the_no_data_gate_leaves_alone"
     },
@@ -319,39 +319,39 @@
     },
     {
       "id": "GV-33",
-      "mutant": "a level 2 after support, resistance, a pivot, a fib or RSI is the order book again (re-review N4b)",
+      "mutant": "a level 2 after support, resistance, a pivot, a fib or RSI is the order book again (re-review N4b) (#3784: requests now pass through book_asked, so the clause rule is railed on a reply sentence)",
       "file": "api/services/data_catalogue.py",
-      "from": "     r\"(?:\\A|(?<=[,;.!?\\n]))(?:(?!\\b(?:support|resistance|pivots?|fib\\w*|rsi)\\b)[^,;.!?\\n])*?\"\n",
-      "to": "     r\"(?:\\A|(?<=[,;.!?\\n]))[^,;.!?\\n]*?\"\n",
-      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_level_two",
-      "expectRed": "test_REVIEW_N4_a_level_two"
+      "from": "_CLAUSE_FREE = r\"(?:(?!\\b(?:\" + _PRICE_LEVEL_WORDS + r\")\\b)(?:[^,;.!?\\n]|(?<=\\d)\\.(?=\\d)))\"\n",
+      "to": "_CLAUSE_FREE = r\"(?:(?:[^,;.!?\\n]|(?<=\\d)\\.(?=\\d)))\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_3784_a_decimal_point_does_not_split",
+      "expectRed": "test_REVIEW_3784_a_decimal_point_does_not_split"
     },
     {
       "id": "GV-37",
       "mutant": "a bare level 2 is no longer the order book: the master note is lost (re-review N4b)",
       "file": "api/services/data_catalogue.py",
-      "from": "     r\"(?:\\A|(?<=[,;.!?\\n]))(?:(?!\\b(?:support|resistance|pivots?|fib\\w*|rsi)\\b)[^,;.!?\\n])*?\"\n",
-      "to": "     r\"(?!)\"\n",
+      "from": "ORDER_BOOK_BARE = (_CLAUSE_START + _CLAUSE_FREE + r\"*?\"\n",
+      "to": "ORDER_BOOK_BARE = (r\"(?!)\" + _CLAUSE_FREE + r\"*?\"\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4b_a_bare_level_two",
       "expectRed": "test_REVIEW_N4b_a_bare_level_two"
     },
     {
       "id": "GV-38",
-      "mutant": "L2 and book pressure / imbalance are no longer the order book (re-review N4b)",
+      "mutant": "book pressure / imbalance is no longer the order book (re-review N4b)",
       "file": "api/services/data_catalogue.py",
-      "from": "     r\"\\bl2\\b|\\bbook\\s+(?:pressure|imbalance)\\b|\"\n",
-      "to": "     r\"\"\n",
+      "from": "    r\"\\bbook\\s+(?:pressure|imbalance)\\b|\"\n",
+      "to": "    r\"\"\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
       "expectRed": "test_REVIEW_N4_a_name_or_label"
     },
     {
       "id": "GV-39",
-      "mutant": "a level 2 followed by support, resistance, a target, a stop, a line or a cross is the book (re-review N4b)",
+      "mutant": "a level 2 followed by a stop, a line or a cross is the book again (re-review N4b)",
       "file": "api/services/data_catalogue.py",
-      "from": "     r\"(?![\\s-]*(?:supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?)\\b)|\"\n",
-      "to": "     r\"|\"\n",
-      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_no_data_gate_leaves_alone",
-      "expectRed": "test_CONTROL_what_the_no_data_gate_leaves_alone"
+      "from": "                   r\"(?![\\s-]*(?:\" + _PRICE_LEVEL_AFTER + r\")\\b)\"\n",
+      "to": "                   r\"\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_THE_FINDING_a_level_two_named_as_a_price_level",
+      "expectRed": "test_THE_FINDING_a_level_two_named_as_a_price_level"
     }
   ]
 }

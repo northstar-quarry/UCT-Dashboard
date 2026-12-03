@@ -463,6 +463,68 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
 #: ONE RULE PER DATA FAMILY, the same in every lane: (id, the words that ask for it, what does not exist here, the
 #: standard stand-in or None). A stand-in is built only where the family has one, always NAMED as an estimate, and the
 #: reply always carries the line "This does not: <what is not there>". A family with no stand-in is refused by name.
+# ⭐⭐ (2026-12-02, #3764 N4 + N4b; follow-up N4c) THE ORDER BOOK, IN TWO STRENGTHS.
+# STRONG: words that can only mean the book ("order book", "market depth", "level 2 quotes", "bids on level 2",
+# "book pressure"). BARE: "level 2 / II / two" or "L2" alone, which is the book ("show level 2", "an L2 heatmap") EXCEPT
+# where it is a PRICE level: its clause (from the last , ; . ! ? or line break) names a support, a resistance, a pivot
+# (Camarilla, Woodie), a fib or retracement, a profit target or RSI anywhere ("camarilla pivots with H2 and L2", "draw
+# level 2 and level 3 of the pivots", "take profit at level 2"), or a stop, a line or a cross follows it.
+_PRICE_LEVEL_WORDS = r"support|resistance|pivots?|fib\w*|retracements?|camarilla|woodie|profit|targets?|rsi"
+_PRICE_LEVEL_AFTER = r"supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?"
+#: (#3784 review, 1) a period between two digits ("fib at 0.618") is a decimal point, not a clause break.
+_CLAUSE_BREAK = r"(?:[,;!?\n]|(?<!\d)\.|\.(?!\d))"
+_CLAUSE_START = r"(?:\A|(?<=[,;!?\n])|(?<=(?<!\d)\.)|(?<=\.)(?!\d))"
+_CLAUSE_FREE = r"(?:(?!\b(?:" + _PRICE_LEVEL_WORDS + r")\b)(?:[^,;.!?\n]|(?<=\d)\.(?=\d)))"
+ORDER_BOOK_BARE = (_CLAUSE_START + _CLAUSE_FREE + r"*?"
+                   r"(?:\blevel[\s-]*(?:2|ii|two)|\bl2)\b"
+                   r"(?![\s-]*(?:" + _PRICE_LEVEL_AFTER + r")\b)"
+                   + _CLAUSE_FREE + r"*(?=" + _CLAUSE_BREAK + r"|\Z)")
+ORDER_BOOK_STRONG = (
+    r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
+    r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
+    r"\bbook\s+(?:pressure|imbalance)\b|"
+    r"\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b")
+#: (N4c) a NAME, a LABEL or a reply sentence has no words of the member's around it: a bare "Level 2" / "L2" there is
+#: the book only beside one of these (or when the turn asked for the book). "Level 2" on a pivot line is a price level.
+_BOOK_WORD = r"\b(?:imbalance|pressure|flow|heat\w*|depth|book|quotes?|bids?|asks?|proxy)\b"
+#: (#3784 review, 3) an "l2" that is a VARIABLE or a NORM, never the book: a Laguerre stage beside its siblings ("l0 l1
+#: l2 l3": l0 or l3 beside it, or anywhere a Laguerre filter is named), an assignment or an index ("l2 := ...", "l2[1]"), or the L2 norm of a fit ("L2 regularization").
+_L2_SIBLING = re.compile(r"\bl[03]\b|\blaguerre\b", re.I)   # not l1: "L1 and L2 quotes" is the book
+_L2_VARIABLE = re.compile(
+    r"\bl2\b(?=\s*(?::?=(?!=)|\[)|\s+(?:regulari[sz]\w*|norm|penalty|loss|distance)\b)", re.I)
+
+
+def _mask_l2_index(text: Any) -> str:
+    """``text`` with every "l2" that is a variable, a stage index or a norm (never the book) written "l_2"."""
+    s = str(text or "")
+    if _L2_SIBLING.search(s):
+        return re.sub(r"\bl2\b", "l_2", s, flags=re.I)
+    return _L2_VARIABLE.sub("l_2", s)
+
+
+def book_asked(message: Any) -> bool:
+    """(#3784 review, 2) Whether the member's words ask for the order book: a STRONG book word, or a bare "level 2" /
+    "L2" in a request that names no price level anywhere ("woodie pivots, mark L2" asks for a pivot level)."""
+    s = _mask_l2_index(message)
+    if re.search(ORDER_BOOK_STRONG, s, re.I):
+        return True
+    return (bool(re.search(ORDER_BOOK_BARE, s, re.I))
+            and not re.search(r"\b(?:" + _PRICE_LEVEL_WORDS + r")\b", s, re.I))
+
+
+def presents(family: str, text: Any, asked: bool = False) -> bool:
+    """Whether a NAME, a LABEL or a reply sentence presents ``family`` as what is drawn. The order book's bare "level
+    2" / "L2" counts only beside a book word or when the turn asked for the book (``asked``); every other family is its
+    regex."""
+    s = _mask_l2_index(text)
+    if family != "order_book":
+        rx = next((r for fid, r, _real, _si in IMPOSSIBLE_FAMILIES if fid == family), None)
+        return bool(rx and re.search(rx, s, re.I))
+    if re.search(ORDER_BOOK_STRONG, s, re.I):
+        return True
+    return bool(re.search(ORDER_BOOK_BARE, s, re.I)) and (asked or bool(re.search(_BOOK_WORD, s, re.I)))
+
+
 IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("order_flow",
      r"\btick(?:-by-tick)?\s+(?:data|volume|by\s+tick)\b|\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\s+delta\b|"
@@ -471,21 +533,7 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
-    ("order_book",
-     # ⭐⭐ (2026-12-02, re-review of #3764, N4 + N4b) "level 2 / II / two" is the order book ("show level 2", "a Level II
-     # pressure line"), EXCEPT where it is a PRICE level: its clause (from the last , ; . ! ? or line break) names
-     # support, resistance, a pivot, a fib or RSI before it ("pivot points with support level 2", "draw the fib and
-     # mark level 2", "RSI level two"), or support, resistance, a target, a stop, a line or a cross follows it
-     # ("Level 2 support"). Beside data, quotes, the book, depth, bid or ask it is always the book. L2 and "book
-     # pressure / imbalance" are the book too.
-     r"(?:\A|(?<=[,;.!?\n]))(?:(?!\b(?:support|resistance|pivots?|fib\w*|rsi)\b)[^,;.!?\n])*?"
-     r"\blevel[\s-]*(?:2|ii|two)\b"
-     r"(?![\s-]*(?:supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?)\b)|"
-     r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
-     r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
-     r"\bl2\b|\bbook\s+(?:pressure|imbalance)\b|"
-     r"\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
-     "the order book (Level 2 depth)", None),
+    ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -505,9 +553,12 @@ STAND_IN_RULE = (
 
 def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real, stand_in}]``: each family of data nobody holds here that the request asks for."""
-    s = str(text or "")
+    s = _mask_l2_index(text)
+    # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
+    # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
     return [{"id": fid, "real": real, "stand_in": stand_in}
-            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES if re.search(rx, s, re.I)]
+            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
+            if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
 
 
 #: A reply that already says what a stand-in does not do.
