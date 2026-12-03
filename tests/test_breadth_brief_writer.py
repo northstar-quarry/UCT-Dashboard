@@ -213,3 +213,13 @@ def test_the_switch(monkeypatch):
     monkeypatch.delenv("BREADTH_BRIEF_ENABLED")
     from api.routers import breadth_monitor as r
     assert r.brief_scheduler_tick() == {"ran": False, "reason": "off"}
+
+
+def test_a_worker_sees_what_another_worker_wrote():
+    # (2026-12-03, found live) the API runs several worker processes: a day this worker loaded EMPTY must still show
+    # the version the scheduler's worker wrote to the store afterwards
+    s = dict(_narrow(), as_of="11:40 AM")
+    w.current(s, client=FakeClient(), clock=lambda: 0.0, may_write=False)     # this worker caches the day: empty
+    w._save(s["date"], {"cp": "1130", "label": "11:30", "at": 1.0, "sig": "", "brief": dict(GOOD, source="claude")})
+    out = w.current(s, client=FakeClient(), clock=lambda: 2.0, may_write=False)
+    assert out["source"] == "claude" and [h["label"] for h in out["history"]] == ["11:30"]
