@@ -225,7 +225,17 @@ const atFrame = (m, want) => Math.abs(m.frame.fromRight - want.fromRight) <= TF_
 export function lockedFlipTf(tf) {
   return tf != null && isIntradayTf(String(tf))
 }
-const intradayPair = (ctx) => !!ctx && lockedFlipTf(ctx.tf) && lockedFlipTf(ctx.fromTf)
+const LOCKED_FROM_SLOT = new Set(['D', 'W'])   // (M not proved: refused as before)
+/** ⭐ (2026-12-03, the owner's view-locked D chart: every timeframe press refused 'view-dwm') THE PAIRS THE LOCKED TIMEFRAME
+ *  FLIP IS PROVED FOR: the TARGET a native intraday timeframe (no developing slot: the switch's frame is the pin of the
+ *  front's width, a function of nothing else), from a native intraday timeframe or D / W (the front's
+ *  developing slot only widens the width the switch keeps, which the pin reads from the front's frame). INTO D / W / M
+ *  stays refused (the order its rows arrive in moves the frame: R3), and every custom or multi-period code both ways.
+ *  Proved on the real component: StockChart.tfFlipLockedParity R8 (D/W -> 60/15/5 under each lock). */
+export function lockedFlipPair(ctx) {
+  return !!ctx && lockedFlipTf(ctx.tf) && (lockedFlipTf(ctx.fromTf) || (ctx.fromTf != null && LOCKED_FROM_SLOT.has(String(ctx.fromTf))))
+}
+const intradayPair = lockedFlipPair
 function lockedTfParity(front, shadow, ctx = {}) {
   const b = viewBlocked(front) || viewBlocked(shadow)
   if (b) return b
@@ -236,7 +246,9 @@ function lockedTfParity(front, shadow, ctx = {}) {
   // a function of the rows it ends on there (it pinned while the rows had no reserve and kept that right edge as they
   // gained one: one bar from the pin the hidden chart's `pinReserve` gives). Not proved, so never flipped.
   if (!intradayPair(ctx)) return 'view-dwm'
-  if (shadow.pinReserve > 0 || front.pinReserve > 0) return 'view-reserve'
+  // (the front's own slot is a D / W / M front's developing period: it only widens the width the pin keeps, read from its
+  // frame; the TARGET's is refused, an intraday target never has one)
+  if (shadow.pinReserve > 0 || (front.pinReserve > 0 && lockedFlipTf(ctx.fromTf))) return 'view-reserve'
   const want = tfPinFrameFor(front, shadow)
   if (!want) return 'view-unknown'
   if (!atFrame(shadow, want)) return 'view-frame'
@@ -252,7 +264,7 @@ function lockedTfParity(front, shadow, ctx = {}) {
 export function tfMirrorFrameFor(front, shadow, ctx = {}) {
   if (viewBlocked(front) || viewBlocked(shadow)) return null
   if (!lockedTfPress(front, shadow)) return null
-  if (!intradayPair(ctx) || shadow.pinReserve > 0 || front.pinReserve > 0) return null   // refused (lockedTfParity): nothing to prepare
+  if (!intradayPair(ctx) || shadow.pinReserve > 0 || (front.pinReserve > 0 && lockedFlipTf(ctx.fromTf))) return null   // refused (lockedTfParity): nothing to prepare
   const want = tfPinFrameFor(front, shadow)
   if (!want) return null
   if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
