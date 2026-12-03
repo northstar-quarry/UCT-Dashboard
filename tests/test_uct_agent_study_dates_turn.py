@@ -89,3 +89,19 @@ def test_v2_a_step_without_the_stated_bound_gets_a_tool_error_once():
 def test_v2_a_bounded_step_passes():
     got = turn_v2._prepare(_v2_state(), _use(incident_plan({"from": "2015"})), None)
     assert got[0] == "step"
+
+
+@pytest.mark.parametrize("rel", ["-20Y", "-5Y"])
+def test_v1_a_relative_stand_in_for_a_stated_year_gets_the_repair_round(rel):
+    """AUDIT-2 F1: {"from": "-20Y"} for "since 2015" reported 2006-2014 with no repair and no notice."""
+    c = caller_of(_resp(_study_env(incident_plan({"from": rel}))), _resp(_study_env(incident_plan({"from": rel}))))
+    out = turn.run_turn(message=INCIDENT, context=CTX, history=[], capabilities=[STUDY_RUN], caller=c)
+    assert out["usage"]["model_calls"] == 2 and out["usage"]["study_dates"] == "unbounded"
+    assert "since 2015" in c.calls[1]["messages"][-1]["content"]
+    assert out["envelope"]["reply"] == turn.STUDY_DATES_NOT_DONE
+
+
+@pytest.mark.parametrize("rel", ["-20Y", "-5Y"])
+def test_v2_a_relative_stand_in_for_a_stated_year_gets_the_tool_error(rel):
+    got = turn_v2._prepare(_v2_state(), _use(incident_plan({"from": rel})), None)
+    assert got[0] == "result" and got[1]["is_error"] is True and "since 2015" in json.dumps(got[1])

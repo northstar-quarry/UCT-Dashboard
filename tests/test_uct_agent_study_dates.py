@@ -382,3 +382,51 @@ def test_event_study_counts_before_history_apart_and_carries_coverage(world):
     assert set(cov) == {"too_recent", "before_history", "missing", "overlapping", "skipped_overlapping"}
     assert cov["before_history"] == early and cov["missing"] == 0 and cov["overlapping"] == c["overlapping_events"]
     assert all(isinstance(v, int) for v in cov.values())
+
+
+# ── AUDIT-2 on #3819 (F1-F3): the plan's RESOLVED edges must be the member's stated edges, per direction ─────
+
+#: (the member's words, plan dates, passes?)
+EDGE_CASES = [
+    # F1: a relative side never stands in for a stated absolute year ("since 2015" as -20Y reports 2006-2014; as -5Y
+    # it silently narrows)
+    (INCIDENT, {"from": "-20Y"}, False),
+    (INCIDENT, {"from": "-5Y"}, False),
+    # F2: per direction, no +-1 year tolerance
+    (INCIDENT, {"from": "2015"}, True),
+    (INCIDENT, {"after": "2014"}, True),
+    (INCIDENT, {"from": "2015-01-01"}, True),
+    (INCIDENT, {"from": "2014"}, False),
+    (INCIDENT, {"from": "2016"}, False),
+    (INCIDENT, {"to": "2015"}, False),
+    ("breadth after 5% drops before 2010", {"to": "2009"}, True),
+    ("breadth after 5% drops before 2010", {"before": "2010"}, True),
+    ("breadth after 5% drops before 2010", {"before": "2011"}, False),
+    ("breadth after 5% drops before 2010", {"to": "2010"}, False),
+    ("what happened after March 2020 when breadth fell below 20", {"after": "2020-03"}, True),
+    ("what happened after March 2020 when breadth fell below 20", {"from": "2020-04"}, True),
+    ("what happened after March 2020 when breadth fell below 20", {"from": "2020-03"}, False),
+    ("what happened after March 2020 when breadth fell below 20", {"after": "2020"}, False),
+    ("how did QQQ do after big down days during 2022", {"from": "2022", "to": "2022"}, True),
+    ("how did QQQ do after big down days during 2022", {"from": "2022"}, False),
+    ("SPY after 3% drops from 2015 to 2020", {"from": "2015", "to": "2020"}, True),
+    ("SPY after 3% drops from 2015 to 2020", {"from": "2015", "to": "2019"}, False),
+    ("SPY after 3% drops from 2015 to 2020", {"from": "2015"}, False),
+    ("in the last 5 years, how often did SPY gap down 2%", {"from": "-5Y"}, True),
+    # F3: both sides of "between", pre-/post-, a decade
+    ("events between 2015 and 2018", {"from": "2015", "to": "2018"}, True),
+    ("events between 2015 and 2018", {"from": "2015"}, False),
+    ("SPY after 3% drops pre-2015", {"before": "2015"}, True),
+    ("SPY after 3% drops pre-2015", {"to": "2015"}, False),
+    ("SPY after 3% drops post-2015", {"after": "2015"}, True),
+    ("SPY after 3% drops post-2015", {"from": "2015"}, False),
+    ("SPY after 3% drops in the 2010s", {"from": "2010", "to": "2019"}, True),
+    ("SPY after 3% drops in the 2010s", {"from": "2010"}, False),
+]
+
+
+@pytest.mark.parametrize("text,dates,ok", EDGE_CASES, ids=[f"{t[:28]}|{d}" for t, d, _ok in EDGE_CASES])
+def test_plan_problem_compares_resolved_edges_per_direction(text, dates, ok):
+    from api.services.uct_agent import date_bounds as D
+    why = D.plan_problem(incident_plan(dates), text)
+    assert (why is None) == ok, why
