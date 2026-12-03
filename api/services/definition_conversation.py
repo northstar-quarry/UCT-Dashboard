@@ -2386,18 +2386,29 @@ def _labelled_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, str, Any]]
 #: ⭐⭐ (2026-12-02 sweep, T117, lane L1) Words in an ASSUMPTION that say a value is an earlier one. Stricter than the
 #: label words: "the last bar" in a sentence is often where a mark is drawn, never a claim about what was read.
 _PRIOR_SAID = re.compile(
-    r"\b(?:prev(?:ious)?|prior|yesterday'?s?|pd[hlc])\b|\blast\s+(?:finished|completed|full)\s+(?:day|session|bar|week)\b",
+    r"\b(?:prev(?:ious)?|prior|yesterday'?s?|pd[hlc])\b|\blast\s+(?:finished|completed|full)\s+(?:day|session|bar|week)\b"
+    # (review of #3791, H2) "the day before('s)" and "the last bar's" (a possessive: "the last bar" alone is where a
+    # mark is drawn)
+    r"|\bthe\s+(?:day|session|bar)\s+before\b|\blast\s+(?:bar|candle|session)['’]s?(?=\s)",
     re.I)
 
 
 #: ⭐⭐ (2026-12-02 live re-check, T081) WHAT AN EARLIER WORD IS ABOUT. "each session counting the prior day's filings"
 #: names WHICH filings a day's value counts (a data series' own lag), never a value read as of the bar before; "the prior
-#: day's high", "yesterday's close", "the previous bar", "above the prior day" do. After the earlier word: a bar or a
-#: day's own value, or nothing (the value is left unsaid: "above yesterday's"), is a claim; any other noun is not.
+#: day's high", "yesterday's close", "the previous bar", "above the prior day" do.
+#: ⭐⭐ (review of #3791, H2) THE DEFAULT IS A CLAIM. A closed list of value nouns let every unlisted one through ("the
+#: previous day's OHLC", "the prior day's typical price", "the previous day's ATR", "the prior swing high"): after the
+#: earlier word it is a claim UNLESS the phrase names one of `_PRIOR_NOT_A_VALUE` first (a count's events, or a thing
+#: of the conversation: "the previous version", "the prior request").
 _PRIOR_VALUE_NOUNS = frozenset((
     "high", "highs", "low", "lows", "close", "closes", "closing", "open", "opens", "opening", "price", "prices",
     "value", "values", "level", "levels", "range", "ranges", "mid", "midpoint", "hl2", "hlc3", "ohlc4", "volume",
-    "vwap", "pivot", "pivots", "reading", "readings", "line", "one", "body", "wick", "settle", "settlement"))
+    "vwap", "pivot", "pivots", "reading", "readings", "one", "body", "wick", "settle", "settlement"))
+_PRIOR_NOT_A_VALUE = frozenset((
+    "filing", "filings", "trade", "trades", "transactions", "purchases", "sales", "news", "headlines", "reports",
+    "version", "versions", "request", "requests", "build", "builds", "change", "changes", "answer", "answers",
+    "setting", "settings", "colour", "colours", "color", "colors", "message", "messages", "line", "lines", "turn",
+    "reply", "step"))
 #: the unit of an earlier word: "the prior day" is itself the earlier bar; "the prior day's X" is about X
 _PRIOR_UNITS = frozenset(("day", "days", "session", "sessions", "bar", "bars", "candle", "candles", "week", "weeks",
                           "month", "months", "period", "periods"))
@@ -2425,43 +2436,40 @@ def _bare_day_is_a_value(lead: str) -> bool:
 
 
 def says_a_prior_value(text: str) -> bool:
-    """Does ``text`` say a value is read AS OF an earlier bar (`_PRIOR_SAID`, then `_PRIOR_VALUE_NOUNS`)? "PDH" always
-    does; "the prior day's filings" (a count a series keeps, by its own lag) and "prior to the open" do not."""
+    """Does ``text`` say a value is read AS OF an earlier bar (`_PRIOR_SAID`)? A CLAIM by default (review of #3791, H2):
+    "PDH", "the prior day's OHLC", "the previous bar", "the prior swing high" are; "the prior day's filings" (a count a
+    series keeps, by its own lag), "the previous version" (`_PRIOR_NOT_A_VALUE`) and "prior to the open" are not."""
     for m in _PRIOR_SAID.finditer(text or ""):
         word = m.group(0).lower()
         if word.startswith("pd"):
             return True
-        rest = text[m.end():]                      # ("prior to the open": "to" is no value, as any other word)
-        owned = bool(re.search(r"['’]s?$", word))   # "yesterday's", the unit already in the match ("last finished day")
-        unit_said = bool(re.search(r"\b(?:day|session|bar|week)$", word))
+        rest = text[m.end():]
+        if word.startswith("prior") and re.match(r"\s+to\b", rest, re.I):
+            continue                               # "prior to the open" is a time, not an earlier value
         lead = text[:m.start()]
-        if unit_said and not re.match(r"['’]", rest):
+        owned = bool(re.search(r"['’]s?$", word))   # "yesterday's", "the last bar's"
+        if not owned and re.match(r"['’]", rest):
+            owned, rest = True, re.sub(r"^['’]s?", "", rest)   # "the last finished day|'s high", "the day before|'s"
+        unit_said = bool(re.search(r"\b(?:day|session|bar|week|before)$", word))
+        if not owned and (unit_said or word.startswith("yesterday")):
             if _bare_day_is_a_value(lead):
-                return True                        # "the last finished day" is itself the earlier bar
-            continue
-        if not owned and not unit_said and word.startswith("yesterday"):
-            if _bare_day_is_a_value(lead):
-                return True                        # "when yesterday was an inside day": the day itself
+                return True                        # "the last finished day", "when yesterday was an inside day"
             continue
         claim = True                               # nothing after it: the value is left unsaid ("above the prior day's")
-        rest = re.sub(r"^['’]s?(?![A-Za-z])", "", rest)   # "the last finished day|'s high"
         for tok in _PRIOR_TOKEN.findall(rest)[:6]:
             low = tok.lower()
             if not low[:1].isalnum():
                 break                              # a clause ends: what came before it is what it is about
             bare = re.sub(r"['’]s?$", "", low)
-            possessive = bare != low
             if bare in _PRIOR_VALUE_NOUNS:
                 break
-            if bare in _PRIOR_UNITS:
-                if possessive:
-                    continue                       # "the prior day's ...": about what follows
+            if bare in _PRIOR_NOT_A_VALUE:
+                claim = False                      # "filings", "the previous version": no value of an earlier bar
+                break
+            if bare in _PRIOR_UNITS and bare == low:
                 claim = _bare_day_is_a_value(lead)   # "the prior bar": the bar itself, unless it names what was counted
                 break
-            if bare in _PRIOR_MODIFIERS or bare.isdigit():
-                continue
-            claim = False                          # another noun ("filings", "trades"): no value of an earlier bar
-            break
+            # a unit's possessive, a modifier, a number, any other word ("swing", "typical", "20-period"): read on
         if claim:
             return True
     return False
@@ -2525,29 +2533,22 @@ def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
                    f"this bar's value under an earlier one's name. Read the earlier value: {_prior_how(below)}. Compare "
                    "today's bars with that line, never with themselves.")
         break
-    # (problem, soft): a LINE named for an earlier value is a build gate, HARD (no `soft`), and it alone is refused
-    found: List[Tuple[str, Optional[Dict[str, Any]]]] = [(problem, None)] if problem is not None else []
-    for output, text in ([] if found else _assumption_texts(envelope)):
-        said = _prior_claim_sentences(text)                       # (T081) a value as of an earlier bar, not a count
-        if not said:
+    # ⛔ (review of #3791, H1) HARD on every attempt, the last included: cutting the sentence would ship pivots drawn
+    # from today's bar (T117). T081's false refusal is the reading's (`says_a_prior_value`), never the gate's strength
+    for output, text in ([] if problem else _assumption_texts(envelope)):
+        if not _prior_claim_sentences(text):                      # (T081) a value as of an earlier bar, not a count
             continue
         trees = [by_key[output]] if output in by_key else [t for _w, _x, t in outputs]
         trees = [t for t in trees if t is not None]
         if not trees or any(reads_an_earlier_value(t) for t in trees):
             continue
-        # ⭐⭐ (2026-12-02 live re-check, T081) a WORDING gate: a SENTENCE says an earlier value, and the tree may read
-        # one in a way no tree shows (a data series that counts the day before by its own lag). On the last attempt the
-        # sentences saying it are taken out, whole, and the build ships (`fail_soft`)
-        found.append((f"an assumption says {text[:120]!r}, an earlier day's or bar's value, and "
-                      + (f"the formula of {output!r} reads" if output in by_key else "every formula in this change reads")
-                      + f" only the CURRENT bar. Read the earlier value: {_prior_how(below)}. Compare today's bars with "
-                      "that line, never with themselves; or, if the current bar is what is meant, say so instead.",
-                      {"cut": said}))
-    for detail, soft in found:
-        refused = _Refused("envelope:prior-as-current", detail, soft=soft)
-        if _soft_refusal(refused):
-            continue
-        raise refused
+        problem = (f"an assumption says {text[:120]!r}, an earlier day's or bar's value, and "
+                   + (f"the formula of {output!r} reads" if output in by_key else "every formula in this change reads")
+                   + f" only the CURRENT bar. Read the earlier value: {_prior_how(below)}. Compare today's bars with "
+                   "that line, never with themselves; or, if the current bar is what is meant, say so instead.")
+        break
+    if problem is not None:
+        raise _Refused("envelope:prior-as-current", problem)
 
 
 def _constant(node: Any) -> Optional[float]:
@@ -3382,7 +3383,8 @@ def _one_bar_on(node: Any) -> Any:
 def _comparison(node: Any) -> Optional[Tuple[Any, Any, bool]]:
     """(left, right, up) of a comparison (up: left above right), None for anything else. ⭐⭐ (2026-12-02 live re-check,
     T081) a comparison under `!` is that comparison the other way round: `!(x[1] > 0)` is `x[1] <= 0`."""
-    if isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") == "!"             and len(node.get("args") or []) == 1:
+    if isinstance(node, Mapping) and node.get("type") == "op" and node.get("name") == "!" \
+            and len(node.get("args") or []) == 1:
         inner = _comparison(node["args"][0])
         return (inner[0], inner[1], not inner[2]) if inner else None
     if not (isinstance(node, Mapping) and node.get("type") == "op" and len(node.get("args") or []) == 2
@@ -3413,7 +3415,9 @@ def _first_beside(before: Any, now: Any, arm: Any) -> bool:
     # ⭐⭐ (2026-12-02 live re-check, T081) "X and not X one bar back", however X's bar before is written: `!(x[1] > 0)`
     # and `!(offset(x, 1) > 0)` beside `x > 0`, `!(a[1] > 0 && b[1] > 0)` beside `a > 0 && b > 0`. The `!` holds a
     # condition read only on the bar before that, read on this bar, IS the condition required here
-    if isinstance(before, Mapping) and before.get("type") == "op" and before.get("name") == "!"             and len(before.get("args") or []) == 1 and _reads_only_before(before["args"][0])             and _one_bar_on(before["args"][0]) in (now, arm):
+    if isinstance(before, Mapping) and before.get("type") == "op" and before.get("name") == "!" \
+            and len(before.get("args") or []) == 1 and _reads_only_before(before["args"][0]) \
+            and _one_bar_on(before["args"][0]) in (now, arm):
         return True
     if not (isinstance(before, Mapping) and before.get("type") == "op" and before.get("name") == "=="
             and len(before.get("args") or []) == 2):
@@ -4025,8 +4029,6 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
                                                "reply-disowns", "no-data-build", "ttm-quarter",
-                                               # (2026-12-02 live re-check, T081) an ASSUMPTION's earlier value
-                                               "prior-as-current",
                                                # (2026-12-02 live re-check, T129) a reply's bars the chart has not
                                                "reply-timeframe"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
@@ -4172,43 +4174,62 @@ def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool =
 
 #: ⭐⭐ (2026-12-02 live re-check, T129) BARS OF A TIMEFRAME, AS A REPLY NAMES THEM: "the first 5-minute bar", "your 5-min
 #: chart", "15m candles", "hourly bars", "intraday bars". (A length of minutes alone, "the first 30 minutes", is no bar.)
+_SPELLED_MINUTES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10, "fifteen": 15, "thirty": 30,
+                    "sixty": 60}
 _BARS_NAMED = re.compile(
-    r"(?<![\d.])(\d{1,3})[\s-]*(m|mins?|minutes?|h|hrs?|hours?)[\s-]+(?:bars?|candles?|charts?|timeframe|tf|closes?)\b"
-    r"|\b(hourly|intraday)[\s-]+(?:bars?|candles?|charts?|timeframe|closes?)\b",
+    r"(?<![\d.])(\d{1,3}|one|two|three|four|five|ten|fifteen|thirty|sixty)[\s-]*(m|mins?|minutes?|h|hrs?|hours?)[\s-]+"
+    r"(?:bars?|candles?|candlesticks?|charts?|timeframes?|tf|closes?)\b"
+    r"|\b(hourly|intraday)[\s-]+(?:bars?|candles?|candlesticks?|charts?|timeframes?|closes?)\b",
     re.I)
-#: a sentence that OFFERS the other chart, or says when it would apply ("ask again on a 5-minute chart", "if you open it
-#: on a 5-minute chart"), describes no build
+#: a CLAUSE that offers the other chart, says when it would apply, or says where the indicator works ("ask again on a
+#: 5-minute chart", "if you open it on ...", "it also works on 5-minute charts", "unlike a 5-minute chart") describes no
+#: build. (review of #3791, M3/L4) read in the clause the bars are named in, never the whole sentence
 _TIMEFRAME_OFFER = re.compile(
-    r"\bask\s+(?:me\s+)?again\b|\bif\s+you\b|\bwhen\s+you\s+(?:open|switch|move|put|apply|add)\b|\bswitch\s+(?:it\s+)?to\b"
-    r"|\bwould\b|\bcould\b|\bopen\s+(?:it|this|one)\s+on\b",
+    r"\bask\s+(?:me\s+)?(?:again|on)\b|\bif\s+you\b|\bwhen\s+you\s+(?:open|switch|move|put|apply|add)\b"
+    r"|\bswitch\s+(?:it\s+)?to\b|\bwould\b|\bcould\b|\bopen\s+(?:it|this|one)\s+on\b"
+    r"|\bworks?\s+(?:\w+\s+)?on\b|\b(?:add|try|apply|put|use|drop|load)\s+(?:it|this|one)\s+(?:on|to)\b|\bunlike\b",
     re.I)
 #: the words just before a timeframe's bars that deny it ("not on 5-minute bars", "this chart has no hourly bars")
 _TIMEFRAME_DENIED = re.compile(
     r"(?:\bnot|\bno|\bnever|\bwithout|\bcannot|n['’]t|\binstead\s+of|\brather\s+than)\s+(?:[\w'’-]+\s+){0,3}$",
     re.I)
+#: (review of #3791, M3) and the words AFTER them in their clause ("an intraday close through it does not count",
+#: "intraday closes are ignored")
+_TIMEFRAME_DENIED_AFTER = re.compile(
+    r"\b(?:does|do|is|are|will|would)\s+not\b|n['’]t\b|\bnot\s+counted\b|\bnever\s+counts?\b|\bignored\b"
+    r"|\bexcluded\b|\bdisregarded\b",
+    re.I)
+_CLAUSE_EDGE = re.compile(r"[,;:()—–]")
 
 
 def _bar_minutes(m: "re.Match") -> int:
     """The minutes in one bar a `_BARS_NAMED` match names (0 for "intraday": below a day, size unsaid)."""
     if m.group(3):
         return 60 if m.group(3).lower() == "hourly" else 0
-    n, unit = int(m.group(1)), m.group(2).lower()
+    count, unit = m.group(1).lower(), m.group(2).lower()
+    n = int(count) if count.isdigit() else _SPELLED_MINUTES[count]
     return n * 60 if unit.startswith("h") else n
 
 
 def _chart_bar_minutes(chart: Any) -> Optional[int]:
-    """The minutes in one bar of THIS chart as it states its timeframe (a day or longer: 1440), None when unstated."""
+    """The minutes in one bar of THIS chart as it states its timeframe (a day or longer: 1440; "60", "4H", "1h": its
+    minutes), None when unstated."""
     if _states_days(chart):
         return 1440
     tf = chart.get("tf") if isinstance(chart, Mapping) else None
-    return int(tf) if isinstance(tf, (str, int)) and not isinstance(tf, bool) and str(tf).isdigit() and int(tf) > 0 \
-        else None
+    if isinstance(tf, bool) or not isinstance(tf, (str, int)):
+        return None
+    hit = re.fullmatch(r"\s*(\d{1,4})\s*([hH]?)\s*", str(tf))
+    if not hit or int(hit.group(1)) <= 0:
+        return None
+    return int(hit.group(1)) * (60 if hit.group(2) else 1)
 
 
 def unserved_bar_sentences(text: Any, chart: Any) -> List[Tuple[str, str]]:
     """(sentence, the words) for each sentence of ``text`` that describes bars SHORTER than this chart's: a change is
-    applied on THIS chart, so it never marks or reads one. An offer of that chart (`_TIMEFRAME_OFFER`) and a denial
-    (`_TIMEFRAME_DENIED`) describe no build."""
+    applied on THIS chart, so it never marks or reads one. A question, and a clause that offers that chart, says where
+    the indicator works (`_CLAIM_OFFER`, `_TIMEFRAME_OFFER`) or denies the bars (`_TIMEFRAME_DENIED`, before or after
+    them), describe no build."""
     own = _chart_bar_minutes(chart)
     raw = text.get("untrusted_text") if isinstance(text, Mapping) else text
     if own is None or not isinstance(raw, str):
@@ -4216,14 +4237,17 @@ def unserved_bar_sentences(text: Any, chart: Any) -> List[Tuple[str, str]]:
     out: List[Tuple[str, str]] = []
     for sm in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", raw):
         sentence = sm.group(0)
-        if not sentence.strip() or _TIMEFRAME_OFFER.search(sentence):
-            continue
+        if not sentence.strip() or sentence.rstrip().endswith("?"):
+            continue                               # a question is never a description of the build
         for m in _BARS_NAMED.finditer(sentence):
             minutes = _bar_minutes(m)
             if (minutes == 0 and own < 1440) or minutes >= own:
                 continue                           # "intraday" on a chart below a day; the chart's own bars or longer
-            clause = re.split(r"[,;:(—–]", sentence[:m.start()])[-1]
-            if _TIMEFRAME_DENIED.search(clause):
+            before = _CLAUSE_EDGE.split(sentence[:m.start()])[-1]
+            after = _CLAUSE_EDGE.split(sentence[m.end():])[0]
+            clause = before + m.group(0) + after
+            if _TIMEFRAME_OFFER.search(clause) or _CLAIM_OFFER.search(clause) \
+                    or _TIMEFRAME_DENIED.search(before) or _TIMEFRAME_DENIED_AFTER.search(after):
                 continue
             out.append((sentence.strip(), m.group(0)))
             break
