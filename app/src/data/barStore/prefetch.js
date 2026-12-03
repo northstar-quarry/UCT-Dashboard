@@ -1779,12 +1779,12 @@ export function createPrefetch(o = {}) {
     _many([sym], tf, 'background', { warm: true })
   }
 
-  function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immediate = false, visible = false, showExtended, dwell = false, edge = false, signal, warmers = true, own = false } = {}) {
+  function prefetchBarsToIDB(tickers, tf = 'D', { priority = false, immediate = false, visible = false, showExtended, dwell = false, edge = false, signal, warmers = true, own = false, keep = false } = {}) {
     if (!tickers?.length) return
     // (review of #2996, F1b) `warmers: false` (the chart's timeframe dwell): no companion warmer is told, so no server
     // indicator-column batch goes to the origin per timeframe on every rest, never aborted on leave
     if (warmers) tellSymbolWarmers(tickers.filter(Boolean), tf, { priority, visible })
-    if (edge && !immediate) { _warmFromEdge(tickers.filter(Boolean), tf, showExtended, { network: edge === true, tail: edge === 'tail', signal, own }); return }
+    if (edge && !immediate) { _warmFromEdge(tickers.filter(Boolean), tf, showExtended, { network: edge === true, tail: edge === 'tail', signal, own, keep }); return }
     _many(tickers.filter(Boolean), tf, immediate ? 'urgent' : (visible ? 'grid' : 'background'), { warm: true, front: !!priority, dwell }, showExtended)
   }
 
@@ -1808,7 +1808,14 @@ export function createPrefetch(o = {}) {
   // row. Its deep history is asked at `urgent`: it never yields to a shown chart's first answer (it IS the shown chart's),
   // it leaves ahead of the neighbour rows' `grid` burst, and a full prime map drops a list's primes before it.
   let ownUrgentOut = 0
-  function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false } = {}) {
+  // ⚡ (2026-12-02, cloud rig 46990435020) `keep`: the symbol on screen's INTRADAY lake prime, on the SYMBOL's signal (see
+  // prefetchAllTimeframes). key -> the symbol signals whose kept warm of it is queued or running: one per key PER SIGNAL,
+  // so a timeframe press that re-runs the dwell while that visit's warm is still out adds nothing (bound: the symbol's
+  // intraday bases, <= 4 per chart showing it). ⛔ (review of #3776, F1) keyed by the signal, not the key alone: a warm of an
+  // ABORTED visit (A, then B, then A again while A's first warm was held) or of ANOTHER chart on the symbol, which may
+  // leave first, never stands in for this one.
+  const _keptOut = new Map()
+  function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false, keep = false } = {}) {
     let n = 0
     for (const sym of [...new Set(tickers)]) {
       const k = keyFor(sym, tf, { showExtended })
@@ -1818,6 +1825,12 @@ export function createPrefetch(o = {}) {
       const held = S().peek(k)
       if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)
         && !(date ? S().deepPending?.(k) : S().lakePending?.(k))) continue
+      const kept = keep && !!signal && !date && !tail && network
+      if (kept) {
+        const out = _keptOut.get(k)
+        if (out?.has(signal)) continue
+        if (out) out.add(signal); else _keptOut.set(k, new Set([signal]))
+      }
       n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
@@ -1839,8 +1852,13 @@ export function createPrefetch(o = {}) {
           try { await S().deepPrime?.(k, { priority: urgent ? 'urgent' : 'grid', ...(own ? {} : { skipFetched: true }), ...(signal ? { signal } : {}) }) } finally { if (urgent) ownUrgentOut-- }
           return
         }
-        try { S().primeLake?.(k) } catch { /* a warm only */ }                // the edge's lake pieces
-      }).catch(() => {})
+        // the edge's lake pieces; a kept prime on the symbol's signal (leaving the symbol stops its pieces, and forgets it)
+        try { if (kept && signal) S().primeLake?.(k, { signal }); else S().primeLake?.(k) } catch { /* a warm only */ }
+      }).catch(() => {}).finally(() => {
+        if (!kept) return
+        const out = _keptOut.get(k)
+        if (out) { out.delete(signal); if (!out.size) _keptOut.delete(k) }
+      })
       tickerMeta(sym)
     }
     return n
@@ -1860,14 +1878,22 @@ export function createPrefetch(o = {}) {
   // timeframe press aborted. With `ownSignal` (the SYMBOL's: aborted when the chart leaves the symbol, never by a
   // timeframe press) the D / W / M keys of an `edge: true` warm are asked at `urgent` (OWN_URGENT_MAX at a time) on that signal (`_warmFromEdge`
   // `own`); every other key, and every caller that passes none, is unchanged.
+  // ⚡⚡ (2026-12-02, cloud rig 46990435020: B's first 1h press 920 - 1,522 ms in 4 of 4 runs, a refused flip that fetched
+  // and loaded 1h's history inside the press) ...AND ITS INTRADAY HISTORIES TOO (`keep`). They went out on the dwell's
+  // signal, which every timeframe press aborts: a walk 5m -> 15m -> 30m -> 1h ~2.4 s apart dropped 1h's lake prime at each
+  // press. They ride the symbol's signal now, at the NORMAL lane (a warm device read, the lake prime, never `urgent`, not
+  // counted against OWN_URGENT_MAX), one per key at a time (`_keptOut`). A press asks nothing new; leaving the symbol
+  // aborts them, their pieces included.
   function prefetchAllTimeframes(sym, { tfs = ALL_TFS, showExtended, edge = false, signal, ownSignal = null } = {}) {
     if (!sym || signal?.aborted) return
     const list = [...new Set((Array.isArray(tfs) && tfs.length ? tfs : ALL_TFS).map(String))]
     // (2026-12-01) `edge: 'tail'`: each timeframe's TAIL page in the chart's own URL (the edge's tail cache shares it), not the lake
     for (const tf of list) {
-      const own = edge === true && !!ownSignal && !isIntradayTf(normTf(tf))
+      const symbols = edge === true && !!ownSignal
+      const own = symbols && !isIntradayTf(normTf(tf))
+      const keep = symbols && !own
       prefetchBarsToIDB([sym], tf, edge
-        ? { edge: edge === 'tail' ? 'tail' : true, showExtended, signal: own ? ownSignal : signal, warmers: false, own }
+        ? { edge: edge === 'tail' ? 'tail' : true, showExtended, signal: symbols ? ownSignal : signal, warmers: false, own, keep }
         : { dwell: true, showExtended })
     }
   }

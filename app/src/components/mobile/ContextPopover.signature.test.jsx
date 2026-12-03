@@ -109,9 +109,31 @@ test('CSS: gold is flat var(--ut-gold), hover-only on the desktop menu, never on
   // the white ✓ is StockChart's `.sigCheck` now (the caller draws it; Notebook first-open bytes)
   expect(CSS).toMatch(/\.signature \.item\[aria-checked="true"\] \.label[^{]*\{ font-weight: 600; \}/)
   // the desktop panel is the chart right-click menu's (`.chartCtxMenu`): #111214, 1px #383b41, radius 10, padding 5
-  expect(CSS).toMatch(/\.menu\.signature:not\(:has\(\[data-legend-head="readout"\]\)\) \{[^}]*background: #111214; border: 1px solid #383b41; border-radius: 10px; padding: 5px/)
+  // (2026-12-02) `.sigFlat` = signature without a readout header, a class the component sets (`readoutHead`), never a :has()
+  expect(CSS).toMatch(/\.menu\.signature\.sigFlat \{[^}]*background: #111214; border: 1px solid #383b41; border-radius: 10px; padding: 5px/)
   const label = CSS.match(/\.groupLabel \{[^}]*\}/)[0]
   expect(label).toMatch(/text-transform: none/)
   expect(label).not.toMatch(/uppercase/)
   expect(CSS).not.toMatch(/gradient\([^)]*ut-gold/)
+})
+
+// (2026-12-02) the fixed-dark panel is keyed by a CLASS the component sets, not by `:not(:has([data-legend-head="readout"]))`:
+// that rule's `.icon > *` made the document's shared :has() set restyle whole subtrees (styles/hasNoTypeOnRight.test.js).
+test('signature without a readout header carries sigFlat; with `readoutHead` it does not; without signature, neither', () => {
+  const { unmount } = render(<ContextPopover open signature onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
+  expect(screen.getByRole('menu').className).toMatch(/sigFlat/)
+  unmount()
+  const r2 = render(<ContextPopover open signature readoutHead onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
+  expect(screen.getByRole('menu').className).toMatch(/signature/)
+  expect(screen.getByRole('menu').className).not.toMatch(/sigFlat/)
+  r2.unmount()
+  render(<ContextPopover open onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
+  expect(screen.getByRole('menu').className).not.toMatch(/sigFlat/)
+})
+
+test('`titleClassName` lands on the desktop title row, beside its own class', () => {
+  render(<ContextPopover open title="Columns" titleClassName="srTitleX" onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
+  const t = screen.getByText('Columns')
+  expect(t.className).toMatch(/srTitleX/)
+  expect(t.className).toMatch(/menuTitle/)
 })

@@ -12189,6 +12189,26 @@ function StockChartBody({
   // report names comes from the committed updateChart.
   const reportAnchorRef = useRef(null)
   useLayoutEffect(() => { reportAnchorRef.current = _anchorBox ? `${anchorDate}|${anchorWidth}` : null })
+  // ⭐ (#3722 delta review, N1) A DATE-ONLY RE-FRAME REPORTS LIKE A PASS. On D/W/M the rows do not change with the date and
+  // updateChart does not depend on it, so a re-target that moves ONLY the date (the other layers sent to the widget's
+  // date after a date flip, a draft dd1 -> dd2 on the same row) ran no pass and sent no report: the layer stayed
+  // 'shadow-unreported' at the new date until a data pass, indefinitely after hours. The anchor effect below re-frames
+  // it, then reports the committed pass again under the committed date: the same symbol, timeframe, session and the very
+  // bars it drew. A split pass still applying is applied first (its report, at the date its pass committed, then this
+  // one); never when the rows on screen are not the ones the last report named (a pass is coming, and reports).
+  const lastLayerReportRef = useRef(null)
+  const reReportAtAnchor = () => {
+    if (!layerPaint) return
+    if (splitApplyRef.current) { try { splitApplyRef.current.flush() } catch { /* the pass's own */ } }
+    const last = lastLayerReportRef.current
+    if (!last) return
+    if (last.bars !== __heavy.committed.bars) return   // (a key's rows: the same array names the same symbol and timeframe)
+    const anchor = reportAnchorRef.current
+    if (last.anchor === anchor) return
+    const report = { ...last, anchor }
+    lastLayerReportRef.current = report
+    try { layerPaint(report) } catch { /* a proof never costs a paint */ }
+  }
 
   // THE RULE: while an anchor bar exists and the user has not taken the view over, the
   // anchor frame wins everywhere the chart would otherwise auto-frame. userViewMovedRef
@@ -12302,7 +12322,7 @@ function StockChartBody({
       // it: kept (re-framing would snap the right edge to the day's last bar, up to a session on intraday)
       if (anchorFromView && userViewMovedRef.current) return
       userViewMovedRef.current = false
-      applyAnchorFrame(chart)
+      if (applyAnchorFrame(chart)) reReportAtAnchor()
       return
     }
     if (!prev) return   // never anchored → nothing to restore
@@ -12318,6 +12338,7 @@ function StockChartBody({
       { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
         plotWidthPx: plotWidthOf(chart, containerRef.current) })
     try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { /* mid-load */ }
+    reReportAtAnchor()
   }, [_anchorKey, anchorIdx, filteredBars, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride])  // eslint-disable-line react-hooks/exhaustive-deps -- anchorDate is in _anchorKey
 
   // (owner, 2026-11-27) THE DATE BOX'S ANCHOR BEFORE THE LOADED ROWS: ask for the whole history (D/W/M: their full depth
@@ -12739,7 +12760,8 @@ function StockChartBody({
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
         anchor: reportAnchorRef.current }
-      return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
+      // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
+      return () => { lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
     })()
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
@@ -21564,6 +21586,9 @@ function StockChartBody({
             width={menuWidth}
             dense
             signature  /* UCT Signature on the menu AND the Display in page (owner 11-17) */
+            /* the page holds the READOUT header (`data-legend-head="readout"`) exactly when this is true: every page but
+               Display in renders LegendMenuHeader with `readout={readoutMenu}`; Display in renders only the marker */
+            readoutHead={readoutMenu && chipPage !== 'move'}
             /* ⛔ NO HEADER ON THE DISPLAY-IN PAGE. That page already opens with a
                back row carrying the label, and a second copy of the name directly
                above it reads as a bug.
