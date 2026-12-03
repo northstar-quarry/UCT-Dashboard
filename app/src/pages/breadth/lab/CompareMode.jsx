@@ -6,6 +6,7 @@
  * side-by-side table of the readings on day 0 and what followed.
  */
 import { useMemo, useState } from 'react'
+import Input from '../../../components/ui/Input'
 import { Card, sig } from '../signature/sigKit'
 import { fmtDay } from '../signature/sigFormat'
 import { useChartChrome } from '../v2/BreadthChartsV2'
@@ -76,7 +77,7 @@ export default function CompareMode({ dates, setDates }) {
           <div className={styles.empty}>
             Pick periods to compare from <b>Find precedents</b> or the <b>Regime map</b>, or add a date here.
             <div className={styles.chips} style={{ justifyContent: 'center', marginTop: 12 }}>
-              <input type="date" className={styles.dateInput} value={adding} min="2008-01-02" aria-label="Add a date"
+              <Input type="date" className={styles.dateInput} value={adding} min="2008-01-02" aria-label="Add a date"
                 onChange={e => setAdding(e.target.value)} data-testid="lab-compare-date" />
               <button type="button" className={styles.addBtn} onClick={add} disabled={!adding || !hist.dates.length}>Add</button>
             </div>
@@ -102,7 +103,7 @@ export default function CompareMode({ dates, setDates }) {
         {dates.length < MAX_PERIODS && (
           <label className={styles.addDate}>
             + Add a date
-            <input type="date" className={styles.dateInput} value={adding} min="2008-01-02" aria-label="Add a date"
+            <Input type="date" className={styles.dateInput} value={adding} min="2008-01-02" aria-label="Add a date"
               onChange={e => setAdding(e.target.value)} data-testid="lab-compare-date" />
             {adding && <button type="button" className={styles.addBtn} onClick={add}>Add</button>}
           </label>

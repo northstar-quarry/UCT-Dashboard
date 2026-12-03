@@ -7,7 +7,7 @@
 
 .status { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .pulse { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ink-faint); }
-.pulse[data-kind='live'] { background: var(--br-up); animation: liveBeat 2s ease-out infinite; }
+.pulse[data-kind='live'] { background: var(--br-up); animation: liveBeat 2s ease-out 4; }   /* a few beats, not endless */
 @keyframes liveBeat {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--br-up) 55%, transparent); }
   70% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--br-up) 0%, transparent); }

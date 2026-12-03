@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { guardEscape } from '../escapeGuard'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import { createPortal } from 'react-dom'
 import styles from './InfoDot.module.css'
 
@@ -47,19 +49,21 @@ export default function InfoDot({ title, children, label, className = '', face =
   useEffect(() => {
     if (!open) return undefined
     const onDown = e => { if (!pop.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus() } }
     const onMove = () => place()
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
     window.addEventListener('resize', onMove)
     window.addEventListener('scroll', onMove, true)
     return () => {
       document.removeEventListener('mousedown', onDown, true)
-      document.removeEventListener('keydown', onKey)
       window.removeEventListener('resize', onMove)
       window.removeEventListener('scroll', onMove, true)
     }
   }, [open, place])
+  // Escape closes it and returns focus to the dot (through the shortcut registry, TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try { return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => { setOpen(false); btn.current?.focus() }) }) } catch { return undefined }
+  }, [open])
 
   return (
     <>

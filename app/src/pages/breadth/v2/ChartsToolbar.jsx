@@ -9,7 +9,10 @@
  * range underline.
  */
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import Input from '../../../components/ui/Input'
+import { guardEscape } from '../escapeGuard'
 import { sig, Chevron } from '../signature/sigKit'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import Checkbox from '../../../components/ui/Checkbox'
 import styles from './BreadthChartsV2.module.css'
 
@@ -23,17 +26,13 @@ export function Popover({ label, ariaLabel, title, align = 'left', testId, panel
   useEffect(() => {
     if (!open) return undefined
     const onDown = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false) }
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      btn.current?.focus?.()
-    }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown, true)
-      document.removeEventListener('keydown', onKey)
-    }
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open])
+  // Escape closes the menu and returns focus to its button (through the shortcut registry, TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try { return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => { setOpen(false); btn.current?.focus?.() }) }) } catch { return undefined }
   }, [open])
   return (
     <div className={`${sig.popWrap} ${className}`} ref={wrap}>
@@ -90,7 +89,7 @@ function SaveViewForm({ onSave, onDone }) {
   }
   return (
     <form className={styles.saveForm} onSubmit={submit}>
-      <input
+      <Input
         className={styles.saveInput}
         value={name}
         maxLength={40}

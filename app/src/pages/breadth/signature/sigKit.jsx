@@ -10,6 +10,8 @@
  *   <DisplayMenu label>  a soft button opening a small popover (holds CheckRows)
  */
 import { useEffect, useRef, useState } from 'react'
+import { guardEscape } from '../escapeGuard'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import s from './sig.module.css'
 
 export const sig = s
@@ -102,10 +104,13 @@ export function DisplayMenu({ label = 'Display', children, ariaLabel }) {
   useEffect(() => {
     if (!open) return undefined
     const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open])
+  // Escape, through the shortcut registry (TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try { return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => setOpen(false)) }) } catch { return undefined }
   }, [open])
   return (
     <div className={s.popWrap} ref={ref}>

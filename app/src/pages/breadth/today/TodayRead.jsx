@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { guardEscape } from '../escapeGuard'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import useSWR from 'swr'
 import { composeRead } from '../views/theRead'
 import { splitFigures } from '../views/theReadFigures'
@@ -85,10 +87,13 @@ function CompactRead({ items, windowLength }) {
   useEffect(() => {
     if (!open) return undefined
     const onDown = e => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open])
+  // Escape, through the shortcut registry (TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try { return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => setOpen(false)) }) } catch { return undefined }
   }, [open])
   return (
     <div className={styles.readCompact} data-testid="the-read" ref={ref}>
@@ -127,10 +132,13 @@ function ReadButton({ items, windowLength }) {
   useEffect(() => {
     if (!open) return undefined
     const onDown = e => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open])
+  // Escape, through the shortcut registry (TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try { return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => setOpen(false)) }) } catch { return undefined }
   }, [open])
   return (
     <div className={styles.readButtonWrap} data-testid="the-read" ref={ref}>

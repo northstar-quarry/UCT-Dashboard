@@ -1,5 +1,6 @@
 /** Small shared pieces of the Breadth Lab's modes. */
 import ReactECharts from 'echarts-for-react'
+import Select from '../../../components/ui/Select'
 import { MEASURES } from './labMath'
 import { HORIZONS } from './labMath'
 import { UnderlineTabs } from '../signature/sigKit'
@@ -18,14 +19,14 @@ const GROUPS = [...new Set(MEASURES.map(m => m.group))]
 
 export function MeasureSelect({ value, onChange, label, testId, className = '' }) {
   return (
-    <select className={`${styles.select} ${className}`} value={value} aria-label={label}
+    <Select className={`${styles.select} ${className}`} value={value} aria-label={label}
       onChange={e => onChange(e.target.value)} data-testid={testId}>
       {GROUPS.map(g => (
         <optgroup key={g} label={g}>
           {MEASURES.filter(m => m.group === g).map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
         </optgroup>
       ))}
-    </select>
+    </Select>
   )
 }
 

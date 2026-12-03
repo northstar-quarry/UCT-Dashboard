@@ -134,7 +134,7 @@
 .tipHalo { fill: var(--bg-surface); }
 .tag { stroke-width: 1; }
 .tagText { font: 600 11px/1 var(--font-sans); fill: var(--text-bright); font-variant-numeric: tabular-nums; }
-.pulse { transform-box: fill-box; transform-origin: center; animation: tipBeat 2.4s ease-out infinite; opacity: .35; }
+.pulse { transform-box: fill-box; transform-origin: center; animation: tipBeat 2.4s ease-out 4; opacity: .35; }   /* a few beats, not endless (styles/endlessAnimations.test.js) */
 @keyframes tipBeat {
   0% { transform: scale(1); opacity: .35; }
   70% { transform: scale(2); opacity: 0; }
@@ -284,10 +284,11 @@
 .change { align-items: center; line-height: 1; gap: 3px; }
 .arrow { top: 0; font-size: 8.5px; }
 .head > .actions { height: 26px; margin-top: 0; margin-right: -6px; align-items: center; gap: 0; }
-.head > .actions > * { opacity: 0; transition: opacity .12s ease; }
-.panel:hover .head > .actions > *, .panel:focus-within .head > .actions > *,
-.head > .actions > :has([aria-expanded='true'], [data-open]) { opacity: 1; }
-@media (hover: none) { .head > .actions > * { opacity: 1; } }
+/* the camera / ⋯ fade as ONE group (2026-12-03: no `:hover … > *` restyling a subtree, no untyped :has()) */
+.head > .actions { opacity: 0; transition: opacity .12s ease; }
+.panel:hover .head > .actions, .panel:focus-within .head > .actions,
+.head > .actions:has([aria-expanded='true'], [data-open]) { opacity: 1; }
+@media (hover: none) { .head > .actions { opacity: 1; } }
 .head > .actions .iconAction { width: 26px; height: 26px; }
 
 /* (owner 2026-12-02, experiment) the reading beside the name on the title line: name ▾ · value · ▲ change */

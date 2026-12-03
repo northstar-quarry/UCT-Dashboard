@@ -45,12 +45,12 @@
   background: var(--bg); border: 1px solid var(--border-accent, var(--border));
   box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
   font: 500 12px/1.2 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums;
-  opacity: 0; visibility: hidden; transition: opacity .1s;
+  opacity: 0; transition: opacity .1s;   /* opacity alone: pointer-events is already none (a chart rail keeps that property to the charts) */
 }
 .tipLeft::after { left: auto; right: -4px; transform: none; }
 .tipRight::after { left: -4px; transform: none; }
 :global([data-theme='light']) .dot::after { background: var(--bg-elevated); }
-.dot:hover::after, .dot:focus-visible::after { opacity: 1; visibility: visible; }
+.dot:hover::after, .dot:focus-visible::after { opacity: 1; }
 
 .axisLabels { position: relative; height: 18px; margin-top: 2px; font: 500 11.5px/1.4 var(--font-sans); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .axisEnd { position: absolute; top: 0; }

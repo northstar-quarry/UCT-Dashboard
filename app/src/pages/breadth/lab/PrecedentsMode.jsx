@@ -7,6 +7,9 @@
  * against any day, the path lined up on day 0, and a table to pick episodes to compare.
  */
 import { useEffect, useMemo, useState } from 'react'
+import Input from '../../../components/ui/Input'
+import Select from '../../../components/ui/Select'
+import Checkbox from '../../../components/ui/Checkbox'
 import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { Card, sig } from '../signature/sigKit'
@@ -131,12 +134,12 @@ export default function PrecedentsMode({ horizonKey, setHorizonKey, onCompare })
               Like today
             </button>
             {signalChoices.length > 0 && (
-              <select className={`${styles.select} ${styles.signalPick} ${signal ? styles.signalOn : ''}`} value={signal?.key ?? ''}
+              <Select className={`${styles.select} ${styles.signalPick} ${signal ? styles.signalOn : ''}`} value={signal?.key ?? ''}
                 aria-label="A ledger signal" data-testid="lab-signal-pick"
                 onChange={e => { const ev = signalChoices.find(x => x.key === e.target.value); if (ev) pickSignal(ev); else setSignal(null) }}>
                 <option value="">Ledger signal…</option>
                 {signalChoices.map(ev => <option key={ev.key} value={ev.key}>{ev.label} · {ev.occurrences} times</option>)}
-              </select>
+              </Select>
             )}
           </div>
         </div>
@@ -165,21 +168,21 @@ export default function PrecedentsMode({ horizonKey, setHorizonKey, onCompare })
             {conditions.length > 1 && (
               <label>
                 All true
-                <select className={styles.select} value={within} onChange={e => setStudy(s => ({ ...s, within: Number(e.target.value) }))}
+                <Select className={styles.select} value={within} onChange={e => setStudy(s => ({ ...s, within: Number(e.target.value) }))}
                   aria-label="When the conditions must be true" data-testid="lab-within">
                   <option value={0}>on the same day</option>
                   <option value={5}>within 5 sessions</option>
                   <option value={10}>within 10 sessions</option>
                   <option value={20}>within 20 sessions</option>
-                </select>
+                </Select>
               </label>
             )}
             <label>
               Count a run once, then wait
-              <select className={styles.select} value={gap} onChange={e => setStudy(s => ({ ...s, gap: Number(e.target.value) }))}
+              <Select className={styles.select} value={gap} onChange={e => setStudy(s => ({ ...s, gap: Number(e.target.value) }))}
                 aria-label="Sessions between episodes" data-testid="lab-gap">
                 {[5, 10, 20, 40, 60].map(g => <option key={g} value={g}>{g} sessions</option>)}
-              </select>
+              </Select>
             </label>
             <span className={styles.optionsNote}>Returns are measured on the S&amp;P 500</span>
           </div>
@@ -248,7 +251,7 @@ export default function PrecedentsMode({ horizonKey, setHorizonKey, onCompare })
                   <tbody>
                     {rows.map(i => (
                       <tr key={i} className={picked === i ? styles.rowPicked : ''} data-testid={`lab-episode-${hist.dates[i]}`}>
-                        <td className={styles.checkCol}><input type="checkbox" className={styles.check} checked={chosen.has(i)} onChange={() => toggleChosen(i)}
+                        <td className={styles.checkCol}><Checkbox type="checkbox" className={styles.check} checked={chosen.has(i)} onChange={() => toggleChosen(i)}
                           aria-label={`Compare ${fmtDay(hist.dates[i])}`} /></td>
                         <th scope="row">
                           <button type="button" className={styles.rowBtn} onClick={() => setPicked(p => (p === i ? null : i))}
@@ -299,15 +302,15 @@ function ConditionRow({ k, cond, values, onChange, onRemove }) {
     <div className={styles.cond} data-testid={`lab-cond-${k}`}>
       <span className={styles.and}>{k === 0 ? 'When' : 'and'}</span>
       <MeasureSelect value={cond.measure} onChange={m => onChange({ measure: m })} label="Measure" testId={`lab-cond-measure-${k}`} />
-      <select className={styles.select} value={op} onChange={e => onChange({ op: e.target.value })} aria-label="Test" data-testid={`lab-cond-op-${k}`}>
+      <Select className={styles.select} value={op} onChange={e => onChange({ op: e.target.value })} aria-label="Test" data-testid={`lab-cond-op-${k}`}>
         {OPS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-      </select>
-      <input type="number" className={styles.num} value={cond.value} step="any" aria-label="Value"
+      </Select>
+      <Input type="number" className={styles.num} value={cond.value} step="any" aria-label="Value"
         onChange={e => onChange({ value: e.target.value === '' ? '' : Number(e.target.value) })} data-testid={`lab-cond-value-${k}`} />
       {op === 'between' && (
         <>
           <span className={styles.condMeta}>and</span>
-          <input type="number" className={styles.num} value={cond.value2 ?? ''} step="any" aria-label="Second value"
+          <Input type="number" className={styles.num} value={cond.value2 ?? ''} step="any" aria-label="Second value"
             onChange={e => onChange({ value2: e.target.value === '' ? '' : Number(e.target.value) })} />
         </>
       )}

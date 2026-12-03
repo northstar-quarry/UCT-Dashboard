@@ -3621,6 +3621,16 @@
       "last_changed": "never set",
       "note": "The repeat-visit board snapshot's build default (app/src/lib/boardSnapshot.js boardSnapshotEnabled, read AFTER localStorage `uct.boardSnapshot`, '1' on / '0' off, which wins). '1' lets a returning member's /charts render its first frame from the board this device last saw stored for that member (uct.boardSnapshot.v1, never another member's, nothing written from it) and arms the early-paint proof rule of the charts' saved copies (data/barStore/earlyPaint.js, #3364). Unset or anything else: off. Deleting the record (sign-out, another member, the signed-in mark cleared) runs either way."
     },
+    "VITE_BREADTH_DEMO": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-03, #3825)",
+      "last_changed": "never set",
+      "note": "DEV-ONLY, never set on Railway: the Breadth section's synthetic demo data and the replay of a captured day on localhost (app/src/dev/breadthDemo). main.jsx imports it only under `import.meta.env.DEV && VITE_BREADTH_DEMO === '1'`, so a production build never contains the module; the ARG exists because the build-args rail requires every VITE_* the frontend reads to be declared."
+    },
     "VITE_CHART_CONFLATION": {
       "status": "dark",
       "where": [],

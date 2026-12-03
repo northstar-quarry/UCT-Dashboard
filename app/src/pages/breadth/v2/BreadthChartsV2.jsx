@@ -33,6 +33,8 @@
  *     a stats rail for the window in view, saved views, PNG / CSV export.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { registerShortcuts } from '../../command/shortcutRegistry'
+import { modalLayerOpen } from '../../../lib/topLayer'
 import ReactECharts from 'echarts-for-react'
 import UIcon from '../../../components/ui/UIcon'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
@@ -588,6 +590,7 @@ export default function BreadthChartsV2({ keys, from, to }) {
   const [measure, setMeasure] = useState(null)
   const [measureMode, setMeasureMode] = useState(false)
   const measureModeRef = useRef(false)
+  const panRef = useRef(() => {})        // the chart's drag-to-pan switch, for the registered Shift keys
   const bandRef = useRef(null)
   // a click on a signal's rule opens the inspector at that firing (set in an effect: never written during render)
   const onEventClickRef = useRef(null)
@@ -870,21 +873,23 @@ export default function BreadthChartsV2({ keys, from, to }) {
     const setPan = (on) => {
       getChart()?.setOption({ dataZoom: [{ id: 'dz-inside', moveOnMouseMove: on }] }, { lazyUpdate: true })
     }
-    const down = (e) => {
-      if (e.key === 'Shift' && !measureModeRef.current) setPan(false)
-      if (e.key === 'Escape') setMeasure(null)
-    }
-    const up = (e) => { if (e.key === 'Shift' && !measureModeRef.current) setPan(true) }
+    panRef.current = setPan
     const blur = () => { if (!measureModeRef.current) setPan(true) }
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
     window.addEventListener('blur', blur)
-    return () => {
-      window.removeEventListener('keydown', down)
-      window.removeEventListener('keyup', up)
-      window.removeEventListener('blur', blur)
-    }
+    return () => window.removeEventListener('blur', blur)
   }, [measureMode])
+  // the keys through the shortcut registry (TERM-063): Shift held pauses drag-to-pan, released resumes; Escape clears
+  useEffect(() => {
+    try {
+      return registerShortcuts({
+        'breadth.chartsMeasureKeys': (e) => {
+          if (e?.key === 'Shift' && !measureModeRef.current) panRef.current(false)
+          if (e?.key === 'Escape' && !modalLayerOpen()) setMeasure(null)
+        },
+        'breadth.chartsPanRelease': () => { if (!measureModeRef.current) panRef.current(true) },
+      })
+    } catch { return undefined }
+  }, [])
 
 
   // The signals drawn: those marked, plus the one the inspector is showing (FTD rides the Display toggle when on).

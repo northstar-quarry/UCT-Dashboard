@@ -211,14 +211,14 @@ function WhatFollowed({ composite, bars, loading }) {
         <div className={styles.empty}>{waiting ? 'Loading…' : 'Not enough history yet.'}</div>
       ) : (
         <>
-          <table className={`${sig.table} ${styles.followTable}`}>
+          <table className={`${sig.table} ${styles.followTable}`} aria-label="What followed past readings like this one">
             <thead>
               <tr>
-                <th>Composite</th>
-                <th className={sig.num}>Weeks</th>
-                <th className={sig.num}>1 month</th>
-                <th className={sig.num}>3 months</th>
-                <th className={sig.num} title="Share of 3-month windows that ended higher">Higher</th>
+                <th scope="col">Composite</th>
+                <th scope="col" className={sig.num}>Weeks</th>
+                <th scope="col" className={sig.num}>1 month</th>
+                <th scope="col" className={sig.num}>3 months</th>
+                <th scope="col" className={sig.num} title="Share of 3-month windows that ended higher">Higher</th>
               </tr>
             </thead>
             <tbody>

@@ -1,4 +1,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import Input from '../../../components/ui/Input'
+import { guardEscape } from '../escapeGuard'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../../components/chart/ColorPanel'
 import { PORTAL_POPUP_ATTR } from '../../../components/chart/ColorPicker'
@@ -480,14 +483,15 @@ function PanelSettings({ panel, def, series, opts, onPatch, lineIsSingle, onRemo
       setOpen(false)
       setPicking(null)
     }
-    const onKey = e => {
-      if (e.key !== 'Escape') return
-      if (picking) { setPicking(null); return }
-      setOpen(false)
-    }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open, picking])
+  // Escape steps back out of the color picker first, then closes the menu (through the shortcut registry, TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try {
+      return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => { if (picking) setPicking(null); else setOpen(false) }) })
+    } catch { return undefined }
   }, [open, picking])
 
   const PANEL_W = 254
@@ -546,7 +550,7 @@ function PanelSettings({ panel, def, series, opts, onPatch, lineIsSingle, onRemo
       {open && (
         <div className={`${sig.pop} ${styles.settings}`} role="menu" aria-label="Chart settings" data-testid="panel-settings">
           <label className={sig.popLabel} htmlFor={`${def.id}-title`}>Title</label>
-          <input id={`${def.id}-title`} className={styles.titleInput} type="text" maxLength={TITLE_MAX}
+          <Input id={`${def.id}-title`} className={styles.titleInput} type="text" maxLength={TITLE_MAX}
                  placeholder="Optional, shown before the metric" value={panel.title ?? ''}
                  onChange={e => onPatch(p => ({ ...p, title: e.target.value }))} />
           {colorRows.length > 0 && <div className={sig.popLabel}>Line color</div>}

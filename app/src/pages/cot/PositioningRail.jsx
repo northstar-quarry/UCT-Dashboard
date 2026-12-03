@@ -122,10 +122,10 @@ function Precedents({ analogs, proxy, symbol }) {
         <table className={`${sig.table} ${styles.railTable}`} aria-label="Precedents">
           <thead>
             <tr>
-              <th>After</th>
-              <th>Went {verb}</th>
-              <th className={sig.num}>Median</th>
-              <th className={sig.num}>Worst</th>
+              <th scope="col">After</th>
+              <th scope="col">Went {verb}</th>
+              <th scope="col" className={sig.num}>Median</th>
+              <th scope="col" className={sig.num}>Worst</th>
             </tr>
           </thead>
           <tbody>
@@ -273,11 +273,11 @@ const PositioningRail = forwardRef(function PositioningRail(
         <table className={`${sig.table} ${styles.railTable}`} role="table" aria-label="Net positioning by trader group">
           <thead>
             <tr>
-              <th>Group</th>
-              <th className={sig.num}>Net</th>
-              <th className={sig.num}>WoW</th>
-              <th className={sig.num}>% OI</th>
-              <th className={sig.num} title="Where this week sits inside the group's own 3-year range (0 = max short, 100 = max long)">3Y index</th>
+              <th scope="col">Group</th>
+              <th scope="col" className={sig.num}>Net</th>
+              <th scope="col" className={sig.num}>WoW</th>
+              <th scope="col" className={sig.num}>% OI</th>
+              <th scope="col" className={sig.num} title="Where this week sits inside the group's own 3-year range (0 = max short, 100 = max long)">3Y index</th>
             </tr>
           </thead>
           <tbody>

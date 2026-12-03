@@ -88,7 +88,7 @@ import {
 // Lane plumbing the chart imports from the same module — re-exported unchanged so one import
 // line can be swapped wholesale.
 export {
-  _packStillIngesting, joinPendingBars, setPrefetchShowExtended, barsBeforeUrl, barsLaneRequest,
+  _packStillIngesting, _url, joinPendingBars, setPrefetchShowExtended, barsBeforeUrl, barsLaneRequest,
   URGENT_MAX_PER_CALL, GRID_WARM_TFS, listPrewarmDisabled,
   // ⭐ ONE REGISTRY OF COMPANION WARMERS (2026-11-12): a lane with its own per-symbol data (the
   // server-computed indicator columns) registers with the legacy module and is told the symbols

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { guardEscape } from '../escapeGuard'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import useSWR from 'swr'
 import { composeRead } from '../views/theRead'
 import { analoguesKey, attributionKey } from '../views/breadthEndpoints'
@@ -27,10 +29,13 @@ export default function TodayBrief({ rows = [], ladderMetrics = [], phase = null
   useEffect(() => {
     if (!open) return undefined
     const onDown = e => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open])
+  // Escape, through the shortcut registry (TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try { return registerShortcuts({ 'breadth.popoverEscape': guardEscape(() => setOpen(false)) }) } catch { return undefined }
   }, [open])
 
   const seeSignals = () => {

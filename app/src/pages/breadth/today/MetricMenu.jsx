@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { guardEscape } from '../escapeGuard'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import { createPortal } from 'react-dom'
 import cm from '../../../components/chart/ChoiceMenu.module.css'
 import { MONITOR_UNIVERSES } from '../monitorUniverses'
@@ -51,10 +53,15 @@ export function PopList({ sections, value, onChange, ariaLabel, buttonLabel, but
       if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return
       setOpen(false)
     }
-    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btnRef.current?.focus?.() } }
     doc.addEventListener('mousedown', onDown, true)
-    doc.addEventListener('keydown', onKey)
-    return () => { doc.removeEventListener('mousedown', onDown, true); doc.removeEventListener('keydown', onKey) }
+    return () => doc.removeEventListener('mousedown', onDown, true)
+  }, [open])
+  // Escape closes the menu and returns focus to its button (through the shortcut registry, TERM-063)
+  useEffect(() => {
+    if (!open) return undefined
+    try {
+      return registerShortcuts({ 'breadth.popoverEscape': guardEscape(e => { e?.stopPropagation?.(); setOpen(false); btnRef.current?.focus?.() }) })
+    } catch { return undefined }
   }, [open])
 
   const pick = o => {

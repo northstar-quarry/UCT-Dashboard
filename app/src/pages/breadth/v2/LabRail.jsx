@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Input from '../../../components/ui/Input'
 import { RARE_SIGNALS } from './signalMarkers'
 import { headlineValue } from './questions'
 import styles from './LabRail.module.css'
@@ -69,7 +70,7 @@ export default function LabRail({
             <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
-          <input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a signal or study"
+          <Input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a signal or study"
                  aria-label="Find a signal or study" />
         </label>
         <button type="button" className={styles.close} onClick={onClose} aria-label="Hide the library" title="Hide the library">

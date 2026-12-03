@@ -121,6 +121,10 @@ const HAND_TYPED_BASELINE = [
   // The DEV-ONLY pane-identity browser harness (app/pane-harness.html), never a member
   // route: it reads ?sym=/?legend= to set up a LOCAL test chart, not a /charts deep link.
   'testing/panes/paneHarness.jsx',
+  // The DEV-ONLY Breadth demo / replay (app/src/dev/breadthDemo, loaded only under import.meta.env.DEV): it answers
+  // intercepted /api/bars and /api/breadth-monitor REQUEST urls (`?tf=`, `?date=`) as a stand-in server, never a
+  // page's /charts deep link.
+  'dev/breadthDemo/handlers.js',
   // A headless renderer for the Discord/bot image path — a different door by design.
   'pages/ChartRender.jsx',
   // /trader-archive moved into The Desk (2026-10-28). The redirect reads ?sym once to carry an
