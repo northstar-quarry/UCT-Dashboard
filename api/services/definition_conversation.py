@@ -6925,6 +6925,37 @@ def customises_presentation(message: Any) -> bool:
     return isinstance(message, str) and bool(_PRESENTATION_WORDS.search(message))
 
 
+#: ⭐⭐ (2026-12-02, variety set, a sealed run) A COMPOUND ASK IS NOT THE BUILT-IN. "<built-in> with <part> and <part>" was
+#: answered by the name gate with the stock built-in, which draws none of the parts asked for. The built-in route is for
+#: a request the built-in covers WHOLE: its bare name, its settings numbers, a placement. A PART JOINED TO THE NAME ("with
+#: a signal line and arrows on the crosses") makes it the member's own build: no offer, and the script turn builds it,
+#: starting from the built-in's formula where UCT holds one (`customised_built_in`, as for a changed look).
+#: ⛔ READ ONLY THE WORDS ABOUT THE PART: a joining word, then (past at most three words: an article, a number, an
+#: adjective) a part noun from the closed list below. A part the built-in's own name or setting already names ("ATR
+#: Bands with 2 bands", "Session VWAP with its bands") is the built-in's own and keeps the route.
+_PART_JOINER = r"\b(?:with|plus|and|also|along\s+with|together\s+with|including)\s+"
+_PART_NOUN = (r"(?:signal\s+lines?|signals?|arrows?|markers?|alerts?|labels?|cross(?:es|overs?)?|mid\s*lines?|"
+              r"middle\s+lines?|moving\s+averages?|averages?|emas?|smas?|bands?|channels?|clouds?|fills?|shading|"
+              r"backgrounds?|tables?|dots?|histograms?|divergences?|levels?|zones?|thresholds?|highlights?|"
+              r"trend\s*lines?)")
+_COMPOUND_PART = re.compile(_PART_JOINER + r"(?:[\w.%/-]+\s+){0,3}?(" + _PART_NOUN + r")\b", re.I)
+
+
+def asks_more_than_built_in(message: Any, entry: Any) -> bool:
+    """Does the request join a PART to a built-in's name that the built-in does not draw? (`_COMPOUND_PART`)"""
+    if not isinstance(message, str):
+        return False
+    b = named_indicators.built_in(entry) or {}
+    setting = named_indicators.built_in_setting(entry) or {}
+    own = " ".join(str(x) for x in ((entry or {}).get("name"), b.get("name"), setting.get("label")) if x).lower()
+    own_stems = {w.rstrip("s") for w in re.findall(r"[a-z]+", own)}
+    for m in _COMPOUND_PART.finditer(message):
+        stems = {w.rstrip("s") for w in re.findall(r"[a-z]+", m.group(1).lower())}
+        if not stems & own_stems:
+            return True
+    return False
+
+
 def customised_built_in(message: Any, chart: Any) -> bool:
     """A request that names one of UCT's own built-in indicators (no checked formula here) AND changes its look."""
     try:
@@ -11139,7 +11170,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             is_built_in = named_indicators.built_in(first) is not None
             # (a built-in asked for with its look changed is not offered: it is the member's own, built by the
             # script turn -- `customised_built_in`)
-            customised = is_built_in and customises_presentation(message)
+            customised = is_built_in and (customises_presentation(message)
+                                          or asks_more_than_built_in(message, first))   # (variety set) a compound ask
             return {"refusal": {"ok": False, "gate": NAMED_BUILT_IN_GATE if is_built_in else NAMED_UNCHECKED_GATE,
                                 "reason": named_indicators.their_number(message, first, False) or named_indicators.way_forward(first),
                                 "not_understood": not_understood, "unavailable": unavailable},

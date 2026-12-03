@@ -372,3 +372,33 @@ def test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol_is_sent_back(conv
     js_calls = [c for c in client.calls if c["tools"][0]["name"] == sjs.TOOL_NAME]
     assert len(js_calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert "[js:chart-symbol]" in json.dumps(js_calls[1]["messages"])
+
+
+# ── 4. a compound ask is never sent to a built-in that lacks the parts ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("words", [
+    "dollar volume with a 50 day average",
+    "bollinger %b with labels and a table",
+    "52 week high low with markers",
+    "dollar volume plus alerts on spikes",
+])
+def test_THE_FINDING_a_built_in_name_with_parts_joined_to_it_is_the_members_own_build(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is None and u.get("customised_built_in"), u   # no offer: the script turn builds it
+
+
+@pytest.mark.parametrize("words", [
+    "atr bands", "add atr bands 14 2", "ATR Bands 14 and 2", "atr bands with 2 bands", "uct rs rating in a lower pane",
+    "dollar volume",
+])
+def test_CONTROL_the_bare_name_its_numbers_its_own_parts_and_a_placement_keep_the_built_in(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is not None and not u.get("customised_built_in"), u
+
+
+def test_the_part_reader_reads_only_a_part_joined_to_the_name():
+    atr = dc.named_indicators.entry("builtin_atr_bands")
+    assert dc.asks_more_than_built_in("ATR Bands with a midline and arrows", atr)
+    assert not dc.asks_more_than_built_in("ATR Bands with 2 bands", atr)        # the built-in's own part
+    assert not dc.asks_more_than_built_in("ATR Bands 14 and 2", atr)            # numbers, no part
+    assert not dc.asks_more_than_built_in("show the ATR Bands on my chart", atr)  # no joining word

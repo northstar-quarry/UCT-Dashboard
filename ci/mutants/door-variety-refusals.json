@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "False refusals and reply fidelity found by a fresh variety set (2026-12-02, dev split): VWAP's bands are a formula from vwapAnchorDev (V042); a styled level is a constant line (V012); a second family shares a pane indicator's pane (V048); an indicator is never refused for the chart's current symbol; the false-refusal gate is soft on the last attempt and reads one clause, with controls; the script lane's reply claims only the panes, lines and levels its program declares (V144). Every rule, broken once, must turn its rail red.",
+  "about": "False refusals and reply fidelity found by a fresh variety set (2026-12-02, dev split): VWAP's bands are a formula from vwapAnchorDev (V042); a styled level is a constant line (V012); a second family shares a pane indicator's pane (V048); an indicator is never refused for the chart's current symbol; the false-refusal gate is soft on the last attempt and reads one clause, with controls; the script lane's reply claims only the panes, lines and levels its program declares (V144). Every rule, broken once, must turn its rail red. Follow-up: a compound ask ('<built-in> with <part> and <part>') is the member's own build, never the built-in (class 4); a follow-up that only removes outputs keeps a library indicator's title (class 3).",
   "mutants": [
     {
       "id": "VR-1",
@@ -145,6 +145,42 @@
       "to": "            if False:\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol",
       "expectRed": "test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol"
+    },
+    {
+      "id": "VR-17",
+      "mutant": "a compound ask goes to the built-in again (class 4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            customised = is_built_in and (customises_presentation(message)\n                                          or asks_more_than_built_in(message, first))",
+      "to": "            customised = is_built_in and (customises_presentation(message))",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_built_in_name_with_parts",
+      "expectRed": "test_THE_FINDING_a_built_in_name_with_parts"
+    },
+    {
+      "id": "VR-18",
+      "mutant": "a part the built-in already draws is read as a new part",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not stems & own_stems:\n            return True\n",
+      "to": "        if True:\n            return True\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name",
+      "expectRed": "test_CONTROL_the_bare_name"
+    },
+    {
+      "id": "VR-19",
+      "mutant": "a removal-only follow-up loses the library title again (class 3)",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": " && !onlyRemovedOutputs(model, before) && ",
+      "to": " && ",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/libraryTitleRemoval.test.js",
+      "expectRed": "THE FINDING"
+    },
+    {
+      "id": "VR-20",
+      "mutant": "an edit of the maths keeps the library title (the 2026-11-18 ruling broken)",
+      "file": "app/src/components/chart/builder/authoring/derivedName.js",
+      "from": "  return rows.length > 0 && rows.every(",
+      "to": "  return true || rows.every(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/libraryTitleRemoval.test.js",
+      "expectRed": "CONTROL: an edit of the maths"
     }
   ]
 }
