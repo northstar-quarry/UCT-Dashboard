@@ -230,6 +230,13 @@ import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/sc
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
+/** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol; and how long after
+ *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
+export const ROW_HOVER_REST_MS = 80
+export const ROW_HOVER_KEY_QUIET_MS = 1000
+let _lastKeyAt = -Infinity
+if (typeof window !== 'undefined') window.addEventListener('keydown', () => { _lastKeyAt = performance.now() }, true)
+const msSinceKey = () => performance.now() - _lastKeyAt
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -557,7 +564,7 @@ const WatchRow = React.memo(function WatchRow({
   thesisChip = null,  // wave 13 lane 13G-2 (ruling P2) -- null while the flag/mount is held
   notable = false, intelStatus = null, intelFacts = null,
   isOwner, wlId,
-  onSelect, onToggleFlag, onIntent, onPress = null, onCtx, onAttention,
+  onSelect, onToggleFlag, onIntent, onPress = null, onHoverRest = null, onCtx, onAttention,
   // Custom-Period Sort GROUP rows (theme/sector/industry): a group row has no logo/flag,
   // an expand caret + ellipsized name, a stock-count cell, and toggles instead of selecting.
   // Member rows (a group's stocks, shown when expanded) render as normal stock rows, indented.
@@ -786,9 +793,9 @@ const WatchRow = React.memo(function WatchRow({
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
       onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
-      onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
+      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym) }}
       onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
-      onPointerLeave={() => (isGroup ? undefined : onIntent(null))}
+      onPointerLeave={() => { if (isGroup) return; onIntent(null); onHoverRest?.(null) }}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
       // Watchlists' own primary per-symbol rows, on one of the most-
@@ -3507,8 +3514,26 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
   // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
   const onRowPress = useCallback((sym) => {
+    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const cur = rowStateRef.current.hubSym
     if (sym && cur && sym !== cur) publishTypedNext(cur, sym)
+  }, [])
+  // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
+  // hidden layer ~80-120 ms before the click) A MOUSE RESTING ON A ROW (ROW_HOVER_REST_MS) names it the next symbol, as the
+  // press does, so the layer is drawn before the click. Mouse only (the row arms it on pointerenter); gone on leave or a
+  // press; ⛔ never within ROW_HOVER_KEY_QUIET_MS of a key (an arrow walk scrolls rows under a still pointer, and Chrome
+  // then hovers them: the walk's own row ahead must stay the hidden layer's).
+  const hoverRestRef = useRef(0)
+  useEffect(() => () => clearTimeout(hoverRestRef.current), [])
+  const onRowHoverRest = useCallback((sym) => {
+    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    if (!sym) return
+    hoverRestRef.current = setTimeout(() => {
+      hoverRestRef.current = 0
+      if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
+      const cur = rowStateRef.current.hubSym
+      if (cur && sym !== cur) publishTypedNext(cur, sym)
+    }, ROW_HOVER_REST_MS)
   }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
@@ -3550,7 +3575,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={selectedSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onCtx={onRowCtx}
         />
       )
     }
@@ -3634,6 +3659,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
         onPress={onRowPress}
+        onHoverRest={onRowHoverRest}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
       />
