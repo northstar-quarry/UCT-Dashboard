@@ -2,6 +2,13 @@
 // the neighbour preparer also prepares the SAME symbol at the member's top-2 habitual timeframes (tfHabit.js): the bars
 // the chart would hold there (a custom code resampled from its base) and the derived arrays, filed under those bars, so a
 // timeframe press finds them. Never the binder (its instances are the current timeframe's), never the 'next' row hold.
+// ⭐ (2026-12-03, rig 47031816656: ~15 ms a tf press of StockChart memo misses at 4x CPU) the derived arrays were NOT filed
+// there: the tfAt path returned after the bars, because the chart's recipes are the current timeframe's. They are derived
+// through the recipes AT the target timeframe now (recipesAt: the session and the volume's D/W/M rule):
+//   H1 (red first) a daily chart's preparation at W files every array the arriving W chart asks (its recipes built the
+//      way StockChart builds them, independently of recipesAt)
+//   H2 a chart whose session recipe differs (another showExtended, another intradayLike) or whose volume rule differs
+//      (dwm) MISSES: a prepared array is never handed to another question
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
@@ -18,7 +25,7 @@ vi.mock('./neighborFrames', async (orig) => {
   return { ...real, idleSupported: () => true, scheduleIdle: (owner, rank, gen) => { scheduled.push({ owner, rank, gen }) } }
 })
 
-const { prepareRow, useNeighborFrames, PREPARE_RANKS } = await import('./useNeighborFrames')
+const { prepareRow, useNeighborFrames, PREPARE_RANKS, deriveSession, deriveDisplay, deriveHvc, deriveVolExtremes, recipesAt } = await import('./useNeighborFrames')
 const { deriveCustomTf, customSpecOf } = await import('./customTfRows')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const { legacyBars } = await import('../../data/barStore/adapter')
@@ -121,5 +128,60 @@ describe('useNeighborFrames schedules the habitual timeframes', () => {
       drain(scheduled[0].gen)
       expect(nf.neighborFramesStats().barsPrepared).toBe(1)   // W was the first neighbour, and its bars are held
     } finally { vi.useRealTimers() }
+  })
+})
+
+describe('prepareRow at another timeframe files the derived arrays the arriving chart asks', () => {
+  // the arriving W chart's recipes, built as StockChart builds them (not through recipesAt)
+  function arrivingAt(tf, { showExtended = false, intradayLike = null, dwm = null } = {}) {
+    const r = recipes()
+    const at = nf.identitySig(adjustTime)
+    const isIntraday = ['1', '5', '15', '30', '60'].includes(tf)
+    const sessionP = { intradayLike: intradayLike ?? isIntraday, isIntraday, showExtended, tf }
+    const volP = { ...r.vol.p, dwm: dwm ?? ['D', 'W', 'M'].includes(tf) }
+    return { ...r, session: { p: sessionP, sig: nf.stableSig(sessionP) }, vol: { on: true, p: volP, sig: `${nf.stableSig(volP)}|at${at}` } }
+  }
+  function prepW() {
+    const key = keyFor('HHH', 'W')
+    const s = Object.freeze({ key, tf: 'W', bars: hourly(), developing: null, baseRev: 2, status: 'current', restSeen: true })
+    snaps.set(key, s)
+    const daily = () => ({ ...recipes(), atSig: nf.identitySig(adjustTime) })
+    drain(prepareRow('HHH', PREPARE_RANKS, { recipes: daily, view: () => ({ tf: 'D', showExtended: false }), engineRef, owner: {} }, 'W'))
+    return legacyBars(s)
+  }
+  const filedFor = (bars, r) => {
+    if (!nf.hasDerived(bars, 'session', r.session.sig)) return { session: false }
+    const filtered = deriveSession(bars, r)
+    const display = deriveDisplay(filtered, r)
+    const hvc = deriveHvc(filtered, r)
+    const vx = deriveVolExtremes(filtered, r)
+    const volSig = `${r.vol.sig}|hvc${nf.identitySig(hvc)}|vx${nf.identitySig(vx)}`
+    return {
+      session: true,
+      ohlcBase: nf.hasDerived(display, 'ohlcBase', r.ohlc.sig),
+      close: nf.hasDerived(display, 'close', r.close.sig),
+      vol: nf.hasDerived(filtered, 'vol', volSig),
+      volMa: nf.hasDerived(filtered, 'volMa', r.volMa.sig),
+    }
+  }
+
+  it('H1 a daily chart prepares W: every array the arriving W chart asks is filed', () => {
+    const bars = prepW()
+    expect(nf.neighborFramesStats().derivedPrepared, 'the row was not derived').toBe(1)
+    expect(filedFor(bars, arrivingAt('W'))).toEqual({ session: true, ohlcBase: true, close: true, vol: true, volMa: true })
+    expect(prepared, 'the binder was asked at another timeframe').toHaveLength(0)
+    // recipesAt is that same question
+    const rAt = recipesAt({ ...recipes(), atSig: nf.identitySig(adjustTime) }, 'W', false)
+    expect(rAt.session.sig).toBe(arrivingAt('W').session.sig)
+    expect(rAt.vol.sig).toBe(arrivingAt('W').vol.sig)
+  })
+
+  it('H2 another session or volume recipe misses: showExtended, intradayLike, dwm', () => {
+    const bars = prepW()
+    expect(filedFor(bars, arrivingAt('W', { showExtended: true })).session, 'an extended-hours chart was handed the regular session').toBe(false)
+    expect(filedFor(bars, arrivingAt('W', { intradayLike: true })).session, 'an intraday-like recipe was handed the daily filter').toBe(false)
+    const dwmOff = filedFor(bars, arrivingAt('W', { dwm: false }))
+    expect(dwmOff.session, 'NON-VACUITY: the session should still be found').toBe(true)
+    expect(dwmOff.vol, 'a volume recipe with another D/W/M rule was handed the prepared volume').toBe(false)
   })
 })

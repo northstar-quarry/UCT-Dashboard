@@ -40,6 +40,7 @@ import {
 import { habitualTfs } from './tfHabit'
 import { TF_ORDER } from './keyboardShortcuts'
 import { lwcSafeData } from './renderPlan'
+import { isNativeTf, fetchTf } from './timeframes'
 
 /** The statuses a chart paints its snapshot as it stands (useBarSnapshotBars `PAINTS`). */
 const PAINTS = new Set([STATUS.CONTEXT, STATUS.CURRENT, STATUS.UPDATING])
@@ -104,6 +105,38 @@ export function deriveVol(sessionApplied, hvcSet, volExtremes, r) {
 export function volRecipeOf(p, at, markVolumeExtremes) {   // eslint-disable-line no-unused-vars
   return { on: true, p, sig: `${stableSig(p)}|at${at}` }
 }
+
+const INTRADAY_TFS = new Set(['1', '5', '15', '30', '60'])
+/**
+ * The chart's session recipe (chartDerived.sessionBarsOf's `p`) for timeframe `tf`: exactly what StockChart builds as
+ * `_nfSessionP` (`isIntraday` from the native intraday codes, `intradayLike` also true for a custom code on an intraday
+ * base: useBarSnapshotBars `_intradayLike`). ONE function for both, so the preparer and the arriving chart ask one question.
+ */
+export function sessionRecipeOf({ intradayLike, isIntraday, showExtended, tf }) {
+  const p = { intradayLike, isIntraday, showExtended, tf }
+  return { p, sig: stableSig(p) }
+}
+export function sessionRecipeAt(tf, showExtended) {
+  const t = String(tf)
+  const isIntraday = INTRADAY_TFS.has(t)
+  const intradayLike = isIntraday || (!isNativeTf(t) && INTRADAY_TFS.has(String(fetchTf(t))))
+  return sessionRecipeOf({ intradayLike, isIntraday, showExtended, tf: t })
+}
+/**
+ * ⭐ (2026-12-03, the tf press: rig 47031816656, 15 ms a press of StockChart memo misses at 4x) THE CHART'S RECIPES AT
+ * ANOTHER TIMEFRAME. Two parts of the recipes depend on the timeframe: the session filter (`sessionRecipeAt`) and the
+ * volume's D/W/M rule (`dwm`). The candles, the closes, the HVC rule, the volume average and the extremes do not. So a
+ * row prepared at a habitual next timeframe is filed under the very signatures the chart asks when it arrives there,
+ * and a chart whose session or volume recipe differs (another `showExtended`, another `intradayLike`) names another
+ * signature and misses: a derived array is never handed to a question it did not answer.
+ */
+export function recipesAt(r, tf, showExtended) {
+  if (!r) return r
+  const t = String(tf)
+  const out = { ...r, session: sessionRecipeAt(t, showExtended) }
+  if (r.vol && r.vol.p) out.vol = volRecipeOf({ ...r.vol.p, dwm: ['D', 'W', 'M'].includes(t) }, r.atSig)
+  return out
+}
 /** The chart's highest-volume-ever recipe (`markVolumeExtremes`, and the year it is shown in). */
 export function volExtremesRecipeOf(markVolumeExtremes, entryDate, exitDate) {
   const on = !!markVolumeExtremes
@@ -146,7 +179,7 @@ export function neighborPlainOf({
  *                       arrives at that timeframe finds them, and one that does not never reads them.
  */
 export function* prepareRow(sym, rank, c, tfAt = null) {
-  const r = c.recipes()
+  let r = c.recipes()
   const v = c.view()
   if (!r || !v || !r.plain || !BARSTORE) return
   const tf = tfAt || v.tf
@@ -168,10 +201,10 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   const bars = spec ? deriveCustomTf(all, spec) : all
   if (!bars || !bars.length) { nfCount('barsSkipped'); return }
   if (spec) yield
-  // (review of #2996, F3) at ANOTHER timeframe the chart's recipes (session, colours, volume) are this timeframe's, so the
-  // derived arrays would be filed under signatures the arriving chart never asks: only the bars (the custom resample, the
-  // one real cost) are prepared there
-  if (tfAt) { nfCount('barsPrepared'); return }
+  // ⭐ (2026-12-03, replaces review of #2996 F3's bars-only rule) at ANOTHER timeframe the arrays are derived through the
+  // chart's recipes AT that timeframe (`recipesAt`: the session and the volume's D/W/M rule), so the chart that arrives
+  // there finds them filed. Before, only the bars were prepared there and every press derived each array in its render.
+  if (tfAt) r = recipesAt(r, tf, v.showExtended)
   // the chart's own chain, in the chart's own order (StockChart: sessionBars → filteredBars → sessionAppliedBars → displayBars)
   const filtered = deriveSession(bars, r)
   if (!filtered || !filtered.length) return
@@ -190,6 +223,9 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   if (r.vol.on) { lwcSafeData(deriveVol(filtered, hvc, deriveVolExtremes(filtered, r), r)); yield }
   if (r.volMa.on) { lwcSafeData(deriveVolMa(filtered, r)); yield }
   nfCount('barsPrepared')
+  nfCount('derivedPrepared')
+  // (the indicator columns are this timeframe's: a row at another timeframe prepares its arrays only)
+  if (tfAt) return
   const binder = c.engineRef.current ? c.engineRef.current.binder : null
   if (binder && typeof binder.prepare === 'function') {
     yield* binder.prepare({ bars: filtered, sym, newestBarIsForming: newestBarIsFormingOf(snap), points: rank < POINTS_RANKS })

@@ -2065,7 +2065,7 @@ import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, compute
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
-  volRecipeOf, volExtremesRecipeOf, deriveVolExtremes, neighborPlainOf,
+  volRecipeOf, volExtremesRecipeOf, deriveVolExtremes, neighborPlainOf, sessionRecipeOf,
 } from './chart/useNeighborFrames'
 import { BARSTORE } from './chart/barStoreSwitch'
 import {
@@ -10166,8 +10166,9 @@ function StockChartBody({
   // ⭐⭐ NEIGHBOR FRAMES — read once per page load; `_nfRecipes` (below) is how this chart's per-bar arrays
   // are asked for, by the chart's memos AND by the preparer of the rows around it (`useNeighborFrames`).
   const _nfOn = neighborFramesOn()
-  const _nfSessionP = { intradayLike: _intradayLike, isIntraday, showExtended, tf: resolvedTf }
-  const _nfSession = _nfOn ? { p: _nfSessionP, sig: stableSig(_nfSessionP) } : null
+  // (useNeighborFrames.sessionRecipeOf: the one builder the preparer's recipesAt uses too)
+  const _nfSession = _nfOn ? sessionRecipeOf({ intradayLike: _intradayLike, isIntraday, showExtended, tf: resolvedTf }) : null
+  const _nfSessionP = _nfSession ? _nfSession.p : { intradayLike: _intradayLike, isIntraday, showExtended, tf: resolvedTf }
 
   // Filter bars to regular session only when extended hours hidden (`chartDerived.sessionBarsOf`:
   // off-grid bars folded into their bucket, then 09:30 to the day's close; the same array when clean)
@@ -11306,6 +11307,7 @@ function StockChartBody({
   }
   const _nfRecipes = _nfOn ? {
     adjustTime,
+    atSig: _nfAtSig,   // (useNeighborFrames.recipesAt rebuilds the volume recipe at another timeframe with it)
     session: _nfSession,
     heikinAshi: !!cs.heikinAshi,
     hvcOn: !!(cs.volume.hvcEnabled && !disableHvc),
