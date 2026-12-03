@@ -290,3 +290,126 @@ def test_AT_THE_DOOR_CONTROL_use_UCTs_trend_template_lands_whole_first_time(conv
     r = conv.converse(HOUSE_ASK, user_id="u1", view=empty_view(0), chart=DAILY)
     assert len(client.calls) == 1 and r["ok"] is True, r.get("gate")
     assert _tree_of(r) == FULL
+
+
+# ── review of #3794: when in doubt, nothing is cut (H1-H3, M1-M3) ───────────────────────────────────────────────────
+
+P = spec.conjuncts(FULL)          # 0 close>150, 1 close>200, 2 150>200, 3 200 rising, 4 50>150, 5 50>200, 6 close>50,
+#                                   7 close >= 1.3 x the year's low, 8 close >= 0.75 x the year's high
+RSI60 = op(">", call("rsi", S("close"), num(14)), num(60))
+VOL20 = op(">", S("volume"), call("sma", S("volume"), num(20)))
+H1 = "use UCT's trend template plus these two rules: 1) RSI above 60 2) volume above its 20-day average"
+H3 = "add to my chart: 1) the trend template 2) RSI 14 3) MACD"
+
+
+def _lands_unchanged(answer, words):
+    assert refused_by(dc.check_house_extras, answer, words, DAILY) is None
+    softened = []
+    out = dc.fail_soft(answer, dc.check_house_extras, words, DAILY, final=True, softened=softened)
+    assert out["ops"] == answer["ops"] and softened == [] and "also uses" not in out.get("reply", "")
+
+
+@pytest.mark.parametrize("words", [H1, "the trend template plus RSI above 60 and volume above its 20-day average",
+                                   "trend template, along with: 1) RSI above 60 2) volume up", H3,
+                                   "- the trend template\n- RSI above 60"])
+def test_REVIEW_H1_H3_a_house_ask_beside_a_list_keeps_every_house_condition(words):
+    assert spec.house_version_asked(words, TEMPLATE) and not spec.own_list(words, TEMPLATE)
+    _lands_unchanged(template(_all(P + [RSI60, VOL20])), words)
+
+
+def test_REVIEW_T237_a_house_ask_beside_a_list_still_holds_the_house_numbers():
+    """The published-rule gate (T237) is not switched off by a list beside a house ask."""
+    words = "use UCT's trend template, and add these rules too: 1) RS rating above 70 2) volume above its 50-day average"
+    wrong = _all(P[:7] + [op(">=", S("close"), op("*", num(1.25), call("lowest", S("low"), num(252)))), P[8]])
+    got = refused_by(dc.check_house_rules, template(wrong), words, DAILY)
+    assert got is not None and got.gate == "envelope:house-rule-dropped"
+    assert spec.held_numbers(TEMPLATE, [1.3], words) == [1.3]
+
+
+SPELLED = [
+    # 30 / 40 / 10 weeks on a daily chart are the 150, 200 and 50-day averages
+    ("my trend template, only these: 1) close above the 30-week and 40-week 2) the 30-week above the 40-week "
+     "3) the 40-week rising 4) the 10-week above both 5) near its 52-week high", P[:7] + [P[8]]),
+    ("trend template, my rules: 1) close above SMA50, SMA150 and SMA200 2) SMA150 > SMA200 3) near its 52-week high",
+     [P[0], P[1], P[6], P[2], P[8]]),
+    # "250-day high", built at 250: not the house's condition at all
+    ("my trend template: 1) close above the 150 and 200-day 2) the close within 25% of its 250-day high",
+     [P[0], P[1], op(">=", S("close"), op("*", num(0.75), call("highest", S("high"), num(250))))]),
+    # "near its 52-week high", the model filling in the 0.75
+    ("my trend template: 1) close above the 200-day 2) near its 52-week high", [P[1], P[8]]),
+    # "RSI above its midline", built as RSI > 50
+    ("my trend template: 1) close above the 200-day 2) RSI above its midline",
+     [P[1], op(">", call("rsi", S("close"), num(14)), num(50))]),
+    # "volume above its average", the model filling in 20 bars: no house condition, never an extra
+    ("my trend template: 1) close above the 200-day 2) volume above its average", [P[1], VOL20]),
+]
+
+
+@pytest.mark.parametrize("words,parts", SPELLED, ids=["weeks", "sma50", "250-day", "near-high", "rsi-midline", "volume-avg"])
+def test_REVIEW_H2_the_members_own_rules_in_another_spelling_are_never_cut(words, parts):
+    assert spec.own_list(words, TEMPLATE)
+    _lands_unchanged(template(_all(parts)), words)
+
+
+def test_REVIEW_H2_only_a_house_condition_nothing_in_the_words_asks_for_is_an_extra():
+    """The 1.3 condition reads the year's LOW, which H40's words never name; the 0.75 one reads the HIGH, which they do."""
+    from api.services.definition_concierge import formula_for
+    assert [formula_for(x) for x in spec.house_extras(TEMPLATE, [FULL], H40, "D")] == [
+        "(close >= (1.3 * lowest(low, 252)))"]
+
+
+def test_REVIEW_M3_an_all_extras_chain_is_a_reading_gone_wrong_and_nothing_is_cut():
+    words = "my trend template: 1) RSI above 60 2) volume above its 20-day average"
+    assert spec.own_list(words, TEMPLATE) and spec.house_extras(TEMPLATE, [FULL], words, "D") == []
+    _lands_unchanged(template(FULL), words)
+
+
+def test_REVIEW_M4_a_term_with_no_published_rule_has_no_extras():
+    term = next(x for x in tt.terms() if (x.get("source") or {}).get("kind") != tt.PUBLISHED)
+    assert tt.published_tree(term, "D") is None and spec.house_extras(term, [FULL], H40, "D") == []
+
+
+DIGIT_START = ("my trend template: 1) close above the 150 and 200-day 2) 150-day above 200-day 3) 200-day rising "
+               "4) 50-day above both 5) 25% within its 52-week high")
+
+
+def test_REVIEW_M2a_items_that_start_with_a_number_are_a_list():
+    assert spec.listed_rules(DIGIT_START) == 5
+    assert refused_by(dc.check_house_extras, template(FULL), DIGIT_START, DAILY).gate == "envelope:house-rule-added"
+
+
+def test_REVIEW_M2b_a_yes_no_written_as_a_number_is_read_through_and_keeps_its_wrapper():
+    flagged = op("?:", FULL, num(1), num(0))
+    assert refused_by(dc.check_house_extras, template(flagged), H40, DAILY).gate == "envelope:house-rule-added"
+    out = dc.fail_soft(template(flagged), dc.check_house_extras, H40, DAILY, final=True, softened=[])
+    assert out["ops"][0]["outputs"][0]["tree"] == op("?:", FIVE, num(1), num(0))
+
+
+def test_REVIEW_M3_the_cut_touches_only_the_trees_that_build_the_term():
+    other = op(">=", S("close"), op("*", num(1.3), call("lowest", S("low"), num(252))))
+    other = op("&&", other, op(">", S("close"), S("open")))
+    answer = template(FULL)
+    answer["ops"].append({"op": "create", "name": "Year low lift", "placement": "pane",
+                          "outputs": [{"key": "o1", "label": "Lift", "tree": other}]})
+    out = dc.fail_soft(answer, dc.check_house_extras, H40, DAILY, final=True, softened=[])
+    assert out["ops"][0]["outputs"][0]["tree"] == FIVE and out["ops"][1]["outputs"][0]["tree"] == other
+
+
+@pytest.mark.parametrize("words", ["a trailing stop for longs and shorts", "an ATR trailing stop for longs and shorts",
+                                   "a trailing stop for the long haul", "a stop I can hold for long periods",
+                                   "a trailing stop for long swings", "a stop that reverses on a close below it",
+                                   "a stop for my longs that reverses on a close below it"])
+def test_REVIEW_M1_no_side_is_read_where_none_was_fixed(words):
+    assert spec.stop_side(words) is None
+    assert refused_by(dc.check_stop_side, stop(HOUSE_STOP), words) is None
+    assert spec.constrained_names(_named(words), words) == (_named(words), [])
+
+
+def test_REVIEW_a_condition_that_tests_price_plus_a_distance_is_not_where_the_stop_is_put():
+    """The condition of a choice is a test: only the values it picks are where the stop is put."""
+    tested = call("accum", UNDER, op("?:", op("<", OVER, S("self")), UNDER, call("max", S("self"), UNDER)), num(300))
+    assert refused_by(dc.check_stop_side, stop(tested), H05) is None
+
+
+def test_REVIEW_for_my_longs_is_a_side_and_a_bare_long_is_not():
+    assert spec.stop_side("a 3 ATR stop for my longs") == "long" and spec.stop_side("a 3 ATR stop for long") is None

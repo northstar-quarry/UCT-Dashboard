@@ -3956,7 +3956,8 @@ def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = N
     tf = _chart_tf(chart)
     for term_hit in trader_terms.found(message):
         hit, t = term_hit, term_hit["term"]
-        extras = door_member_spec.house_extras(t, _term_trees(envelope, hit, message, tf), message, tf)
+        trees = _term_trees(envelope, hit, message, tf)
+        extras = door_member_spec.house_extras(t, trees, message, tf)
         if not extras:
             continue
         said = "; ".join(dc.formula_for(p) for p in extras)
@@ -3968,7 +3969,7 @@ def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = N
             "added\"), never build it in.",
             soft={"note": f"You listed your own rules, so only those are built. UCT's {hit['wrote']} also uses {said}; "
                           "say if you want it added.",
-                  "mend": lambda answer, cut=extras: door_member_spec.without_parts(answer, cut)})
+                  "mend": lambda answer, cut=extras, held=trees: door_member_spec.without_parts(answer, cut, held)})
         if _soft_refusal(refused):
             continue
         raise refused
