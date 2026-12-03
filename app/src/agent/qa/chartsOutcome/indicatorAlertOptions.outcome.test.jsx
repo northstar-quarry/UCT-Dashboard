@@ -375,6 +375,84 @@ describe('review D3: a GLOBAL alert armed elsewhere after the card was shown cov
   }, 40000)
 })
 
+// ── review: landed() (the read-back ACK) is the ONLY guard when the commit's own read-back list lags ──────────────────────
+// The commit's scope read-back skips a row its fresh list does not hold yet (`if (!row) continue`). A later snapshot that
+// DOES hold it — stored GLOBAL (scope null) for a "this chart only" ask — must not be acknowledged as a chart-only alert.
+describe('review: landed() refuses a chart-only create the server stored as global (the commit\'s read-back lagged)', () => {
+  const ASK = { sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params: { period: 14 }, scope: 'cl' }
+  const row = (scope) => ({ id: '101', sym: 'NVDA', indicator: 'rsi', condition: 'above', threshold: 70, tf: 'D', params: { period: 14 }, active: true, scope })
+  it('unit: a snapshot holding the rule with scope null has NOT landed a chart-only create; with the chart\'s scope it has', () => {
+    expect(indicatorAlertLibraryKind.landed({ alerts: [row(null)] }, { create: [ASK] })).toBe(false)
+    expect(indicatorAlertLibraryKind.landed({ alerts: [row('elsewhere')] }, { create: [ASK] })).toBe(false)
+    expect(indicatorAlertLibraryKind.landed({ alerts: [row('cl')] }, { create: [ASK] })).toBe(true)
+    // the reverse: a global ask is not landed by a chart-only row
+    expect(indicatorAlertLibraryKind.landed({ alerts: [row('cl')] }, { create: [{ ...ASK, scope: null }] })).toBe(false)
+  })
+
+  it('outcome: first read after create lacks the row, the next shows it global → not landed, compensated once, told it didn\'t take effect, no chart-only receipt', async () => {
+    const m = mounted()
+    // the server drops the scope; the list lags: a new row is hidden until the book is refreshed after the commit
+    const base = srv.handle
+    const hidden = new Set()
+    const reads = []                                                                    // list reads after the create: held? + scope
+    srv.handle = async (u, i) => {
+      const meth = (i?.method || 'GET').toUpperCase()
+      if (meth === 'POST' && String(u) === ROUTE) {
+        const r = await base(u, { ...i, body: JSON.stringify({ ...JSON.parse(i.body), scope: undefined }) })
+        hidden.add(srv.seq)
+        return r
+      }
+      if (meth === 'GET' && String(u) === ROUTE) {
+        const alerts = srv.rows.filter(x => !hidden.has(x.id))
+        if (srv.posts.length) { const r = alerts.find(x => x.id === 101); reads.push(r ? ['held', r.scope] : ['absent']) }
+        return new Response(JSON.stringify({ alerts }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return base(u, i)
+    }
+    const removes = []
+    const src = m.h.indicatorAlerts
+    m.h.indicatorAlerts = { ...src, remove: async (id) => { removes.push(String(id)); return src.remove(id) } }
+    // the commit returns as it does today; THEN the book is refreshed (another reader) — the snapshot landed() reads holds the row
+    const commit = indicatorAlertLibraryKind.commit
+    const cSpy = vi.spyOn(indicatorAlertLibraryKind, 'commit').mockImplementation(async function (host, ref, patch) {
+      const res = await commit.call(this, host, ref, patch)
+      if (patch?.create) { hidden.clear(); await loadIndicatorAlerts(host, { force: true }) }
+      return res
+    })
+    const lSpy = vi.spyOn(indicatorAlertLibraryKind, 'landed')
+    try {
+      scriptCreate('cl', { instance: 'inst:r', chartOnly: true })
+      await m.say('alert me when rsi is above 70, only on this chart')
+      expect(screen.queryAllByTestId('agent-proposal')).toHaveLength(1)
+      const before = screen.getByTestId('agent-transcript').textContent.length
+      const summariesBefore = p.summaries().length
+      await m.click(/^Apply/)
+      const told = () => screen.getByTestId('agent-transcript').textContent.slice(before)
+      await waitFor(() => expect(srv.posts).toHaveLength(1))
+      await waitFor(() => expect(srv.rows).toEqual([]))
+      await new Promise(r => setTimeout(r, 50))
+      // told it didn't take effect, exactly (useAgent's failed-plan line + runtime.fail's reason), and TRUE: no row is left
+      expect(screen.getByTestId('agent-transcript').textContent).toContain("Some of that didn't take effect: Indicator alerts did not take effect — nothing was left changed.")
+      expect(told()).toMatch(/of that didn't take effect: Indicator alerts did not take effect — nothing was left changed\.$/)
+      expect(srv.rows).toEqual([])
+      // the commit's own read-back list lacked the row; the next read showed it, stored GLOBAL
+      expect(reads[0]).toEqual(['absent'])
+      expect(reads[1]).toEqual(['held', null])
+      // landed() said no for the chart-only create
+      const createCalls = lSpy.mock.calls.map((c, k) => [c[1], lSpy.mock.results[k].value]).filter(([pt]) => pt?.create)
+      expect(createCalls.length).toBeGreaterThan(0)
+      for (const [, v] of createCalls) expect(v).toBe(false)
+      // compensated: the created id deleted exactly once
+      expect(srv.posts).toHaveLength(1)
+      expect(removes).toEqual(['101'])
+      // no chart-only receipt anywhere after Apply
+      expect(told()).not.toMatch(/listed only on/)
+      expect(p.summaries().slice(summariesBefore).join(' ')).not.toMatch(/listed only on/)
+      expect(told()).not.toMatch(/Indicator alert: NVDA/)
+    } finally { cSpy.mockRestore(); lSpy.mockRestore() }
+  }, 40000)
+})
+
 // ── C2-095: other settings than the chart draws ─────────────────────────────────────────────────────────────────────
 // Every alertable instance on the board × each knob its catalog plot declares; the value is a legal one that differs from
 // the chart's, taken from the definition's own spec (never a list here). The knob is named the alert's way (`fast`) and,
