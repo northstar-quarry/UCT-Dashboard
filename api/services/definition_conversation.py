@@ -217,10 +217,13 @@ def fred_data_reads() -> List[Dict[str, Any]]:
 
 def own_data_turn_notes() -> Dict[str, Any]:
     """⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14), as the door's prompt is handed them: every read
-    ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once."""
+    ``member_own_data.door_reads`` derives from its catalog, and their limits (``member_own_data.LIMITS``), said once.
+    ⭐⭐ (2026-12-02, hidden set H14) each read's ``means`` ends with its unit ("a count, not a price"), and
+    ``own_data_not_prices`` says that no series holds the member's average cost or fill prices
+    (``member_own_data.NO_PRICE_NOTE``)."""
     from api.services import member_own_data
     return {"own_data_reads": [{"ticker": r["ticker"], "means": r["means"]} for r in member_own_data.door_reads()],
-            "own_data_limits": member_own_data.LIMITS}
+            "own_data_limits": member_own_data.LIMITS, "own_data_not_prices": member_own_data.NO_PRICE_NOTE}
 
 
 def script_data_read_known(value: Any) -> bool:
@@ -671,6 +674,12 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
         "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02, hidden set H14) `check_own_data_units`: a count from your journal is never a price (a UNIT gate:
+    # hard). Its gate name is `own_data_units.GATE`, which the JavaScript lane refuses under too.
+    "envelope:own-data-not-a-price": (
+        "the assistant used a count from your journal (or your shares held, profit and loss or a percent) as if it were "
+        "a price, and UCT holds no price of your fills and cannot read your broker's average cost, so nothing was "
+        "offered to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -1257,7 +1266,10 @@ DAY_LENGTH_CHOICE_RULE = (
     "alerts and average R, and their watchlists' breadth), read as `sym(<ticker>, close)`; a ticker with `<SETUP>` or "
     "`<LIST>` is written with the setup's or list's name in capitals, other characters `_` (MY:OWN_AVG_R_VCP). Use them "
     "only when the member asks for their own trades, positions, alerts, R or watchlists, and say their limits (`uct_language_notes.own_data_limits`) in the reply: they are "
-    "daily-chart reads only, and an indicator that reads one is private and can never be shared. ")
+    "daily-chart reads only, and an indicator that reads one is private and can never be shared. "
+    # ⭐⭐ (2026-12-02, hidden set H14) none of them is a price (`member_own_data.NO_PRICE_NOTE`, never restated here)
+    "Each one's `means` ends with its unit; read `uct_language_notes.own_data_not_prices`: none of them is a price, "
+    "and none holds the member's average cost or the prices of their fills. ")
 
 #: ⭐ 2026-11-23 -- THE SAME FACT, WHERE THE FIRST ATTEMPT READS IT. `WHICH_BAR_EXIT` reached the assistant only in a
 #: repair note, after a guard had refused its formula. Six live samples of one request ("how many bars back the most
@@ -3845,6 +3857,20 @@ def check_unit_scales(envelope: Mapping[str, Any]) -> None:
             f"{factor}), and say in `reply` which unit the line is in.")
 
 
+def check_own_data_units(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-02, hidden set H14) A MEMBER'S OWN JOURNAL SERIES IS NEVER A PRICE. "A line at my average cost, from
+    my broker" was built as an "Avg cost" line over the candles from MY:OWN_ENTRIES / MY:OWN_EXITS, which are COUNTS:
+    it sat at about 1. Every own-data series has a unit (`member_own_data.UNITS`) and none is a price; one added to,
+    compared with, drawn over or labelled as a price is refused (`own_data_units.envelope_problems`, the rule the
+    JavaScript lane keeps too). A UNIT gate: hard on every attempt (never `SOFT_GATES`)."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    from api.services import own_data_units                       # noqa: PLC0415
+    found = own_data_units.envelope_problems(envelope)
+    if found:
+        raise _Refused("envelope:own-data-not-a-price", own_data_units.repair(found, "formula"))
+
+
 def _chart_tf(chart: Any) -> str:
     tf = str((chart or {}).get("tf") or "D").strip().upper() if isinstance(chart, Mapping) else "D"
     return {"1D": "D", "1W": "W", "1M": "M", "": "D"}.get(tf, tf)
@@ -4072,6 +4098,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]
     out = dict(envelope)
+    checks.append((check_own_data_units,))         # (2026-12-02, H14) a journal series is never a price: a hard gate
     for _pass in range(3 if final else 1):
         before = out
         for check, *args in checks:
@@ -11617,11 +11644,16 @@ OWN_DATA_REQUEST_RULE = (
     "the member is asking about their OWN trades or journal. Build it from `own_data_reads` (read as sym(<ticker>, "
     "close)): a session with an entry is sym('MY:OWN_ENTRIES', close) > 0 (a buy or a short opened that session), an "
     "exit sym('MY:OWN_EXITS', close) > 0, the shares held sym('MY:OWN_SHARES', close), the average R "
-    "sym('MY:OWN_AVG_R', close). Never write a script or settings the member types their trades into, and never say "
-    "their journal cannot be read here: it can. What the journal does NOT serve as a series is each trade's PRICES "
-    "(entry, exit, stop, cost basis), its win or loss and its win rate. When the request needs one of those, build "
-    "nothing in its place: answer `unsupported` and say in `reply` which of those facts UCT does not serve, and name "
-    "the journal series it does read (entries, exits, shares held, alerts fired, average R) as what can be built")
+    "sym('MY:OWN_AVG_R', close), the win rate sym('MY:OWN_WINRATE', close). Never write a script or settings the "
+    "member types their trades into, and never say their journal cannot be read here: it can. "
+    # ⭐⭐ (2026-12-02, hidden set H14) the series are counts, shares, dollars, R and percents: never a price
+    "Every journal series is a count, shares, dollars of profit or loss, an R multiple or a percent, NEVER a price: "
+    "what the journal does NOT serve as a series is any trade's PRICE (entry, exit, stop, fill, cost basis, average "
+    "cost), and UCT cannot read the member's broker account. When the request needs one of those prices, never stand a "
+    "journal series in for it: answer `unsupported` and say in `reply` which price UCT does not serve, naming the "
+    "journal series it does read (entries, exits, shares held, alerts fired, P&L, win rate, average R) as what can be "
+    "built; or, for one price the member knows (their average cost), build a setting they type it into, drawn only "
+    "once filled, and say in `reply` that UCT cannot read their broker's average cost")
 
 
 def own_data_ask(message: Any) -> bool:

@@ -20,6 +20,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import own_data_units
 
 logger = logging.getLogger(__name__)
 
@@ -222,9 +223,15 @@ def _request_text(message: str, chart: Any) -> str:
     # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
     # catalog and its limits: `definition_conversation.own_data_turn_notes`)
     own_notes = dconv.own_data_turn_notes()
-    own = ", ".join(r["ticker"] for r in own_notes["own_data_reads"])
+    # ⭐⭐ (2026-12-02, hidden set H14) each with its unit, said plainly ("a count, not a price"), and that none of them
+    # holds the member's average cost or fill prices (`member_own_data.UNIT_WORDS` / `NO_PRICE_NOTE`)
+    from api.services import member_own_data
+    units = {r["ticker"]: r.get("unit") for r in member_own_data.door_reads()}
+    own = ", ".join(r["ticker"] + (f" ({member_own_data.UNIT_WORDS[units[r['ticker']]]})"
+                                   if units.get(r["ticker"]) in member_own_data.UNIT_WORDS else "")
+                    for r in own_notes["own_data_reads"])
     data += (f" The member's own journal series ({own}) may be read with bar.data, listed in data: they are "
-             f"{own_notes['own_data_limits']}")
+             f"{own_notes['own_data_limits']}. {own_notes['own_data_not_prices']}")
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 
@@ -331,6 +338,15 @@ def ttm_quarter_problem(answer: Any) -> List[str]:
     source = answer.get("source") if isinstance(answer.get("source"), str) else ""
     texts = [answer.get("reply"), answer.get("name")] + [m.group(2) for m in _LABEL_RX.finditer(source)]
     return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], declared_data(source))
+
+
+def own_units_problem(answer: Any) -> List[str]:
+    """⭐⭐ (2026-12-02, hidden set H14) Every place a program uses the member's own journal series as a price
+    (``own_data_units.js_problems``: the formula lane's rule, over the program read into its tree shape), or []."""
+    if not isinstance(answer, dict) or answer.get("disposition") != "script":
+        return []
+    source = answer.get("source") if isinstance(answer.get("source"), str) else ""
+    return own_data_units.js_problems(source, name=answer.get("name"), pane=declared_pane(source))
 
 
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
@@ -452,6 +468,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer,
                                         "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
                 continue
+            # ⭐⭐ (2026-12-02, hidden set H14) a member's own journal series is never a price (a UNIT gate: hard). The
+            # repair while a call is left; on the last call the program is refused, never shipped
+            as_price = own_units_problem(answer)
+            if as_price:
+                trace["js"]["own_data_not_a_price"] = True
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            f"[js:{own_data_units.GATE}] " + own_data_units.repair(as_price, "js"))
+                    continue
+                return ship(*fallback) if fallback is not None else _refused(
+                    own_data_units.GATE, dconv.REFUSALS[own_data_units.GATE], **extra())   # the door's own sentence
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             source = answer.get("source") if isinstance(answer, dict) and not declined else None
             problem = shape_problem(source)

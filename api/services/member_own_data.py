@@ -80,6 +80,55 @@ CATALOG = {
     "OWN_WL_LIST": ("the same for one of your watchlists: OWN_WL_A50_ (or A20_, A200_) then the list's name, for "
                     "example OWN_WL_A50_LEADERS"),
 }
+#: ⭐⭐ (2026-12-02, hidden set H14) WHAT EACH SERIES IS COUNTED IN. NONE OF THEM IS A PRICE. "A line at the average cost
+#: of my position, from my broker" was built from ``MY:OWN_ENTRIES`` / ``MY:OWN_EXITS`` used as prices: an "Avg cost"
+#: line at about 1, because they are COUNTS (positions opened, exits recorded that session). Every catalog name has a
+#: unit here (``tests/test_own_data_units.py`` holds it), and the Create Indicator door's unit gate
+#: (``own_data_units``) refuses any of them added to, compared with, drawn over or labelled as a price.
+UNITS = {
+    "OWN_ENTRIES": "count", "OWN_EXITS": "count", "OWN_ALERTS": "count",
+    "OWN_SHARES": "shares",
+    "OWN_AVG_R": "r", "OWN_AVG_R_SETUP": "r",
+    "OWN_PNL": "dollars", "OWN_CUM_PNL": "dollars",
+    "OWN_WINRATE": "percent",
+    **{f"OWN_WL_A{w}": "percent" for w in (20, 50, 200)}, "OWN_WL_LIST": "percent",
+}
+#: The unit as the model and the member read it, always ending "not a price".
+UNIT_WORDS = {
+    "count": "a count, not a price",
+    "shares": "a number of shares, not a price",
+    "dollars": "dollars of profit or loss, not a price",
+    "r": "an R multiple (profit over the risk taken), not a price",
+    "percent": "a percent from 0 to 100, not a price",
+}
+#: Said wherever the series are offered (the formula turn's notes, the JavaScript turn's request), from here only.
+NO_PRICE_NOTE = (
+    "None of the member's own series is a price: each is a count, a number of shares, dollars of profit or loss, an R "
+    "multiple or a percent. No series holds the member's average cost, cost basis or the prices of their fills (entry, "
+    "exit or stop prices), and UCT cannot read their broker account's average cost. Never add one to, subtract it from "
+    "or compare it with a price or an average of price, never draw it over the candles, and never label it a cost, "
+    "price, basis or level. A price only the member knows (their average cost) is a setting they type in, drawn only "
+    "once filled.")
+
+
+def unit_of(ticker: Any) -> Optional[str]:
+    """The unit (``UNITS``) of an own-data read as a formula or a program writes it (``MY:OWN_ENTRIES``,
+    ``MY:OWN_ENTRIES@AAPL``, ``MY:OWN_AVG_R_VCP``, ``MY:OWN_WL_A50_LEADERS``), or None for anything else."""
+    if not isinstance(ticker, str):
+        return None
+    t = ticker.strip().upper()
+    if not t.startswith("MY:" + PREFIX):
+        return None
+    name = t[3:].split("@")[0]
+    if name in UNITS:
+        return UNITS[name]
+    if name.startswith(AVG_R + "_"):
+        return UNITS["OWN_AVG_R_SETUP"]
+    if WL_NAME_RE.match(name):
+        return UNITS["OWN_WL_LIST"]
+    return None
+
+
 #: The catalogue's name for the list form (``MY:OWN_WL_A50_<LIST>``).
 WL_LIST = "OWN_WL_LIST"
 #: ``OWN_WL_A50`` / ``OWN_WL_A50_LEADERS``: the watchlist breadth names (the window, then an optional list key).
@@ -659,7 +708,10 @@ def door_reads() -> list[dict]:
     for name, words in CATALOG.items():
         ticker = (f"MY:{AVG_R}_<SETUP>" if name == "OWN_AVG_R_SETUP" else "MY:OWN_WL_A50_<LIST>" if name == WL_LIST
                   else f"MY:{name}")
-        out.append({"ticker": ticker, "means": words, "chartSymbol": name in CHART_SCOPED})
+        unit = UNITS.get(name)
+        # (H14) the unit rides with what it means, said plainly: "a count, not a price"
+        means = f"{words} -- {UNIT_WORDS[unit]}" if unit else words
+        out.append({"ticker": ticker, "means": means, "chartSymbol": name in CHART_SCOPED, "unit": unit})
     return out
 
 

@@ -1,0 +1,371 @@
+"""⭐⭐ (2026-12-02, hidden set H14) A MEMBER'S OWN JOURNAL SERIES IS NEVER A PRICE, IN EVERY LANE THAT READS ONE.
+
+THE FINDING (a sealed hidden-set run; the request is paraphrased here, the repo is public). A member asked for a line at
+the average cost of their position, taken from their broker account. The build read the journal series
+``MY:OWN_ENTRIES`` / ``MY:OWN_EXITS`` and drew them as an "Avg cost" line over the candles. Those series are COUNTS
+(positions opened, exits recorded that session), so the line sat at about 1, and the reply was the lane's bare default
+("Here is the indicator") with nothing about UCT being unable to read the broker account. An earlier run declined
+honestly and offered a typed-in price.
+
+HOW EACH LANE READS THE SERIES (before -> after):
+  * the formula lane (a patch): ``sym('MY:OWN_ENTRIES', close)`` nodes. Before: any use passed. After:
+    ``check_own_data_units`` refuses, HARD, a count / shares / P&L / R / percent added to, compared or crossed with, or
+    either-or'd with a price, drawn over the candles, or labelled with a price word;
+  * the JavaScript lane: ``bar.data('MY:OWN_ENTRIES')`` in a program. Before: shipped as written (an empty reply became
+    "Here is the indicator. Your chart runs it now."). After: the program is read into the formula lane's tree shape
+    (``own_data_units.js_problems``) and held to the same rule: sent back once, refused on the last call;
+  * the Pine lane reads no own-data series (``request.security('MY:OWN_ENTRIES', ...)`` names no ticker it serves), so
+    there is nothing of its to hold.
+The catalogue the model reads says each series' unit ("a count, not a price") and that no series holds the member's
+average cost or fill prices, in both lanes that read them.
+
+No paid calls: every model call is a scripted stub.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from api.services import definition_conversation as dc
+from api.services import member_own_data as own
+from api.services import own_data_units as units
+from api.services import script_js_conversation as sjs
+from tests.test_door_fill_in_settings import FILLED, REPLY as TYPED_REPLY
+from tests.test_door_sweep_themes_b_e import js_model  # noqa: F401 -- fixture by name
+from tests.test_p2_truth_server import CLOSE, call, conv, emits, empty_view, env, model, num  # noqa: F401
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+
+CHART = {"sym": "AAPL", "tf": "D"}
+#: the request, paraphrased
+WORDS = "draw a line at the average cost of my position, from my broker account"
+GATE = "envelope:own-data-not-a-price"
+
+
+def S(name):
+    return {"type": "series", "name": name}
+
+
+def mine(name):
+    return {"type": "sym", "value": f"MY:{name}", "args": [CLOSE]}
+
+
+def op(name, *args):
+    return {"type": "op", "name": name, "args": list(args)}
+
+
+def created(tree, *, placement="price", label="Line", name="My indicator", **extra):
+    return env(0, [{"op": "create", "name": name, "placement": placement,
+                    "outputs": [{"key": "a", "label": label, "tree": tree, **extra}]}], reply="Built.")
+
+
+def refused_by(answer):
+    try:
+        dc.check_own_data_units(answer)
+    except dc._Refused as exc:
+        return exc
+    return None
+
+
+def says_the_repair(text):
+    """The three things the repair must say (the task's words): counts, not fill prices; no broker average cost; a
+    typed price."""
+    return ("holds counts, not the prices of their fills" in text and "cannot read their broker's average cost" in text
+            and "setting the member types their average cost into" in text)
+
+
+# ═══ 1. every series has a unit, and none is a price ═══════════════════════════════════════════════════════════════
+
+def test_every_catalog_series_has_a_unit_and_none_is_a_price():
+    assert set(own.CATALOG) == set(own.UNITS), "a catalog series without a unit (or a unit without a series)"
+    assert set(own.UNITS.values()) <= {"count", "shares", "dollars", "r", "percent"}
+    assert set(own.UNITS.values()) == set(own.UNIT_WORDS)
+    assert all(w.endswith("not a price") for w in own.UNIT_WORDS.values())
+    # the classification the finding asked for, by name
+    assert {k for k, v in own.UNITS.items() if v == "count"} == {"OWN_ENTRIES", "OWN_EXITS", "OWN_ALERTS"}
+    assert own.UNITS["OWN_SHARES"] == "shares" and own.UNITS["OWN_PNL"] == own.UNITS["OWN_CUM_PNL"] == "dollars"
+    assert own.UNITS["OWN_WINRATE"] == own.UNITS["OWN_WL_A50"] == own.UNITS["OWN_WL_LIST"] == "percent"
+
+
+@pytest.mark.parametrize("ticker,unit", [
+    ("MY:OWN_ENTRIES", "count"), ("MY:OWN_ENTRIES@AAPL", "count"), ("MY:OWN_AVG_R_VCP", "r"),
+    ("MY:OWN_WL_A50_LEADERS", "percent"), ("MY:OWN_WL_A200", "percent"), ("my:own_shares", "shares"),
+    ("MY:VIX_TERM", None), ("AAPL", None), ("MY:OWN_NOPE", None), (None, None)])
+def test_unit_of_reads_every_form_a_formula_or_a_program_writes(ticker, unit):
+    assert own.unit_of(ticker) == unit
+
+
+def test_the_catalogue_the_model_reads_says_each_unit_and_that_no_series_is_a_price():
+    reads = {r["ticker"]: r["means"] for r in dc.own_data_turn_notes()["own_data_reads"]}
+    assert reads["MY:OWN_ENTRIES"].endswith("a count, not a price")
+    assert reads["MY:OWN_EXITS"].endswith("a count, not a price")
+    assert reads["MY:OWN_SHARES"].endswith("a number of shares, not a price")
+    assert reads["MY:OWN_PNL"].endswith("dollars of profit or loss, not a price")
+    assert reads["MY:OWN_WINRATE"].endswith("a percent from 0 to 100, not a price")
+    note = dc.own_data_turn_notes()["own_data_not_prices"]
+    assert note == own.NO_PRICE_NOTE and "average cost" in note and "cannot read their broker account" in note
+    assert "uct_language_notes.own_data_not_prices" in dc.system_prompt()
+    # the formula turn's own-data rule: every series is NEVER a price, and the win rate IS served now
+    rule = dc.OWN_DATA_REQUEST_RULE
+    assert "NEVER a price" in rule and "average cost" in rule and "MY:OWN_WINRATE" in rule
+    assert "its win or loss and its win rate" not in rule                      # the stale claim is gone
+    # the JavaScript lane is told the same, from the same source
+    text = sjs._request_text("plot my entries", CHART)
+    assert "MY:OWN_ENTRIES (a count, not a price)" in text and own.NO_PRICE_NOTE in text
+
+
+# ═══ 2. the formula lane: the failing shapes, refused ══════════════════════════════════════════════════════════════
+
+FORMULA_FAILS = {
+    "THE_FINDING_avg_cost_line_over_the_candles": created(mine("OWN_ENTRIES"), label="Avg cost", name="Average cost"),
+    "entries_less_exits_as_a_cost": created(op("-", mine("OWN_ENTRIES"), mine("OWN_EXITS")), label="Avg cost"),
+    "a_count_drawn_over_the_candles_unlabelled": created(mine("OWN_EXITS")),
+    "a_count_labelled_a_price_in_its_own_pane": created(mine("OWN_ENTRIES"), placement="pane", label="Entry price"),
+    "close_less_a_count": created(op("-", CLOSE, mine("OWN_EXITS")), placement="pane"),
+    "a_count_plus_the_close": created(op("+", mine("OWN_ALERTS"), CLOSE), placement="pane"),
+    "shares_above_an_average_of_price": created(op(">", mine("OWN_SHARES"), call("sma", CLOSE, num(20))),
+                                                placement="pane"),
+    "a_count_crossing_the_close": created(call("crossover", mine("OWN_ENTRIES"), CLOSE), placement="pane"),
+    "max_of_a_count_and_the_low": created(call("max", mine("OWN_ENTRIES"), S("low")), placement="pane"),
+    "either_a_count_or_the_close": created(op("?:", op(">", mine("OWN_ENTRIES"), num(0)), mine("OWN_ENTRIES"), CLOSE),
+                                           placement="pane"),
+    "shares_over_the_candles": created(mine("OWN_SHARES"), label="Shares"),
+    "pnl_over_the_candles": created(mine("OWN_CUM_PNL"), label="Cumulative P&L"),
+    "winrate_added_to_the_close": created(op("+", CLOSE, mine("OWN_WINRATE")), placement="pane"),
+    "smoothed_count_as_a_basis": created(call("ema", mine("OWN_ENTRIES"), num(5)), placement="pane", label="Cost basis"),
+}
+
+
+@pytest.mark.parametrize("answer", list(FORMULA_FAILS.values()), ids=list(FORMULA_FAILS))
+def test_THE_RULE_a_journal_series_used_as_a_price_is_refused_in_the_formula_lane(answer):
+    got = refused_by(answer)
+    assert got is not None and got.gate == GATE
+    assert says_the_repair(got.for_model()), got.for_model()
+
+
+def test_THE_FINDING_the_repair_names_what_it_found():
+    got = refused_by(FORMULA_FAILS["THE_FINDING_avg_cost_line_over_the_candles"])
+    told = got.for_model()
+    assert "MY:OWN_ENTRIES (a count, not a price)" in told and "over the candles" in told and "'cost'" in told
+    assert "avgCost > 0 ? avgCost : 0 / 0" in told
+
+
+def test_it_is_a_HARD_gate_the_last_attempt_never_ships_it():
+    assert GATE in dc.GUARD_REFUSALS and GATE not in dc.SOFT_GATES and GATE == units.GATE
+    with pytest.raises(dc._Refused):
+        dc.fail_soft(FORMULA_FAILS["THE_FINDING_avg_cost_line_over_the_candles"], dc.check_own_data_units, final=True,
+                     softened=[])
+    with pytest.raises(dc._Refused):              # and through the door's own list of formula shapes
+        dc.check_formula_shapes(FORMULA_FAILS["THE_FINDING_avg_cost_line_over_the_candles"], WORDS, CHART, final=True,
+                                softened=[])
+
+
+# ═══ 3. the formula lane: what stays legal ═════════════════════════════════════════════════════════════════════════
+
+MARKER = {"marker": "triangleup"}
+FORMULA_CONTROLS = {
+    "mark_sessions_where_I_bought": created(op(">", mine("OWN_ENTRIES"), num(0)), label="Bought", name="My buys"),
+    "a_raw_count_drawn_as_a_marker": created(mine("OWN_ENTRIES"), label="Buys", presentation=MARKER),
+    "the_close_on_a_session_I_bought": created(op("?:", op(">", mine("OWN_ENTRIES"), num(0)), CLOSE,
+                                                  op("/", num(0), num(0))), label="Close on buy days"),
+    "shares_in_their_own_pane": created(mine("OWN_SHARES"), placement="pane", label="Shares held"),
+    "cumulative_pnl_in_its_own_pane": created(mine("OWN_CUM_PNL"), placement="pane", label="Cumulative P&L"),
+    "winrate_in_a_percent_pane": created(mine("OWN_WINRATE"), placement="pane", label="Win rate %"),
+    "winrate_against_50": created(op(">", mine("OWN_WINRATE"), num(50)), placement="pane", label="Above 50%"),
+    "position_value_is_shares_times_close": created(op("*", mine("OWN_SHARES"), CLOSE), placement="pane",
+                                                    label="Position value"),
+    "a_hidden_count_on_price": created(mine("OWN_ENTRIES"), label="Entries", hidden=True),
+    "the_typed_in_average_cost": env(0, [FILLED], reply=TYPED_REPLY),
+    "an_ordinary_ema": created(call("ema", CLOSE, num(20)), label="EMA 20 level"),
+}
+
+
+@pytest.mark.parametrize("answer", list(FORMULA_CONTROLS.values()), ids=list(FORMULA_CONTROLS))
+def test_CONTROL_what_is_not_a_price_use_stays_legal_in_the_formula_lane(answer):
+    assert refused_by(answer) is None
+
+
+def test_CONTROL_a_colour_state_over_my_entries_is_a_mark():
+    answer = env(0, [{"op": "set_color_states", "channel": "bgcolor",
+                      "states": [{"when": op(">", mine("OWN_ENTRIES"), num(0)), "color": "#26a69a33"}]}], reply="Shaded.")
+    assert refused_by(answer) is None
+    mixed = env(0, [{"op": "set_color_states", "channel": "bgcolor",
+                     "states": [{"when": op(">", mine("OWN_ENTRIES"), CLOSE), "color": "#26a69a33"}]}], reply="Shaded.")
+    assert refused_by(mixed) is not None
+
+
+# ═══ 4. the JavaScript lane: the failing shapes, refused; the controls, legal ══════════════════════════════════════
+
+def program(compute, *, outputs, pane="price", name="My indicator", data=("MY:OWN_ENTRIES",)):
+    return (f"indicator({{ name: '{name}', pane: '{pane}', data: [{', '.join(repr(d) for d in data)}],\n"
+            f"  inputs: {{ avgCost: {{ type: 'float', default: 0, label: 'Your average cost' }} }},\n"
+            f"  outputs: {{ {outputs} }},\n  compute(bar) {{\n{compute}\n  }},\n}})")
+
+
+#: the shape of the hidden-set build: a running "cost" from the entries and exits, drawn over the candles
+JS_FINDING = program(
+    "    const buys = bar.data('MY:OWN_ENTRIES')\n"
+    "    const sells = bar.data('MY:OWN_EXITS') ?? 0\n"
+    "    if (buys === null) return { cost: null }\n"
+    "    bar.state.cost = buys > 0 ? (bar.state.cost ?? 0) + buys - sells : bar.state.cost\n"
+    "    return { cost: bar.state.cost ?? null }",
+    outputs="cost: { type: 'line', label: 'Avg cost', color: '#ff9800' }", name="Average cost",
+    data=("MY:OWN_ENTRIES", "MY:OWN_EXITS"))
+
+JS_FAILS = {
+    "THE_FINDING_a_running_cost_from_counts": (JS_FINDING, "price"),
+    "a_count_drawn_over_the_candles": (program("    return { e: bar.data('MY:OWN_ENTRIES') }",
+                                               outputs="e: { type: 'line', label: 'Entries' }"), "price"),
+    "a_count_labelled_a_price_in_its_own_pane": (program("    const e = bar.data('MY:OWN_ENTRIES')\n    return { e }",
+                                                         outputs="e: { type: 'line', label: 'Entry price' }",
+                                                         pane="own"), "own"),
+    "close_less_a_count": (program("    const e = bar.data('MY:OWN_ENTRIES')\n    return { d: bar.close - e }",
+                                   outputs="d: { type: 'line', label: 'Distance' }", pane="own"), "own"),
+    "a_count_above_an_average_of_price": (program(
+        "    const avg = bar.ta.sma('close', 20)\n    const e = bar.data('MY:OWN_ENTRIES') * 2\n    return { m: e > avg }",
+        outputs="m: { type: 'marker', label: 'Above' }", pane="own"), "own"),
+    "a_level_drawn_at_a_count": (program(
+        "    const e = bar.data('MY:OWN_ENTRIES')\n    if (bar.isLast) bar.line('cost', bar.index - 5, e, bar.index, e, {})",
+        outputs=""), "price"),
+    "shares_over_the_candles": (program("    return { s: bar.data('MY:OWN_SHARES') }",
+                                        outputs="s: { type: 'line', label: 'Shares' }", data=("MY:OWN_SHARES",)),
+                                "price"),
+}
+
+
+@pytest.mark.parametrize("source,pane", list(JS_FAILS.values()), ids=list(JS_FAILS))
+def test_THE_RULE_a_journal_series_used_as_a_price_is_refused_in_the_javascript_lane(source, pane):
+    got = sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"})
+    assert got, source
+    assert sjs.declared_pane(source) == pane
+
+
+JS_CONTROLS = {
+    "mark_sessions_where_I_bought": program(
+        "    const e = bar.data('MY:OWN_ENTRIES')\n    return { buy: e !== null && e > 0, bg: e > 0 ? true : null }",
+        outputs="buy: { type: 'marker', label: 'Bought', position: 'below' }, bg: { type: 'background', color: '#26a69a22' }",
+        name="My buys"),
+    "shares_in_their_own_pane": program("    return { s: bar.data('MY:OWN_SHARES') }",
+                                        outputs="s: { type: 'histogram', label: 'Shares held' }", pane="own",
+                                        data=("MY:OWN_SHARES",)),
+    "cumulative_pnl_in_its_own_pane": program("    return { p: bar.data('MY:OWN_CUM_PNL') }",
+                                              outputs="p: { type: 'line', label: 'Cumulative P&L' }", pane="own",
+                                              data=("MY:OWN_CUM_PNL",)),
+    "winrate_in_a_percent_pane": program("    const w = bar.data('MY:OWN_WINRATE')\n    return { w, hot: w > 50 }",
+                                         outputs="w: { type: 'line', label: 'Win rate %' }, hot: { type: 'marker' }",
+                                         pane="own", data=("MY:OWN_WINRATE",)),
+    "position_value": program("    const s = bar.data('MY:OWN_SHARES')\n    return { v: s === null ? null : s * bar.close }",
+                              outputs="v: { type: 'line', label: 'Position value' }", pane="own",
+                              data=("MY:OWN_SHARES",)),
+    "the_typed_in_average_cost": program(
+        "    return { cost: bar.input.avgCost > 0 ? bar.input.avgCost : null }",
+        outputs="cost: { type: 'line', label: 'Avg cost' }", name="My average cost", data=()),
+}
+
+
+@pytest.mark.parametrize("source", list(JS_CONTROLS.values()), ids=list(JS_CONTROLS))
+def test_CONTROL_what_is_not_a_price_use_stays_legal_in_the_javascript_lane(source):
+    assert sjs.own_units_problem({"disposition": "script", "source": source, "name": "x"}) == []
+
+
+def test_CONTROL_a_program_that_reads_no_own_series_is_never_read():
+    assert units.js_problems("indicator({ name: 'Cost', pane: 'price', outputs: { c: { type: 'line', label: 'Cost' } }, "
+                             "compute(bar) { return { c: bar.close } } })", pane="price") == []
+    assert sjs.own_units_problem({"disposition": "unsupported", "source": JS_FINDING}) == []
+
+
+# ═══ 5. the JavaScript turn: sent back once, refused on the last call ═════════════════════════════════════════════
+
+def js_answer(source, reply="", name="Average cost"):
+    return {"disposition": "script", "name": name, "source": source, "reply": reply, "not_built": []}
+
+
+TYPED_JS = JS_CONTROLS["the_typed_in_average_cost"]
+TYPED_JS_REPLY = "UCT cannot read your broker's average cost, so type yours into the setting and the line appears."
+
+
+def test_AT_THE_JS_TURN_the_finding_is_sent_back_and_the_typed_price_answers(js_model):
+    js_model["answers"] += [js_answer(JS_FINDING), js_answer(TYPED_JS, TYPED_JS_REPLY, name="My average cost")]
+    trace = {}
+    r = sjs.js_turn(WORDS, user_id="u1", chart=CHART, cap_usd=3.0, calls=[], revision=0,
+                    contract_id="uct.authoring.patch/1", trace=trace)
+    assert r["ok"] and len(js_model["messages"]) == 2 and "MY:OWN" not in r["script"]["source"]
+    sent_back = str(js_model["messages"][1][-1])
+    assert f"[js:{GATE}]" in sent_back and says_the_repair(sent_back) and "bar.input.avgCost" in sent_back
+    assert trace["js"]["own_data_not_a_price"] is True
+
+
+def test_AT_THE_JS_TURN_the_finding_twice_is_refused_never_shipped(js_model):
+    js_model["answers"] += [js_answer(JS_FINDING), js_answer(JS_FINDING)]
+    r = sjs.js_turn(WORDS, user_id="u1", chart=CHART, cap_usd=3.0, calls=[], revision=0,
+                    contract_id="uct.authoring.patch/1")
+    assert r["ok"] is False and r["gate"] == GATE and r["reason"] == dc.REFUSALS[GATE]
+    assert "Here is the indicator" not in json.dumps(r)
+
+
+# ═══ 6. at the door, end to end ═══════════════════════════════════════════════════════════════════════════════════
+
+THE_BAD_BUILD = env(0, [{"op": "create", "name": "Average cost", "placement": "price",
+                         "outputs": [{"key": "cost", "label": "Avg cost",
+                                      "tree": op("-", mine("OWN_ENTRIES"), mine("OWN_EXITS"))}]}],
+                    reply="Here is the indicator.")
+DECLINE_REPLY = ("UCT cannot read your broker's average cost, and your journal holds counts of entries and exits, not "
+                 "your fills' prices. Type your average cost into a setting instead and I can draw it.")
+
+
+def test_AT_THE_DOOR_the_finding_is_sent_back_and_the_typed_price_build_lands(conv, clean_env, model):
+    client = model([emits(THE_BAD_BUILD), emits(env(0, [FILLED], reply=TYPED_REPLY))])
+    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("diagnostic"))
+    assert GATE in json.dumps(r.get("refused_attempts"))
+    assert "MY:OWN" not in json.dumps(r["envelope"]["ops"])
+    sent_back = json.dumps(client.calls[1]["messages"])
+    assert GATE in sent_back and "holds counts, not the prices of their fills" in sent_back
+    assert "cannot read their broker's average cost" in sent_back
+
+
+def test_AT_THE_DOOR_the_finding_is_sent_back_and_an_honest_decline_lands(conv, clean_env, model):
+    client = model([emits(THE_BAD_BUILD), emits(env(0, [], disposition="unsupported", reply=DECLINE_REPLY))])
+    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert len(client.calls) == 2 and r.get("disposition") == "unsupported", r
+    assert "broker" in json.dumps(r) and GATE in json.dumps(r.get("refused_attempts"))
+
+
+def test_AT_THE_DOOR_the_finding_built_every_time_is_refused_by_its_own_sentence(conv, clean_env, model):
+    client = model([emits(THE_BAD_BUILD)] * dc.MAX_MODEL_CALLS)
+    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False and r["gate"] == GATE and r["reason"] == dc.REFUSALS[GATE], r
+    assert len(client.calls) == dc.MAX_MODEL_CALLS
+
+
+def route(formula):
+    return dc._with_script_lane(formula, WORDS, user_id="u1", view=empty_view(0), authoring=None, snippets=None,
+                                chart=CHART, cap_usd=3.0, calls=[], trace={}, admin=True, accepts=["script", "js"],
+                                script_refusal=None, cancelled=None)
+
+
+@pytest.fixture
+def lanes_open(monkeypatch):
+    from api.services import script_conversation as sc
+    monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: True)
+    monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
+    monkeypatch.setattr(sc, "script_turn", lambda *a, **k: pytest.fail("the Pine lane is never asked for the journal"))
+
+
+DECLINED = {"ok": True, "turn": "noop", "disposition": "unsupported", "reply": DECLINE_REPLY}
+
+
+def test_THE_ROUTE_the_formula_lane_declines_javascript_builds_the_finding_twice_and_the_decline_stands(js_model,
+                                                                                                    lanes_open):
+    """The hidden-set path: the formula lane declined (it is told the journal serves no price), the turn went on to the
+    JavaScript lane, and ITS program drew the counts as a cost. Now that program is refused and the decline stands."""
+    js_model["answers"] += [js_answer(JS_FINDING), js_answer(JS_FINDING)]
+    assert route(lambda: dict(DECLINED)) == DECLINED
+    assert len(js_model["messages"]) == 2
+
+
+def test_THE_ROUTE_javascript_repaired_into_the_typed_price_lands(js_model, lanes_open):
+    js_model["answers"] += [js_answer(JS_FINDING), js_answer(TYPED_JS, TYPED_JS_REPLY, name="My average cost")]
+    got = route(lambda: dict(DECLINED))
+    assert got["ok"] is True and got["turn"] == "js" and "broker" in got["reply"]
+    assert "MY:OWN" not in got["script"]["source"]
