@@ -312,28 +312,6 @@ export function tickerSetAside(words, ticker) {
 // (is this ticker the OBJECT OF A CHANGE? — the CHANGE_* sets above, by position; every per-ticker pattern ESCAPED: "BRK.B" never
 // makes "." a wildcard; no lookbehind: the iOS 16 floor. Read by the final-board rule, tickerSetAside and spatialCheck excludedCharts)
 const reEsc = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-// ⛔ research-to-execution (#3779): a study-fed write's EXCLUSIONS. The model never sees a study's rows, so it can't drop what the
-// member excluded, and the card is value-free — UCT holds the exclusion, in two layers:
-//   (b) namedInExclusion: a result symbol the member set aside — tickerSetAside's reading, or NAMED (any case) in the object of one of
-//       spatialCheck's exclusion cues (XO_PREFIX) up to the end of its sentence: "except ZQC, ZQD and ZQE", "all but ZQC & ZQD".
-//       Matched against the result's own symbols, so no new ticker reader: dropped, and the member is told which (useAgent).
-//   (c) unreadExclusions, the BACKSTOP: from the words ALONE (never the result: nothing about it is revealed by asking), the tickers
-//       typed after ANY negation — NEGATOR, an XO_PREFIX cue, "neither … nor" — that (b) does not read as set aside. Any → ASK,
-//       nothing written: a shape (b) misses is never charted.
-// (exclude-symbol, symbolExclusion.js: the same two layers read for EVERY op that writes a symbol. A sentence ends at ".;!?" followed
-//  by a space or the end, or a line break — a dotted ticker "BRK.B" is no sentence end)
-const SENTENCE_END = /[.;!?](?=\s|$)|\n/
-const objectsAfter = (words, re) => { const s = String(words || ''); return [...s.matchAll(re)].map(m => s.slice(m.index + m[0].length).split(SENTENCE_END)[0]) }
-export function namedInExclusion(words, sym) {
-  if (tickerSetAside(words, sym)) return true
-  const re = new RegExp(String.raw`(?:^|[^A-Za-z0-9])\$?${reEsc(up(sym))}(?![A-Za-z0-9])`, 'i')
-  return objectsAfter(words, XO_PREFIX).some(o => re.test(o))
-}
-const ANY_NEGATION = new RegExp(String.raw`\b(?:${NEGATOR}|neither|nor)\s+`, 'gi')
-export function unreadExclusions(words) {
-  const named = new Set([XO_PREFIX, ANY_NEGATION].flatMap(re => objectsAfter(words, re)).flatMap(o => tickersIn(o)))
-  return [...named].filter(t => !namedInExclusion(words, t))
-}
 // (tight: the other ticker is ALREADY on the board — it is the new symbol only as the relation's DIRECT complement: "QQQ instead
 //  of SPY", "SPY to QQQ", "replace SPY with QQQ"; "make QQQ weekly rather than SPY" changes no ticker)
 export function tickerChanged(words, ticker, others = [], { tight = false } = {}) {
@@ -1187,4 +1165,35 @@ export function finalBoard(plan, host) {
     createdTf: created.filter(c => c.symbol),
     unknown,
   }
+}
+
+// ⛔ EXCLUDE-SYMBOL (symbolExclusion.js): the SYMBOLS a request sets aside, for any op that writes one. Read as the LIST right after an
+// exclusion cue — spatialCheck's XO_PREFIX, or "not" / "neither" / "nor" — within its sentence (a dotted ticker "BRK.B" is no
+// sentence end): "but not ZQD or ZQF", "except ZQD, ZQF and BRK.B", "neither ZQD nor ZQF", "make it SPY, not ZQD", "but not $zqd".
+// Never "keep X" / "leave X" (those keep a chart; a grid that keeps SPY writes SPY), and never a word past the list: "every chart
+// except the top-right one with AMD" sets no symbol aside. `nearExclusion`: a word in the first few after a cue but not in its list
+// ("except maybe ZQD") — the gate ASKS about a symbol it writes there, never guesses.
+// (built on first use: spatialCheck and this module import each other, so XO_PREFIX is not there yet when this file loads)
+let symCue = null
+const SYM_CUE = () => (symCue = symCue || new RegExp(String.raw`${XO_PREFIX.source}|\b(?:not|neither|nor)\s+`, 'gi'))
+const SYM_ITEM = String.raw`\$?[A-Za-z][A-Za-z0-9]{0,5}(?:\.[A-Za-z0-9]{1,2})?`
+const SYM_SEP = String.raw`(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s*&\s*|\s+(?:and|or|nor)\s+)`
+const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?![A-Za-z0-9.])`, 'i')
+const symObjects = (words) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
+// (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
+const SYM_CHART = /^(?:['’]s\b|\s+(?:one|ones|charts?|panels?|graphs?)\b)/i
+const symTokens = (t) => String(t || '').split(/[\s,&]+/).map(x => up(x.replace(/^\$/, ''))).filter(Boolean)
+/** The symbols the words set aside (upper case). */
+export function symbolsSetAside(words) {
+  return new Set(symObjects(words).flatMap(o => {
+    const m = SYM_LIST.exec(o)
+    return m && !SYM_CHART.test(o.slice(m[0].length)) ? symTokens(m[0]) : []
+  }))
+}
+/** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only. */
+export function symbolsNearExclusion(words) {
+  return new Set(symObjects(words).flatMap(o => {
+    const ws = [...o.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3)
+    return ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => up(w[0].replace(/^\$/, '').replace(/\.$/, '')))
+  }))
 }

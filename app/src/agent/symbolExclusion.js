@@ -6,14 +6,13 @@
 //     nothing changed); a symbol named after a negation that the reading can't place is ASKED about, nothing written
 //   at Apply: the approved card is re-checked against the words it was PROPOSED from (#988's refWords) — should it ever carry an
 //     excluded symbol, nothing of it runs
-// The READING is chartRail's (#3779): namedInExclusion (tickerSetAside, or NAMED in an exclusion cue's object up to the end of its
-// sentence) and the unreadExclusions backstop — no new phrase reader. WHICH args carry a symbol comes from the manifest (below).
+// The READING is chartRail's symbolsSetAside (the list right after an exclusion cue — spatialCheck's XO_PREFIX, or not / neither /
+// nor) and symbolsNearExclusion (the backstop: asked, never guessed). WHICH args carry a symbol comes from the manifest (below).
 // Member-facing only: the "Left out …" line and the ask are pushed to the member; the model-bound records never name the symbol.
 import { getCapability, SYMBOLS } from './capabilities'
-import { namedInExclusion, unreadExclusions } from './chartRail'
+import { symbolsSetAside, symbolsNearExclusion } from './chartRail'
 
 const up = (s) => String(s || '').trim().toUpperCase()
-const reEsc = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 // ── WHICH ARGS CARRY A SYMBOL — from the manifest, never a list of actions ──
@@ -63,11 +62,10 @@ export function excludedSymbolPlan(ops, words) {
   const res = { ops: ops || [], dropped: [], unread: [] }
   const written = writtenSymbols(ops)
   if (!said.length || !written.length) return res
-  const aside = (S) => said.some(t => namedInExclusion(t, S))
-  // (the backstop reads the words alone; a symbol this plan writes, typed in any case or as a cashtag, is read as that symbol)
-  const asTyped = (t) => written.reduce((s, S) => s.replace(new RegExp(String.raw`(^|[^A-Za-z0-9])(\$?)${reEsc(S)}(?![A-Za-z0-9])`, 'gi'), (_m, a, d) => `${a}${d}${S}`), t)
-  const unreadNow = new Set(said.flatMap(t => unreadExclusions(asTyped(t))))
-  const unread = written.filter(S => unreadNow.has(S) && !aside(S))
+  const asideNow = new Set(said.flatMap(t => [...symbolsSetAside(t)]))
+  const near = new Set(said.flatMap(t => [...symbolsNearExclusion(t)]))
+  const aside = (S) => asideNow.has(S)
+  const unread = written.filter(S => near.has(S) && !aside(S))
   if (unread.length) return { ...res, unread }
   const dropped = []
   const out = []

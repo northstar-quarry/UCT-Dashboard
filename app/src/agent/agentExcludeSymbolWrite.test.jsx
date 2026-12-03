@@ -4,7 +4,7 @@
 //       Apply on screen), and the member is told.
 //   G   GENERATED: symbol-writing family (widget.addCharts, chart.setSymbol, watchlist.add, chart.compare, chartGrid.set) × wording
 //       ("but not X", "except X", "other than X", "excluding X", lowercase, cashtag, "but not X or Y", "except X and Y", "except X, Y",
-//       "neither X nor Y", "not X or Y") × disposition (apply / propose) × ledger mode (off / shadow / on): the set-aside symbol is
+//       "neither X nor Y", "not X or Y"; "except maybe X" is ASKED) × disposition (apply / propose) × ledger mode (off / shadow / on): the set-aside symbol is
 //       never written — after the turn and after pressing every Apply — and the member is told (left out) or asked.
 //   F   forms: BRK.B; the self-target "make it SPY, not ZQD" (ZQD caught, SPY not set aside); the new turn "do it, but not ZQD" typed
 //       while a card is pending (the anchored confirm makes it a NEW model turn).
@@ -77,6 +77,8 @@ const WORDINGS = [
   { w: 'but not zqd', out: ['ZQD'] }, { w: 'but not $ZQD', out: ['ZQD'] },
   { w: 'but not ZQD or ZQF', out: ['ZQD', 'ZQF'] }, { w: 'except ZQD and ZQF', out: ['ZQD', 'ZQF'] }, { w: 'except ZQD, ZQF', out: ['ZQD', 'ZQF'] },
   { w: 'but neither ZQD nor ZQF', out: ['ZQD', 'ZQF'] }, { w: 'not ZQD or ZQF', out: ['ZQD', 'ZQF'] },
+  // a symbol right after a cue but not in its list: ASKED, nothing written
+  { w: 'except maybe ZQD', out: ['ZQD'], ask: true },
 ]
 // every wording for the first family; three rotated wordings for each other family
 const ROWS = FAMILIES.flatMap((f, i) => (i === 0 ? WORDINGS : [0, 1, 2].map(k => WORDINGS[(i * 3 + k * 4) % WORDINGS.length])).map(w => ({ f, w })))
@@ -110,7 +112,7 @@ describe('a symbol the words set aside is never written — through the panel', 
         await pressApplies()
         for (const s of w.out) expect(written(m, s), why()).toBe(false)
         // a wording the reading places is a DROP: the rest still lands once approved; one it can't place is ASKED: nothing lands
-        const asked = /neither|^not /.test(w.w)
+        const asked = !!w.ask
         if (f.name !== 'chart.setSymbol') expect(written(m, 'ZQC'), `${why()} (${asked ? 'asked: nothing lands' : 'dropped: the rest lands'})`).toBe(!asked)
       }
     }, 90000)
@@ -190,7 +192,7 @@ describe('a symbol the words set aside is never written — through the panel', 
       p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
       expect(await say(m, 'chart ZQC, ZQE and ZQF but not ZQD')).toContain('Left out ZQD, as you asked.')
       p.st.envelopes.push((body) => p.env('apply', [{ action: 'watchlist.add', target: wlRef(body), args: { symbols: ZQ } }]))
-      expect(await say(m, 'add ZQC to my list, not ZQE or ZQD')).toContain("couldn't tell whether you want ZQD")
+      expect(await say(m, 'add ZQC to my list, except maybe ZQD')).toContain("couldn't tell whether you want ZQD")
       const t0 = turnBodies().length
       await say(m, 'thanks')
       expect(turnBodies().length).toBe(t0 + 1)
