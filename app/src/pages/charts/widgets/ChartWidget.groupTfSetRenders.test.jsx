@@ -134,8 +134,8 @@ test('G1 (red first): the colour\'s timeframe set changes and neither chart of t
   act(() => { rig.registry.register('A', 'a-third-chart', '60') })   // as a third chart's press publishes its timeframe
   await settle(200)
   expect(rig.tfStore.get().sets.A).toEqual(['5', '60', 'D'])
-  expect(R.paneByTf['5'] - before['5'], 'the 5m chart's pane rendered for a set it does not draw').toBe(0)
-  expect(R.paneByTf.D - before.D, 'the daily chart's pane rendered for a set it does not draw').toBe(0)
+  expect(R.paneByTf['5'] - before['5'], 'the 5m chart pane rendered for a set it does not draw').toBe(0)
+  expect(R.paneByTf.D - before.D, 'the daily chart pane rendered for a set it does not draw').toBe(0)
 })
 
 test('G2: the typed warm, run after the set changed, warms the NEW set (read when it runs, never a stale copy)', async () => {

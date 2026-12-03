@@ -545,13 +545,13 @@ describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press
   if (mode === '2') {
     // (not `moved`: a moved board is not the saved arrangement, so its return mounts the template afresh, which this
     // harness's layouts hook holds at D)
-    test('S20b a switch before the press's render, then back: the board that was left shows its press', async () => {
+    test('S20b a switch before the press render, then back: the board that was left shows its press', async () => {
       mount(mode)
       await settle()
       knobs.holdIdle = true
       await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
       await runPaint()
-      expect(knobs.held.length, 'SCENE: the press's render is not waiting for its idle slot').toBeGreaterThan(0)
+      expect(knobs.held.length, 'SCENE: the press render is not waiting for its idle slot').toBeGreaterThan(0)
       expect(shown('one')?.tf, 'SCENE: the press rendered before the switch').toBe('D')
       await go('Board Same')
       knobs.holdIdle = false
