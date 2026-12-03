@@ -392,6 +392,112 @@ def reads_problem(source: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
+_PAST_AHEAD_RX = re.compile(r"\bbar\s*\.\s*past\s*\(\s*[^,()]+,\s*-\s*(\d+(?:\.\d+)?)\s*\)")
+#: ⭐⭐ (review of 2026-12-02, M2) A BREAK OF THE N-BAR HIGH AGAINST A WINDOW HOLDING THIS BAR: ``bar.close >
+#: bar.ta.highest('high', 20)`` never fires (no close is above its own bar's high), and ``bar.high > bar.ta.highest(
+#: 'high', 20)`` neither (no value is above itself). The mirror for a break below the lowest low. The formula lane's
+#: `check_breakout_windows`, for the literal comparison only (a window kept in a variable first is not read here).
+#: ⭐⭐ (re-review of 2026-12-02, N2) only when the window IS the whole right side: ``bar.ta.highest('high', 20) * 0.9``,
+#: ``- 2 * bar.ta.atr(14)``, ``- 0.5`` and ``/ 1.02`` are levels below the window, which a close can be above.
+_JS_BREAK_RX = re.compile(
+    r"\bbar\s*\.\s*(close|open|high|low|volume|hl2|hlc3|ohlc4)\s*(>|<)\s*bar\s*\.\s*ta\s*\.\s*(highest|lowest)\s*\(\s*"
+    r"(['\"])(\w+)\4\s*,\s*([^()]*?)\s*\)(?=\s*(?:[)\]};,:]|&&|\|\||\?|$))", re.M)
+#: ⭐⭐ (re-review of 2026-12-02, N2) ``bar.past(<a call or a sum>, k)``: the prelude's ``__at`` hands a NUMBER back as
+#: it is, so ``bar.past(bar.ta.highest('high', 20), 1)`` is this bar's window, never the one a bar back. A series is
+#: read back by its NAME: a quoted name, a bare name (``close``, ``src``) or a setting (``bar.input.src``).
+_JS_PAST_RX = re.compile(r"\bbar\s*\.\s*past\s*\(")
+_JS_PAST_NAME = re.compile(r"""(['"`])\w+\1|[A-Za-z_$][\w$]*|bar\s*\.\s*input\s*\.\s*[A-Za-z_$][\w$]*""")
+#: The prices never above (below) the window's own price on the same bar.
+_JS_NEVER_ABOVE = {"high": {"high", "close", "open", "low", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
+                   "close": {"close"}}
+_JS_NEVER_BELOW = {"low": {"low", "close", "open", "high", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
+                   "close": {"close"}}
+
+
+def _code_views(source: str) -> Tuple[str, str]:
+    """``(source without comments, source without comments or string contents)``, each the same length as the
+    source (blanked characters become spaces; quotes stay), so a pattern is read only in code (⭐⭐ review of
+    2026-12-02, L2: ``// bar.past(close, -3)`` in a comment is no read)."""
+    no_comments, code = list(source), list(source)
+    i, n = 0, len(source)
+    while i < n:
+        c = source[i]
+        if source.startswith("//", i):
+            j = source.find("\n", i)
+            j = n if j < 0 else j
+            for k in range(i, j):
+                no_comments[k] = code[k] = " "
+            i = j
+        elif source.startswith("/*", i):
+            j = source.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            for k in range(i, j):
+                if source[k] != "\n":
+                    no_comments[k] = code[k] = " "
+            i = j
+        elif c in "'\"`":
+            j = i + 1
+            while j < n and source[j] != c and not (c != "`" and source[j] == "\n"):
+                j += 2 if source[j] == "\\" else 1
+            for k in range(i + 1, min(j, n)):
+                if source[k] != "\n":
+                    code[k] = " "
+            i = j + 1
+        else:
+            i += 1
+    return "".join(no_comments), "".join(code)
+
+
+def _past_value_problem(no_comments: str, code: str) -> Optional[str]:
+    """``bar.past`` handed a value worked out on this bar (a call, a sum, ``bar.close``) instead of a series name."""
+    for m in _JS_PAST_RX.finditer(code):
+        args, depth, start, j = [], 0, m.end(), m.end()
+        while j < len(code):
+            c = code[j]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}" and depth:
+                depth -= 1
+            elif (c == "," or c in ")]}") and not depth:
+                args.append(no_comments[start:j].strip())
+                start = j + 1
+                if c != ",":
+                    break
+            j += 1
+        first = args[0] if args else ""
+        if not first or _JS_PAST_NAME.fullmatch(first):
+            continue
+        k = args[1] if len(args) > 1 and args[1] else "1"
+        return (f"`bar.past({first}, {k})` hands bar.past a value worked out on THIS bar, and bar.past reads the "
+                f"history of a series by its NAME ('close', or one kept with bar.set), so this is this bar's value, "
+                f"not the value {k} bar(s) back. Keep it first with bar.set('lvl', {first}) and read "
+                f"bar.past('lvl', {k}); draw any line of that level from bar.past('lvl', {k}) too.")
+    return None
+
+
+def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
+    for m in _JS_BREAK_RX.finditer(no_comments):
+        if code[m.start():m.start() + 3] != "bar":
+            continue                                   # inside a string
+        before = code[:m.start()].rstrip()
+        if before and before[-1] in "+-*/%":
+            continue                                   # (re-review N2) the price is one term of a sum, not the side
+        price, way, fn, source, length = m.group(1), m.group(2), m.group(3), m.group(5), m.group(6) or "N"
+        if (way == ">") != (fn == "highest"):
+            continue
+        never = (_JS_NEVER_ABOVE if fn == "highest" else _JS_NEVER_BELOW).get(source, set())
+        if price != source and price not in never:
+            continue
+        side = "high" if fn == "highest" else "low"
+        return (f"`{m.group(0)}` compares this bar's {price} with bar.ta.{fn}('{source}', {length}), a window that "
+                f"INCLUDES this bar, so it is never {'above' if way == '>' else 'below'} it and the test never "
+                f"fires. A break of the {length}-bar {side} is tested against the {length} bars BEFORE this one: keep "
+                f"the window with bar.set('lvl', bar.ta.{fn}('{source}', {length})) and compare with "
+                f"bar.past('lvl', 1); draw any line of that level from bar.past('lvl', 1) too.")
+    return None
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -402,6 +508,16 @@ def shape_problem(source: Any) -> Optional[str]:
         return "the program never calls indicator({...})"
     if re.search(r"\b(import\s|require\s*\(|fetch\s*\(|XMLHttpRequest|eval\s*\(|Function\s*\()", source):
         return "the program uses import, require, fetch, eval or Function, which the sandbox does not have"
+    no_comments, code = _code_views(source)
+    ahead = next((m for m in _PAST_AHEAD_RX.finditer(no_comments) if code[m.start():m.start() + 3] == "bar"), None)
+    if ahead:
+        # ⭐⭐ (2026-12-02 variety set, class 4) a count back below zero reads a LATER bar (`prelude.js` refuses it too)
+        return (f"{ahead.group(0)} counts {ahead.group(1)} bars AHEAD: bar.past(source, k) reads k bars BACK (1 is the "
+                f"bar before, never negative, no look-ahead); {ahead.group(1)} bars ago is bar.past(source, "
+                f"{ahead.group(1)})")
+    breakout = _breakout_problem(no_comments, code) or _past_value_problem(no_comments, code)
+    if breakout:
+        return breakout
     data = declared_data(source)
     unknown = [d for d in data if not dconv.script_data_read_known(d)]
     if unknown:

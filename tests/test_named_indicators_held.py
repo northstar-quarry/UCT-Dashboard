@@ -37,7 +37,9 @@ S = lambda n: {"type": "series", "name": n}  # noqa: E731
 CHART = {"sym": "NVDA", "tf": "D"}
 HELD = {e["id"]: e for e in ni.held_names()}
 UNCHECKED = "named:unchecked"
-VOLUME_RULE = op(">", S("volume"), call("highest", S("volume"), num(10)))
+# (2026-12-02 variety set) the 10 days BEFORE this bar: volume > highest(volume, 10) holds this bar's own volume and
+# never fires (`check_breakout_windows`)
+VOLUME_RULE = op(">", S("volume"), {"type": "offset", "value": 1, "args": [call("highest", S("volume"), num(10))]})
 
 
 @pytest.fixture(autouse=True)

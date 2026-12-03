@@ -416,6 +416,7 @@
   "script:object-future",
   "script:output",
   "script:output-missing",
+  "script:past-ahead",
   "script:reads-undeclared",
   "script:runtime",
   "script:sandbox-unavailable",

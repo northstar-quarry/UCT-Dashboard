@@ -113,7 +113,9 @@ def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
                              # (2026-12-02, H40) a house rule added to the member's own list: disclosed, never cut
                              "envelope:house-rule-added",
                              # (live re-check 2026-12-02, T129) a reply's bars the chart does not have
-                             "envelope:reply-timeframe"}
+                             "envelope:reply-timeframe",
+                             # (2026-12-02 variety set) "turns up" built as every rising bar: the member's words name it
+                             "envelope:event-as-state"}
 
 
 def test_FAIL_SOFT_a_first_claim_on_the_last_attempt_ships_with_the_claim_taken_out():

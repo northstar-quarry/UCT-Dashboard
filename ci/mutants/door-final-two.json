@@ -105,8 +105,8 @@
    "id": "FT-12",
    "mutant": "the reply-timeframe gate is never run",
    "file": "api/services/definition_conversation.py",
-   "from": "              (check_reply_timeframe, chart)]",
-   "to": "              ]",
+   "from": "              (check_reply_timeframe, chart),",
+   "to": "              ",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "AT_THE_DOOR_T129"
   },
@@ -258,8 +258,8 @@
    "id": "FT-29",
    "mutant": "reply-timeframe is not a wording gate (the last attempt dead-ends)",
    "file": "api/services/definition_conversation.py",
-   "from": "                                               \"reply-timeframe\"))",
-   "to": "                                               ))",
+   "from": "                                               \"reply-timeframe\",",
+   "to": "                                               ",
    "rail": "python -m pytest tests/test_door_final_two_dec2.py -q -p no:cacheprovider",
    "expectRed": "last_attempt"
   },
