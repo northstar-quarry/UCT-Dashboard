@@ -289,7 +289,49 @@ def coverage_lines(cov: Optional[dict]) -> list:
         n = (cov or {}).get(k)
         if isinstance(n, int) and not isinstance(n, bool) and n > 0:
             out.append(_sentence_case(_COVERAGE_WORDS[k].format(n=f"{n:,d}")) + ".")
+    sk = (cov or {}).get("skipped_overlapping")
+    if isinstance(sk, int) and not isinstance(sk, bool) and sk > 0:
+        out.append(f"{sk:,d} overlapping event(s) were skipped: each event counted starts after the previous counted "
+                   "event's window ends.")
     return out
+
+
+_REL = re.compile(r"^-(\d{1,3})([YMWS])$")
+_REL_WORDS = {"Y": "year", "M": "month", "W": "week", "S": "session"}
+
+
+def _date_words(v: str) -> Optional[str]:
+    if re.fullmatch(r"\d{4}", v):
+        return v
+    if re.fullmatch(r"\d{4}-\d{2}", v) and 1 <= int(v[5:]) <= 12:
+        return f"{_MONTHS[int(v[5:]) - 1]} {v[:4]}"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        return fmt_date(v)
+    return None
+
+
+def asked_words(dates) -> Optional[str]:
+    """The member's own date bound (plan["dates"], study/bounds.py grammar) in their terms: "Since 2015",
+    "After Mar 2020", "From Aug 24, 2015 through 2020", "Over the last 5 years". None when nothing was asked."""
+    if not isinstance(dates, dict) or not dates:
+        return None
+    start_k = next((k for k in ("from", "after") if isinstance(dates.get(k), str)), None)
+    end_k = next((k for k in ("to", "before") if isinstance(dates.get(k), str)), None)
+    start, end = (dates[start_k] if start_k else None), (dates[end_k] if end_k else None)
+    if end == "today":
+        end = None
+    if start and _REL.match(start) and end is None:
+        n, u = int(_REL.match(start).group(1)), _REL.match(start).group(2)
+        return f"Over the last {_REL_WORDS[u]}" if n == 1 else f"Over the last {n} {_REL_WORDS[u]}s"
+    sw = _date_words(start) if start else None
+    ew = _date_words(end) if end else None
+    if start and sw is None or end and ew is None:
+        return None
+    if sw and ew:
+        return f"{'From' if start_k == 'from' else 'After'} {sw} {'through' if end_k == 'to' else 'before'} {ew}"
+    if sw:
+        return f"Since {sw}" if start_k == "from" else f"After {sw}"
+    return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
 def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> list:

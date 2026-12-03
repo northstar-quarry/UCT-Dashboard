@@ -27,7 +27,7 @@ const ENV = {
       notes: ['1 too recent to measure'],
       template: 'stats.v1',
       research: {
-        window: { text: '4 qualifying days, Aug 24, 2015 to Oct 21, 2026', events: 4, first: '2015-08-24', last: '2026-10-21' },
+        window: { text: 'Since 2015: events from Aug 24, 2015 to Oct 21, 2026, 4 events (searched Jan 2, 2015 to Nov 25, 2026).', events: 4, first: '2015-08-24', last: '2026-10-21' },
         proxies: ['Using SPY (S&P 500 ETF) as the S&P 500 stand-in.'],
         summary: {
           columns: [{ key: 'measure', label: 'Measure' }, { key: 'n', label: 'N' }, { key: 'positive', label: '% positive' },
@@ -72,7 +72,7 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(details.contains(top)).toBe(false)
     expect(top.textContent).toContain('rose after 2 of 3 events')                       // interpretation
     expect(within(top).getByTestId('agent-study-summary').textContent).toContain('+1.11 pp')   // summary
-    expect(top.textContent).toContain('4 qualifying days, Aug 24, 2015 to Oct 21, 2026')        // window
+    expect(top.textContent).toContain('Since 2015: events from Aug 24, 2015 to Oct 21, 2026, 4 events (searched Jan 2, 2015 to Nov 25, 2026).')        // window
     expect(top.textContent).toContain('Using SPY (S&P 500 ETF) as the S&P 500 stand-in')                                // proxy
     expect(top.textContent).toContain('not a dependable tendency')                                // caveat
     expect(within(details).getByTestId('agent-details-table').textContent).toContain('Event date')
