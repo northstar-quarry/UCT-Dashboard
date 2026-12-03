@@ -1,0 +1,323 @@
+"""Member-facing DISPLAY of study results (owner live test 2026-12-03): labels, number formats, the computed research
+summary and its grounded interpretation. MEMBER-ONLY: everything here feeds `present.for_member`, whose envelope is
+model-isolated; nothing here is model-facing (the one door is `policy.project_for_model`).
+
+* ONE LABEL SOURCE, `label(col)`: a column's own `label` (a loaded field carries its catalog label), else a DERIVED
+  column's declaration (`derived(...)`: the field it measures, the measure, the horizon, before / after), else the
+  operators' own keys (`LABELS`), else the key in words. Never the raw key.
+* FORMAT BY MEASURE TYPE, `fmt_kind(col)` from the declared type / unit (a change of a percent field is percentage
+  points), and `fmt(v, kind)`: a fixed number of places per kind, never a raw float. Dates read "Mar 9, 2020".
+* RESEARCH SUMMARY, `outcome_summary(table)`: per outcome column (every field x every horizon) N, mean, median,
+  % positive, the middle half (25th to 75th percentile), the lowest and the highest with their dates. Computed here, by
+  code, with `outcomes.summarize` (the stats operator's own definition); never by a model.
+* INTERPRETATION, `interpret(...)`: fixed sentences filled ONLY from the summary's formatted figures, then `grounded`
+  drops any line holding a number the summary does not (a guard that also holds if a model ever writes them).
+Pure: no I/O, no model, no store.
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Iterable, Optional
+
+EMPTY = "—"
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+#: the operators' own column keys (study/ops/*): one place for their member labels
+LABELS = {
+    "date": "Date", "entry": "Entry date", "entry_close": "Entry close", "symbol": "Symbol",
+    "column": "Measure", "group": "Group", "n": "N", "mean": "Mean", "median": "Median", "min": "Lowest",
+    "max": "Highest", "stdev": "Std. dev.", "hit": "Hits", "hit_rate": "Hit rate", "hit_low": "Hit rate, 95% low",
+    "hit_high": "Hit rate, 95% high", "best_date": "Highest on", "worst_date": "Lowest on",
+    "small_sample": "Small sample", "unknown": "No value",
+}
+#: a role an operator declares for one of its own columns (`role`)
+ROLE_LABELS = {"event": "Event date", "exit": "Exit date", "status": "Status"}
+STATUS_WORDS = {"ok": "Measured", "incomplete": "Too recent", "missing": "Missing data"}
+GROUP_WORDS = {"events": "Events", "baseline": "All sessions", "all": "All"}
+
+KINDS = ("percent", "pp", "count", "ratio", "price", "zscore", "number", "date", "text", "bool")
+_PCT_UNITS = ("percent", "percent_change")
+
+
+def derived(src: Optional[dict], measure: str, *, horizon: Optional[str] = None, direction: Optional[str] = None) -> dict:
+    """The declaration an operator stamps on a column it DERIVES from a source column `src`: what it measures, so the
+    label and the format follow the source field (never parsed back out of the key)."""
+    src = src or {}
+    out = {"of": src.get("key"), "of_label": label(src) if src.get("key") else None, "of_unit": src.get("unit"),
+           "of_type": src.get("type"), "measure": measure}
+    if horizon:
+        out["horizon"] = horizon
+    if direction:
+        out["direction"] = direction
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _sentence_case(s: str) -> str:
+    return s[:1].upper() + s[1:] if s else s
+
+
+def _words(key: str) -> str:
+    return _sentence_case(re.sub(r"[._]+", " ", str(key)).strip())
+
+
+def label(col: dict) -> str:
+    """THE label of a column (see the module docstring)."""
+    if not isinstance(col, dict):
+        return EMPTY
+    if isinstance(col.get("label"), str) and col["label"].strip():
+        return _sentence_case(col["label"].strip())
+    m = col.get("measure")
+    if m:
+        of = col.get("of_label") or _words(col.get("of") or "value")
+        h = col.get("horizon")
+        before = col.get("direction") == "before"
+        if m in ("change", "return"):
+            what = "return" if m == "return" else "change"
+            if not h:
+                return f"{of}: {what}"
+            return f"{of}: {what} over the {h} before" if before else f"{of}: {what} over the next {h}"
+        if m == "date":
+            return f"{of}: exit date ({h})" if h else f"{of}: date"
+        if m == "status":
+            return f"Status ({h})" if h else "Status"
+    if col.get("role") in ROLE_LABELS:
+        r = ROLE_LABELS[col["role"]]
+        return f"{r} ({col['horizon']})" if col.get("horizon") else r
+    k = col.get("key")
+    if k in LABELS:
+        return LABELS[k]
+    if isinstance(k, str) and re.fullmatch(r"q\d\d", k):
+        return f"{int(k[1:])}th percentile"
+    return _words(k or "")
+
+
+def fmt_kind(col: dict) -> str:
+    """The display kind of a column, from its DECLARED type / unit (and, for a derived change, its source field's)."""
+    t, u, m = col.get("type"), col.get("unit"), col.get("measure")
+    if t == "date" or m == "date":
+        return "date"
+    if t == "bool":
+        return "bool"
+    if t in ("text", "enum") or m == "status":
+        return "text"
+    if m == "change":
+        ou, ot = col.get("of_unit"), col.get("of_type")
+        if ou in _PCT_UNITS or ot == "percent":
+            return "pp"
+        if ou == "price_units":
+            return "price"
+        if ot == "count" or ou == "count":
+            return "count"
+        if ot == "ratio":
+            return "ratio"
+        return "number"
+    if m == "return" or t == "percent" or u in _PCT_UNITS:
+        return "percent"
+    if t == "count" or u == "count":
+        return "count"
+    if u in ("zscore", "z", "sigma"):
+        return "zscore"
+    if u == "price_units":
+        return "price"
+    if t == "ratio":
+        return "ratio"
+    return "number"
+
+
+def _finite(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def fmt(v, kind: str, *, signed: bool = False) -> str:
+    """One value in its kind's fixed format. Unknown -> an em dash."""
+    if kind == "date":
+        return fmt_date(v)
+    if kind == "bool":
+        return EMPTY if v is None else ("Yes" if v else "No")
+    if kind == "text":
+        return EMPTY if v is None else STATUS_WORDS.get(v, GROUP_WORDS.get(v, str(v)))
+    if not _finite(v):
+        return EMPTY
+    sg = "+" if signed else ""
+    if kind == "percent":
+        return f"{v:{sg},.2f}%"
+    if kind == "pp":
+        return f"{v:{sg},.2f} pp"
+    if kind == "count":
+        return f"{round(v):{sg},d}" if abs(v - round(v)) < 1e-9 else f"{v:{sg},.1f}"
+    if kind == "price":
+        return f"{v:{sg},.2f}"
+    if kind in ("ratio", "zscore"):
+        return f"{v:{sg}.2f}"
+    if abs(v) >= 1000:
+        return f"{v:{sg},.0f}"
+    if v != 0 and abs(v) < 0.01:
+        return f"{v:{sg}.4f}"
+    return f"{v:{sg}.2f}"
+
+
+def fmt_date(d) -> str:
+    if not isinstance(d, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+        return EMPTY if d is None else str(d)
+    y, m, day = int(d[:4]), int(d[5:7]), int(d[8:10])
+    return f"{_MONTHS[m - 1]} {day}, {y}" if 1 <= m <= 12 else d
+
+
+def _signed(col: dict) -> bool:
+    return col.get("measure") in ("change", "return")
+
+
+#: the stats operator's figure columns: formatted in the kind of the column each row summarises
+_STAT_FIGURES = ("mean", "median", "min", "max", "stdev")
+
+
+def cells(table, columns: list, rows: list) -> list:
+    """Every shown row as formatted strings, column by column (the member's table)."""
+    of_cols = (getattr(table, "meta", None) or {}).get("of_columns") or {}
+    out = []
+    for r in rows:
+        line = []
+        for c in columns:
+            k, v = c["key"], r.get(c["key"])
+            if of_cols and k == "column":
+                line.append(label(of_cols.get(v) or {"key": v}))
+            elif of_cols and (k in _STAT_FIGURES or re.fullmatch(r"q\d\d", k)):
+                src = of_cols.get(r.get("column")) or {}
+                kind = fmt_kind(src)
+                line.append(fmt(v, "count" if kind == "count" and k != "stdev" else kind, signed=_signed(src) and k != "stdev"))
+            elif k in ("hit_rate", "hit_low", "hit_high"):
+                line.append(EMPTY if not _finite(v) else f"{v:.1f}%")
+            else:
+                line.append(fmt(v, fmt_kind(c), signed=_signed(c)))
+        out.append(line)
+    return out
+
+
+# ── the research summary ───────────────────────────────────────────────────────────────────────────────────────
+
+SUMMARY_COLUMNS = (("measure", "Measure"), ("n", "N"), ("positive", "% positive"), ("median", "Median"),
+                   ("mean", "Mean"), ("middle", "Middle half"), ("low", "Lowest"), ("high", "Highest"))
+MAX_SUMMARY_ROWS = 12
+SMALL_SAMPLE = 10
+MODEST_SAMPLE = 30
+
+
+def outcome_columns(table) -> list:
+    return [c for c in table.columns if c.get("measure") in ("change", "return")]
+
+
+def outcome_summary(table) -> list:
+    """[{col, label, horizon, direction, stats, total, kind}] per outcome column of `table` (computed, not formatted)."""
+    from api.services.uct_agent.study.ops.outcomes import summarize
+    has_date = table.column("date") is not None
+    out = []
+    for c in outcome_columns(table):
+        pairs = [(r.get("date") if has_date else None, r[c["key"]]) for r in table.rows if _finite(r.get(c["key"]))]
+        s = summarize(pairs, [0.25, 0.75], {"op": "gt", "v": 0})
+        out.append({"col": c, "label": label(c), "horizon": c.get("horizon"), "direction": c.get("direction"),
+                    "stats": s, "total": len(table.rows), "kind": fmt_kind(c)})
+    return out[:MAX_SUMMARY_ROWS]
+
+
+def _when(d) -> str:
+    return f" ({fmt_date(d)})" if isinstance(d, str) else ""
+
+
+def summary_rows(summ: list) -> list:
+    rows = []
+    for x in summ:
+        s, k = x["stats"], x["kind"]
+        if not s["n"]:
+            rows.append({"measure": x["label"], "n": "0", "positive": EMPTY, "median": EMPTY, "mean": EMPTY,
+                         "middle": EMPTY, "low": EMPTY, "high": EMPTY})
+            continue
+        f = lambda v: fmt(v, k, signed=True)                                  # noqa: E731
+        rows.append({"measure": x["label"], "n": f"{s['n']:,d}",
+                     "positive": f"{s['hit'] / s['n'] * 100:.0f}% ({s['hit']} of {s['n']})",
+                     "median": f(s["median"]), "mean": f(s["mean"]), "middle": f"{f(s['q25'])} to {f(s['q75'])}",
+                     "low": f(s["min"]) + _when(s["worst_date"]), "high": f(s["max"]) + _when(s["best_date"])})
+    return rows
+
+
+def _tendency(share: float) -> str:
+    if share >= 65:
+        return "usually rose"
+    if share >= 55:
+        return "rose more often than not"
+    if share <= 35:
+        return "usually fell"
+    if share <= 45:
+        return "fell more often than not"
+    return "showed no consistent direction"
+
+
+def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
+    """Plain-language lines, filled only from the summary's own formatted figures (`rows`)."""
+    lines = []
+    events = f"the {window['events']:,d} qualifying days" if window and window.get("events") else "these events"
+    for x, r in list(zip(summ, rows))[:4]:
+        s = x["stats"]
+        if not s["n"]:
+            continue
+        what = x["col"].get("of_label") or x["label"]
+        span = (f"in the {x['horizon']} before {events}" if x["direction"] == "before"
+                else f"over the {x['horizon']} after {events}") if x["horizon"] else f"after {events}"
+        share = s["hit"] / s["n"] * 100
+        lines.append(f"{_sentence_case(span)}, {what} {_tendency(share)}: up in {s['hit']} of {s['n']} cases "
+                     f"({share:.0f}%), with a median of {r['median']} and a mean of {r['mean']}; the middle half of "
+                     f"outcomes ran from {r['middle']}.")
+        if _finite(s["mean"]) and _finite(s["median"]) and s["mean"] * s["median"] < 0:
+            lines.append(f"For {what}, the mean and the median point in opposite directions, so a few large moves "
+                         "pull the average.")
+    return lines
+
+
+#: the outcome step's coverage counts this layer discloses (research-dates contract), with their member wording
+COVERAGE_KEYS = ("too_recent", "before_history", "missing", "overlapping")
+_COVERAGE_WORDS = {
+    "too_recent": "{n} event(s) too recent to measure (the window ends after the series' latest session)",
+    "before_history": "{n} event(s) before that series' history starts",
+    "missing": "{n} event(s) with missing data on the entry or exit session",
+    "overlapping": "{n} event(s) whose window starts inside an earlier event's window, so their outcomes overlap",
+}
+
+
+def coverage_lines(cov: Optional[dict]) -> list:
+    out = []
+    for k in COVERAGE_KEYS:
+        n = (cov or {}).get(k)
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            out.append(_sentence_case(_COVERAGE_WORDS[k].format(n=f"{n:,d}")) + ".")
+    return out
+
+
+def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> list:
+    out = []
+    ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
+    if ns and min(ns) < SMALL_SAMPLE:
+        out.append(f"Small sample: only {min(ns)} completed cases for at least one measure. Read it as a description "
+                   "of those episodes, not a dependable tendency.")
+    elif ns and min(ns) < MODEST_SAMPLE:
+        out.append(f"Modest sample ({min(ns)} completed cases at the fewest): small differences between these figures "
+                   "are not meaningful.")
+    cl = coverage_lines(cov)
+    out += cl
+    left = max((x["total"] - x["stats"]["n"] for x in summ), default=0)
+    if left and not any(k in (cov or {}) for k in ("too_recent", "before_history", "missing")):
+        out.append(f"{left} event(s) have no complete window for at least one measure (too recent, or a session "
+                   "missing from the stored history) and are left out of its figures.")
+    out.append("Descriptive, not predictive: what followed these events in UCT's stored history.")
+    return out
+
+
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def grounded(lines: Iterable[str], allowed: Iterable[str]) -> list:
+    """Only the lines whose every number appears in `allowed` (the summary's own text): the guard against a number
+    the summary does not hold."""
+    ok = set()
+    for a in allowed:
+        ok |= {t.replace(",", "") for t in _NUM.findall(str(a))}
+    return [x for x in lines if all(t.replace(",", "") in ok for t in _NUM.findall(x))]

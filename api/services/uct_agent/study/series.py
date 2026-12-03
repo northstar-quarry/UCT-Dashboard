@@ -22,6 +22,7 @@ Values stay on the server.
 from __future__ import annotations
 
 import concurrent.futures as cf
+import re
 from typing import Any, Optional
 
 from api.services.uct_agent.study import today as T
@@ -171,7 +172,10 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
                                         "behind": max(info["behind"], fi["behind"]), "stale": info["stale"] or fi["stale"]}
         notes += [x for x in fnotes + list(raw.get("notes") or []) if x not in notes]
         fd = by_key[f]
-        columns.append({"key": f, "type": fd.type, "unit": fd.unit, "source": tuple(fd.source or spec.source)})
+        # the catalog's own label (member display only: the model's handle keeps key / type / unit), with a period's N
+        lab = re.sub(r"N", str(n), fd.label) if fd.params and isinstance(n, int) else fd.label
+        columns.append({"key": f, "type": fd.type, "unit": fd.unit, "source": tuple(fd.source or spec.source),
+                        "label": lab})
         align[f] = (raw.get("alignment") or "session", raw.get("max_staleness_days"))
         for d, v in rows:
             merged.setdefault(d, {"date": d})[f] = v

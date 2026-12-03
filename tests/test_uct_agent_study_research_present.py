@@ -93,11 +93,11 @@ def test_window_and_proxy_are_disclosed(world, monkeypatch):
     assert w["events"] == len(dates) and w["first"] == dates[0] and w["last"] == dates[-1]
     assert str(len(dates)) in w["text"] and dates[0][:4] in w["text"] and dates[-1][:4] in w["text"]
     assert not re.search(r"\d{4}-\d{2}-\d{2}", w["text"])          # readable dates, not ISO keys
-    assert any("SPY" in p and "S&P 500" in p for p in r["proxies"]), r["proxies"]
+    assert "Using SPY (S&P 500 ETF) as the S&P 500 stand-in." in r["proxies"], r["proxies"]
 
 
 def test_proxies_are_declared_in_the_catalog_not_per_prompt():
-    assert catalog.proxy_of("price.daily", {"symbol": "SPY"})["stands_for"].endswith("S&P 500 index")
+    assert catalog.proxy_of("price.daily", {"symbol": "SPY"})["stands_for"] == "S&P 500"
     assert catalog.proxy_of("price.daily", {"symbol": "QQQ"}) is not None
     assert catalog.proxy_of("price.daily", {"symbol": "AAPL"}) is None
     assert catalog.proxy_of("breadth.daily", {"universe": "us"}) is None
@@ -126,6 +126,15 @@ def test_grounding_guard_drops_a_line_with_an_invented_number():
     from api.services.uct_agent.study import display as D
     kept = D.grounded(["Rose in 7 of 10 cases (70%).", "It will rise 12.5% next month."], ["7", "10", "70%"])
     assert kept == ["Rose in 7 of 10 cases (70%)."]
+
+
+def test_coverage_counts_are_disclosed_by_cause():
+    """The research-dates fields (expected names: too_recent, before_history, missing, overlapping), each its own line."""
+    from api.services.uct_agent.study import display as D
+    lines = D.caveats([], None, {"too_recent": 1, "before_history": 2, "missing": 0, "overlapping": 3})
+    text = " ".join(lines)
+    assert "1 event(s) too recent to measure" in text and "2 event(s) before that series' history starts" in text
+    assert "3 event(s) whose window starts inside an earlier event's window" in text and "missing data" not in text
 
 
 def test_small_sample_caveat(world, monkeypatch):

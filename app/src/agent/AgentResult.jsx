@@ -155,7 +155,29 @@ const METRIC = new Set(['value', 'comparison', 'metrics', 'range'])
 
 // structured views use the column's width (so their figures sit side by side); a single figure and
 // short prose stay as compact as their content
-const FULL = new Set(['comparison', 'metrics', 'range', 'table', 'headlines', 'research'])
+const FULL = new Set(['comparison', 'metrics', 'range', 'table', 'headlines', 'research', 'study'])
+
+// A UCT study (2026-12-03): the answer first (the interpretation of the computed summary), the summary table, then the
+// window, proxies and caveats. Everything here is visible; the full table and the methodology sit under Details.
+function Study({ view }) {
+  return (
+    <div className={styles.research} data-testid="agent-result-study">
+      {view.title && <div className={styles.title}>{view.title}</div>}
+      {view.interpretation?.length > 0 && (
+        <section className={styles.section} data-testid="agent-study-interpretation">
+          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+        </section>
+      )}
+      {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} label="Summary" />}
+      {view.facts?.length > 0 && (
+        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      )}
+      {view.caveats?.length > 0 && (
+        <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      )}
+    </div>
+  )
+}
 
 export default function AgentResult({ view, onOpenChart = null, busy = false }) {
   const body = (() => {
@@ -182,6 +204,8 @@ export default function AgentResult({ view, onOpenChart = null, busy = false }) 
             <Headlines items={view.headlines} />
           </>
         )
+      case 'study':
+        return <Study view={view} />
       case 'research':
         return (
           <>

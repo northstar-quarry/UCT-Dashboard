@@ -425,7 +425,7 @@ def test_templates_are_draft_and_every_new_placeholder_is_a_count_the_operator_s
     known = {"event_study": {"events_used", "entry_words", "horizon", "positive", "n", "hit_ci", "median", "mean",
                              "baseline_positive_rate", "baseline_median", "incomplete_note", "missing_note",
                              "excluded_note", "overlap_note", "last_note", "small_sample_note"},
-             "stats": {"of", "n", "median", "mean", "min", "max", "hit", "hit_words", "hit_ci", "baseline_median",
+             "stats": {"of", "of_label", "n", "median", "mean", "min", "max", "hit", "hit_words", "hit_ci", "baseline_median",
                        "baseline_hit_rate", "baseline_note", "unknown_note", "small_sample_note"},
              "backward": {"horizon", "positive", "n", "median", "before_history_note", "missing_note", "small_sample_note"}}
     src = inspect.getsource(OC)

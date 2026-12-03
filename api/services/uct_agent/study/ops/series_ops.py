@@ -265,7 +265,7 @@ def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
     for f in _field(s):
         known, _p = _aligned(s, f, cal)
         src = next(c for c in s.columns if c["key"] == f)
-        cols += [dict(src), {"key": f"{f}.date", "type": "date"}]
+        cols += [dict(src), {"key": f"{f}.date", "type": "date", "label": f"{src.get('label') or f}: date of the value"}]
         for r in rows:
             v, why = _snap(cal, known, r["date"], gap_n, info["first"])
             r[f], r[f"{f}.date"] = (v, why) if v is not None else (None, None)
@@ -415,12 +415,15 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     # AUDIT S3: the last STORED value per field (event_study's price_last), not the dataset's "today": a store that
     # stopped short of its calendar makes a window ending (or an entry falling) in that gap INCOMPLETE, never MISSING
     last = {f: max((d for d, v in known[f].items() if v is not None), default="") for f in fields}
-    cols = [{"key": "date", "type": "date"}, {"key": "entry", "type": "date"}]
+    from api.services.uct_agent.study import display as D
+    cols = [{"key": "date", "type": "date", "role": "event"}, {"key": "entry", "type": "date"}]
     for f in fields:
+        src = next((c for c in s.columns if c["key"] == f), {"key": f})
         for h in hs:
-            # LINEAGE: each measure is computed from `f` alone, so it carries `f`'s source
+            # LINEAGE: each measure is computed from `f` alone, so it carries `f`'s source; DISPLAY: it declares what it
+            # measures (display.derived), so its label and format follow the field, never the key
             cols.append({"key": f"{f}.{_hl(h)[0]}", "type": "percent" if kind == "return" else "number",
-                         "source": read_source(s, f)})
+                         "source": read_source(s, f), **D.derived(src, kind, horizon=_hl(h)[1], direction="after")})
     rows, firsts, incomplete, missing = [], [], 0, 0
     for r in at.rows:
         d = r.get("date")

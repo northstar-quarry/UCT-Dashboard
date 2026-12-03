@@ -69,12 +69,70 @@ def summary(tid: str, nodes: list, tables: dict) -> list:
 
 
 def page(table, node_id: str, ref: str) -> dict:
+    """One shown table: its columns (with the member LABEL and display kind, display.py), its raw rows and the same
+    rows as formatted CELLS (what the member reads: rounded by measure type, dates in words)."""
+    from api.services.uct_agent.study import display as D
     cap = SHOWN_ROWS.get(table.type, DEFAULT_SHOWN)
     rows = table.rows[:cap]
     return {"id": node_id, "ref": ref, "type": table.type,
-            "columns": [{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None} for c in table.columns],
+            "columns": [{**{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None},
+                         "label": D.label(c), "fmt": D.fmt_kind(c)} for c in table.columns],
             "rows": [{c["key"]: r.get(c["key"]) for c in table.columns} for r in rows],
+            "cells": D.cells(table, table.columns, rows),
             "page": {"rows": len(rows), "of": len(table.rows)}}
+
+
+def proxy_lines(plan: dict) -> list:
+    """One disclosure per DECLARED proxy (catalog.PROXIES) among the plan's series references, in plan order."""
+    from api.services.uct_agent.study import catalog
+    out, seen = [], set()
+    for n in (plan or {}).get("nodes") or []:
+        for ref in ((n or {}).get("in") or {}).values():
+            if not isinstance(ref, dict):
+                continue
+            p = catalog.proxy_of(ref.get("ds"), ref.get("key"))
+            if p is not None and p["symbol"] not in seen:
+                seen.add(p["symbol"])
+                out.append(f"Using {p['symbol']} ({p['what']}) as the {p['stands_for']} stand-in.")
+    return out
+
+
+def research(plan: dict, nodes: list, tables: dict) -> Optional[dict]:
+    """The research block at the top of the answer (owner live test 2026-12-03): the window, the proxies, a summary
+    computed HERE (display.outcome_summary, never a model) of the FIRST shown table with outcome columns, the
+    interpretation grounded in it, and the caveats. None when no table measures an outcome and no proxy is read."""
+    from api.services.uct_agent.study import display as D
+    proxies = proxy_lines(plan)
+    order = [ref[1:] for ref in plan["show"]["tables"]] + [n["id"] for n in nodes]
+    src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
+    if src is None:
+        return {"window": None, "proxies": proxies, "summary": None, "interpretation": [], "caveats": []} if proxies else None
+    dates = [r["date"] for r in src.rows if isinstance(r.get("date"), str)]
+    window = None
+    if dates:
+        window = {"events": len(dates), "first": dates[0], "last": dates[-1],
+                  "text": (f"{len(dates):,d} qualifying day{'s' if len(dates) != 1 else ''}, "
+                           f"{D.fmt_date(dates[0])} to {D.fmt_date(dates[-1])}")}
+        # the window the plan was RUN over, when a step states it (a find's resolved window: research-dates)
+        used = next((t.meta.get("window_used") for t in tables.values() if isinstance(t.meta.get("window_used"), dict)), None)
+        if used and isinstance(used.get("from"), str) and isinstance(used.get("to"), str):
+            window["searched"] = {"from": used["from"], "to": used["to"]}
+            window["text"] += f" (searched {D.fmt_date(used['from'])} to {D.fmt_date(used['to'])})"
+    summ = D.outcome_summary(src)
+    # COVERAGE (research-dates contract, reconciled by the coordinator): the outcome step's own counts of events left
+    # out or overlapping, by cause. Expected keys, in the node's counts or the table's meta["coverage"]:
+    # too_recent, before_history, missing, overlapping (event_study's overlapping_events is read as overlapping)
+    src_id = next(i for i in order if tables.get(i) is src)
+    rec = next((n for n in nodes if n["id"] == src_id), {})
+    cov = {**{k: v for k, v in (rec.get("counts") or {}).items() if k in D.COVERAGE_KEYS},
+           **({"overlapping": rec["counts"]["overlapping_events"]} if "overlapping_events" in (rec.get("counts") or {}) else {}),
+           **{k: v for k, v in (src.meta.get("coverage") or {}).items() if k in D.COVERAGE_KEYS}}
+    rows = D.summary_rows(summ)
+    allowed = [x for r in rows for x in r.values()] + ([window["text"]] if window else [])
+    return {"window": window, "proxies": proxies,
+            "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
+            "interpretation": D.grounded(D.interpret(summ, rows, window), allowed),
+            "caveats": D.caveats(summ, window, cov)}
 
 
 def for_member(result: dict, plan: dict, tables: dict) -> dict:
@@ -109,6 +167,9 @@ def for_member(result: dict, plan: dict, tables: dict) -> dict:
                 notes.append(x)
     answer = {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
               "notes": notes, "tables": shown, "template": plan["show"]["summary"]}
+    rs = research(plan, nodes, tables)
+    if rs is not None:
+        answer["research"] = rs
     # S5: a step that ASKS (scan.find: several close names, or none) puts its question to the member, with the names
     asked = next((n for n in nodes if n["status"] == "asked"), None)
     if asked is not None:

@@ -28,7 +28,7 @@ const ENV = {
       template: 'stats.v1',
       research: {
         window: { text: '4 qualifying days, Aug 24, 2015 to Oct 21, 2026', events: 4, first: '2015-08-24', last: '2026-10-21' },
-        proxies: ['SPY (an ETF that tracks it) stands in for the S&P 500 index: ETF prices, not index levels.'],
+        proxies: ['Using SPY (S&P 500 ETF) as the S&P 500 stand-in.'],
         summary: {
           columns: [{ key: 'measure', label: 'Measure' }, { key: 'n', label: 'N' }, { key: 'positive', label: '% positive' },
             { key: 'median', label: 'Median' }, { key: 'mean', label: 'Mean' }, { key: 'middle', label: 'Middle half' },
@@ -73,7 +73,7 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(top.textContent).toContain('rose after 2 of 3 events')                       // interpretation
     expect(within(top).getByTestId('agent-study-summary').textContent).toContain('+1.11 pp')   // summary
     expect(top.textContent).toContain('4 qualifying days, Aug 24, 2015 to Oct 21, 2026')        // window
-    expect(top.textContent).toContain('stands in for the S&P 500')                                // proxy
+    expect(top.textContent).toContain('Using SPY (S&P 500 ETF) as the S&P 500 stand-in')                                // proxy
     expect(top.textContent).toContain('not a dependable tendency')                                // caveat
     expect(within(details).getByTestId('agent-details-table').textContent).toContain('Event date')
     expect(details.textContent).toContain('Source: UCT breadth')
