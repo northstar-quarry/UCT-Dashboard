@@ -442,11 +442,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const tfRegId = useId()
   useEffect(() => registerGroupTf?.(activeColor, tfRegId, barsTf), [activeColor, tfRegId, barsTf, registerGroupTf])
 
-  // (review of #3744, F1) the double buffer's pre-press freshen of a timeframe layer (useDoubleBuffer `beforeTf`)
-  const dbBeforeTfRef = useRef(null)
   const setTf = useLatestCallback((nextTf) => {
     if (nextTf === tf) return
-    try { dbBeforeTfRef.current?.(nextTf) } catch { /* the press takes the normal switch */ }
     noteTfPress(tf, nextTf)   // (lane C, PR 1.5) the member's habits: what the dwell below and the hidden layer prepare
     pressTf(nextTf)
   })
@@ -1156,7 +1153,6 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   storedNowRef.current = activeStoredSettings
   const dbBeforeSessionRef = useRef(null)
   dbBeforeSessionRef.current = db.extOn ? db.beforeSession : null
-  dbBeforeTfRef.current = db.on ? db.beforeTf : null
   const persistRef = useRef(persistActiveSettings)
   persistRef.current = persistActiveSettings
   // ⚡ (2026-11-30, the 40 ms flip program) ONE write sink per widget for the pane's life, calling the newest one: the pane is

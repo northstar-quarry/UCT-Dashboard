@@ -1,13 +1,9 @@
-// ⭐ (review of #3744, F1) THE TIMEFRAME PRESS BRINGS A BEHIND LAYER CURRENT BEFORE IT IS DECIDED (useDoubleBuffer
-// `beforeTf`, called by the widget in the press, before the timeframe is written). The timeframe press is decided while
-// rendering and had no freshener: a hidden timeframe layer (the FRONT's own, live symbol) whose re-render waits was
-// refused 'stale'.
-//   F1 the layer's waiting re-render runs in the press (a synchronous pass) and the press then FLIPS onto the bars the
-//      store holds now; counted as a 'tf' freshen
-//   F2 CONTROL: nothing waiting: beforeTf runs nothing and the stale press takes the normal switch (never a flip onto
-//      older bars)
-//   F3 CONTROL: a layer that is current: beforeTf runs nothing, the press flips as before
-//   F4 the press it would not flip anyway (another timeframe than the one held): nothing runs
+// (2026-12-03, the in-press fresheners deleted) A TIMEFRAME PRESS ONTO A LAYER THAT IS BEHIND IS REFUSED, AND NOTHING RUNS
+// IN THE PRESS. The timeframe press is decided while rendering, on the layer's last report; a hidden timeframe layer
+// whose re-render waits (the store moved on) is refused 'stale', and the front draws the bars of now.
+//   F1 a re-render waiting: refused 'stale', the normal switch, nothing flushed in the press
+//   F2 CONTROL: nothing waiting: the stale press takes the normal switch (never a flip onto older bars)
+//   F3 CONTROL: a layer that is current: the press flips as before, nothing flushed
 //   F5 the stats: presses, pending-at-press and stale-with-pending per press kind; pending is not stale
 //   H1 markHot / hotTarget: the layers holding the first two targets are hot, the front never
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -79,54 +75,34 @@ async function ready() {
   return h
 }
 
-describe('useDoubleBuffer: the timeframe press freshens a layer that is behind', () => {
-  it('F1 the waiting re-render runs in the press, and the press flips onto the bars the store holds now', async () => {
+describe('useDoubleBuffer: a timeframe press onto a layer that is behind', () => {
+  it('F1 a re-render waiting: refused stale, the normal switch, and nothing runs in the press', async () => {
     const h = await ready()
-    const now = fresh('AAA', 'W')   // the store moved on: the layer's report holds the bars before
+    fresh('AAA', 'W')   // the store moved on: the layer's report holds the bars before
     FR.pending = true
-    FR.onFlush = () => { h.result.current.reporters[1]({ sym: 'AAA', tf: 'W', ext: false, bars: now, cutoff: null }) }
-    let ran = false
-    act(() => { ran = h.result.current.beforeTf('W') })
-    expect(ran).toBe(true)
-    expect(FR.inSync, 'inside a synchronous pass').toEqual([true])
+    let flushed = 0
+    FR.onFlush = () => { flushed += 1 }
     press(h, { tf: 'W' })
-    expect(h.result.current.front).toBe(1)
-    expect(db.doubleBufferStats().flips).toBe(1)
-    expect(db.doubleBufferStats().why.stale).toBeUndefined()
-    expect(db.doubleBufferStats().freshenBy).toEqual({ tf: 1 })
+    expect(h.result.current.front, 'never a flip onto older bars').toBe(0)
+    expect(h.result.current.tfs[0]).toBe('W')
+    expect(db.doubleBufferStats().why.stale).toBe(1)
+    expect(flushed, 'the press ran the hidden re-render').toBe(0)
+    expect(FR.inSync).toEqual([])
   })
 
-  it('F2 CONTROL: nothing waiting: nothing runs, and the stale press takes the normal switch', async () => {
+  it('F2 CONTROL: nothing waiting: the stale press takes the normal switch', async () => {
     const h = await ready()
     fresh('AAA', 'W')
-    let ran = true
-    act(() => { ran = h.result.current.beforeTf('W') })
-    expect(ran).toBe(false)
     press(h, { tf: 'W' })
     expect(h.result.current.front, 'never a flip onto older bars').toBe(0)
     expect(db.doubleBufferStats().why.stale).toBe(1)
   })
 
-  it('F3 CONTROL: a current layer: nothing runs and the press flips as before', async () => {
+  it('F3 CONTROL: a current layer: the press flips as before, nothing flushed', async () => {
     const h = await ready()
-    FR.pending = true
-    FR.onFlush = () => { throw new Error('a current layer was flushed') }
-    let ran = true
-    act(() => { ran = h.result.current.beforeTf('W') })
-    expect(ran).toBe(false)
-    expect(FR.inSync).toEqual([])
-    FR.pending = false
+    FR.onFlush = () => { throw new Error('a layer was flushed') }
     press(h, { tf: 'W' })
     expect(h.result.current.front).toBe(1)
-  })
-
-  it('F4 a timeframe no layer holds, or the one shown: nothing runs', async () => {
-    const h = await ready()
-    fresh('AAA', 'W')
-    FR.pending = true
-    let a = true, b = true
-    act(() => { a = h.result.current.beforeTf('60'); b = h.result.current.beforeTf('D') })
-    expect([a, b]).toEqual([false, false])
     expect(FR.inSync).toEqual([])
   })
 
@@ -135,7 +111,7 @@ describe('useDoubleBuffer: the timeframe press freshens a layer that is behind',
     fresh('AAA', 'W')
     FR.pending = true
     FR.onFlush = null
-    press(h, { tf: 'W' })   // no beforeTf: decided with the re-render still waiting
+    press(h, { tf: 'W' })   // decided with the re-render still waiting
     const s = db.doubleBufferStats()
     expect(s.presses).toEqual({ tf: 1 })
     expect(s.pendingAtPress).toEqual({ tf: 1 })

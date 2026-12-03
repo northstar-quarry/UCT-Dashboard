@@ -38,7 +38,7 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor, hoverNextFor, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
-import { setFlipProbe, setFlipFreshener } from './flipReady'
+import { setFlipProbe } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
@@ -396,7 +396,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
   // (lane C, PR 2.1) `wantTf`: a TIMEFRAME press (the same symbol at the code pressed); null: a symbol press, asked at the
   // front chart's resolved timeframe. Both carry the date the member went to (#2947's anchor).
   // `asIfCurrent` (2026-11-28, review of #3082): decide as if the shadow's last pass held the store's CURRENT bars (the
-  // freshener's probe: "would it flip once current?"); every other check runs as it would
+  // session toggle's freshener, beforeSession: "would it flip once current?"); every other check runs as it would
   // (E1) `wantExt`: a SESSION press (the front's symbol and timeframe in that session), held only by a layer FORCED to it
   // `why` (review of #3702, F3): the PRESS asks what a refusal compared (the log's detail); the probes do not pay for it
   const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { asIfCurrent = false, wantExt = null, wantAnch = null, why = false } = {}) => {
@@ -529,48 +529,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.flip === true } catch { return false }
     })
     return () => setFlipProbe(member, null)
-  }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
-  // ⭐ (2026-11-28, the 'stale' refusal: MEM50 NXJ 137 ms) the press's own task, BEFORE it is decided (handoffGroups
-  // beginGroupSwitch): a shadow that holds the row and is refused ONLY because the store moved on since its last pass
-  // runs its waiting hidden re-render now (flushSync: committed, and reported, before this returns). The decision is
-  // then the unchanged flipDecision: it flips only when the shadow's report holds the very bars array the store gives
-  // the key now (what the normal switch would draw), and every other check still applies.
-  // (review of #3082) TWO PHASES, so a freshen is never a loss: `would(sym)` answers, touching nothing, whether the press
-  // is refused 'stale' now AND would flip were the shadow current (the same decision with the shadow's own bars taken as
-  // current: a view or a short refusal after it says no); `run(sym)` freshens. The group freshens only when EVERY
-  // member would (handoffGroups.freshenGroup): the group's decision is all-or-nothing.
-  useLayoutEffect(() => {
-    if (!member) return undefined
-    const ask = (s, opts) => {
-      const b = bufRef.current
-      if (!eligibleRef.current || !s || s === b.syms[b.front]) return null
-      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, null, opts).d } catch { return null }
-    }
-    // (P1) the hidden layer the press's decision reads (decide's own pick among the hidden layers), not "the other one"
-    const shadowOf = (s) => {
-      const b = bufRef.current
-      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, null).s } catch { return hiddenOf(b)[0] }
-    }
-    setFlipFreshener(member, {
-      // 'flip': it flips as it is; 'freshen': refused 'stale', a re-render is waiting, and it flips once current; false
-      would: (s) => {
-        const d = ask(s)
-        if (d && d.flip) return 'flip'
-        if (!d || d.why !== 'stale' || !hasPendingCurrent(handles[shadowOf(s)])) return false
-        const c = ask(s, { asIfCurrent: true })
-        return c && c.flip ? 'freshen' : false
-      },
-      run: (s) => {
-        const shadow = handles[shadowOf(s)]
-        let ran = 0
-        // (review of #3141) a synchronous pass: the hidden chart applies every series and reports inside it, never split
-        runSyncPass(() => flushSync(() => { ran = flushCurrentNow(shadow) }))
-        const after = ran > 0 ? ask(s) : null
-        noteFreshen(ran > 0, !!(after && after.flip), 'sym')
-        return ran > 0
-      },
-    })
-    return () => setFlipFreshener(member, null)
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
   const symPress = !!(eligible && sym && sym !== buf.syms[buf.front])
   // (lane C, PR 2.1) a TIMEFRAME press: the same symbol, another timeframe
@@ -1247,30 +1205,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       return ran > 0
     } catch { return false }
   })
-  // ⭐ (review of #3744, F1) THE TIMEFRAME PRESS GETS THE SAME. It is decided while rendering and had no freshener: a
-  // hidden timeframe layer holds the FRONT's (live) symbol, and one whose re-render waits was refused 'stale'. The
-  // widget calls this in the press (the timeframe bar's click, the key), BEFORE the timeframe is written: refused
-  // 'stale' only, a re-render waiting, and it would flip were the layer current: that re-render runs now (flushSync:
-  // committed and reported before this returns), and the press is then decided by the unchanged proof.
-  const [beforeTf] = useState(() => (nextTf) => {
-    try {
-      const b = bufRef.current
-      if (!eligibleRef.current || nextTf == null || String(nextTf) === String(b.tfs[b.front])) return false
-      const sym0 = b.syms[b.front]
-      const ask = (o) => decideRef.current(sym0, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current, String(nextTf), o)
-      const r = ask()
-      if (r.d.flip || r.d.why !== 'stale' || !hasPendingCurrent(handles[r.s])) return false
-      if (!ask({ asIfCurrent: true }).d.flip) return false
-      let ran = 0
-      runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[r.s]) }))
-      const after = ran > 0 ? ask() : null
-      noteFreshen(ran > 0, !!(after && after.d.flip), 'tf')
-      return ran > 0
-    } catch { return false }
-  })
 
-  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, anchs: buf.anchs, pins: buf.pins, stores, extOn, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, beforeSession, beforeTf }),
-    [eligible, buf, stores, extOn, N, nonces, handles, reporters, viewChanged, focusFront, beforeSession, beforeTf])
+  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, exts: buf.exts, anchs: buf.anchs, pins: buf.pins, stores, extOn, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, beforeSession }),
+    [eligible, buf, stores, extOn, N, nonces, handles, reporters, viewChanged, focusFront, beforeSession])
 }
 
 /**

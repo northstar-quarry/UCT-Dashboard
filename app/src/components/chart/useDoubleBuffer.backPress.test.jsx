@@ -2,8 +2,8 @@
 // back must never show the bars it drew before the tick:
 //   K1 the store moved on since the old front reported, nothing waiting: the press back is refused 'stale' (the normal
 //      switch draws the bars of now); it does NOT flip
-//   K2 ...with the layer's re-render waiting: the freshener runs it in the press's own task, the layer reports the bars
-//      of NOW, and the press flips onto those (the report the flip read holds the new array, never the old one)
+//   K2 (2026-12-03, the press freshener deleted) ...with the layer's re-render waiting: still refused 'stale', the normal
+//      switch draws the bars of now, and nothing runs that re-render in the press
 //   K3 CONTROL: no tick: the press back flips as it is, the freshener is not needed
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -30,7 +30,6 @@ const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const { __resetTfHabitForTests } = await import('./tfHabit')
-const { freshenWould, freshenForFlip } = await import('./flipReady')
 
 const ROWS = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']
 const keyOf = (sym, tf) => chartKeyFor({ sym, resolvedTf: tf, showExtended: false, replayCutoff: null, hasOverride: false })
@@ -85,7 +84,6 @@ function walked() {
 describe('useDoubleBuffer: the press back onto the kept old front, on a chart that ticked', () => {
   it('K3 CONTROL: no tick: the press back flips as it is', () => {
     const { h, wasFront } = walked()
-    expect(freshenWould(MEMBER, 'BBB')).toBe('flip')
     h.rerender(<Widget sym="BBB" />)
     expect(stats().why).toEqual({ flip: 2 })
     expect(last.front).toBe(wasFront)
@@ -94,28 +92,23 @@ describe('useDoubleBuffer: the press back onto the kept old front, on a chart th
   it('K1 the store moved on, nothing waiting: refused stale, never a flip onto the bars before the tick', () => {
     const { h, wasFront } = walked()
     tick()
-    expect(freshenWould(MEMBER, 'BBB')).toBe(false)
     h.rerender(<Widget sym="BBB" />)
     expect(stats().why).toEqual({ flip: 1, stale: 1 })
     expect(last.front).not.toBe(wasFront)                    // the normal switch: the front draws the bars of now
     expect(last.syms[last.front]).toBe('BBB')
   })
 
-  it('K2 the re-render waiting: the freshener runs it in the press, and the flip lands on the bars of NOW', () => {
+  it('K2 the re-render waiting: still refused stale, the normal switch, and nothing runs it in the press', () => {
     const { h, wasFront } = walked()
-    const { was, next } = tick()
+    tick()
     FR.pending = true
-    let reported = null
-    FR.onFlush = () => { reported = store.get(keyOf('BBB', 'D')); last.reporters[wasFront]({ sym: 'BBB', tf: 'D', ext: false, bars: reported, cutoff: null }) }
-    expect(freshenWould(MEMBER, 'BBB')).toBe('freshen')
-    let ran = false
-    act(() => { ran = freshenForFlip(MEMBER, 'BBB') })
-    expect(ran).toBe(true)
-    expect(reported).toBe(next)
-    expect(reported).not.toBe(was)
+    let flushed = 0
+    FR.onFlush = () => { flushed += 1 }
     h.rerender(<Widget sym="BBB" />)
-    expect(stats().why).toEqual({ flip: 2 })
-    expect(last.front).toBe(wasFront)
-    expect(stats().freshened).toBe(1)
+    expect(stats().why).toEqual({ flip: 1, stale: 1 })
+    expect(last.front, 'never a flip onto the bars drawn before the tick').not.toBe(wasFront)
+    expect(last.syms[last.front]).toBe('BBB')
+    expect(flushed, 'the press ran the hidden re-render').toBe(0)
+    expect(stats().freshened || 0).toBe(0)
   })
 })
