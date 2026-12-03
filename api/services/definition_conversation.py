@@ -4169,9 +4169,10 @@ _EVENT_EVERY_BAR = re.compile(
 _EVENT_PAST = re.compile(r"\b(?:crossed|turned|flipped|started|began|begun)\b", re.I)
 _EVENT_WINDOW_AFTER = re.compile(
     r"\bin\s+the\s+(?:last|past|previous|prior)\b|\bwithin\b|\bago\b|\bsince\b|\bafter\b", re.I)
-#: ⭐⭐ (review of 2026-12-02, H2) the stretch an event begins is a state: "golden cross periods", "crossover zones".
+#: ⭐⭐ (review of 2026-12-02, H2) the stretch an event begins is a state: "golden cross periods", "crossover zones";
+#: and a method named for it is no ask for the event's bar: "a triple EMA crossover system", "a crossover strategy".
 _EVENT_STRETCH_AFTER = re.compile(
-    r"\s*(?:periods?|zones?|regions?|phases?|stretch(?:es)?|spans?)\b", re.I)
+    r"\s*(?:periods?|zones?|regions?|phases?|stretch(?:es)?|spans?|systems?|strateg(?:y|ies)|methods?)\b", re.I)
 #: ⭐⭐ (review of 2026-12-02, H2) a colour wish: "make the dots flip to red", "flips green".
 _EVENT_COLOUR = re.compile(
     r"\w+\s+(?:over\s+)?(?:to\s+)?(?:the\s+)?(?:red|green|blue|yellow|orange|purple|pink|white|black|gr[ae]y|teal|"
@@ -4393,8 +4394,9 @@ def check_event_words(envelope: Mapping[str, Any], message: Any) -> None:
     zero, not the turn (and the reply said so, which does not make it the turn). "Turns up / down", "starts rising /
     falling", "begins to", "flips", "crosses" ask for the TRANSITION: X && !(offset 1 of X), a cross for a cross.
 
-    Held: a condition output (a test) that an event clause of the member's words NAMES (`_clause_names`), or the
-    build's ONLY marked condition (⭐⭐ review of 2026-12-02, H2: never every marked condition beside any event word).
+    Held: a condition output (a test) that is MARKED or labelled with the event's word, and that an event clause of the
+    member's words NAMES (`_clause_names`) or is the build's ONLY marked condition (⭐⭐ review of 2026-12-02, H2: never
+    every marked condition beside any event word, and never an unmarked helper whose key the clause happens to say).
     Not held: a checked library output (`_library_output_at`), a clause asking for every bar ("while it rises"), a
     stretch, a colour wish or a past event in a window (`_event_said`). A condition read as a state
     (`reads_as_state`: by branch for ``||``, ``X != X[1]`` a transition, else the share of its bars in runs; settings
@@ -4415,6 +4417,8 @@ def check_event_words(envelope: Mapping[str, Any], message: Any) -> None:
     authored = _authored_trees(envelope, None)
     skip = _formula_names() | frozenset(defaults)
     for where, key, words, tree, label in rows:
+        if key not in marked and not _EVENT_LABEL.search(words):
+            continue                                   # a helper, neither drawn as a mark nor named for the event
         named = next((clause for clause, stems in clauses if _clause_names(clause, stems, key, words, label)), None)
         if named is None and not (key in marked and len(marked_conditions) == 1):
             continue

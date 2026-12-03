@@ -289,6 +289,24 @@
       "to": "        pass\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_M2_CONTROL\"",
       "expectRed": "test_REVIEW_M2_CONTROL"
+    },
+    {
+      "id": "VR-33",
+      "mutant": "an unmarked helper whose key the event clause says is held as the event",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if key not in marked and not _EVENT_LABEL.search(words):\n            continue                                   # a helper, neither drawn as a mark nor named for the event\n",
+      "to": "        pass\n",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_H2_an_unmarked_helper\"",
+      "expectRed": "test_REVIEW_H2_an_unmarked_helper"
+    },
+    {
+      "id": "VR-34",
+      "mutant": "a method named for an event (a crossover system) reads as an ask for the event's bar",
+      "file": "api/services/definition_conversation.py",
+      "from": "|spans?|systems?|strateg(?:y|ies)|methods?)\\b\", re.I)",
+      "to": "|spans?)\\b\", re.I)",
+      "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_REVIEW_H2_a_method_named\"",
+      "expectRed": "test_REVIEW_H2_a_method_named"
     }
   ]
 }

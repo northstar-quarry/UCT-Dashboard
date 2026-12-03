@@ -323,6 +323,20 @@ def test_REVIEW_H2_a_marked_state_the_event_clause_does_not_name_is_not_held():
     assert refused_by(dc.check_event_words, env_, "arrow when rsi crosses 50").gate == EVENT_GATE
 
 
+def test_REVIEW_H2_an_unmarked_helper_the_event_clause_happens_to_say_is_not_held():
+    # "trend" is the helper the marked cross reads; the clause says the word, and the helper is still no event output
+    env_ = patch(create([{"key": "trend", "label": "Trend", "tree": UP, "hidden": True},
+                         {"key": "sig", "label": "Signal", "tree": call("crossOver", S("close"), call("sma", S("close"), N(20)))}]),
+                 marker("sig"))
+    assert refused_by(dc.check_event_words, env_, "mark when price crosses above the trend") is None
+
+
+def test_REVIEW_H2_a_method_named_for_an_event_is_no_ask_for_its_bar():
+    # the capability sweep's "triple ema crossover system ... buy when all stacked": a stacked state, asked for as one
+    assert dc.event_clauses("triple ema crossover system 5 13 34 with buy when all stacked") == []
+    assert dc.event_clauses("a macd crossover strategy") == []
+    assert dc.event_clauses("mark the crossover") == ["mark the crossover"]
+
 def test_REVIEW_H2_a_checked_library_output_is_never_held():
     from api.services import named_indicators as ni
     pp = ni.entry("pocket_pivot")["outputs"][0]["tree"]
