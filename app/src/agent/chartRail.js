@@ -304,6 +304,21 @@ export function tickerSetAside(words, ticker) {
   if (!t) return false
   return new RegExp(String.raw`\b${NEGATOR}\s+(?:(?:the|my|your|on|to|for|of)\s+)?\$?${t}\b`, 'i').test(String(words || ''))
 }
+// (research-to-execution, merge 12-02) a ticker set aside as one of a LIST right after the negator — "except ZQC and ZQD",
+// "not ZQC, ZQD or ZQE" — where tickerSetAside reads only the first. Items join only by a comma or and/or/nor/&, never by a bare
+// space ("keep it daily and chart ZQC" sets aside IT, not ZQC). Read only for writes fed by a study result: it only ever drops one.
+export function tickerListSetAside(words, ticker) {
+  if (tickerSetAside(words, ticker)) return true
+  const t = up(ticker)
+  if (!t) return false
+  const TOK = String.raw`\$?[A-Za-z][A-Za-z0-9.-]{0,9}`
+  const JOIN = String.raw`(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor|&)\s+)`
+  const re = new RegExp(String.raw`\b${NEGATOR}\s+(?:(?:the|my|your|on|to|for|of)\s+)?(${TOK}(?:${JOIN}${TOK})*)`, 'gi')
+  for (const m of String(words || '').matchAll(re)) {
+    if (m[1].split(/\s*,\s*|\s+/).filter(x => !/^(?:and|or|nor|&)$/i.test(x)).some(x => up(x.replace(/^\$/, '')) === t)) return true
+  }
+  return false
+}
 // ⛔ SEEN vs CHANGED (AUDIT probe 52a, STRUCTURAL — never a phrase list): a ticker already on the board is one the words ask to
 // SEE only when a see verb GOVERNS it — the verb, then nothing but tickers and coordination up to it ("show SPY and AAPL",
 // "pull up SPY, AAPL") — and it is never the OBJECT OF A CHANGE: the ticker on one side of a relation word whose other side is

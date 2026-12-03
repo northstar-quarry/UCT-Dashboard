@@ -20,7 +20,7 @@
 // the references, and the plan is re-planned and committed like any other — no model
 // call, and nothing is written if a producer fails or a reference comes back empty.
 
-import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames, givesType } from './capabilities'
+import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames, givesType, isFixedOutputSource, outputSourceClash } from './capabilities'
 import { mark } from './trace'
 import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
@@ -146,14 +146,17 @@ export function bindSourceRefs(opsIn, refMap, { host = null, message = '' } = {}
 }
 
 /** A sentence if any reference is malformed or points at nothing it may use. */
+export const nameClash = (name) => `“${name}” could mean one of UCT's own results or your study's result, so I didn't change anything. Ask again and say which one you mean.`
+
 export function checkRefs(ops, host = null) {
   // Producers count wherever they sit in the plan (they always run before any
   // consumer at apply) — the model sometimes lists the consumer first.
   const seen = new Map()                                // alias → produced type (or types: a kept answer)
+  const keptNames = new Set()
   for (const op of ops || []) {
     const cap = getCapability(op?.action)
     if (cap?.produces && op.args?.as) seen.set(String(op.args.as), cap.produces)
-    else if (cap?.keeps && typeof op.args?.as === 'string') seen.set(op.args.as, cap.keeps)
+    else if (cap?.keeps && typeof op.args?.as === 'string') { seen.set(op.args.as, cap.keeps); keptNames.add(op.args.as) }
   }
   for (const op of ops || []) {
     const cap = getCapability(op?.action)
@@ -161,6 +164,9 @@ export function checkRefs(ops, host = null) {
       const v = op.args?.[arg]
       if (!isRef(v)) continue
       const inPlan = seen.get(v.from)
+      // ⛔ (merge 12-02) a name that is BOTH one of UCT's fixed results (lastScreen) and a kept result (a study kept under it, in this
+      // plan or earlier) is ambiguous: asked, never resolved to the fixed source behind the member's back
+      if ((keptNames.has(v.from) && isFixedOutputSource(v.from)) || outputSourceClash(v.from)) return nameClash(v.from)
       const src = getOutputSource(v.from)
       if (inPlan == null && !(src && givesType(src.type, type) && src.available())) {
         return `“${v.from}” isn't a result I can use here.`
@@ -182,12 +188,16 @@ export function checkRefs(ops, host = null) {
  * A sentence when a referenced STANDING result (a source or a kept answer, never a producer that has not run yet) is
  * available but EMPTY (its `empty()`): there is nothing to propose — said plainly, and nothing runs. null otherwise.
  */
+// the one sentence for a standing result with nothing to use (an empty study, or one whose every row the member set aside: the
+// model-bound record of both is THIS text, so it never tells them apart)
+export const emptyRefText = (emptyText) => `${emptyText || 'That result is empty'}, so I didn't create or change anything.`
+
 export function emptyRefs(ops) {
   const producers = new Set(consumedProducers(ops).map(p => String(p.args.as)))
   for (const r of refsOf(ops)) {
     if (producers.has(r.ref.from)) continue
     const src = getOutputSource(r.ref.from)
-    if (src && typeof src.empty === 'function' && src.available() && src.empty()) return `${src.emptyText || 'That result is empty'}, so I didn't create or change anything.`
+    if (src && typeof src.empty === 'function' && src.available() && src.empty()) return emptyRefText(src.emptyText)
   }
   return null
 }
@@ -242,6 +252,37 @@ export function pendingLines(ops, host = null) {
  * (their symbols came from UCT, not from model text).
  */
 // `setAside(symbol)` (optional): does the member's request set this ticker aside ("chart them all except X")? See below.
+const symbolOf = (it) => (typeof it === 'string' ? it : it?.symbol) || null
+
+/**
+ * (merge 12-02) BEFORE the card: what the member's set-aside tickers take out of the study results this request uses — read from
+ * the KEPT rows exactly as resolveRefs will at Apply (after `top`). → null (nothing set aside) | { left: [tickers], total, kept,
+ * emptyText }. Member-facing only: the caller never puts `left` or the counts into anything model-bound (records, history).
+ */
+export async function studySetAsidePreview(ops, host, setAside) {
+  if (typeof setAside !== 'function') return null
+  const left = new Set()
+  let total = 0
+  let kept = 0
+  let emptyText = null
+  for (const r of refsOf(ops)) {
+    const src = getOutputSource(r.ref.from)
+    if (!src || !givesType(src.type, r.type) || !src.available()) continue
+    let res
+    try { res = await src.resolve(host, r.type) } catch { continue }
+    if (!res?.provenance) continue
+    emptyText = emptyText || src.emptyText || null
+    const list = Array.isArray(res.items) ? res.items : (res.symbols || [])
+    for (const it of list.slice(0, r.ref.top ?? MAX_TOP)) {
+      total += 1
+      const s = symbolOf(it)
+      if (s && setAside(s)) left.add(s)
+      else kept += 1
+    }
+  }
+  return left.size ? { left: [...left], total, kept, emptyText } : null
+}
+
 export async function resolveRefs(ops, host, { setAside = null } = {}) {
   const bad = checkRefs(ops, host)
   if (bad) return { ok: false, reason: bad }
@@ -277,6 +318,7 @@ export async function resolveRefs(ops, host, { setAside = null } = {}) {
   }
   let empty = false
   const provenance = []
+  const leftOut = new Set()                             // (merge 12-02) the set-aside tickers that WERE in the result: member-only
   const out = []
   for (const op of ops) {
     // a kept answer (any `keeps` query) was answered when the request was proposed: never answered again at Apply
@@ -307,7 +349,7 @@ export async function resolveRefs(ops, host, { setAside = null } = {}) {
       // ⛔ (merge 12-02) a ticker the member's OWN words set aside ("chart them all except X": chartRail.tickerSetAside) is never
       // written from a model-isolated result: the model cannot drop it (it never sees the result) and the card names no symbol.
       // Applied after `top` (never a row past the N approved); everything set aside → empty, and nothing runs.
-      if (res?.provenance && typeof setAside === 'function') picked = picked.filter(it => { const s = typeof it === 'string' ? it : it?.symbol; return !(s && setAside(s)) })
+      if (res?.provenance && typeof setAside === 'function') picked = picked.filter(it => { const s = symbolOf(it); if (s && setAside(s)) { leftOut.add(s); return false } return true })
       if (!picked.length) empty = true
       args = { ...args, [arg]: picked }
       // a source that says its values are PROVENANCE-tracked (a kept study result): the op and what it used are tagged
@@ -317,7 +359,7 @@ export async function resolveRefs(ops, host, { setAside = null } = {}) {
     }
     out.push(trusted ? { ...op, args, trusted: true, asked, ...(tag ? { provenance: tag } : {}) } : op)
   }
-  return { ok: true, empty, ops: out, lines, outputs, provenance }
+  return { ok: true, empty, ops: out, lines, outputs, provenance, setAside: [...leftOut] }
 }
 
 /**

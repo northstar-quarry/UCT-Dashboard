@@ -362,6 +362,13 @@ export const getOutputSource = (ref) => {
   for (const lookup of FAMILIES) { try { const s = lookup(ref); if (s) return s } catch { /* a family never breaks a lookup */ } }
   return null
 }
+// (merge 12-02) a name BOTH a fixed source (lastScreen) and a kept family result answer: ambiguous — the caller asks, never picks
+export const isFixedOutputSource = (ref) => SOURCES.has(ref)
+export const outputSourceClash = (ref) => {
+  if (!SOURCES.has(ref)) return false
+  for (const lookup of FAMILIES) { try { if (lookup(ref)) return true } catch { /* a family never breaks a lookup */ } }
+  return false
+}
 /** Does a producer / source declaring `declared` (one type, or a list of types) give `type`? */
 export const givesType = (declared, type) => (Array.isArray(declared) ? declared.includes(type) : declared === type)
 

@@ -4,12 +4,17 @@
 //       request and across turns (lastStudy). The model cannot drop X itself (it never sees the result), so UCT must hold it.
 //   I2  #3650 same-sentence chart inheritance: "…open ZQX charts at those dates and switch to weekly" with ONE chart already on
 //       the board — the elided "switch to weekly" belongs to the NEW charts (study.openCharts' timeframe), never the existing one.
+//   L   NEVER SILENT: whenever symbols are set aside the member is told which, on the card AND in the receipt ("Left out X, as you
+//       asked."); after `top`; "keep X" / "leave X" (failing closed) are said by the keep rail; everything set aside → no card, said.
+//   V   VALUE-FREE: what the model is sent afterwards never names a set-aside symbol, and an all-set-aside request records exactly
+//       what an ordinary empty study result records.
+//   C   a kept result named like a fixed source ("lastScreen") is ASKED about, never resolved to the fixed source.
 //   I3  #3640 scan `base`: a saved-screen id string, never a reference — a kept study result can't become a scan's base.
 // Each case runs with the request ledger at its default and `on` (the shadow census runs this file under `shadow`).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
-import { getCapability } from './capabilities'
+import { getCapability, isFixedOutputSource } from './capabilities'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { _unregisterStudyForTest, studyArmed } from './capabilities/study'
 import { _clearStudyResultsForTest } from './capabilities/studyResults'
@@ -40,6 +45,7 @@ const STUDIES = {
     { symbol: 'ZQA', date: '2017-08-09', gap: MEMBER_ONLY }, { symbol: 'ZQB', date: '2018-10-11', gap: MEMBER_ONLY },
   ]),
   scan: table(['symbol', 'score'], ['ZQC', 'ZQD', 'ZQE', 'ZQF'].map(symbol => ({ symbol, score: MEMBER_ONLY })), VALUES),
+  empty: table(['symbol', 'score'], [], VALUES),
 }
 const planOf = (id, args = {}) => JSON.stringify({ v: 1, nodes: [{ id, op: 'read', in: {}, args }], show: { tables: [`$${id}`] } })
 
@@ -105,6 +111,7 @@ function mount({ charts = 0 } = {}) {
 const refs = (body) => ({ m: body.context.stockData[0].ref, ws: body.context.workspace[0].ref })
 const studyOp = (body, id, as, args) => ({ action: 'study.run', target: refs(body).m, args: { plan: planOf(id, args), as } })
 const apply = (ops) => (body) => ({ disposition: 'apply', ops: ops(body) })
+const transcript = () => screen.getByTestId('agent-transcript').textContent
 const noValueSent = () => { for (const b of bodies) expect(b).not.toContain(MEMBER_ONLY) }
 // the request settled: a card, or a final outcome recorded (applied / refused / noop / failed)
 const settled = async (n0) => {
@@ -167,17 +174,152 @@ describe.each([['default', null], ['on', 'on']])('research → execution × mast
     noValueSent()
   }, 40000)
 
-  it('I1d: every row set aside ("open them at their dates, but not ZQX" on a one-symbol study) → nothing created', async () => {
+  it('I1d: every row set aside ("open them at their dates, but not ZQX" on a one-symbol study) → NO card, said, nothing created', async () => {
     const m = mount()
     envelopes.push(apply(b => [
       studyOp(b, 'drops', 'drops', { symbol: 'ZQX', last: 3 }),
       { action: 'study.openCharts', target: refs(b).ws, args: { rows: { from: 'drops', top: 3 }, symbol: null, timeframe: null } },
     ]))
     await m.say('find the last three times ZQX fell 5% and open them at their dates, but not ZQX')
-    await approveIfCarded(m, 0)
+    await settled(0)
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()                          // never an empty card
+    expect(transcript()).toContain("Left out ZQX, as you asked. That leaves nothing from your study to use, so I didn't create or change anything.")
     expect(m.charted()).toEqual([])
-    expect(records.some(r => r.outcomeData?.kind === 'noop')).toBe(true)                // said plainly: nothing to create
+    expect(records.some(r => r.outcomeData?.kind === 'noop')).toBe(true)
     noValueSent()
+  }, 40000)
+
+  it('L1: "chart the top 3 except ZQD" with ZQD in the top 3 → the card says 2 of the 3 and names ZQD; the receipt names it; 2 charts', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top: 3 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('run my breakout scan study and chart the top 3 except ZQD')
+    const card = await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    expect(card.textContent).toContain('Left out ZQD, as you asked. That leaves 2 of the 3.')
+    expect(card.textContent).not.toMatch(/ZQC|ZQE|ZQF/)                               // the rest stay unnamed, as before
+    await m.say('do it')
+    const receipt = await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(receipt.textContent).toContain('Left out ZQD, as you asked.')
+    expect(m.charted().map(c => c.symbol)).toEqual(['ZQC', 'ZQE'])
+    // the member-facing line is in NO record: the card's and the receipt's records are as before
+    // (the study's own `answered` row is LOCAL — the member's table, never replayed to a model: GO'd); every other row is model-bound
+    const rows = JSON.stringify(records.filter(r => r.outcomeData?.local !== true).map(({ member: _m, ...r }) => r))
+    expect(rows).not.toContain('Left out')
+    expect(rows).not.toContain('ZQD')
+    noValueSent()
+  }, 40000)
+
+  it('L2: "keep ZQD" / "leave ZQD" (read as set aside, failing closed) is never silent: the keep rail SAYS it, nothing written', async () => {
+    // master's keep rail (chartRail keepTickers) meets these words before any set-aside reading: a study-fed add names no
+    // ticker, so it can't prove the kept one stays — it says so; no card, nothing created. Either way the member sees the reading.
+    const m = mount()
+    for (const words of ['run my breakout scan study, chart the top 3 and keep ZQD', 'run my breakout scan study and chart the top 3 but leave ZQD']) {
+      envelopes.push(apply(b => [
+        studyOp(b, 'scan', 'found', { screen: 'x' }),
+        { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top: 3 }, timeframe: null, chart_type: null, exact: null } },
+      ]))
+      const n = (transcript().match(/the ones you asked to keep/g) || []).length
+      await m.say(words)
+      await waitFor(() => expect((transcript().match(/the ones you asked to keep/g) || []).length).toBe(n + 1), { timeout: 6000 })
+    }
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+  }, 40000)
+
+  it('L2b: another set-aside cue ("without ZQD") gets the same visible line on the card and the receipt', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top: 3 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('run my breakout scan study and chart the top 3 without ZQD')
+    const card = await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    expect(card.textContent).toContain('Left out ZQD, as you asked. That leaves 2 of the 3.')
+    await m.say('do it')
+    const receipt = await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(receipt.textContent).toContain('Left out ZQD, as you asked.')
+    expect(m.charted().map(c => c.symbol)).toEqual(['ZQC', 'ZQE'])
+  }, 40000)
+
+  it('L3: a LIST set aside ("except ZQC and ZQD") — both left out, both named', async () => {
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'found', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'found', top: 4 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('run my breakout scan study and chart all four except ZQC and ZQD')
+    const card = await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    expect(card.textContent).toContain('Left out ZQC and ZQD, as you asked. That leaves 2 of the 4.')
+    await m.say('do it')
+    await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    expect(m.charted().map(c => c.symbol)).toEqual(['ZQE', 'ZQF'])
+  }, 40000)
+
+  it('V: all set aside vs an ordinary EMPTY result — the same record, and nothing model-bound names the set-aside symbol', async () => {
+    const said = []
+    const run = async (study, words) => {
+      const m = mount()
+      const r0 = records.length
+      const b0 = bodies.length
+      envelopes.push(apply(b => [
+        studyOp(b, study, 'lead', { screen: 'x' }),
+        { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lead', top: 1 }, timeframe: null, chart_type: null, exact: null } },
+      ]))
+      said.push(words)
+      await m.say(words)
+      await settled(0)
+      expect(screen.queryByTestId('agent-proposal')).toBeNull()
+      expect(m.charted()).toEqual([])
+      const shown = transcript()
+      const noop = records.slice(r0).find(r => r.outcomeData?.kind === 'noop')
+      // the NEXT turn: what the model is sent
+      envelopes.push(() => ({ disposition: 'answer', reply: 'ok', ops: [] }))
+      said.push('thanks')
+      await m.say('thanks')
+      await waitFor(() => expect(bodies.length).toBe(b0 + 2), { timeout: 6000 })
+      const next = bodies[b0 + 1]
+      const rows = records.slice(r0)
+      cleanup()
+      return { noop, next, rows, shown }
+    }
+    const a = await run('scan', 'run my breakout scan study and chart the leader except ZQC')   // ZQC IS the leader: all set aside
+    expect(a.shown).toContain('Left out ZQC, as you asked.')                           // the member is told
+    const b = await run('empty', 'run my empty study and chart the leader')
+    expect(a.noop?.outcome).toBeTruthy()
+    expect(a.noop.outcome).toBe(b.noop.outcome)                                        // identical model-bound outcome
+    expect(a.noop.outcomeData).toEqual(b.noop.outcomeData)
+    // nothing model-bound names it: the member's own words are theirs (the model already has them); everything else is UCT's
+    const strip = (t) => said.reduce((x, w) => x.split(w).join('<member>'), String(t))
+    for (const x of [a, b]) {
+      expect(strip(x.next)).not.toContain('ZQC')
+      expect(strip(x.next)).not.toContain('Left out')
+      const bound = JSON.stringify(x.rows.filter(r => r.outcomeData?.local !== true).map(({ member: _m, ...r }) => r))
+      expect(strip(bound)).not.toContain('ZQC')
+      expect(bound).not.toContain('Left out')
+    }
+    noValueSent()
+  }, 60000)
+
+  it('C: a study kept as "lastScreen" (a fixed source name) is ASKED about — in the same request and on a later turn — never resolved to the screen', async () => {
+    expect(isFixedOutputSource('lastScreen')).toBe(true)
+    const m = mount()
+    envelopes.push(apply(b => [
+      studyOp(b, 'scan', 'lastScreen', { screen: 'x' }),
+      { action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lastScreen', top: 2 }, timeframe: null, chart_type: null, exact: null } },
+    ]))
+    await m.say('run my breakout scan study and chart the top two')
+    await waitFor(() => expect(transcript()).toContain('“lastScreen” could mean one of UCT\'s own results or your study\'s result'), { timeout: 6000 })
+    expect(screen.queryByTestId('agent-proposal')).toBeNull()
+    expect(m.charted()).toEqual([])
+    // the study kept under that name on its own, then referenced on a later turn
+    envelopes.push(apply(b => [studyOp(b, 'scan', 'lastScreen', { screen: 'y' })]))
+    await m.say('run it again')
+    envelopes.push(apply(b => [{ action: 'widget.addCharts', target: refs(b).ws, args: { symbols: { from: 'lastScreen', top: 2 }, timeframe: null, chart_type: null, exact: null } }]))
+    await m.say('chart the top two of those')
+    await waitFor(() => expect(transcript().match(/could mean one of UCT's own results or your study's result/g)).toHaveLength(2), { timeout: 6000 })
+    expect(m.charted()).toEqual([])
   }, 40000)
 
   it('control: the same study + "chart them all" (no exclusion) still charts every symbol, in order', async () => {

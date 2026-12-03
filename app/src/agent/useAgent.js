@@ -17,7 +17,7 @@
 
 import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtected, protectedRenameRefusal } from './protectedLayouts'
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
-import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, tickerSetAside } from './chartRail'
+import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, tickerListSetAside } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
 import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
@@ -49,7 +49,7 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs, expandMixes, persistRefusals } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs, expandMixes, persistRefusals, studySetAsidePreview, emptyRefText } from './compose'
 import { studyBoardBefore, noteStudyWrites } from './studyProvenance'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
@@ -639,6 +639,12 @@ function aliasNames(ops) {
 // charts the same request just added (the adds fit in empty space, so nothing was gridded).
 // ⛔ THE HONEST PARTIAL RECEIPT (11-14, BUG B): a follow-up step runs only after the step before it LANDED (its receipt is
 // above), so its refusal never opens with "I didn't change anything" — it says the change above stands and this part didn't run
+// (merge 12-02) research-to-execution × exclusions: does the request set this ticker aside ("chart them all except X and Y")? Read
+// on every string of the request's words; used only for writes fed by a study result (compose.resolveRefs / studySetAsidePreview)
+const setAsideBy = (words) => { const ws = (words || []).filter(t => typeof t === 'string' && t); return (sym) => ws.some(t => tickerListSetAside(t, sym)) }
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+// what the member sees whenever symbols are set aside — on the card and in the receipt (never model-bound)
+export const leftOutLine = (syms) => `Left out ${andList(syms)}, as you asked.`
 // the "mixed" rail's sentence when part of the request needs a card (said at validate AND at Apply: AUDIT-1 Q2)
 export const MIXED_NEEDS_APPROVAL = 'adding new widgets and changing existing ones in one request only works when both parts can run straight away, and part of this one needs your approval first. Ask in two steps: the new widgets first, then the change to the ones you already have.'
 export const PARTIAL_LEAD = 'The change above went through, but I didn’t do the next part:'
@@ -1382,6 +1388,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // actual symbols replace the references, and the rest commits as usual.
     const composing = refsOf(allOps).length > 0
     let composed = null
+    let asideCard = null                  // (merge 12-02) the card's member-only set-aside line
     if (composing) {
       const bad = checkRefs(allOps, host)
       if (bad) { refuse(bad); return }
@@ -1414,8 +1421,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         mark('gate:capacity')
         // (merge 12-02) the words a study-fed write's set-aside tickers are read from: an approved card's PROPOSED words (#988's)
-        const refSaid = (Array.isArray(refWords) ? refWords : turnWords(member)).filter(t => typeof t === 'string' && t)
-        const r = await resolveRefs(allOps, host, { setAside: (sym) => refSaid.some(t => tickerSetAside(t, sym)) })
+        const r = await resolveRefs(allOps, host, { setAside: setAsideBy(Array.isArray(refWords) ? refWords : turnWords(member)) })
         mark('sources:resolved')
         if (!r.ok) {
           const text = `I didn't change anything: ${r.reason}.`
@@ -1425,7 +1431,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
         if (r.empty) {
           const text = `${r.lines.join(' · ')}, so I didn't create or change anything.`
-          push({ role: 'outcome', text })
+          // (merge 12-02) the member is told what was set aside; the model-bound record below is the same text as any empty result
+          push({ role: 'outcome', text: r.setAside?.length ? `${leftOutLine(r.setAside)} ${text}` : text })
           record({ member, outcome: text, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
           return
         }
@@ -1435,7 +1442,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (!x.ok) { refuse(`${x.reason}.`); return }
         allOps = x.ops
         if (x.expanded) expansion = x
-        composed = { lines: r.lines, provenance: r.provenance || [] }
+        composed = { lines: r.lines, provenance: r.provenance || [], setAside: r.setAside || [] }
       }
     }
     const producers = composing && !composed ? consumedProducers(allOps) : []
@@ -1496,6 +1503,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: keep, outcomeData: { kind: 'refused', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
         return
       }
+      // ⛔ (merge 12-02) the member's set-aside tickers ("chart them all except X"), read on the KEPT rows now: every row set aside →
+      // no card, said plainly; some → the card says which and how many remain. Member-facing only: the model-bound record of an
+      // all-set-aside request is EXACTLY an empty result's (emptyRefText), and a card's record never carries the line
+      const aside = await studySetAsidePreview(allOps, host, setAsideBy(turnWords(member)))
+      if (aside && !aside.kept) {
+        const generic = emptyRefText(aside.emptyText)
+        push({ role: 'outcome', text: `${leftOutLine(aside.left)} That leaves nothing from your study to use, so I didn't create or change anything.` })
+        record({ member, outcome: generic, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
+        return
+      }
+      if (aside) asideCard = `${leftOutLine(aside.left)} That leaves ${aside.kept} of the ${aside.total}.`
       const none = emptyRefs(allOps)
       if (none) {
         push({ role: 'outcome', text: none })
@@ -1670,7 +1688,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // a proposal says what WILL happen (proposalWording.js), never a success not yet written
       const lines = pendingWording([...pendingLines(allOps, host), ...plan.lines, ...deferredLines])
       if (path === 'followup') push({ role: 'outcome', text: FOLLOWUP_WAITS_CARD })
-      push({ id: pid, role: 'proposal', lines, status: 'pending' })
+      push({ id: pid, role: 'proposal', lines: asideCard ? [...lines, asideCard] : lines, status: 'pending' })   // (the record below: `lines` only)
       record({ member, outcome: `Proposed: ${lines.join(' · ')}`, outcomeData: { kind: 'proposed', actions }, telemetry: { path, disposition: 'propose', actions, voice } })
       return
     }
@@ -1725,7 +1743,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     let res, saved
     let saying = null                      // the receipt already on screen, while its save is out (id)
     const commitStartedAt = Date.now()
-    const receiptNotes = (after = null) => [...(onTarget ? [onTarget] : []), ...(after ? [after] : []), ...(wholly ? [] : plan.noops), ...undoNotesFor(plan, res)]
+    // (merge 12-02) the set-aside line is a receipt NOTE: shown to the member, never in the record's outcome (its `lines`)
+    const receiptNotes = (after = null) => [...(onTarget ? [onTarget] : []), ...(after ? [after] : []), ...(wholly ? [] : plan.noops), ...undoNotesFor(plan, res), ...(composed?.setAside?.length ? [leftOutLine(composed.setAside)] : [])]
     try {
       // (D19) the rows as they stand before this change: "do the same" next finds what the changed one WAS
       noteBeforeRows(memoryRef.current, plan)
