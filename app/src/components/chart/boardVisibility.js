@@ -324,8 +324,17 @@ export function runSyncPass(fn) {
 /** Is a synchronous pass running now? */
 export function syncPassRunning() { return _syncPass > 0 }
 
-/** Does the current layer `vis` have a hidden re-render waiting for idle time? */
+/** Does the current layer `vis` have a hidden re-render waiting for idle time (or a split pass still applying: StockChart)? */
 export function hasPendingCurrent(vis) { return !!vis && (_pendingCurrent.get(vis)?.size || 0) > 0 }
+/** (2026-12-02) Register other waiting work of the layer `vis` (StockChart: a hidden full pass split across tasks, whose
+ *  report comes after its last series): `fn` runs it now. Returns the removal (call it when the work is done or dropped). */
+export function addPendingCurrent(vis, fn) {
+  if (!vis || typeof fn !== 'function') return () => {}
+  let set = _pendingCurrent.get(vis)
+  if (!set) { set = new Set(); _pendingCurrent.set(vis, set) }
+  set.add(fn)
+  return () => { set.delete(fn) }
+}
 /** Run the current layer's waiting hidden re-renders NOW, in the caller's task (wrap it in flushSync to have React
  *  commit them before it returns). Returns how many ran. */
 export function flushCurrentNow(vis) {
@@ -333,7 +342,8 @@ export function flushCurrentNow(vis) {
   if (!set || !set.size) return 0
   const fns = [...set]
   let n = 0
-  for (const fn of fns) { try { fn(); n++ } catch { /* one feed never stops the others */ } }
+  // (an entry taken away by an earlier one, a split a newer pass cancelled, is not run)
+  for (const fn of fns) { if (!set.has(fn)) continue; try { fn(); n++ } catch { /* one feed never stops the others */ } }
   return n
 }
 

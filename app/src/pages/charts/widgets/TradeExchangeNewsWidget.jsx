@@ -294,8 +294,14 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
     }
   }, [topSeq, rows, following, newerAbove])
   // A new date, time or filter starts at its top.
+  // ⛔ (review of #3766) ONLY A NEW VIEW. The board keep-alive hides a board with <Activity mode="hidden">, which
+  // unmounts its effects and mounts them again on the show: this effect re-ran on every reveal and sent a reader who had
+  // scrolled down back to the top. The view last started is kept (a ref survives the hide), so a reveal starts nothing.
   const viewKey = `${day.allHistory ? 'all' : day.dateKey}|${day.at || ''}|${JSON.stringify(dayReq)}`
+  const startedView = useRef(null)
   useLayoutEffect(() => {
+    if (startedView.current === viewKey) return
+    startedView.current = viewKey
     if (listRef.current) listRef.current.scrollTop = 0
     setAtTop(true)
     setPending(0)
@@ -843,6 +849,11 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
  *  after it) and tells the headlines once committed; only a headline whose ticker tone moved renders again. */
 function QuoteFeed({ syms, store }) {
   const { prices, staleSymbols } = useRealtimePrices(syms)
+  // ⛔ PRIMED IN THE RENDER, NOT IN THE COMMIT (review of #3768, F1). A headline reads the store as it renders; one that
+  // renders in the same commit as its symbol's first quote (the mount, a linked-symbol switch, a day step landing) must
+  // find the quote there, or it paints with no tone for a frame (its subscription is a passive effect, so the layout
+  // effect's publish cannot reach it). A render React throws away only holds newer quotes early; the tones a committed
+  // headline shows are told by the publish below.
   store.prime(prices, staleSymbols)
   useLayoutEffect(() => { store.publish() })
   return null

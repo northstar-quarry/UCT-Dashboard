@@ -2496,14 +2496,20 @@
 /* Merged board (owner 11-14): the same UCT widgets tiled flush into one surface: no
    gaps, no rounded cards, no shadows; one hairline seam (right + bottom, as
    .widgetMerged) between neighbours, the outer top/left/bottom from .workspaceBodyMerged. */
-.widgetUct.widgetMerged {
+/* ⛔ (12-02) `.widgetIntegrated` (a single-tab chart's frame) is NOT `.widgetUct`, and its 10px
+   radius + shadow + faded border-color sit later in this file than `.widgetMerged`, so at equal
+   specificity they beat it: merged charts kept rounded corners with a sliver of board showing at
+   each seam. Both frames go square here. Guarded by mergedSquareCorners.test.js. */
+.widgetUct.widgetMerged,
+.widgetIntegrated.widgetMerged {
   border: none;
   border-right: 1px solid var(--border-accent);
   border-bottom: 1px solid var(--border-accent);
   border-radius: 0;
   box-shadow: none;
 }
-:global([data-theme='light']) .widgetUct.widgetMerged { box-shadow: none; }
+:global([data-theme='light']) .widgetUct.widgetMerged,
+:global([data-theme='light']) .widgetIntegrated.widgetMerged { box-shadow: none; }
 :global(.react-grid-item.react-draggable-dragging[data-uct-merged])::after,
 :global(.react-grid-item[data-uct-merged]) .rzPlaceholder { border-radius: 0; }
 
@@ -2988,8 +2994,11 @@
 /* (2026-11-29, the toolbar jump) the save state's seat: out of the flow, at the start of the free space, clipped to it */
 .tbStateSeat { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; pointer-events: none; }
 .tbStateSeat > * { pointer-events: auto; }
-/* (2026-11-29) the tabs and the cluster before the free space are laid out but hidden until the layout list is known */
-.workspaceHeader[data-layouts-pending] > :has(~ .tbSpacer) { visibility: hidden; }
+/* (2026-11-29) the tabs and the cluster before the free space are laid out but hidden until the layout list is known.
+   (2026-12-02) "before the spacer" as a NEGATION, never `> :has(~ .tbSpacer)`: an untyped `:has()` subject is tested on
+   every element of the document and makes sibling inserts re-check it (styles/hasOverBoardSubtree.test.js). The spacer
+   is an unconditional child of the header, so "not the spacer and not after it" is exactly "before it". */
+.workspaceHeader[data-layouts-pending] > :not(.tbSpacer, .tbSpacer ~ *) { visibility: hidden; }
 .tbPrim {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 7px;
   background: #f8f7f3; color: #111214; font: 700 12.5px var(--font-sans); cursor: pointer; white-space: nowrap;

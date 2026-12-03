@@ -10433,8 +10433,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-02) ``script`` is the WORKING SCRIPT a follow-up changes (``{lane: "pine"|"js", source, name}``,
+    untrusted): the script answer this conversation last gave, or a saved script indicator opened to be changed. It is
+    read by `carried_script` and routes the turn to that script's lane as an EDIT (`_with_script_lane`).
 
     ⭐⭐ G5/G6: ``readings`` (``{term id: "house"}``, untrusted) asks for UCT's own definition of a term the member has
     made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
@@ -10504,12 +10508,22 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                       saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
                                       readings=readings)
 
-            result = _bounded_turn(
+            carried_picture = None
+            if image is not None and _view_is_empty(view):
+                # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
+                # it in silence; said, with no call, unless the words ask for a new indicator
+                pic_prior, pic_refusal = carried_script(script)
+                stand_in = pic_prior if pic_prior is not None else (script if pic_refusal is not None else None)
+                if stand_in is not None and carried_intent(message, stand_in, chart,
+                                                           can_add_built_ins(accepts, addable)) != CARRIED_NEW:
+                    carried_picture = picture_with_script_answer(view)
+            result = carried_picture if carried_picture is not None else _bounded_turn(
                 (formula_turn if image is not None else
                  lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                            admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable))),
+                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
+                                           carried=script)),
                 cancelled)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
@@ -11017,10 +11031,299 @@ def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -
         return False
 
 
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-02) THE WORKING SCRIPT A FOLLOW-UP CHANGES
+# --------------------------------------------------------------------------- #
+#
+# THE GAP (audit at 36ca97db57): the script lanes were entered only on an empty view and were given the new words only,
+# so "change it to 8%" after a zigzag script reached the writer as those four words, and a saved script indicator could
+# not be changed by asking at all. The browser now sends the script the conversation is about (`script`), and the turn
+# goes to that script's lane as an EDIT of it (`script_conversation.edit_text`), with the recent turns.
+
+CARRIED_PINE = "pine"
+CARRIED_JS = "js"
+#: Refused by name, with no call: the carried script is over its lane's own size cap.
+CARRIED_TOO_LARGE_GATE = "script:carried-too-large"
+#: Refused by name, with no call: a follow-up about a script where the script lane is not open to this request.
+CARRIED_CLOSED_GATE = "script:carried-closed"
+CARRIED_CLOSED_REASON = ("Changing a script by asking is not available here yet, so nothing changed. Open the script in "
+                         "its editor to change it by hand.")
+CARRIED_NAME_MAX = 60
+#: A follow-up that only asks to go back ("undo", "undo that", "go back", "revert it", "put it back"): short, whole.
+_UNDO_ASK = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)"
+    r"(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|"
+    r"original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$", re.I)
+UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
+              "before it is the one above in this conversation, and going back is done in this window, not by asking.")
+
+
+def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]":
+    """``(script, refusal)``. ``script`` is ``{lane, source, name, strategy?, problem?}`` for a well-formed carried
+    script, else None (anything malformed is IGNORED: the turn is the ordinary one, as for `script_refusal`). ``refusal``
+    is the door's answer to one over its lane's size cap (a HARD bound, by name, no call). The lane's first look (Pine:
+    `pine_authoring.script_problem`, JavaScript: `script_js_conversation.shape_problem`) is told to the writer as the
+    problem the changed script must not keep; the changed script passes the same gates as any script answer."""
+    if not isinstance(raw, Mapping):
+        return None, None
+    lane, source = raw.get("lane"), raw.get("source")
+    if lane not in (CARRIED_PINE, CARRIED_JS) or not isinstance(source, str) or not source.strip():
+        return None, None
+    from api.services import pine_authoring
+    from api.services import script_js_conversation as sjs
+    cap = pine_authoring.SCRIPT_MAX_CHARS if lane == CARRIED_PINE else sjs.MAX_SOURCE_CHARS
+    if len(source) > cap:
+        return None, {"ok": False, "gate": CARRIED_TOO_LARGE_GATE,
+                      "reason": (f"This script is {len(source):,} characters; the assistant changes scripts of at most "
+                                 f"{cap:,}. Nothing changed: open it in its editor to change it by hand.")}
+    name = raw.get("name")
+    name = re.sub(r"\s+", " ", name).strip()[:CARRIED_NAME_MAX] if isinstance(name, str) else ""
+    out: Dict[str, Any] = {"lane": lane, "source": source, "name": name}
+    if lane == CARRIED_PINE:
+        problem = pine_authoring.script_problem(source, strategy=True)
+        out["strategy"] = bool(re.search(r"(?m)^[ \t]*strategy[ \t]*\(", source))
+    else:
+        problem = sjs.shape_problem(source)
+    if problem:
+        out["problem"] = problem
+    return out, None
+
+
+def undo_ask(message: Any) -> bool:
+    """Does this follow-up only ask to go back a change?"""
+    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+
+
+def undo_answer(revision: int) -> Dict[str, Any]:
+    """The door's own answer to "undo that" about a script, with no model call: nothing changes."""
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": UNDO_REPLY,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": UNDO_REPLY},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+#: ⭐⭐ (review of #3762, H1) WHAT A FOLLOW-UP IS, WHILE A SCRIPT IS THE WORKING ARTIFACT. The carrier rides with every turn
+#: until the browser drops it, so the door must tell a change OF the script from a request for a NEW indicator: "show the
+#: 14 day RSI" after a zigzag script is the RSI built-in, never a paid edit of the zigzag.
+CARRIED_EDIT = "edit"
+CARRIED_NEW = "new"
+CARRIED_ASK = "ask"
+#: words that say this is a new indicator, not a change of the one on screen
+_NEW_CUE = re.compile(
+    r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
+    r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
+    r"|\bsomething\s+else\b", re.I)
+#: words that point at the script on screen (or a part of it)
+_EDIT_REF = re.compile(
+    r"\b(?:it|its|it's|itself|this|that|these|those|them|the\s+(?:script|indicator|study|code|line|lines|plot|plots|"
+    r"label|labels|colou?rs?|length|period|lookback|settings?|inputs?|threshold|deviation|percent(?:age)?|band|bands|"
+    r"marker|markers|arrows?|shapes?|fill|background|pane|levels?|signal|signals|title|name|width|style|text|table|"
+    r"boxes|box|alert|alerts|logic|rules?|calculation|formula|version|one))\b", re.I)
+#: a sentence that opens by changing something
+_CHANGE_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
+    r"raise|lower|bump|reduce|switch|swap|turn|rename|recolou?r|colou?r|move|shift|remove|delete|drop|hide|unhide|"
+    r"thicken|thin|widen|narrow|smooth|only|instead|fix|tweak|adjust|update|replace|edit|modify|double|halve|extend|"
+    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back)\b",
+    re.I)
+#: a sentence that opens by asking for something to be built
+_BUILD_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+|i\s+want\s+|i'?d\s+like\s+)*"
+    r"(?:build|create|make|show|draw|plot|give|write|code|chart|overlay|display|get|let'?s\s+(?:build|make|do|try))\b"
+    r"(?:\s+me)?", re.I)
+#: a bare setting ("8%", "50 bars", "use 20"): a change of the setting on screen
+_BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|percent|pct|bars?|days?|periods?|"
+                           r"candles?|x|times|atr|sd|std)?\W*$", re.I)
+_NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
+                        "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
+                     "change this script, or “a new indicator: …” to start a new one.")
+PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
+                             "change in words, or start a new indicator to build one from the picture.")
+
+
+#: ⭐ (re-review of #3762, R2-1) words that say the request changes what is on screen: "instead", "only"
+_EDIT_CUE = re.compile(r"\b(?:instead|only)\b", re.I)
+#: the words of a script that are its language or its plumbing, never what THIS script is about
+_VOCAB_STOP = frozenset({
+    "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
+    "bool", "string", "input", "output", "plot", "indicator", "study", "strategy", "value", "name", "title", "overlay",
+    "version", "close", "open", "high", "low", "volume", "bar", "time", "source", "src", "length", "len", "period",
+    "shape", "style", "width", "text", "size", "location", "compute", "return", "state", "data", "session", "var",
+    "varip", "const", "let", "series", "simple", "math", "array", "map", "matrix", "request", "security", "chart",
+    "linewidth", "transp", "display", "format", "precision", "max", "min", "sum", "avg", "abs", "isnew", "this"})
+_ASSIGNED = re.compile(r"(?m)^[ \t]*(?:(?:var|varip|const|let|float|int|bool|string|color|series|simple)[ \t]+)*"
+                       r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::=|=(?![=>]))")
+_OBJECT_KEY = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*\{")
+#: (re-review R3-2) a call's opening, a call's close, or a string, scanned along one Pine line
+_CALL_TOKEN = re.compile(r"([A-Za-z_][\w.]*)?[ \t]*\(|\)|\"([^\"\n]{0,80})\"|'([^'\n]{0,80})'")
+#: the Pine calls whose strings are the script's OWN name and title
+_TITLE_CALL = re.compile(r"^(?:indicator|study|strategy)$")
+#: the Pine calls whose strings title an input or a plot (never an alert's or a label's message)
+_CAPTION_CALL = re.compile(r"^(?:input(?:\.\w+)?|plot\w*|hline|fill|bgcolor|barcolor)$")
+#: a JavaScript program's own name (`name: '...'`) and an input's or output's title (`label: '...'`)
+_JS_FIELD = re.compile(r"\b(name|label)[ \t]*:[ \t]*(?:\"([^\"\n]{1,80})\"|'([^'\n]{1,80})')")
+
+
+def _singular(word: str) -> str:
+    """"pivots" ~ "pivot", "highs" ~ "high", "series" stays: compared singular on both sides."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _vocab_words(text: str) -> set:
+    """Lower-cased words of at least three letters, whole and with an identifier split at `_` and camelCase ("ZigZag"
+    is "zigzag", "zig" and "zag"), compared singular."""
+    whole = str(text or "")
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", whole).replace("_", " ")
+    return {_singular(w) for w in re.findall(r"[a-z][a-z0-9]{2,}", (whole + " " + spaced).lower())}
+
+
+def _script_strings(source: str) -> Tuple[List[str], List[str]]:
+    """(re-review R3-2) the strings of a script that NAME it (Pine `indicator("...")`, JavaScript `name: '...'`) and
+    the strings that title its inputs and plots (Pine `input*(...)`/`plot*(...)`/`hline`/`fill`, JavaScript
+    `label: '...'`). An alert's or a label's MESSAGE ("Price closed above the moving average") is neither."""
+    titles: List[str] = []
+    captions: List[str] = []
+    for line in source.splitlines():
+        calls: List[str] = []
+        for m in _CALL_TOKEN.finditer(line):
+            tok = m.group(0)
+            if tok == ")":
+                if calls:
+                    calls.pop()
+            elif m.group(2) is not None or m.group(3) is not None:
+                call = calls[-1] if calls else ""
+                text = m.group(2) if m.group(2) is not None else m.group(3)
+                if _TITLE_CALL.match(call):
+                    titles.append(text)
+                elif _CAPTION_CALL.match(call):
+                    captions.append(text)
+            else:
+                calls.append(m.group(1) or "")
+    for field, a, b in _JS_FIELD.findall(source):
+        (titles if field == "name" else captions).append(a or b)
+    return titles, captions
+
+
+def _script_vocabulary(prior: Mapping[str, Any]) -> Tuple[set, set]:
+    """⭐ (re-review of #3762, R2-1 / R3) THE WORKING SCRIPT'S OWN WORDS, compared singular, as two sets.
+    NAMES: the words of its name and declared title ("Session High Low" is session, high, low). Saying one points at
+    the script as plainly as "it" does; the language's own words are NOT stopped here (R3-1: a "Session High Low"
+    is about the high and the low). WORDS: its input and plot titles, the names it assigns (Pine `x = ...` /
+    `var x`, JavaScript `const x`) and its object keys (outputs); identifiers and keys lose the language's own words
+    (`plot`, `close`, `input`), titles keep them. Message strings (alerts, labels) are in neither (R3-2)."""
+    source = str(prior.get("source") or "")
+    titles, captions = _script_strings(source)
+    names = {w for w in _vocab_words(" ".join([str(prior.get("name") or "")] + titles)) if w not in _NAME_STOP}
+    plumbing = {w for w in _vocab_words(" ".join(_ASSIGNED.findall(source) + _OBJECT_KEY.findall(source)))
+                if w not in _NAME_STOP and w not in _VOCAB_STOP}
+    words = {w for w in _vocab_words(" ".join(captions)) if w not in _NAME_STOP} | plumbing
+    return names, words - names
+
+
+def _script_name_words(prior: Mapping[str, Any]) -> set:
+    """Every word of the working script's own vocabulary (`_script_vocabulary`, both sets)."""
+    names, words = _script_vocabulary(prior)
+    return names | words
+
+
+def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
+    """⭐ (re-review of #3762, R2-1) does the request name something the ordinary routes know: a built-in or held name
+    the door answers, the member's own data, a measure the formula lane holds a recipe for, or a function, series or
+    phrase of the formula vocabulary ("RSI", "VWAP", "volume", "moving average")? Never raises (False)."""
+    try:
+        if door_answers_by_name(words, chart, can_add) or own_data_ask(words) or formula_lane_holds_recipe(words, chart):
+            return True
+        terms = understand_turn(words, chart).get("terms") or []
+        return any(isinstance(x, Mapping) and x.get("section") in ("functions", "series", "generic_phrases")
+                   for x in terms)
+    except Exception:                              # noqa: BLE001 -- not recognised
+        return False
+
+
+def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
+                   can_add: Any = frozenset()) -> str:
+    """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
+    is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
+    it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
+    (input and plot titles, identifiers) when they name nothing else, or ask a question (answered about the script).
+    ASK, too, when the script's own words are the only pointer AND the words name another indicator. NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
+    (`_names_another_indicator`) that does not point at this script. ASK: anything else, a build verb over words nothing
+    recognises included: the member is asked which they mean, with no call. Never raises (EDIT when it cannot tell)."""
+    try:
+        if not isinstance(message, str) or prior is None:
+            return CARRIED_EDIT
+        words = message.strip()
+        if _NEW_CUE.search(words):
+            return CARRIED_NEW
+        said = _vocab_words(words)
+        its_names, its_words = _script_vocabulary(prior)
+        names_it = bool(said & its_names)
+        refers = bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
+        if _BARE_SETTING.match(words) or undo_ask(words):
+            return CARRIED_EDIT
+        if not refers and said & its_words:
+            # (re-review R3-2) a word the script uses, and nothing else pointing at it: when the words ALSO name
+            # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
+            if _names_another_indicator(words, chart, can_add):
+                return CARRIED_ASK
+            refers = True
+        if _BUILD_VERB.match(words) and not refers:
+            # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
+            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK
+        if refers or _CHANGE_VERB.match(words):
+            # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
+            if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
+                return CARRIED_NEW
+            return CARRIED_EDIT
+        if words.endswith("?") or re.match(r"^\s*(?:why|what|how|where|when|which|does|is|are|can|could|will)\b",
+                                           words, re.I):
+            return CARRIED_EDIT
+        if _names_another_indicator(words, chart, can_add):
+            return CARRIED_NEW
+        return CARRIED_ASK
+    except Exception:                              # noqa: BLE001 -- the edit, as before
+        logger.exception("[converse] the carried-intent read failed")
+        return CARRIED_EDIT
+
+
+def carried_ask_answer(prior: Mapping[str, Any], revision: int) -> Dict[str, Any]:
+    """The door's question, with no call, when a follow-up could be a change of the script or a new indicator."""
+    reply = CARRIED_ASK_REPLY.format(name=(prior.get("name") or "this script"))
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": reply, "carried_ask": True,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": reply},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def picture_with_script_answer(view: Any) -> Dict[str, Any]:
+    """⭐ (review of #3762, L8) a picture sent while a script is the working artifact: said, with no call."""
+    revision = view.get("revision", 0) if isinstance(view, Mapping) else 0
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": PICTURE_WITH_SCRIPT_REPLY,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision if isinstance(revision, int) else 0,
+                         "ops": [], "disposition": "answer", "reply": PICTURE_WITH_SCRIPT_REPLY},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def _view_is_empty(view: Any) -> bool:
+    return isinstance(view, Mapping) and view.get("empty") is True
+
+
+def _script_lane_closed() -> Dict[str, Any]:
+    return {"ok": False, "gate": CARRIED_CLOSED_GATE, "reason": CARRIED_CLOSED_REASON}
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset()) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -11034,22 +11337,44 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         script turn DECLINES TOO, in its own words, the member is told ITS reason (`said_why`); a script that
         failed for any other reason leaves the formula turn's own answer standing."""
     from api.services import script_conversation as sc
+    # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
+    # about a script is never answered by a formula built from its words alone (the lane closed included)
+    prior, prior_refusal = carried_script(carried)
+    # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
+    # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
+    intent = CARRIED_EDIT
+    if not _view_is_empty(view):
+        prior, prior_refusal = None, None
+    elif isinstance(message, str):
+        stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
+        intent = carried_intent(message, stand_in, chart, can_add) if stand_in is not None else CARRIED_EDIT
+        if intent == CARRIED_NEW:
+            trace["carried_new"] = True
+            prior, prior_refusal = None, None
+    if prior_refusal is not None:
+        return prior_refusal
     if not sc.lane_open(accepts, admin):
-        return formula_turn()
+        return _script_lane_closed() if prior is not None else formula_turn()
     try:
-        words, bounded_view, _state, _turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
+        words, bounded_view, _state, turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
     except _Refused as too_long:
         if too_long.gate == "converse:too-large" and code_paste.kind_of(message if isinstance(message, str) else ""):
             return {"ok": False, "gate": too_long.gate, "reason": too_long.reason}   # pasted code over ITS cap
         return formula_turn()                      # the formula turn says why, in its own words
     if not bounded_view.get("empty"):
-        return formula_turn()
+        return formula_turn()                      # a formula on the bench: the carried script is not the artifact
     revision = bounded_view["revision"]
+    pine_prior = prior if prior is not None and prior["lane"] == CARRIED_PINE else None
+    js_prior = prior if prior is not None and prior["lane"] == CARRIED_JS else None
+    if prior is not None:
+        trace["carried"] = {"lane": prior["lane"], "chars": len(prior["source"])}
 
     def script(refused=None):
+        # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
-                              strategy=asks_for_strategy(words))
+                              strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
+                              turns=turns, prior=pine_prior)
 
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
     from api.services import script_js_conversation as sjs
@@ -11057,7 +11382,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
 
     def js(refused_js=None):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled)
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
+                           turns=turns, prior=js_prior)
 
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
@@ -11074,6 +11400,18 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if answer is not None:
             return answer
     if pasted is not None:
+        return script()
+    # ⭐⭐ (2026-12-02) A FOLLOW-UP ABOUT THE WORKING SCRIPT GOES TO ITS OWN LANE, AS AN EDIT. "undo that" is answered
+    # here with no call (the writer would rewrite from memory); anything else edits the script it was about.
+    if prior is not None:
+        if undo_ask(words):
+            trace["carried"]["undo"] = True
+            return undo_answer(revision)
+        if intent == CARRIED_ASK:
+            trace["carried"]["ask"] = True
+            return carried_ask_answer(prior, revision)
+        if js_prior is not None:
+            return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap

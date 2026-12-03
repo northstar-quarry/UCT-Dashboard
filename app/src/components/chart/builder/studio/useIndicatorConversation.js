@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
+import { currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction } from '../authoring/studioTelemetry'
@@ -141,6 +142,13 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     })
   }, [])
 
+  /** ⭐⭐ (review of #3762, H1) START A NEW INDICATOR: the script this conversation was changing stops being what the
+   *  next message changes (`workingScript.ENDS_THE_SCRIPT`); it stays in the transcript. */
+  const startNew = useCallback(() => {
+    if (!currentScriptOf(transcriptRef.current)) return
+    say({ role: 'uct', kind: NEW_INDICATOR_KIND, lines: [NEW_INDICATOR_LINE] })
+  }, [say])
+
   /** ⭐ AN OFFER SETTLED — taken, or found to be no longer possible. The entry stops offering
    *  (one tap, one outcome) and what happened is said on a line of its own. */
   const settleOffer = useCallback((entryId, line) => {
@@ -172,9 +180,12 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcriptRef.current)
+    // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
+    const script = before.working ? null : currentScriptOf(transcriptRef.current)
+    const prior = transcriptRef.current
     say({ role: 'member', text: words })
-    // the local half (pre-flight, a name-only message) — no request leaves the browser
-    const local = localTurn(before, words, { sym, tf, gateCtx })
+    // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser
+    const local = localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
     if (local) return take(local)
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
@@ -183,6 +194,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       return take(await modelTurn(before, () => stateRef.current, words,
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
+          ...(script ? { script } : {}),
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
           ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
     } finally {
@@ -417,7 +429,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
     previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
-    settleOffer,
+    settleOffer, startNew,
+    workingScript: state.working ? null : currentScriptOf(transcript),
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),

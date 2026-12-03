@@ -349,6 +349,10 @@ GATE_READ_PATHS = (
     # and pins them to the editor's real schema -- a change to this file CAN change a suite
     # result, so a carry-over verdict must not cross it.
     "api/services/journal_two/note_citation_text.py",
+    # ⛔ READ BY app/src/pages/charts/widgets/optionsFlowParsed.test.js (#3734, 2026-12-02), which
+    # readFileSync's this file and pins the symbol-scope Options Flow read's column list to its
+    # `COLUMNS = [...]`: a column renamed or dropped here CAN change a suite result. Exact path.
+    "api/flow_db.py",
     # READ BY other workstreams' vitest suites (the Pine vendor harness; a Terminal decision-card
     # census), found missing by the read-set rail on master 2026-09-27. Exact paths.
     "docs/terminal-research/12-decisions/DECISION_CARDS_2026-09-26.md",

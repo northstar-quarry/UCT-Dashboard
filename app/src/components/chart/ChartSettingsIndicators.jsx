@@ -123,6 +123,8 @@ import { CLEAN } from './engine/repaintVerdict'
 import modalStyles from './ChartSettingsModal.module.css'
 import ui from './ChartSettingsIndicators.module.css'
 import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
+import { SEED_MAX } from './builder/agentSeams'
+import { plainWordsNotSent } from './pane/modifyDoor'
 import { indicatorTemplatesEnabled } from './builder/indicatorTemplates'
 
 /** `styles.<name>` → `"<name> <hashed look>"`. The plain word is the stable hook tests, the UCT
@@ -158,6 +160,56 @@ const Icon = ({ name, size = 15, className }) => (
   </svg>
 )
 const SOON = 'Coming soon'
+
+/**
+ * ⭐⭐ (2026-12-02) "CHANGE IT IN PLAIN WORDS", OPEN WHERE THE CONVERSATION CAN CHANGE IT. The words go to the one
+ * Modify door (`definitionDoors.modify(defId, {seed})`): the studio opens on this indicator (a formula as its working
+ * definition, a saved script as its working script) and SENDS them as the first turn. Where that door is not open (a
+ * built-in, a read-only chart, a member without the studio) it stays the "Soon" placeholder it was.
+ */
+export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon }) {
+  const Glyph = Icon
+  const [text, setText] = useState('')
+  // ⭐ (review of #3762, L9) words the door did not send stay in the bar, with the reason beside them
+  const [notSent, setNotSent] = useState(null)
+  if (typeof onSend !== 'function') {
+    return (
+      <label className={`${styles.aiBar} ${styles.soon}`} title={SOON}>
+        <Glyph name="spark" size={14} className={styles.spark} />
+        <input type="text" disabled aria-disabled="true" title={SOON} aria-describedby={soonDescId}
+          placeholder="Change it in plain words, e.g. “dashed, 150 days”"
+          aria-label={`Change ${name} in plain words (coming soon)`} />
+        <span className={`${modalStyles.soonTag} ${styles.aiSoon}`}>Soon</span>
+        <button type="button" className={styles.iconBtn} disabled aria-disabled="true" aria-label="Apply (coming soon)" title={SOON} aria-describedby={soonDescId}>
+          <Glyph name="send" size={14} />
+        </button>
+      </label>
+    )
+  }
+  const words = text.trim()
+  const send = () => {
+    if (!words) return
+    const why = plainWordsNotSent(onSend(words))
+    setNotSent(why)
+    if (!why) setText('')
+  }
+  return (
+    <>
+    <label className={styles.aiBar} data-testid="inspector-plain-words">
+      <Glyph name="spark" size={14} className={styles.spark} />
+      <input type="text" value={text} onChange={(e) => { setText(e.target.value); setNotSent(null) }} maxLength={SEED_MAX}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send() } }}
+        placeholder="Change it in plain words, e.g. “dashed, 150 days”"
+        aria-label={`Change ${name} in plain words`} data-testid="inspector-plain-words-input" />
+      <button type="button" className={styles.iconBtn} disabled={!words} aria-label="Change it" title="Change it"
+        onClick={send} data-testid="inspector-plain-words-send">
+        <Glyph name="send" size={14} />
+      </button>
+    </label>
+    {notSent && <p className={styles.aiNote} role="status" data-testid="inspector-plain-words-not-sent">{notSent}</p>}
+    </>
+  )
+}
 
 /** ⭐ PHASE 4 — the "Your indicators" tab (`discoveryCatalog.tabOf` files a member's
  *  own formula under `formulas`, which `resultsForTab` already answers). */
@@ -3042,17 +3094,9 @@ export default function ChartSettingsIndicators({
           )}
         </div>
 
-        {/* ─── UCT INTELLIGENCE: change it in plain words (Soon — no door takes free text yet) ── */}
-        <label className={`${styles.aiBar} ${styles.soon}`} title={SOON}>
-          <Icon name="spark" size={14} className={styles.spark} />
-          <input type="text" disabled aria-disabled="true" title={SOON} aria-describedby={soonDescId}
-            placeholder="Change it in plain words, e.g. “dashed, 150 days”"
-            aria-label={`Change ${meta.name} in plain words (coming soon)`} />
-          <span className={`${modalStyles.soonTag} ${styles.aiSoon}`}>Soon</span>
-          <button type="button" className={styles.iconBtn} disabled aria-disabled="true" aria-label="Apply (coming soon)" title={SOON} aria-describedby={soonDescId}>
-            <Icon name="send" size={14} />
-          </button>
-        </label>
+        {/* ─── UCT INTELLIGENCE: change it in plain words — the Modify door, with the words sent (`PlainWordsBar`) ── */}
+        <PlainWordsBar key={def ? def.id : row.id} name={meta.name} styles={styles} modalStyles={modalStyles} soonDescId={soonDescId} Icon={Icon}
+          onSend={canModify ? (words) => definitionDoors.modify(def.id, { seed: words }) : null} />
 
         {/* ⭐ WHOLE-ROW TOGGLING (owner 11-15, as on every Chart Settings row): a click anywhere on
             a row that holds an on/off soft square flips it; the row's other controls keep theirs. */}
