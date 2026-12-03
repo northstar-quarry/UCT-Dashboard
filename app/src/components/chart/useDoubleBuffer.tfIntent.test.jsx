@@ -8,8 +8,9 @@
 //      input a moment ago (not once the page is input-quiet), and the click flips
 // Mutation proof: the named timeframe ignored in the retarget -> I1 red; the expiry re-plan removed -> I2 red; the
 // pressed layer framed only when input-quiet (mirrorSoon) -> I4 red; the refused-by-design skip removed -> I5 red.
-//   I5 under a view lock, a press to or from D/W/M names nothing (its flip is refused 'view-dwm': the preparation only
+//   I5 under a view lock, a press INTO D/W/M names nothing (its flip is refused 'view-dwm': the preparation only
 //      delayed the click), the hidden layer stays on the row ahead
+//   I6 under a view lock, a press from D into an intraday timeframe IS prepared (doubleBuffer.lockedFlipPair, R8)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -128,13 +129,20 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ sym: 'AAA@15', why: 'flip', press: 'tf' })
   })
 
-  it('I5 under a view lock, a press to or from D/W/M names nothing: the hidden layer stays on the row ahead', async () => {
+  it('I5 under a view lock, a press INTO D/W/M names nothing: the hidden layer stays on the row ahead', async () => {
     const h = await listed()
     panes[0].m = { ...panes[0].m, frame: { ...panes[0].m.frame, locked: true, lock: { anchorFrac: 0.95, width: 160, tf: 'D', top: null, bottom: null } } }
     act(() => { h.result.current.prepareTf('W') })
-    act(() => { h.result.current.prepareTf('60') })
     await idle()
     expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(h.result.current.tfs).toEqual(['D', 'D'])
+  })
+
+  it('I6 under a view lock, a press from D into an intraday timeframe is prepared', async () => {
+    const h = await listed()
+    panes[0].m = { ...panes[0].m, frame: { ...panes[0].m.frame, locked: true, lock: { anchorFrac: 0.95, width: 160, tf: 'D', top: null, bottom: null } } }
+    act(() => { h.result.current.prepareTf('60') })
+    expect(h.result.current.syms).toEqual(['AAA', 'AAA'])
+    expect(h.result.current.tfs).toEqual(['D', '60'])
   })
 })

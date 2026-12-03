@@ -579,3 +579,24 @@ describe('R7 a member right margin: the prepared frame is the normal switch fram
     }
   }
 })
+
+// ─── (2026-12-03) R8 FROM D / W INTO AN INTRADAY TIMEFRAME ──────────────────────────────────────────────────────
+// The owner's view-locked D chart refused every timeframe press ('view-dwm'). Into an intraday timeframe the switch's
+// frame is the pin of the front's visible width (no developing slot on the target; the D / W front's own slot only widens
+// that width, read from its frame): proved here bar for bar, with locks and series, under each lock. INTO D / W / M stays
+// refused (R3). Mutation proof: lockedFlipPair back to intraday-only -> every case refuses ('view-dwm') -> red.
+describe('R8 D / W -> an intraday timeframe under a view lock: the prepared frame is the normal switch frame', () => {
+  let flips = 0
+  for (const [A, B] of [['D', '60'], ['D', '15'], ['D', '5'], ['W', '60']]) {
+    for (const [name, mk] of Object.entries(LOCKS)) {
+      it(`${A} -> ${B}, the lock ${name}`, async () => {
+        priorDays = 20
+        const c = await caseOf(A, B, mk(A, B))
+        expect(c.normal.frontAtA.pinReserve, `the ${A} front holds its developing slot`).toBeGreaterThanOrEqual(0)
+        expectEqual(c)
+        if (c.flip.parity === 'ok') flips += 1
+      }, 20000)
+    }
+  }
+  it('CONTROL: most cases flip', () => { expect(flips).toBeGreaterThanOrEqual(12) })
+})

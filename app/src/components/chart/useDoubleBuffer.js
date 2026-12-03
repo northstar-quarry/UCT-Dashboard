@@ -42,7 +42,7 @@ import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, d
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipTf } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
 /** The bars array a chart of the reported symbol, timeframe and session hands the library NOW, by the chart's own
@@ -930,11 +930,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (!f || code == null || String(code) === String(b.tfs[b.front])) return
     // ⛔ (2026-12-03, the owner's PC: the press's retarget rendered ~100 ms inside the pointerdown) NOT WHERE THE FLIP IS
     // REFUSED BY DESIGN: a replay or a date, or a front under a view lock with either timeframe outside the proved intraday
-    // pairs (tfViewParity -> lockedTfParity 'view-dwm'). There the preparation only delayed the click's own redraw.
+    // pairs (doubleBuffer.lockedFlipPair; tfViewParity -> 'view-dwm'). There the preparation only delayed the click.
     if (cutoffRef.current || anchorRef.current) return
     let fm = null
     try { const p = panesNowRef.current ? panesNowRef.current() : []; fm = p[b.front]?.getDateMeta?.() || null } catch { fm = null }
-    if (fm && fm.frame && fm.frame.locked && fm.frame.lock && !(lockedFlipTf(code) && lockedFlipTf(b.tfs[b.front]))) return
+    if (fm && fm.frame && fm.frame.locked && fm.frame.lock && !lockedFlipPair({ tf: code, fromTf: b.tfs[b.front] })) return
     tfIntentRef.current = { sym: f, tf: String(code), at: _now() }
     tfIntentRunRef.current?.()
   })
