@@ -10840,38 +10840,85 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
                              "change in words, or start a new indicator to build one from the picture.")
 
 
+#: ⭐ (re-review of #3762, R2-1) words that say the request changes what is on screen: "instead", "only"
+_EDIT_CUE = re.compile(r"\b(?:instead|only)\b", re.I)
+#: the words of a script that are its language or its plumbing, never what THIS script is about
+_VOCAB_STOP = frozenset({
+    "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
+    "bool", "string", "input", "output", "plot", "indicator", "study", "strategy", "value", "name", "title", "overlay",
+    "version", "close", "open", "high", "low", "volume", "bar", "time", "source", "src", "length", "len", "period",
+    "shape", "style", "width", "text", "size", "location", "compute", "return", "state", "data", "session", "var",
+    "varip", "const", "let", "series", "simple", "math", "array", "map", "matrix", "request", "security", "chart",
+    "linewidth", "transp", "display", "format", "precision", "max", "min", "sum", "avg", "abs", "isnew", "this"})
+_ASSIGNED = re.compile(r"(?m)^[ \t]*(?:(?:var|varip|const|let|float|int|bool|string|color|series|simple)[ \t]+)*"
+                       r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::=|=(?![=>]))")
+_OBJECT_KEY = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*\{")
+_STRING = re.compile(r"\"([^\"\n]{1,80})\"|'([^'\n]{1,80})'")
+
+
+def _singular(word: str) -> str:
+    """"pivots" ~ "pivot", "highs" ~ "high", "series" stays: compared singular on both sides."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _vocab_words(text: str) -> set:
+    """Lower-cased words of at least three letters, whole and with an identifier split at `_` and camelCase ("ZigZag"
+    is "zigzag", "zig" and "zag"), compared singular."""
+    whole = str(text or "")
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", whole).replace("_", " ")
+    return {_singular(w) for w in re.findall(r"[a-z][a-z0-9]{2,}", (whole + " " + spaced).lower())}
+
+
 def _script_name_words(prior: Mapping[str, Any]) -> set:
-    """The words of the working script's name (and its declared title), lower-cased, that name it."""
-    text = str(prior.get("name") or "")
-    m = re.search(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""",
-                  str(prior.get("source") or "")) or re.search(r"""\bname\s*:\s*['"]([^'"\n]{1,80})['"]""",
-                                                                str(prior.get("source") or ""))
-    if m:
-        text += " " + m.group(1)
-    return {w for w in re.findall(r"[a-z][a-z0-9]{2,}", text.lower()) if w not in _NAME_STOP}
+    """⭐ (re-review of #3762, R2-1) THE WORKING SCRIPT'S OWN VOCABULARY, compared singular: its name, the names it
+    assigns (Pine `x = ...` / `var x`, JavaScript `const x`), its object keys (outputs) and the words of its strings
+    (title, input and plot titles, labels). "show the pivots as triangles" points at a script that assigns `pivot`;
+    the language's own words (`plot`, `close`, `input`) never count."""
+    source = str(prior.get("source") or "")
+    text = " ".join([str(prior.get("name") or "")] + _ASSIGNED.findall(source) + _OBJECT_KEY.findall(source)
+                    + [a or b for a, b in _STRING.findall(source)])
+    return {w for w in _vocab_words(text) if w not in _NAME_STOP and w not in _VOCAB_STOP}
+
+
+def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
+    """⭐ (re-review of #3762, R2-1) does the request name something the ordinary routes know: a built-in or held name
+    the door answers, the member's own data, a measure the formula lane holds a recipe for, or a function, series or
+    phrase of the formula vocabulary ("RSI", "VWAP", "volume", "moving average")? Never raises (False)."""
+    try:
+        if door_answers_by_name(words, chart, can_add) or own_data_ask(words) or formula_lane_holds_recipe(words, chart):
+            return True
+        terms = understand_turn(words, chart).get("terms") or []
+        return any(isinstance(x, Mapping) and x.get("section") in ("functions", "series", "generic_phrases")
+                   for x in terms)
+    except Exception:                              # noqa: BLE001 -- not recognised
+        return False
 
 
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
     is the working artifact. EDIT: the words point at the script or a part of it, open by changing something, are a bare
-    setting, name the script, or ask a question (answered about the script). NEW: they say so ("a new indicator",
-    "start over"), or open by asking to build something that is not this script (the built-in the door names, a measure
-    the formula lane holds, the member's own journal, or any other indicator by its words). ASK: none of these: the
-    member is asked which they mean, with no call. Never raises (EDIT when it cannot tell, as before)."""
+    setting, use the script's own vocabulary or an edit cue ("instead", "only"), or ask a question (answered about the
+    script). NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
+    (`_names_another_indicator`) that does not point at this script. ASK: anything else, a build verb over words nothing
+    recognises included: the member is asked which they mean, with no call. Never raises (EDIT when it cannot tell)."""
     try:
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
         words = message.strip()
         if _NEW_CUE.search(words):
             return CARRIED_NEW
-        lowered = set(re.findall(r"[a-z][a-z0-9]{2,}", words.lower()))
-        names_it = bool(lowered & _script_name_words(prior))
-        refers = bool(_EDIT_REF.search(words)) or names_it
+        names_it = bool(_vocab_words(words) & _script_name_words(prior))
+        refers = bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
         if _BARE_SETTING.match(words) or undo_ask(words):
             return CARRIED_EDIT
         if _BUILD_VERB.match(words) and not refers:
-            return CARRIED_NEW
+            # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
+            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK
         if refers or _CHANGE_VERB.match(words):
             # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
             if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
@@ -10880,7 +10927,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if words.endswith("?") or re.match(r"^\s*(?:why|what|how|where|when|which|does|is|are|can|could|will)\b",
                                            words, re.I):
             return CARRIED_EDIT
-        if door_answers_by_name(words, chart, can_add) or own_data_ask(words) or formula_lane_holds_recipe(words, chart):
+        if _names_another_indicator(words, chart, can_add):
             return CARRIED_NEW
         return CARRIED_ASK
     except Exception:                              # noqa: BLE001 -- the edit, as before

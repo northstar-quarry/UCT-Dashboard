@@ -375,6 +375,31 @@ def test_words_that_are_neither_are_asked_about(conv):
     assert conv.carried_intent("hmm", CARRIED, CHART) == conv.CARRIED_ASK
 
 
+# (re-review of #3762, R2-1) a build verb over a part of THE SCRIPT is its edit, never a new indicator from the words alone
+
+@pytest.mark.parametrize("words", ["show the pivots as triangles", "show only the last 5 pivots", "plot the highs instead",
+                                   "draw labels at each pivot", "draw the swing size above each pivot"])
+def test_a_build_verb_over_the_scripts_own_words_is_its_edit(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_EDIT
+
+
+@pytest.mark.parametrize("words", ["show the 14 day RSI", "plot a vwap", "show volume", "now build an EMA 9/21 cross"])
+def test_a_build_verb_over_a_recognised_indicator_stays_a_new_one(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_NEW
+
+
+@pytest.mark.parametrize("words", ["hmm", "draw something cool"])
+def test_a_build_verb_over_words_nothing_recognises_is_asked_about(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_ASK
+
+
+def test_the_scripts_vocabulary_is_its_names_and_titles_compared_singular(conv):
+    words = conv._script_name_words(CARRIED)
+    assert {"pivot", "zigzag", "deviation"} <= words
+    assert not words & {"plot", "close", "input", "color", "float", "indicator", "version"}
+    assert conv._script_name_words({"lane": "js", "source": RANGE_JS, "name": "Range %"}) >= {"range"}
+
+
 def test_a_built_in_by_name_after_a_script_is_never_a_paid_edit_of_that_script(conv, clean_env, model, lane):
     client = model([emits(env(0, [], disposition="answer", reply="The RSI is offered below."))])
     r = ask(conv, "show the 14 day RSI", script=CARRIED, snippets=SNIPPETS)
