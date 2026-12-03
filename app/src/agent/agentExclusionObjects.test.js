@@ -127,6 +127,10 @@ const fits = (form, x) => form !== 'not X' || (/\b(?:charts?|ones?|dailies|weekl
 
 // one row = one sentence, its board and its expected verdict
 const ROWS = []
+// ⏱ (2026-12-03) THE CLASS LOOPS GET THEIR OWN TIME LIMIT. Each walks every row (>1500 sentences, each through the real
+// readers and the net): 7 s on a dev PC, but 29.3 s of the default 30 s on a PASSING merge-queue shard (run 47029094636, the
+// NET) and 39.6 s on a loaded one (47031541993: timed out). A pure-CPU loop under a busy shard, not a hang: the limit says so.
+const CLASS_LOOP_MS = 120_000
 for (const b of BOARDS) {
   const ds = described(b)
   const forms = Object.keys(FORMS)
@@ -167,7 +171,7 @@ describe('(1) a described exclusion is exact or UNPLACED — never nothing; a pl
       }
     }
     expect(miss.slice(0, 40), `${miss.length} misses of ${ROWS.length}`).toEqual([])
-  })
+  }, CLASS_LOOP_MS)
   it('the NET: every plan that touches an excluded / uncertain chart is asked (never run) and the question never offers one', () => {
     const miss = []
     for (const { b, t, v } of ROWS) {
@@ -186,7 +190,7 @@ describe('(1) a described exclusion is exact or UNPLACED — never nothing; a pl
       }
     }
     expect(miss.slice(0, 40), `${miss.length} misses`).toEqual([])
-  })
+  }, CLASS_LOOP_MS)
   it('EXACT: a plan on exactly the other charts is honoured (passes the net, loses no op)', () => {
     const miss = []
     for (const { b, t, v } of ROWS) {
@@ -198,7 +202,7 @@ describe('(1) a described exclusion is exact or UNPLACED — never nothing; a pl
       if (k || g.dropped) miss.push(`${b.name} · "${t}": ${k ? 'asked' : ''} ${g.dropped ? `dropped ${g.dropped}` : ''}`)
     }
     expect(miss.slice(0, 40), `${miss.length} misses`).toEqual([])
-  })
+  }, CLASS_LOOP_MS)
 })
 
 describe('the two reported holes, exactly', () => {

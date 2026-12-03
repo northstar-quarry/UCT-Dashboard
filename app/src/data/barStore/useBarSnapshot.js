@@ -14,6 +14,9 @@ import { boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow,
  *  value. */
 const NON_BAR_FIELDS = ['sym', 'tf', 'tailStatus', 'verifiedThrough', 'completeThrough', 'error', 'status', 'restSeen', 'deviceRows', 'noDataReason', 'grid', 'cacheKey']
 const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
+/** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
+ *  this list: useBarSnapshot.snapshotFields.test.js). */
+export const SNAPSHOT_FIELDS_COMPARED = Object.freeze([...NON_BAR_FIELDS, 'newestForming', 'developing'])
 /** Are two snapshots of one key the same in everything but their bars? */
 export function sameNonBarFields(a, b) {
   if (a === b) return true

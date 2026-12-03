@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { sha256Hex } from '../../engine/ast/parse.js'
 import { compareWithTv, compareWords } from './tvCompare'
 import styles from './InspectBar.module.css'
+import { failureDetail, readSuccessBody } from '../../../../lib/responseBody'
 
 export const TV_REPORT_PATH = '/api/pine/tv-report'
 
@@ -17,14 +18,18 @@ export function sourceShas(source) {
   return [...new Set([sha256Hex(src), sha256Hex(src.replace(/\r\n?/g, '\n'))])]
 }
 
-/** The real filing door. Answers the server's body, or throws with its sentence. */
+/** (TERM-033) the server took the report (its status) but its answer could not be read: filed, nothing more known */
+export const FILED_BODY_UNREAD = Object.freeze({ filed: true, bodyUnread: true })
+
+/** The real filing door. Answers the server's body, or throws with its sentence. The failure is decided by the status;
+ *  an accepted report whose body cannot be read is `FILED_BODY_UNREAD`, never `null`. */
 export async function fileTvReport(body) {
   const r = await fetch(TV_REPORT_PATH, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
-  const data = await r.json().catch(() => null)
-  if (!r.ok) throw new Error((data && typeof data.detail === 'string') ? data.detail : 'It could not be filed. Try again.')
-  return data
+  if (!r.ok) throw new Error((await failureDetail(r)) || 'It could not be filed. Try again.')
+  const got = await readSuccessBody(r)
+  return got.ok ? got.body : FILED_BODY_UNREAD
 }
 
 export default function TvCompare({ name, value, barTime, source, sym, tf, fileReport = fileTvReport }) {

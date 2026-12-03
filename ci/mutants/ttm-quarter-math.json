@@ -1,0 +1,195 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Live re-check of 2026-12-02 and the review of #3788. T211: the TTM-quarter rule names each formula it hands over (data_catalogue.TTM_QUARTER_FORMULAS), each held to hand-computed quarters; the newest quarter against the same quarter a year earlier is T0 - TB1 for a figure that adds up (a quarter of the change for a margin), never T0 - TB4, in the rule and in the formula lane's sentence alike. T199: a monthly or weekly release counted only where it changes, written any way, is refused (envelope:release-changes) unless the member asked for changes and the build names them. Rails: tests/test_ttm_quarter_math.py, tests/test_door_recheck_t199.py.",
+  "mutants": [
+    {
+      "id": "TM1",
+      "mutant": "the margin estimate reads the TTM a year back (TB4), as the re-check's build did",
+      "file": "api/services/data_catalogue.py",
+      "from": "     \"4 * (EV-FGM-T0 - EV-FGM-TB1)\"),",
+      "to": "     \"4 * (EV-FGM-T0 - EV-FGM-TB4)\"),",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_gross_margin_points_are_exact_when_every_quarters_revenue_is_the_same"
+    },
+    {
+      "id": "TM2",
+      "mutant": "a dollar figure given the margin's factor of four",
+      "file": "api/services/data_catalogue.py",
+      "from": "     \"EV-FFC-T0 - EV-FFC-TB1\"),",
+      "to": "     \"4 * (EV-FFC-T0 - EV-FFC-TB1)\"),",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_free_cash_flow_the_newest_quarter_minus_the_same_quarter_a_year_earlier_is_exact"
+    },
+    {
+      "id": "TM3",
+      "mutant": "the gross profit change taken from the margin estimate instead of each TTM's own revenue",
+      "file": "api/services/data_catalogue.py",
+      "from": "     \"EV-FGM-T0 * EV-FRV-T0 / 100 - EV-FGM-TB1 * EV-FRV-TB1 / 100\"),",
+      "to": "     \"4 * (EV-FGM-T0 - EV-FGM-TB1) * EV-FRV-Q0 / 100\"),",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_gross_profit_change_in_dollars_is_exact_whatever_revenue_does"
+    },
+    {
+      "id": "TM4",
+      "mutant": "the door's note says the false condition again",
+      "file": "api/services/data_catalogue.py",
+      "from": "    \"margin, four times that in points, an estimate, exact when every quarter's revenue is the same.\")",
+      "to": "    \"margin, four times that in points, an estimate, exact only when quarterly revenue is level.\")",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_the_rule_and_the_note_no_longer_say_the_false_condition"
+    },
+    {
+      "id": "TM5",
+      "mutant": "the rule no longer warns off the reading a year back",
+      "file": "api/services/data_catalogue.py",
+      "from": "    \"reached from the reading ONE quarter back (`TB1`), never from the reading a year back: TTM now - TTM a year ago \"",
+      "to": "    \"reached from the reading ONE quarter back (`TB1`): TTM now - TTM a year ago \"",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "ttm_now_minus_ttm_a_year_ago_is_four_quarters_changes_not_the_newest_one"
+    },
+    {
+      "id": "TM6",
+      "mutant": "(review F5) the formula lane's sentence names the reading a year back",
+      "file": "api/services/definition_conversation.py",
+      "from": "    \"year earlier is T0 - TB1, exactly; for a margin it is a quarter of the change in points: 4 * (T0 - TB1), an \"",
+      "to": "    \"year earlier is T0 - TB4, exactly; for a margin it is a quarter of the change in points: 4 * (T0 - TB1), an \"",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_F5_the_formula_lanes_sentence_names_it_too"
+    },
+    {
+      "id": "TM7",
+      "mutant": "(review F5) the rule's sentence names the reading a year back",
+      "file": "api/services/data_catalogue.py",
+      "from": "    \"operating profit in dollars) TTM now - TTM a quarter ago (`T0` - `TB1`) is exactly the newest quarter MINUS the \"",
+      "to": "    \"operating profit in dollars) TTM now - a year ago (`T0` - `TB4`) is exactly the newest quarter MINUS the \"",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_F5_the_rules_sentence_names_the_reading_one_quarter_back_for_a_figure_that_adds_up"
+    },
+    {
+      "id": "TM8",
+      "mutant": "(review F3) a margin's T0 - TB1 taken as the whole change",
+      "file": "api/services/data_catalogue.py",
+      "from": "    \"QUARTER of the newest quarter's change in points: 4 * (`T0` - `TB1`) is the estimate, exact when every quarter's \"",
+      "to": "    \"QUARTER of the newest quarter's change in points: 1 * (`T0` - `TB1`) is the estimate, exact when every quarter's \"",
+      "rail": "python -m pytest tests/test_ttm_quarter_math.py -q -p no:cacheprovider",
+      "expectRed": "test_F3_for_a_margin_the_difference_is_a_quarter_of_the_change_in_both_sentences"
+    },
+    {
+      "id": "RC1",
+      "mutant": "(review F2) r - r[1] is not read as the one-bar step",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if a is not None and _prev_of(args[1]) == a:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F2_each_way_of_writing_a_change_is_found"
+    },
+    {
+      "id": "RC2",
+      "mutant": "(review F1) the member's request is not consulted: a Sahm build relabelled as changes passes",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if may_mean_changes and not says_releases and (",
+      "to": "            if not says_releases and (",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F1_a_request_for_the_sahm_rule_an_average_or_months_never_escapes"
+    },
+    {
+      "id": "RC3",
+      "mutant": "the gate is not run at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "              (check_release_averages, chart), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),",
+      "to": "              (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_the_gate_runs_at_the_door_with_the_members_words"
+    },
+    {
+      "id": "RC4",
+      "mutant": "a monthly chart, whose one bar is one release, is refused too",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if code not in RELEASE_PERIOD_STARTS or tf == code:",
+      "to": "            if code not in RELEASE_PERIOD_STARTS:",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_a_monthly_chart_a_quarterly_figure_and_a_daily_series_pass"
+    },
+    {
+      "id": "RC5",
+      "mutant": "(review F1) any change-word anywhere counts as naming the changes",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if _COUNTED_CHANGES.search(text):",
+      "to": "    if re.search(_CHANGE_WORD, text, re.I):",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F1_a_change_word_that_does_not_name_the_reads_lets_nothing_through"
+    },
+    {
+      "id": "RC6",
+      "mutant": "(review F2) nz(...) is not looked through",
+      "file": "api/services/definition_conversation.py",
+      "from": "    while (isinstance(x, Mapping) and x.get(\"type\") == \"call\" and x.get(\"name\") == \"nz\"",
+      "to": "    while (False and isinstance(x, Mapping) and x.get(\"type\") == \"call\" and x.get(\"name\") == \"nz\"",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F2_each_way_of_writing_a_change_is_found"
+    },
+    {
+      "id": "RC7",
+      "mutant": "(review F2) change(r) is not read as the step",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if x.get(\"type\") == \"call\" and x.get(\"name\") == \"change\" and args and _a_read(args[0]) is not None:",
+      "to": "    if x.get(\"type\") == \"call\" and x.get(\"name\") == \"chg\" and args and _a_read(args[0]) is not None:",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F2_each_way_of_writing_a_change_is_found"
+    },
+    {
+      "id": "RC8",
+      "mutant": "(review F2) a rise or a fall is not read as a change",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if d1 and d2 and d1[0] == d2[0] and d1[1] == -d2[1]:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F2_each_way_of_writing_a_change_is_found"
+    },
+    {
+      "id": "RC9",
+      "mutant": "(review F1) the repair invites a relabel as changes whatever the member asked",
+      "file": "api/services/definition_conversation.py",
+      "from": "                       if may_mean_changes and _ASKS_CHANGES.search(asked) else \"\")",
+      "to": "                       if True else \"\")",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F1_the_repair_offers_changes_only_when_the_member_asked_for_them"
+    },
+    {
+      "id": "RC10",
+      "mutant": "(review F4) 'prints' says releases again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\breleases?\\b|\\b(?:\\d+|one|two|three|four|five|six|twelve)[\\s-]*(?:months?|weeks?)['’]?[\\s-]+\"",
+      "to": "    r\"\\breleases?\\b|\\bprints?\\b|\\b(?:\\d+|one|two|three|four|five|six|twelve)[\\s-]*(?:months?|weeks?)['’]?[\\s-]+\"",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_a_build_of_the_figures_changes_passes_when_the_member_asked_for_changes"
+    },
+    {
+      "id": "RC11",
+      "mutant": "(re-review N1) a bare 'average' in the member's words forbids changes again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\bsahm\\b|\\breleases?\\b|\\b\" + _N_WORD + r\"[\\s-]*(?:months?|weeks?)[\\s-]+(?:moving\\s+)?(?:average|avg|mean)\\b|\"",
+      "to": "    r\"\\bsahm\\b|\\baverag|\\breleases?\\b|\\b\" + _N_WORD + r\"[\\s-]*(?:months?|weeks?)[\\s-]+(?:moving\\s+)?(?:average|avg|mean)\\b|\"",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_N1_a_changes_request_with_average_or_months_in_it_passes"
+    },
+    {
+      "id": "RC12",
+      "mutant": "(re-review N2) the figure named by the catalogue field (a FRED ticker) again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    words = str(r.get(\"words\") or \"\") if isinstance(r, Mapping) else \"\"",
+      "to": "    words = str(r.get(\"field\") or \"\") if isinstance(r, Mapping) else \"\"",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_N2_a_fred_or_econ_figure_is_named_by_its_meaning"
+    },
+    {
+      "id": "RC13",
+      "mutant": "(re-review, optional) abs(r - r[1]) is not read as a change",
+      "file": "api/services/definition_conversation.py",
+      "from": "        st = _step(x) or _size_of_step(x)",
+      "to": "        st = _step(x)",
+      "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
+      "expectRed": "test_F2_each_way_of_writing_a_change_is_found"
+    }
+  ]
+}

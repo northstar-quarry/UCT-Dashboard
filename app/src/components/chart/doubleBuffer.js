@@ -159,18 +159,24 @@ export function sameTarget(a, b) {
   return !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf) && (a.ext ?? null) === (b.ext ?? null)
 }
 
-/** (lane C, plan 2.4; owner YES 2026-11-28) A THIRD LAYER per double-buffered widget (two hidden panes, +25-40 MB each at
- *  DPR 2) on a desktop of 8 GB or more (navigator.deviceMemory, which Chrome caps at 8; a browser that does not say keeps
- *  two layers; the touch tier never double-buffers at all). Off with localStorage `uct.thirdLayer` = '0'. Read once per
- *  page load. */
+/** (lane C, plan 2.4) A THIRD LAYER per double-buffered widget (two hidden panes, +25-40 MB each at DPR 2).
+ *  ⛔ (2026-12-03, owner ruling; flag A/B 47034949509 at 4x CPU: one hidden layer halved the canvases, 180 -> 90, 78 -> 31
+ *  MB, and the at-rest load, 121 -> 61 ms/s, and made timeframe presses faster) OFF BY DEFAULT on every device:
+ *  localStorage `uct.thirdLayer` = '1' turns it on for this browser (8 GB or more only, navigator.deviceMemory, as
+ *  before; the touch tier never double-buffers at all). Read once per page load. */
 export const THIRD_LAYER_KEY = 'uct.thirdLayer'
+export const THIRD_LAYER_DEFAULT = false
 let _third = null
 export function thirdLayerOn() {
   if (_third !== null) return _third
   if (!doubleBufferOn()) return (_third = false)
+  let opted = THIRD_LAYER_DEFAULT
   try {
-    if (typeof localStorage !== 'undefined' && localStorage.getItem(THIRD_LAYER_KEY) === '0') return (_third = false)
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(THIRD_LAYER_KEY) : null
+    if (v === '1') opted = true
+    else if (v === '0') opted = false
   } catch { /* storage refused: the default */ }
+  if (!opted) return (_third = false)
   let mem = null
   try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
   return (_third = Number.isFinite(mem) && mem >= 8)
@@ -712,7 +718,7 @@ export function mirrorStillFits(frame, front) {
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
 // (E1) `extFlips` / `extFallbacks`: session presses that flipped / took today's path (their reasons are in `why` and in
 // the log, `press: 'ext'`); the rig reads them off window.__uctDoubleBuffer
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, contentFlips: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, freshenBy: {}, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
 /** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
 const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
@@ -726,11 +732,24 @@ export function noteDecision(d, sym, extra = {}) {
   if (d.flip && d.byContent) _stats.contentFlips += 1
   if (extra.press === 'ext') { if (d.flip) _stats.extFlips += 1; else _stats.extFallbacks += 1 }
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
+  // (2026-12-02, #3744) per press kind: presses, and those decided while the layer read had a hidden re-render waiting
+  const kind = extra.press ?? 'sym'
+  _stats.presses[kind] = (_stats.presses[kind] || 0) + 1
+  if (extra.pend) _stats.pendingAtPress[kind] = (_stats.pendingAtPress[kind] || 0) + 1
+  // ⛔ (review of #3744, rig 46981299642: owner board pendingAtPress 68 of 200, freshenBy 1) PENDING IS NOT STALE. Any
+  // BASE change of the key leaves a hidden re-render waiting (a stamp such as verifiedThrough, a tail answer restating the
+  // rows, a live frame that is not developing-only: registry `isDevOnlyChange`), and while the bars the layer drew are
+  // still the store's (the same array, or the same bars: flipDecision) the flip is proved, 'flip', or the press is
+  // refused for another reason ('shadow-other-row': `pend` is read on the layer decide picked). The number the freshener answers for is
+  // `stalePending`: refused 'stale' WITH a re-render waiting. Each is freshened (`freshenBy`), or the press was a
+  // group's and a sibling would not flip (handoffGroups.freshenGroup: all or none; the log's entries of that press say
+  // why), or the freshen ran and lost the race (`freshenRefused`). `pend` is on every log entry.
+  if (extra.pend && !d.flip && d.why === 'stale') _stats.stalePending[kind] = (_stats.stalePending[kind] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
   // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
   // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', ...(extra.view ? { view: extra.view } : {}) })
+  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
   // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
@@ -739,14 +758,16 @@ export function noteDecision(d, sym, extra = {}) {
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
+  _stats.freshenBy = {}; _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.contentFlips = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
 }
 /** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
  *  re-render ran (false: none was waiting, the press keeps the normal switch). */
 /** `flips`: the decision after the freshen would flip (false: freshened, then refused anyway; a loss the rig must see) */
-export function noteFreshen(ran, flips = true) {
+export function noteFreshen(ran, flips = true, kind = 'sym') {
   if (!ran) { _stats.freshenMissed += 1; return }
   _stats.freshened += 1
+  _stats.freshenBy[kind] = (_stats.freshenBy[kind] || 0) + 1
   if (!flips) _stats.freshenRefused += 1
 }
 

@@ -12,6 +12,9 @@
 //   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
 //   H5 the switch uct.splitHidden.off = '1' turns it off
+//   H7 (rig 46981299642 owner@3: 'stale' with NOTHING waiting) a split still applying is the layer's PENDING work: the
+//      press's freshener (flushCurrentNow) applies the rest and reports in its task; done, cancelled (a newer pass) or
+//      unmounted, nothing is pending, and a cancelled split never reports its older row
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act, waitFor } from '@testing-library/react'
 
@@ -258,6 +261,51 @@ describe('a hidden layer full pass is split across tasks', () => {
     lw.tick = 2
     expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line').length).toBeGreaterThanOrEqual(OVERLAYS.length)
     expect(reports.filter((r) => r.sym === 'BBBB').length).toBe(1)
+    view.unmount()
+  })
+
+  it("H7 mid-split the layer has pending work; the freshener's flush applies the rest and reports in its own task", async () => {
+    const { hasPendingCurrent, flushCurrentNow } = await import('./chart/boardVisibility')
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    expect(reports.filter((r) => r.sym === 'BBBB'), 'NON-VACUITY: mid-split, not yet reported').toEqual([])
+    expect(hasPendingCurrent(vis), 'a split still applying is not pending work').toBe(true)
+    lw.tick = 3
+    let n = 0
+    act(() => { n = flushCurrentNow(vis) })
+    expect(n).toBeGreaterThanOrEqual(1)
+    expect(lw.log.filter((x) => x.tick === 3 && x.kind === 'line').length, 'the flush left averages unapplied').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.map((r) => r.sym), 'the flush did not report the row in its task').toEqual(['BBBB'])
+    expect(hasPendingCurrent(vis), 'still pending after the flush').toBe(false)
+    await idle()
+    expect(reports.map((r) => r.sym), 'reported twice').toEqual(['BBBB'])
+    view.unmount()
+  })
+
+  it('H7b a split that finishes on its own, or is unmounted, leaves nothing pending', async () => {
+    const { hasPendingCurrent } = await import('./chart/boardVisibility')
+    const reports = []
+    const a = await hiddenNewRow(reports)
+    expect(hasPendingCurrent(a.vis), 'NON-VACUITY').toBe(true)
+    await idle()
+    expect(reports.map((r) => r.sym)).toEqual(['BBBB'])
+    expect(hasPendingCurrent(a.vis)).toBe(false)
+    a.view.unmount()
+    const b = await hiddenNewRow([])
+    expect(hasPendingCurrent(b.vis), 'NON-VACUITY').toBe(true)
+    b.view.unmount()
+    expect(hasPendingCurrent(b.vis)).toBe(false)
+  })
+
+  it('H7c a split a newer pass cancelled is never flushed: only the newer row reports', async () => {
+    const { flushCurrentNow } = await import('./chart/boardVisibility')
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="CCCC" bars={FIXTURE_BARS.slice(0, 150)} onReport={(r) => reports.push(r)} />) })
+    act(() => { flushCurrentNow(vis) })
+    await idle()
+    expect(reports.map((r) => r.sym)).toEqual(['CCCC'])
     view.unmount()
   })
 

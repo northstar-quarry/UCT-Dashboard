@@ -61,7 +61,10 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
   // pieces: ~150-400 ms). `prime` starts that round trip AT the open, in parallel with the server's:
   // the index (kept for the page's life) and the series' newest pieces into the browser's HTTP cache,
   // the very URLs the window then reads. Once per key per page; a few hundred keys at most.
-  const primed = new Set()
+  // ⚡ (2026-12-02, review of #3776 F1) key -> { ac, askers, pinned }: ONE prime per key, shared by every caller that asks
+  // it. One caller's abort ends it only when no other caller still wants it (`askers` empty, none unsignalled: `pinned`),
+  // so a chart leaving a symbol never cancels the pieces another chart on that symbol asked for.
+  const primed = new Map()
   // ⭐ ENOUGH PIECES FOR THE WHOLE FIRST PAINT (2026-11-17): the handoff now loads the chart's whole
   // depth (historyPrepend.lakeTargetBars) at Enter, so the prime warms the newest pieces until they hold
   // that many bars (at least PRIME_PIECES), not just the newest two.
@@ -69,16 +72,35 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
   // forgotten, so the same key primes again when it is asked again
   function prime(key, { pieces = PRIME_PIECES, bars: wantBars, signal = null } = {}) {
     const ls = lakeSeriesOfKey(key)
-    if (!ls || !ls.series || primed.has(key) || signal?.aborted) return
-    signal?.addEventListener?.('abort', () => primed.delete(key), { once: true })
+    if (!ls || !ls.series || signal?.aborted) return
+    const held = primed.get(key)
+    if (held) { _ask(key, held, signal); return }                       // asked already: this caller joins it
     // a window warms the pieces its own read takes (windowBars: the newest WINDOW_PRIME_BARS before its end)
     const bars = wantBars ?? (ls.to != null ? WINDOW_PRIME_BARS : lakeTargetBars(ls.tf))
-    primed.add(key)
-    if (primed.size > PRIME_MAX_KEYS) primed.delete(primed.values().next().value)
+    // its own controller, aborted when the LAST asker goes (an unsignalled first asker: never, as before)
+    const ac = signal && typeof AbortController === 'function' ? new AbortController() : null
+    const entry = { ac, askers: new Set(), pinned: false }
+    primed.set(key, entry)
+    _ask(key, entry, signal)
+    if (primed.size > PRIME_MAX_KEYS) primed.delete(primed.keys().next().value)
+    const own = ac ? ac.signal : null
     Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
-      if (!index || !source.warmPieces || signal?.aborted || !windowInLake(index, ls)) return undefined
-      return source.warmPieces(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars), signal ? { signal } : undefined)
+      if (!index || !source.warmPieces || own?.aborted || !windowInLake(index, ls)) return undefined
+      return source.warmPieces(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars), own ? { signal: own } : undefined)
     }).catch(() => {})
+  }
+  /** `signal` asks `key`'s prime: its abort ends the prime only if it was the last live asker (then the key is forgotten,
+   *  so the next ask primes again). An unsignalled asker pins it for the page. */
+  function _ask(key, entry, signal) {
+    if (!signal) { entry.pinned = true; return }
+    if (entry.askers.has(signal)) return
+    entry.askers.add(signal)
+    signal.addEventListener?.('abort', () => {
+      entry.askers.delete(signal)
+      if (entry.pinned || entry.askers.size) return
+      entry.ac?.abort()
+      if (primed.get(key) === entry) primed.delete(key)
+    }, { once: true })
   }
 
   async function olderBars(key, beforeT, { bars: want = 2000, signal, yieldTask } = {}) {

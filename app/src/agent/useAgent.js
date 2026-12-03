@@ -1911,13 +1911,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       if (g.dropped) {
         if (!g.ops.length) {
-          const text = 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.'
+          // (AUDIT-1, 12-02) the words exclude every chart there is: said plainly (spatialCheck.nothingLeftText), never "which chart"
+          const text = g.nothingLeft ? nothingLeftText({ why: { kind: 'charts' } }, (host?.charts?.list?.() || []).length)
+            : 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.'
           push({ role: 'agent', text })
           record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return undefined
         }
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
+        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card
+        push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
       }
     }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —

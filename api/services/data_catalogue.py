@@ -463,6 +463,68 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
 #: ONE RULE PER DATA FAMILY, the same in every lane: (id, the words that ask for it, what does not exist here, the
 #: standard stand-in or None). A stand-in is built only where the family has one, always NAMED as an estimate, and the
 #: reply always carries the line "This does not: <what is not there>". A family with no stand-in is refused by name.
+# ⭐⭐ (2026-12-02, #3764 N4 + N4b; follow-up N4c) THE ORDER BOOK, IN TWO STRENGTHS.
+# STRONG: words that can only mean the book ("order book", "market depth", "level 2 quotes", "bids on level 2",
+# "book pressure"). BARE: "level 2 / II / two" or "L2" alone, which is the book ("show level 2", "an L2 heatmap") EXCEPT
+# where it is a PRICE level: its clause (from the last , ; . ! ? or line break) names a support, a resistance, a pivot
+# (Camarilla, Woodie), a fib or retracement, a profit target or RSI anywhere ("camarilla pivots with H2 and L2", "draw
+# level 2 and level 3 of the pivots", "take profit at level 2"), or a stop, a line or a cross follows it.
+_PRICE_LEVEL_WORDS = r"support|resistance|pivots?|fib\w*|retracements?|camarilla|woodie|profit|targets?|rsi"
+_PRICE_LEVEL_AFTER = r"supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?"
+#: (#3784 review, 1) a period between two digits ("fib at 0.618") is a decimal point, not a clause break.
+_CLAUSE_BREAK = r"(?:[,;!?\n]|(?<!\d)\.|\.(?!\d))"
+_CLAUSE_START = r"(?:\A|(?<=[,;!?\n])|(?<=(?<!\d)\.)|(?<=\.)(?!\d))"
+_CLAUSE_FREE = r"(?:(?!\b(?:" + _PRICE_LEVEL_WORDS + r")\b)(?:[^,;.!?\n]|(?<=\d)\.(?=\d)))"
+ORDER_BOOK_BARE = (_CLAUSE_START + _CLAUSE_FREE + r"*?"
+                   r"(?:\blevel[\s-]*(?:2|ii|two)|\bl2)\b"
+                   r"(?![\s-]*(?:" + _PRICE_LEVEL_AFTER + r")\b)"
+                   + _CLAUSE_FREE + r"*(?=" + _CLAUSE_BREAK + r"|\Z)")
+ORDER_BOOK_STRONG = (
+    r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
+    r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
+    r"\bbook\s+(?:pressure|imbalance)\b|"
+    r"\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b")
+#: (N4c) a NAME, a LABEL or a reply sentence has no words of the member's around it: a bare "Level 2" / "L2" there is
+#: the book only beside one of these (or when the turn asked for the book). "Level 2" on a pivot line is a price level.
+_BOOK_WORD = r"\b(?:imbalance|pressure|flow|heat\w*|depth|book|quotes?|bids?|asks?|proxy)\b"
+#: (#3784 review, 3) an "l2" that is a VARIABLE or a NORM, never the book: a Laguerre stage beside its siblings ("l0 l1
+#: l2 l3": l0 or l3 beside it, or anywhere a Laguerre filter is named), an assignment or an index ("l2 := ...", "l2[1]"), or the L2 norm of a fit ("L2 regularization").
+_L2_SIBLING = re.compile(r"\bl[03]\b|\blaguerre\b", re.I)   # not l1: "L1 and L2 quotes" is the book
+_L2_VARIABLE = re.compile(
+    r"\bl2\b(?=\s*(?::?=(?!=)|\[)|\s+(?:regulari[sz]\w*|norm|penalty|loss|distance)\b)", re.I)
+
+
+def _mask_l2_index(text: Any) -> str:
+    """``text`` with every "l2" that is a variable, a stage index or a norm (never the book) written "l_2"."""
+    s = str(text or "")
+    if _L2_SIBLING.search(s):
+        return re.sub(r"\bl2\b", "l_2", s, flags=re.I)
+    return _L2_VARIABLE.sub("l_2", s)
+
+
+def book_asked(message: Any) -> bool:
+    """(#3784 review, 2) Whether the member's words ask for the order book: a STRONG book word, or a bare "level 2" /
+    "L2" in a request that names no price level anywhere ("woodie pivots, mark L2" asks for a pivot level)."""
+    s = _mask_l2_index(message)
+    if re.search(ORDER_BOOK_STRONG, s, re.I):
+        return True
+    return (bool(re.search(ORDER_BOOK_BARE, s, re.I))
+            and not re.search(r"\b(?:" + _PRICE_LEVEL_WORDS + r")\b", s, re.I))
+
+
+def presents(family: str, text: Any, asked: bool = False) -> bool:
+    """Whether a NAME, a LABEL or a reply sentence presents ``family`` as what is drawn. The order book's bare "level
+    2" / "L2" counts only beside a book word or when the turn asked for the book (``asked``); every other family is its
+    regex."""
+    s = _mask_l2_index(text)
+    if family != "order_book":
+        rx = next((r for fid, r, _real, _si in IMPOSSIBLE_FAMILIES if fid == family), None)
+        return bool(rx and re.search(rx, s, re.I))
+    if re.search(ORDER_BOOK_STRONG, s, re.I):
+        return True
+    return bool(re.search(ORDER_BOOK_BARE, s, re.I)) and (asked or bool(re.search(_BOOK_WORD, s, re.I)))
+
+
 IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("order_flow",
      r"\btick(?:-by-tick)?\s+(?:data|volume|by\s+tick)\b|\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\s+delta\b|"
@@ -471,9 +533,7 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
-    ("order_book",
-     r"\blevel\s*(?:2|ii|two)\b|\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
-     "the order book (Level 2 depth)", None),
+    ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -493,9 +553,12 @@ STAND_IN_RULE = (
 
 def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real, stand_in}]``: each family of data nobody holds here that the request asks for."""
-    s = str(text or "")
+    s = _mask_l2_index(text)
+    # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
+    # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
     return [{"id": fid, "real": real, "stand_in": stand_in}
-            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES if re.search(rx, s, re.I)]
+            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
+            if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
 
 
 #: A reply that already says what a stand-in does not do.
@@ -517,25 +580,62 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
 #: ⭐⭐ (live verify of #3712, T211) "quarterly gross margin trend (not ttm)" was built as 4 * TTM now - 3 * TTM a quarter
 #: ago, labelled "Quarterly gross margin (est, %)", and the reply said it "is the single-quarter margin when quarterly
 #: revenue is steady". It is not: UCT holds no quarter's cost of goods or gross profit, and a quarter's margin is
-#: weighted by that quarter's revenue, so no difference of TTM readings recovers it. What a difference of TTM readings
-#: does estimate is the newest quarter against the same quarter a year earlier: TTM now - TTM a quarter ago is that
-#: change over four (exact only when quarterly revenue is level). One rule for every lane, its gate below.
+#: weighted by that quarter's revenue, so no difference of TTM readings recovers it. One rule for every lane, its gate below.
+#:
+#: ⭐⭐ (live re-check of 2026-12-02, T211: THE ALGEBRA) Two consecutive TTM readings share three quarters, so for a
+#: figure that ADDS UP over quarters (free cash flow, gross profit in dollars) TTM now - TTM a quarter ago is exactly the
+#: newest quarter minus the same quarter a year earlier: Q0 - Q-4. The newest quarter's own level is Q0 = (T0 - TB1) +
+#: Q-4, which needs the year-ago quarter, and every quarter before it the one before that: no TTM reading holds a
+#: starting quarter, so a quarter's level is never derived (two histories with the same TTM ladder can differ in every
+#: quarter). The re-check's build was 4 * (T0 - TB4), labelled "quarter vs same quarter a year ago": T0 - TB4 is the sum
+#: of the last FOUR quarters' changes, so it read about four times the newest quarter's on a steady trend. A MARGIN is a
+#: ratio of two such sums (gross profit TTM / revenue TTM, x 100): 4 * (T0 - TB1) is the newest quarter's margin minus
+#: the same quarter's a year earlier, in points, EXACTLY when every quarter's revenue is the same (each TTM is then the
+#: plain average of its four quarters' margins), and an estimate otherwise; the change in gross PROFIT is exact whatever
+#: revenue does, each TTM margin times its own TTM revenue. (T0 - TB1) - (TB4 - TB5) is NOT the quarter's change: it is
+#: how much that change itself moved in a year (Q0 - 2 Q-4 + Q-8). Each formula below is held to hand-computed quarters
+#: by tests/test_ttm_quarter_math.py; the rule names them, so they are never retyped.
+TTM_QUARTER_FORMULAS = (
+    ("free cash flow, the newest quarter minus the same quarter a year earlier, in dollars (exact)",
+     "EV-FFC-T0 - EV-FFC-TB1"),
+    ("gross profit, the newest quarter minus the same quarter a year earlier, in dollars (exact)",
+     "EV-FGM-T0 * EV-FRV-T0 / 100 - EV-FGM-TB1 * EV-FRV-TB1 / 100"),
+    ("gross margin, the newest quarter minus the same quarter a year earlier, in points (an estimate, exact when every "
+     "quarter's revenue is the same)",
+     "4 * (EV-FGM-T0 - EV-FGM-TB1)"),
+    ("net margin of the newest quarter itself, in percent (exact: UCT holds a quarter's net income and its revenue)",
+     "EV-FNI-Q0 / EV-FRV-Q0 * 100"),
+)
 TTM_QUARTER_RULE = (
-    "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross, operating and net margin, return on "
-    "equity and free cash flow only as trailing twelve months (TTM): no single quarter of them (it holds a quarter's "
-    "revenue, never a quarter's cost of goods or gross profit), and no difference of TTM readings recovers one. Never "
-    "present 4 * TTM now - 3 * TTM a quarter ago, or any other difference of TTM readings, as a quarter's value, and "
-    "never call a line, table or indicator built on them quarterly or single-quarter. The honest build is the TTM "
-    "ladder (TTM now and the TTM readings before it) and 4 * (TTM now - TTM a quarter ago), labelled 'quarter vs same "
-    "quarter a year ago (pts, est.)': the newest quarter against the same quarter a year earlier, in points, an "
-    "estimate exact only when quarterly revenue is level. End the reply with 'This does not: show a single quarter's "
+    "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross and operating margin, return on equity "
+    "and free cash flow only as trailing twelve months (TTM), never a single quarter of them (it holds a quarter's "
+    "revenue and net income, never a quarter's cost of goods, gross profit, operating income or free cash flow). Two "
+    "consecutive TTM readings share three quarters, so for a figure that ADDS UP over quarters (free cash flow; gross or "
+    "operating profit in dollars) TTM now - TTM a quarter ago (`T0` - `TB1`) is exactly the newest quarter MINUS the "
+    "same quarter a year earlier, and nothing more: the newest quarter's own level is that difference plus the "
+    "year-ago quarter, which no TTM reading holds, so it is never derived. For a MARGIN, `T0` - `TB1` is only a "
+    "QUARTER of the newest quarter's change in points: 4 * (`T0` - `TB1`) is the estimate, exact when every quarter's "
+    "revenue is the same. For return on equity (net income over average equity) no quarter's change is estimated: "
+    "offer the TTM ladder only. Never present "
+    "4 * TTM now - 3 * TTM a quarter ago, or any other combination of TTM readings, as a quarter's value, and never "
+    "call a line, table or indicator built on them quarterly or single-quarter. The same quarter a year earlier is "
+    "reached from the reading ONE quarter back (`TB1`), never from the reading a year back: TTM now - TTM a year ago "
+    "(`T0` - `TB4`) is the sum of the last FOUR quarters' changes, about four times the newest quarter's on a steady "
+    "trend. From "
+    "consecutive readings (each name is a read of that figure: sym(<ticker>, close) in a formula, bar.data(<ticker>) "
+    "in a script): "
+    + "; ".join(f"{what}: {formula}" for what, formula in TTM_QUARTER_FORMULAS)
+    + ". Operating margin and operating profit are the same with EV-FOM- in place of EV-FGM-. The honest build is the TTM ladder (TTM now and the TTM readings before it) and the newest quarter "
+    "against the same quarter a year earlier, labelled 'quarter vs same quarter a year ago (pts, est.)' for a margin "
+    "in points (in $ for a dollar figure, exact). End the reply with 'This does not: show a single quarter's "
     "<what was asked>; UCT holds it only as trailing twelve months.'")
 
 #: The door's own sentence when the last attempt still says it (the lanes fail soft: the member gets the build, and this).
 TTM_QUARTER_NOTE = (
-    "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and no difference of "
-    "TTM readings recovers a quarter. At most it estimates the newest quarter against the same quarter a year earlier, "
-    "in points, exact only when quarterly revenue is level.")
+    "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and a quarter's own "
+    "level needs a starting quarter that no TTM reading holds. TTM readings give only the newest quarter against the "
+    "same quarter a year earlier: TTM now minus TTM a quarter ago for a figure that adds up over quarters; for a "
+    "margin, four times that in points, an estimate, exact when every quarter's revenue is the same.")
 
 #: A quarter's value named: quarterly / single-quarter / a quarter's ... of a field held only as TTM ...
 _TTM_FIELD = (r"(?:(?:gross|operating|net|profit|ebit|ebitda)[\s-]+)?margins?|free[\s-]+cash[\s-]+flow|\bfcf\b|"

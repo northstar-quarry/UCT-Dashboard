@@ -442,8 +442,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const tfRegId = useId()
   useEffect(() => registerGroupTf?.(activeColor, tfRegId, barsTf), [activeColor, tfRegId, barsTf, registerGroupTf])
 
+  // (review of #3744, F1) the double buffer's pre-press freshen of a timeframe layer (useDoubleBuffer `beforeTf`)
+  const dbBeforeTfRef = useRef(null)
   const setTf = useLatestCallback((nextTf) => {
     if (nextTf === tf) return
+    try { dbBeforeTfRef.current?.(nextTf) } catch { /* the press takes the normal switch */ }
     noteTfPress(tf, nextTf)   // (lane C, PR 1.5) the member's habits: what the dwell below and the hidden layer prepare
     pressTf(nextTf)
   })
@@ -516,6 +519,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           // device + edge only, never an origin warm (F1)
           // ⭐ (2026-12-02) ...and this symbol's D / W / M on the SYMBOL's signal (`ownSignal`): asked ahead of the list's
           // neighbour rows, and a timeframe press no longer aborts the history the press itself is about to need
+          // ⚡ (2026-12-02, rig 46990435020) ...and its intraday histories on the same signal (prefetch.js `keep`), at the
+          // normal lane: a 5m -> 15m -> 30m -> 1h walk no longer drops 1h's lake prime at each press
           if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal, ownSignal: symCtl()?.signal })
         } catch { /* a warm never breaks the chart */ }
         // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
@@ -1154,6 +1159,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   storedNowRef.current = activeStoredSettings
   const dbBeforeSessionRef = useRef(null)
   dbBeforeSessionRef.current = db.extOn ? db.beforeSession : null
+  dbBeforeTfRef.current = db.on ? db.beforeTf : null
   const persistRef = useRef(persistActiveSettings)
   persistRef.current = persistActiveSettings
   // ⚡ (2026-11-30, the 40 ms flip program) ONE write sink per widget for the pane's life, calling the newest one: the pane is

@@ -5,6 +5,7 @@
 // Intraday chart times are ET-offset unix seconds (barTime.toChartTime, offset
 // resolved per instant), so reading them via UTC getters yields the Eastern clock.
 
+import { handedMemo } from './optionsCovered'
 import { rthCloseMinuteOfChartTime } from './barTime'
 
 const PRE_START = 4 * 60          // 04:00
@@ -88,6 +89,8 @@ export function createSessionShadingPrimitive(initial) {
   // over the near-black canvas without drowning the candles ("very faint").
   let opts = { enabled: false, bands: [], preColor: '#e0a94f', postColor: '#4a72c8', opacity: 0.08, ...initial }
   let chart = null
+  // ⚡ (2026-12-02) a setter handed what it already holds asks for no frame (chart/optionsCovered.js handedMemo)
+  const memo = handedMemo()
   let requestUpdate = null
   let fills = null   // { pre, post } rgba strings for the current colors / opacity
 
@@ -138,6 +141,6 @@ export function createSessionShadingPrimitive(initial) {
 
   return {
     primitive,
-    setOptions(patch) { opts = { ...opts, ...patch }; fills = null; if (requestUpdate) requestUpdate() },
+    setOptions(patch) { if (memo.samePatch(patch)) return; opts = { ...opts, ...patch }; fills = null; if (requestUpdate) requestUpdate() },
   }
 }

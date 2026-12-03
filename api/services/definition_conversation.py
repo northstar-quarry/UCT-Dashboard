@@ -648,6 +648,11 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:release-average": (
         "the assistant averaged a figure that is only released now and then over the chart's daily bars, so the "
         "average counted the same release many times instead of averaging releases, and nothing was offered to apply"),
+    # ⭐⭐ (live re-check of 2026-12-02, T199) -- `check_release_changes`
+    "envelope:release-changes": (
+        "the assistant counted a figure released once a month or week only on the days it changed, so a release "
+        "that repeated the figure before was skipped and its latest releases reached back further than it said, and "
+        "nothing was offered to apply"),
     "envelope:never-true": (
         "the assistant compared a bar's price with its own high or low in a way that can never be true, so the "
         "signal would never fire, and nothing was offered to apply"),
@@ -662,6 +667,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "was offered to apply"),
     "envelope:flat-around-level": (
         "the assistant built a line that would sit flat on its centre level instead of moving, so nothing was offered "
+        "to apply"),
+    # ⭐⭐ (2026-12-02, review of #3764, H1) `check_no_data_builds`: data nobody holds, with no stand-in, builds nothing
+    "envelope:no-data-build": (
+        "the assistant named a line for data UCT does not hold, which has no stand-in here, so nothing was offered "
         "to apply"),
     # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
     "envelope:ttm-quarter": (
@@ -1164,6 +1173,44 @@ STRICT_WORDS_RULE = (
     "bars after the bar it marks: build every later step (a count, the last few values, their average) on that "
     "condition and that value, and say in `reply` that each one is known N bars after the bar it marks. ")
 
+#: ⭐⭐ (2026-12-02, variety set V002 / V026) WHAT THE DOOR'S OWN VOCABULARY ALREADY DOES. A fresh set found the door
+#: refusing what it can build: "make the ATR 14, keep everything else" on a Keltner Channel was refused because kcUpper
+#: ties the EMA's length to its range's (written out from its parts it is one tree); "change that alert to 10 and add
+#: one for below -5" was refused as "one alert per line" while the engine keeps several (and cancel_request takes the
+#: pending ones away), and neither half was done.
+SEVERAL_ALERTS_RULE = (
+    "request_alert may be given SEVERAL times, on the same output too, one per condition and threshold (\"and one for "
+    "below -5\" is a second request_alert beside the first). To CHANGE an alert: ONLY when "
+    "`uct_indicator_data.requests.alerts` lists a pending alert on that output, cancel_request (kind alert) on it takes "
+    "its pending alerts away; then request each one the member still wants (the new threshold, and any other they "
+    "keep). When none is pending there (the alert was already saved), never cancel_request: add the new request and "
+    "say in `reply` that a SAVED alert is changed or deleted in Alerts. ")
+SHORTHAND_RULE = (
+    "A FORMULA FUNCTION IS A SHORTHAND, NEVER A LIMIT: when the member changes ONE number of it that it ties to another "
+    "(kcUpper / kcLower use one length for the EMA and for its range; bbUpper / bbLower one for the average and the "
+    "deviation), write that line out from its parts and change only that number. kcUpper(close, 20, 1.5) is "
+    "ema(close, 20) + 1.5 * ema(TR, 20) with TR = max(high - low, max(abs(high - close[1]), abs(low - close[1]))) "
+    "written out in full, so the same band with its range over 14 bars is ema(close, 20) + 1.5 * ema(TR, 14), the "
+    "lower band the same with minus. Never refuse a change because a function ties two numbers. ")
+DOABLE_PART_RULE = (
+    "BUILD THE PARTS THAT STAND ALONE: when a request asks for SEPARATE things (its own line, marker or alert) and one "
+    "of them cannot be built, build the others and name the one left out in `reply`; one piece that cannot be built "
+    "never refuses the separate ones beside it. Never build anything IN PLACE OF the part that cannot be built. When "
+    "the part left out is data UCT does not hold (`uct_language_notes.impossible_data`), or is what the other parts are "
+    "computed from, or a script could build it (a loop: WHICH bar, the most recent bar that ...), the stand-in and "
+    "unsupported rules win: build nothing, answer `unsupported` and say why, so the door can still have it written as "
+    "a script, and for data nobody holds say by name that UCT does not hold it. ")
+
+#: ⭐⭐ (2026-12-02, variety set V102 / V110) THE CHART'S TIMEFRAME IS SAID ON EVERY TURN, AS A FACT (`chart_turn_notes`).
+#: It was never said: on a WEEKLY chart "the last 52 weeks" was built as 251 bars (about five years), and on a 5 minute
+#: chart "yesterday's close" as close[1] (the bar five minutes earlier). The door knows the chart; the model was guessing.
+THIS_CHART_RULE = (
+    "  THIS CHART'S TIMEFRAME IS A FACT: `uct_language_notes.this_chart` says what ONE BAR of the chart is and how many "
+    "bars a week, a month, a year or a session are on it. Count every length in THOSE bars: on a weekly chart \"the last "
+    "52 weeks\" is 52 bars and a year is 52 bars, never 252; on a monthly chart a year is 12 bars; on a chart below a "
+    "day x[1] is the bar before (minutes earlier), never yesterday's value. Never assume a daily chart when it says "
+    "otherwise, and never call its bars days in `reply`.\n")
+
 #: What a choice of the day-length question must hold (see CHOICE_MAX_CHARS above). The limit is the schema's number.
 DAY_LENGTH_CHOICE_RULE = (
     f"A choice is at most {CHOICE_MAX_CHARS} characters, and a longer one is refused. In the version on this chart's "
@@ -1187,6 +1234,12 @@ DAY_LENGTH_CHOICE_RULE = (
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
     "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐⭐ (live re-check of 2026-12-02, T211) a TTM ticker's `TB4` is the TTM a year earlier, never a quarter
+    "On a trailing-twelve-months ticker (`T0`, `TB1`, `TB4`) each is the TTM figure as of that quarter, never a quarter "
+    "of it. For a figure that adds up over quarters (free cash flow) the newest quarter against the same quarter a "
+    "year earlier is T0 - TB1, exactly; for a margin it is a quarter of the change in points: 4 * (T0 - TB1), an "
+    "estimate, exact when every quarter's revenue is the same; for return on equity draw the TTM readings only. "
+    "T0 - TB4 is the TTM's change over a year, four quarters' changes added up (data_catalogue's TTM rule). "
     # ⭐ fundamentals depth (2026-11-30) -- deeper offsets, fiscal years, and the measures a member names
     "`B1` to `B8` reach one to eight quarters back (`QB2` two quarters before the latest, `QB8` two years); a ticker "
     "ending `Y0` is the latest FISCAL YEAR as its 10-K reported it and `YB1` to `YB3` the fiscal years before it, never "
@@ -1378,7 +1431,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "above the second, colorBelow where below). A header value: request_info_value. "
     "An alert: request_alert -- on a yes/no output with triggerPolicy is_true, "
     "becomes_true or becomes_false; on a NUMBER output with condition above, below, "
-    "cross_above or cross_below and a numeric threshold. Run the WHOLE indicator on "
+    "cross_above or cross_below and a numeric threshold. "
+    + SEVERAL_ALERTS_RULE +
+    "Run the WHOLE indicator on "
     "another (higher) timeframe than the chart's: set_calculation_timeframe (\"a daily "
     "EMA on my 5-minute chart\"). A TABLE drawn on the chart: set_table (a position and cells; a "
     "cell is fixed text or the latest value of an output -- put values that belong only in the "
@@ -1389,7 +1444,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "not -- a yes/no cell may show its own `labels`, `size` sets text size and `span` merges a "
     "title across columns); remove_table removes it. Formula functions linreg, correlation, "
     "vwma, roc, mom, kcUpper / kcMiddle / kcLower, bbUpper / bbMiddle / bbLower may be called in any tree (their lengths are "
-    "whole-number literals; `capabilities.formulaFunctions` lists them). A number the "
+    "whole-number literals; `capabilities.formulaFunctions` lists them). "
+    + SHORTHAND_RULE + DOABLE_PART_RULE +
+    "A number the "
     "MEMBER sets (account size, risk %, entry, stop): declare it as an input (create `inputs`, "
     "or set_input) and read it in a tree as a series named by its key. NEVER invent the member's "
     "own figures -- default 0, say in `reply` that you cannot read them (their account, their holdings) "
@@ -1447,9 +1504,11 @@ CONVERSE_SYSTEM_PROMPT = (
     "reads ANOTHER SYMBOL cannot take set_calculation_timeframe at all: there, a length in weeks "
     "is the daily count (a 52-week average of a ratio against SPY is its 252-bar average), and "
     "you say so. Do not build it in "
-    "the chart's own bars and ask the member to switch charts. \"Yesterday's\", \"the prior "
-    "day's\" and \"today's\" values are DAILY values: set_calculation_timeframe D, so they hold "
-    "on an intraday chart; `high[1]` alone is only the previous BAR.\n"
+    "the chart's own bars and ask the member to switch charts. \"Yesterday's\" and \"the prior "
+    "day's\" values are DAILY values: tf(x, D), the last finished day with no offset inside, so they hold on an "
+    "intraday chart; \"today's\" are sessionOpen(), sessionHigh(), sessionLow() and close; `high[1]` alone is only "
+    "the previous BAR. set_calculation_timeframe D is for a WHOLE indicator on daily bars.\n"
+    + THIS_CHART_RULE +
     "  ON A CHART BELOW A DAY A LENGTH IN DAYS IS DAYS (\"the 50 day average\", \"the 14 day ATR\", \"a new 20 day "
     "high\"): never that many bars of the chart. `uct_language_notes.day_lengths` lists each one with what that "
     "many bars of THIS chart really span (`on_this_chart`). Build each daily measure as a DAILY READ, "
@@ -3195,6 +3254,248 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
             raise _Refused("envelope:release-average", detail)
 
 
+#: ⭐⭐ (live re-check of 2026-12-02, T199) The calls that read a value at the k-th latest bar a condition held.
+_VALUE_AT_OCCURRENCE = frozenset({"valuewhen", "valuewhenOccurrence"})
+#: Words in the build that say its reads are RELEASES, or an average over months (weeks): never only the figure's changes.
+#: (review of #3788, F4) never "prints" or "the past 12 months" alone: "it prints a label" and "changed 5 times in the
+#: past 12 months" describe a count of changes
+_SAYS_RELEASES = re.compile(
+    r"\breleases?\b|\b(?:\d+|one|two|three|four|five|six|twelve)[\s-]*(?:months?|weeks?)['’]?[\s-]+"
+    r"(?:moving\s+)?(?:average|avg|mean)\b", re.I)
+#: (review of #3788, F1) A member's request a count of RELEASES answers (the Sahm rule, an average, a span of months or
+#: weeks): it never lets a count of changes through, whatever the build says.
+#: (re-review of #3788, N1) never a bare "average" or "3 month": "average of the last 3 changes", "on the 3 month chart"
+#: and "I averaged it by hand" are requests for changes
+_N_WORD = r"(?:\d+|one|two|three|four|five|six|twelve)"
+_ASKS_RELEASES = re.compile(
+    r"\bsahm\b|\breleases?\b|\b" + _N_WORD + r"[\s-]*(?:months?|weeks?)[\s-]+(?:moving\s+)?(?:average|avg|mean)\b|"
+    r"\b(?:average|avg|mean)\s+of\s+(?:the\s+)?(?:last|latest|past|previous|prior)\s+" + _N_WORD
+    + r"\s+(?:releases?|months?|weeks?|readings?|prints?)\b", re.I)
+#: A member's request for the figure's CHANGES.
+_ASKS_CHANGES = re.compile(r"\bchang(?:e|es|ed)\b|\bmov(?:e|es|ed)\b|\bdifferent\s+values?\b", re.I)
+_CHANGE_WORD = r"(?:chang(?:e|es|ed)|mov(?:e|es|ed)|different\s+values?)"
+#: "the last 3 changes", "the latest five moves": a count of changes
+_COUNTED_CHANGES = re.compile(
+    r"\b(?:last|latest|previous|prior|recent)\s+(?:\w+\s+)?(?:changes|moves|different\s+values)\b", re.I)
+
+
+#: (re-review of #3788, N2) what leads a read's meaning without naming the figure
+_FIGURE_LEAD = re.compile(r"^(?:the\s+)?(?:latest\s+)?(?:daily\s+|weekly\s+|monthly\s+)?", re.I)
+
+
+def _figure_words(read: str) -> str:
+    """The words that name a read's figure, from the catalogue's own meaning up to its first "," or "(" ("the latest
+    daily unemployment rate (percent) ...": 'unemployment rate'; "nonfarm payrolls (NFP), thousands ...": 'nonfarm
+    payrolls'; "CPI YoY % (headline), ...": 'cpi yoy'), or ''. (re-review of #3788, N2) never the catalogue `field`,
+    which for a FRED or ECON read is its ticker."""
+    from api.services import data_catalogue                       # noqa: PLC0415
+    r = data_catalogue.reads().get(read)
+    words = str(r.get("words") or "") if isinstance(r, Mapping) else ""
+    head = re.split(r"[,(]", words, maxsplit=1)[0]
+    head = _FIGURE_LEAD.sub("", head.strip())
+    return " ".join(re.findall(r"[a-z0-9]+", head.lower()))
+
+
+def _names_its_changes(text: str, figure: str) -> bool:
+    """(review of #3788, F1 / F4) Does a sentence call the reads the FIGURE's changes? A count of changes ("the last 3
+    changes"), "changes in / of the <figure>", "the times the <figure> changed / moved", "the different values of the
+    <figure>". A change-word anywhere else ("no changes to your other indicators", "it updates whenever the rate
+    changes") is not one."""
+    if _COUNTED_CHANGES.search(text):
+        return True
+    if not figure:
+        return False
+    f = r"\s+".join(re.escape(w) for w in figure.split())
+    return bool(re.search(
+        rf"\b{_CHANGE_WORD}\s+(?:in|of)\s+(?:the\s+)?(?:\w+\s+){{0,2}}{f}\b|"
+        rf"\btimes?\s+(?:that\s+)?(?:the\s+)?{f}\s+(?:has\s+|had\s+)?(?:changed|moved)\b", text, re.I))
+
+
+def _bare(x: Any) -> Any:
+    """x with any nz(...) taken off."""
+    while (isinstance(x, Mapping) and x.get("type") == "call" and x.get("name") == "nz"
+           and len(x.get("args") or []) == 1):
+        x = x["args"][0]
+    return x
+
+
+def _a_read(x: Any) -> Optional[Mapping[str, Any]]:
+    x = _bare(x)
+    return x if isinstance(x, Mapping) and x.get("type") == "sym" else None
+
+
+def _prev_of(x: Any) -> Optional[Mapping[str, Any]]:
+    """The read x is one bar back of (r[1], nz(r[1]), nz(r)[1]), or None."""
+    x = _bare(x)
+    if isinstance(x, Mapping) and x.get("type") == "offset" and x.get("value") == 1:
+        return _a_read((x.get("args") or [None])[0])
+    return None
+
+
+def _step(x: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, sign) when x is the read's one-bar step: r - r[1] or change(r) (+1), r[1] - r (-1)."""
+    x = _bare(x)
+    if not isinstance(x, Mapping):
+        return None
+    args = x.get("args") or []
+    if x.get("type") == "call" and x.get("name") == "change" and args and _a_read(args[0]) is not None:
+        one = len(args) == 1 or (len(args) == 2 and isinstance(args[1], Mapping) and args[1].get("value") == 1)
+        return (_a_read(args[0]), 1) if one else None
+    if x.get("type") == "op" and x.get("name") == "-" and len(args) == 2:
+        a, b = _a_read(args[0]), _a_read(args[1])
+        if a is not None and _prev_of(args[1]) == a:
+            return a, 1
+        if b is not None and _prev_of(args[0]) == b:
+            return b, -1
+    return None
+
+
+def _is_bare_zero(x: Any) -> bool:
+    x = _bare(x)
+    return isinstance(x, Mapping) and x.get("type") == "num" and x.get("value") == 0
+
+
+def _unequal(a: Any, b: Any) -> Optional[Mapping[str, Any]]:
+    """The read when `a != b` says it differs from the bar before: r != r[1] (either way round), step != 0."""
+    for x, y in ((a, b), (b, a)):
+        r = _a_read(x)
+        if r is not None and _prev_of(y) == r:
+            return r
+        st = _step(x) or _size_of_step(x)
+        if st and _is_bare_zero(y):
+            return st[0]
+    return None
+
+
+def _size_of_step(x: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, 1) when x is abs(r - r[1]) or abs(change(r)): how far the read moved from the bar before."""
+    x = _bare(x)
+    if isinstance(x, Mapping) and x.get("type") == "call" and x.get("name") == "abs" and len(x.get("args") or []) == 1:
+        st = _step(x["args"][0])
+        return (st[0], 1) if st else None
+    return None
+
+
+def _direction(c: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, +1 / -1) when c says the read went up (+1) or down (-1) from the bar before."""
+    c = _bare(c)
+    if not (isinstance(c, Mapping) and c.get("type") == "op" and c.get("name") in (">", "<")
+            and len(c.get("args") or []) == 2):
+        return None
+    a, b = c["args"]
+    up = 1 if c["name"] == ">" else -1
+    ra, rb = _a_read(a), _a_read(b)
+    if ra is not None and _prev_of(b) == ra:
+        return ra, up
+    if rb is not None and _prev_of(a) == rb:
+        return rb, -up
+    sa, sb = _step(a), _step(b)
+    if sa and _is_bare_zero(b):
+        return sa[0], up * sa[1]
+    if sb and _is_bare_zero(a):
+        return sb[0], -up * sb[1]
+    return None
+
+
+def _change_only_read(cond: Any) -> Optional[str]:
+    """(review of #3788, F2) The read a condition holds ONLY on the bars its value changes, or None: r != r[1] (either
+    way round, nz on either side), r - r[1] != 0, change(r) != 0, change(r) or r - r[1] alone (true when not 0),
+    !(r == r[1]), r > r[1] || r < r[1], and any of these AND-ed with more conditions."""
+    c = _bare(cond)
+    if not isinstance(c, Mapping):
+        return None
+    st = _step(c) or _size_of_step(c)
+    if st:
+        return str(st[0].get("value"))
+    if c.get("type") != "op":
+        return None
+    name, args = c.get("name"), c.get("args") or []
+    if name in (">", "<") and len(args) == 2:                      # abs(r - r[1]) > 0, 0 < abs(change(r))
+        size, zero = (args[0], args[1]) if name == ">" else (args[1], args[0])
+        sized = _size_of_step(size)
+        return str(sized[0].get("value")) if sized and _is_bare_zero(zero) else None
+    found: Optional[Mapping[str, Any]] = None
+    if name == "&&":
+        return next((r for r in (_change_only_read(a) for a in args) if r), None)
+    if name == "!=" and len(args) == 2:
+        found = _unequal(args[0], args[1])
+    elif name == "!" and len(args) == 1:
+        inner = _bare(args[0])
+        if isinstance(inner, Mapping) and inner.get("type") == "op" and inner.get("name") == "==" \
+                and len(inner.get("args") or []) == 2:
+            found = _unequal(inner["args"][0], inner["args"][1])
+    elif name == "||" and len(args) == 2:
+        d1, d2 = _direction(args[0]), _direction(args[1])
+        if d1 and d2 and d1[0] == d2[0] and d1[1] == -d2[1]:
+            found = d1[0]
+    return str(found.get("value")) if found is not None else None
+
+
+def _built_texts(envelope: Mapping[str, Any]) -> Tuple[List[str], List[str]]:
+    """(the sentences the turn shows: reply, assumptions, questions; its outputs' labels)."""
+    said = [str(t) for t in _said_texts(envelope) if isinstance(t, str)]
+    labels: List[str] = []
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        for o in (op.get("outputs") or []) if op.get("op") == "create" else [op]:
+            if isinstance(o, Mapping):
+                labels.append(_said_label(o.get("label")))
+    return said, labels
+
+
+def check_release_changes(envelope: Mapping[str, Any], chart: Any, message: Any = None) -> None:
+    """⭐⭐ (live re-check of 2026-12-02, T199) A MONTH'S (A WEEK'S) RELEASE IS COUNTED EVEN WHEN IT REPEATS THE FIGURE.
+    The Sahm rule was built as valuewhenOccurrence(r != r[1], r, k): it finds a release only on the bar the rate
+    CHANGES, so a month whose release repeated the rate (common) is skipped, the "3-month average" spans three distinct
+    values over four months or more, and the reply called them "the latest release and the two before it". No read
+    marks a release day, so a release is counted the way `release_event` writes it (on the bar the value changes, and
+    once for a month that passed with no change). (review of #3788, F1) A build that means the figure's last CHANGES
+    passes only when the member did not ask for releases, an average or a span of months (the Sahm rule never), and the
+    build calls its reads the figure's changes (`_names_its_changes`, or a label that says change) and never releases."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    cadences = _release_cadences()
+    tf = str((chart or {}).get("tf") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    tf = {"1D": "D", "1W": "W", "1M": "M"}.get(tf, tf)
+    asked = _words_of(message) if message is not None else ""
+    may_mean_changes = not _ASKS_RELEASES.search(asked)
+    said, labels = _built_texts(envelope)
+    says_releases = bool(_SAYS_RELEASES.search(" ".join(said + labels)))
+    labelled_changes = any(re.search(rf"\b{_CHANGE_WORD}", label, re.I) for label in labels)
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            args = node.get("args") or []
+            if not (node.get("type") == "call" and node.get("name") in _VALUE_AT_OCCURRENCE and args):
+                continue
+            read = _change_only_read(args[0])
+            code, word = cadences.get(read, (None, "")) if read else (None, "")
+            if code not in RELEASE_PERIOD_STARTS or tf == code:
+                continue                           # not a month's (week's) release, or one bar of this chart is one
+            figure = _figure_words(read)
+            if may_mean_changes and not says_releases and (
+                    labelled_changes or any(_names_its_changes(t, figure) for t in said)):
+                continue                           # the build says it reads the figure's changes, and it does
+            reach_cap = LOOKBACK_CAP[lookback_class(tree)]
+            if _release_reach(code, tf, reach_cap) is None:
+                continue                           # too fast a chart to count releases on at all
+            parts = release_event(read, code, tf, reach_cap)
+            # (review of #3788, F1) offered only when the member asked for changes: never an invitation to relabel
+            changes = (f" The member asked for the figure's changes: if that is what this reads, call them the last "
+                       f"changes of the {figure or 'figure'} in `reply` and the labels, never releases or {word}s."
+                       if may_mean_changes and _ASKS_CHANGES.search(asked) else "")
+            raise _Refused(
+                "envelope:release-changes",
+                f"{where}: {node['name']}(...) finds {read} only on the bars its value CHANGES, and it is released "
+                f"once a {word}: a {word} whose release repeated the figure before (common) is skipped, so its "
+                f"'latest releases' reach back more {word}s than they say. Count RELEASES: with C = {parts['C']} (the "
+                f"bar a release is out), Q = {parts['Q']} (the first bar after a {word} that passed with no change, "
+                f"whose release repeated the figure before), E = {parts['E']} and V = {parts['V']} (written out in "
+                f"full where each appears), the k-th latest release is valuewhenOccurrence(E, V, k) (k = 0 for the "
+                f"newest, taken on the bar it is out). Say in `assumptions` that a {word} with no release at all is "
+                f"counted as a repeat of the one before." + changes)
+
+
 #: ⭐⭐ (2026-12-02 sweep, T149, lane L1) Words that say only the FIRST bar is marked.
 _FIRST_ONLY = re.compile(
     r"\bonly\s+(?:the\s+|its\s+|each\s+)?first\b|\bjust\s+the\s+first\b|\bthe\s+first\s+(?:\w+\s+){0,3}only\b|"
@@ -3871,7 +4172,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns", "ttm-quarter"))
+                                               "reply-disowns", "no-data-build", "ttm-quarter"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -4019,10 +4320,10 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     wording gate's refusal has degraded it (`fail_soft`), and the gates degraded are in ``softened``. ⭐⭐ (round 3, B3)
     a degraded patch runs every check again, hard ones included, until it stands still."""
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
-              (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
+              (check_release_averages, chart), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
-              (check_event_windows, message), (check_price_over_company_total,)]
+              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]
     out = dict(envelope)
     for _pass in range(3 if final else 1):
         before = out
@@ -4969,6 +5270,40 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
                     f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
 
 
+def chart_turn_notes(chart: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-02, variety set V102 / V110) What every turn is told about the CHART'S OWN timeframe, as a fact
+    (`this_chart`): what one bar is and what a week, a month, a year or a session is in its bars, and below a day how
+    yesterday's and today's values are written. {} when the chart does not say its timeframe (nothing is guessed)."""
+    raw = chart.get("tf") if isinstance(chart, Mapping) else None
+    if raw is None or not str(raw).strip():
+        return {}
+    tf = _chart_tf(chart)
+    if ast_interpret.is_below_a_day(tf):
+        minutes = int(tf)
+        session = SESSION_MINUTES / minutes
+        fact: Dict[str, Any] = {
+            "timeframe": tf, "one_bar": f"{minutes} minute{'' if minutes == 1 else 's'}",
+            "a_session": ((f"{session:g}" if session == int(session) else f"about {session:.1f}")
+                          + " bars of regular hours on a full day; the count varies (half days, extended hours): "
+                            "for today's values use sessionOpen(), sessionHigh(), sessionLow(), never a fixed count"),
+            "a_day": "a length in days is days, never bars of this chart (see day_lengths)",
+            "yesterday": "the prior day's value is a daily read, tf(x, D): the last finished day, with no offset inside",
+            "today": "today's open, high and low so far are sessionOpen(), sessionHigh(), sessionLow()",
+            "previous_bar": f"x[1] is the bar {minutes} minute{'' if minutes == 1 else 's'} earlier, never yesterday's value",
+        }
+    elif tf == "D":
+        fact = {"timeframe": "D", "one_bar": "one trading day", "a_week": "5 bars", "a_month": "about 21 bars",
+                "a_year": "about 252 bars", "yesterday": "x[1] (the bar before)"}
+    elif tf == "W":
+        fact = {"timeframe": "W", "one_bar": "one week", "a_month": "about 4 bars", "a_year": "52 bars",
+                "weeks": "N weeks are N bars; a length in days is not a count of these bars (252 bars are about 5 years)"}
+    elif tf == "M":
+        fact = {"timeframe": "M", "one_bar": "one month", "a_year": "12 bars", "months": "N months are N bars"}
+    else:
+        return {}
+    return {"this_chart": fact}
+
+
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
     """What a turn is told about reading a higher intraday timeframe inside its formula: the codes this chart may read
     (``intraday_codes_on_chart``), or {} when there are none."""
@@ -5082,6 +5417,116 @@ def mend_daily_read_on_days(candidate: Any, chart: Any, message: Any = None) -> 
 
     work = unwrap(copy.deepcopy(dict(candidate)))
     return (work, True) if hits[0] else (candidate, False)
+
+
+#: ⭐⭐ (2026-12-02, variety set V016) "THE PRIOR DAY'S HIGH" IS ONE DAILY READ, NOT TWO OFFSETS. A daily read
+#: tf(x, D) already shows the last FINISHED day on every bar below a day, so tf(high[1], D) is the day before
+#: yesterday: "close above the prior day's high" compared each hourly close with a high two days old. When the member's
+#: words name only the prior day (yesterday, the prior / previous / last day or session, PDH / PDL / PDC) and never an
+#: earlier one, a daily read whose whole argument is offset 1 has its offset taken out. ⛔ Never when the change also
+#: reads a daily value without the offset (then the offset is a deliberate second day: yesterday's change, a gap), never
+#: when the words name an earlier day ("the day before", "two days ago"), and only below a day (on a daily chart the
+#: read is unwrapped first, and there x[1] IS yesterday).
+MEND_PRIOR_DAY_OFFSET = "prior-day-offset"
+_PRIOR_DAY_SAID = re.compile(
+    r"\byesterday'?s?\b|\b(?:prior|previous|prev|last)\s+(?:trading\s+|full\s+|finished\s+|completed\s+)?"
+    r"(?:day|session)(?:'s)?\b|\bpd[hlc]\b", re.I)
+_EARLIER_DAY_SAID = re.compile(
+    r"\b(?:session|day)[\s-]+before\b|\b(?:before|prior\s+to)\s+yesterday\b|\bbefore\s+last\b|"
+    r"\b(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\s+(?:ago|back|earlier|before|prior)\b|"
+    r"\b(?:prior|previous|last)\s+(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\b", re.I)
+
+
+def _offset_one(node: Any) -> bool:
+    return (isinstance(node, Mapping) and node.get("type") == "offset" and node.get("value") == 1
+            and isinstance(node.get("args"), list) and len(node["args"]) == 1)
+
+
+#: a sentence that says the data is NOT there ("UCT does not hold the order book", "This does not: ...")
+_NO_DATA_DENIED = re.compile(r"\b(?:not|no|never|cannot|without|unavailable)\b|n't\b", re.I)
+
+
+def _names_and_labels(envelope: Mapping[str, Any]) -> List[str]:
+    """Every indicator name and line label a change gives (create, add_output, the renames)."""
+    out: List[str] = []
+    for o in envelope.get("ops") or []:
+        if not isinstance(o, Mapping):
+            continue
+        if o.get("op") in ("create", "rename_definition"):
+            out.append(_said_label(o.get("name")))
+        if o.get("op") in ("add_output", "rename_output"):
+            out.append(_said_label(o.get("label")))
+        for r in o.get("outputs") or [] if o.get("op") == "create" else []:
+            if isinstance(r, Mapping):
+                out.append(_said_label(r.get("label")))
+    return [x for x in out if x]
+
+
+def check_no_data_builds(envelope: Mapping[str, Any], message: Any = None) -> None:
+    """⭐⭐ (2026-12-02, review of #3764, H1; re-review N4) A BUILD NEVER PRESENTS DATA NOBODY HOLDS AS WHAT IT DRAWS.
+    The family with no stand-in (the order book: `data_catalogue.IMPOSSIBLE_FAMILIES`) is refused by name in every lane
+    (`STAND_IN_RULE`); a line NAMED for it ("Order book imbalance" over a volume formula) is a fake. Judged on the BUILD,
+    never on the member's words: "plot the 20 EMA and the order book depth" builds the EMA (and `with_stand_in_said`
+    says the book is not held). Refused when an indicator name or a line label names that data, or a sentence of the
+    reply presents it without saying it is not there. A named fake is refused outright; a reply that only says it is a
+    WORDING gate: on the last attempt those sentences go and the honest line is said (`fail_soft`), so a valid
+    price-and-volume build is never killed.
+
+    ⭐⭐ (N4c) A name, a label or a sentence carries none of the member's words, so a bare "Level 2" / "L2" in it is the
+    book only beside a book word ("L2 imbalance") or when the turn asked for the book (``message``,
+    `data_catalogue.presents`): "Level 2" on a fib or a pivot line is a price level and builds as asked."""
+    if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
+        return
+    from api.services import data_catalogue
+    asked = {f["id"] for f in data_catalogue.impossible_asked(message)}   # the book: `data_catalogue.book_asked`
+    families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]
+    reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    # (#3784 review) a decimal point ("the 0.618 fib") ends no sentence
+    sentences = [m.group(0).strip() for m in re.finditer(r"(?:[^.!?]|(?<=\d)\.(?=\d))*[.!?]+|[^.!?]+$", reply)
+                 if m.group(0).strip()]
+    for fid, real in families:
+        named = [x for x in _names_and_labels(envelope) if data_catalogue.presents(fid, x, fid in asked)]
+        said = [s for s in sentences
+                if data_catalogue.presents(fid, s, fid in asked) and not _NO_DATA_DENIED.search(s)]
+        if not (named or said):
+            continue
+        what = f"the name or label {named[0]!r}" if named else f"the reply sentence {said[0]!r}"
+        refused = _Refused(
+            "envelope:no-data-build",
+            f"{what} presents {real} as what is drawn, and UCT does not hold it (it has no stand-in here). Name every "
+            "line for what its formula reads (price and volume), build nothing in place of that data, and say in "
+            "`reply`, by name, that UCT does not hold it.",
+            # a NAMED fake is never soft (shipping it would ship the fake); a reply that only SAYS it is cut on the
+            # last attempt and the honest line is said instead, so the price-and-volume build still lands
+            soft=None if named else {
+                "cut": said, "note": f"UCT does not hold {real}: what is drawn is built from price and volume only."})
+        if _soft_refusal(refused):
+            return
+        raise refused
+
+
+def mend_prior_day_offset(candidate: Any, message: Any, chart: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: below a day, when the words name the prior day only, every tf(x[1], D) becomes tf(x, D)
+    (`MEND_PRIOR_DAY_OFFSET`)."""
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    words = message if isinstance(message, str) else ""
+    if (not isinstance(candidate, Mapping) or not ast_interpret.is_below_a_day(tf)
+            or not _PRIOR_DAY_SAID.search(words) or _EARLIER_DAY_SAID.search(words)):
+        return candidate, False
+    reads = [n for _where, tree in _trees_of(candidate) for n in _walk(tree) if _is_daily_read(n)]
+    if not reads or not all(_offset_one(n["args"][0]) for n in reads):
+        return candidate, False                    # a plain daily read beside it: the offset is a second day
+
+    def unshift(node: Any) -> Any:
+        if isinstance(node, list):
+            return [unshift(x) for x in node]
+        if not isinstance(node, Mapping):
+            return node
+        if _is_daily_read(node) and _offset_one(node["args"][0]):
+            return {**node, "args": [unshift(node["args"][0]["args"][0])]}
+        return {k: unshift(v) for k, v in node.items()}
+
+    return unshift(copy.deepcopy(dict(candidate))), True
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T149) THE FIRST BAR AFTER AN EVENT, WITH ITS OFFSET. Told by `envelope:first-claim` to
@@ -8590,8 +9035,27 @@ def _check_references(envelope: Mapping[str, Any], view: Any) -> None:
               if isinstance(o.get("key"), str) and isinstance(o.get("presentation"), Mapping)
               and o["presentation"].get("marker")}
     ops = [o for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
+    # ⭐⭐ (2026-12-02, review of #3764, H2) THE BROWSER'S `request:none`, HERE TOO: cancel_request takes away the PENDING
+    # requests of its kind on its output (`applyPatch.js::cancel_request`) and throws when there are none, so a patch
+    # that cancels a SAVED alert (never in the view's pending list) was refused after this door said ok. Judged in patch
+    # order against the view's own pending lists; a view that lists none of a kind is not judged (never stricter).
+    req = (view or {}).get("requests") if isinstance(view, Mapping) else None
+    pending = {kind: {r.get("plotKey") for r in req[field] if isinstance(r, Mapping)}
+               for kind, field in (("alert", "alerts"), ("info_value", "infoValues"))
+               if isinstance(req, Mapping) and isinstance(req.get(field), list)}
     for i, o in enumerate(ops):
         name = o.get("op")
+        kind = {"request_alert": "alert", "request_info_value": "info_value"}.get(name)
+        if kind in pending:
+            pending[kind].add(o.get("output"))
+        if name == "cancel_request" and o.get("kind") in pending:
+            if o.get("output") not in pending[o["kind"]]:
+                raise _Refused(
+                    "envelope:reference",
+                    f"ops[{i}] cancel_request: {o.get('output')!r} has no pending {o['kind']} request in "
+                    "`requests` to cancel (a saved alert is not a pending request). Drop the cancel_request: add "
+                    "the new request, and say in `reply` that a saved alert is changed or deleted in Alerts.")
+            pending[o["kind"]].discard(o.get("output"))
         if name == "set_table":
             tables.append((i, o))
         if name == "create":
@@ -10230,8 +10694,12 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-02) ``script`` is the WORKING SCRIPT a follow-up changes (``{lane: "pine"|"js", source, name}``,
+    untrusted): the script answer this conversation last gave, or a saved script indicator opened to be changed. It is
+    read by `carried_script` and routes the turn to that script's lane as an EDIT (`_with_script_lane`).
 
     ⭐⭐ G5/G6: ``readings`` (``{term id: "house"}``, untrusted) asks for UCT's own definition of a term the member has
     made their own (a flip the member pressed); anything else in it is ignored (``house_terms.clean_readings``).
@@ -10301,12 +10769,22 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                       saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
                                       readings=readings)
 
-            result = _bounded_turn(
+            carried_picture = None
+            if image is not None and _view_is_empty(view):
+                # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
+                # it in silence; said, with no call, unless the words ask for a new indicator
+                pic_prior, pic_refusal = carried_script(script)
+                stand_in = pic_prior if pic_prior is not None else (script if pic_refusal is not None else None)
+                if stand_in is not None and carried_intent(message, stand_in, chart,
+                                                           can_add_built_ins(accepts, addable)) != CARRIED_NEW:
+                    carried_picture = picture_with_script_answer(view)
+            result = carried_picture if carried_picture is not None else _bounded_turn(
                 (formula_turn if image is not None else
                  lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                            admin=admin, accepts=accepts, script_refusal=script_refusal,
-                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable))),
+                                           cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
+                                           carried=script)),
                 cancelled)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
@@ -10814,10 +11292,299 @@ def door_answers_by_name(message: Any, chart: Any, can_add: Any = frozenset()) -
         return False
 
 
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-02) THE WORKING SCRIPT A FOLLOW-UP CHANGES
+# --------------------------------------------------------------------------- #
+#
+# THE GAP (audit at 36ca97db57): the script lanes were entered only on an empty view and were given the new words only,
+# so "change it to 8%" after a zigzag script reached the writer as those four words, and a saved script indicator could
+# not be changed by asking at all. The browser now sends the script the conversation is about (`script`), and the turn
+# goes to that script's lane as an EDIT of it (`script_conversation.edit_text`), with the recent turns.
+
+CARRIED_PINE = "pine"
+CARRIED_JS = "js"
+#: Refused by name, with no call: the carried script is over its lane's own size cap.
+CARRIED_TOO_LARGE_GATE = "script:carried-too-large"
+#: Refused by name, with no call: a follow-up about a script where the script lane is not open to this request.
+CARRIED_CLOSED_GATE = "script:carried-closed"
+CARRIED_CLOSED_REASON = ("Changing a script by asking is not available here yet, so nothing changed. Open the script in "
+                         "its editor to change it by hand.")
+CARRIED_NAME_MAX = 60
+#: A follow-up that only asks to go back ("undo", "undo that", "go back", "revert it", "put it back"): short, whole.
+_UNDO_ASK = re.compile(
+    r"^\s*(?:please\s+)?(?:undo|revert|go\s+back|roll\s*back|put\s+(?:it|that)\s+back|change\s+(?:it|that)\s+back)"
+    r"(?:\s+(?:it|that|this|the\s+(?:last|previous)\s+(?:change|edit|one)|to\s+(?:the\s+)?(?:previous|last|earlier|old|"
+    r"original)(?:\s+(?:one|version|script))?))?\s*(?:please)?\s*[.!]?\s*$", re.I)
+UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
+              "before it is the one above in this conversation, and going back is done in this window, not by asking.")
+
+
+def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]":
+    """``(script, refusal)``. ``script`` is ``{lane, source, name, strategy?, problem?}`` for a well-formed carried
+    script, else None (anything malformed is IGNORED: the turn is the ordinary one, as for `script_refusal`). ``refusal``
+    is the door's answer to one over its lane's size cap (a HARD bound, by name, no call). The lane's first look (Pine:
+    `pine_authoring.script_problem`, JavaScript: `script_js_conversation.shape_problem`) is told to the writer as the
+    problem the changed script must not keep; the changed script passes the same gates as any script answer."""
+    if not isinstance(raw, Mapping):
+        return None, None
+    lane, source = raw.get("lane"), raw.get("source")
+    if lane not in (CARRIED_PINE, CARRIED_JS) or not isinstance(source, str) or not source.strip():
+        return None, None
+    from api.services import pine_authoring
+    from api.services import script_js_conversation as sjs
+    cap = pine_authoring.SCRIPT_MAX_CHARS if lane == CARRIED_PINE else sjs.MAX_SOURCE_CHARS
+    if len(source) > cap:
+        return None, {"ok": False, "gate": CARRIED_TOO_LARGE_GATE,
+                      "reason": (f"This script is {len(source):,} characters; the assistant changes scripts of at most "
+                                 f"{cap:,}. Nothing changed: open it in its editor to change it by hand.")}
+    name = raw.get("name")
+    name = re.sub(r"\s+", " ", name).strip()[:CARRIED_NAME_MAX] if isinstance(name, str) else ""
+    out: Dict[str, Any] = {"lane": lane, "source": source, "name": name}
+    if lane == CARRIED_PINE:
+        problem = pine_authoring.script_problem(source, strategy=True)
+        out["strategy"] = bool(re.search(r"(?m)^[ \t]*strategy[ \t]*\(", source))
+    else:
+        problem = sjs.shape_problem(source)
+    if problem:
+        out["problem"] = problem
+    return out, None
+
+
+def undo_ask(message: Any) -> bool:
+    """Does this follow-up only ask to go back a change?"""
+    return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
+
+
+def undo_answer(revision: int) -> Dict[str, Any]:
+    """The door's own answer to "undo that" about a script, with no model call: nothing changes."""
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": UNDO_REPLY,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": UNDO_REPLY},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+#: ⭐⭐ (review of #3762, H1) WHAT A FOLLOW-UP IS, WHILE A SCRIPT IS THE WORKING ARTIFACT. The carrier rides with every turn
+#: until the browser drops it, so the door must tell a change OF the script from a request for a NEW indicator: "show the
+#: 14 day RSI" after a zigzag script is the RSI built-in, never a paid edit of the zigzag.
+CARRIED_EDIT = "edit"
+CARRIED_NEW = "new"
+CARRIED_ASK = "ask"
+#: words that say this is a new indicator, not a change of the one on screen
+_NEW_CUE = re.compile(
+    r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
+    r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
+    r"|\bsomething\s+else\b", re.I)
+#: words that point at the script on screen (or a part of it)
+_EDIT_REF = re.compile(
+    r"\b(?:it|its|it's|itself|this|that|these|those|them|the\s+(?:script|indicator|study|code|line|lines|plot|plots|"
+    r"label|labels|colou?rs?|length|period|lookback|settings?|inputs?|threshold|deviation|percent(?:age)?|band|bands|"
+    r"marker|markers|arrows?|shapes?|fill|background|pane|levels?|signal|signals|title|name|width|style|text|table|"
+    r"boxes|box|alert|alerts|logic|rules?|calculation|formula|version|one))\b", re.I)
+#: a sentence that opens by changing something
+_CHANGE_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
+    r"raise|lower|bump|reduce|switch|swap|turn|rename|recolou?r|colou?r|move|shift|remove|delete|drop|hide|unhide|"
+    r"thicken|thin|widen|narrow|smooth|only|instead|fix|tweak|adjust|update|replace|edit|modify|double|halve|extend|"
+    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back)\b",
+    re.I)
+#: a sentence that opens by asking for something to be built
+_BUILD_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+|i\s+want\s+|i'?d\s+like\s+)*"
+    r"(?:build|create|make|show|draw|plot|give|write|code|chart|overlay|display|get|let'?s\s+(?:build|make|do|try))\b"
+    r"(?:\s+me)?", re.I)
+#: a bare setting ("8%", "50 bars", "use 20"): a change of the setting on screen
+_BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|percent|pct|bars?|days?|periods?|"
+                           r"candles?|x|times|atr|sd|std)?\W*$", re.I)
+_NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
+                        "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
+                     "change this script, or “a new indicator: …” to start a new one.")
+PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
+                             "change in words, or start a new indicator to build one from the picture.")
+
+
+#: ⭐ (re-review of #3762, R2-1) words that say the request changes what is on screen: "instead", "only"
+_EDIT_CUE = re.compile(r"\b(?:instead|only)\b", re.I)
+#: the words of a script that are its language or its plumbing, never what THIS script is about
+_VOCAB_STOP = frozenset({
+    "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
+    "bool", "string", "input", "output", "plot", "indicator", "study", "strategy", "value", "name", "title", "overlay",
+    "version", "close", "open", "high", "low", "volume", "bar", "time", "source", "src", "length", "len", "period",
+    "shape", "style", "width", "text", "size", "location", "compute", "return", "state", "data", "session", "var",
+    "varip", "const", "let", "series", "simple", "math", "array", "map", "matrix", "request", "security", "chart",
+    "linewidth", "transp", "display", "format", "precision", "max", "min", "sum", "avg", "abs", "isnew", "this"})
+_ASSIGNED = re.compile(r"(?m)^[ \t]*(?:(?:var|varip|const|let|float|int|bool|string|color|series|simple)[ \t]+)*"
+                       r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::=|=(?![=>]))")
+_OBJECT_KEY = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*\{")
+#: (re-review R3-2) a call's opening, a call's close, or a string, scanned along one Pine line
+_CALL_TOKEN = re.compile(r"([A-Za-z_][\w.]*)?[ \t]*\(|\)|\"([^\"\n]{0,80})\"|'([^'\n]{0,80})'")
+#: the Pine calls whose strings are the script's OWN name and title
+_TITLE_CALL = re.compile(r"^(?:indicator|study|strategy)$")
+#: the Pine calls whose strings title an input or a plot (never an alert's or a label's message)
+_CAPTION_CALL = re.compile(r"^(?:input(?:\.\w+)?|plot\w*|hline|fill|bgcolor|barcolor)$")
+#: a JavaScript program's own name (`name: '...'`) and an input's or output's title (`label: '...'`)
+_JS_FIELD = re.compile(r"\b(name|label)[ \t]*:[ \t]*(?:\"([^\"\n]{1,80})\"|'([^'\n]{1,80})')")
+
+
+def _singular(word: str) -> str:
+    """"pivots" ~ "pivot", "highs" ~ "high", "series" stays: compared singular on both sides."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _vocab_words(text: str) -> set:
+    """Lower-cased words of at least three letters, whole and with an identifier split at `_` and camelCase ("ZigZag"
+    is "zigzag", "zig" and "zag"), compared singular."""
+    whole = str(text or "")
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", whole).replace("_", " ")
+    return {_singular(w) for w in re.findall(r"[a-z][a-z0-9]{2,}", (whole + " " + spaced).lower())}
+
+
+def _script_strings(source: str) -> Tuple[List[str], List[str]]:
+    """(re-review R3-2) the strings of a script that NAME it (Pine `indicator("...")`, JavaScript `name: '...'`) and
+    the strings that title its inputs and plots (Pine `input*(...)`/`plot*(...)`/`hline`/`fill`, JavaScript
+    `label: '...'`). An alert's or a label's MESSAGE ("Price closed above the moving average") is neither."""
+    titles: List[str] = []
+    captions: List[str] = []
+    for line in source.splitlines():
+        calls: List[str] = []
+        for m in _CALL_TOKEN.finditer(line):
+            tok = m.group(0)
+            if tok == ")":
+                if calls:
+                    calls.pop()
+            elif m.group(2) is not None or m.group(3) is not None:
+                call = calls[-1] if calls else ""
+                text = m.group(2) if m.group(2) is not None else m.group(3)
+                if _TITLE_CALL.match(call):
+                    titles.append(text)
+                elif _CAPTION_CALL.match(call):
+                    captions.append(text)
+            else:
+                calls.append(m.group(1) or "")
+    for field, a, b in _JS_FIELD.findall(source):
+        (titles if field == "name" else captions).append(a or b)
+    return titles, captions
+
+
+def _script_vocabulary(prior: Mapping[str, Any]) -> Tuple[set, set]:
+    """⭐ (re-review of #3762, R2-1 / R3) THE WORKING SCRIPT'S OWN WORDS, compared singular, as two sets.
+    NAMES: the words of its name and declared title ("Session High Low" is session, high, low). Saying one points at
+    the script as plainly as "it" does; the language's own words are NOT stopped here (R3-1: a "Session High Low"
+    is about the high and the low). WORDS: its input and plot titles, the names it assigns (Pine `x = ...` /
+    `var x`, JavaScript `const x`) and its object keys (outputs); identifiers and keys lose the language's own words
+    (`plot`, `close`, `input`), titles keep them. Message strings (alerts, labels) are in neither (R3-2)."""
+    source = str(prior.get("source") or "")
+    titles, captions = _script_strings(source)
+    names = {w for w in _vocab_words(" ".join([str(prior.get("name") or "")] + titles)) if w not in _NAME_STOP}
+    plumbing = {w for w in _vocab_words(" ".join(_ASSIGNED.findall(source) + _OBJECT_KEY.findall(source)))
+                if w not in _NAME_STOP and w not in _VOCAB_STOP}
+    words = {w for w in _vocab_words(" ".join(captions)) if w not in _NAME_STOP} | plumbing
+    return names, words - names
+
+
+def _script_name_words(prior: Mapping[str, Any]) -> set:
+    """Every word of the working script's own vocabulary (`_script_vocabulary`, both sets)."""
+    names, words = _script_vocabulary(prior)
+    return names | words
+
+
+def _names_another_indicator(words: str, chart: Any, can_add: Any) -> bool:
+    """⭐ (re-review of #3762, R2-1) does the request name something the ordinary routes know: a built-in or held name
+    the door answers, the member's own data, a measure the formula lane holds a recipe for, or a function, series or
+    phrase of the formula vocabulary ("RSI", "VWAP", "volume", "moving average")? Never raises (False)."""
+    try:
+        if door_answers_by_name(words, chart, can_add) or own_data_ask(words) or formula_lane_holds_recipe(words, chart):
+            return True
+        terms = understand_turn(words, chart).get("terms") or []
+        return any(isinstance(x, Mapping) and x.get("section") in ("functions", "series", "generic_phrases")
+                   for x in terms)
+    except Exception:                              # noqa: BLE001 -- not recognised
+        return False
+
+
+def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
+                   can_add: Any = frozenset()) -> str:
+    """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
+    is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
+    it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
+    (input and plot titles, identifiers) when they name nothing else, or ask a question (answered about the script).
+    ASK, too, when the script's own words are the only pointer AND the words name another indicator. NEW: they say so ("a new indicator", "start over"), or ask to build something the ordinary routes RECOGNISE
+    (`_names_another_indicator`) that does not point at this script. ASK: anything else, a build verb over words nothing
+    recognises included: the member is asked which they mean, with no call. Never raises (EDIT when it cannot tell)."""
+    try:
+        if not isinstance(message, str) or prior is None:
+            return CARRIED_EDIT
+        words = message.strip()
+        if _NEW_CUE.search(words):
+            return CARRIED_NEW
+        said = _vocab_words(words)
+        its_names, its_words = _script_vocabulary(prior)
+        names_it = bool(said & its_names)
+        refers = bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
+        if _BARE_SETTING.match(words) or undo_ask(words):
+            return CARRIED_EDIT
+        if not refers and said & its_words:
+            # (re-review R3-2) a word the script uses, and nothing else pointing at it: when the words ALSO name
+            # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
+            if _names_another_indicator(words, chart, can_add):
+                return CARRIED_ASK
+            refers = True
+        if _BUILD_VERB.match(words) and not refers:
+            # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
+            return CARRIED_NEW if _names_another_indicator(words, chart, can_add) else CARRIED_ASK
+        if refers or _CHANGE_VERB.match(words):
+            # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
+            if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
+                return CARRIED_NEW
+            return CARRIED_EDIT
+        if words.endswith("?") or re.match(r"^\s*(?:why|what|how|where|when|which|does|is|are|can|could|will)\b",
+                                           words, re.I):
+            return CARRIED_EDIT
+        if _names_another_indicator(words, chart, can_add):
+            return CARRIED_NEW
+        return CARRIED_ASK
+    except Exception:                              # noqa: BLE001 -- the edit, as before
+        logger.exception("[converse] the carried-intent read failed")
+        return CARRIED_EDIT
+
+
+def carried_ask_answer(prior: Mapping[str, Any], revision: int) -> Dict[str, Any]:
+    """The door's question, with no call, when a follow-up could be a change of the script or a new indicator."""
+    reply = CARRIED_ASK_REPLY.format(name=(prior.get("name") or "this script"))
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": reply, "carried_ask": True,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": reply},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def picture_with_script_answer(view: Any) -> Dict[str, Any]:
+    """⭐ (review of #3762, L8) a picture sent while a script is the working artifact: said, with no call."""
+    revision = view.get("revision", 0) if isinstance(view, Mapping) else 0
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": PICTURE_WITH_SCRIPT_REPLY,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision if isinstance(revision, int) else 0,
+                         "ops": [], "disposition": "answer", "reply": PICTURE_WITH_SCRIPT_REPLY},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def _view_is_empty(view: Any) -> bool:
+    return isinstance(view, Mapping) and view.get("empty") is True
+
+
+def _script_lane_closed() -> Dict[str, Any]:
+    return {"ok": False, "gate": CARRIED_CLOSED_GATE, "reason": CARRIED_CLOSED_REASON}
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset()) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -10831,22 +11598,44 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         script turn DECLINES TOO, in its own words, the member is told ITS reason (`said_why`); a script that
         failed for any other reason leaves the formula turn's own answer standing."""
     from api.services import script_conversation as sc
+    # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
+    # about a script is never answered by a formula built from its words alone (the lane closed included)
+    prior, prior_refusal = carried_script(carried)
+    # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
+    # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
+    intent = CARRIED_EDIT
+    if not _view_is_empty(view):
+        prior, prior_refusal = None, None
+    elif isinstance(message, str):
+        stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
+        intent = carried_intent(message, stand_in, chart, can_add) if stand_in is not None else CARRIED_EDIT
+        if intent == CARRIED_NEW:
+            trace["carried_new"] = True
+            prior, prior_refusal = None, None
+    if prior_refusal is not None:
+        return prior_refusal
     if not sc.lane_open(accepts, admin):
-        return formula_turn()
+        return _script_lane_closed() if prior is not None else formula_turn()
     try:
-        words, bounded_view, _state, _turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
+        words, bounded_view, _state, turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
     except _Refused as too_long:
         if too_long.gate == "converse:too-large" and code_paste.kind_of(message if isinstance(message, str) else ""):
             return {"ok": False, "gate": too_long.gate, "reason": too_long.reason}   # pasted code over ITS cap
         return formula_turn()                      # the formula turn says why, in its own words
     if not bounded_view.get("empty"):
-        return formula_turn()
+        return formula_turn()                      # a formula on the bench: the carried script is not the artifact
     revision = bounded_view["revision"]
+    pine_prior = prior if prior is not None and prior["lane"] == CARRIED_PINE else None
+    js_prior = prior if prior is not None and prior["lane"] == CARRIED_JS else None
+    if prior is not None:
+        trace["carried"] = {"lane": prior["lane"], "chars": len(prior["source"])}
 
     def script(refused=None):
+        # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
-                              strategy=asks_for_strategy(words))
+                              strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
+                              turns=turns, prior=pine_prior)
 
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
     from api.services import script_js_conversation as sjs
@@ -10854,7 +11643,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
 
     def js(refused_js=None):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled)
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
+                           turns=turns, prior=js_prior)
 
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
@@ -10871,6 +11661,18 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if answer is not None:
             return answer
     if pasted is not None:
+        return script()
+    # ⭐⭐ (2026-12-02) A FOLLOW-UP ABOUT THE WORKING SCRIPT GOES TO ITS OWN LANE, AS AN EDIT. "undo that" is answered
+    # here with no call (the writer would rewrite from memory); anything else edits the script it was about.
+    if prior is not None:
+        if undo_ask(words):
+            trace["carried"]["undo"] = True
+            return undo_answer(revision)
+        if intent == CARRIED_ASK:
+            trace["carried"]["ask"] = True
+            return carried_ask_answer(prior, revision)
+        if js_prior is not None:
+            return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap
@@ -11396,6 +12198,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, "impossible_data": [{"family": f["id"], "not_held": f["real"],
                                                "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
                                               for f in impossible]}
+    notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
@@ -11527,6 +12330,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
+        candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         try:
@@ -11544,6 +12348,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if prior_day:
+            mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
         if first_offset:

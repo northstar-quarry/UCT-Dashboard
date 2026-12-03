@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Turn-guards headroom (coordinator's ruling A + D, 2026-12-02): the post-earnings ADR recipe written without its value-redundant guards and the Cyber Cycle (v2) written shallower; recipes, by name, held to 2x node headroom (as written), library entries to 4x, every formula to 4x depth. Rails: tests/test_turn_guards.py, tests/test_turn_guards_headroom.py, tests/test_door_sweep_patterns_dec2.py, app/src/components/chart/engine/ast/postEarningsAdrRecipe.test.js.",
+  "mutants": [
+    {
+      "id": "TG1",
+      "mutant": "the recipe shrink undone: the session guard `!na(EV-FLS-D0) &&` back in front of the report-day reaction",
+      "file": "api/services/formula_data_recipes.py",
+      "from": "_REPORT_DAY_REACTS = f\"({_PRIOR_BAR_IS_REPORT_DAY} && ({_FLS} == 1 || {_FLS} == 3))\"",
+      "to": "_REPORT_DAY_REACTS = f\"(!na({_FLS}) && {_PRIOR_BAR_IS_REPORT_DAY} && ({_FLS} == 1 || {_FLS} == 3))\"",
+      "rail": "python -m pytest tests/test_door_sweep_patterns_dec2.py -q -p no:cacheprovider -k test_the_fixture_is_the_recipe_with_its_reads_stood_in",
+      "expectRed": "test_the_fixture_is_the_recipe_with_its_reads_stood_in"
+    },
+    {
+      "id": "TG2",
+      "mutant": "the recipe shrink undone: the time guards `!na(time) && !na(time[1]) &&` back in front of each report-day test",
+      "file": "api/services/formula_data_recipes.py",
+      "from": "_PRIOR_BAR_IS_REPORT_DAY = f\"({_DAYS_FROM_PRIOR_BAR} == {_FRD})\"",
+      "to": "_PRIOR_BAR_IS_REPORT_DAY = f\"(!na(time) && !na(time[1]) && {_DAYS_FROM_PRIOR_BAR} == {_FRD})\"",
+      "rail": "python -m pytest tests/test_door_sweep_patterns_dec2.py -q -p no:cacheprovider -k test_the_fixture_is_the_recipe_with_its_reads_stood_in",
+      "expectRed": "test_the_fixture_is_the_recipe_with_its_reads_stood_in"
+    },
+    {
+      "id": "TG3",
+      "mutant": "the Cyber Cycle shrink undone: version 2's formula back to version 1's text under version 2",
+      "file": "api/data/named_indicators.json",
+      "from": "     \"formula\": \"accum2(1, 400, 0, 0, 0.931225 * (((((high + low) / 2) + 2 * ((high[1] + low[1]) / 2) + 2 * ((high[2] + low[2]) / 2) + ((high[3] + low[3]) / 2)) / 6) - 2 * ((((high[1] + low[1]) / 2) + 2 * ((high[2] + low[2]) / 2) + 2 * ((high[3] + low[3]) / 2) + ((high[4] + low[4]) / 2)) / 6) + ((((high[2] + low[2]) / 2) + 2 * ((high[3] + low[3]) / 2) + 2 * ((high[4] + low[4]) / 2) + ((high[5] + low[5]) / 2)) / 6)) + (1.86 * state1 - 0.8649 * state2), state1)\",",
+      "to": "     \"formula\": \"accum2(1, 400, 0, 0, 0.931225 * (((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6) - 2 * ((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6)[1] + ((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6)[2]) + 1.86 * state1 - 0.8649 * state2, state1)\",",
+      "rail": "cd app && npx vitest run src/components/chart/engine/ast/namedIndicators.test.js",
+      "expectRed": "ehlers_cyber_cycle.cycle: the text at its default numbers parses to exactly the stored tree"
+    },
+    {
+      "id": "TG4",
+      "mutant": "the exemption widened to library entries: a library entry is sized as a recipe",
+      "file": "tests/test_turn_guards.py",
+      "from": "    recipes = [(where, t) for where, t in formulas if where in RECIPE_FIXTURES]",
+      "to": "    recipes = [(where, t) for where, t in formulas if where in RECIPE_FIXTURES or where.startswith(\"library \")]",
+      "rail": "python -m pytest tests/test_turn_guards.py -q -p no:cacheprovider -k test_the_caps_leave_four_times_the_largest_formula_on_file",
+      "expectRed": "test_the_caps_leave_four_times_the_largest_formula_on_file"
+    },
+    {
+      "id": "TG5",
+      "mutant": "the exemption widened by name: the Cyber Cycle's trigger put on the recipe list",
+      "file": "tests/test_turn_guards.py",
+      "from": "RECIPE_FIXTURES = {\"post_earnings_adr_recipe.json\": \"post_earnings_adr\"}",
+      "to": "RECIPE_FIXTURES = {\"post_earnings_adr_recipe.json\": \"post_earnings_adr\", \"library ehlers_cyber_cycle.trigger\": \"ehlers_cyber_cycle\"}",
+      "rail": "python -m pytest tests/test_turn_guards.py -q -p no:cacheprovider -k test_the_caps_leave_four_times_the_largest_formula_on_file",
+      "expectRed": "test_the_caps_leave_four_times_the_largest_formula_on_file"
+    },
+    {
+      "id": "TG6",
+      "mutant": "a recipe held to 4x like a part (201 x 4 = 804 is over the 600 cap)",
+      "file": "tests/test_turn_guards.py",
+      "from": "RECIPE_NODE_HEADROOM, NODE_HEADROOM, DEPTH_HEADROOM = 2, 4, 4",
+      "to": "RECIPE_NODE_HEADROOM, NODE_HEADROOM, DEPTH_HEADROOM = 4, 4, 4",
+      "rail": "python -m pytest tests/test_turn_guards.py -q -p no:cacheprovider -k test_the_caps_leave_four_times_the_largest_formula_on_file",
+      "expectRed": "test_the_caps_leave_four_times_the_largest_formula_on_file"
+    },
+    {
+      "id": "TG7",
+      "mutant": "the recipe sized by its stand-in, not as written (each 2-node read counted as its 1-node field)",
+      "file": "tests/test_turn_guards.py",
+      "from": "            found.append((path.name, as_written(data)))",
+      "to": "            found.append((path.name, data[\"tree\"]))",
+      "rail": "python -m pytest tests/test_turn_guards.py -q -p no:cacheprovider -k test_the_caps_leave_four_times_the_largest_formula_on_file",
+      "expectRed": "test_the_caps_leave_four_times_the_largest_formula_on_file"
+    },
+    {
+      "id": "TG8",
+      "mutant": "the recipe fixture's read put back as the wrong data series",
+      "file": "tests/fixtures/authoring/post_earnings_adr_recipe.json",
+      "from": "    \"value\": \"EV-FLS-D0\",",
+      "to": "    \"value\": \"EV-FRD-D0\",",
+      "rail": "cd app && npx vitest run src/components/chart/engine/ast/postEarningsAdrRecipe.test.js",
+      "expectRed": "the real formula is this tree with each stand-in put back as its read"
+    }
+  ]
+}

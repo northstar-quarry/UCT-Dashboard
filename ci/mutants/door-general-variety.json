@@ -1,0 +1,357 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "General causes found by a fresh variety set (2026-12-02, dev split): the chart's timeframe is said as a fact on every turn (1); the instructions say several alerts per line, a shorthand written out from its parts when one number changes, and the doable part always built (2); a denial of only the first is no first-only claim (3); the dock's kept name and labels fill only the room under the op cap (4); the prior day inside a daily read takes no inner offset (5). Review of #3764: only parts that stand alone are built, and data nobody holds builds nothing (H1); a cancel_request needs a pending request (H2); more ways to name an earlier day (H3); the shorthand's range is an EMA of true range (H4); yesterday is a daily read (H5); a session's bar count varies (H6). Re-review N4: the no-data gate judges the BUILD (a name, a label or a reply sentence presenting the order book), never the member's words, and level 2 is the book only beside data, quotes, book, depth, bid or ask. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "GV-1",
+      "mutant": "the chart's timeframe is never said to the model (V102 / V110)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact\n",
+      "to": "    pass\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_the_turn_carries_the_fact",
+      "expectRed": "test_the_turn_carries_the_fact"
+    },
+    {
+      "id": "GV-2",
+      "mutant": "a weekly chart's year is said in daily bars",
+      "file": "api/services/definition_conversation.py",
+      "from": "        fact = {\"timeframe\": \"W\", \"one_bar\": \"one week\", \"a_month\": \"about 4 bars\", \"a_year\": \"52 bars\",\n",
+      "to": "        fact = {\"timeframe\": \"W\", \"one_bar\": \"one week\", \"a_month\": \"about 4 bars\", \"a_year\": \"about 252 bars\",\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_each_timeframe",
+      "expectRed": "test_THE_FINDING_each_timeframe"
+    },
+    {
+      "id": "GV-3",
+      "mutant": "a chart below a day is told nothing of yesterday, today or the bar before",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if ast_interpret.is_below_a_day(tf):\n        minutes = int(tf)\n",
+      "to": "    if False:\n        minutes = int(tf)\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_below_a_day",
+      "expectRed": "test_below_a_day"
+    },
+    {
+      "id": "GV-4",
+      "mutant": "a chart that does not say its timeframe is told it is daily",
+      "file": "api/services/definition_conversation.py",
+      "from": "    raw = chart.get(\"tf\") if isinstance(chart, Mapping) else None\n    if raw is None or not str(raw).strip():\n        return {}\n    tf = _chart_tf(chart)\n",
+      "to": "    raw = chart.get(\"tf\") if isinstance(chart, Mapping) else None\n    tf = _chart_tf(chart)\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_chart_that_does_not_say",
+      "expectRed": "test_CONTROL_a_chart_that_does_not_say"
+    },
+    {
+      "id": "GV-5",
+      "mutant": "the instructions never say the timeframe fact",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + THIS_CHART_RULE +\n",
+      "to": "    + \"\" +\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_the_instructions_say_the_fact",
+      "expectRed": "test_the_instructions_say_the_fact"
+    },
+    {
+      "id": "GV-6",
+      "mutant": "the instructions never say several alerts per line (V026)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + SEVERAL_ALERTS_RULE +\n",
+      "to": "    + \"\" +\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_the_instructions_say_several_alerts_and_cancel",
+      "expectRed": "test_the_instructions_say_several_alerts_and_cancel"
+    },
+    {
+      "id": "GV-7",
+      "mutant": "the instructions never say a shorthand is written out (V002)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + SHORTHAND_RULE + DOABLE_PART_RULE +\n",
+      "to": "    + DOABLE_PART_RULE +\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_the_instructions_say_a_shorthand",
+      "expectRed": "test_the_instructions_say_a_shorthand"
+    },
+    {
+      "id": "GV-16",
+      "mutant": "the instructions never say to build the parts that stand alone (V026)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + SHORTHAND_RULE + DOABLE_PART_RULE +\n",
+      "to": "    + SHORTHAND_RULE +\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H1_the_instructions_build_only",
+      "expectRed": "test_REVIEW_H1_the_instructions_build_only"
+    },
+    {
+      "id": "GV-8",
+      "mutant": "a denial of only the first reads as a first-only claim (V028)",
+      "file": "api/services/definition_conversation.py",
+      "from": "_CLAIM_DENIED = re.compile(r\"(?:\\bnot|\\bnever|n't|\\brather\\s+than|\\binstead\\s+of|\\bnor)\\s+(?:\\w+\\s+)?$\", re.I)\n",
+      "to": "_CLAIM_DENIED = re.compile(r\"(?!)\")\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_denial",
+      "expectRed": "test_THE_FINDING_a_denial"
+    },
+    {
+      "id": "GV-9",
+      "mutant": "the prior-day mend never runs at the door (V016)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for \"the prior day\" (V016)\n",
+      "to": "        prior_day = False\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_at_the_door_the_mended_read",
+      "expectRed": "test_at_the_door_the_mended_read"
+    },
+    {
+      "id": "GV-10",
+      "mutant": "an offset is taken out when the words name an earlier day",
+      "file": "api/services/definition_conversation.py",
+      "from": "            or not _PRIOR_DAY_SAID.search(words) or _EARLIER_DAY_SAID.search(words)):\n",
+      "to": "            or not _PRIOR_DAY_SAID.search(words)):\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_mend_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_mend_leaves_alone"
+    },
+    {
+      "id": "GV-11",
+      "mutant": "an offset is taken out beside a plain daily read (yesterday's change)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if not reads or not all(_offset_one(n[\"args\"][0]) for n in reads):\n",
+      "to": "    if not reads:\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_mend_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_mend_leaves_alone"
+    },
+    {
+      "id": "GV-12",
+      "mutant": "the mend runs on a daily or weekly chart",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if (not isinstance(candidate, Mapping) or not ast_interpret.is_below_a_day(tf)\n",
+      "to": "    if (not isinstance(candidate, Mapping)\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_mend_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_mend_leaves_alone"
+    },
+    {
+      "id": "GV-13",
+      "mutant": "an offset of 2 is taken out too",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return (isinstance(node, Mapping) and node.get(\"type\") == \"offset\" and node.get(\"value\") == 1\n",
+      "to": "    return (isinstance(node, Mapping) and node.get(\"type\") == \"offset\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_mend_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_mend_leaves_alone"
+    },
+    {
+      "id": "GV-14",
+      "mutant": "the kept name is added past the op cap (V149)",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "  if (opsRoom(envelope) < 1) return envelope\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/readableName.test.js",
+      "expectRed": "fill only the room under the op cap"
+    },
+    {
+      "id": "GV-15",
+      "mutant": "the kept labels are added past the op cap (V149)",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "  const kept = extra.slice(0, opsRoom(envelope))           // only the room the door's patch leaves (V149)\n",
+      "to": "  const kept = extra           // only the room the door's patch leaves (V149)\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/readableName.test.js",
+      "expectRed": "fill only the room under the op cap"
+    },
+    {
+      "id": "GV-17",
+      "mutant": "a line named for the order book ships: the gate is never run (review H1, N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]\n",
+      "to": "              (check_event_windows, message), (check_price_over_company_total,)]\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H1_a_line_named",
+      "expectRed": "test_REVIEW_H1_a_line_named"
+    },
+    {
+      "id": "GV-18",
+      "mutant": "a family WITH a stand-in is refused too (review H1, N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]\n",
+      "to": "    families = [(fid, real) for fid, _rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES]\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_no_data_gate_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_no_data_gate_leaves_alone"
+    },
+    {
+      "id": "GV-19",
+      "mutant": "the doable-part rule no longer yields to the stand-in and unsupported rules (review H1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    \"never refuses the separate ones beside it. Never build anything IN PLACE OF the part that cannot be built. When \"\n",
+      "to": "    \"never refuses the separate ones beside it. \"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H1_the_instructions_build_only",
+      "expectRed": "test_REVIEW_H1_the_instructions_build_only"
+    },
+    {
+      "id": "GV-20",
+      "mutant": "a cancel_request with nothing pending passes the door (review H2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if o.get(\"output\") not in pending[o[\"kind\"]]:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H2_the_cancel_gate",
+      "expectRed": "test_REVIEW_H2_the_cancel_gate"
+    },
+    {
+      "id": "GV-21",
+      "mutant": "a request earlier in the same patch is not pending for a later cancel (review H2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            pending[kind].add(o.get(\"output\"))\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H2_the_cancel_gate",
+      "expectRed": "test_REVIEW_H2_the_cancel_gate"
+    },
+    {
+      "id": "GV-22",
+      "mutant": "a cancel leaves its requests pending for a second cancel (review H2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            pending[o[\"kind\"]].discard(o.get(\"output\"))\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H2_the_cancel_gate",
+      "expectRed": "test_REVIEW_H2_the_cancel_gate"
+    },
+    {
+      "id": "GV-23",
+      "mutant": "the session before yesterday, prior to yesterday, day-before and before last read as yesterday (review H3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\b(?:session|day)[\\s-]+before\\b|\\b(?:before|prior\\s+to)\\s+yesterday\\b|\\bbefore\\s+last\\b|\"\n",
+      "to": "    r\"\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_mend_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_mend_leaves_alone"
+    },
+    {
+      "id": "GV-24",
+      "mutant": "N sessions prior reads as yesterday (review H3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"\\b(?:\\d+|two|three|four|five)\\s+(?:trading\\s+)?(?:days|sessions)\\s+(?:ago|back|earlier|before|prior)\\b|\"\n",
+      "to": "    r\"\\b(?:\\d+|two|three|four|five)\\s+(?:trading\\s+)?(?:days|sessions)\\s+(?:ago|back|earlier|before)\\b|\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_mend_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_mend_leaves_alone"
+    },
+    {
+      "id": "GV-25",
+      "mutant": "the alert rule cancels a saved alert too (review H2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    \"below -5\\\" is a second request_alert beside the first). To CHANGE an alert: ONLY when \"\n",
+      "to": "    \"below -5\\\" is a second request_alert beside the first). To CHANGE an alert: \"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_the_instructions_say_several_alerts_and_cancel",
+      "expectRed": "test_the_instructions_say_several_alerts_and_cancel"
+    },
+    {
+      "id": "GV-26",
+      "mutant": "the shorthand example widens the range with Wilder's ATR (review H4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    \"written out in full, so the same band with its range over 14 bars is ema(close, 20) + 1.5 * ema(TR, 14), the \"\n",
+      "to": "    \"written out in full, so the same band with its range over 14 bars is ema(close, 20) + 1.5 * atr(high, low, close, 14), the \"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_the_instructions_say_a_shorthand",
+      "expectRed": "test_the_instructions_say_a_shorthand"
+    },
+    {
+      "id": "GV-27",
+      "mutant": "yesterday is said as set_calculation_timeframe D again (review H5)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    \"day's\\\" values are DAILY values: tf(x, D), the last finished day with no offset inside, so they hold on an \"\n",
+      "to": "    \"day's\\\" values are DAILY values: set_calculation_timeframe D, so they hold on an \"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H5",
+      "expectRed": "test_REVIEW_H5"
+    },
+    {
+      "id": "GV-28",
+      "mutant": "a session's bar count is said as fixed (review H6)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                          + \" bars of regular hours on a full day; the count varies (half days, extended hours): \"\n",
+      "to": "                          + \" bars of regular hours \"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_H6",
+      "expectRed": "test_REVIEW_H6"
+    },
+    {
+      "id": "GV-29",
+      "mutant": "a reply that says the book is NOT held is refused too (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                if data_catalogue.presents(fid, s, fid in asked) and not _NO_DATA_DENIED.search(s)]\n",
+      "to": "                if data_catalogue.presents(fid, s, fid in asked)]\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_no_data_gate_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_no_data_gate_leaves_alone"
+    },
+    {
+      "id": "GV-30",
+      "mutant": "a create's line labels are not judged (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                out.append(_said_label(r.get(\"label\")))\n",
+      "to": "                pass\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
+      "expectRed": "test_REVIEW_N4_a_name_or_label"
+    },
+    {
+      "id": "GV-31",
+      "mutant": "an added line's label is not judged (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            out.append(_said_label(o.get(\"label\")))\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
+      "expectRed": "test_REVIEW_N4_a_name_or_label"
+    },
+    {
+      "id": "GV-32",
+      "mutant": "the indicator's name is not judged (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            out.append(_said_label(o.get(\"name\")))\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
+      "expectRed": "test_REVIEW_N4_a_name_or_label"
+    },
+    {
+      "id": "GV-34",
+      "mutant": "a reply that presents the book dead-ends on the last attempt (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))\n",
+      "to": "                                               \"reply-disowns\", \"ttm-quarter\"))\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_on_the_last_attempt",
+      "expectRed": "test_REVIEW_N4_on_the_last_attempt"
+    },
+    {
+      "id": "GV-35",
+      "mutant": "a line named for the book ships on the last attempt (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            soft=None if named else {\n",
+      "to": "            soft={\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
+      "expectRed": "test_REVIEW_N4_a_name_or_label"
+    },
+    {
+      "id": "GV-36",
+      "mutant": "on the last attempt the presenting sentence is kept (re-review N4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                \"cut\": said, \"note\": f\"UCT does not hold {real}: what is drawn is built from price and volume only.\"})\n",
+      "to": "                \"cut\": [], \"note\": f\"UCT does not hold {real}: what is drawn is built from price and volume only.\"})\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_on_the_last_attempt",
+      "expectRed": "test_REVIEW_N4_on_the_last_attempt"
+    },
+    {
+      "id": "GV-33",
+      "mutant": "a level 2 after support, resistance, a pivot, a fib or RSI is the order book again (re-review N4b) (#3784: requests now pass through book_asked, so the clause rule is railed on a reply sentence)",
+      "file": "api/services/data_catalogue.py",
+      "from": "_CLAUSE_FREE = r\"(?:(?!\\b(?:\" + _PRICE_LEVEL_WORDS + r\")\\b)(?:[^,;.!?\\n]|(?<=\\d)\\.(?=\\d)))\"\n",
+      "to": "_CLAUSE_FREE = r\"(?:(?:[^,;.!?\\n]|(?<=\\d)\\.(?=\\d)))\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_3784_a_decimal_point_does_not_split",
+      "expectRed": "test_REVIEW_3784_a_decimal_point_does_not_split"
+    },
+    {
+      "id": "GV-37",
+      "mutant": "a bare level 2 is no longer the order book: the master note is lost (re-review N4b)",
+      "file": "api/services/data_catalogue.py",
+      "from": "ORDER_BOOK_BARE = (_CLAUSE_START + _CLAUSE_FREE + r\"*?\"\n",
+      "to": "ORDER_BOOK_BARE = (r\"(?!)\" + _CLAUSE_FREE + r\"*?\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4b_a_bare_level_two",
+      "expectRed": "test_REVIEW_N4b_a_bare_level_two"
+    },
+    {
+      "id": "GV-38",
+      "mutant": "book pressure / imbalance is no longer the order book (re-review N4b)",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"\\bbook\\s+(?:pressure|imbalance)\\b|\"\n",
+      "to": "    r\"\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
+      "expectRed": "test_REVIEW_N4_a_name_or_label"
+    },
+    {
+      "id": "GV-39",
+      "mutant": "a level 2 followed by a stop, a line or a cross is the book again (re-review N4b)",
+      "file": "api/services/data_catalogue.py",
+      "from": "                   r\"(?![\\s-]*(?:\" + _PRICE_LEVEL_AFTER + r\")\\b)\"\n",
+      "to": "                   r\"\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_THE_FINDING_a_level_two_named_as_a_price_level",
+      "expectRed": "test_THE_FINDING_a_level_two_named_as_a_price_level"
+    }
+  ]
+}

@@ -5,12 +5,30 @@
 // comment is asked with. The server decides who may read and write the thread from the caller's own definition:
 // the author, and members holding a copy of it while its share link is on. Nothing here names a member.
 
+import { failureDetail, readSuccessBody } from '../../../../lib/responseBody'
+
 const base = (defId) => `/api/user-definitions/${encodeURIComponent(defId)}/comments`
 
+// ⛔ (TERM-033, 2026-12-02) A SUCCESS WHOSE BODY CANNOT BE READ IS NOT AN EMPTY THREAD. Before, `r.json().catch(() => null)`
+// answered `null`, and the thread drew as one with no comments. A read now throws (the thread shows its error); a write the
+// server accepted (its status) answers `WRITE_BODY_UNREAD`, and the caller's reload reads the truth.
+export const WRITE_BODY_UNREAD = Object.freeze({ bodyUnread: true })
+
+async function refused(r) {
+  throw new Error((await failureDetail(r)) || 'That did not go through. Try again.')
+}
+
 async function asJson(r) {
-  const data = await r.json().catch(() => null)
-  if (!r.ok) throw new Error((data && typeof data.detail === 'string') ? data.detail : 'That did not go through. Try again.')
-  return data
+  if (!r.ok) return refused(r)
+  const got = await readSuccessBody(r)
+  if (!got.ok) throw new Error('The thread could not be read. Try again.')
+  return got.body
+}
+
+async function afterWrite(r) {
+  if (!r.ok) return refused(r)
+  const got = await readSuccessBody(r)
+  return got.ok ? got.body : WRITE_BODY_UNREAD
 }
 
 /** The real door: `{list, add, remove}`, each a Promise of the server's body. */
@@ -19,8 +37,8 @@ export const commentsDoor = {
   add: (defId, barTime, body) => fetch(base(defId), {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ barTime, body }),
-  }).then(asJson),
-  remove: (defId, id) => fetch(`${base(defId)}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(asJson),
+  }).then(afterWrite),
+  remove: (defId, id) => fetch(`${base(defId)}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }).then(afterWrite),
 }
 
 export const MAX_COMMENT_CHARS = 1000

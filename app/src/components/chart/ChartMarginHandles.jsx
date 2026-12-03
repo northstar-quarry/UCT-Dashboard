@@ -47,7 +47,9 @@ import { sharedRaf, sharedCaf } from './adaptiveFrameLoop'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 /** The gap handle's box height (StockChart.module.css `.marginHandleX`): its box ENDS on the candles' pane bottom. */
-const GAP_BOX_H = 18
+// Owner 12-02: no bar count under the gap arrow (it is still dragged, Auto on double-click). The arrow keeps the spot it
+// had when the 9 px count sat under its 11 px row, so nothing on the chart moves.
+const GAP_BOX_H = 20
 const LONG_PRESS_MS = 450
 const LONG_PRESS_SLOP = 10
 /** No observer callback by then (a realm whose observer never reports): measure once, outside any frame. */
@@ -62,7 +64,6 @@ export default function ChartMarginHandles({
   const topRef = useRef(null)
   const botRef = useRef(null)
   const gapRef = useRef(null)
-  const gapLabelRef = useRef(null)
   const guideRef = useRef(null)
   const dragRef = useRef(null)      // { which, ... } while a handle is held
   const placeRef = useRef(() => {})
@@ -70,7 +71,6 @@ export default function ChartMarginHandles({
   const scrollRef = useRef(null)    // the page-scroll listener a held handle keeps
   const placedRef = useRef('')      // what the last place() wrote (its inputs, joined)
   const inkRef = useRef({})         // the last ink written per handle
-  const labelRef = useRef('')       // the last bar count written
   const pressRef = useRef(null)     // a touch long-press in progress: { timer, x, y }
   const scheduleRef = useRef(null)  // the follow effect's one frame request (every reason to re-place shares it)
   const saved = useRef({ topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor })
@@ -163,8 +163,6 @@ export default function ChartMarginHandles({
     t.toggleAttribute('data-set', s.topPct != null)
     b.toggleAttribute('data-set', s.bottomPct != null)
     r.toggleAttribute('data-set', s.gapBars != null)
-    const label = String(Math.max(0, Math.round(gap || 0)))
-    if (gapLabelRef.current && label !== labelRef.current) { labelRef.current = label; gapLabelRef.current.textContent = label }
     const guide = guideRef.current
     if (guide) {
       if (d && d.which !== 'gap') {
@@ -373,7 +371,6 @@ export default function ChartMarginHandles({
       <div ref={gapRef} className={`${styles.marginHandle} ${styles.marginHandleX}`} data-which="gap"
         {...handleProps('gap', 'rightMargin', 'Right margin')}>
         {arrow('M1.5 8.5 L5 1.5 L8.5 8.5 Z')}
-        <span ref={gapLabelRef} className={styles.marginGapLabel} />
       </div>
     </div>
   )

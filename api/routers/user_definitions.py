@@ -712,6 +712,10 @@ class ConverseIn(BaseModel):
     #: ⭐⭐ G5/G6 (2026-11-30) -- ``{term id: "house"}``: read that term as UCT's own definition, not the member's saved
     #: number for it (a flip the member pressed). Untrusted and optional; `house_terms.clean_readings` keeps only that.
     readings: Optional[Any] = None
+    #: ⭐⭐ (2026-12-02) -- the WORKING SCRIPT a follow-up changes: ``{lane: "pine"|"js", source, name}``, the script
+    #: answer this conversation last gave or a saved script indicator opened to be changed. Untrusted and optional;
+    #: `definition_conversation.carried_script` decides whether it is used (a malformed one is ignored, never a 422).
+    script: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -769,7 +773,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
-        readings=body.readings,
+        readings=body.readings, script=body.script,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
@@ -992,6 +996,16 @@ def runtime_admission(body: Any = Body(None), user: dict = Depends(require_paid)
             f"{runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES // 1024} KiB cap, so it is not "
             "asked about"))
     return runtime_definitions.runtime_admission(source, member=user["id"])
+
+
+@router.get("/script-lane")
+def script_lane(user: dict = Depends(require_paid), _dark: dict = Depends(require_admin_dark_rollout)):
+    """(review of #3762, L11) ``{open}``: is changing a script BY ASKING open to this account on this server (the
+    switch, the account and the Pine writer: `script_conversation.server_open`)? The studio reads it once, so a member
+    whose lane is closed is told so beside the composer before asking, instead of being refused turn after turn.
+    ⛔ DECLARED BEFORE `/{def_id}`. Reads the env per request; stores nothing, calls no model."""
+    from api.services import script_conversation as sc
+    return {"open": sc.server_open(user.get("role") == "admin")}
 
 
 @router.get("/{def_id}")

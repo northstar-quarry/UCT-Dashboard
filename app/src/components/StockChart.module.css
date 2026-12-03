@@ -2134,13 +2134,9 @@
 .marginHandle[data-set] .marginHalo { fill: var(--m-halo); }
 /* price-axis handles: a 16x14 hit box whose LEFT edge is the plot's right edge, centred on the margin line */
 .marginHandleY { width: 16px; height: 14px; margin-top: -7px; cursor: ns-resize; display: flex; align-items: center; padding-left: 2px; }
-/* the gap handle: centred on the newest candle, its 18 px box ENDING on the candles' pane bottom (GAP_BOX_H) */
-.marginHandleX { width: 22px; height: 18px; margin-left: -11px; cursor: ew-resize; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
-.marginGapLabel {
-  font-size: 9px; line-height: 9px; font-weight: 600; color: var(--m-ink);
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 2px var(--m-halo), 0 0 2px var(--m-halo);
-}
+/* the gap handle: centred on the newest candle, its 20 px box (GAP_BOX_H) ENDING on the candles' pane bottom. Only the
+   arrow's 11 px row takes the pointer; the bar count hangs under it and lets a click through to the chart. */
+.marginHandleX { width: 22px; height: 11px; margin-left: -11px; cursor: ew-resize; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
 .marginGuide {
   display: none;
   position: absolute; left: 0; top: 0; pointer-events: none;

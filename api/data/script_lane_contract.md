@@ -59,6 +59,15 @@ More output types, each drawn by the chart:
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
 
+## One pane per indicator
+
+`pane` is where EVERYTHING the indicator draws goes: its outputs AND its drawings (labels, boxes, lines, tables), all
+on that pane's own scale. Levels at a price (a support or resistance, an entry, a stop, a target) and labels on the
+candles need `pane: 'price'`; with `pane: 'own'` they are drawn in the pane below, at the oscillator's scale, far from
+the candles. So an indicator that draws price levels is `pane: 'price'`; an oscillator (RSI, a 0 to 100 reading) is
+`pane: 'own'` and draws only on its own scale. When one request asks for both, build the price-level part and say in
+`reply` what is not built. The reply never says a drawing is "on the price pane" when `pane` is `'own'`.
+
 ## Drawings: labels, boxes, lines and tables
 
 Inside `compute`, draw objects with an **id you choose**. Calling again with the same id UPDATES that drawing (it is
