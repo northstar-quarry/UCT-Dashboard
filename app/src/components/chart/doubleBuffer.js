@@ -199,9 +199,13 @@ export function tfPinFrameFor(front, shadow) {
   // library clamps (lockFrameOnAxis). The switch's own first-paint-then-settle move, about w x (1 - ps / pf) bars when the
   // axis widths differ, is a pre-existing post-paint shift of the normal path: not copied here.
   const ps = shadow.plotWidthPx
-  const g = gapFracOf(ps)
-  if (g == null || !Number.isFinite(shadow.pinReserve)) return null
-  const toRight = -(w * g)
+  // ⛔ (2026-12-03, the owner's 30m chart, Right margin 4: every pressed timeframe refused 'view-frame') THE MEMBER'S OWN
+  // RIGHT GAP replaces the width fraction in every pin the chart makes (rightMargin.js pinNewestRange `memberGapBars`):
+  // the switch lands the newest bar that many bars from the axis, so the prepared frame must too
+  const mg = Number.isFinite(shadow.memberGapBars) && shadow.memberGapBars >= 0 ? shadow.memberGapBars : null
+  const g = mg != null ? null : gapFracOf(ps)
+  if ((mg == null && g == null) || !Number.isFinite(shadow.pinReserve)) return null
+  const toRight = -(mg != null ? mg : w * g)
   return lockFrameOnAxis({ fromRight: toRight + w, toRight }, ps)
 }
 /** (T1) How far the hidden chart may sit from the switch's pin, in bars: float noise only. (The symbol path's half bar let
