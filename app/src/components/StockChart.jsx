@@ -11,7 +11,9 @@ import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
-import ChartMarginHandles from './chart/ChartMarginHandles'
+import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
+import ChartMarginArrows from './chart/ChartMarginArrows'
+import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
@@ -53,7 +55,7 @@ import { barInfoFieldsOf } from './chart/barInfoFields'
 import { crosshairModeOf } from './chart/crosshairMode'
 import {
   candlePartsOf, priceLineOf, gridOptionsFor, rightMarginOf, priceDecimalsOf, priceFormatForDecimals, timeFormatOf,
-  topMarginOf, bottomMarginOf, marginFraction, scaleTimePatch,
+  topMarginOf, bottomMarginOf, marginHandleColorOf, marginFraction, scaleTimePatch,
   AUTO_PRICE_FORMAT, LINE_STYLE_NUM, sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf,
   priceAlertLinesOf, myTradeMarkersOf,
 } from './chart/chartViewOptions'
@@ -83,7 +85,7 @@ import { isStrategyWindowDefinition, strategyNeedsFullDailyHistory } from './cha
 import { servedFromListingOf, listingReferenceDate, listingStartOf } from './chart/engine/listingSeed'
 import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
-import { panelFor, toolbarFor, commandBarFor, sampleGradient, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
+import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
 import { legendInkVars, readLegendContextCached, legibleInk, legendValueBandVars } from './chart/legendInk'
 import { useThemeVersion } from '../lib/theme/useThemeInk'
 // ⛔⭐ THIS FILE IMPORTS **ZERO** `compute*` FUNCTIONS — B5 TASK 8, AND THAT IS
@@ -599,6 +601,29 @@ export function studyFoldRoom(total, budget, disclosureRows = 1) {
  * back, because the full height is only remembered while not collapsed. `fullLegendMeasurable`
  * below keeps the expanded height out of that memory for the same reason.
  */
+/** The legend's reserve for the right price axis, given the one in force and the axis width just measured:
+ *  `{ now }` take it at once (wider by more than a pixel: a chip must never sit under the axis), `{ later }` take it
+ *  once the width has rested (narrower by more than a pixel), `{}` keep (within a pixel). */
+export const LEGEND_AXIS_SHRINK_REST_MS = 400
+export function nextLegendAxisReserve(cur, measured) {
+  const aw = Number.isFinite(measured) && measured > 0 ? measured : 0
+  if (aw > cur + 1) return { now: aw }
+  if (aw < cur - 1) return { later: aw }
+  return {}
+}
+
+/** Do two framed-comparison lists print the same legend (symbol, colour, percent, group, in order)? */
+export function sameFramedComparisons(a, b) {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i]
+    if (x.sym !== y.sym || x.color !== y.color || x.group !== y.group) return false
+    if (!(x.pct === y.pct || (x.pct == null && y.pct == null))) return false
+  }
+  return true
+}
+
 export function nextCompactLegend(cur, fullBottom, rbTop, foldSettled = true, expanded = false) {
   if (expanded) return null
   if (!foldSettled || !(fullBottom > 0)) return null
@@ -2275,7 +2300,8 @@ function _persistHistorySoon(sym, ck, bars) {
   clearTimeout(_histPersistTimers.get(k))
   _histPersistTimers.set(k, setTimeout(() => {
     _histPersistTimers.delete(k)
-    try { Promise.resolve(idbPutHistory(sym, ck, bars)).catch(() => {}) } catch { /* best-effort */ }
+    // (returnRows: false: the result is not used, and the default reads back every chunk of the segment on this thread)
+    try { Promise.resolve(idbPutHistory(sym, ck, bars, { returnRows: false })).catch(() => {}) } catch { /* best-effort */ }
   }, 1000))
 }
 
@@ -4723,7 +4749,7 @@ function StockChartBody({
     }
     if (cs.theme === 'light') {
       return {
-        background: '#ffffff',
+        background: LIGHT_THEME_BG,
         textColor: '#1f2937',
         gridColor: '#e5e7eb',
         borderColor: '#d1d5db',
@@ -4760,18 +4786,11 @@ function StockChartBody({
   // volume legend and the price/volume pane separator sit ~80% down, which on a
   // navy→white ramp is the opposite end. Sampling per-height is what stops a dark slab
   // landing on a near-white area. On a solid canvas both collapse to the same color.
-  const canvasSample = useMemo(() => {
-    const isGradient = userCanvas && cs.bgMode === 'gradient' && canvasTheme !== 'sunrise'
-    const gTop = cs.bgGradient?.top || MB_BG
-    const gBottom = cs.bgGradient?.bottom || MB_BG
-    const top = canvasTheme === 'sunrise'
-      ? '#eaf1fa'
-      : isGradient
-        ? gTop
-        : ((userCanvas || !boldCandles) ? (cs.background || MB_BG) : MB_BG)
-    const low = isGradient ? (sampleGradient(gTop, gBottom, 0.8) || top) : top
-    return { top, low }
-  }, [canvasTheme, userCanvas, boldCandles, cs.bgMode, cs.background, cs.bgGradient?.top, cs.bgGradient?.bottom])
+  // (the rule lives in chart/canvasSample.js, railed there; `bottom` is the gradient's far end, for the margin arrows)
+  const canvasSample = useMemo(
+    () => canvasSampleFor({ canvasTheme, userCanvas, boldCandles, cs, fallback: MB_BG }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields the rule reads, not the whole `cs` object
+    [canvasTheme, userCanvas, boldCandles, cs.theme, cs.bgMode, cs.background, cs.bgGradient?.top, cs.bgGradient?.bottom])
 
   // Price/volume pane separator. Was hardcoded near-white, so it vanished against the
   // pale bottom of a light or gradient canvas. Derived from the canvas AT THE
@@ -5743,7 +5762,23 @@ function StockChartBody({
   const crosshairMode = crosshairModeOf(cs)
   // Width (px) of the right price axis — reserved so a horizontal legend wraps to
   // the next row BEFORE it slides under the price scale (measured reactively below).
-  const [legendAxisReserve, setLegendAxisReserve] = useState(0)
+  // ⚡ (2026-12-02, the pan and the mount) A REF AND ONE STYLE WRITE, NOT REACT STATE. As state, every new width (the
+  // first one lands as each chart mounts; later ones when a label outgrows the pinned axis mid-pan) re-rendered the
+  // whole StockChart to change one `max-width` on the legend box. `applyLegendAxisReserve` writes that one property on
+  // the legend element; the JSX no longer names `maxWidth`, so a React render never touches it, and a legend that
+  // mounts later takes the reserve from its ref callback. Grows at once (a chip must never sit under the axis); a
+  // narrower axis is taken only after LEGEND_AXIS_SHRINK_REST_MS without another width change, so a label flapping
+  // between two widths mid-pan re-wraps the legend once, not per frame. Rail: StockChart.panRenders.test.jsx.
+  const legendAxisReserveRef = useRef(0)
+  const legendAxisShrinkTimerRef = useRef(null)
+  const applyLegendAxisReserve = useCallback((el) => {
+    if (!el) return
+    const r = legendAxisReserveRef.current
+    const want = r > 0 ? `calc(100% - ${14 + r}px)` : ''
+    if (el.__legendAxisMaxW === want) return
+    el.__legendAxisMaxW = want
+    el.style.maxWidth = want
+  }, [])
   // True when the drawing toolbar is collapsed via its show/hide toggle — the
   // crosshair OHLCV legend then slides up into the freed toolbar band. Persisted
   // to localStorage (same idiom as the toolbar's favorites/hidden-tools prefs) so
@@ -5966,7 +6001,17 @@ function StockChartBody({
     const onSize = () => {
       let aw = 0
       try { aw = chart.priceScale('right').width() || 0 } catch { /* no right axis */ }
-      setLegendAxisReserve((prev) => (Math.abs(prev - aw) > 1 ? aw : prev))
+      const takeReserve = (w) => { legendAxisReserveRef.current = w; applyLegendAxisReserve(legendRef.current) }
+      clearTimeout(legendAxisShrinkTimerRef.current)
+      legendAxisShrinkTimerRef.current = null
+      const next = nextLegendAxisReserve(legendAxisReserveRef.current, aw)
+      if (next.now != null) takeReserve(next.now)
+      else if (next.later != null) {
+        legendAxisShrinkTimerRef.current = setTimeout(() => {
+          legendAxisShrinkTimerRef.current = null
+          takeReserve(next.later)
+        }, LEGEND_AXIS_SHRINK_REST_MS)
+      }
       // …and the same width as a variable on the elements whose CSS must stop short of (or centre on) the price
       // scale (the hub's scrolling lookback bar, the scale toggle), so they read the chart's own answer instead of
       // guessing it. On those two, not on the wrapper: see `priceAxisWRef` above.
@@ -5979,7 +6024,11 @@ function StockChartBody({
     }
     try { ts.subscribeSizeChange(onSize) } catch { return undefined }
     onSize()
-    return () => { try { ts.unsubscribeSizeChange(onSize) } catch { /* noop */ } }
+    return () => {
+      clearTimeout(legendAxisShrinkTimerRef.current)
+      legendAxisShrinkTimerRef.current = null
+      try { ts.unsubscribeSizeChange(onSize) } catch { /* noop */ }
+    }
   }, [chartReady])
 
   // ⭐ FLIP C. The pane geometry the last `updateChart` pass computed, or `null`
@@ -6142,6 +6191,8 @@ function StockChartBody({
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
   const legendRef = useRef(null)       // main OHLC/MA legend — captured into the PNG screenshot
+  // the legend element's ref callback: it takes the axis reserve as it mounts (`applyLegendAxisReserve`)
+  const legendRefCb = useCallback((el) => { legendRef.current = el; applyLegendAxisReserve(el) }, [applyLegendAxisReserve])
   // Volume-pane height % last APPLIED via setStretchFactor. Gate re-applies on it
   // so a 30s data poll can't reset the pane and fight a user's separator drag; the
   // drag sampler compares the live pane % against it to detect a user resize.
@@ -11864,7 +11915,10 @@ function StockChartBody({
         const pct = (baseClose && lastClose) ? ((lastClose - baseClose) / baseClose) * 100 : null
         return { sym: symKey, color: c.color, pct, group: c.group || null }
       })
-      setComparisonFramed(out)
+      // ⚡ (2026-12-02, the pan) a list that reads the same is the SAME state: every range frame handed React a fresh
+      // array, a whole StockChart render per frame with a comparison on, also while the visible edges stayed on the
+      // same two bars (a sub-bar pan, a wheel tick, a live bar). Rail: StockChart.panRenders.test.jsx
+      setComparisonFramed((prev) => (sameFramedComparisons(prev, out) ? prev : out))
 
       // Re-anchor 'same'-scale lines to the new visible-left (dollar-space transform),
       // but only when the anchor bar actually moved — setData every pan frame is wasteful.
@@ -12129,6 +12183,12 @@ function StockChartBody({
   anchorCfgRef.current = { anchorIdx, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
     frameKey: `${sym}_${resolvedTf}`, barsLen: filteredBars?.length || 0,
     anchorDate, anchorWidth: _anchorBox ? anchorWidth : null, anchorEarliest }
+  // ⛔ (review of #3722, F5) THE DATE A LAYER REPORT NAMES IS THE COMMITTED ONE. anchorCfgRef is written while rendering,
+  // so a render React discards (a re-target's transition at another date) leaves its date there, and an older pass then
+  // reported that date for bars it drew at its own. Written in the commit (before any pass of it runs), as the symbol a
+  // report names comes from the committed updateChart.
+  const reportAnchorRef = useRef(null)
+  useLayoutEffect(() => { reportAnchorRef.current = _anchorBox ? `${anchorDate}|${anchorWidth}` : null })
 
   // THE RULE: while an anchor bar exists and the user has not taken the view over, the
   // anchor frame wins everywhere the chart would otherwise auto-frame. userViewMovedRef
@@ -12677,9 +12737,8 @@ function StockChartBody({
       try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
-      const _ac = anchorCfgRef.current
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null }
+        anchor: reportAnchorRef.current }
       return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
     })()
     if (_splitQ) {
@@ -18496,6 +18555,15 @@ function StockChartBody({
     }
   }, [])
 
+  // (owner 12-02) A WHEEL ZOOM KEEPS THE NEWEST CANDLE WHERE IT IS: the library keeps the right gap in BARS on a zoom, so it
+  // slid with the bar width; this keeps it in PIXELS until the member pans (chart/wheelZoomKeepsNewest.js). Not on a fixed
+  // frame (exactDateRange zooms about the cursor) or a static exhibit (the wheel scrolls the page there).
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !chartReady || frozen || exactDateRange) return undefined
+    return keepNewestOnWheelZoom(el, () => chartRef.current)
+  }, [chartReady, frozen, exactDateRange])
+
   // ── Keep (and where possible persist) a user's volume-pane resize ─────────
   // LWC has no separator-drag event, so poll the actual volume-pane fraction; when
   // it diverges from what we last applied (the user dragged the separator), LATCH
@@ -22095,7 +22163,7 @@ function StockChartBody({
           Drag to set, release to SAVE (chart settings, so every symbol / timeframe / layout switch keeps it),
           double-click for Auto. Not on fixed-frame surfaces (Model Book's exact range) or compact thumbnails. */}
       {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && (
-        <ChartMarginHandles
+        <ChartMarginArrows
           styles={styles}
           chartRef={chartRef}
           containerRef={containerRef}
@@ -22105,6 +22173,9 @@ function StockChartBody({
           topPct={topMarginOf(cs)}
           bottomPct={bottomMarginOf(cs)}
           gapBars={memberGapBars}
+          canvasTop={canvasSample.top}
+          canvasBottom={canvasSample.bottom}
+          handleColor={marginHandleColorOf(cs)}
           onVerticalStart={() => {
             // The handle is now the ONE author of the vertical view: release a live axis pin and the stored
             // view-lock band, exactly as a double-click on the price axis does (`onDbl`), keeping the time view.
@@ -22451,7 +22522,7 @@ function StockChartBody({
         const studyMoreCount = studyTotal - studyFitFrom
         return (
         <div
-          ref={legendRef}
+          ref={legendRefCb}
           /* ⭐ The legend box is `pointer-events: none`, but enter/leave are about the
              SUBTREE: they fire as the pointer moves onto and off its rows. */
           onPointerEnter={(e) => legendHoldRef.current.enter(e)}
@@ -22464,9 +22535,7 @@ function StockChartBody({
             // max-width (NOT right) so the box stays shrink-to-fit for a short row,
             // but a full bar-info strip wraps at the plot's right edge instead of
             // under the axis. 100% = container width; subtract left(8)+gap(6)+axis.
-            ...(legendAxisReserve > 0
-              ? { maxWidth: `calc(100% - ${14 + legendAxisReserve}px)` }
-              : null),
+            // ⛔ NOT NAMED HERE: `applyLegendAxisReserve` writes `max-width` on the element (a render must not own it)
           }}
         >
           {legendV2 ? (

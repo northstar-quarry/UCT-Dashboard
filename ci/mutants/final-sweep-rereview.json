@@ -411,8 +411,8 @@
       "id": "RR-46",
       "mutant": "a clause that cannot be found cuts nothing (H1)",
       "file": "api/services/definition_conversation.py",
-      "from": "        return [m.group(0).strip() for m in sentences if _FIRST_ONLY.search(m.group(0))] or [part]\n",
-      "to": "        return [part]\n",
+      "from": "        hit = [i for i, m in enumerate(sentences) if _FIRST_ONLY.search(m.group(0))]\n",
+      "to": "        hit = []\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_H1_a_clause_that_cannot",
       "expectRed": "test_H1_a_clause_that_cannot"
     },
@@ -447,8 +447,8 @@
       "id": "RR-50",
       "mutant": "rounds that run out while a claim stands ship it (round 5)",
       "file": "api/services/definition_conversation.py",
-      "from": "        if unsaid:\n            raise unsaid[0]\n    return _with_soft_notes(current, notes) if degraded else current\n",
-      "to": "        pass\n    return _with_soft_notes(current, notes) if degraded else current\n",
+      "from": "        if unsaid:\n            raise unsaid[0]\n        said = current.get(",
+      "to": "        pass\n        said = current.get(",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_rounds_that_run_out",
       "expectRed": "test_R5_rounds_that_run_out"
     },
@@ -465,10 +465,64 @@
       "id": "RR-52",
       "mutant": "rounds that run out with only a note standing are refused (round 5)",
       "file": "api/services/definition_conversation.py",
-      "from": "        unsaid = [r for r in collect(current) if not isinstance(r.soft.get(\"note\"), str)]\n",
-      "to": "        unsaid = collect(current)\n",
+      "from": "        unsaid = [r for r in rest if not isinstance(r.soft.get(\"note\"), str)]\n",
+      "to": "        unsaid = list(rest)\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_CONTROL",
       "expectRed": "test_R5_CONTROL"
+    },
+    {
+      "id": "RR-53",
+      "mutant": "the mend echoes a label that says only the first (LOW L1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                     if x and not _FIRST_ONLY.search(x)]\n",
+      "to": "                     if x]\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_LOW1_a_label",
+      "expectRed": "test_LOW1_a_label"
+    },
+    {
+      "id": "RR-54",
+      "mutant": "the mend echoes an indicator name that says only the first (LOW L1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if _FIRST_ONLY.search(name):\n                name = \"the indicator\"\n",
+      "to": "            if False:\n                name = \"the indicator\"\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_LOW1_an_indicator_named",
+      "expectRed": "test_LOW1_an_indicator_named"
+    },
+    {
+      "id": "RR-55",
+      "mutant": "a reply a cut empties is mended after the last re-check (LOW L1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            out, _m = mend_empty_reply(out)        # (fail-soft LOWs, L1) re-checked by the next round, not after it\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_LOW1_a_reply_the_cut_empties",
+      "expectRed": "test_LOW1_a_reply_the_cut_empties"
+    },
+    {
+      "id": "RR-56",
+      "mutant": "rounds run out with a note standing ship it unsaid (LOW L2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            degraded = True\n    return _with_soft_notes(current, notes) if degraded else current\n",
+      "to": "    return _with_soft_notes(current, notes) if degraded else current\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_CONTROL",
+      "expectRed": "test_R5_CONTROL"
+    },
+    {
+      "id": "RR-57",
+      "mutant": "rounds run out with a note standing ship it unnamed in `softened` (LOW L2)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        for refused in rest:                       # (fail-soft LOWs, L2) a note standing is said, and named\n            if softened is not None and refused.gate not in softened:\n",
+      "to": "        for refused in rest:                       # (fail-soft LOWs, L2) a note standing is said, and named\n            if False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_R5_CONTROL",
+      "expectRed": "test_R5_CONTROL"
+    },
+    {
+      "id": "RR-58",
+      "mutant": "a sentence denying every bar beside a refused claim stays (LOW L3)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    near = {j for i in hit for j in (i - 1, i + 1)\n            if 0 <= j < len(sentences) and j not in hit and _EVERY_DENIED.search(sentences[j].group(0))}\n",
+      "to": "    near = set()\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_LOW3_a_sentence_denying",
+      "expectRed": "test_LOW3_a_sentence_denying"
     }
   ]
 }

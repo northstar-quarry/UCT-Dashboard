@@ -201,7 +201,8 @@ async function _land(sym, k, bars, { delta = false, savedAt, startedAt = null } 
   return stored?.length ? stored : inMem
 }
 function _promote(sym, k, bars, savedAt) { return _memPutMono(sym, k, bars, { savedAt: savedAt ?? null }) }
-function idbPut(sym, tf, bars) { return _idbPutMono(sym, _ck(tf), bars) }
+// (returnRows: false: no caller of this one uses the stored rows, and the default reads back every chunk of the series)
+function idbPut(sym, tf, bars) { return _idbPutMono(sym, _ck(tf), bars, { returnRows: false }) }
 function memHas(sym, tf) { return _memHasRaw(sym, _ck(tf)) }
 function memPut(sym, tf, bars, opts) { return _memPutMono(sym, _ck(tf), bars, opts) }
 function memPeek(sym, tf) { return _memPeekRaw(sym, _ck(tf)) }

@@ -189,6 +189,7 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
   const [anchor, setAnchor] = useState(null)
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
+  const wentRef = useRef(false)   // (review of #3722, F3) Enter went to the draft's date: its blur leaves the warm running
   const sigRef = useRef('')
   const navRef = useRef(nav)
   navRef.current = nav
@@ -220,7 +221,10 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
   const submit = () => {
     if (!String(draft || '').trim() && anchored && onLatest) { onLatest(); setEditing(false); return }   // a cleared date
     const ms = parseDate(draft)
-    if (ms != null) { jump()?.goToDate?.(ms) }
+    // (review of #3722, F3) a date that does not parse ends the draft: no hidden layer is left at it. A date gone to does
+    // not: the host ends it when its date moves, and ending it here would abort the warm Go is about to read
+    if (ms != null) { wentRef.current = true; jump()?.goToDate?.(ms) }
+    else onDraft?.('', null)
     setEditing(false)
   }
 
@@ -255,9 +259,10 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
         spellCheck={false}
         title="Go to a date — type and press Enter"
         data-guide="chart.goToDate"
-        onFocus={(e) => { setEditing(true); setDraft(fmtDate(meta?.rightMs)); requestAnimationFrame(() => e.target.select()) }}
+        onFocus={(e) => { wentRef.current = false; setEditing(true); setDraft(fmtDate(meta?.rightMs)); requestAnimationFrame(() => e.target.select()) }}
         onChange={(e) => { const t = maskMDY(e.target.value); setDraft(t); onDraft?.(t, parseDate(t, { whole: true })) }}
-        onBlur={() => setEditing(false)}
+        // (review of #3722, F3) leaving the field ends the draft too, except the blur that follows a Go (`wentRef`)
+        onBlur={() => { setEditing(false); if (!wentRef.current) onDraft?.('', null); wentRef.current = false }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); submit(); e.currentTarget.blur() }
           else if (e.key === 'Escape') { setEditing(false); onDraft?.('', null); e.currentTarget.blur() }
