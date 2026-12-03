@@ -1454,15 +1454,17 @@ export function createNetwork({
       return Promise.race([got, cap]).finally(() => clearTimeout(timer))
     }
     const out = await within(STAGE_DEEP_MAX_MS)
-    if (out) return { ...out, why, want }
+    // (the sentinel is a Symbol, which is TRUTHY: it is tested BEFORE the truthy answer, or a failed read spreads to `{}`
+    // and lands as an answer with no rows and no `failed`, so `_deepenAfterStage` never runs: #3769's review)
     if (out === null || out === STAGE_READ_FAILED) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
+    if (out) return { ...out, why, want }
     // ⛔⛔ (c) MISSED THE CAP: NEVER THE SHALLOW ANSWER ALONE. The held frame stays (the old rows, shown as they were, never
     // relabelled as the new series) and `historyStaging(key)` says the deeper rows are on their way, until they land or
     // STAGE_DEEP_HOLD_MS has passed in all.
     _setStaging(r, true)
     try {
       const late = await within(Math.max(0, STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS))
-      if (late) return { ...late, why, want }
+      if (late && late !== STAGE_READ_FAILED) return { ...late, why, want }   // (a late FAILURE is `{ failed: true }` below)
       ac?.abort()
       return { failed: true, why, want }
     } finally { _setStaging(r, false) }

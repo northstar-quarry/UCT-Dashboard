@@ -41,13 +41,15 @@ export const LOAD_FAILED = Object.freeze(() => ({
 /** `computeHeadless` if it has loaded, the named refusal where the gate is off, else `null` (loading). */
 export const markComputeNow = () => (memberPaneEnabled() ? loaded : UNAVAILABLE)
 
-/** The check once loaded, starting the load while `active`; `null` until then. */
+/** The check once loaded, starting the load while `active`; `null` until then; LOAD_FAILED when the load failed (review
+ *  of #3769: the hook swallowed it, and ExpectationsPanel / DrawRulePanel / the Studio read "still loading" for good). A
+ *  fresh mount asks again (`loadMarkCompute` forgets a failed load). */
 export function useMarkCompute(active) {
   const [fn, setFn] = useState(() => markComputeNow())
   useEffect(() => {
     if (!active || fn) return undefined
     let live = true
-    loadMarkCompute().then((f) => { if (live) setFn(() => f) }).catch(() => {})
+    loadMarkCompute().then((f) => { if (live) setFn(() => f) }, () => { if (live) setFn(() => LOAD_FAILED) })
     return () => { live = false }
   }, [active, fn])
   return fn
