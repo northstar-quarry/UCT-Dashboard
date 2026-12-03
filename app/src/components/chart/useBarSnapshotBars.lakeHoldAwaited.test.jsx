@@ -5,12 +5,16 @@
 // store (fake server, fake lake, synthetic prices), with a SAVED 60m copy (so the chart's own subscribe load of the 60m
 // key is not awaited and cannot hide this one):
 //   H1 while the hold waits, the 60m key's lake load answers its per-piece wait with nothing (decodes at once)
-//   H2 control: with no switch (the 60m chart mounted directly over its saved copy), the same load yields per piece
+//   H2 control: with no switch and nothing waiting to paint (the 60m chart mounted over its saved copy on a KEPT,
+//      hidden board: its short ask is a background join, #3710 / 515a388b30), the same load yields per piece
+//   H2b the same mount on a SHOWN board: a chart painted short of its view is a paint waiting on the load, so it asks
+//      awaited and decodes at once (review of #3710, F1, af80497420). Before F1, H2 used this mount as its control.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
 import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
 import { keyOf } from '../../data/barStore/types'
+import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 
 const S = vi.hoisted(() => ({ store: null, saved60: null }))
 vi.mock('../../data/barStore/index', async (orig) => {
@@ -127,14 +131,31 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     expect(waitsNow(w)).toBe('at once')
   })
 
-  it('H2 control: no switch, the 60m chart over its saved copy: its lake load yields per piece', async () => {
+  // the board the chart sits on: a kept board that is hidden (nothing waits to paint) or a shown one
+  const keptHidden = () => { const board = createBoardVisibility({ layer: true, kept: true }); board.set('hidden'); return createBoardVisibility({ layer: true, parent: board }) }
+  const shown = () => createBoardVisibility({ layer: true })
+  const mountOn = (vis) => {
+    const wrapper = ({ children }) => <BoardVisibilityContext.Provider value={vis}>{children}</BoardVisibilityContext.Provider>
+    const p = params({ resolvedTf: '60', _barsTf: '60', activeTfRef: { current: '60' } })
+    return { p, h: renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p, wrapper }) }
+  }
+
+  it('H2 control: no switch, nothing waiting to paint (a kept, hidden board): the 60m lake load yields per piece', async () => {
     S.saved60 = [9, 10, 11].flatMap((d) => dayBars(60, d, SWITCH))
     const w = world({ lakeDelayMs: 400, restDelayMs: 80 })
-    const p = params({ resolvedTf: '60', _barsTf: '60', activeTfRef: { current: '60' } })
-    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const { p, h } = mountOn(keptHidden())
+    for (let i = 0; i < 5; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(10) }); h.rerender(p) }
+    expect(loadOf(w), 'CONTROL: the chart asked the lake').toBeTruthy()
+    expect(waitsNow(w)).toBe('yields')
+  })
+
+  it('H2b no switch, the same mount on a SHOWN board: painted short of its view, it asks awaited and decodes at once (#3710 F1)', async () => {
+    S.saved60 = [9, 10, 11].flatMap((d) => dayBars(60, d, SWITCH))
+    const w = world({ lakeDelayMs: 400, restDelayMs: 80 })
+    const { p, h } = mountOn(shown())
     for (let i = 0; i < 5; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(10) }); h.rerender(p) }
     expect(loadOf(w)).toBeTruthy()
-    expect(waitsNow(w)).toBe('yields')
+    expect(waitsNow(w)).toBe('at once')
   })
 
   // (P2, the tf-press tail: the first visit of a timeframe waited on its lake join + decode) a key the dwell KEPT and
