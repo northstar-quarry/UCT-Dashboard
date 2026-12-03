@@ -1,16 +1,36 @@
 {
- "_": "SWEEP T165 (2026-12-02): the post-earnings ADR recipe (api/services/formula_data_recipes.py, post_earnings_adr) with its two data reads stood in by bar fields (the days since the report by `volume`, the report's session by `open`), so its arithmetic can be held to an independent calculation on synthetic bars (tests/test_door_sweep_patterns_dec2.py). `tree` is what the formula parser gives for `standin_formula` (held by app/src/components/chart/engine/ast/postEarningsAdrRecipe.test.js).",
+ "_": "SWEEP T165 (2026-12-02): the post-earnings ADR recipe (api/services/formula_data_recipes.py, post_earnings_adr) with its two data reads stood in by bar fields (the days since the report by `volume`, the report's session by `open`), so its arithmetic can be held to an independent calculation on synthetic bars (tests/test_door_sweep_patterns_dec2.py). `tree` is what the formula parser gives for `standin_formula` (held by app/src/components/chart/engine/ast/postEarningsAdrRecipe.test.js). Each stand-in's `read_tree` is what the parser gives for its read, so the tree with each stand-in put back is the recipe as written (held by the same JS test), and tests/test_turn_guards.py sizes THAT, not the stand-in.",
  "standins": [
   {
    "read": "sym(\"EV-FRD-D0\", close)",
-   "as": "volume"
+   "as": "volume",
+   "read_tree": {
+    "type": "sym",
+    "value": "EV-FRD-D0",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     }
+    ]
+   }
   },
   {
    "read": "sym(\"EV-FLS-D0\", close)",
-   "as": "open"
+   "as": "open",
+   "read_tree": {
+    "type": "sym",
+    "value": "EV-FLS-D0",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     }
+    ]
+   }
   }
  ],
- "standin_formula": "((barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), ((!na(open)) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? 1 : 0, 300)) <= 10) ? (100 * accum(high / low - 1, (volume < volume[1]) ? high / low - 1 + (((!na(open)) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / (barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), ((!na(open)) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? 1 : 0, 300))) / valuewhen((volume < volume[1]), 100 * ((((!na(time) && !na(time[1]) && round((time - time[1]) / 86400) > volume) || ((!na(open)) && (!na(time) && !na(time[1]) && round((time - time[1]) / 86400) == volume) && open == 2)) ? sma(high / low, 20)[1] : sma(high / low, 20)[2]) - 1), 300) : 0 / 0",
+ "standin_formula": "((barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), ((round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? 1 : 0, 300)) <= 10) ? (100 * accum(high / low - 1, (volume < volume[1]) ? high / low - 1 + (((round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? high[1] / low[1] - 1 : 0) : self + high / low - 1, 300) / (barssince((volume < volume[1]), 500) + 1 + valuewhen((volume < volume[1]), ((round((time - time[1]) / 86400) == volume) && (open == 1 || open == 3)) ? 1 : 0, 300))) / valuewhen((volume < volume[1]), 100 * ((((round((time - time[1]) / 86400) > volume) || ((round((time - time[1]) / 86400) == volume) && open == 2)) ? sma(high / low, 20)[1] : sma(high / low, 20)[2]) - 1), 300) : 0 / 0",
  "tree": {
   "type": "op",
   "name": "?:",
@@ -97,39 +117,27 @@
             "args": [
              {
               "type": "op",
-              "name": "&&",
+              "name": "==",
               "args": [
                {
-                "type": "op",
-                "name": "!",
-                "args": [
-                 {
-                  "type": "call",
-                  "name": "na",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "open"
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "op",
-                "name": "&&",
+                "type": "call",
+                "name": "round",
                 "args": [
                  {
                   "type": "op",
-                  "name": "&&",
+                  "name": "/",
                   "args": [
                    {
                     "type": "op",
-                    "name": "!",
+                    "name": "-",
                     "args": [
                      {
-                      "type": "call",
-                      "name": "na",
+                      "type": "series",
+                      "name": "time"
+                     },
+                     {
+                      "type": "offset",
+                      "value": 1,
                       "args": [
                        {
                         "type": "series",
@@ -140,76 +148,16 @@
                     ]
                    },
                    {
-                    "type": "op",
-                    "name": "!",
-                    "args": [
-                     {
-                      "type": "call",
-                      "name": "na",
-                      "args": [
-                       {
-                        "type": "offset",
-                        "value": 1,
-                        "args": [
-                         {
-                          "type": "series",
-                          "name": "time"
-                         }
-                        ]
-                       }
-                      ]
-                     }
-                    ]
-                   }
-                  ]
-                 },
-                 {
-                  "type": "op",
-                  "name": "==",
-                  "args": [
-                   {
-                    "type": "call",
-                    "name": "round",
-                    "args": [
-                     {
-                      "type": "op",
-                      "name": "/",
-                      "args": [
-                       {
-                        "type": "op",
-                        "name": "-",
-                        "args": [
-                         {
-                          "type": "series",
-                          "name": "time"
-                         },
-                         {
-                          "type": "offset",
-                          "value": 1,
-                          "args": [
-                           {
-                            "type": "series",
-                            "name": "time"
-                           }
-                          ]
-                         }
-                        ]
-                       },
-                       {
-                        "type": "num",
-                        "value": 86400
-                       }
-                      ]
-                     }
-                    ]
-                   },
-                   {
-                    "type": "series",
-                    "name": "volume"
+                    "type": "num",
+                    "value": 86400
                    }
                   ]
                  }
                 ]
+               },
+               {
+                "type": "series",
+                "name": "volume"
                }
               ]
              },
@@ -379,39 +327,27 @@
                   "args": [
                    {
                     "type": "op",
-                    "name": "&&",
+                    "name": "==",
                     "args": [
                      {
-                      "type": "op",
-                      "name": "!",
-                      "args": [
-                       {
-                        "type": "call",
-                        "name": "na",
-                        "args": [
-                         {
-                          "type": "series",
-                          "name": "open"
-                         }
-                        ]
-                       }
-                      ]
-                     },
-                     {
-                      "type": "op",
-                      "name": "&&",
+                      "type": "call",
+                      "name": "round",
                       "args": [
                        {
                         "type": "op",
-                        "name": "&&",
+                        "name": "/",
                         "args": [
                          {
                           "type": "op",
-                          "name": "!",
+                          "name": "-",
                           "args": [
                            {
-                            "type": "call",
-                            "name": "na",
+                            "type": "series",
+                            "name": "time"
+                           },
+                           {
+                            "type": "offset",
+                            "value": 1,
                             "args": [
                              {
                               "type": "series",
@@ -422,76 +358,16 @@
                           ]
                          },
                          {
-                          "type": "op",
-                          "name": "!",
-                          "args": [
-                           {
-                            "type": "call",
-                            "name": "na",
-                            "args": [
-                             {
-                              "type": "offset",
-                              "value": 1,
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "time"
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         }
-                        ]
-                       },
-                       {
-                        "type": "op",
-                        "name": "==",
-                        "args": [
-                         {
-                          "type": "call",
-                          "name": "round",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "/",
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "-",
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "time"
-                               },
-                               {
-                                "type": "offset",
-                                "value": 1,
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "time"
-                                 }
-                                ]
-                               }
-                              ]
-                             },
-                             {
-                              "type": "num",
-                              "value": 86400
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "series",
-                          "name": "volume"
+                          "type": "num",
+                          "value": 86400
                          }
                         ]
                        }
                       ]
+                     },
+                     {
+                      "type": "series",
+                      "name": "volume"
                      }
                     ]
                    },
@@ -697,39 +573,27 @@
               "args": [
                {
                 "type": "op",
-                "name": "&&",
+                "name": "==",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "!",
-                  "args": [
-                   {
-                    "type": "call",
-                    "name": "na",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "open"
-                     }
-                    ]
-                   }
-                  ]
-                 },
-                 {
-                  "type": "op",
-                  "name": "&&",
+                  "type": "call",
+                  "name": "round",
                   "args": [
                    {
                     "type": "op",
-                    "name": "&&",
+                    "name": "/",
                     "args": [
                      {
                       "type": "op",
-                      "name": "!",
+                      "name": "-",
                       "args": [
                        {
-                        "type": "call",
-                        "name": "na",
+                        "type": "series",
+                        "name": "time"
+                       },
+                       {
+                        "type": "offset",
+                        "value": 1,
                         "args": [
                          {
                           "type": "series",
@@ -740,76 +604,16 @@
                       ]
                      },
                      {
-                      "type": "op",
-                      "name": "!",
-                      "args": [
-                       {
-                        "type": "call",
-                        "name": "na",
-                        "args": [
-                         {
-                          "type": "offset",
-                          "value": 1,
-                          "args": [
-                           {
-                            "type": "series",
-                            "name": "time"
-                           }
-                          ]
-                         }
-                        ]
-                       }
-                      ]
-                     }
-                    ]
-                   },
-                   {
-                    "type": "op",
-                    "name": "==",
-                    "args": [
-                     {
-                      "type": "call",
-                      "name": "round",
-                      "args": [
-                       {
-                        "type": "op",
-                        "name": "/",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "-",
-                          "args": [
-                           {
-                            "type": "series",
-                            "name": "time"
-                           },
-                           {
-                            "type": "offset",
-                            "value": 1,
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "time"
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "num",
-                          "value": 86400
-                         }
-                        ]
-                       }
-                      ]
-                     },
-                     {
-                      "type": "series",
-                      "name": "volume"
+                      "type": "num",
+                      "value": 86400
                      }
                     ]
                    }
                   ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "volume"
                  }
                 ]
                },
@@ -915,36 +719,24 @@
               "args": [
                {
                 "type": "op",
-                "name": "&&",
+                "name": ">",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "&&",
+                  "type": "call",
+                  "name": "round",
                   "args": [
                    {
                     "type": "op",
-                    "name": "!",
+                    "name": "/",
                     "args": [
                      {
-                      "type": "call",
-                      "name": "na",
+                      "type": "op",
+                      "name": "-",
                       "args": [
                        {
                         "type": "series",
                         "name": "time"
-                       }
-                      ]
-                     }
-                    ]
-                   },
-                   {
-                    "type": "op",
-                    "name": "!",
-                    "args": [
-                     {
-                      "type": "call",
-                      "name": "na",
-                      "args": [
+                       },
                        {
                         "type": "offset",
                         "value": 1,
@@ -956,14 +748,28 @@
                         ]
                        }
                       ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 86400
                      }
                     ]
                    }
                   ]
                  },
                  {
+                  "type": "series",
+                  "name": "volume"
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                 {
                   "type": "op",
-                  "name": ">",
+                  "name": "==",
                   "args": [
                    {
                     "type": "call",
@@ -1004,130 +810,6 @@
                    {
                     "type": "series",
                     "name": "volume"
-                   }
-                  ]
-                 }
-                ]
-               },
-               {
-                "type": "op",
-                "name": "&&",
-                "args": [
-                 {
-                  "type": "op",
-                  "name": "&&",
-                  "args": [
-                   {
-                    "type": "op",
-                    "name": "!",
-                    "args": [
-                     {
-                      "type": "call",
-                      "name": "na",
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "open"
-                       }
-                      ]
-                     }
-                    ]
-                   },
-                   {
-                    "type": "op",
-                    "name": "&&",
-                    "args": [
-                     {
-                      "type": "op",
-                      "name": "&&",
-                      "args": [
-                       {
-                        "type": "op",
-                        "name": "!",
-                        "args": [
-                         {
-                          "type": "call",
-                          "name": "na",
-                          "args": [
-                           {
-                            "type": "series",
-                            "name": "time"
-                           }
-                          ]
-                         }
-                        ]
-                       },
-                       {
-                        "type": "op",
-                        "name": "!",
-                        "args": [
-                         {
-                          "type": "call",
-                          "name": "na",
-                          "args": [
-                           {
-                            "type": "offset",
-                            "value": 1,
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "time"
-                             }
-                            ]
-                           }
-                          ]
-                         }
-                        ]
-                       }
-                      ]
-                     },
-                     {
-                      "type": "op",
-                      "name": "==",
-                      "args": [
-                       {
-                        "type": "call",
-                        "name": "round",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "/",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "-",
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "time"
-                             },
-                             {
-                              "type": "offset",
-                              "value": 1,
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "time"
-                               }
-                              ]
-                             }
-                            ]
-                           },
-                           {
-                            "type": "num",
-                            "value": 86400
-                           }
-                          ]
-                         }
-                        ]
-                       },
-                       {
-                        "type": "series",
-                        "name": "volume"
-                       }
-                      ]
-                     }
-                    ]
                    }
                   ]
                  },

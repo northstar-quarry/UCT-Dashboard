@@ -20771,7 +20771,7 @@
      "key": "cycle",
      "label": "Cyber Cycle",
      "type": "value",
-     "formula": "accum2(1, 400, 0, 0, 0.931225 * (((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6) - 2 * ((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6)[1] + ((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6)[2]) + 1.86 * state1 - 0.8649 * state2, state1)",
+     "formula": "accum2(1, 400, 0, 0, 0.931225 * (((((high + low) / 2) + 2 * ((high[1] + low[1]) / 2) + 2 * ((high[2] + low[2]) / 2) + ((high[3] + low[3]) / 2)) / 6) - 2 * ((((high[1] + low[1]) / 2) + 2 * ((high[2] + low[2]) / 2) + 2 * ((high[3] + low[3]) / 2) + ((high[4] + low[4]) / 2)) / 6) + ((((high[2] + low[2]) / 2) + 2 * ((high[3] + low[3]) / 2) + 2 * ((high[4] + low[4]) / 2) + ((high[5] + low[5]) / 2)) / 6)) + (1.86 * state1 - 0.8649 * state2), state1)",
      "says": "the bar's midpoint smoothed over four bars, then high-pass filtered so that only its cycles are left",
      "tree": {
       "type": "call",
@@ -20795,8 +20795,678 @@
        },
        {
         "type": "op",
-        "name": "-",
+        "name": "+",
         "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 0.931225
+           },
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           },
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 2
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "num",
+                          "value": 2
+                         },
+                         {
+                          "type": "op",
+                          "name": "/",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "+",
+                            "args": [
+                             {
+                              "type": "offset",
+                              "value": 1,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "offset",
+                              "value": 1,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 2
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "num",
+                        "value": 2
+                       },
+                       {
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 2,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "offset",
+                            "value": 2,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 2
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "/",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "offset",
+                        "value": 3,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "high"
+                         }
+                        ]
+                       },
+                       {
+                        "type": "offset",
+                        "value": 3,
+                        "args": [
+                         {
+                          "type": "series",
+                          "name": "low"
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 2
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 6
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "*",
+                "args": [
+                 {
+                  "type": "num",
+                  "value": 2
+                 },
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "+",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "/",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "+",
+                            "args": [
+                             {
+                              "type": "offset",
+                              "value": 1,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "offset",
+                              "value": 1,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 2
+                           }
+                          ]
+                         },
+                         {
+                          "type": "op",
+                          "name": "*",
+                          "args": [
+                           {
+                            "type": "num",
+                            "value": 2
+                           },
+                           {
+                            "type": "op",
+                            "name": "/",
+                            "args": [
+                             {
+                              "type": "op",
+                              "name": "+",
+                              "args": [
+                               {
+                                "type": "offset",
+                                "value": 2,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "offset",
+                                "value": 2,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "low"
+                                 }
+                                ]
+                               }
+                              ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 2
+                             }
+                            ]
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                         {
+                          "type": "num",
+                          "value": 2
+                         },
+                         {
+                          "type": "op",
+                          "name": "/",
+                          "args": [
+                           {
+                            "type": "op",
+                            "name": "+",
+                            "args": [
+                             {
+                              "type": "offset",
+                              "value": 3,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "high"
+                               }
+                              ]
+                             },
+                             {
+                              "type": "offset",
+                              "value": 3,
+                              "args": [
+                               {
+                                "type": "series",
+                                "name": "low"
+                               }
+                              ]
+                             }
+                            ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 2
+                           }
+                          ]
+                         }
+                        ]
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "offset",
+                          "value": 4,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "offset",
+                          "value": 4,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 2
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 6
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "offset",
+                          "value": 2,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "offset",
+                          "value": 2,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 2
+                       }
+                      ]
+                     },
+                     {
+                      "type": "op",
+                      "name": "*",
+                      "args": [
+                       {
+                        "type": "num",
+                        "value": 2
+                       },
+                       {
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 3,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "offset",
+                            "value": 3,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 2
+                         }
+                        ]
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "op",
+                    "name": "*",
+                    "args": [
+                     {
+                      "type": "num",
+                      "value": 2
+                     },
+                     {
+                      "type": "op",
+                      "name": "/",
+                      "args": [
+                       {
+                        "type": "op",
+                        "name": "+",
+                        "args": [
+                         {
+                          "type": "offset",
+                          "value": 4,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "high"
+                           }
+                          ]
+                         },
+                         {
+                          "type": "offset",
+                          "value": 4,
+                          "args": [
+                           {
+                            "type": "series",
+                            "name": "low"
+                           }
+                          ]
+                         }
+                        ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 2
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "op",
+                  "name": "/",
+                  "args": [
+                   {
+                    "type": "op",
+                    "name": "+",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 5,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     },
+                     {
+                      "type": "offset",
+                      "value": 5,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "num",
+                    "value": 2
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 6
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "num",
+              "value": 1.86
+             },
+             {
+              "type": "series",
+              "name": "state1"
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "num",
+              "value": 0.8649
+             },
+             {
+              "type": "series",
+              "name": "state2"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "series",
+        "name": "state1"
+       }
+      ]
+     },
+     "sites": {}
+    },
+    {
+     "key": "trigger",
+     "label": "Trigger",
+     "type": "value",
+     "formula": "accum2(1, 400, 0, 0, 0.931225 * (((((high + low) / 2) + 2 * ((high[1] + low[1]) / 2) + 2 * ((high[2] + low[2]) / 2) + ((high[3] + low[3]) / 2)) / 6) - 2 * ((((high[1] + low[1]) / 2) + 2 * ((high[2] + low[2]) / 2) + 2 * ((high[3] + low[3]) / 2) + ((high[4] + low[4]) / 2)) / 6) + ((((high[2] + low[2]) / 2) + 2 * ((high[3] + low[3]) / 2) + 2 * ((high[4] + low[4]) / 2) + ((high[5] + low[5]) / 2)) / 6)) + (1.86 * state1 - 0.8649 * state2), state1)[1]",
+     "says": "the Cyber Cycle one bar earlier",
+     "tree": {
+      "type": "offset",
+      "value": 1,
+      "args": [
+       {
+        "type": "call",
+        "name": "accum2",
+        "args": [
+         {
+          "type": "num",
+          "value": 1
+         },
+         {
+          "type": "num",
+          "value": 400
+         },
+         {
+          "type": "num",
+          "value": 0
+         },
+         {
+          "type": "num",
+          "value": 0
+         },
          {
           "type": "op",
           "name": "+",
@@ -20866,32 +21536,38 @@
                             "value": 2
                            },
                            {
-                            "type": "offset",
-                            "value": 1,
+                            "type": "op",
+                            "name": "/",
                             "args": [
                              {
                               "type": "op",
-                              "name": "/",
+                              "name": "+",
                               "args": [
                                {
-                                "type": "op",
-                                "name": "+",
+                                "type": "offset",
+                                "value": 1,
                                 "args": [
                                  {
                                   "type": "series",
                                   "name": "high"
-                                 },
+                                 }
+                                ]
+                               },
+                               {
+                                "type": "offset",
+                                "value": 1,
+                                "args": [
                                  {
                                   "type": "series",
                                   "name": "low"
                                  }
                                 ]
-                               },
-                               {
-                                "type": "num",
-                                "value": 2
                                }
                               ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 2
                              }
                             ]
                            }
@@ -20908,32 +21584,38 @@
                           "value": 2
                          },
                          {
-                          "type": "offset",
-                          "value": 2,
+                          "type": "op",
+                          "name": "/",
                           "args": [
                            {
                             "type": "op",
-                            "name": "/",
+                            "name": "+",
                             "args": [
                              {
-                              "type": "op",
-                              "name": "+",
+                              "type": "offset",
+                              "value": 2,
                               "args": [
                                {
                                 "type": "series",
                                 "name": "high"
-                               },
+                               }
+                              ]
+                             },
+                             {
+                              "type": "offset",
+                              "value": 2,
+                              "args": [
                                {
                                 "type": "series",
                                 "name": "low"
                                }
                               ]
-                             },
-                             {
-                              "type": "num",
-                              "value": 2
                              }
                             ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 2
                            }
                           ]
                          }
@@ -20942,32 +21624,38 @@
                       ]
                      },
                      {
-                      "type": "offset",
-                      "value": 3,
+                      "type": "op",
+                      "name": "/",
                       "args": [
                        {
                         "type": "op",
-                        "name": "/",
+                        "name": "+",
                         "args": [
                          {
-                          "type": "op",
-                          "name": "+",
+                          "type": "offset",
+                          "value": 3,
                           "args": [
                            {
                             "type": "series",
                             "name": "high"
-                           },
+                           }
+                          ]
+                         },
+                         {
+                          "type": "offset",
+                          "value": 3,
+                          "args": [
                            {
                             "type": "series",
                             "name": "low"
                            }
                           ]
-                         },
-                         {
-                          "type": "num",
-                          "value": 2
                          }
                         ]
+                       },
+                       {
+                        "type": "num",
+                        "value": 2
                        }
                       ]
                      }
@@ -20988,12 +21676,12 @@
                     "value": 2
                    },
                    {
-                    "type": "offset",
-                    "value": 1,
+                    "type": "op",
+                    "name": "/",
                     "args": [
                      {
                       "type": "op",
-                      "name": "/",
+                      "name": "+",
                       "args": [
                        {
                         "type": "op",
@@ -21005,71 +21693,37 @@
                           "args": [
                            {
                             "type": "op",
-                            "name": "+",
+                            "name": "/",
                             "args": [
                              {
                               "type": "op",
-                              "name": "/",
+                              "name": "+",
                               "args": [
                                {
-                                "type": "op",
-                                "name": "+",
+                                "type": "offset",
+                                "value": 1,
                                 "args": [
                                  {
                                   "type": "series",
                                   "name": "high"
-                                 },
-                                 {
-                                  "type": "series",
-                                  "name": "low"
                                  }
                                 ]
-                               },
-                               {
-                                "type": "num",
-                                "value": 2
-                               }
-                              ]
-                             },
-                             {
-                              "type": "op",
-                              "name": "*",
-                              "args": [
-                               {
-                                "type": "num",
-                                "value": 2
                                },
                                {
                                 "type": "offset",
                                 "value": 1,
                                 "args": [
                                  {
-                                  "type": "op",
-                                  "name": "/",
-                                  "args": [
-                                   {
-                                    "type": "op",
-                                    "name": "+",
-                                    "args": [
-                                     {
-                                      "type": "series",
-                                      "name": "high"
-                                     },
-                                     {
-                                      "type": "series",
-                                      "name": "low"
-                                     }
-                                    ]
-                                   },
-                                   {
-                                    "type": "num",
-                                    "value": 2
-                                   }
-                                  ]
+                                  "type": "series",
+                                  "name": "low"
                                  }
                                 ]
                                }
                               ]
+                             },
+                             {
+                              "type": "num",
+                              "value": 2
                              }
                             ]
                            },
@@ -21082,32 +21736,38 @@
                               "value": 2
                              },
                              {
-                              "type": "offset",
-                              "value": 2,
+                              "type": "op",
+                              "name": "/",
                               "args": [
                                {
                                 "type": "op",
-                                "name": "/",
+                                "name": "+",
                                 "args": [
                                  {
-                                  "type": "op",
-                                  "name": "+",
+                                  "type": "offset",
+                                  "value": 2,
                                   "args": [
                                    {
                                     "type": "series",
                                     "name": "high"
-                                   },
+                                   }
+                                  ]
+                                 },
+                                 {
+                                  "type": "offset",
+                                  "value": 2,
+                                  "args": [
                                    {
                                     "type": "series",
                                     "name": "low"
                                    }
                                   ]
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 2
                                  }
                                 ]
+                               },
+                               {
+                                "type": "num",
+                                "value": 2
                                }
                               ]
                              }
@@ -21116,9 +21776,13 @@
                           ]
                          },
                          {
-                          "type": "offset",
-                          "value": 3,
+                          "type": "op",
+                          "name": "*",
                           "args": [
+                           {
+                            "type": "num",
+                            "value": 2
+                           },
                            {
                             "type": "op",
                             "name": "/",
@@ -21128,12 +21792,24 @@
                               "name": "+",
                               "args": [
                                {
-                                "type": "series",
-                                "name": "high"
+                                "type": "offset",
+                                "value": 3,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "high"
+                                 }
+                                ]
                                },
                                {
-                                "type": "series",
-                                "name": "low"
+                                "type": "offset",
+                                "value": 3,
+                                "args": [
+                                 {
+                                  "type": "series",
+                                  "name": "low"
+                                 }
+                                ]
                                }
                               ]
                              },
@@ -21148,10 +21824,46 @@
                         ]
                        },
                        {
-                        "type": "num",
-                        "value": 6
+                        "type": "op",
+                        "name": "/",
+                        "args": [
+                         {
+                          "type": "op",
+                          "name": "+",
+                          "args": [
+                           {
+                            "type": "offset",
+                            "value": 4,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
+                           },
+                           {
+                            "type": "offset",
+                            "value": 4,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
+                           }
+                          ]
+                         },
+                         {
+                          "type": "num",
+                          "value": 2
+                         }
+                        ]
                        }
                       ]
+                     },
+                     {
+                      "type": "num",
+                      "value": 6
                      }
                     ]
                    }
@@ -21160,12 +21872,12 @@
                 ]
                },
                {
-                "type": "offset",
-                "value": 2,
+                "type": "op",
+                "name": "/",
                 "args": [
                  {
                   "type": "op",
-                  "name": "/",
+                  "name": "+",
                   "args": [
                    {
                     "type": "op",
@@ -21177,71 +21889,37 @@
                       "args": [
                        {
                         "type": "op",
-                        "name": "+",
+                        "name": "/",
                         "args": [
                          {
                           "type": "op",
-                          "name": "/",
+                          "name": "+",
                           "args": [
                            {
-                            "type": "op",
-                            "name": "+",
+                            "type": "offset",
+                            "value": 2,
                             "args": [
                              {
                               "type": "series",
                               "name": "high"
-                             },
+                             }
+                            ]
+                           },
+                           {
+                            "type": "offset",
+                            "value": 2,
+                            "args": [
                              {
                               "type": "series",
                               "name": "low"
                              }
                             ]
-                           },
-                           {
-                            "type": "num",
-                            "value": 2
                            }
                           ]
                          },
                          {
-                          "type": "op",
-                          "name": "*",
-                          "args": [
-                           {
-                            "type": "num",
-                            "value": 2
-                           },
-                           {
-                            "type": "offset",
-                            "value": 1,
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "/",
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "+",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "high"
-                                 },
-                                 {
-                                  "type": "series",
-                                  "name": "low"
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "num",
-                                "value": 2
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
+                          "type": "num",
+                          "value": 2
                          }
                         ]
                        },
@@ -21254,32 +21932,38 @@
                           "value": 2
                          },
                          {
-                          "type": "offset",
-                          "value": 2,
+                          "type": "op",
+                          "name": "/",
                           "args": [
                            {
                             "type": "op",
-                            "name": "/",
+                            "name": "+",
                             "args": [
                              {
-                              "type": "op",
-                              "name": "+",
+                              "type": "offset",
+                              "value": 3,
                               "args": [
                                {
                                 "type": "series",
                                 "name": "high"
-                               },
+                               }
+                              ]
+                             },
+                             {
+                              "type": "offset",
+                              "value": 3,
+                              "args": [
                                {
                                 "type": "series",
                                 "name": "low"
                                }
                               ]
-                             },
-                             {
-                              "type": "num",
-                              "value": 2
                              }
                             ]
+                           },
+                           {
+                            "type": "num",
+                            "value": 2
                            }
                           ]
                          }
@@ -21288,9 +21972,13 @@
                       ]
                      },
                      {
-                      "type": "offset",
-                      "value": 3,
+                      "type": "op",
+                      "name": "*",
                       "args": [
+                       {
+                        "type": "num",
+                        "value": 2
+                       },
                        {
                         "type": "op",
                         "name": "/",
@@ -21300,12 +21988,24 @@
                           "name": "+",
                           "args": [
                            {
-                            "type": "series",
-                            "name": "high"
+                            "type": "offset",
+                            "value": 4,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "high"
+                             }
+                            ]
                            },
                            {
-                            "type": "series",
-                            "name": "low"
+                            "type": "offset",
+                            "value": 4,
+                            "args": [
+                             {
+                              "type": "series",
+                              "name": "low"
+                             }
+                            ]
                            }
                           ]
                          },
@@ -21320,112 +22020,6 @@
                     ]
                    },
                    {
-                    "type": "num",
-                    "value": 6
-                   }
-                  ]
-                 }
-                ]
-               }
-              ]
-             }
-            ]
-           },
-           {
-            "type": "op",
-            "name": "*",
-            "args": [
-             {
-              "type": "num",
-              "value": 1.86
-             },
-             {
-              "type": "series",
-              "name": "state1"
-             }
-            ]
-           }
-          ]
-         },
-         {
-          "type": "op",
-          "name": "*",
-          "args": [
-           {
-            "type": "num",
-            "value": 0.8649
-           },
-           {
-            "type": "series",
-            "name": "state2"
-           }
-          ]
-         }
-        ]
-       },
-       {
-        "type": "series",
-        "name": "state1"
-       }
-      ]
-     },
-     "sites": {}
-    },
-    {
-     "key": "trigger",
-     "label": "Trigger",
-     "type": "value",
-     "formula": "accum2(1, 400, 0, 0, 0.931225 * (((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6) - 2 * ((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6)[1] + ((((high + low) / 2) + 2 * ((high + low) / 2)[1] + 2 * ((high + low) / 2)[2] + ((high + low) / 2)[3]) / 6)[2]) + 1.86 * state1 - 0.8649 * state2, state1)[1]",
-     "says": "the Cyber Cycle one bar earlier",
-     "tree": {
-      "type": "offset",
-      "value": 1,
-      "args": [
-       {
-        "type": "call",
-        "name": "accum2",
-        "args": [
-         {
-          "type": "num",
-          "value": 1
-         },
-         {
-          "type": "num",
-          "value": 400
-         },
-         {
-          "type": "num",
-          "value": 0
-         },
-         {
-          "type": "num",
-          "value": 0
-         },
-         {
-          "type": "op",
-          "name": "-",
-          "args": [
-           {
-            "type": "op",
-            "name": "+",
-            "args": [
-             {
-              "type": "op",
-              "name": "*",
-              "args": [
-               {
-                "type": "num",
-                "value": 0.931225
-               },
-               {
-                "type": "op",
-                "name": "+",
-                "args": [
-                 {
-                  "type": "op",
-                  "name": "-",
-                  "args": [
-                   {
                     "type": "op",
                     "name": "/",
                     "args": [
@@ -21434,511 +22028,49 @@
                       "name": "+",
                       "args": [
                        {
-                        "type": "op",
-                        "name": "+",
+                        "type": "offset",
+                        "value": 5,
                         "args": [
                          {
-                          "type": "op",
-                          "name": "+",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "/",
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "+",
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "high"
-                               },
-                               {
-                                "type": "series",
-                                "name": "low"
-                               }
-                              ]
-                             },
-                             {
-                              "type": "num",
-                              "value": 2
-                             }
-                            ]
-                           },
-                           {
-                            "type": "op",
-                            "name": "*",
-                            "args": [
-                             {
-                              "type": "num",
-                              "value": 2
-                             },
-                             {
-                              "type": "offset",
-                              "value": 1,
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "/",
-                                "args": [
-                                 {
-                                  "type": "op",
-                                  "name": "+",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "high"
-                                   },
-                                   {
-                                    "type": "series",
-                                    "name": "low"
-                                   }
-                                  ]
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 2
-                                 }
-                                ]
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "op",
-                          "name": "*",
-                          "args": [
-                           {
-                            "type": "num",
-                            "value": 2
-                           },
-                           {
-                            "type": "offset",
-                            "value": 2,
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "/",
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "+",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "high"
-                                 },
-                                 {
-                                  "type": "series",
-                                  "name": "low"
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "num",
-                                "value": 2
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
+                          "type": "series",
+                          "name": "high"
                          }
                         ]
                        },
                        {
                         "type": "offset",
-                        "value": 3,
+                        "value": 5,
                         "args": [
                          {
-                          "type": "op",
-                          "name": "/",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "+",
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "high"
-                             },
-                             {
-                              "type": "series",
-                              "name": "low"
-                             }
-                            ]
-                           },
-                           {
-                            "type": "num",
-                            "value": 2
-                           }
-                          ]
+                          "type": "series",
+                          "name": "low"
                          }
                         ]
                        }
                       ]
                      },
-                     {
-                      "type": "num",
-                      "value": 6
-                     }
-                    ]
-                   },
-                   {
-                    "type": "op",
-                    "name": "*",
-                    "args": [
                      {
                       "type": "num",
                       "value": 2
-                     },
-                     {
-                      "type": "offset",
-                      "value": 1,
-                      "args": [
-                       {
-                        "type": "op",
-                        "name": "/",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "+",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "+",
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "+",
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "/",
-                                "args": [
-                                 {
-                                  "type": "op",
-                                  "name": "+",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "high"
-                                   },
-                                   {
-                                    "type": "series",
-                                    "name": "low"
-                                   }
-                                  ]
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 2
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "op",
-                                "name": "*",
-                                "args": [
-                                 {
-                                  "type": "num",
-                                  "value": 2
-                                 },
-                                 {
-                                  "type": "offset",
-                                  "value": 1,
-                                  "args": [
-                                   {
-                                    "type": "op",
-                                    "name": "/",
-                                    "args": [
-                                     {
-                                      "type": "op",
-                                      "name": "+",
-                                      "args": [
-                                       {
-                                        "type": "series",
-                                        "name": "high"
-                                       },
-                                       {
-                                        "type": "series",
-                                        "name": "low"
-                                       }
-                                      ]
-                                     },
-                                     {
-                                      "type": "num",
-                                      "value": 2
-                                     }
-                                    ]
-                                   }
-                                  ]
-                                 }
-                                ]
-                               }
-                              ]
-                             },
-                             {
-                              "type": "op",
-                              "name": "*",
-                              "args": [
-                               {
-                                "type": "num",
-                                "value": 2
-                               },
-                               {
-                                "type": "offset",
-                                "value": 2,
-                                "args": [
-                                 {
-                                  "type": "op",
-                                  "name": "/",
-                                  "args": [
-                                   {
-                                    "type": "op",
-                                    "name": "+",
-                                    "args": [
-                                     {
-                                      "type": "series",
-                                      "name": "high"
-                                     },
-                                     {
-                                      "type": "series",
-                                      "name": "low"
-                                     }
-                                    ]
-                                   },
-                                   {
-                                    "type": "num",
-                                    "value": 2
-                                   }
-                                  ]
-                                 }
-                                ]
-                               }
-                              ]
-                             }
-                            ]
-                           },
-                           {
-                            "type": "offset",
-                            "value": 3,
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "/",
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "+",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "high"
-                                 },
-                                 {
-                                  "type": "series",
-                                  "name": "low"
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "num",
-                                "value": 2
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "num",
-                          "value": 6
-                         }
-                        ]
-                       }
-                      ]
                      }
                     ]
                    }
                   ]
                  },
                  {
-                  "type": "offset",
-                  "value": 2,
-                  "args": [
-                   {
-                    "type": "op",
-                    "name": "/",
-                    "args": [
-                     {
-                      "type": "op",
-                      "name": "+",
-                      "args": [
-                       {
-                        "type": "op",
-                        "name": "+",
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "+",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "/",
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "+",
-                              "args": [
-                               {
-                                "type": "series",
-                                "name": "high"
-                               },
-                               {
-                                "type": "series",
-                                "name": "low"
-                               }
-                              ]
-                             },
-                             {
-                              "type": "num",
-                              "value": 2
-                             }
-                            ]
-                           },
-                           {
-                            "type": "op",
-                            "name": "*",
-                            "args": [
-                             {
-                              "type": "num",
-                              "value": 2
-                             },
-                             {
-                              "type": "offset",
-                              "value": 1,
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "/",
-                                "args": [
-                                 {
-                                  "type": "op",
-                                  "name": "+",
-                                  "args": [
-                                   {
-                                    "type": "series",
-                                    "name": "high"
-                                   },
-                                   {
-                                    "type": "series",
-                                    "name": "low"
-                                   }
-                                  ]
-                                 },
-                                 {
-                                  "type": "num",
-                                  "value": 2
-                                 }
-                                ]
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         },
-                         {
-                          "type": "op",
-                          "name": "*",
-                          "args": [
-                           {
-                            "type": "num",
-                            "value": 2
-                           },
-                           {
-                            "type": "offset",
-                            "value": 2,
-                            "args": [
-                             {
-                              "type": "op",
-                              "name": "/",
-                              "args": [
-                               {
-                                "type": "op",
-                                "name": "+",
-                                "args": [
-                                 {
-                                  "type": "series",
-                                  "name": "high"
-                                 },
-                                 {
-                                  "type": "series",
-                                  "name": "low"
-                                 }
-                                ]
-                               },
-                               {
-                                "type": "num",
-                                "value": 2
-                               }
-                              ]
-                             }
-                            ]
-                           }
-                          ]
-                         }
-                        ]
-                       },
-                       {
-                        "type": "offset",
-                        "value": 3,
-                        "args": [
-                         {
-                          "type": "op",
-                          "name": "/",
-                          "args": [
-                           {
-                            "type": "op",
-                            "name": "+",
-                            "args": [
-                             {
-                              "type": "series",
-                              "name": "high"
-                             },
-                             {
-                              "type": "series",
-                              "name": "low"
-                             }
-                            ]
-                           },
-                           {
-                            "type": "num",
-                            "value": 2
-                           }
-                          ]
-                         }
-                        ]
-                       }
-                      ]
-                     },
-                     {
-                      "type": "num",
-                      "value": 6
-                     }
-                    ]
-                   }
-                  ]
+                  "type": "num",
+                  "value": 6
                  }
                 ]
                }
               ]
-             },
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
              {
               "type": "op",
               "name": "*",
@@ -21952,20 +22084,20 @@
                 "name": "state1"
                }
               ]
-             }
-            ]
-           },
-           {
-            "type": "op",
-            "name": "*",
-            "args": [
-             {
-              "type": "num",
-              "value": 0.8649
              },
              {
-              "type": "series",
-              "name": "state2"
+              "type": "op",
+              "name": "*",
+              "args": [
+               {
+                "type": "num",
+                "value": 0.8649
+               },
+               {
+                "type": "series",
+                "name": "state2"
+               }
+              ]
              }
             ]
            }
@@ -22011,6 +22143,12 @@
      "maths": "sha256:be6e98291a2d8947fb1315b060523006deaa4381e383feb1f3270012e7428c19",
      "since": "2026-12-02",
      "why": "first entry (2026-12-02 capability sweep T028: a Cyber Cycle built from memory had the wrong high-pass coefficients)"
+    },
+    {
+     "version": 2,
+     "maths": "sha256:4642ee7de7b75ebef42618ebf69a1b3c106941845ded54b537637a245893bb6e",
+     "since": "2026-12-02",
+     "why": "the same Cyber Cycle written shallower so the trigger fits the formula depth headroom (tests/test_turn_guards.py): each bar-back of the smoothed midpoint is taken on high and low themselves (the same arithmetic on the same numbers) and the update reads 0.931225 x the high-pass + (1.86 x the last cycle - 0.8649 x the one before), one rounding apart from version 1 (held by its value check); depth 17 -> 15, the trigger 18 -> 16"
     }
    ]
   },
