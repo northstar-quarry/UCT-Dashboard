@@ -141,3 +141,47 @@ describe('a press on a watchlist row', () => {
     expect(hoisted.named).toEqual([])
   })
 })
+
+describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+  const mount = async () => {
+    const store = makeStore('D0')
+    const view = render(<Host store={store} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(1100) })        // (past ROW_HOVER_KEY_QUIET_MS of any earlier key)
+    hoisted.named.length = 0
+    return view
+  }
+  const enter = (el, pointerType = 'mouse') => fireEvent.pointerOver(el, { bubbles: true, pointerType })
+  const leave = (el, pointerType = 'mouse') => fireEvent.pointerOut(el, { bubbles: true, pointerType })
+
+  it('V1 a mouse resting on another row past the rest names it the next symbol', async () => {
+    const { ROW_HOVER_REST_MS } = await import('./Watchlists')
+    const view = await mount()
+    await act(async () => { enter(row(view.container, 'D3')) })
+    await act(async () => { await sleep(ROW_HOVER_REST_MS - 40) })
+    expect(hoisted.named, 'not before the rest').toEqual([])
+    await act(async () => { await sleep(80) })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+  })
+
+  it('V2 leaving before the rest, a touch pointer, and a key within the quiet window name nothing', async () => {
+    const view = await mount()
+    await act(async () => { enter(row(view.container, 'D3')); leave(row(view.container, 'D3')) })
+    await act(async () => { enter(row(view.container, 'D4'), 'touch') })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named).toEqual([])
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    await act(async () => { enter(row(view.container, 'D6')) })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named.filter(([, t]) => t === 'D6'), 'an arrow walk keeps the row ahead').toEqual([])
+  })
+})
