@@ -116,11 +116,33 @@ describe('(1) armed study WITHOUT the gate: study.openCharts is in no registry, 
     await loadConfig(EXEC)
     expect(studyNames()).toEqual(['study.catalog', 'study.openCharts', 'study.run'])
   })
-  it('without study at all, the gate alone registers nothing', async () => {
+  it('without study at all, the gate alone registers nothing, and no study result is reachable', async () => {
     const { study: _s, ...noStudy } = EXEC
     await loadConfig(noStudy)
     expect(studyNames()).toEqual([])
     expect(studyExecArmed()).toBe(false)
+    keepStudyResult('k', { columns: [{ key: 'symbol' }], rows: [{ symbol: 'ZQA' }] })
+    expect(getOutputSource('k')).toBe(null)
+    expect(getOutputSource('lastStudy')).toBe(null)
+    expect(hasStudyResult('k')).toBe(false)
+  })
+  // review condition 2 (12-03): data_kinds ALONE never arms it — studyExecArmed requires studyArmed, the server's per-user
+  // `study` answer, at REQUEST time (a registration made while both held does not outlive the per-user answer)
+  it('registered with the gate, then /config drops `study` (data_kinds still lists the gate): nothing is armed, offered or reachable', async () => {
+    await loadConfig(EXEC)
+    keepStudyResult('k', { columns: [{ key: 'symbol' }], rows: [{ symbol: 'ZQA' }] })
+    expect(getOutputSource('k')?.available()).toBe(true)
+    const { study: _s, ...noStudy } = EXEC
+    await loadConfig(noStudy)
+    expect(cfg.data_kinds).toContain('study.openCharts')
+    expect(studyArmed()).toBe(false)
+    expect(studyExecArmed()).toBe(false)
+    const m = modelBound()
+    for (const [where, names] of Object.entries(m)) expect(names.includes('study.openCharts'), where).toBe(false)
+    expect(getOutputSource('k')).toBe(null)
+    expect(getOutputSource('lastStudy')).toBe(null)
+    expect(hasStudyResult('k')).toBe(false)
+    expect(studyRowsOf('k')).toBe(null)
   })
 })
 
