@@ -830,7 +830,7 @@ export function rowPlacement(virt, idx, { scrollTop, padStart = 0 } = {}) {
   return m.end > top - size && m.start < bottom + size ? 'near' : 'far'
 }
 
-export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null }) {
+export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null, follow = true }) {
   // the row sizes this list measured on its last mount (see `rowSizesFor`), as this mount's view of them
   // (`measureRememberedRow`); none: measured as they mount, as before
   const [, commitCorrection] = useState(0)
@@ -1012,6 +1012,11 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   useEffect(() => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
+    // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
+    // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
+    // moved its live-price streams, every press. It keeps its place; the member's own list keeps the row in view.
+    if (!follow) { scrolledForRef.current = scrollToSym; return }
     // A CLICK-selection (not a search): don't move the list — just mark it handled so a later
     // search of a different ticker still snaps. Only an external search scrolls the list.
     if (noScrollRef?.current === scrollToSym) { scrolledForRef.current = scrollToSym; noScrollRef.current = null; return }
@@ -2409,6 +2414,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const hurried = _warmWaitingRef.current
     _warmWaitingRef.current = false
     if (!selectedSym) return
+    // ⚡ (2026-12-03, the owner's board) ...AND ONLY THE ACTIVE LIST WARMS AROUND IT: a list that follows the symbol another
+    // list is walking warmed (and held, and published) ITS neighbours on every press; the member is not walking it
+    if (!isActiveWidget()) return
     let flat = []
     const root = pageRef.current
     const nav = navOrderRef.current
@@ -3804,6 +3812,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   emptyText={items.length === 0 ? 'No symbols yet.' : 'No matches.'}
                   onVisibleChange={handleListVisible(wl.id)}
                   scrollToSym={selectedSym}
+                  follow={isActiveWidget()}
                   noScrollRef={clickSelectRef}
                   measureOffset
                   sizeCacheKey={rowSizeCacheKey({ kind: 'wl', id: wl.id, ...rowGeometry })}
@@ -4214,6 +4223,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               emptyText={scanWl.items.length === 0 ? (scanEmptyText || 'No matches yet.') : 'No matches.'}
               onVisibleChange={handleScanVisible}
               scrollToSym={selectedSym}
+              follow={isActiveWidget()}
               noScrollRef={clickSelectRef}
               sizeCacheKey={rowSizeCacheKey({ kind: 'scan', id: colStorageKey, ...rowGeometry })}
             />
