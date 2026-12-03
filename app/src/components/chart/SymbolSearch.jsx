@@ -639,7 +639,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                       <span className={styles.resultLogo}>
                         {isBreadthRow(r)
                           ? <img src={uctMark} alt="" width={20} height={20} style={{ display: 'block', objectFit: 'contain' }} />
-                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round />}
+                          // ⚡ (2026-12-03, the owner's board: slow search keystrokes paid 6.3 ms of `set src` for the rows a
+                          // keystroke mounted) each new row asks for its logo a frame after it mounts, out of the keystroke's
+                          // commit (CompanyLogo deferSrc): the monogram shows until the image loads, as before
+                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round deferSrc />}
                       </span>
                       <span className={styles.resultMain}>
                         <span className={styles.resultSym}>{highlighted(shownTicker(r), query, styles)}</span>
