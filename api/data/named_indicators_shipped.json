@@ -201,8 +201,7 @@
    "1": "sha256:1f81be2d9aa61bd1d5d98f7b80e95d8ffd7275e7472d4e4b62daa4f0d20d47ab"
   },
   "super_smoother": {
-   "1": "sha256:ef483cf970edea6bcacc7cd22b377674e480c6727b792131a23581e6aa80e96b",
-   "2": "sha256:9461ecccc4d54beec7bf255b80335066765aeab73b43cb592fc035f566faa9d3"
+   "1": "sha256:ef483cf970edea6bcacc7cd22b377674e480c6727b792131a23581e6aa80e96b"
   },
   "symmetrically_weighted_moving_average": {
    "1": "sha256:4ae050a112c43dda40d43295ab1f6bf08ad32f9081f447a3c4076eb42900aec7"

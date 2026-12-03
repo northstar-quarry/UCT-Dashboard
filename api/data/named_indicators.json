@@ -25284,7 +25284,7 @@
      "label": "Critical period",
      "default": 10,
      "min": 2,
-     "max": 203,
+     "max": 109,
      "integer": true
     }
    ],
@@ -25293,7 +25293,7 @@
      "key": "filter",
      "label": "Super Smoother",
      "type": "value",
-     "formula": "accum2(1, 620, close, close, (1 - 2 * exp(-1.414 * 3.14159 / {length}) * cos(1.414 * 3.141592653589793 / {length}) + exp(-1.414 * 3.14159 / {length}) * exp(-1.414 * 3.14159 / {length})) * (close + close[1]) / 2 + 2 * exp(-1.414 * 3.14159 / {length}) * cos(1.414 * 3.141592653589793 / {length}) * state1 + (0 - exp(-1.414 * 3.14159 / {length}) * exp(-1.414 * 3.14159 / {length})) * state2, state1)",
+     "formula": "accum2(1, 300, close, close, (1 - 2 * exp(-1.414 * 3.14159 / {length}) * cos(1.414 * 3.141592653589793 / {length}) + exp(-1.414 * 3.14159 / {length}) * exp(-1.414 * 3.14159 / {length})) * (close + close[1]) / 2 + 2 * exp(-1.414 * 3.14159 / {length}) * cos(1.414 * 3.141592653589793 / {length}) * state1 + (0 - exp(-1.414 * 3.14159 / {length}) * exp(-1.414 * 3.14159 / {length})) * state2, state1)",
      "says": "a two-pole low-pass filter of the close that removes cycles shorter than the critical period",
      "tree": {
       "type": "call",
@@ -25305,7 +25305,7 @@
        },
        {
         "type": "num",
-        "value": 620
+        "value": 300
        },
        {
         "type": "series",
@@ -25844,7 +25844,7 @@
      ],
      "read": "2026-12-03",
      "says": "a1 = exp(-1.414 x 3.14159 / period); b1 = 2 x a1 x cos(1.414 x 180 / period degrees); c2 = b1; c3 = -a1 x a1; c1 = 1 - c2 - c3; Filt = c1 x (close + close one bar back) / 2 + c2 x Filt one bar back + c3 x Filt two bars back; Filt = close on the first bars. The paper's listing uses a 10-bar critical period.",
-     "note": "Ehlers' constants are kept: 3.14159 in a1, and his cosine in degrees is the same angle in radians, 1.414 x pi / period. c1 is written 1 - c2 + a1 x a1 (c3 is -a1 x a1). It is accum2, this bar's filter and the last one, restarted from the close 620 bars back on every bar where Ehlers starts at the first bars. The largest period offered, 203, is the longest whose filter forgets its start (to the door's running-value share of a ten-thousandth) within that restart, the Laguerre gammas' rule. Version 1 restarted 300 bars back and so stopped at 100, which refused a 150 or 200-bar period."
+     "note": "Ehlers' constants are kept: 3.14159 in a1, and his cosine in degrees is the same angle in radians, 1.414 x pi / period. c1 is written 1 - c2 + a1 x a1 (c3 is -a1 x a1). It is accum2, this bar's filter and the last one, restarted from the close 300 bars back on every bar where Ehlers starts at the first bars; the largest period it is offered at is 109, the longest whose filter forgets its start within that restart by the door's running-value rule (a ten-thousandth). A longer period, up to 203, is the same filter restarted further back: the smallest restart that settles for that period (named_indicators.LONG_RESTARTS), which the door writes itself; every shorter period keeps the 300."
     },
     "capture": null
    },
@@ -25854,12 +25854,6 @@
      "maths": "sha256:ef483cf970edea6bcacc7cd22b377674e480c6727b792131a23581e6aa80e96b",
      "since": "2026-12-03",
      "why": "first entry (checked smoothing recipes: a catalogue-only name built from memory, with no check)"
-    },
-    {
-     "version": 2,
-     "maths": "sha256:9461ecccc4d54beec7bf255b80335066765aeab73b43cb592fc035f566faa9d3",
-     "since": "2026-12-03",
-     "why": "restarted 620 bars back (was 300) so critical periods up to 203 build; version 1 stopped at 100"
     }
    ]
   },

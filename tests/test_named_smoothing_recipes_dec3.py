@@ -519,25 +519,76 @@ def test_FOLLOWUP_AT_THE_DOOR_just_the_jaw_and_teeth_is_built_in_one_call(conv, 
     assert "build only those, each with that output's own `key` and `label`" in conv.NAMED_RULE
 
 
-@pytest.mark.parametrize("length", [150, 200])
-def test_FOLLOWUP_the_super_smoother_builds_at_a_long_critical_period(conv, length):
-    """Version 1 stopped at 100 (its 300-bar restart could not forget its start at a longer period), so a member's 150
-    or 200 was refused. Version 2 restarts 620 bars back: both are UCT's checked formula, and the running-value rule
-    accepts them."""
+def _ss_line(length, restart=None):
     e = ni.entry("super_smoother")
     tree = ni.tree_at(e["outputs"][0], {"length": length})
-    conv.check_named(patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), None, [e])
-    conv._refuse_unsettled_running_values("filter", tree, frozenset())
-    (note,) = conv.named_notes(patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), None, [e])
-    assert f"critical period {length}" in note["text"]
+    if restart is not None:
+        tree["args"][1] = {"type": "num", "value": restart}
+    return patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), tree
 
 
-def test_FOLLOWUP_CONTROL_the_super_smoother_past_its_derived_longest_period_is_refused(conv):
+@pytest.mark.parametrize("length", [150, 200])
+def test_FOLLOWUP_the_super_smoother_at_a_long_period_is_restarted_as_far_back_as_it_needs(conv, length):
+    """The checked tree's 300-bar restart reaches a critical period of 109, so a member's 150 or 200 was refused. Written
+    as the checked tree with their number, the door restarts it as far back as that period needs (and no further): the
+    same filter, held as UCT's checked formula, accepted by the running-value rule, equal to Ehlers' recursion restarted
+    there."""
+    from tests.named_indicators_values_sweep import super_smoother as reference
     e = ni.entry("super_smoother")
-    top = e["params"][0]["max"]
-    tree = ni.tree_at(e["outputs"][0], {"length": top + 1})
-    with pytest.raises(conv._Refused) as caught:
-        conv.check_named(patch(create([{"key": "filter", "label": "Super Smoother", "tree": tree}])), None, [e])
-    assert caught.value.gate == conv.NAMED_GATE
-    with pytest.raises(conv._Refused):                         # and its restart would not have settled there
+    need = ni.restart_for(e, e["outputs"][0], length)
+    copied, _tree = _ss_line(length)
+    mended, n = conv.mend_long_restarts(copied)
+    assert n == 1
+    tree = mended["ops"][0]["outputs"][0]["tree"]
+    assert tree["args"][1] == {"type": "num", "value": need} and 300 < need
+    conv.check_named(mended, None, [e])
+    conv._refuse_unsettled_running_values("filter", tree, frozenset())
+    (note,) = conv.named_notes(mended, None, [e])
+    assert note["text"].startswith("Built to UCT's checked formula for Super Smoother") and f"period {length}" in note["text"]
+    # THE FINDING: as copied (the checked restart) the running-value rule refuses it
+    with pytest.raises(conv._Refused):
+        conv._refuse_unsettled_running_values("filter", _tree, frozenset())
+    # the values: Ehlers' filter restarted `need` bars back, on the last 150 bars of a walk long enough to have them
+    bars = _walk(11, n=need + 200)
+    got = ast_interpret.interpret(tree, bars)
+    want = reference(bars, length=length, restart=need)
+    for i in range(len(bars) - 150, len(bars)):
+        assert got[i] is not None and abs(got[i] - want[i]) <= 1e-9 * max(1.0, abs(want[i])), (i, got[i], want[i])
+
+
+def test_FOLLOWUP_a_short_super_smoother_keeps_the_checked_restart(conv):
+    e = ni.entry("super_smoother")
+    for length in (10, 109):
+        built, tree = _ss_line(length)
+        assert conv.mend_long_restarts(built) == (built, 0)
+        conv.check_named(built, None, [e])
         conv._refuse_unsettled_running_values("filter", tree, frozenset())
+
+
+def test_FOLLOWUP_CONTROL_a_long_super_smoother_restarted_too_short_or_past_its_longest_period_is_refused(conv):
+    e = ni.entry("super_smoother")
+    with pytest.raises(conv._Refused) as caught:                # 400 bars back does not settle at 150
+        conv.check_named(_ss_line(150, 400)[0], None, [e])
+    assert caught.value.gate == conv.NAMED_GATE
+    longest = ni.LONG_RESTARTS["super_smoother"]["longest"]
+    built, _tree = _ss_line(longest + 1)
+    assert conv.mend_long_restarts(built) == (built, 0)         # nothing to write past the longest period
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(built, None, [e])
+    assert caught.value.gate == conv.NAMED_GATE and f"(2 to {longest})" in caught.value.detail
+
+
+def test_FOLLOWUP_AT_THE_DOOR_a_super_smoother_200_is_built_in_one_call(conv, clean_env, model):
+    built, _tree = _ss_line(200)
+    client = model([emits(env(0, built["ops"], reply="Added the Super Smoother, period 200."))])
+    r = conv.converse("add the ehlers super smoother, period 200", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+    tree = r["envelope"]["ops"][0]["outputs"][0]["tree"]
+    e = ni.entry("super_smoother")
+    assert tree["args"][1]["value"] == ni.restart_for(e, e["outputs"][0], 200)
+    assert conv.MEND_LONG_RESTART in (r["usage"].get("mended") or ""), r["usage"]
+    # the assistant is told how far the number may go, and that the door writes the restart
+    (term,) = [t for t in conv.understand_turn("add the ehlers super smoother, period 200", CHART)["notes"]["matched_terms"]
+               if t.get("named_indicator") == "Super Smoother"]
+    (number,) = term["numbers"]
+    assert number["max"] == 203 and number["above"].startswith("above 109, copy the tree exactly")

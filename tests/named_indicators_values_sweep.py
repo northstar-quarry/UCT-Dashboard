@@ -177,17 +177,19 @@ def twiggs_money_flow(bars, length=21):
 
 # ── (2026-12-03, checked smoothing recipes) five catalogue-only names, each from its originator's definition ──────────
 #: The SuperSmoother's running value restarts this many bars back on every bar, as the entry's text says.
-RESTART = 620                  # (door follow-ups 2026-12-03) version 2 of the entry; version 1 was 300
+RESTART = 300
 
 
 def _midpoints(bars):
     return [(b["h"] + b["l"]) / 2 for b in bars]
 
 
-def super_smoother(bars, length=10):
+def super_smoother(bars, length=10, restart=None):
     """John Ehlers' SuperSmoother ('Predictive Indicators', Code Listing 1): a1 = exp(-1.414 x 3.14159 / period);
     b1 = 2 x a1 x cos(1.414 x 180 / period, in DEGREES); c2 = b1; c3 = -a1^2; c1 = 1 - c2 - c3;
-    Filt = c1 x (close + close[1]) / 2 + c2 x Filt[1] + c3 x Filt[2]. Restarted from the close ``RESTART`` bars back."""
+    Filt = c1 x (close + close[1]) / 2 + c2 x Filt[1] + c3 x Filt[2]. Restarted from the close ``RESTART`` bars back
+    (or ``restart``: a longer period's own, door follow-ups 2026-12-03)."""
+    back = RESTART if restart is None else restart
     c = col(bars, "c")
     a1 = math.exp(-1.414 * 3.14159 / length)
     b1 = 2 * a1 * math.cos(math.radians(1.414 * 180 / length))
@@ -195,11 +197,11 @@ def super_smoother(bars, length=10):
     c1 = 1 - c2 - c3
     out = []
     for i in range(len(bars)):
-        if i < RESTART:
+        if i < back:
             out.append(NAN)
             continue
-        f1 = f2 = c[i - RESTART]
-        for j in range(i - RESTART + 1, i + 1):
+        f1 = f2 = c[i - back]
+        for j in range(i - back + 1, i + 1):
             f1, f2 = c1 * (c[j] + c[j - 1]) / 2 + c2 * f1 + c3 * f2, f1
         out.append(f1)
     return out

@@ -7069,6 +7069,50 @@ def mend_chart_symbol_reads(candidate: Any, chart: Any) -> Tuple[Any, int]:
     return (work, hits[0]) if hits[0] else (candidate, 0)
 
 
+#: ⭐⭐ (door follow-ups 2026-12-03) A CHECKED FILTER AT A LONGER PERIOD IS RESTARTED AS FAR BACK AS THAT PERIOD NEEDS.
+#: The checked Super Smoother's tree restarts 300 bars back, enough up to its entry's maximum (109). A build that copies
+#: that tree at a longer period the member asked for (up to 203: `named_indicators.LONG_RESTARTS`) would never forget
+#: its start inside 300 bars and is refused by the running-value rule. The door writes the smallest restart that settles
+#: for that period instead (`named_indicators.restart_to_write`), so the build is the same filter, checked as it then
+#: stands; every shorter period keeps the checked 300 and loses no more first bars. Only the checked tree's exact shape
+#: is touched, and only its restart.
+MEND_LONG_RESTART = "long-period-restart"
+
+
+def mend_long_restarts(candidate: Any) -> Tuple[Any, int]:
+    """``(answer, how many)``: every checked filter of `named_indicators.LONG_RESTARTS` written at a longer period with the
+    checked restart, written with the restart that period needs. The answer is returned unchanged (the same object)
+    when there is none."""
+    if not isinstance(candidate, Mapping):
+        return candidate, 0
+    rules = [(e, o) for eid, rule in named_indicators.LONG_RESTARTS.items()
+             for e in [named_indicators.entry(eid)] if e is not None
+             for o in e["outputs"] if o["key"] == rule["output"]]
+    hits = [0]
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping):
+            return node
+        out = {k: walk(v) for k, v in node.items()}
+        for e, o in rules:
+            restart = named_indicators.restart_to_write(out, e, o)
+            if restart is not None:
+                rule = named_indicators.LONG_RESTARTS[e["id"]]
+                at = out
+                for i in rule["at"][:-1]:
+                    at = at["args"][i]
+                at["args"] = list(at["args"])
+                at["args"][rule["at"][-1]] = {**at["args"][rule["at"][-1]], "value": restart}
+                hits[0] += 1
+                break
+        return out
+
+    work = walk(candidate)
+    return (work, hits[0]) if hits[0] else (candidate, 0)
+
+
 def _sym_spelling_hints(envelope: Any) -> List[str]:
     """⭐⭐ (2026-12-03, T177) For a schema refusal: the EXACT valid spelling of each ``sym`` read written with an ``@``
     pin the vocabulary does not serve, so the repair writes it rather than guessing again."""
@@ -8339,10 +8383,18 @@ def _named_term(e: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
                      "formula": named_indicators.formula_at(o["formula"], at), "tree": o["tree"]}
                     for o in e["outputs"]],
         "numbers": [{"name": p["label"], "in_the_formula": named_indicators.number_text(p["default"]),
-                     "min": p["min"], "max": p["max"], "whole_number": bool(p.get("integer"))}
+                     "min": p["min"], "max": named_indicators.param_max(e, p), "whole_number": bool(p.get("integer")),
+                     # (door follow-ups 2026-12-03) above the checked restart's reach UCT restarts it further back itself
+                     **({"above": LONG_RESTART_NOTE.format(max=named_indicators.number_text(p["max"]))}
+                        if named_indicators.param_max(e, p) != p["max"] else {})}
                     for p in e["params"]],
         "rule": NAMED_RULE,
     }
+
+
+#: What the assistant is told of a period above the checked restart's reach (`named_indicators.LONG_RESTARTS`).
+LONG_RESTART_NOTE = ("above {max}, copy the tree exactly with the member's number: the door writes the longer restart "
+                     "(how many bars back the running value starts) that number needs")
 
 
 def named_in(terms: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -8856,7 +8908,8 @@ def _alternative_problem(x: Mapping[str, Any], e: Mapping[str, Any], envelope: M
             or named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)
             or named_indicators.held([r for t in existing for r in named_readings(t)], x, inputs)):
         numbers = ", ".join(f"{p['label']} {named_indicators.number_text(p['default'])} "
-                            f"({named_indicators.number_text(p['min'])} to {named_indicators.number_text(p['max'])})"
+                            f"({named_indicators.number_text(p['min'])} to "
+                            f"{named_indicators.number_text(named_indicators.param_max(e, p))})"
                             for p in e["params"])
         return (f"the member named {e['name']}, which UCT builds to ONE checked formula, and no formula in this "
                 f"patch holds it. Copy the `tree` given for it in uct_language_notes.matched_terms exactly "
@@ -14248,6 +14301,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
+        candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -14271,6 +14325,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
             mended = list(mended) + [MEND_CHART_SYMBOL_READ]
+        if restarted:
+            mended = list(mended) + [MEND_LONG_RESTART]
         if replied:
             mended = list(mended) + [MEND_EMPTY_REPLY]
         if unheld_choices:

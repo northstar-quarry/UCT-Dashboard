@@ -1442,7 +1442,7 @@
 {"entry":"super_smoother","output":"filter","kind":"inside a larger formula","wrap":true,"expect":null,"expect_inside":{"length":10}},
 {"entry":"super_smoother","output":"filter","kind":"every parameter at another number","set":{"length":11},"expect":{"length":11}},
 {"entry":"super_smoother","output":"filter","kind":"length under its minimum","set":{"length":1},"expect":null},
-{"entry":"super_smoother","output":"filter","kind":"length over its maximum","set":{"length":204},"expect":null},
+{"entry":"super_smoother","output":"filter","kind":"length over its maximum","set":{"length":110},"expect":null},
 {"entry":"super_smoother","output":"filter","kind":"length not a whole number","set":{"length":10.5},"expect":null},
 {"entry":"super_smoother","output":"filter","kind":"length is one number in one place and another in the next","set_one":["length",0,11],"expect":null},
 {"entry":"super_smoother","output":"filter","kind":"length driven by the member's own input","series":"length","inputs":["myOwnSetting"],"expect":{"length":null}},

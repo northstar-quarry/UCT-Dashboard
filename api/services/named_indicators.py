@@ -675,8 +675,117 @@ def output_in(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
         bound: Dict[str, Any] = {}
         if _same(node, output["tree"], (), sites, params, declared, bound):
             return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
+        longer = long_restart_at(node, e, output, inputs)
+        if longer is not None:
+            return longer
         stack.extend(node.get("args") or [])
     return None
+
+
+# ── a filter restarted further back for a longer period (door follow-ups 2026-12-03) ─────────────────────────────────
+#: ⭐⭐ A RUNNING VALUE'S RESTART IS SIZED FROM ITS PERIOD WHERE ONE NUMBER CANNOT SERVE EVERY PERIOD. The checked Super
+#: Smoother restarts 300 bars back, and the longest critical period whose start fades inside that (by the door's
+#: running-value rule: `running_values.classify` at its default share, the door's ``RUNNING_VALUE_SETTLED``) is its
+#: entry's maximum, 109. A member's 150 or 200 is the SAME filter restarted further back. One restart long enough for
+#: 200 on EVERY Super Smoother would blank twice as many first bars on the common short one, so the restart is the
+#: smallest that settles for the period asked (never below the checked 300), only above the entry's maximum and only up
+#: to ``longest``. The library's format holds one tree per output, so this rule lives here: the door writes that
+#: restart into a build at a longer period (`definition_conversation.mend_long_restarts`) and holds a build to it
+#: (`long_restart_at`). The window's copy of the library does not carry it: such a line is not bound in its Inputs.
+#: ``{entry id: {output, the period's parameter, where the restart sits in the tree, the longest period}}``.
+LONG_RESTARTS: Mapping[str, Mapping[str, Any]] = {
+    "super_smoother": {"output": "filter", "param": "length", "at": (1,), "longest": 203},
+}
+
+
+def _restart_node(tree: Any, at: Sequence[int]) -> Any:
+    node = tree
+    for i in at:
+        args = node.get("args") if isinstance(node, dict) else None
+        if not isinstance(args, list) or i >= len(args):
+            return None
+        node = args[i]
+    return node
+
+
+def long_restart_rule(e: Mapping[str, Any], output: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
+    rule = LONG_RESTARTS.get(str(e.get("id")))
+    return rule if rule is not None and rule["output"] == output.get("key") else None
+
+
+def restart_for(e: Mapping[str, Any], output: Mapping[str, Any], period: Any) -> Optional[int]:
+    """The restart a build of this output at ``period`` is written with: the checked one up to the entry's maximum, the
+    smallest that settles above it (up to the rule's ``longest``), or None (no such period, or no rule)."""
+    rule = long_restart_rule(e, output)
+    if rule is None or isinstance(period, bool) or not isinstance(period, (int, float)):
+        return None
+    param = next(p for p in e["params"] if p["key"] == rule["param"])
+    base = _restart_node(output["tree"], rule["at"])["value"]
+    if param["min"] <= period <= param["max"]:
+        return base
+    if not (param["max"] < period <= rule["longest"]) or (param.get("integer") and float(period) != int(period)):
+        return None
+    from api.services import ast_budget, running_values               # noqa: PLC0415 -- the door's own rule
+    got = running_values.classify(tree_at(output, {rule["param"]: period}), cap=ast_budget.LOOKBACK_CAP[
+        ast_budget.LOOKBACK_RECURRENCE])
+    needs = got.get("needs")
+    return max(int(base), int(needs)) if isinstance(needs, int) else None
+
+
+def param_max(e: Mapping[str, Any], param: Mapping[str, Any]) -> Any:
+    """The largest number a build may give ``param``: its own maximum, or the rule's ``longest`` for the period a longer
+    restart serves (`LONG_RESTARTS`)."""
+    rule = LONG_RESTARTS.get(str(e.get("id")))
+    return rule["longest"] if rule is not None and rule["param"] == param.get("key") else param["max"]
+
+
+def restart_to_write(node: Any, e: Mapping[str, Any], output: Mapping[str, Any]) -> Optional[int]:
+    """For ``node`` written as this output's checked tree (its checked restart) at a period above the entry's maximum and
+    up to the rule's ``longest``: the restart that period needs (`restart_for`), else None."""
+    rule = long_restart_rule(e, output)
+    if rule is None or not isinstance(node, dict) or node.get("type") != output["tree"].get("type") \
+            or node.get("name") != output["tree"].get("name"):
+        return None
+    lib_restart = _restart_node(output["tree"], rule["at"])
+    here = _restart_node(node, rule["at"])
+    if not (isinstance(here, dict) and here.get("type") == "num" and here.get("value") == lib_restart["value"]):
+        return None
+    params = {p["key"]: (dict(p, max=rule["longest"]) if p["key"] == rule["param"] else p) for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if not _same(node, output["tree"], (), sites, params, frozenset(), bound):
+        return None
+    kind, period = bound.get(rule["param"], (None, None))
+    need = restart_for(e, output, period) if kind == "num" else None
+    return need if need is not None and need != lib_restart["value"] else None
+
+
+def long_restart_at(node: Any, e: Mapping[str, Any], output: Mapping[str, Any],
+                    inputs: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+    """Is ``node`` this output at a period above the entry's maximum (up to the rule's ``longest``), restarted at least as
+    far back as that period needs (`restart_for`) and no further than the recurrence class's lookback cap? Its numbers
+    as `output_at` gives them, or None. A period a member's setting drives is never one: no restart is sized from it."""
+    rule = long_restart_rule(e, output)
+    lib_restart = _restart_node(output["tree"], rule["at"]) if rule is not None else None
+    here = _restart_node(node, rule["at"]) if rule is not None else None
+    if not (isinstance(here, dict) and here.get("type") == "num" and isinstance(here.get("value"), int)
+            and not isinstance(here.get("value"), bool) and here.get("value") != lib_restart["value"]):
+        return None
+    probe = json.loads(json.dumps(node))
+    _restart_node(probe, rule["at"])["value"] = lib_restart["value"]
+    params = {p["key"]: (dict(p, max=rule["longest"]) if p["key"] == rule["param"] else p) for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if not _same(probe, output["tree"], (), sites, params, frozenset(inputs), bound):
+        return None
+    kind, period = bound.get(rule["param"], (None, None))
+    need = restart_for(e, output, period) if kind == "num" else None
+    from api.services import ast_budget                                # noqa: PLC0415
+    top = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_RECURRENCE]
+    # (a period at or under the entry's maximum gets the checked restart from `restart_for`, which `here` is not)
+    if need is None or need == lib_restart["value"] or not (need <= here["value"] < top):
+        return None
+    return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
 
 
 def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
@@ -694,7 +803,7 @@ def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
     bound: Dict[str, Any] = {}
     if _same(tree, output["tree"], (), sites, params, frozenset(inputs), bound):
         return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
-    return None
+    return long_restart_at(tree, e, output, inputs)
 
 
 def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
@@ -746,6 +855,8 @@ def whole_output(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = (), ta
         bound: Dict[str, Any] = {}
         if _same(tree, o["tree"], (), sites, params, frozenset(inputs), bound):
             found.append((o, {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}))
+        elif long_restart_at(tree, e, o, inputs) is not None:
+            found.append((o, long_restart_at(tree, e, o, inputs)))
     if len(found) > 1 and not ribbon:
         return None
     return bind(e, found, taken)

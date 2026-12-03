@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother restarts 620 bars back so periods up to its derived 203 build (DF-5); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14).",
+ "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother keeps its checked 300-bar restart up to the derived 109 and is restarted only as far back as a longer period (up to 203) needs, written by the door (DF-5, DF-15..18); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14).",
  "mutants": [
   {
    "id": "DF-1",
@@ -40,12 +40,12 @@
   },
   {
    "id": "DF-5",
-   "mutant": "the Super Smoother goes back to its version-1 restart",
-   "file": "api/data/named_indicators.json",
-   "from": "\"value\": 620\n",
-   "to": "\"value\": 300\n",
-   "rail": "python -m pytest tests/test_named_indicators.py -q -p no:cacheprovider -k \"super_smoothers_longest or validity_range\"",
-   "expectRed": "test_the_super_smoothers_longest_period_is_the_longest_its_restart_settles"
+   "mutant": "the door never writes the longer restart (a Super Smoother 200 is refused again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        candidate, restarted = mend_long_restarts(candidate)",
+   "to": "        candidate, restarted = candidate, 0",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_AT_THE_DOOR_a_super_smoother_200_is_built_in_one_call"
   },
   {
    "id": "DF-6",
@@ -127,6 +127,42 @@
    "to": "                  \"too, where they are on\")",
    "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
    "expectRed": "test_TRUTH_email_push_and_browser_notifications_ARE_alert_channels_so_they_are_never_declined"
+  },
+  {
+   "id": "DF-15",
+   "mutant": "a long period is restarted further back than it needs (every long one at 620)",
+   "file": "api/services/named_indicators.py",
+   "from": "    return max(int(base), int(needs)) if isinstance(needs, int) else None",
+   "to": "    return max(int(base), 620) if isinstance(needs, int) else None",
+   "rail": "python -m pytest tests/test_named_indicators.py -q -p no:cacheprovider -k \"super_smoothers_restart or validity_range\"",
+   "expectRed": "test_the_super_smoothers_restart_is_the_checked_one_up_to_its_reach_and_the_smallest_that_settles_above"
+  },
+  {
+   "id": "DF-16",
+   "mutant": "a short period gets the longer restart too",
+   "file": "api/services/named_indicators.py",
+   "from": "    if param[\"min\"] <= period <= param[\"max\"]:\n        return base",
+   "to": "    if False:\n        return base",
+   "rail": "python -m pytest tests/test_named_indicators.py -q -p no:cacheprovider -k \"super_smoothers_restart or validity_range\"",
+   "expectRed": "test_the_super_smoothers_restart_is_the_checked_one_up_to_its_reach_and_the_smallest_that_settles_above"
+  },
+  {
+   "id": "DF-17",
+   "mutant": "a long build restarted too short for its period is held as the checked formula",
+   "file": "api/services/named_indicators.py",
+   "from": "    if need is None or need == lib_restart[\"value\"] or not (need <= here[\"value\"] < top):",
+   "to": "    if need is None or need == lib_restart[\"value\"] or not (here[\"value\"] < top):",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_CONTROL_a_long_super_smoother_restarted_too_short_or_past_its_longest_period_is_refused"
+  },
+  {
+   "id": "DF-18",
+   "mutant": "the longest period offered is the checked one (no longer period builds)",
+   "file": "api/services/named_indicators.py",
+   "from": "    \"super_smoother\": {\"output\": \"filter\", \"param\": \"length\", \"at\": (1,), \"longest\": 203},",
+   "to": "    \"super_smoother\": {\"output\": \"filter\", \"param\": \"length\", \"at\": (1,), \"longest\": 109},",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_the_super_smoother_at_a_long_period_is_restarted_as_far_back_as_it_needs"
   }
  ]
 }
