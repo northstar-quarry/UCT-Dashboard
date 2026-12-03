@@ -33,27 +33,27 @@
    "id": "YN-4",
    "mutant": "a latch (a running value of yes/no steps) is called a number",
    "file": "api/services/definition_conversation.py",
-   "from": "    if isinstance(rec, Mapping) and isinstance(rec.get(\"seed\"), int) and isinstance(rec.get(\"body\"), int):\n",
-   "to": "    if False:\n",
-   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table\"",
+   "from": "            if all(scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in (rec[\"seed\"], rec[\"body\"])):\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table or test_REVIEW_F1_CONTROL\"",
    "expectRed": "tree11"
   },
   {
    "id": "YN-5",
-   "mutant": "a member's setting read by its key is called a number",
+   "mutant": "a member's setting or another output read by its key is typed as a number",
    "file": "api/services/definition_conversation.py",
-   "from": "            return True                            # a setting, another output, a running value's own `self`\n",
-   "to": "            pass\n",
-   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table\"",
+   "from": "    if kind == \"series\" and not any(node.get(\"name\") in (ast_table.TABLE.get(section) or {})\n",
+   "to": "    if False and not any(node.get(\"name\") in (ast_table.TABLE.get(section) or {})\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table or test_REVIEW_F1_CONTROL\"",
    "expectRed": "tree4"
   },
   {
    "id": "YN-6",
-   "mutant": "a UCT data read (a screener 1/0 flag) is called a number",
+   "mutant": "a UCT data read (a screener 1/0 flag) is typed as a number",
    "file": "api/services/definition_conversation.py",
-   "from": "        return True                                # a UCT data read (`_scope_peeled` stops there); a text question\n",
-   "to": "        return not isinstance(inner, Mapping)\n",
-   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table\"",
+   "from": "    if kind == \"sym\" and (node.get(\"value\") in formula_data_reads() or _own_ticker(node.get(\"value\"))):\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_CONTROL_a_yes_no_by_the_table or test_REVIEW_F1_CONTROL\"",
    "expectRed": "tree5"
   },
   {
@@ -181,6 +181,33 @@
    "to": "        if True:\n            result = with_held_data_said(result)",
    "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"test_the_door_says_it_is_theirs\"",
    "expectRed": "Composite Rating"
+  },
+  {
+   "id": "YN-9",
+   "mutant": "a colour state's condition is never typed",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if \".states[\" in where and _surely_a_number(tree):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_REVIEW_F3\"",
+   "expectRed": "test_REVIEW_F3"
+  },
+  {
+   "id": "YN-10",
+   "mutant": "0 / 0 (the blank) is typed as a number inside a choice",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if kind == \"op\" and node.get(\"name\") == \"/\" and len(args) == 2 and all(\n",
+   "to": "    if False and all(\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_REVIEW_F1_CONTROL\"",
+   "expectRed": "tree4"
+  },
+  {
+   "id": "PIN-6",
+   "mutant": "another symbol's unserved pin is handed the chart's own spelling again",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"`unsupported`\" + (f\"; if the chart's own read was meant, {plain}\" if value != value.upper() else \"\"))",
+   "to": "\"`unsupported`\" + f\"; if the chart's own read was meant, {plain}\")",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_THE_REPAIR_says_another_symbols\"",
+   "expectRed": "test_THE_REPAIR_says_another_symbols"
   }
  ]
 }

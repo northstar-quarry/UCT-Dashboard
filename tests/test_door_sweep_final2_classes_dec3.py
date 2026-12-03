@@ -93,6 +93,51 @@ def test_CONTROL_a_yes_no_by_the_table_a_setting_a_data_flag_and_a_latch_pass(tr
     assert refused_by(dc.check_yes_no_conditions, one("Signal", tree)) is None, tree
 
 
+UP = op(">", S("close"), S("open"))
+#: a running value's own name, with its keys in the other order (a model's JSON keeps no key order)
+SELF_REORDERED = {"name": "self", "type": "series"}
+
+
+@pytest.mark.parametrize("tree", [
+    op("&&", op("?:", S("useFilter"), S("trendOk"), N(1)), UP),                    # an output read by its key, or 1
+    op("&&", op("?:", S("useWeekly"), S("weeklySig"), S("dailySig")), UP),          # one of two outputs by a setting
+    op("&&", op("?:", S("useStage"), {"type": "sym", "value": "SCR:STAGE2", "args": [S("close")]}, N(1)), UP),
+    op("&&", op("?:", S("useA"), S("flagB"), N(1)), UP),                            # a setting's own 0/1
+    op("&&", op("?:", op(">", S("volume"), N(0)), call("crossOver", S("close"), call("sma", S("close"), N(20))),
+                op("/", N(0), N(0))), UP),                                          # a cross, else blank
+    op("&&", call("accum", N(0), op("?:", RS_HIGH, N(1), op("?:", op("<", S("close"), H52), N(0), SELF_REORDERED)),
+                  N(300)), UP),                                                     # the latch, keys reordered
+])
+def test_REVIEW_F1_CONTROL_a_choice_between_untyped_leaves_passes_as_each_leaf_does_alone(tree):
+    """(review of #3809, F1) a leaf no table can type is a 0/1 to the resolver wherever it sits: inside a ?: under &&
+    exactly as bare."""
+    assert refused_by(dc.check_yes_no_conditions, one("Signal", tree)) is None, tree
+
+
+@pytest.mark.parametrize("tree", [
+    op("&&", op("?:", S("useA"), call("barssince", RS_HIGH, N(5)), N(1)), UP),      # a count in one arm
+    op("&&", op("?:", S("useA"), S("close"), N(1)), UP),                            # a price in one arm
+    op("&&", op("?:", S("useA"), op("-", S("close"), S("open")), N(1)), UP),        # arithmetic in one arm
+    op("&&", call("accum", N(0), op("+", S("self"), N(1)), N(300)), UP),            # a running COUNT is no latch
+])
+def test_REVIEW_F1_a_number_in_any_arm_is_still_refused(tree):
+    got = refused_by(dc.check_yes_no_conditions, one("Signal", tree))
+    assert got is not None and got.gate == GATE, tree
+
+
+def _coloured(when):
+    return patch(create([{"key": "line", "label": "Line", "tree": call("sma", S("close"), N(20))}]),
+                 {"op": "set_color_states", "output": "line", "states": [{"when": when, "color": "#089981"}],
+                  "otherwise": "#f23645"})
+
+
+def test_REVIEW_F3_a_colour_state_drawn_on_a_number_is_refused_and_on_an_output_key_is_not():
+    got = refused_by(dc.check_yes_no_conditions, _coloured(op("-", S("close"), S("open"))))
+    assert got is not None and got.gate == GATE and "colour state" in got.detail
+    assert refused_by(dc.check_yes_no_conditions, _coloured(S("bullish"))) is None          # another output, by key
+    assert refused_by(dc.check_yes_no_conditions, _coloured(UP)) is None                    # a comparison
+
+
 def test_a_marker_or_a_yes_no_alert_on_a_count_is_refused_and_on_a_pivot_price_is_not():
     count = call("barssince", RS_HIGH, N(5))
     got = refused_by(dc.check_yes_no_conditions, patch(create([{"key": "sig", "label": "S", "tree": count}]), marker("sig")))
@@ -229,11 +274,27 @@ def test_CONTROL_another_symbol_a_valid_pin_and_the_journal_form_are_left_as_wri
     assert n == 0 and mended is envelope
 
 
-def test_THE_REPAIR_names_the_exact_spelling_on_a_schema_refusal():
+def test_THE_REPAIR_says_another_symbols_read_is_not_served_and_never_offers_the_charts_own():
+    """(review of #3809, F4) an NVDA pin on an AAPL chart is told it is not served, never handed AAPL's spelling (which
+    would build AAPL's ratio under an NVDA label)."""
     with pytest.raises(dc._Refused) as caught:
         dc.check_envelope(_ratio_patch("EV-FOR-D0@NVDA"), 0, None)
     assert caught.value.gate == "envelope:schema"
-    assert "sym('EV-FOR-D0', close)" in caught.value.detail and "of another symbol (NVDA) is not served" in caught.value.detail
+    assert "of another symbol (NVDA) is not served" in caught.value.detail
+    assert "do not substitute the chart's symbol" in caught.value.detail
+    assert "sym('EV-FOR-D0', close)" not in caught.value.detail
+
+
+def test_THE_REPAIR_names_the_plain_spelling_for_a_pin_written_in_the_wrong_case():
+    with pytest.raises(dc._Refused) as caught:
+        dc.check_envelope(_ratio_patch("ev-for-d0@aapl"), 0, None)
+    assert caught.value.gate == "envelope:schema" and "sym('EV-FOR-D0', close)" in caught.value.detail
+
+
+def test_THE_REPAIR_names_the_symbol_spelling_of_a_read_served_for_another_symbol():
+    with pytest.raises(dc._Refused) as caught:
+        dc.check_envelope(_ratio_patch("EV-FRA-D0@nvda"), 0, None)
+    assert "EV-FRA-D0@<SYMBOL> in capitals" in caught.value.detail and "sym('EV-FRA-D0', close)" in caught.value.detail
 
 
 def test_THE_MEMBER_never_reads_the_plumbings_change_format():

@@ -4765,41 +4765,58 @@ def _scope_peeled(node: Any) -> Any:
     return node
 
 
+#: The leaf a tree the table cannot type is read as before the table's resolver is asked: a 0/1, so it never decides.
+_UNTYPED_LEAF = {"type": "num", "value": 1}
+
+
+def _typed_for_yes_no(node: Any) -> Any:
+    """``node`` with every leaf NO TABLE CAN TYPE written as a 0/1, so the table's resolver judges only what it types.
+
+    ⭐⭐ (review of #3809, F1) The untyped leaves: a series no section of the table names (a member's setting, another
+    output read by its key, a running value's own ``self``), a UCT data read or a member's journal series (the
+    vocabulary carries no kind; a screener flag is 1 / 0), ``0 / 0`` (the language's blank), a node of a kind the
+    resolver does not read (a text question), and a running value whose start and step are yes/no (a latch: its own
+    previous value counted as a yes/no) or one of several running values (its state is not typed here). Judged as a
+    whole tree, so ``(useFilter ? trendOk : 1) && x`` passes exactly as a bare ``trendOk && x`` does."""
+    from api.services import ast_table, scan_definition
+    if not isinstance(node, Mapping):
+        return node
+    kind = node.get("type")
+    args = node.get("args") if isinstance(node.get("args"), list) else []
+    if kind == "sym" and (node.get("value") in formula_data_reads() or _own_ticker(node.get("value"))):
+        return _UNTYPED_LEAF
+    if kind not in ("num", "series", "op", "call", "offset") + SCOPE_NODES:
+        return _UNTYPED_LEAF
+    if kind == "series" and not any(node.get("name") in (ast_table.TABLE.get(section) or {})
+                                    for section in ("series", ast_table.CLOCK_SECTION, ast_table.SCALARS_SECTION)):
+        return _UNTYPED_LEAF
+    if kind == "op" and node.get("name") == "/" and len(args) == 2 and all(
+            isinstance(a, Mapping) and a.get("type") == "num" and a.get("value") == 0 for a in args):
+        return _UNTYPED_LEAF
+    typed = [_typed_for_yes_no(a) for a in args]
+    if kind == "call":
+        spec = (ast_table.TABLE.get("functions") or {}).get(node.get("name")) or {}
+        if spec.get("multiState"):
+            return _UNTYPED_LEAF
+        rec = spec.get("recurrence")
+        if isinstance(rec, Mapping) and isinstance(rec.get("seed"), int) and isinstance(rec.get("body"), int) \
+                and max(rec["seed"], rec["body"]) < len(typed):
+            # ⭐ A RUNNING VALUE IS A YES/NO WHEN IT STARTS AS ONE AND EACH BAR'S STEP IS ONE (its own `self` is already a
+            # 0/1 above): `accum(0, up ? 1 : (down ? 0 : self), n)` is the latch a trader calls "in a long"
+            if all(scan_definition.is_boolean_tree(typed[i], ast_table.TABLE) for i in (rec["seed"], rec["body"])):
+                return _UNTYPED_LEAF
+    return {**node, "args": typed} if args else node
+
+
 def _may_be_yes_no(node: Any) -> bool:
     """Could ``node`` be a yes/no (0/1) column? ⛔ ASKED OF THE FORMULA TABLE'S ONE ``yields`` RESOLVER
     (``scan_definition.is_boolean_tree``: comparisons, crosses, ``rising`` / ``falling`` / ``na``, a 0/1 literal, a
-    ``cond ? 1 : 0``), never re-derived here. What no table can type passes: a member's setting or another output read
-    by its name (a 0/1 switch is a setting), and a UCT data read (the vocabulary carries no kind, and a screener flag is
-    1 / 0). A tree the resolver cannot read is the schema's and the scope checks' to refuse: it passes here."""
+    ``cond ? 1 : 0``), never re-derived here, over the tree with every leaf no table can type read as a 0/1
+    (``_typed_for_yes_no``): what no table can type passes. A tree the resolver cannot read is the schema's and the
+    scope checks' to refuse: it passes here."""
     from api.services import ast_table, scan_definition
-    inner = _scope_peeled(node)
-    if not isinstance(inner, Mapping) or inner.get("type") not in ("num", "series", "op", "call"):
-        return True                                # a UCT data read (`_scope_peeled` stops there); a text question
-    if inner.get("type") == "series":
-        name = inner.get("name")
-        if not any(name in (ast_table.TABLE.get(section) or {})
-                   for section in ("series", ast_table.CLOCK_SECTION, ast_table.SCALARS_SECTION)):
-            return True                            # a setting, another output, a running value's own `self`
-    if inner.get("type") == "op" and inner.get("name") == "/" and all(
-            isinstance(a, Mapping) and a.get("type") == "num" and a.get("value") == 0 for a in inner.get("args") or ()):
-        return True                                # 0 / 0: the language's blank, never a number
-    spec = ((ast_table.TABLE.get("functions") or {}).get(inner.get("name")) or {}) if inner.get("type") == "call" else {}
-    if spec.get("multiState"):
-        return True                                # one of several running values: its state is not typed here
-    rec = spec.get("recurrence")
-    if isinstance(rec, Mapping) and isinstance(rec.get("seed"), int) and isinstance(rec.get("body"), int):
-        # ⭐ A RUNNING VALUE IS A YES/NO WHEN IT STARTS AS ONE AND EACH BAR'S STEP IS ONE, its own previous value counted
-        # as a yes/no: `accum(0, up ? 1 : (down ? 0 : self), n)` is the latch a trader calls "in a long". The table's
-        # resolver is asked, with the value's own name read as a 0/1.
-        args = inner.get("args") if isinstance(inner.get("args"), list) else []
-        if max(rec["seed"], rec["body"]) >= len(args):
-            return True
-        own = rec.get("binds") or "self"
-        body = json.loads(json.dumps(args[rec["body"]]).replace(
-            json.dumps({"type": "series", "name": own}), json.dumps({"type": "num", "value": 1})))
-        return _may_be_yes_no(args[rec["seed"]]) and _may_be_yes_no(body)
     try:
-        return bool(scan_definition.is_boolean_tree(node, ast_table.TABLE))
+        return bool(scan_definition.is_boolean_tree(_typed_for_yes_no(node), ast_table.TABLE))
     except Exception:                              # noqa: BLE001 -- not a canonical tree: refused elsewhere, by name
         return True
 
@@ -6880,11 +6897,18 @@ def _sym_spelling_hints(envelope: Any) -> List[str]:
             if parts is None or value in data or not dict.__contains__(data, parts[0]):
                 continue
             base = parts[0]
-            other = (f"another symbol's is spelled {base}@<SYMBOL>, e.g. {base}@NVDA"
-                     if (dict.get(data, base) or {}).get("otherSymbol") is True
-                     else (other_symbol_read_refusal(value) or f"{base} is served for the chart's own symbol only"))
-            hint = (f"sym {value!r} is not a spelling: the chart's own symbol's read is written sym('{base}', close), "
-                    f"with no @ (every read is already the chart's own symbol's); {other}")
+            plain = (f"the chart's own symbol's read is written sym('{base}', close), with no @ (every read is already "
+                     "the chart's own symbol's)")
+            if (dict.get(data, base) or {}).get("otherSymbol") is True:
+                hint = (f"sym {value!r} is not a spelling: {plain}; another symbol's is spelled {base}@<SYMBOL> in "
+                        f"capitals, e.g. {base}@NVDA")
+            else:
+                # ⭐⭐ (review of #3809, F4) ANOTHER SYMBOL'S read that is not served is said as exactly that, and the chart's
+                # own read is never offered in its place (an NVDA label over AAPL's ratio); a spelling in the wrong
+                # case is the one that may mean the chart's own read
+                hint = (f"sym {value!r}: {other_symbol_read_refusal(value) or base + ' is served for the chart' + chr(39) + 's own symbol only'}"
+                        "; do not substitute the chart's symbol: build without it and say so in `reply`, or answer "
+                        "`unsupported`" + (f"; if the chart's own read was meant, {plain}" if value != value.upper() else ""))
             if hint not in hints:
                 hints.append(hint)
     return hints
