@@ -315,8 +315,10 @@ def test_GAP2_a_function_handing_back_a_number_is_still_refused(tree):
 @pytest.mark.parametrize("ticker", ["EV-FOR-D0", "COT:A6:COMM", "FRED:BAMLC0A0CM", "ECON:USCORECPINSA", "SCR:BETA"])
 def test_GAP3_a_bare_numeric_data_read_is_refused(ticker):
     """(review of #3809, gap 3) every data read was a 0/1 to the resolver: ``sym('EV-FOR-D0', close) && close > open``
-    passed. Only a screener read may be a 1 / 0 flag, typed by the table's own column (``SCR:BETA`` is a number)."""
+    passed. Only a screener read (typed by the table's own column: ``SCR:BETA`` is a number) or a financial read whose
+    catalog unit is a flag may be a 1 / 0."""
     assert ticker in dc.formula_data_reads()
+    assert dc._catalog_field_unit(dc.formula_data_reads()[ticker].get("field")) != dc.FLAG_UNIT
     got = refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", _dr(ticker), UP)))
     assert got is not None and got.gate == GATE, ticker
     # CONTROL: the comparison the words mean passes
@@ -324,8 +326,9 @@ def test_GAP3_a_bare_numeric_data_read_is_refused(ticker):
 
 
 @pytest.mark.parametrize("ticker", ["SCR:STAGE2", "SCR:STAGE4", "SCR:PATTERN_ENGINE_VCP", "SCR:INDEX_SP500",
-                                    "MY:OWN_ENTRIES"])
+                                    "MY:OWN_ENTRIES", "EV-FUM-D0"])
 def test_GAP3_CONTROL_a_screener_flag_and_a_journal_series_pass(ticker):
+    """(review of #3816, F1) and ``EV-FUM-D0``, the UCT 20 membership: a financial read whose catalog unit is a flag."""
     assert refused_by(dc.check_yes_no_conditions, one("Signal", op("&&", _dr(ticker), UP))) is None, ticker
 
 

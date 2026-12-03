@@ -4859,18 +4859,33 @@ def _data_read_typed(value: Any) -> Any:
     left untyped. A screener read
     (``SCREENER_READ_FAMILY``) is its column as the table's ``scalars`` section types it (``SCR:PATTERN_ENGINE_VCP``: a
     yes/no; ``SCR:BETA``: a number), and untyped where the section names no such column (``SCR:STAGE2``, a 1 / 0 flag not
-    yet promoted there). Every other read (an event's value, a COT position, a FRED or economic series, a breadth
-    count) is a NUMBER: ``sym('EV-FOR-D0', close) && x`` is YES on every bar the read is not 0."""
+    yet promoted there). A financial read whose catalog field is a 1 / 0 flag (``pineDataCatalog.json``'s own
+    ``unit: "flag"``: ``EV-FUM-D0``, the UCT 20 membership) is a yes/no (review of #3816, F1). Every other read (an
+    event's value, a COT position, a FRED or economic series, a breadth count) is a NUMBER:
+    ``sym('EV-FOR-D0', close) && x`` is YES on every bar the read is not 0."""
     from api.services import ast_table
     entry = formula_data_reads().get(value)
     if not isinstance(entry, Mapping):
         return _UNTYPED_LEAF
+    if entry.get("family") == "financial" and _catalog_field_unit(entry.get("field")) == FLAG_UNIT:
+        return _UNTYPED_LEAF                   # a 1 / 0 flag by the catalog's own unit
     if entry.get("family") != SCREENER_READ_FAMILY:
         return _NUMBER_LEAF
     field = entry.get("field")
     if isinstance(field, str) and field in (ast_table.TABLE.get(ast_table.SCALARS_SECTION) or {}):
         return {"type": "series", "name": field}
     return _UNTYPED_LEAF
+
+
+#: The catalog unit of a financial field that is a 1 / 0 flag (``pineDataCatalog.json``: ``UCT_UCT20_MEMBER``).
+FLAG_UNIT = "flag"
+
+
+def _catalog_field_unit(field: Any) -> Optional[str]:
+    """The ``unit`` ``pineDataCatalog.json``'s financial family gives ``field``, or None."""
+    from api.services import pine_data_catalog as cat
+    spec = (((cat.families().get("financial") or {}).get("fields") or {}).get(field) or {}) if isinstance(field, str) else {}
+    return spec.get("unit") if isinstance(spec, Mapping) else None
 
 
 def _setting_keys(envelope: Mapping[str, Any], view: Any) -> set:

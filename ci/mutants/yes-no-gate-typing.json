@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "The yes/no gate's typing (review of #3809): an output read by its key is typed as the tree it names (this change's, then the view's; a visited set stops a cycle, a cap the length; a setting stays untyped), a function handing back one of its yes/no values (nz, max, min, valuewhen, valuewhenOccurrence, boolNaWithheld, by the table's argRoles) is a yes/no, and a data read is typed by the vocabulary (a screener read by the table's own column; every other family a number; a read the vocabulary does not hold, untyped). Every rule, broken once, must turn its rail red; the controls (yes/no keys, settings, screener flags, journal series, latches) must stay green.",
+ "about": "The yes/no gate's typing (review of #3809): an output read by its key is typed as the tree it names (this change's, then the view's; a visited set stops a cycle, a cap the length; a setting stays untyped), a function handing back one of its yes/no values (nz, max, min, valuewhen, valuewhenOccurrence, boolNaWithheld, by the table's argRoles) is a yes/no, and a data read is typed by the vocabulary (a screener read by the table's own column; a financial read whose catalog unit is a flag, a yes/no; every other family a number; a read the vocabulary does not hold, untyped). Every rule, broken once, must turn its rail red; the controls (yes/no keys, settings, screener flags, journal series, latches) must stay green.",
  "mutants": [
   {
    "id": "YT-1",
@@ -181,6 +181,15 @@
    "to": "    for key, tree in _authored_output_trees(envelope).items():\n",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_the_view_reaches_the_gate or test_GAP1_a_marker_or_a_colour_state\"",
    "expectRed": "test_AT_THE_DOOR_the_view_reaches_the_gate"
+  },
+  {
+   "id": "YT-21",
+   "mutant": "a financial read whose catalog unit is a flag (EV-FUM-D0, the UCT 20 membership) is typed as a number (review of #3816, F1)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if entry.get(\"family\") == \"financial\" and _catalog_field_unit(entry.get(\"field\")) == FLAG_UNIT:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_GAP3_CONTROL\"",
+   "expectRed": "EV-FUM-D0"
   }
  ]
 }
