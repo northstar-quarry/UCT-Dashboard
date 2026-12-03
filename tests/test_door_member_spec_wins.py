@@ -311,7 +311,8 @@ def _lands_unchanged(answer, words):
 
 @pytest.mark.parametrize("words", [H1, "the trend template plus RSI above 60 and volume above its 20-day average",
                                    "trend template, along with: 1) RSI above 60 2) volume up", H3,
-                                   "- the trend template\n- RSI above 60"])
+                                   "- the trend template\n- RSI above 60",
+                                   "build UCT's trend template. My extra rules: 1) RSI above 60 2) volume above 20 days"])
 def test_REVIEW_H1_H3_a_house_ask_beside_a_list_keeps_every_house_condition(words):
     assert spec.house_version_asked(words, TEMPLATE) and not spec.own_list(words, TEMPLATE)
     _lands_unchanged(template(_all(P + [RSI60, VOL20])), words)
