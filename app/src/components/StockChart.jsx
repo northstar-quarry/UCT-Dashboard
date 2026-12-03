@@ -1974,6 +1974,7 @@ import { parseTf, tfLabel } from './chart/timeframes'
 import { bucketEventDate, barLookupFor } from './chart/eventBarLookup'
 import { _hollowFill, installNetChangePaint } from './chart/netChangePaint'
 import { barsRenderPlan, appendSeriesOps, lwcSafePoint, lwcSafeData } from './chart/renderPlan'
+import { optionsCovered, applyChangedOptions, mustApply } from './chart/optionsCovered'
 import { settleBoardReady } from './chart/metaSettleGuard'
 import ChartSkeleton from './chart/ChartSkeleton'
 import { normalizeToPctChange } from './chart/comparisonUtils'
@@ -13106,11 +13107,21 @@ function StockChartBody({
       // for the identical reason: the member's gesture already placed the candles
       // and this pass must not re-place them. See `_pinOwnsMargins`.
       const { scaleMargins: _sm, ...psSafe } = chartOpts.rightPriceScale
-      chart.applyOptions({
+      const _wantOpts = {
         ...chartOpts,
         rightPriceScale: _pinOwnsMargins ? psSafe : chartOpts.rightPriceScale,
         timeScale: tsSafe,
-      })
+      }
+      // ⚡ (2026-12-02, rig 46990435020) ...ONLY WHEN THE LIBRARY DOES NOT ALREADY HOLD THEM (chart/optionsCovered.js).
+      // `applyOptions` is a full invalidation (every pane, both axes, the axis-width measure): a pass that changed no
+      // option (a 'noop' pass, a hidden layer re-rendered) redrew the whole chart for nothing. Compared with the
+      // library's LIVE options (the scales' own, which a price-axis drag or the library moves), so anything changed
+      // since is applied again exactly as before; a read that fails applies.
+      let _held = null
+      try {
+        _held = { ...chart.options(), rightPriceScale: chart.priceScale('right').options(), timeScale: chart.timeScale().options() }
+      } catch { _held = null }
+      if (!_held || mustApply(_wantOpts) || !optionsCovered(_held, _wantOpts)) chart.applyOptions(_wantOpts)
     }
 
     // ── Symbol watermark (custom v5 pane primitive, behind series) ──
@@ -14105,7 +14116,9 @@ function StockChartBody({
     // rule above would hold on the update path and be undone one block later.
     if (!vertMarginsRef.current && !_pinOwnsMargins) {
       try {
-        mainPriceScale()?.applyOptions({
+        // (2026-12-02) only when the scale does not already hold them: a re-assert of the same margins invalidates the
+        // whole chart (chart/optionsCovered.js; compared with the scale's LIVE options, so a drag is still undone here)
+        applyChangedOptions(mainPriceScale(), {
           scaleMargins: _mainMargins(
             paneLayout, priceScaleTopMargin,
             _priceBottomOverride,

@@ -10,6 +10,7 @@
 // and be MISSING from every branded export — visible-but-unexportable is the
 // failure this file exists to avoid.
 
+import { handedMemo } from './optionsCovered'
 import { GOLD } from './signatureData'
 
 const BASE_ALPHA = 0.10   // every zone
@@ -74,6 +75,8 @@ export function createLevelZonesPrimitive(initial = {}) {
     topAlpha: initial.topAlpha ?? TOP_ALPHA,
   }
   let series = null
+  // ⚡ (2026-12-02) a setter handed what it already holds asks for no frame (chart/optionsCovered.js handedMemo)
+  const memo = handedMemo()
   let requestUpdate = null
 
   // Fill styles are built ONCE per options change, not per rect per frame — the
@@ -133,7 +136,7 @@ export function createLevelZonesPrimitive(initial = {}) {
 
   return {
     primitive,
-    setZones(next) { zones = Array.isArray(next) ? next : []; redraw() },
-    setOptions(patch) { opts = { ...opts, ...patch }; recolor(); redraw() },
+    setZones(next) { if (memo.same('zones', Array.isArray(next) ? next : [])) return; zones = Array.isArray(next) ? next : []; redraw() },
+    setOptions(patch) { if (memo.samePatch(patch)) return; opts = { ...opts, ...patch }; recolor(); redraw() },
   }
 }
