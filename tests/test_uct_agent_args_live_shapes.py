@@ -426,3 +426,26 @@ def test_indicator_alert_malformed_settings_are_refused_never_guessed(bad):
     args = {**IA_OLD, "chartOnly": None, "settings": bad}
     assert not turn.args_match(cap(IA)["args"], args)
     refuses(IA, json.dumps(args))
+
+
+def _v2_state(cap_):
+    """The fields turn_v2._prepare reads, as turn_v2's own state builder sets them (one capability, one valid ref)."""
+    from api.services.uct_agent import turn_v2
+    return {"caps": {cap_["name"]: cap_}, "guarded": {cap_["name"]}, "valid_refs": {"x1"}, "aliases": set(), "round": 0,
+            "steps": [], "researched": False, "tools_mode": "full", "usage": {"rails": turn_v2.new_rails()}}
+
+
+def test_indicator_alert_old_arg_shape_through_turn_v2_prepare_is_filled_to_nulls_and_accepted():
+    from api.services.uct_agent import turn_v2
+    c = cap(IA)
+    state = _v2_state(c)
+    use = {"id": "tu_1", "name": turn_v2.tool_name(IA), "input": {"target": "x1", "args": dict(IA_OLD)}}
+    item = turn_v2._prepare(state, use, meter=None)
+    assert item[0] == "step", item
+    step = item[3]
+    assert step["args"] == {**IA_OLD, "chartOnly": None, "settings": None}
+    assert step["action"] == IA and step["mode"] == "propose"
+    assert state["usage"]["rails"]["args_refused"] == 0
+    # the same path still refuses a malformed settings item (the fill never makes up a value)
+    bad = {"id": "tu_2", "name": turn_v2.tool_name(IA), "input": {"target": "x1", "args": {**IA_OLD, "chartOnly": None, "settings": [{"key": "period"}]}}}
+    assert turn_v2._prepare(_v2_state(c), bad, meter=None)[0] == "result"
