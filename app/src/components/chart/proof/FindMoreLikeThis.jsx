@@ -118,8 +118,13 @@ export default function FindMoreLikeThis({ defId, fetcher = null }) {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ output, on }),
       })
-      const body = await r.json().catch(() => null)
+      // ⛔ (TERM-033, 2026-12-02) the body is read as a tagged outcome: an unreadable SUCCESS is not "no signals marked"
+      // (before, `r.json().catch(() => null)` set the panel's data to null and every output drew as off)
+      let body = null
+      let unread = false
+      try { body = await r.json() } catch { unread = true }
       if (!r.ok) setError((body && body.detail && body.detail.why) || `the server answered ${r.status}`)
+      else if (unread) setError('the change was sent, but its answer could not be read; close and open this to see where it stands')
       else { setData(body); setError(null) }
     } catch (e) {
       setError(String((e && e.message) || e))

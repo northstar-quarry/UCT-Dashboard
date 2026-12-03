@@ -2137,12 +2137,6 @@
 /* the gap handle: centred on the newest candle, its 20 px box (GAP_BOX_H) ENDING on the candles' pane bottom. Only the
    arrow's 11 px row takes the pointer; the bar count hangs under it and lets a click through to the chart. */
 .marginHandleX { width: 22px; height: 11px; margin-left: -11px; cursor: ew-resize; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
-.marginGapLabel {
-  position: absolute; left: 0; right: 0; top: 11px; text-align: center; pointer-events: none;
-  font-size: 9px; line-height: 9px; font-weight: 600; color: var(--m-ink);
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 2px var(--m-halo), 0 0 2px var(--m-halo);
-}
 .marginGuide {
   display: none;
   position: absolute; left: 0; top: 0; pointer-events: none;

@@ -13,16 +13,21 @@ export const SCRIPT_LANE_CLOSED_NOTE = 'Changing a script by asking is not open 
 
 let _read = null
 
+/** ⛔ (TERM-033) The answer when the lane could not be read (a network error, a refused or unreadable reply): UNKNOWN,
+ *  said as such, never `false`. Nothing is told beside the composer, the door still refuses by name, and the next want
+ *  asks again (readScriptLane drops an unknown answer). Named so the failure is an outcome, not a swallowed error. */
+export const LANE_UNKNOWN = null
+
 /** The server's answer: true, false, or null when it could not be read. One read per tab. */
 export function readScriptLane(fetchFn = (typeof fetch === 'function' ? fetch : null)) {
   if (_read) return _read
   if (!fetchFn) return Promise.resolve(null)
   _read = Promise.resolve()
     .then(() => fetchFn(SCRIPT_LANE_PATH, { credentials: 'include', cache: 'no-store' }))
-    .then((r) => (r && r.ok ? r.json() : null))
-    .then((d) => (d && typeof d.open === 'boolean' ? d.open : null))
-    .catch(() => null)
-    .then((open) => { if (open === null) _read = null; return open })   // an unread answer is asked again next time
+    .then((r) => (r && r.ok ? r.json() : LANE_UNKNOWN))
+    .then((d) => (d && typeof d.open === 'boolean' ? d.open : LANE_UNKNOWN))
+    .catch(() => LANE_UNKNOWN)
+    .then((open) => { if (open === LANE_UNKNOWN) _read = null; return open })   // an unread answer is asked again next time
   return _read
 }
 
