@@ -162,14 +162,25 @@ def _fetch_earnings(sym: str) -> dict:
     except ProviderNotFound:
         raw = []
     rows = []
+    upcoming = []
+    today = _et_day()
     for r in raw if isinstance(raw, list) else []:
         if not isinstance(r, dict) or not r.get("date"):
             continue
         actual = _num(r.get("epsActual"))
         if actual is None:
-            continue        # a scheduled report with no actual yet is not an event
+            # a scheduled report with no actual yet is not an event; ⭐⭐ E107 (2026-11-30) the EARLIEST one dated today or
+            # later is the next scheduled report (`scheduled`), read by the financial door as a CURRENT value only
+            # (`pine_financial_uct.schedule_point`), never placed on a past bar. One dated before today with no actual
+            # is a schedule the vendor has not caught up on: not the next report, and not an event
+            day = str(r["date"])[:10]
+            if day >= today and _num(r.get("revenueActual")) is None:
+                upcoming.append({"date": day, "estimate": _num(r.get("epsEstimated"))})
+            continue
         rows.append({"date": str(r["date"])[:10], "actual": actual, "estimate": _num(r.get("epsEstimated"))})
-    return {"rows": _dedupe(rows, "date"), "basis": "vendor (share basis measured by event_grade.py)"}
+    upcoming.sort(key=lambda x: x["date"])
+    return {"rows": _dedupe(rows, "date"), "basis": "vendor (share basis measured by event_grade.py)",
+            "scheduled": upcoming[0] if upcoming else None}
 
 
 def _fetch_dividends(sym: str) -> dict:

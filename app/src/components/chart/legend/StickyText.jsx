@@ -9,5 +9,8 @@ import { stickyShape } from './stickyTextShape'
 
 export default function StickyText({ k, children }) {
   if (k == null || (typeof children !== 'string' && typeof children !== 'number')) return children ?? null
-  return <span className={styles.box} data-sticky-shape={stickyShape(k, String(children))}>{children}</span>
+  // ⛔ the value sits in its OWN span placed in cell 1/1 (2026-12-01, owner: every legend value had dropped a line below its
+  // label). As a bare text node it was an anonymous grid item, AUTO-placed: cell 1/1 was taken by the explicitly placed
+  // ::after, so the text went to an implicit second row and the cell was two lines tall.
+  return <span className={styles.box} data-sticky-shape={stickyShape(k, String(children))}><span className={styles.val}>{children}</span></span>
 }

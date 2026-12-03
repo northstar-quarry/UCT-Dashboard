@@ -108,7 +108,10 @@ def test_a_change_that_brings_no_formula_builds_no_library_indicator(store, conv
     assert learned(last_turn()) == {}
 
 
-def test_a_held_name_refused_is_recorded_by_its_entry_with_no_call(store, conv, clean_env, model):
+def test_a_held_name_refused_is_recorded_by_its_entry_with_no_call(store, conv, clean_env, model, monkeypatch):
+    # (2026-12-01) TTM Squeeze is read as the checked Squeeze Momentum now (`checked_as`); without it, a plain held name
+    from api.services import named_indicators as ni
+    monkeypatch.delitem(ni.entry("ttm_squeeze"), "checked_as", raising=False)
     client = model([])
     r = conv.converse("Add the TTM Squeeze", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is False and r["gate"] == conv.NAMED_UNCHECKED_GATE and client.calls == []
@@ -135,14 +138,14 @@ def test_a_refused_name_in_no_catalogue_row_is_other_and_its_words_are_dropped(s
 
 
 def test_a_catalogue_name_is_recorded_on_a_turn_that_BUILT_too(store, conv, clean_env, model):
-    """So the report can say how often a name was built from the assistant's own knowledge. "kvo"
+    """So the report can say how often a name was built from the assistant's own knowledge. "pvo"
     is the case: a bare short acronym is never looked up as a name, so this request reaches the
     assistant unmarked, is built unchecked, and is counted under the name it stands for."""
     model([emits(ema(20))])
-    r = conv.converse("show kvo with a 20 ema of it", user_id="u1", view=empty_view(0), chart=CHART)
+    r = conv.converse("show pvo with a 20 ema of it", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["disposition"] == "change"
     p = last_turn()
-    assert learned(p) == {"unknown_name": "klinger_volume_oscillator"} and p["failure_class"] == "ok"
+    assert learned(p) == {"unknown_name": "percentage_volume_oscillator"} and p["failure_class"] == "ok"
 
 
 def test_an_ordinary_turn_records_none_of_them(store, conv, clean_env, model):
@@ -187,7 +190,7 @@ def test_the_pieces(conv):
 @pytest.mark.parametrize("key,value", [
     ("asked", "average_kind"), ("asked", "assistant"), ("answered", "cross_meaning"),
     ("remembered", "average_kind,cross_meaning"), ("named_built", "mcginley_dynamic,connors_rsi"),
-    ("named_held", "ttm_squeeze"), ("unknown_name", "klinger_volume_oscillator,other"),
+    ("named_held", "ttm_squeeze"), ("unknown_name", "mesa_adaptive_moving_average,other"),
 ])
 def test_a_real_id_is_kept(key, value):
     assert tel._prop_violation("converse_turn", key, value) is None
@@ -198,8 +201,8 @@ def test_a_real_id_is_kept(key, value):
     ("asked", "my private strategy"), ("asked", "average_kind,cross_meaning"), ("asked", "mcginley_dynamic"),
     ("answered", "assistant"), ("answered", "which"), ("remembered", "assistant"),
     ("remembered", "average_kind, cross_meaning"), ("remembered", ""), ("remembered", "average_kind,"),
-    ("named_built", "klinger_volume_oscillator"), ("named_built", "McGinley Dynamic"),
-    ("named_held", "average_kind"), ("unknown_name", "Klinger Volume Oscillator"),
+    ("named_built", "mesa_adaptive_moving_average"), ("named_built", "McGinley Dynamic"),
+    ("named_held", "average_kind"), ("unknown_name", "MESA Adaptive Moving Average"),
     ("unknown_name", "mcginley_dynamic"), ("unknown_name", "a secret plan"),
     ("unknown_name", ",".join(["aroon"] * 9)), ("asked", 3), ("named_built", ["mcginley_dynamic"]),
 ])
@@ -209,7 +212,11 @@ def test_anything_that_is_not_an_id_of_that_fields_own_set_is_dropped(key, value
 
 
 def test_the_sets_are_read_from_the_files_that_own_them(conv):
-    assert tel._clarify_ids() == frozenset(conv.clarify_registry())
+    # (G4: and the door's own trader-term questions, each read off `trader_terms.json`)
+    from api.services import trader_terms
+    assert tel._clarify_ids() == frozenset(conv.clarify_registry()) | frozenset(
+        trader_terms.question_id(t) for t in trader_terms.terms() if t.get("ask"))
+    assert "term-stage-2" in tel._clarify_ids() and "term-vcp" not in tel._clarify_ids()
     assert tel._library_ids() == frozenset(e["id"] for e in ni.entries() + ni.held_names())
     assert tel._catalogue_ids() == names.ids() | {"other"}
     # and they do not overlap in a way that would let one field's id pass as another's
@@ -238,7 +245,8 @@ def test_the_catalogue_is_names_only_in_one_spelling_each_id_once():
     assert set(doc) == {"_", "names"} and len(doc["names"]) >= 100
     seen_ids, seen_spellings = set(), {}
     for row in doc["names"]:
-        assert set(row) - {"distinctive"} == {"id", "name", "aliases"}, row    # no formula, no description
+        assert set(row) - {"distinctive", "proprietary"} == {"id", "name", "aliases"}, row    # no formula, no description
+        assert row.get("proprietary") is None or isinstance(row["proprietary"], str), row    # (lane L1) who owns it
         assert row.get("distinctive", True) is True                           # the mark is `true` or absent
         assert names.ID.fullmatch(row["id"]) and row["id"] not in seen_ids and row["id"] != names.OTHER
         seen_ids.add(row["id"])
@@ -265,24 +273,24 @@ def test_no_catalogue_name_is_one_the_door_already_knows(conv):
             assert whole == [], (row["id"], spelling, whole)
             assert not r.get("named"), (row["id"], spelling)
             checked += 1
-    assert checked >= 150
+    assert checked >= 130                  # (lane L1, 2026-12-01: fifteen rows joined the checked library)
 
 
 def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():
-    assert names.names_in("Add the Klinger Volume Oscillator") == ["klinger_volume_oscillator"]
-    assert names.names_in("a KLINGER oscillator, please") == ["klinger_volume_oscillator"]
+    assert names.names_in("Add the MESA Adaptive Moving Average") == ["mesa_adaptive_moving_average"]
+    assert names.names_in("a MESA adaptive, please") == ["mesa_adaptive_moving_average"]
     assert names.names_in("a wavetrend, a WAVE TREND OSCILLATOR") == ["wave_trend_oscillator"]   # one row, read once
     assert names.names_in("macaroons and a necktrix") == []                         # never inside a word
     assert names.names_in("the half-trend") == ["half_trend"]                       # punctuation is spacing
     # a spelling the LIBRARY answers is not unknown; one it does not answer still is
     assert names.names_in("the on-balance volume") == [] and names.names_in("an aroon up line") == []
-    assert names.names_in("add kvo") == ["klinger_volume_oscillator"]        # an acronym nothing admits: counted
+    assert names.names_in("add pvo") == ["percentage_volume_oscillator"]        # an acronym nothing admits: counted
     assert names.names_in("add dmi") == []                                   # letters that mean two indicators are no row's spelling
     assert names.names_in("add obv") == []                                  # one it does: the library answers it
     assert names.names_in("") == [] and names.names_in(None) == [] and names.names_in(7) == []
     many = "ppo and pvo and trix and qqe and renko and kagi"
     assert len(names.names_in(many)) == names.MAX_PER_TURN
-    for got in names.names_in(many) + names.names_in("Add the Klinger Volume Oscillator"):
+    for got in names.names_in(many) + names.names_in("Add the MESA Adaptive Moving Average"):
         assert got in names.ids()
     assert names.lookup("Wave Trend Oscillator") == "wave_trend_oscillator" and names.lookup("wave trend oscillator please") is None
     # a name that has since joined the checked library is not an unknown name any more
@@ -292,18 +300,21 @@ def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():
 
 def test_a_name_the_library_gains_stops_being_unknown_and_the_file_still_knows_its_id(monkeypatch):
     real = ni.phrases()
-    monkeypatch.setattr(ni, "phrases", lambda: real + (("klinger volume oscillator", "klinger_volume_oscillator_entry"),))
+    # (both of its spellings, as an entry's aliases would hold them: "mesa adaptive" is the start of the full name, so
+    # a library that held only the full name would leave the shorter spelling to find in the same words)
+    monkeypatch.setattr(ni, "phrases", lambda: real + (("mesa adaptive moving average", "mesa_adaptive_moving_average_entry"),
+                                                       ("mesa adaptive", "mesa_adaptive_moving_average_entry")))
     for cached in (names.catalogue, names._spellings):
         cached.cache_clear()
     try:
-        assert names.names_in("Add the Klinger Volume Oscillator") == []
-        assert "klinger_volume_oscillator" in names.ids()                  # an earlier record still passes
-        assert names.now_in_library()["klinger_volume_oscillator"] == "klinger_volume_oscillator_entry"
+        assert names.names_in("Add the MESA Adaptive Moving Average") == []
+        assert "mesa_adaptive_moving_average" in names.ids()                  # an earlier record still passes
+        assert names.now_in_library()["mesa_adaptive_moving_average"] == "mesa_adaptive_moving_average_entry"
     finally:
         monkeypatch.undo()
         for cached in (names.catalogue, names._spellings):
             cached.cache_clear()
-    assert names.names_in("Add the Klinger Volume Oscillator") == ["klinger_volume_oscillator"]
+    assert names.names_in("Add the MESA Adaptive Moving Average") == ["mesa_adaptive_moving_average"]
 
 
 def test_an_unreadable_catalogue_is_an_empty_one(monkeypatch, tmp_path):
@@ -311,12 +322,12 @@ def test_an_unreadable_catalogue_is_an_empty_one(monkeypatch, tmp_path):
     for cached in (names._file, names.catalogue, names._spellings):
         cached.cache_clear()
     try:
-        assert names.names_in("Add the Klinger Volume Oscillator") == [] and names.ids() == frozenset()
+        assert names.names_in("Add the MESA Adaptive Moving Average") == [] and names.ids() == frozenset()
     finally:
         monkeypatch.undo()
         for cached in (names._file, names.catalogue, names._spellings):
             cached.cache_clear()
-    assert len(names.catalogue()) >= 100
+    assert len(names.catalogue()) >= 90    # (lane L1, 2026-12-01: fifteen rows joined the checked library)
 
 
 # ═══ 4. the weekly owner report ══════════════════════════════════════════════
@@ -339,15 +350,15 @@ def turn(user, *, days_ago=0, admin=False, built=False, **fields):
 
 def test_names_asked_for_are_ranked_by_distinct_members_and_each_is_split_by_what_happened(store):
     for u in ("m1", "m2", "m3", "m4"):
-        turn(u, unknown_name="klinger_volume_oscillator")
-    turn("m1", unknown_name="klinger_volume_oscillator")                    # one member asking twice is one member
+        turn(u, unknown_name="mesa_adaptive_moving_average")
+    turn("m1", unknown_name="mesa_adaptive_moving_average")                    # one member asking twice is one member
     for u in ("m1", "m2", "m3"):
         turn(u, unknown_name="wave_trend_oscillator", built=u != "m3")
     turn("m1", unknown_name="half_trend,other")
     r = tel.weekly_report(7)
     asked = r["names"]["asked_for"]
-    assert [n["id"] for n in asked] == ["klinger_volume_oscillator", "wave_trend_oscillator", "half_trend"]   # `other` is no row
-    assert asked[0] == {"id": "klinger_volume_oscillator", "name": "Klinger Volume Oscillator", "members": 4, "turns": 5,
+    assert [n["id"] for n in asked] == ["mesa_adaptive_moving_average", "wave_trend_oscillator", "half_trend"]   # `other` is no row
+    assert asked[0] == {"id": "mesa_adaptive_moving_average", "name": "MESA Adaptive Moving Average", "members": 4, "turns": 5,
                         "refused": 5, "built_unchecked": 0, "built_from_library": 0, "builders_turns": 0,
                         "in_library": None, "in_library_since": None}
     # built with no formula of ours behind the name: the recollection gap, apart from the refusals
@@ -403,12 +414,12 @@ def test_held_names_and_library_builds_are_reported_by_entry(store):
 def test_a_name_the_library_has_since_gained_says_so_and_its_library_builds_are_the_third_count(store, monkeypatch):
     """Before the library had it: two refused, one built unchecked. Since: four built to the
     checked formula. One row, three counts, so the queue and the gap and the cure read apart."""
-    turn("m1", unknown_name="klinger_volume_oscillator")
-    turn("m2", unknown_name="klinger_volume_oscillator")
-    turn("m3", unknown_name="klinger_volume_oscillator", built=True)
+    turn("m1", unknown_name="mesa_adaptive_moving_average")
+    turn("m2", unknown_name="mesa_adaptive_moving_average")
+    turn("m3", unknown_name="mesa_adaptive_moving_average", built=True)
     for u in ("m1", "m2", "m3", "m4"):
         turn(u, named_built="mcginley_dynamic", built=True)                  # the entry standing in for it below
-    monkeypatch.setattr(names, "now_in_library", lambda: {"klinger_volume_oscillator": "mcginley_dynamic"})
+    monkeypatch.setattr(names, "now_in_library", lambda: {"mesa_adaptive_moving_average": "mcginley_dynamic"})
     (row,) = tel.weekly_report(7)["names"]["asked_for"]
     assert (row["members"], row["turns"]) == (4, 7)
     assert (row["refused"], row["built_unchecked"], row["built_from_library"]) == (2, 1, 4)
@@ -420,18 +431,18 @@ def test_a_name_the_library_has_since_gained_says_so_and_its_library_builds_are_
 def test_a_name_the_library_gained_shows_its_builds_even_when_nobody_asked_while_it_was_unknown(store, monkeypatch):
     for u in ("m1", "m2", "m3"):
         turn(u, named_built="mcginley_dynamic", built=True)
-    monkeypatch.setattr(names, "now_in_library", lambda: {"klinger_volume_oscillator": "mcginley_dynamic",
+    monkeypatch.setattr(names, "now_in_library", lambda: {"mesa_adaptive_moving_average": "mcginley_dynamic",
                                                           "gann_fan": "connors_rsi"})
     (row,) = tel.weekly_report(7)["names"]["asked_for"]                     # gann_fan's entry was not built: no row
-    assert row["id"] == "klinger_volume_oscillator"
+    assert row["id"] == "mesa_adaptive_moving_average"
     assert (row["refused"], row["built_unchecked"], row["built_from_library"]) == (0, 0, 3)
 
 
 def test_a_turn_is_never_counted_under_two_outcomes(store, monkeypatch):
     """A record that carries both the name and its library entry is one turn, counted once."""
     for u in ("m1", "m2", "m3"):
-        turn(u, unknown_name="klinger_volume_oscillator", named_built="mcginley_dynamic", built=True)
-    monkeypatch.setattr(names, "now_in_library", lambda: {"klinger_volume_oscillator": "mcginley_dynamic"})
+        turn(u, unknown_name="mesa_adaptive_moving_average", named_built="mcginley_dynamic", built=True)
+    monkeypatch.setattr(names, "now_in_library", lambda: {"mesa_adaptive_moving_average": "mcginley_dynamic"})
     (row,) = tel.weekly_report(7)["names"]["asked_for"]
     assert row["turns"] == 3
     # and it is a LIBRARY build: what the patch holds is the fact
@@ -484,7 +495,7 @@ def test_the_report_holds_no_words_only_ids_names_from_the_repo_and_counts(store
 
 def test_the_report_in_plain_words_says_what_the_report_says(store):
     for u in ("m1", "m2", "m3", "m4"):
-        turn(u, unknown_name="klinger_volume_oscillator")
+        turn(u, unknown_name="mesa_adaptive_moving_average")
     for u in ("m1", "m2", "m3"):
         turn(u, unknown_name="wave_trend_oscillator", built=u != "m3")
         turn(u, named_held="ttm_squeeze")
@@ -505,7 +516,7 @@ def test_the_report_in_plain_words_says_what_the_report_says(store):
         "  Questions per indicator built: 0.5 (the 7 days before: 1.0)",
         "  Built using a remembered choice: 1 of 6",
         "  Asked 2 times: Which kind of moving average?",
-        "  Klinger Volume Oscillator: 4 members, 4 requests; 4 refused",
+        "  MESA Adaptive Moving Average: 4 members, 4 requests; 4 refused",
         "  Wave Trend Oscillator: 3 members, 3 requests; 1 refused; 2 built unchecked, from the assistant's own recollection",
         "  Half Trend: fewer than 3 members; 1 by the builders' own accounts",
         "  Names in no list: fewer than 3 members",
@@ -518,12 +529,12 @@ def test_the_report_in_plain_words_says_what_the_report_says(store):
 
 def test_the_report_in_plain_words_says_when_the_library_has_gained_a_name(store, monkeypatch):
     for u in ("m1", "m2", "m3"):
-        turn(u, unknown_name="klinger_volume_oscillator")
+        turn(u, unknown_name="mesa_adaptive_moving_average")
         turn(u, named_built="mcginley_dynamic", built=True)
-    monkeypatch.setattr(names, "now_in_library", lambda: {"klinger_volume_oscillator": "mcginley_dynamic"})
+    monkeypatch.setattr(names, "now_in_library", lambda: {"mesa_adaptive_moving_average": "mcginley_dynamic"})
     since = ni.entry("mcginley_dynamic")["versions"][0]["since"]
     text = tel.weekly_report_text(tel.weekly_report(7))
-    assert (f"  Klinger Volume Oscillator: 3 members, 6 requests; 3 refused; 3 built from the library; "
+    assert (f"  MESA Adaptive Moving Average: 3 members, 6 requests; 3 refused; 3 built from the library; "
             f"in the library since {since}") in text
 
 

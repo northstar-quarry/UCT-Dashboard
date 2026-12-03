@@ -173,12 +173,17 @@ export function templateOf(step) {
  * done (or is not saved), or the remainder holds words. A single step that is done says it all in its own receipt.
  * `final` and every count follow S2.
  */
-export function accountingBlock(row, text = undefined) {
+export function accountingBlock(row, text = undefined, { oneClause = false, undid = null } = {}) {
   if (!row?.steps?.length) return null
   // the uncovered words of the steps' own spans, and the derived clauses a model plan carried no action for (row.remainder)
   const remainder = mergeSpans([...remainderOf(row, text), ...(row.remainder || [])])
   const { top, parts } = folded(row)
-  const show = top.steps.length >= 2 || top.steps.some(s => !isDone(s)) || remainder.length > 0
+  const req = requestParts(top, { oneClause, undid })
+  // (owner 11-30, criterion F) a simple request stays simple: the block is shown for a request of 2+ PARTS the member asked for,
+  // a step not done, or a remainder — never for one part said by its own receipt, nor for ONE step waiting on its own card or
+  // question (that card / question is on screen: it says what is waiting)
+  const loneWaiting = top.steps.length === 1 && outcomeOf(top.steps[0])?.outcome === 'asked'
+  const show = req.length >= 2 || top.steps.some(s => !isDone(s) && !loneWaiting) || remainder.length > 0
   if (!show) return null
   const lineOf = (s, src) => {
     // a step with no outcome at all was never acted on: said so, never left out (criterion D)
@@ -204,6 +209,36 @@ export function accountingBlock(row, text = undefined) {
     for (const k of undone) lines.push({ ...lineOf(k, row), part: true })
   }
   return { row: row.id, lines, remainder, final: finalOf(top), counts: countsOf(top) }
+}
+
+/**
+ * THE PARTS OF THE REQUEST THE MEMBER ASKED FOR (owner 11-30, criterion F) — which top-level steps count as separate parts when
+ * deciding whether the block is shown at all (never which lines it says: a shown block is unchanged). A step is NOT a part of its
+ * own when it is only how UCT carried out another part:
+ *   – a DONE follow-up of the whole-message step (the indicator a Save added to the chart, the second of "the 9 and 20 EMAs",
+ *     the 50 SMA on the chart "add a chart for AMD and …" created): the whole request's own receipt says it;
+ *   – a DONE Undo that took back the step right before it in the same request ("…, then undo that"; `undid` says which step
+ *     each Undo took back — an Undo of an earlier, non-adjacent step is a part of its own): the receipt it undid says "Undone";
+ *   – the steps of an NLM-1 reading of ONE typed clause (`rewrite`, `oneClause`: "put NVDA on the weekly" → "put NVDA" + "make
+ *     it weekly"): one clause is one part, however NLM-1 rewrote it.
+ * A step that is not done always shows the block (the caller's other test) — nothing here can hide a step that did not finish.
+ * Pure. → the top-level steps that are parts of their own.
+ */
+export function requestParts(top, { oneClause = false, undid = null } = {}) {
+  const steps = top?.steps || []
+  const byId = new Map(steps.map(s => [s.id, s]))
+  const out = []
+  let rewriteSeen = false
+  steps.forEach((s, i) => {
+    const parent = s.parent && s.parent !== s.id ? byId.get(s.parent) : null
+    if (parent && (parent.spanSource === 'whole' || parent.spanSource === 'click') && isDone(s)) return
+    const prev = i > 0 ? steps[i - 1] : null
+    // (AUDIT-1) only an Undo that took back THAT step (undid: Undo step → the step it undid, runCompound's record) folds into it
+    if (s.kind === 'undo' && prev && prev.kind !== 'undo' && undid?.get?.(s.id) === prev.id && isDone(s) && isDone(prev)) return
+    if (oneClause && s.spanSource === 'rewrite') { if (rewriteSeen) return; rewriteSeen = true }
+    out.push(s)
+  })
+  return out
 }
 
 /**

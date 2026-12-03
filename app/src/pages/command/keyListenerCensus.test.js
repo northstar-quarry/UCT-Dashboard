@@ -253,7 +253,6 @@ const BASELINE = {
   'app/src/components/chart/builder/editor/CodeEditor.jsx': { literal: 1 },
   'app/src/components/chart/engine/serverCompute.js': { literal: 2 },
   'app/src/components/chart/keyboardShortcuts.js': { literal: 1 },
-  'app/src/components/chart/neighborFrames.js': { orphan: 1 },
   'app/src/components/chart/pane/ChartTypeMenu.jsx': { literal: 1 },
   'app/src/components/chart/pane/HeaderStatMenu.jsx': { literal: 1 },
   'app/src/components/chart/pane/SymbolActionsMenu.jsx': { literal: 1 },
@@ -266,6 +265,9 @@ const BASELINE = {
   'app/src/components/voice/AgentPicker.jsx': { literal: 1 },
   'app/src/components/voice/AudioPlayerBar.jsx': { literal: 1 },
   'app/src/components/voice/VisionAttachButton.jsx': { literal: 1 },
+  // (2026-12-01) the page's ONE press clock: the neighbour frames' idle cancel, the bars store's quiet gate and the header
+  // ladder's owed fits read it (it was neighborFrames.js's own listener; network.js and useRowLadder.js had added two more)
+  'app/src/lib/pressClock.js': { orphan: 1 },
   'app/src/lib/todayPackClient.js': { orphan: 1 },
   'app/src/pages/Admin.jsx': { literal: 2 },
   'app/src/pages/Calendar.jsx': { literal: 1 },

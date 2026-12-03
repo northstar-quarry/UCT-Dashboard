@@ -317,6 +317,8 @@ describe('a timeframe press from a daily chart never empties the chart (real Sto
     await wait(TF_SWITCH_EMPTY_HOLD_MS + 600)
     stop()
     expect(screen.queryByRole('status', { busy: true }) || document.querySelector('[aria-busy="true"]'), 'the loading skeleton').not.toBeNull()
+    // (2026-11-30) the loading state names the pressed timeframe, never reads as the one it left
+    expect(document.body.textContent || '', 'the skeleton does not name the timeframe').toMatch(/Loading \S+ · \S+…/)
     expect(realCandles().length, 'the old daily candles on screen past the bound').toBe(0)
   }, 15_000)
 

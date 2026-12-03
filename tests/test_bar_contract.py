@@ -751,11 +751,15 @@ def test_alert_and_live_store_backfill_write_inside_provider_check():
     """Source rail: the out-of-module provider writers (alert heal, live 5m backfill,
     live 1m repair) persist inside a `provider_check(...)` block."""
     for rel, call in (("api/services/alert_bars_freshness.py", "rows = _sqlite.put_bars(sym_up"),
-                      ("api/services/bars_live_store.py", 'bars_sqlite.put_bars(sym, "5", closed)'),
-                      ("api/services/bars_live_store.py", 'bars_sqlite.put_bars(sym, "1", closed)')):
+                      # (2026-11-30) the live store's repairs write through `_put_budgeted` (the session's write
+                      # budget): the call sites name it, and its one `put_bars` runs inside `provider_check`
+                      ("api/services/bars_live_store.py", "bars_sqlite.put_bars(sym, tf, part")):
         src = (ROOT / rel).read_text(encoding="utf-8")
         i = src.index(call)
         assert "provider_check" in src[max(0, i - 300):i], rel
+    live = (ROOT / "api/services/bars_live_store.py").read_text(encoding="utf-8")
+    for call in ('_put_budgeted(bars_sqlite, sym, "5", closed', '_put_budgeted(bars_sqlite, sym, "1", closed'):
+        assert call in live, call
 
 
 def test_bulk_delete_point_blocks_sealing_until_a_repair_reaches_back(store):

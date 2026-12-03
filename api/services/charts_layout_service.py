@@ -323,6 +323,30 @@ def _newest_share(c: sqlite3.Connection, user_id: Any, layout_id: int):
     ).fetchone()
 
 
+class LayoutShareRefused(Exception):
+    """A layout that may not leave its author's own board, by name (``reason``, ``why``)."""
+
+    def __init__(self, reason: str, why: str):
+        super().__init__(f"[layout:{reason}] {why}")
+        self.reason = reason
+        self.why = why
+
+
+def own_data_refusal(row: Any) -> Optional[str]:
+    """⛔ G14 (audited 2026-11-30) -- why a layout may not be shared or listed for everyone, or None. A layout carries
+    its indicators as references (``indicatorInstances[].defId``: a recipient's board resolves them against THEIR OWN
+    definitions, and ``/api/bars/MY:*`` answers only the member asking), so no journal value travels with it. A
+    layout that NAMES one of the member's own journal series anywhere in it (a chart pointed at ``MY:OWN_AVG_R``, a
+    setting, an inline formula) is refused by name all the same, read off the WHOLE stored document (fails closed),
+    exactly as the indicator share door refuses one (``member_own_data.definition_refusal``)."""
+    from api.services import member_own_data
+    reads = member_own_data.own_reads({"layout": (row or {}).get("layout"), "groups": (row or {}).get("groups")})
+    if not reads:
+        return None
+    return (f"this layout names your own journal series ({', '.join(reads)}), which are private to you: it is never "
+            "shared or offered to everyone, and a copy would read nobody's journal but its holder's")
+
+
 def share(user_id, layout_id: int) -> Optional[dict]:
     """Mint (or return) the share link for one of my layouts. ``None`` if the
     layout doesn't exist or isn't owned by this user.
@@ -330,10 +354,15 @@ def share(user_id, layout_id: int) -> Optional[dict]:
     IDEMPOTENT ON THE TOKEN — pressing Share twice returns the SAME token
     (same reasoning as user_definitions.share: a live link must not be broken
     out from under whoever already has it).
+
+    ⛔ G14: a layout naming the member's own journal series is refused by name (``LayoutShareRefused``).
     """
     row = get(layout_id)
     if row is None or row["scope"] != "user" or row["user_id"] != user_id:
         return None
+    why = own_data_refusal(row)
+    if why:
+        raise LayoutShareRefused("own-data", why)
     with _WRITE_LOCK, contextlib.closing(_connect()) as c:
         live = _newest_share(c, user_id, layout_id)
         token = (live["token"] if live is not None and not live["revoked"]
@@ -392,4 +421,12 @@ def resolve_share(token: str) -> Optional[dict]:
         layout_row = c.execute(
             "SELECT * FROM charts_layouts WHERE id=?", (row["layout_id"],)
         ).fetchone()
-    return _row_to_dict(layout_row) if layout_row else None
+    if not layout_row:
+        return None
+    out = _row_to_dict(layout_row)
+    # ⛔ G14 -- whenever the link was minted (before the share door refused, or the layout edited since), a layout
+    # naming the author's own journal series is never opened from it
+    why = own_data_refusal(out)
+    if why:
+        raise LayoutShareRefused("own-data", why)
+    return out

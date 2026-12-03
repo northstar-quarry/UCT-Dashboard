@@ -1070,6 +1070,11 @@ def compute_metrics(levels: dict, prices: dict[str, float],
         up_vol = float(vol[vv & (chg > 0)].sum())
         dn_vol = float(vol[vv & (chg < 0)].sum())
         m["up_vol_ratio"] = round(up_vol / dn_vol, 2) if dn_vol else None
+        # ⭐ (2026-11-30) the two sums themselves, from the SAME masks as the advancing / declining counts: what
+        # `universe_pit` records each evening as UCT's up / down volume (`VOL:UVOL`, `VOL:DVOL`). `_`-prefixed, so
+        # no published row, grade or live payload carries them (diagnostics everywhere).
+        m["_up_volume"] = up_vol
+        m["_down_volume"] = dn_vol
     else:
         m["up_vol_ratio"] = None
 

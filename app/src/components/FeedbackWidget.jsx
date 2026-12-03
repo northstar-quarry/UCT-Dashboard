@@ -101,8 +101,12 @@ export function anchorUnder(el, vw = typeof window !== 'undefined' ? window.inne
 export default function FeedbackWidget() {
   const { user } = useAuth()
   const location = useLocation()
+  // (review of #3467) the shell is no longer remounted by a navigation: the help MENU (transient) closes on a change of page;
+  // a feedback message being written stays (adjusted in render)
+  const [menuPath, setMenuPath] = useState(location.pathname)
   const navigate = useNavigate()
   const [mode, setMode] = useState(null) // null | 'menu' | 'feedback'
+  if (menuPath !== location.pathname) { setMenuPath(location.pathname); if (mode === 'menu') setMode(null) }
   const [message, setMessage] = useState('')
   const [rating, setRating] = useState(0)
   const [sending, setSending] = useState(false)

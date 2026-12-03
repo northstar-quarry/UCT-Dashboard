@@ -865,4 +865,4 @@ def test_the_handler_is_a_plain_def_the_route_is_mounted_and_the_evening_job_reg
     assert "app.include_router(group_stats_router.router)" in main
     assert '_boot_mark("GRPS-evening")' in main and main.count('_boot_mark("GRPS-evening")') == 1
     assert 'id="group_stats_evening"' in main and 'id="group_stats_boot"' in main
-    assert "_group_stats.scheduled_refresh" in main
+    assert "_group_stats.leader_tick" in main

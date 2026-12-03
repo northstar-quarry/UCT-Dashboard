@@ -1,0 +1,119 @@
+// Research S4-3 (DRAFT; design C:/w/RESEARCH-S4-BROWSER-DESIGN.md): the two study capabilities.
+//
+//  • study.catalog — (registered by ./studyCatalog.js: a module that reads an isolated kind may register only local-only
+//    capabilities, qa/modelIsolation.test.jsx) reads `catalog.describe` (NOT model-isolated: its data is the server door's value-free schema with
+//    each field's model level). The model reads it to learn which datasets and fields exist, then plans a study. Not
+//    localOnly: what it returns is the schema, never a value.
+//  • study.run     — reads `study.run` (MODEL-ISOLATED, ADR-005): the member sees the answer (header, summary, tables);
+//    the model never sees a value from it. It is localOnly here AND in the server's turn.LOCAL_ONLY_ACTIONS (the
+//    isolation rail, qa/modelIsolation.test.jsx). It returns `studyRefs` — the `rs:` refs of the server's stored results,
+//    value-free — which the executor records (S4-2) so the server's study.forward gives the model what its one door allows.
+//
+// Registered ONLY when /config says `study: true` (UCT_AGENT_STUDY=1 and this admin listed, S4-1) AND the server
+// serves both kinds: for every other caller the manifest is byte for byte what it was. No fast path, no word list: the
+// model chooses these through the catalog (planner v2's `history` domain tool lists them; the phrase freeze is unchanged).
+import { registerCapability, registerDomainGate } from '../capabilities'
+import * as agentClient from '../agentClient'
+import { readData } from '../marketdata/client'
+import { currentTurnId } from '../trace'
+import { studyRefsOf } from '../studyRefs'
+import { registerStudyCatalog } from './studyCatalog'
+
+export const CATALOG_KIND = 'catalog.describe'
+export const RUN_KIND = 'study.run'
+const MAX_TABLE_ROWS = 50
+
+export function studyServed() {
+  if (!agentClient.serverServesData() || typeof agentClient.serverServesStudy !== 'function' || !agentClient.serverServesStudy()) return false
+  const kinds = typeof agentClient.serverDataKinds === 'function' ? agentClient.serverDataKinds() : null
+  return Array.isArray(kinds) && kinds.includes(CATALOG_KIND) && kinds.includes(RUN_KIND)
+}
+
+/**
+ * The ARMED-ADMIN gate, read at REQUEST time (owner option B, 11-30): planner v1 appends the study capabilities after its
+ * budgeted routing (capabilities.js withOutsideBudget) only while this is true: /config still says `study` (a listed
+ * admin, S4-1) and both kinds are served. False on any error (a test's agentClient mock without these exports, too).
+ */
+export function studyArmed() {
+  try { return studyServed() === true } catch { return false }
+}
+
+// the `study` domain's gate (capabilities.js registerDomainGate): study.* REGISTERED and armed. While it reads true, a
+// capability's fixed decline words for a limitation that studies lift (`yields: { to: 'study' }`, e.g. history.afterEvent's
+// breadth / earnings line) are never used, and discovery's planned historical topics count as delivered (2026-12-02 live:
+// an armed admin's study question was declined as not available / planned)
+registerDomainGate('study', () => registered && studyArmed())
+
+const NO_TURN = "I couldn't run that: this needs the Agent's turn, which wasn't available."
+
+/** The member's view of one shown table (present.page: {columns: [{key, type, unit}], rows: [{key: value}]}). */
+function tableOf(t) {
+  if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) return null
+  const cols = t.columns.filter(c => c && typeof c.key === 'string').map(c => ({ key: c.key, label: c.key }))
+  return { columns: cols, rows: t.rows.slice(0, MAX_TABLE_ROWS).map(r => Object.fromEntries(cols.map(c => [c.key, r?.[c.key] ?? null]))) }
+}
+
+/** The symbols a plan ACTUALLY reads, in plan order: every series reference's `key.symbol` and every step's `args.symbols`.
+ *  The planner may stand an ETF in for an index ("the S&P 500" -> SPY, study/guide.py RULE), so the member's answer always
+ *  names what was studied (2026-12-02 review F2). Value-free: tickers the model wrote, never a market value. */
+export function symbolsStudied(plan) {
+  const out = []
+  const add = (s) => { if (typeof s === 'string' && /^[A-Z][A-Z0-9.]{0,9}$/.test(s) && !out.includes(s)) out.push(s) }
+  for (const n of Array.isArray(plan?.nodes) ? plan.nodes : []) {
+    for (const ref of Object.values(n?.in && typeof n.in === 'object' ? n.in : {})) add(ref?.key?.symbol)
+    for (const s of Array.isArray(n?.args?.symbols) ? n.args.symbols : []) add(s)
+  }
+  return out
+}
+
+/** study.run: ONE isolated read; the member's answer plus the value-free refs of the stored results. */
+export async function answerStudy(args) {
+  const turnId = currentTurnId()
+  if (!turnId) return NO_TURN
+  let plan = null
+  try { plan = typeof args?.plan === 'string' && args.plan.length <= MAX_PLAN_TEXT ? JSON.parse(args.plan) : null } catch { plan = null }
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return 'Which study? I need a study plan from the catalog.'
+  const env = await readData('study.run', plan, { purpose: 'answer', turnId })
+  if (!env || !['ok', 'partial'].includes(env.status) || !env.data || !env.data.answer) {
+    const why = Array.isArray(env?.notes) && typeof env.notes[0] === 'string' ? env.notes[0] : "UCT couldn't run that study"
+    return `${why}. No figure is stated.`
+  }
+  const a = env.data.answer
+  const studied = symbolsStudied(plan)
+  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
+  const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
+  const table = tableOf((a.tables || [])[0])
+  return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), studyRefs }
+}
+
+//: the plan travels as JSON TEXT: the args schema stays closed and fully required (turn.schema_problems), and the server's
+//: own plan.validate decides what a plan may be
+const MAX_PLAN_TEXT = 8000
+
+let registered = false
+let unregister = []
+/** Idempotent; registers nothing unless /config says `study: true` and both kinds are served. */
+export function registerStudyCapabilities() {
+  if (registered || !studyServed()) return false
+  registered = true
+  unregister = [
+    registerStudyCatalog(),
+    registerCapability({
+      name: 'study.run',                // a LITERAL: the server's local-only mirror rail reads it
+      surfaces: ['charts', 'terminal'],
+      target: 'market', query: true,
+      localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
+      summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
+      hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
+      args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false },
+      answer: (_snap, args) => answerStudy(args),
+    }),
+  ]
+  return true
+}
+
+export function _unregisterStudyForTest() {
+  for (const u of unregister) { try { u() } catch { /* ignore */ } }
+  unregister = []
+  registered = false
+}

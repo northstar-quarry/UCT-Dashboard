@@ -9,6 +9,8 @@
 // ⛔ THE VERDICT IS THE SANDBOX'S, NEVER THE ASSISTANT'S: "Runs on this chart" is said only after a run over the chart's
 // bars returned every declared output; anything else names the sandbox's error.
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
+import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
+import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 
 export const MAX_JS_ROUNDS = 2
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' } })
@@ -23,31 +25,29 @@ function newId() {
 
 /** The stored definition for a program whose sandbox run declared `meta`. */
 export function definitionFromScript({ source, data = [], name = '', reply = '' }, meta, { id = newId() } = {}) {
-  const outputs = Object.entries((meta && meta.outputs) || {})
-  const plots = outputs.map(([key, o]) => {
-    const base = { key, label: o.label || key, ...(o.color ? { color: o.color } : {}) }
-    if (o.type === 'histogram') return { ...base, style: 'histogram' }
-    if (o.type === 'marker') {
-      // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
-      const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
-      return { ...base, style: 'markers', marker: { ...(MARKER[o.position] || MARKER.below), ...from } }
-    }
-    // a value computed for a label or another output, never drawn itself
-    if (o.type === 'value') return { ...base, style: 'line', hidden: true }
-    return { ...base, style: 'line', width: 2 }
-  })
+  // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
+  // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
+  const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
   const inputs = Object.entries((meta && meta.inputs) || {})
     .filter(([, s]) => s && INPUT_KINDS[s.type])
     .map(([key, s]) => ({ key, label: s.label || key, type: INPUT_KINDS[s.type], default: s.default,
       ...(typeof s.min === 'number' ? { min: s.min } : {}), ...(typeof s.max === 'number' ? { max: s.max } : {}) }))
   const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
+  // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes the program declares, as the SANDBOX read its
+  // declaration (never a regex of the source): stored so the chart knows what to fetch before any run
+  // (`engine/jsLane/scriptReads.js`). Absent when it declares none, so a document without them is byte-identical.
+  const listed = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : [])
+  const symbols = listed(meta && meta.symbols)
+  const timeframes = listed(meta && meta.timeframes)
   return {
     schemaVersion: 1, id, version: 1,
-    compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: Array.isArray(data) ? data : [] },
+    compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: Array.isArray(data) ? data : [],
+      ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}) },
     meta: { name: title, shortName: title.slice(0, 20), category: 'Custom', description: String(reply || '').slice(0, 400),
       tags: ['custom', 'javascript'] },
     placement: meta && meta.pane === 'price' ? { target: 'price' } : { target: 'pane', pane: { height: 0.2 } },
     inputs, plots,
+    ...(paints.length ? { paints } : {}),
   }
 }
 
@@ -59,6 +59,10 @@ export async function checkJs(source, chart) {
     const r = runScript(Q, source, { bars, data: {} })
     const outs = Object.keys(r.meta.outputs || {})
     if (!outs.length) return { ok: false, error: 'the program declares no outputs' }
+    // ⭐⭐ (2026-11-30, gap #1) a declaration the chart would refuse (over the fetch budget, a spelling the store cannot
+    // hold, a timeframe it does not read) is the program's error here, by name, so the repair round can fix it
+    const why = scriptReadRefusal({ compute: { kind: 'script', symbols: r.meta.symbols, timeframes: r.meta.timeframes } })
+    if (why) return { ok: false, error: `${why.guard}: ${why.message}` }
     return { ok: true, meta: r.meta }
   } catch (e) {
     return { ok: false, error: e instanceof ScriptLaneError ? `${e.code}: ${e.message}` : String((e && e.message) || e) }

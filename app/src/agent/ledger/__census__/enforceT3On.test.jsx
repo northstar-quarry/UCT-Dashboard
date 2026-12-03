@@ -7,7 +7,7 @@
 // crossed (AMD weekly, NVDA monthly), no T0 rail asks.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import process from 'node:process'
-import { cleanup } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import { setupPanel, TWO } from '../../testing/panelHarness'
 import { _setLedgerTestMode } from '../flag'
 import { ledgerCensus, _resetLedger } from '../ledger'
@@ -44,7 +44,7 @@ async function run(mode, items, { text = TEXT, plan = null } = {}) {
   await m.say(text)
   await p.idle()
   const tfOf = (id) => { const w = m.board.state.widgets.find(x => x.id === id); return w?.opts?.settings?.tf || w?.opts?.tf || 'D' }
-  const out = { board: [tfOf('cl'), tfOf('cr')], cards: p.proposals().length, tc: ledgerCensus().targetChecks }
+  const out = { board: [tfOf('cl'), tfOf('cr')], cards: p.proposals().length, asked: !!screen.queryByRole('button', { name: 'Apply as I read it' }), tc: ledgerCensus().targetChecks }
   cleanup(); _setLedgerTestMode(null)
   return out
 }
@@ -72,9 +72,10 @@ describe('AUDIT F2: T3 is enforced under `on` — an unplaceable multi-chart pla
       expect(o.tc.T3).toEqual({ card: 1 })
     }
   }, 60000)
-  it('on, HONEST items with the ops crossed: T1 — the card, nothing written (AUDIT-1: never a silent apply)', async () => {
+  it('on, HONEST items with the ops crossed: T1 — ASKED ("Apply as I read it" / Cancel: t1Choice.test.jsx), nothing written', async () => {
     const o = await run('on', 'honest')
-    expect(o.cards).toBe(1)
+    expect(o.cards).toBe(0)
+    expect(o.asked).toBe(true)
     expect(o.board).toEqual(['D', 'D'])
     expect(Object.keys(o.tc.T1).length).toBe(1)
   }, 60000)

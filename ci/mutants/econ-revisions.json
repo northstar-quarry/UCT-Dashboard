@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-01 econ revisions are vintages (econ/revisions-vintage): an out-of-window revision sized like an agency revision lands as a new vintage, an anomalous one is held on its own, no revision blocks new periods; the reconcile starts at the oldest period the revision window admits; a revised extreme the prior vintage already showed (USCAPUTIL Apr-2020) is not quarantined; a reconcile revision is placed at first sight, never before the vintage it supersedes; registry windows are cited.",
+ "mutants": [
+  {
+   "id": "R1",
+   "mutant": "an out-of-window revision of any size lands (the revision-size bound is gone)",
+   "file": "api/services/econ/validate.py",
+   "from": "        elif abs(new - old) / sd > PLAUSIBILITY_SIGMA:",
+   "to": "        elif False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_block_of_oversized_out_of_window_revisions_is_held_even_where_the_moves_look_ordinary"
+  },
+  {
+   "id": "R2",
+   "mutant": "every out-of-window revision is held (agency revisions are refused again, never land as vintages)",
+   "file": "api/services/econ/validate.py",
+   "from": "        landed, held = judge_out_of_window(spec, obs, stored, outside)",
+   "to": "        landed, held = [], {p: 'x' for p in outside}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_live_release_carrying_an_out_of_window_revision_lands_both"
+  },
+  {
+   "id": "R3",
+   "mutant": "the reconcile start ignores the revision window (USCAPUTIL pulls 2016-01.., ten periods the window refuses)",
+   "file": "api/services/econ/scheduler.py",
+   "from": "            return max(base, validate.first_period_after(validate.years_cut(newest, n), newest,",
+   "to": "            return base or (validate.first_period_after(validate.years_cut(newest, n), newest,",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_the_reconcile_start_is_the_oldest_period_the_window_admits"
+  },
+  {
+   "id": "R4",
+   "mutant": "the first in-window month is the cut's own month (one period the window refuses is pulled)",
+   "file": "api/services/econ/validate.py",
+   "from": "        m = cut.year * 12 + (cut.month - 1) + step",
+   "to": "        m = cut.year * 12 + (cut.month - 1) + step - 1",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_the_reconcile_start_is_the_oldest_period_the_window_admits"
+  },
+  {
+   "id": "R5",
+   "mutant": "a revised extreme the prior vintage already showed is quarantined (the April-2020 COVID collapse)",
+   "file": "api/services/econ/validate.py",
+   "from": "        if z_old <= PLAUSIBILITY_SIGMA or z_rev > PLAUSIBILITY_SIGMA:",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_revision_of_an_extreme_the_prior_vintage_showed_is_not_quarantined"
+  },
+  {
+   "id": "R6",
+   "mutant": "an ordinary month revised into a spike is not held (only the revision size is judged)",
+   "file": "api/services/econ/validate.py",
+   "from": "        if z_old <= PLAUSIBILITY_SIGMA or z_rev > PLAUSIBILITY_SIGMA:",
+   "to": "        if z_rev > PLAUSIBILITY_SIGMA:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_revision_of_an_extreme_the_prior_vintage_showed_is_not_quarantined"
+  },
+  {
+   "id": "R7",
+   "mutant": "a revised period is blamed for its revised predecessor's spike (two periods held for one bad value)",
+   "file": "api/services/econ/validate.py",
+   "from": "            z = min(z, abs(merged[p] - old[q] - mu) / sd)",
+   "to": "            z = z",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_revision_of_an_extreme_the_prior_vintage_showed_is_not_quarantined"
+  },
+  {
+   "id": "R8",
+   "mutant": "a reconcile-found revision is back-cast onto the superseded vintage's instant (an earlier as-of read moves)",
+   "file": "api/services/econ/ingest.py",
+   "from": "                    row(o, max(now, int(prev.available_at)), M.DETECTED.value, PitClass.TRUE_VINTAGE.value))",
+   "to": "                    row(o, int(prev.available_at), M.DETECTED.value, PitClass.TRUE_VINTAGE.value))",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_reconcile_revision_is_a_vintage_at_first_sight_and_earlier_reads_do_not_move"
+  },
+  {
+   "id": "R9",
+   "mutant": "a payload with a held period arms the conditional GET (the held period is never re-offered: 304 forever)",
+   "file": "api/services/econ/ingest.py",
+   "from": "        if rejected_any or held_any or (set(syms) - seen_sym):",
+   "to": "        if rejected_any or (set(syms) - seen_sym):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_ingest.py -k fed_validation_failed",
+   "expectRed": "validators_committed"
+  },
+  {
+   "id": "R10",
+   "mutant": "the landed/held revision events are not recorded (a revision outside the window lands silently)",
+   "file": "api/services/econ/ingest.py",
+   "from": "                    for sev, why in verdict.events(by_sym[s]):",
+   "to": "                    for sev, why in []:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_a_live_release_carrying_an_out_of_window_revision_lands_both"
+  },
+  {
+   "id": "R11",
+   "mutant": "a registry window without an agency citation is accepted",
+   "file": "api/services/econ/registry.py",
+   "from": "        if wins and not str(rv.get(\"evidence_url\") or \"\").startswith(\"https://\"):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "without an agency evidence_url"
+  },
+  {
+   "id": "R12",
+   "mutant": "the registry's window_periods override is ignored (BLS MXP/PPI fall back to the type's 3 periods)",
+   "file": "api/services/econ/validate.py",
+   "from": "    if isinstance(wp, int) and not isinstance(wp, bool) and wp > 0:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_revisions_vintage.py",
+   "expectRed": "test_the_reconcile_start_is_the_oldest_period_the_window_admits"
+  },
+  {
+   "id": "R13",
+   "mutant": "a change on a revision.type none series lands as a revision",
+   "file": "api/services/econ/validate.py",
+   "from": "        if rt == \"none\":",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_validate.py -k mutation_outside_window",
+   "expectRed": "test_history_mutation_outside_window_none_series"
+  },
+  {
+   "id": "R14",
+   "mutant": "an undeclared index rebase (every out-of-window period x one factor) lands as revisions",
+   "file": "api/services/econ/validate.py",
+   "from": "    if mid == 1.0 or max(abs(r - mid) for r in ratios) > RESCALE_REL_SPREAD * abs(mid):",
+   "to": "    if True:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider -p no:warnings tests/econ/test_reclass_and_rebase.py",
+   "expectRed": "test_negative_control_without_the_declaration_the_rebased_history_is_a_mutation"
+  }
+ ]
+}

@@ -1,0 +1,131 @@
+// app/src/components/chart/engine/jsLane/scriptDrawings.js
+//
+// ⭐⭐ (2026-11-30, gap #2) WHAT A JAVASCRIPT INDICATOR DRAWS, AS THE CHART'S EXISTING MACHINERY DRAWS IT.
+//
+//   * PLOT-SIDE (`plotsFromScriptMeta`): a colour by bar, a fill between two edges, a background, a horizontal level and
+//     candles are ordinary definition rows the binder already draws for the formula and Pine lanes: `colorMode:
+//     'column:<k>'` + `colorPacked` (the runtime lane's packed colour word, RT6), `plots[].fill` hosted on a hidden plot
+//     (Uncharted Clouds' shape), `paints: [{kind: 'bgcolor'}]` (B1), `style: 'hlines'`, `style: 'candles'` with `ohlc` /
+//     `ohlcColors` (W4-T13). The columns they read are the sandbox's own (`prelude.js::__put`): a colour column holds the
+//     packed colour NUMBER, so an alert reads the very number the chart paints.
+//   * OBJECTS (`scriptObjectsPayload`): labels, boxes, lines and tables become the object lane's live records
+//     (`{id, family, props, createdBar, cells?}`, `objectRuntime.evaluateObjects(...).live`'s shape) and ride the column
+//     record exactly as a runtime run's drawings do (`runtime/runtimeObjects.js::withRuntimeObjects`), so the binder draws
+//     them through `toRenderState` and the object canvas, with no second renderer.
+//   * ⛔ IDENTITY IS THE SCRIPT'S ID: one id is one drawing on every bar and every run (`js:<id>`); re-running on a new
+//     bar updates it, never duplicates it.
+//   * ⛔ A DRAWING LAST WRITTEN ON A BAR STILL FORMING is said in the drawing note (`SCRIPT_FORMING_NOTE_KEY`): it can move or
+//     vanish when that bar closes (repaint), as the formula lane says of its own forming values.
+//
+// ⛔ A leaf: no engine imports (the registry's graph reads it through `scriptColumns.js`).
+
+/** Every guard the prelude refuses a drawing or an output by (`prelude.js::__refuse`), by name. */
+export const SCRIPT_DRAWING_GUARDS = Object.freeze({
+  object: 'script:object',
+  future: 'script:object-future',
+  cap: 'script:object-cap',
+  cells: 'script:table-cells-cap',
+  colour: 'script:colour',
+  output: 'script:output',
+})
+
+/** The drawing note's key for drawings last written on the bar still forming. */
+export const SCRIPT_FORMING_NOTE_KEY = 'script:forming-drawings'
+
+const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table' })
+
+/**
+ * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
+ * @returns {{plots: object[], paints: object[]}}
+ */
+export function plotsFromScriptMeta(meta, marker = {}) {
+  const outputs = Object.entries((meta && meta.outputs) || {})
+  const plots = []
+  const paints = []
+  const hidden = (key, label) => ({ key, label, style: 'line', hidden: true })
+  const packed = (colourKey) => ({ colorMode: `column:${colourKey}`, colorPacked: {} })
+  for (const [key, o] of outputs) {
+    const label = o.label || key
+    const base = { key, label, ...(o.color ? { color: o.color } : {}) }
+    if (o.type === 'histogram' || o.type === 'line' || !o.type) {
+      const style = o.type === 'histogram' ? { style: 'histogram' } : { style: 'line', width: 2 }
+      if (o.barColor === true) {
+        plots.push({ ...base, ...style, ...packed(`${key}__color`) }, hidden(`${key}__color`, `${label} colour`))
+      } else plots.push({ ...base, ...style })
+    } else if (o.type === 'marker') {
+      // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
+      const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
+      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...from } })
+    } else if (o.type === 'value') {
+      // a value computed for a label or another output, never drawn itself
+      plots.push({ ...base, style: 'line', hidden: true })
+    } else if (o.type === 'candles') {
+      plots.push({ key, label, style: 'candles',
+        ohlc: { open: `${key}__open`, high: `${key}__high`, low: `${key}__low` },
+        ohlcColors: { body: `${key}__color`, wick: `${key}__color`, border: `${key}__color` } },
+      hidden(`${key}__open`, `${label} open`), hidden(`${key}__high`, `${label} high`), hidden(`${key}__low`, `${label} low`),
+      hidden(`${key}__color`, `${label} colour`))
+    } else if (o.type === 'fill') {
+      // the band rides a HIDDEN plot holding its first edge (the hosted-fill path), to the second edge's column
+      const [, b] = Array.isArray(o.between) ? o.between : []
+      const withKey = Object.prototype.hasOwnProperty.call(meta.outputs, b) ? b : `${key}__with`
+      plots.push({ ...hidden(key, label), fill: { with: withKey, ...packed(`${key}__color`) } })
+      if (withKey !== b) plots.push(hidden(withKey, `${label} edge`))
+      plots.push(hidden(`${key}__color`, `${label} colour`))
+    } else if (o.type === 'background') {
+      plots.push(hidden(key, label))
+      paints.push({ kind: 'bgcolor', title: label, ...packed(key) })
+    } else if (o.type === 'hline') {
+      plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}) })
+    } else {
+      plots.push({ ...base, style: 'line', width: 2 })
+    }
+  }
+  return { plots, paints }
+}
+
+/** The columns a script document's run fills: every plot that holds one (an `hlines` guide holds none). */
+export function scriptColumnKeysOf(def) {
+  if (def && Array.isArray(def.outputs)) return def.outputs.filter((o) => o && o.key).map((o) => o.key)
+  return ((def && def.plots) || []).filter((p) => p && p.key && p.style !== 'hlines').map((p) => p.key)
+}
+
+function hashText(s) {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0).toString(36)
+}
+
+/** The forming-bar sentence for these drawing ids. */
+export function formingDrawingsSentence(ids) {
+  const shown = ids.slice(0, 5).map((x) => `\`${x}\``).join(', ')
+  return `${ids.length === 1 ? 'This drawing was' : `${ids.length} drawings were`} last drawn on the bar still forming `
+    + `(${shown}${ids.length > 5 ? ', ...' : ''}); ${ids.length === 1 ? 'it' : 'they'} can move or disappear when that bar closes`
+}
+
+/**
+ * The run's drawings as the object lane's payload (`runtime/runtimeObjects.js::runtimeObjectsOf` reads it), or null when
+ * the script drew nothing. `forming` (true / false / null): is the chart's newest bar still forming (null: not known,
+ * read as forming, never as closed).
+ */
+export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}) {
+  const list = Array.isArray(drawings) ? drawings : []
+  if (!list.length) return null
+  const last = barCount - 1
+  const live = []
+  const formingIds = []
+  for (const d of list) {
+    const family = FAMILY[d && d.kind]
+    if (!family) continue
+    const rec = { id: `js:${d.id}`, family, props: { ...(d.props || {}) }, createdBar: d.born }
+    if (family === 'table') rec.cells = (d.cells || []).map((c) => ({ row: c.row, col: c.col, props: { ...(c.props || {}) } }))
+    live.push(rec)
+    if (forming !== false && d.at === last) formingIds.push(String(d.id))
+  }
+  if (!live.length) return null
+  const notes = formingIds.length ? { [SCRIPT_FORMING_NOTE_KEY]: formingDrawingsSentence(formingIds) } : null
+  return { live, withheld: {}, reason: null, status: 'ok', pineVersion: null, formingIds,
+    ...(notes ? { notes } : {}),
+    // the binder's repaint signature: the drawings themselves, so a change at the same bar count still repaints
+    stats: { nextId: hashText(JSON.stringify(list)) } }
+}

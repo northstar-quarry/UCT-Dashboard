@@ -26,6 +26,7 @@ import { buildRuntimeIr, RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION, co
 import { RUNTIME_IR_VERSION } from './ir.js'
 import { runtimeClockOpts, newestBarIsFormingFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
 import { interpret, isIntradayTf } from '../ast/interpret.js'
+import { RECURRENCE_CLASS_BUDGET } from '../ast/budget.js'   // E1b: the runtime lane keeps the ruling's lookback cap
 import { TABLE, BAR_READERS, sha256Hex } from '../ast/parse.js'
 import { RUNTIME_START_LATCHED_GUARD, START_LATCHED_REASON, FRED_RS_SOURCE_SHA256, START_FREE_MIN_BARS,
   START_FREE_FROM_BAR, isStartFreeOnChart, isNonDailyTf, START_FREE_DOT_SHORT_REASON, startFreeSettingsAdmit,
@@ -1600,7 +1601,7 @@ export function buildRecorder() {
     interpret(tree, bars, inputs, interpretOpts) {
       if (seenBars === undefined && Array.isArray(bars)) seenBars = bars.length
       try {
-        const v = interpret(tree, bars, inputs, undefined, undefined, interpretOpts)
+        const v = interpret(tree, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, interpretOpts)   // E1b: the ruling's cap
         trees.push({ tree, inputs, interpretOpts, invariant: tickInvariant(tree) })
         return v
       } catch (e) { clean = false; throw e }
@@ -1645,7 +1646,7 @@ export function columnsOver(build, rows, prev) {   // exported for its rails, as
     // by name over THESE bars declines the run at the build (`columnOf`), so here it
     // hands back to a rebuild, which says so by name (`runtime:chart-clock`).
     const sink = new Map()
-    try { value = interpret(tree, rows, inputs, undefined, undefined, { ...(interpretOpts || {}), chartClockSink: sink }) } catch { return null }
+    try { value = interpret(tree, rows, inputs, RECURRENCE_CLASS_BUDGET, undefined, { ...(interpretOpts || {}), chartClockSink: sink }) } catch { return null }
     if (columnSinkRefusal(sink, n, null)) return null
     const arr = typeof value === 'number' ? new Float64Array(n).fill(value)
       : value instanceof Float64Array ? value : Float64Array.from(value)

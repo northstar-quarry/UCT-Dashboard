@@ -52,9 +52,12 @@ def test_the_instructions_say_a_one_way_stop_is_a_running_value_and_no_longer_sa
     assert "accum(seed, update, warmup)" in text                              # the instructions ARE in this text
     assert "A stop or level that only ever moves ONE way" in text and "is a RUNNING VALUE: write it with accum" in text
     assert "A stop that only rises: accum(low, max(self, close - 3 * atr(high, low, close, 14)), 300)" in text
-    # only the stop that switches sides is declined, and the one-sided stop is offered first
-    assert "A stop that FLIPS to the other side when price crosses it" in text
-    assert "offer the same stop on ONE side" in text
+    # ⭐⭐ (2026-12-01, capability sweep S060) the stop that switches sides is no longer declined: it is UCT's checked ATR
+    # Trailing Stop, written out with its flip, and a ratchet that never resets is refused (`check_stop_resets`); the
+    # one-sided stop stays for a member who asks for one
+    assert "Any other TRAILING STOP RESETS" in text and "FLIPS to the other side of price when a close" in text
+    assert "close > self && close[1] > self ? max(self," in text and "{atr_trailing_stop}" not in text
+    assert "cannot be written: set disposition unsupported, say in one sentence that it would have to switch" not in text
     # the two sentences that contradicted the running-value section are gone
     for stale in ("Nothing else can read its own earlier value",
                   "is not one of those two cannot be written",

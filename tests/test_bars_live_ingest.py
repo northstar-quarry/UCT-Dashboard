@@ -137,7 +137,7 @@ def test_a_failed_flush_resends_everything_it_carried():
 
 # ── 1m: the payload's `m1` (BARS_LIVE_1M_ENABLED, 2026-11-16) ─────────────────────
 
-_PAYLOAD_KEYS = {"epoch_ms", "seq", "first_full_bucket_ms", "watermark_ms", "rows", "minutes"}
+_PAYLOAD_KEYS = {"epoch_ms", "seq", "first_full_bucket_ms", "watermark_ms", "rows", "minutes", "resend_as_is", "acked"}
 
 
 def _session():

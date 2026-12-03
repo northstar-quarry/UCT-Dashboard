@@ -22,13 +22,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { symbolsNeeded } from './sourceRef'
 import { fetchableOtherSymbols, isPineOriginDoc, heldKeyParts, heldDepthOf, OWN_DAILY_KEY, BARS_ASK_MAX, eventsNeeded, financialNeeded,
+  financialSymbolsNeeded,
   heldFetchOf, CHART_SESSION_KEY, chartSessionEntryOf } from './otherSymbols'
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 E2 — the chart's own corporate events: one door (`/api/pine/events/<symbol>`), never `/api/bars`
 import { EVENTS_KEY } from './pineEvents'
 import { ensureEvents, subscribeEvents } from './eventSupply'
 // ⭐⭐ T4 F1b — and its own financial figures: one door (`/api/pine/financial/<symbol>`), never `/api/bars`
-import { FINANCIAL_KEY } from './pineFinancial'
+import { FINANCIAL_KEY, financialKeyOf, financialKeySymbol, isFinancialKey } from './pineFinancial'
 import { ensureFinancial, subscribeFinancial } from './financialSupply'
 // ⭐⭐ T4 B2 — a `USI:` breadth spelling's rows: one door (`/api/pine/breadth/<spelling>`), never `/api/bars`
 import { isBreadthKey, breadthSpellingOfKey } from './pineBreadth'
@@ -88,6 +89,8 @@ export function chartBarsWindows(keys, tf, barCount, chartSymbol = null, heldSes
   // ⭐ e98: a key a witness row holds at this timeframe on the index's own regular session, `plainKeyExtended`)
   for (const k of list) {
     if (heldKeyParts(k) || k === OWN_DAILY_KEY || k === EVENTS_KEY || k === FINANCIAL_KEY || isBreadthKey(k)) continue
+    // ⭐⭐ (2026-11-30) nor another symbol's financial entry (`@financial:NVDA`): the financial door's, never a bars fetch
+    if (isFinancialKey(k)) continue
     // ⭐ G14 — a member's own-data series read on THIS chart's symbol (`MY:OWN_ENTRIES` → `MY:OWN_ENTRIES@AAPL`),
     // filed under the formula's own ticker; with no chart symbol it is never asked for
     const symbol = ownDataFetchSymbol(k, chartSymbol)
@@ -155,6 +158,13 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
       if (fin) out.set(k, fin)
       continue
     }
+    // ⭐⭐ (2026-11-30) — and ANOTHER symbol's, for a formula that reads it (`EV-FRA-D0@NVDA`): the same door and cache,
+    // asked for that symbol (`financialSupply.js` keeps one entry per symbol), filed under `financialKeyOf(symbol)`
+    if (isFinancialKey(k)) {
+      const fin = ensureFinancial(financialKeySymbol(k), fetcher)
+      if (fin) out.set(k, fin)
+      continue
+    }
     // ⭐ RS RATING L12 PR 2 — this chart symbol's own daily rows, and ⭐ L11 every held key (`chartBarsWindows`)
     const w = windowOf.get(k)
     if (!w) continue
@@ -181,6 +191,7 @@ export function liveTailTick(keys, tf, barCount, fetcher, chartForming, chartSym
   for (const k of Array.isArray(keys) ? keys : []) {
     // ⭐⭐ T4 E2 — the events entry has no tail (its own door, `eventSupply.js`, keeps its age)
     if (k === EVENTS_KEY || k === FINANCIAL_KEY) continue
+    if (isFinancialKey(k)) continue                       // (2026-11-30) nor another symbol's financial entry
     // ⭐⭐ T4 B2 — nor a breadth spelling's (`breadthSupply.js` keeps its age; never a bars tail)
     if (isBreadthKey(k)) continue
     // ⭐ RS RATING L12 PR 2 — this chart symbol's own daily rows ride the tail as a held daily key does
@@ -218,6 +229,17 @@ export function financialNeededBy(instances, defOf) {
     if (def && financialNeeded(instanceDocumentForFetch(def, inst))) return true
   }
   return false
+}
+
+/** ⭐⭐ (2026-11-30) — the OTHER symbols whose financial figures any instance's document reads
+ *  (`otherSymbols.js::financialSymbolsNeeded`), as THIS instance's settings make the document, sorted, each once. */
+export function financialSymbolsNeededBy(instances, defOf) {
+  const out = new Set()
+  for (const inst of Array.isArray(instances) ? instances : []) {
+    const def = inst && defOf ? defOf(inst.defId) : null
+    if (def) for (const s of financialSymbolsNeeded(instanceDocumentForFetch(def, inst))) out.add(s)
+  }
+  return [...out].sort()
 }
 
 /** Do two maps hold the same entry OBJECT for the same symbols? */
@@ -300,6 +322,8 @@ export function useSecondarySources(instances, defOf, tf, barCount, fetcher, rev
     if (chartSymbol && eventsNeededBy(listed, defOf)) symbols.push(EVENTS_KEY)
     // ⭐⭐ T4 F1b — and its financial figures, for a Pine document that reads `request.financial` (`financialNeeded`)
     if (chartSymbol && financialNeededBy(listed, defOf)) symbols.push(FINANCIAL_KEY)
+    // ⭐⭐ (2026-11-30) and each OTHER symbol's, for a formula that reads it (`EV-FRA-D0@NVDA`: `financialSymbolsNeeded`)
+    for (const s of financialSymbolsNeededBy(listed, defOf)) symbols.push(financialKeyOf(s))
     const offAnswer = askedOff.size
       ? onOwnDailyAnswer((k, yes) => { if (alive && yes === false && askedOff.has(k)) setOwnDailyGen((n) => n + 1) })
       : null
@@ -331,7 +355,7 @@ export function useSecondarySources(instances, defOf, tf, barCount, fetcher, rev
     const unsub = subscribe(apply)
     // ⭐⭐ T4 E2 — and an events answer landing (or its retry coming due) binds again
     const unsubEvents = symbols.includes(EVENTS_KEY) ? subscribeEvents(apply) : null
-    const unsubFinancial = symbols.includes(FINANCIAL_KEY) ? subscribeFinancial(apply) : null
+    const unsubFinancial = symbols.some(isFinancialKey) ? subscribeFinancial(apply) : null
     // ⭐⭐ T4 B2 — and a breadth answer landing (or its retry coming due)
     const unsubBreadth = symbols.some(isBreadthKey) ? subscribeBreadth(apply) : null
     // ⭐⭐ RS RATING L11 PR 2 — a forming series is re-read while this chart is up (`liveTailTick`); a

@@ -200,8 +200,17 @@ plot(${src})
       expect(out.ok, `${src} must translate for ${target} to be excused`).toBe(true)
       expect(out.outputs[out.selected].formula).toContain(`${target}(`)
     }
+    // ⭐⭐ E1 (2026-12-02) — THE WINDOW-FREE RUNNING EXTREMES AND ANCHORED TOTAL ARE THE CREATE INDICATOR DOOR'S OWN
+    // (`cummax`, `cummin`, `cumSince`): no Pine script spells them (Pine's `ta.max(source)` is chart-anchored and stays
+    // its own question). Excused BY DERIVATION from the manifest's `extreme_dependent` roster plus `cumSince`, and paid
+    // for the same way: each must be reachable from the NATIVE door.
+    const doorOwn = new Set([...((TABLE._requirement_tags.extreme_dependent || {}).calls || []), 'cumSince'])
+    for (const name of doorOwn) {
+      const row = ROWS.find((r) => r.name === name)
+      expect(row && row.native.status, `${name} must be reachable natively to be excused`).toBe('reachable')
+    }
     const gaps = adapterGaps(ROWS).filter((g) => !redirected.has(g.name) && !operatorForms.has(g.name)
-      && !nativeOnly.has(g.name) && !builtinForms.has(g.name))
+      && !nativeOnly.has(g.name) && !builtinForms.has(g.name) && !doorOwn.has(g.name))
     // Measured 2026-09-28: 21 rows, of which `atrPine` and `mfiPine` are the two
     // redirect targets — 19 real gaps, so the ceiling FALLS from 20 to 19.
     expect(gaps.length).toBeLessThanOrEqual(19)

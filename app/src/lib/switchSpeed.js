@@ -144,8 +144,9 @@ const _KIND = new Map([
   ['pointerup', 2], ['touchstart', 2], ['touchend', 2],
   ['submit', 3], ['change', 3], ['input', 3],
 ])
+function _kindOf(ev) { return typeof ev.key === 'string' && typeof ev.repeat === 'boolean' ? 1 : (_KIND.get(ev.type) || 0) }
 function _classify(ev) {
-  const kind = typeof ev.key === 'string' && typeof ev.repeat === 'boolean' ? 1 : _KIND.get(ev.type)
+  const kind = _kindOf(ev)
   if (!kind) return -1
   const t = ev.target
   const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable === true)
@@ -159,6 +160,11 @@ function _classify(ev) {
 }
 
 /** The event being dispatched right now, as the browser reports it (undefined outside a dispatch). */
+// ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js, started by the
+// after-load beacon chunk) hears of each timed press and each sample, through its global, never an import: one lookup.
+const INTERACTION_GLOBAL = '__uctInteractionSpeed'
+function _rum() { try { return (typeof window !== 'undefined' && window[INTERACTION_GLOBAL]) || null } catch { return null } }
+
 function _eventInFlight() {
   try { return (typeof window !== 'undefined' && window.event) || null } catch { return null }
 }
@@ -192,7 +198,10 @@ function switchPress(scope, group, sym, members) {
     if (!m || !m.key || typeof m.tf !== 'function') { _bump(C_UNTRACKED); return }
     list.push(m)
   }
-  _pending.set(group, { sym, t0, trig, route: ROUTE_OTHER, members: list, drawn: 0, all: (1 << n) - 1, ready: false })
+  const kind = _kindOf(ev)
+  _pending.set(group, { sym, t0, trig, kind, route: ROUTE_OTHER, members: list, drawn: 0, all: (1 << n) - 1, ready: false })
+  const rum = _rum()
+  if (rum) { try { rum.flip(trig, t0, kind) } catch { /* a measurement only */ } }
   if (!_listening) {
     _listening = true
     try { document.addEventListener('visibilitychange', _onVisibility) } catch { /* no document */ }
@@ -283,6 +292,9 @@ function _onFrame() {
 function _count(p, now) {
   const dt = now - p.t0
   if (!(dt >= 0) || dt > MAX_SWITCH_MS) { _bump(C_UNCLOCKED); return }
+  // (the interaction instrument's own caps decide what it keeps: this report's are not its)
+  const rum = _rum()
+  if (rum) { try { rum.content(p.trig, dt, p.kind) } catch { /* a measurement only */ } }
   let tf = N_TF - 1
   const ms = p.members
   for (let i = 0; i < ms.length; i++) {
@@ -334,7 +346,7 @@ export function takeSwitchCounts() { return _snapshot(true) }
 export function peekSwitchCounts() { return _snapshot(false) }
 
 try {
-  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger }
+  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }) }
 } catch { /* a locked-down host: nothing is sent */ }
 
 /** Tests: forget everything counted and waiting. The page's facts (setSwitchEnv) are kept: the handoff sets them

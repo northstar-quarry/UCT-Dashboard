@@ -141,7 +141,7 @@ def test_deploying_u5_alone_moves_no_epoch_on_the_live_manifest_shapes(vol, tmp_
             raise KeyError(Key)
     out = R.sync(_C(), "b")
     assert out["ok"] and out["fetched"] == 0 and out["removed"] == 0 and asked == [R.MANIFEST_KEY]
-    assert all(R.history_epoch(s, "D") == 1 * R.EPOCH_STEP for s in LIVE_REBUILD_V1["symbols"])
+    assert all(R.history_epoch(s, "D") == 1 * R.EPOCH_STEP + R.WORKER_FIX_EPOCH for s in LIVE_REBUILD_V1["symbols"])
     assert R.history_epoch("SPY", "D") == 0
 
     p = tmp_path / "identity_no_revs.json"
@@ -164,8 +164,8 @@ def test_rebuild_revs_per_ticker_and_versions_only_rise(vol):
     m = {"version": 2, "end": "2026-11-17", "symbols": ["ASB", "MNST"], "retired": ["BALL"], "revs": {"ASB": 1, "MNST": 2, "BALL": 2}}
     (root / "manifest.json").write_text(json.dumps(m))
     assert R.load_local()
-    assert R.history_epoch("ASB", "D") == 1 * R.EPOCH_STEP          # unchanged at v2: its v1 term stays
-    assert R.history_epoch("MNST", "D") == 2 * R.EPOCH_STEP
+    assert R.history_epoch("ASB", "D") == 1 * R.EPOCH_STEP + R.WORKER_FIX_EPOCH          # unchanged at v2: its v1 term stays
+    assert R.history_epoch("MNST", "D") == 2 * R.EPOCH_STEP + R.WORKER_FIX_EPOCH
     assert R.history_epoch("BALL", "D") == 2 * R.EPOCH_STEP         # dropped from serving: its term still rose
     assert R.series("ASB") is not None                              # its file is found at v<rev>
 

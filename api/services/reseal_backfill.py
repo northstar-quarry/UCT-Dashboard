@@ -76,7 +76,7 @@ _stop = threading.Event()
 _status: dict = {"running": False, "started_at": None, "finished_at": None, "done": 0, "total": 0,
                  "sealed": 0, "partial": 0, "stream_only": 0, "failed": 0, "refused": 0, "rows_replaced": 0,
                  "derived_rows": 0, "derived_sealed": 0, "requests": 0, "last": None, "lacking": [],
-                 "rows_deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0, "vendor_gap": 0, "split_basis": 0}
+                 "rows_deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0, "vendor_gap": 0, "no_trades": 0, "split_basis": 0}
 _bucket = {"tokens": None, "at": None}
 _bucket_lock = threading.Lock()
 
@@ -674,6 +674,12 @@ def _apply_derived(sym: str, lo: int, hi: int, deleted5: list, checked_at: float
     return written, deleted, kept, clean
 
 
+def _no_trades(sym: str, tf: str, lo: int, hi: int) -> bool:
+    """The store holds no TRADED row of (sym, tf) in [lo, hi) (none, or only v=0 carries: CCII, DV, FERA on 11-30): with
+    an empty vendor answer, a window without a single trade."""
+    return not any(r[5] for r in _bls()._stored_rows(sym, tf, lo, hi).values())
+
+
 def _read(sym: str, tf: str, cur: float, end: float) -> tuple:
     """The vendor's bars for the series' window, read ON THE GRID: (lo, hi, pages, checked_at, got, off_grid)."""
     bls = _bls()
@@ -742,6 +748,12 @@ def _one_series(sym: str, tf: str, cur: float, end: float) -> dict:
     out = {"status": "failed", "replaced": 0, "derived": 0, "derived_sealed": 0, "requests": pages,
            "sealed_to": None, "first_lacking": None, "deleted": 0, "derived_deleted": 0, "derived_extra_kept": 0}
     if not got:
+        if _no_trades(sym, tf, lo, hi):
+            # (2026-12-01) the vendor answered nothing AND the store holds nothing in the window: a name with no trades
+            # (halted, delisted, acquired), not a failed read. Nothing to reconcile, nothing written; not final, so a
+            # name that trades again is reconciled on a later run.
+            out["status"], out["note"] = "no-trades", "the vendor answered nothing and the store holds nothing after the seal"
+            return out
         out["status"], out["note"] = "failed", "the vendor answered nothing"
         return out
     # (review of #3256, c) only keys INSIDE the vendor's session window count: a bucket the stream stored outside it
@@ -848,7 +860,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
         _status.update(running=True, started_at=time.time(), finished_at=None, done=0, total=len(work), sealed=0,
                        partial=0, stream_only=0, failed=0, refused=0, rows_replaced=0, derived_rows=0,
                        derived_sealed=0, requests=0, last=None, lacking=[], rows_deleted=0, derived_deleted=0,
-                       derived_extra_kept=0, vendor_gap=0, split_basis=0, split_list_unreadable=0, log_full=None)
+                       derived_extra_kept=0, vendor_gap=0, no_trades=0, split_basis=0, split_list_unreadable=0, log_full=None)
         _log.info("[reseal] start: %d series to %s", len(work), end)
         pos = [0]
         guard = threading.Lock()
@@ -973,7 +985,7 @@ def reconcile_plan(now: Optional[datetime] = None, limit: Optional[int] = None) 
     end = last_closed_session_end(now)
     work = candidates(now)[: limit or None]
     _BLIND.clear()
-    t = {"series": len(work), "read_failed": 0, "vendor_gap_series": 0, "replace": {}, "delete": {},
+    t = {"series": len(work), "read_failed": 0, "no_trades": 0, "vendor_gap_series": 0, "replace": {}, "delete": {},
          "deferred": 0, "outside_kept": 0,
          "derived": {tf: {"material": 0, "missing": 0, "delete": 0, "extra_kept": 0} for tf in ("15", "30", "60")},
          "requests": 0}
@@ -987,6 +999,10 @@ def reconcile_plan(now: Optional[datetime] = None, limit: Optional[int] = None) 
             per.append({"series": f"{sym}:{tf}", "error": type(e).__name__})
             continue
         t["requests"] += pages
+        if not off and not got and _no_trades(sym, tf, lo, hi):
+            t["no_trades"] += 1                  # nothing traded, nothing stored: not a failed read (see _one_series)
+            per.append({"series": f"{sym}:{tf}", "no_trades": True})
+            continue
         if off or not got:
             t["read_failed"] += 1
             per.append({"series": f"{sym}:{tf}", "error": "off-grid" if off else "empty"})
@@ -1072,7 +1088,7 @@ def _reset_for_tests() -> None:
     _stop.clear()
     _status.update(running=False, done=0, total=0, sealed=0, partial=0, stream_only=0, failed=0, refused=0,
                    rows_replaced=0, derived_rows=0, derived_sealed=0, requests=0, last=None, lacking=[],
-                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, split_basis=0, split_list_unreadable=0, log_full=None)
+                   rows_deleted=0, derived_deleted=0, derived_extra_kept=0, vendor_gap=0, no_trades=0, split_basis=0, split_list_unreadable=0, log_full=None)
     _recon_plan.update(plan=None, running=False, started_at=None, finished_at=None)
     _BLIND.clear()
     global _reserved

@@ -27,7 +27,7 @@
 // before. The `routing` object sent to the server has v1's exact shape.
 
 import { GROUPS, ROUTING_VERSION, groupOfAction, selectGroups, wordsSelect, routeManifest, warnBudgetCut } from '../routing'
-import { manifestFor } from '../capabilities'
+import { manifestFor, plannerV1Manifest } from '../capabilities'
 import { buildIndex, lexicalScores, tokens, stem, entityTokens, tickerWordsOf, vocabularyHits, ENTITY_W, ENTITY_GROUPS, RELATED } from './capabilityIndex'
 
 export const ROUTING_V2_VERSION = 1
@@ -56,7 +56,8 @@ export const TUNING = Object.freeze({
 // dev sweeps only (nlm1 tuning script): an override object; production never sets it
 const T = () => (globalThis.__NLM1_TUNING__ ? { ...TUNING, ...globalThis.__NLM1_TUNING__ } : TUNING)
 
-const defaultManifest = () => manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true })
+// v1's budgeted pool: an outside-budget domain (study.*) is never scored or packed (it is appended after routing, armed only)
+const defaultManifest = () => plannerV1Manifest(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true })).pool
 
 /** The v2 scores for a message: { scores: {group: n}, vocabulary: [terms] } (groups the manifest carries only). */
 export function scoreGroups(manifest, message, { correct = null } = {}) {

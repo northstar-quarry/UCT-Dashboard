@@ -160,7 +160,9 @@ test('R7 (red first) a theme change reads again', async () => {
 test('R8 (red first) a digits-only tick reads no layout; a sign flip or a longer value reads', () => {
   const props = { chartId: 'r8-chart', sym: 'NVDA', tf: 'D', onSymbolChange: noop, onTfChange: noop, slots: ONE_ROW }
   const view = render(<ChartPane {...props} />)
-  const rerenderReads = () => { READS.n = 0; READS.on = true; view.rerender(<ChartPane {...props} />); READS.on = false; return READS.n }
+  // (2026-11-30) ChartPane is memo'd on its props (samePaneProps.js): a live tick reaches it through its own hooks, so the
+  // re-render that stands for one here hands it a new callback (a host render), never the same props
+  const rerenderReads = () => { READS.n = 0; READS.on = true; view.rerender(<ChartPane {...props} onTfChange={() => {}} />); READS.on = false; return READS.n }
   expect(rerenderReads(), 'NON-VACUITY: an unchanged render reads nothing').toBe(0)
   Object.assign(LIVE, { gain: '+1.24 (0.46%)', clock: '10:00:06', beat: '2' })
   expect(rerenderReads(), 'a digits-only tick (price, clock, beat) read layout').toBe(0)
@@ -212,7 +214,7 @@ test('R11 (review of #3175) a live info field whose length changes reads its fit
       data: { metrics: { market_cap: '$12.25T' }, next_earnings: '2026-08-28', composite: 61 }, isLoading: false,
     }))
     READS.n = 0; READS.on = true
-    view.rerender(<ChartPane {...props} />)
+    view.rerender(<ChartPane {...props} onTfChange={() => {}} />)   // a host render (the pane is memo'd on its props)
     READS.on = false
     expect(READS.n, 'the longer value is measured in its own commit').toBeGreaterThan(0)
     expect(q.length, 'nothing deferred to a later frame').toBe(0)

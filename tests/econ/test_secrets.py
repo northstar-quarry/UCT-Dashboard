@@ -43,7 +43,7 @@ def test_provider_key_and_configured(monkeypatch):
     assert secrets.provider_key("bea") is None
     assert secrets.provider_key("nope") is None
     conf = secrets.configured()
-    assert conf == {"bls": True, "bea": False, "census": False, "eia": False}
+    assert conf == {"bls": True, "bea": False, "census": False, "eia": False, "fred": False}
     assert "abc123456" not in repr(conf)
 
 

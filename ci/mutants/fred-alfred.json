@@ -1,0 +1,122 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "FRED / ALFRED by series id, point in time (2026-11-30, owner ruling OR-2026-11-30-ALL-DATA): each vintage placed from the session after the day ALFRED shows it published; a revision never early; a '.' a hole; an incremental (clipped) read appends nothing; refused by name with no key, no ruling, an ICE index the ruling does not cover, an unknown id; the footprint bounded; the bars doors; the vocabulary and the door derived. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FRED-1",
+   "mutant": "a vintage is placed at the START of its day (known on that day's own close)",
+   "file": "api/services/econ/fred.py",
+   "from": "    return int(datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=ET).timestamp())",
+   "to": "    return int(datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=ET).timestamp())",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k \"end_of_its_day or every_bar\"",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-2",
+   "mutant": "a re-read vintage (ALFRED's clipped incremental answer) is appended again, at its later instant",
+   "file": "api/services/econ/fred.py",
+   "from": "        if before and _same(cur, f[\"v\"]):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k append_only",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-3",
+   "mutant": "the provider runs with no key (no refusal by name)",
+   "file": "api/services/econ/fred.py",
+   "from": "    if not permitted[0] or k is None:",
+   "to": "    if not permitted[0]:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k no_key",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-4",
+   "mutant": "the web door serves a FRED series without asking the owner ruling",
+   "file": "api/services/fred_series.py",
+   "from": "    ok, why = L.fred_permitted(series_id)",
+   "to": "    ok, why = True, \"ok\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k \"licensing_gate or ice_index\"",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-5",
+   "mutant": "an ICE BofA index is served when the ruling does not cover ICE",
+   "file": "api/services/econ/licensing.py",
+   "from": "    if is_ice_bofa(series_id) and ruling_for(\"ice_bofa\") is None:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k ice_index",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-6",
+   "mutant": "FRED's 'series does not exist' is not recognised (no refusal by name)",
+   "file": "api/services/econ/fred.py",
+   "from": "        if resp.status == 400 and \"does not exist\" in msg:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k unknown_series",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-7",
+   "mutant": "the web tier's asks are unbounded",
+   "file": "api/services/fred_series.py",
+   "from": "        if last is None and _demand[\"n\"] >= DEMAND_PER_DAY:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k asked_for_once",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-8",
+   "mutant": "a pass refreshes every wanted series at once",
+   "file": "api/services/econ/fred.py",
+   "from": "    return picked[:SERIES_PER_TICK]",
+   "to": "    return picked",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k pass_is_bounded",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-9",
+   "mutant": "a value is read on bars up to three days before it was known",
+   "file": "api/services/fred_series.py",
+   "from": "            while i + 1 < len(obs) and obs[i + 1][0] <= d.isoformat():",
+   "to": "            while i + 1 < len(obs) and obs[i + 1][0] <= (d + timedelta(days=3)).isoformat():",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k every_bar",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-10",
+   "mutant": "a value ALFRED published as missing is carried as the older value",
+   "file": "api/services/fred_series.py",
+   "from": "            if v is None or d.isoformat() >= late_of[i]:",
+   "to": "            if v is None and False or d.isoformat() >= late_of[i]:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k every_bar",
+   "expectRed": "Error"
+  },
+  {
+   "id": "FRED-11",
+   "mutant": "the tier serves a FRED series (an empty 200 instead of a refusal by name)",
+   "file": "api/routers/bars.py",
+   "from": "    if is_fred_symbol(ticker):          # the tier holds no FRED series: said by name, never an empty 200",
+   "to": "    if False:          # the tier holds no FRED series: said by name, never an empty 200",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/econ/test_fred.py -k bars_doors"
+  },
+  {
+   "id": "FRED-12",
+   "mutant": "UCT's FRED list leaves the formula vocabulary",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "    reads.extend(r for r in _fred_reads() if r[\"ticker\"] not in have)",
+   "to": "    pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_formula_data_reads_uct.py -k committed_file",
+   "expectRed": "assert"
+  },
+  {
+   "id": "FRED-13",
+   "mutant": "the door derives no FRED series for the assistant",
+   "file": "api/services/definition_conversation.py",
+   "from": "            for t, r in sorted(formula_data_reads().items()) if r.get(\"family\") == FRED_FAMILY]",
+   "to": "            for t, r in sorted(formula_data_reads().items()) if r.get(\"family\") == \"nope\"]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_econ.py -k fred_and_the_high_yield",
+   "expectRed": "assert"
+  }
+ ]
+}

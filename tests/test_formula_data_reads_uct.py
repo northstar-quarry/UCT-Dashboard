@@ -10,7 +10,27 @@ def test_the_committed_file_is_the_registry():
     tickers = {r["ticker"] for r in reads}
     from api.services.market_indicators import registry as mi
     published = {x.id for x in mi.SERIES.values() if x.status == "published"}
-    assert tickers == set(breadth_symbols.SYMBOLS) | published         # both registries, nothing else
+    from api.services.econ import fred
+    fred_ids = {f"FRED:{s}" for s in fred.SERIES}                       # ⭐ (2026-11-30) UCT's FRED list
+    from api.services import universe_pit                                # ⭐ (2026-11-30) sector / industry / theme / volume
+    # (and VIX spot, owner ruling 2026-12-02: the VIX chart's own bars, `index_bars.index_alias`)
+    # ⭐⭐ (lane D2, 2026-12-01) and the econ registry: ECON:<SYMBOL> for its V/U series, FRED:<ID> for its L series' copy
+    # (the exact V/U set is railed off the registry's own JSON in tests/test_data_reach_d2_econ.py)
+    econ = {r["ticker"] for r in reads if r["family"] in ("econ", "econ_fred")}
+    assert len({t for t in econ if t.startswith("ECON:")}) == 30 and len(econ) == 30 + 71
+    # ⭐⭐ (lane D2, 2026-12-01) and the Breadth Library's identities over universes with point-in-time membership
+    from api.services import breadth_universes as bu
+    from api.services import screener_series                             # ⭐ (2026-12-01, D3-A) screener columns
+    library = {r["symbol"] for r in breadth_symbols.library_rows()
+               if r["symbol"] and r["universe"] != bu.DEFAULT_UNIVERSE and bu.is_pit(r["universe"])}
+    assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
+                       | {u.VIX_SPOT_READ["ticker"]} | econ | library
+                       # ⭐⭐ (2026-12-01, lane D1) and the exchange breadth rows, whatever their stored status (gated where read)
+                       | set(mi.EXCHANGE_SERIES_IDS)
+                       # (lane D1 part 2) the cash indexes and the crypto pairs, each its chart's own bars
+                       | {u.CASH_INDEX_PREFIX + s for s in u.CASH_INDEX_READS} | {"CRYPTO:BTCUSD"}
+                       | {screener_series.ticker_of(c) for c in screener_series.READS})   # + D3-A screener columns
+    assert {r["ticker"] for r in reads if r["family"] == "fred"} == fred_ids
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}
     assert by["UCTHS"]["charts"] == ["D"] and by["COT:ES:COMM"]["charts"] == ["D", "W"]

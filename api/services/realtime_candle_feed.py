@@ -159,7 +159,7 @@ def on_trade(sym: str, trade: dict) -> None:
         price = float(trade["p"])
         if not price > 0:
             return
-        hl_ok, last_ok, vol_ok = trade_conditions.classify3(trade.get("c"))
+        hl_ok, last_ok, vol_ok = trade_conditions.classify3(trade.get("c"), ts_ms=t)
         if not admit(su, SOURCE_MASSIVE, t):
             return
         size = int(trade.get("s") or 0) if vol_ok else 0

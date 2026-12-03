@@ -8,6 +8,7 @@ import { patchChartLibrary } from './scripts/chartLibraryPatch.mjs'
 // ⭐⭐ THE PASTE WORKER: inside WORKER bundles only, the member door's two sheet imports resolve to the pure modules
 // (`scripts/memberDoorWorkerPure.mjs`: two specifiers, from one file, nothing else).
 import { memberDoorWorkerPure } from './scripts/memberDoorWorkerPure.mjs'
+import { REACT_PROF_HOOK_SCRIPT } from './src/lib/reactProfHookScript.js'
 
 /** Pre-launch metadata swap.
  *
@@ -160,8 +161,23 @@ function stripManifestProse() {
   }
 }
 
+// ⭐ (2026-11-30, the 40 ms flip program) THE REACT PROFILE BUILD, a measuring instrument and never production's:
+// VITE_REACT_PROFILING=1 (the speed rig's build_env) serves react-dom's PROFILING build (fibers carry render timings,
+// <Profiler> onRender fires) and keeps function names through minification, so lib/reactProfHook.js can name every
+// component a flip renders. Unset, both keys are absent and the build is byte-for-byte the one before.
+const REACT_PROFILING = process.env.VITE_REACT_PROFILING === '1'
+// ...and the DevTools-hook stand-in as the first script in <head>: it must exist before react-dom evaluates.
+const reactProfHook = () => ({
+  name: 'uct-react-prof-hook',
+  transformIndexHtml: () => [{ tag: 'script', children: REACT_PROF_HOOK_SCRIPT, injectTo: 'head-prepend' }],
+})
+
 export default defineConfig({
-  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary()],
+  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
+  ...(REACT_PROFILING ? {
+    resolve: { alias: [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] },
+    esbuild: { keepNames: true },
+  } : {}),
   worker: {
     plugins: () => [memberDoorWorkerPure()],
   },

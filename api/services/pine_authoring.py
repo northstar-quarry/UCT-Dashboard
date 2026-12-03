@@ -413,7 +413,8 @@ STRICT_PIVOT_RULE = (
 #: which the engine refused then. ⭐ TRAIN e98 (E4 x master rule 16, coordinator ruling 2026-11-26): engine 98's E4
 #: (#2770) serves that direct form as the member's setting, one read per option (`pineFinancial.js::financialPeriodArms`),
 #: so the rule now teaches it, EXACTLY that wide: a constant period, or an `input.string` whose options are only the
-#: periods the engine serves (FQ, TTM; it holds no fiscal-year series). A period computed on each bar, or read from any
+#: periods the engine serves (FQ, TTM; FY only for revenue, diluted EPS, net income and free cash flow since
+#: fundamentals depth 2026-11-30, so the example stays FQ / TTM). A period computed on each bar, or read from any
 #: other variable, is still refused. Pinned against the engine itself
 #: (`app/src/components/chart/engine/requestFinancial.periodSetting.test.js`).
 FINANCIAL_PERIOD_RULE = (

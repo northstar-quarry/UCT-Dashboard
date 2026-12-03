@@ -72,10 +72,15 @@ _SERIES_INDEX_CALLS = ("valuewhenOccurrence",)
 ANCHOR_RESET_CALLS = tuple(
     ((TABLE.get("_requirement_tags") or {}).get("anchor_dependent") or {}).get("calls") or ())
 
+#: E1 (2026-12-02) -- ``barIndexShift.js::RUNNING_EXTREME_CALLS``: ``cummax`` / ``cummin``, never a running total
+#: (an extreme off the listing is not off by one constant) and never cancelled: unprovable under this pass.
+RUNNING_EXTREME_CALLS = tuple(
+    ((TABLE.get("_requirement_tags") or {}).get("extreme_dependent") or {}).get("calls") or ())
+
 RUNNING_TOTAL_CALLS = tuple(
     name for name, spec in TABLE[FUNCTIONS_SECTION].items()
     if isinstance(spec, Mapping) and spec.get("lookback") == "series" and name not in _SERIES_INDEX_CALLS
-    and name not in ANCHOR_RESET_CALLS)
+    and name not in ANCHOR_RESET_CALLS and name not in RUNNING_EXTREME_CALLS)
 
 _BI_MONO_SEP = "\x02"
 _BI_INV_PREFIX = "1/"
@@ -149,7 +154,8 @@ def reads_bar_index(tree: Any) -> bool:
 
 def reads_running_total(tree: Any) -> bool:
     """``barIndexShift.js::readsRunningTotal``."""
-    return _reads_any(tree, lambda n: n.get("type") == "call" and n.get("name") in RUNNING_TOTAL_CALLS)
+    return _reads_any(tree, lambda n: n.get("type") == "call"
+                      and (n.get("name") in RUNNING_TOTAL_CALLS or n.get("name") in RUNNING_EXTREME_CALLS))
 
 
 def _reads_any(tree: Any, hit: Callable[[dict], bool]) -> bool:
@@ -630,6 +636,8 @@ def bar_index_verdict(tree: Any) -> dict:
             if not alg.is_time_constant(x["p1"]):
                 raise _BarIndexUnprovable()
             return lin(alg.atom(node), x["p1"])
+        if name in RUNNING_EXTREME_CALLS:          # E1: a running extreme never cancels off the listing
+            raise _BarIndexUnprovable()
         if name in RUNNING_TOTAL_CALLS:
             # 2026-11-09 -- ``k * D`` for a constant source, ``D * mu`` for any other;
             # a source that itself moves with D would add a D**2 term

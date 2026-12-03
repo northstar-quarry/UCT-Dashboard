@@ -372,23 +372,32 @@ def _reconcile(plan: _Plan, period: str, period_end: str, desired: list[dict], s
     every change point of either. stored = ObsRows of this period (any version)."""
     by_t_des = {d["available_at"]: d for d in desired}
     by_t_sto: dict[int, Any] = {}
+    n_at_t: dict[int, int] = {}
     for r in sorted(stored, key=lambda r: (r.available_at, r.release_id)):
         by_t_sto[int(r.available_at)] = r       # last release at a time wins, like the store
+        n_at_t[int(r.available_at)] = n_at_t.get(int(r.available_at), 0) + 1
     out: list[DerivedRow] = []
     s_cur = d_cur = None
     for t in sorted(set(by_t_des) | set(by_t_sto)):
         if t in by_t_sto:
-            s_cur = (by_t_sto[t].value, by_t_sto[t].flag or "")
+            s_cur = (by_t_sto[t].value, by_t_sto[t].flag or "", str(by_t_sto[t].pit_class or ""))
         if t in by_t_des:
             d_cur = by_t_des[t]
         if d_cur is None:
             continue
-        want = (d_cur["value"], "")
-        if s_cur is not None and _same(s_cur[0], want[0]) and s_cur[1] == want[1]:
+        want = (d_cur["value"], "", d_cur["pit_class"])
+        same_value = s_cur is not None and _same(s_cur[0], want[0]) and s_cur[1] == want[1]
+        if same_value and s_cur[2] == want[2]:
             continue
+        key = release_key(plan.symbol, plan.version, t)
+        if same_value:
+            # ⭐ the CLASS alone moved (an input was re-classed, `ingest.reclassify_backfill`): the same value at
+            # the same instant, under its own release -- the original release at t already holds this value,
+            # so re-using its key would be skipped as identical and the old class would stand
+            key = f"{key}#pit-{want[2]}-{n_at_t.get(t, 0) + 1}"
         # correcting at a STORED change point: t >= the desired row's inputs, so no leak
         out.append(DerivedRow(plan.symbol, period, period_end, want[0], "", t, plan.method,
-                              d_cur["pit_class"], d_cur["inputs"], release_key(plan.symbol, plan.version, t)))
+                              d_cur["pit_class"], d_cur["inputs"], key))
         s_cur = want
     return out
 

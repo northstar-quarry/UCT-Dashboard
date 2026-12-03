@@ -255,6 +255,12 @@ const FORMS = [
   { kind: 'call',
     name: 'cum',
     parts: ['the running total of ', 0, ' over every bar of the loaded history'] },
+  // ⭐⭐ E1 (2026-12-02) — the running extremes and the anchored running total, hand-typed from the manifest's words.
+  // ⚠️ `cummax` / `cummin` open like `highest` / `lowest` ("the highest ") and part at the second literal
+  // (" so far, ..." against " of the last "); `cumSince` opens like `cum` and parts at " since the last bar where ".
+  { kind: 'call', name: 'cummax', parts: ['the highest ', 0, ' so far, over every bar of the loaded history'] },
+  { kind: 'call', name: 'cummin', parts: ['the lowest ', 0, ' so far, over every bar of the loaded history'] },
+  { kind: 'call', name: 'cumSince', parts: ['the running total of ', 0, ' since the last bar where ', 1, ' was true'] },
 
   // ⭐ THE BOUNDED-STATE FIVE (2026-08-26), hand-typed from the manifest's words
   // like every row above — deriving them would make the oracle agree with the
@@ -1269,6 +1275,10 @@ describe('totality over the closed table — derived from the manifest, never ha
       // comparability consumers refuse it by name while a pane may draw it.
       'function:cum',
       'function:cumFrom',
+      // ⭐⭐ E1 (2026-12-02): the running extremes and the anchored running total
+      'function:cumSince',
+      'function:cummax',
+      'function:cummin',
       'function:dev',
       'function:donchianLower',
       'function:donchianMiddle',
@@ -1385,7 +1395,8 @@ describe('totality over the closed table — derived from the manifest, never ha
     // U-BUILTIN B3 (2026-11-19) 148 -> 149: `asin`, Pine's `math.asin`.
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
-    expect(entries.length).toBe(152)
+    // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
+    expect(entries.length).toBe(155)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
   })
@@ -1416,7 +1427,8 @@ describe('totality over the closed table — derived from the manifest, never ha
     // U-BUILTIN B3 (2026-11-19) 148 -> 149: `asin`.
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
-    expect(subjects.length).toBe(152)
+    // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
+    expect(subjects.length).toBe(155)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const { entry, ast: tree } of subjects) {
@@ -2822,6 +2834,8 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
       // stay green.
       'barstate_islast', 'barstate_lastbarindex', 'barstate_isfirst', 'barstate_isrealtime',
       'barstate_isconfirmed', 'barstate_ishistory', 'barstate_islastconfirmedhistory',
+      // (2026-12-02, E1) the window-free running extremes and the anchored running total
+      'cummax_high', 'cummin_low', 'cumsince_volume_at_new_high',
     ])
   })
 
@@ -2890,7 +2904,8 @@ describe('the inversion rail — a sentence round-trips to the same maths', () =
     // U-BUILTIN B3 (2026-11-19) + 148 -> + 149: `asin`.
     // e95 unit 2 (2026-11-22) + 149 -> + 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) + 151 -> + 152: `refusedArm`.
-    expect(sentences.length).toBe(CORPUS.cases.length + 152)
+    // E1 (2026-12-02) + 152 -> + 155: `cummax`, `cummin`, `cumSince`.
+    expect(sentences.length).toBe(CORPUS.cases.length + 155)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     for (const s of sentences) {

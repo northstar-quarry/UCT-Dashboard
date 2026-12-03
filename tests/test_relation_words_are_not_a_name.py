@@ -53,7 +53,9 @@ STILL_A_NAME = [
 #: capitals (`tests/test_catalogued_names_land_honestly.py`). Known by name, they are no longer refused by name.
 KNOWN_SINCE_RULING_B = [
     ("Range Filter", "range_filter"), ("Volatility Stop", "volatility_stop"), ("Arms Index", "arms_index"),
-    ("Bullish Percent Index", "bullish_percent_index"), ("Relative Vigor Index", "relative_vigor_index"),
+    ("Bullish Percent Index", "bullish_percent_index"),
+    # (lane L1, 2026-12-02: the Relative Vigor Index is a checked library entry now, #3642)
+    ("Trend Intensity Index", "trend_intensity_index"),
 ]
 #: KNOWN AND NOT COVERED, on record so a later change has to say so here: the run holds a word that is no
 #: relation word of the table ("zero", "day", "average", "up", "days").

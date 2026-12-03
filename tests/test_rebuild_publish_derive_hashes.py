@@ -213,7 +213,7 @@ def test_the_served_history_rev_rises_for_exactly_the_named_symbols(tmp_path, mo
     assert R.sync(s3, "b")["ok"]
     keys = [(s, tf) for s in V1 for tf in ("D", "W", "M")]
     before = {k: R.history_epoch(*k) for k in keys}
-    assert all(v == R.EPOCH_STEP for v in before.values())
+    assert all(v == R.EPOCH_STEP + R.WORKER_FIX_EPOCH for v in before.values())
     root = _root(tmp_path, {**V1, "FDX": _rec("FDX", 299.8)})
     DP.main(["--root", root, "--version", "2", "--stage", "all", "--expect-moved", "FDX"], client=s3, bucket="b")
     got = R.sync(s3, "b")

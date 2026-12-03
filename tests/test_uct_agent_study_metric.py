@@ -32,6 +32,10 @@ from api.services.uct_agent.study.store import STORE
 
 from tests.test_uct_agent_study_series import SPY_CLOSE, world  # noqa: F401  (the S2b fixture)
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 SRC_A = ("fixture", "public")
 SRC_B = ("fixture", "private")
 
@@ -631,7 +635,7 @@ def test_metric_v1_count_lines_print_only_when_the_count_is_not_zero():
                      "1 rows gave a number too large to show, so their metric is empty."]
     none_ok = _summary([{"symbol": "AAA", "a": None, "b": 3.0, "c": 1.0}], "a / b")
     assert none_ok == ["Added the metric m to each row.", "1 rows have no value."]
-    assert not any(re.search(r"0", x) for x in clean + mixed + none_ok)
+    assert not any(re.search(r"\b0\b", x) for x in clean + mixed + none_ok)
 
 
 # ── mutants ──────────────────────────────────────────────────────────────────────────────────────────────────────

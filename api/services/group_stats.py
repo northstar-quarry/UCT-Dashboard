@@ -78,6 +78,7 @@ from zoneinfo import ZoneInfo
 
 from api.services import group_positioning as GP
 from api.services import group_stats_calc as C
+from api.services import jobs_split
 
 _log = logging.getLogger(__name__)
 
@@ -113,6 +114,9 @@ def _blank_state() -> dict:
         "lag": None,          # (evening, tries) while the closes or the filings fell short of that evening
         "loaded": False,
         "last_build": None,   # {started, seconds, outcome, ...} for the log
+        "disk_seen": None,    # (mtime_ns, size) of the disk copy last read or written here (the move-out's re-read)
+        "fallback_retry_at": 0.0,   # no G1 fallback build starts before this (FALLBACK_FAIL_HOLD_S after one failed)
+        "awaiting": None,     # (evening, wall seconds) a moved producer's answer was first seen overdue here (G1)
     }
 
 
@@ -254,12 +258,14 @@ def build(now: Optional[datetime] = None, *, read_closes: Optional[Callable[[str
           groups: Optional[dict] = None, pause: Callable[[float], None] = time.sleep,
           yield_s: Optional[float] = None, fund_on: Optional[bool] = None,
           positioning: Optional[Callable[[dict], dict]] = None, yield_busy_s: Optional[float] = None,
-          clock: Optional[Callable[[], datetime]] = None) -> dict:
+          clock: Optional[Callable[[], datetime]] = None, capture: Optional[dict] = None) -> dict:
     """The whole build on the calling (background) thread; returns the answer. Reads every stock ONCE (its
     closes, then its filings), then works out every group's figures, then each group's positioning from the three
     held stores (`positioning(sym_groups)`, `group_positioning.build` unless a test gives one).
     After each stock it pauses `yield_s`, or `yield_busy_s` from the first stock at which `clock()` is past the quiet
-    span (the build goes on to the end). `clock` is the real clock, or `now` held still when the caller gives `now`."""
+    span (the build goes on to the end). `clock` is the real clock, or `now` held still when the caller gives `now`.
+    `capture`, when given, receives what the evening's point-in-time record needs (`universe_pit.record_group_build`):
+    each stock's groups as the build read them (`sym_groups`) and its breadth answers on the session (`now`)."""
     started, cpu0 = time.time(), time.process_time()
     if clock is None:
         clock = (lambda: now) if now is not None else now_et
@@ -380,6 +386,8 @@ def build(now: Optional[datetime] = None, *, read_closes: Optional[Callable[[str
         for sym, (days, vals) in tails.items():
             # breadth reads the same last TAIL_SESSIONS closes it always did; the longer tail is the rank's
             b = C.stock_breadth(days[-C.TAIL_SESSIONS:], vals[-C.TAIL_SESSIONS:], targets, line_days)
+            if capture is not None and b.get("held"):
+                capture.setdefault("now", {})[sym] = b.get("now") or {}
             t3 = time.process_time()
             chg = C.stock_changes(days, vals, points)
             t_rank += time.process_time() - t3
@@ -391,6 +399,8 @@ def build(now: Optional[datetime] = None, *, read_closes: Optional[Callable[[str
                     t.add(b)
                     rank_members[k][name].append(chg)
     tails.clear()
+    if capture is not None:
+        capture["sym_groups"] = dict(sym_groups)
     t3 = time.process_time()
     rank_hist = {k: C.group_rank_history(rank_members[k], len(points)) for k in KINDS} if points else {}
     rank_members.clear()
@@ -519,11 +529,17 @@ def too_thin(answer: dict) -> Optional[str]:
     return None
 
 
-def _run_build(done: threading.Event) -> None:
+def _run_build(done: threading.Event, fallback: bool = False) -> None:
     started = time.time()
     said, level = "failed", logging.WARNING
+    capture: dict = {}
+    evening = None
+    moved = JOB_NAME in jobs_split.moved()
+    if moved:
+        _mark_building()
     try:
-        answer = build()
+        evening = evening_key(now_et())
+        answer = build(capture=capture)
         thin = too_thin(answer)
         if thin is not None:
             # never held, never written: the last good answer and its disk copy stay; tried again, within LAG_TRIES
@@ -532,6 +548,8 @@ def _run_build(done: threading.Event) -> None:
                 tries = prev[1] + 1 if prev and prev[0] == key else 1
                 _state["lag"] = (key, tries)
                 _state["retry_at"] = time.time() + FAIL_RETRY_S
+                if fallback:
+                    _state["fallback_retry_at"] = time.time() + FALLBACK_FAIL_HOLD_S
             said = f"failed ({thin}; not held, the last answer stays; try {tries} of {LAG_TRIES} for {key})"
             return
         with _lock:
@@ -546,6 +564,9 @@ def _run_build(done: threading.Event) -> None:
             else:
                 _state["lag"] = None
         _save_disk()
+        if jobs_split.in_jobs_process:
+            _clear_jobs_failure()
+        _record_point_in_time(answer, capture)
         b = answer["build"]
         said = (f"session={answer['session']} for={answer['built_for']} lagging={answer['lagging'] or 'no'} "
                 f"busy_after={b.get('busy_after')} "
@@ -556,23 +577,51 @@ def _run_build(done: threading.Event) -> None:
         level = logging.INFO
     except Exception as exc:  # noqa: BLE001 -- a failed build is said and tried again later, never "computing" for ever
         said = f"failed ({type(exc).__name__})"
+        # Said with its traceback (the jobs move-out, stage 3): a build in another process is seen only by its log.
+        _log.warning("[group-stats] the build failed%s: %s: %s", " (the G1 fallback)" if fallback else "",
+                     type(exc).__name__, exc, exc_info=True)
         with _lock:
             _state["retry_at"] = time.time() + FAIL_RETRY_S
+            if fallback:
+                _state["fallback_retry_at"] = time.time() + FALLBACK_FAIL_HOLD_S
+        if jobs_split.in_jobs_process and evening:
+            _mark_jobs_failure(evening, type(exc).__name__)
     finally:
         secs = round(time.time() - started, 1)
         with _lock:
             _state["last_build"] = {"started": started, "seconds": secs, "outcome": said}
             _state["inflight"] = None
+        if moved:
+            _clear_building()
         _log.log(level, "[group-stats] %s; %.1fs", said, secs)
+        if jobs_split.in_jobs_process:         # the jobs process configures no logging: its line is printed
+            print(f"[web-jobs] [group-stats] {said}; {secs:.1f}s", flush=True)
         done.set()
 
 
-def _start_job() -> threading.Event:
+def _record_point_in_time(answer: dict, capture: dict) -> None:
+    """⭐ (2026-11-30) The evening's point-in-time record (`universe_pit`): every stock's sector, industry and themes and
+    every group's breadth and rank for this session, and UCT's up / down volume. Never costs the build: a failure is
+    said in the log and the next evening records its own session."""
+    try:
+        from api.services import universe_pit
+        got = universe_pit.record_group_build(answer, capture)
+        _log.info("[group-stats] point-in-time groups record: %s", {k: got.get(k) for k in ("recorded", "why", "session", "rows")})
+        if answer.get("session") and answer.get("session") == answer.get("built_for"):
+            vol = universe_pit.record_volume(answer["session"])
+            _log.info("[group-stats] point-in-time volume record: %s", {k: vol.get(k) for k in ("recorded", "why")})
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("[group-stats] the point-in-time record failed (%s)", type(exc).__name__)
+    finally:
+        capture.clear()
+
+
+def _start_job(fallback: bool = False) -> threading.Event:
     with _lock:
         done = _state["inflight"]
         if done is None:
             done = _state["inflight"] = threading.Event()
-            threading.Thread(target=_run_build, args=(done,), daemon=True, name="group-stats-build").start()
+            threading.Thread(target=_run_build, args=(done, fallback), daemon=True, name="group-stats-build").start()
         return done
 
 
@@ -609,6 +658,12 @@ def refresh_if_due(now: Optional[datetime] = None) -> bool:
     now = now or now_et()
     if not quiet(now) or not refresh_due(now):
         return False
+    if _remote_building():
+        # N1 (review of #3539): another process is building this module's answer now (the leader's G1 fallback while
+        # the jobs process is back, or the jobs process after a hand-back). Two builds would cost two builds' CPU,
+        # one of them on the leader; the next tick re-reads the file it writes and finds the evening built.
+        _log.info("[group-stats] another process is building: this tick skips")
+        return False
     _start_job()
     return True
 
@@ -620,6 +675,235 @@ def scheduled_refresh() -> None:
             _log.info("[group-stats] evening build started")
     except Exception as exc:  # noqa: BLE001
         _log.warning("[group-stats] the evening build could not start (%s)", type(exc).__name__)
+
+
+# ── the jobs move-out, stage 3 (api/services/jobs_split.py) ──────────────────────────────────
+# Measured 2026-12-01 on web's serving leader: this build held 40-46% of a core (1,349 s of CPU) beside the request
+# path it shares a GIL with. With `WEB_JOBS_MOVED` naming `JOB_NAME`, the jobs process runs the same two ticks
+# (`start_in_jobs`) and writes the same disk copy; every other process reads that copy again when it changes
+# (`_reread_if_changed`). The leader's own ticks (`leader_tick`) build only as the G1 fallback below.
+
+#: This task's name in WEB_JOBS_MOVED.
+JOB_NAME = "group_stats_build"
+#: The jobs process's first tick after its start: api/main.py's `group_stats_boot` (boot + 600 s).
+JOBS_BOOT_DELAY_S = 600.0
+#: The evening ticks: api/main.py's `group_stats_evening` (CronTrigger hour 20-23, minute 20 and 50, New York time).
+EVENING_HOURS_ET = (20, 21, 22, 23)
+EVENING_MINUTES = (20, 50)
+#: G1: while the jobs process builds, how long the leader waits, from the first of its own ticks that saw the held
+#: answer older than the newest evening, before it builds that evening itself. A build is ~25 min of wall time
+#: (1,349 s of CPU, measured); the jobs process ticks every 30 min of the evening and retries a failure after
+#: FAIL_RETRY_S. Two hours is past a boot delay, a tick, a failed build, its retry and a second build.
+PRODUCER_GRACE_S = 7200.0
+#: A fallback build that failed (or priced too little) holds this long before the leader tries another: a 25-minute
+#: build retried every FAIL_RETRY_S would put it back on the GIL member requests share.
+FALLBACK_FAIL_HOLD_S = 3600.0
+#: Another process's build marker older than this is ignored (a process killed mid-build leaves it behind).
+BUILDING_MAX_S = 7200.0
+
+
+def _side_path(name: str) -> Optional[str]:
+    path = _disk_path()
+    return None if path is None else os.path.join(os.path.dirname(path), name)
+
+
+def _write_json(path: Optional[str], doc: dict) -> None:
+    """Atomic, with this process's own temp name; never raises."""
+    if path is None:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        os.replace(tmp, path)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _read_json(path: Optional[str]) -> Optional[dict]:
+    if path is None:
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:  # noqa: BLE001 - missing or torn: nothing
+        return None
+
+
+def _remove(path: Optional[str]) -> None:
+    if path is not None:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def _failure_marker() -> Optional[str]:
+    return _side_path("_jobs_failed.json")
+
+
+def _mark_jobs_failure(evening: str, error: str) -> None:
+    """The jobs process's build for `evening` raised: say so where the leader looks (G1 ends its wait at once). A build
+    that priced too little is NOT marked: the leader reads the same closes and would fail the same way."""
+    _write_json(_failure_marker(), {"for": evening, "error": error, "at": time.time()})
+
+
+def _clear_jobs_failure() -> None:
+    _remove(_failure_marker())
+
+
+def _jobs_failed(evening: str) -> bool:
+    d = _read_json(_failure_marker())
+    return bool(d) and d.get("for") == evening
+
+
+def _building_marker() -> Optional[str]:
+    return _side_path("_building.json")
+
+
+def _host() -> str:
+    import socket
+    try:
+        return socket.gethostname()
+    except OSError:
+        return ""
+
+
+def _pid_alive(pid) -> bool:
+    """POSIX: whether `pid` is a live process (signal 0). Elsewhere True: Windows' os.kill(pid, 0) TERMINATES it."""
+    if os.name == "nt":
+        return True
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
+
+
+def _mark_building() -> None:
+    _write_json(_building_marker(), {"pid": os.getpid(), "host": _host(), "started": time.time()})
+
+
+def _clear_building() -> None:
+    d = _read_json(_building_marker())
+    if d and d.get("pid") == os.getpid():
+        _remove(_building_marker())
+
+
+def _remote_building() -> bool:
+    """ANOTHER LIVE process is building now: its marker names this container (hostname), a pid that is not this
+    process's and is alive, and is younger than BUILDING_MAX_S. A reader then says `computing` / `refreshing` as it
+    would for its own build, and no tick here starts a second build (`refresh_if_due`, `fallback_if_due`). Only while
+    the task is moved. A marker left by a container that is gone (a deploy mid-build; the volume outlives it) or by a
+    process that died never blocks a build: since N1 this marker gates the producer, not only what a reader says."""
+    if JOB_NAME not in jobs_split.moved():
+        return False
+    d = _read_json(_building_marker())
+    if not d or d.get("pid") == os.getpid() or d.get("host") != _host():
+        return False
+    try:
+        if time.time() - float(d.get("started") or 0.0) >= BUILDING_MAX_S:
+            return False
+    except (TypeError, ValueError):
+        return False
+    return _pid_alive(d.get("pid"))
+
+
+def _current(ans: Optional[dict], built_for: Optional[str], key: str) -> bool:
+    """The held answer is this evening's, with every part (refresh_due's own tests, less the lag retries)."""
+    return (ans is not None and built_for is not None and built_for >= key
+            and "rank" in ans and "positioning" in ans)
+
+
+def _producer_overdue(key: str, at: float) -> bool:
+    """G1: the leader builds this evening itself. The jobs process said its build raised (the marker), or the evening
+    has been overdue since the first leader tick that saw it, PRODUCER_GRACE_S ago."""
+    with _lock:
+        aw = _state["awaiting"]
+        if aw is None or aw[0] != key:
+            aw = _state["awaiting"] = (key, at)
+    if _jobs_failed(key):
+        return True
+    return at - aw[1] >= PRODUCER_GRACE_S
+
+
+def fallback_if_due(now: Optional[datetime] = None, at: Optional[float] = None) -> bool:
+    """The LEADER's tick while the jobs process holds the build. Re-reads the disk copy, and starts the one build here
+    only when the jobs process is overdue for this evening (G1), in the quiet span, single-flight, and not within
+    FALLBACK_FAIL_HOLD_S of a failed fallback. True when this call started it."""
+    _ensure_loaded()
+    now = now or now_et()
+    at = time.time() if at is None else at
+    if not quiet(now):
+        return False
+    key = evening_key(now)
+    with _lock:
+        ans, built_for = _state["answer"], _state["built_for"]
+    if _current(ans, built_for, key):
+        with _lock:
+            _state["awaiting"] = None
+        return False
+    if not _producer_overdue(key, at):
+        return False
+    with _lock:
+        if _state["inflight"] is not None or at < _state["fallback_retry_at"]:
+            return False
+    if _remote_building():
+        return False
+    _log.warning("[group-stats] the jobs process has not built the %s evening: the leader builds it (G1 fallback)", key)
+    _start_job(fallback=True)
+    return True
+
+
+def leader_tick() -> None:
+    """The leader's two scheduled jobs (api/main.py `group_stats_evening` / `group_stats_boot`). Asks at RUN time where
+    the build runs: here (not moved, or handed back) it is exactly `scheduled_refresh`; moved, only the G1 fallback.
+    Never raises."""
+    try:
+        if jobs_split.leader_runs(JOB_NAME):
+            scheduled_refresh()
+            return
+        fallback_if_due()
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("[group-stats] the leader's tick failed (%s)", type(exc).__name__, exc_info=True)
+
+
+def next_evening_tick(now: datetime) -> datetime:
+    """Pure: the next evening tick strictly after `now` (20:20, 20:50 ... 23:50 New York time, every day)."""
+    now = now.astimezone(ET)
+    for add in range(0, 3):
+        d = (now + timedelta(days=add)).date()
+        for h in EVENING_HOURS_ET:
+            for m in EVENING_MINUTES:
+                t = datetime(d.year, d.month, d.day, h, m, tzinfo=ET)
+                if t > now:
+                    return t
+    raise AssertionError("unreachable")
+
+
+def start_in_jobs() -> None:
+    """The jobs process's starter (jobs_split.MOVABLE): today's two ticks on its own thread, the boot tick at
+    JOBS_BOOT_DELAY_S and then every evening tick, each `scheduled_refresh` (quiet span, due, one build at a time)."""
+    def _loop():
+        time.sleep(JOBS_BOOT_DELAY_S)
+        while True:
+            scheduled_refresh()
+            wait = (next_evening_tick(now_et()) - now_et()).total_seconds()
+            time.sleep(max(1.0, wait))
+
+    threading.Thread(target=_loop, name="web-jobs-group-stats", daemon=True).start()
+
+
+def start_on_leader() -> None:
+    """The leader's start after a hand-back: the boot tick it skipped (its evening ticks build again on their own,
+    `leader_tick` asks at run time)."""
+    threading.Thread(target=scheduled_refresh, name="group-stats-handback", daemon=True).start()
 
 
 # ── disk ─────────────────────────────────────────────────────────────────────────────────────
@@ -644,6 +928,9 @@ def _save_disk() -> None:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(blob)
             os.replace(tmp, path)
+            sig = _disk_sig(path)
+            with _lock:
+                _state["disk_seen"] = sig       # this process's own write is not re-read as another's
         except Exception:
             try:
                 os.remove(tmp)
@@ -678,17 +965,58 @@ def _load_disk() -> Optional[dict]:
             "lag": lag}
 
 
+def _disk_sig(path: str) -> Optional[tuple]:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 def _ensure_loaded() -> None:
+    """The disk copy, read ONCE per process; and, while the build is moved to the jobs process (WEB_JOBS_MOVED names
+    `JOB_NAME`), read AGAIN whenever another process wrote a new one (`_reread_if_changed`)."""
     with _lock:
-        if _state["loaded"]:
-            return
+        loaded = _state["loaded"]
+    if loaded:
+        if JOB_NAME in jobs_split.moved():
+            _reread_if_changed()
+        return
+    path = _disk_path()
+    sig = _disk_sig(path) if path else None      # taken BEFORE the read: a write during it is seen on the next call
     doc = _load_disk()
     with _lock:
         if _state["loaded"]:
             return
         _state["loaded"] = True
+        _state["disk_seen"] = sig
         if doc and _state["answer"] is None:
             _state.update(doc)
+
+
+def _reread_if_changed() -> None:
+    """The jobs move-out, stage 3: the evening build runs in another process (the jobs process, or the leader's G1
+    fallback), which writes `group_stats_v1.json` atomically. One `os.stat` per call; the JSON is parsed only when its
+    (mtime, size) changed since this process last read or wrote it. A missing or torn file keeps the held answer and
+    never raises; an answer for an EARLIER evening than the one held never replaces it.
+    Deliberately in EVERY process while the task is moved (the leader, a follower, the jobs process): the jobs
+    process then sees a fallback build the leader wrote and does not build that evening again."""
+    path = _disk_path()
+    if not path:
+        return
+    sig = _disk_sig(path)
+    with _lock:
+        if sig is None or sig == _state["disk_seen"]:
+            return
+    doc = _load_disk()
+    with _lock:
+        _state["disk_seen"] = sig                # a torn file is not parsed again on every request; a new write is
+        if doc is None:
+            return
+        held = (_state["built_for"] or "", float(_state["built_at"] or 0.0)) if _state["answer"] is not None else None
+        if held is not None and (doc["built_for"], doc["built_at"]) < held:
+            return
+        _state.update(doc)
 
 
 # ── the reads the route makes ────────────────────────────────────────────────────────────────
@@ -799,6 +1127,7 @@ def get_group_stats(kind: str = "sector", name: Optional[str] = None) -> dict:
     with _lock:
         ans = _state["answer"]
         running = _state["inflight"] is not None
+    running = running or _remote_building()
     if ans is None or ans.get("status") != "ok":
         if running:
             return {"status": "computing", "kind": kind}
@@ -839,6 +1168,7 @@ def get_group_positioning(kind: str = "sector", name: Optional[str] = None) -> d
     with _lock:
         ans = _state["answer"]
         running = _state["inflight"] is not None
+    running = running or _remote_building()
     if ans is None or ans.get("status") != "ok":
         if running:
             return {"status": "computing", "kind": kind, "part": "positioning"}

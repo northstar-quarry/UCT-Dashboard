@@ -102,6 +102,17 @@ HOLD_RETRY_S = (0.4, 0.9)
 HOLD_EXEMPT_PREFIXES = ("/api/stream/", "/api/live-prices", "/api/live/", "/api/bars", "/api/health")
 
 
+def hold_exempt(path: str) -> bool:
+    """A path in HOLD_EXEMPT_PREFIXES, matched on a PATH-SEGMENT boundary: the prefix itself, or the prefix followed
+    by "/". ⛔ Never a bare startswith (2026-11-30: "/api/bars" also matched /api/barspack/* and /api/bars-history/*,
+    so the chart's history reads failed fast at a deploy, 12 of its 47 member 502s, instead of being held)."""
+    for p in HOLD_EXEMPT_PREFIXES:
+        base = p.rstrip("/")
+        if path == base or path.startswith(base + "/"):
+            return True
+    return False
+
+
 def hold_seconds() -> float:
     try:
         value = float((os.environ.get(HOLD_ENV) or "0").strip())
@@ -132,7 +143,7 @@ def may_replay_write(method: str, path: str, length) -> bool:
     """A write of known length <= REPLAY_BODY_MAX outside the exempt paths. As for reads, the CALLER holds it only
     after a connect failure, i.e. when nothing reached `web`: a write `web` may have started on is never sent twice."""
     return (method in WRITE_METHODS and length is not None and 0 <= length <= REPLAY_BODY_MAX
-            and not any(path == p or path.startswith(p) for p in HOLD_EXEMPT_PREFIXES))
+            and not hold_exempt(path))
 
 
 def _known_length(headers):
@@ -149,7 +160,7 @@ def may_hold(method: str, path: str, has_body: bool) -> bool:
     """A read with no body, outside the exempt paths. Whether anything was SENT is the caller's
     half of the rule: it holds only after a connect failure."""
     return (method in ("GET", "HEAD") and not has_body
-            and not any(path == p or path.startswith(p) for p in HOLD_EXEMPT_PREFIXES))
+            and not hold_exempt(path))
 
 
 #: path, file inside the build, media type, Cache-Control (None = none sent).
@@ -181,6 +192,7 @@ PROXY_PATHS = (
     "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
     "/Darkpool-data.csv", "/Indexes-data.csv",
     "/pip-embed",
+    "/internal/leader-latency",          # PUSH_SECRET-gated diagnostic (api/debug_dump_router.py); never the shell
 )
 
 PUBLIC_NOTE_PATH_PREFIXES = ("/share/n", "/p")

@@ -307,6 +307,9 @@ GATES = {
     # ⭐⭐ E106 Units 5-7 (2026-11-29): each formula data field's own vendor and data class (`field_licence_refusal`)
     "api/services/pine_financial_uct.py": ("member display: a formula's UCT data read on the member's own chart (the "
                                            "financial door, beside pine_data_catalog's family gate)"),
+    # ⭐⭐ (2026-11-30) a FRED series by id (`/api/bars/FRED:<ID>`): ("fred", "economic") and, for an ICE BofA index,
+    # ("ice_bofa", "indices"), beside the owner ruling row `econ.licensing.fred_permitted` reads
+    "api/services/fred_series.py": "member display: a formula's FRED read on the member's own chart",
 }
 IMPORTERS = {
     "api/services/fmp_client.py": "stamp",

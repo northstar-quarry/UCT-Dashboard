@@ -23,6 +23,7 @@ import threading
 import time as _time
 
 from api.services import bars_sqlite as _sqlite
+from api.services import daily_ref_store as _daily_ref_store
 from api.services import massive
 from api.services.cache import cache
 # Shared scan helpers (ET clock, symbology, ETF set, tradability floor).
@@ -133,10 +134,18 @@ def _ensure_reference(pid: str, n_sessions: int) -> dict | None:
     date = _session_date()
     with _ref_lock:
         st = _state(pid)
-        if st["date"] == date and st["map"] is not None:
+        cutoff = _daily_ref_store.post_open_cutoff(_now_et())
+        if st["date"] == date and st["map"] is not None and (cutoff is None or st["built_at"] >= cutoff):
             return st["map"]
         if st["building"]:
             return None
+        # ⭐ (2026-12-01) Today's map, kept on the volume by an earlier process (api/services/daily_ref_store.py): a
+        # deploy reloads it instead of rebuilding the same day's map inside the boot window.
+        kept = _daily_ref_store.load(f"gainers-ref-{pid}", date, built_after=cutoff)
+        if kept is not None and isinstance(kept["payload"].get("map"), dict):
+            st.update(date=date, map=kept["payload"]["map"], built_at=kept["built_at"], building=False,
+                      universe=int(kept["payload"].get("liquid") or 0))
+            return st["map"]
         st["building"] = True
 
     def _job():
@@ -151,6 +160,8 @@ def _ensure_reference(pid: str, n_sessions: int) -> dict | None:
             else:
                 _state(pid).update(date=date, map=built["map"], built_at=_time.time(),
                                    building=False, universe=built.get("liquid", 0))
+        if built is not None and built.get("map"):
+            _daily_ref_store.save(f"gainers-ref-{pid}", date, {"map": built["map"], "liquid": built.get("liquid", 0)})
 
     threading.Thread(target=_job, daemon=True, name=f"gainers-ref-{pid}").start()
     return None

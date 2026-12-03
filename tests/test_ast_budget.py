@@ -62,6 +62,12 @@ NUM = lambda v: {"type": "num", "value": v}                       # noqa: E731
 SER = lambda n: {"type": "series", "name": n}                     # noqa: E731
 OP = lambda n, *a: {"type": "op", "name": n, "args": list(a)}     # noqa: E731
 CALL = lambda n, *a: {"type": "call", "name": n, "args": list(a)}  # noqa: E731
+#: ⭐ E1b — a one-bar running value: it reaches 1 bar and puts the tree it rides in the RECURRENCE class,
+#: so a shape can be measured against the recurrence cap without changing what it reaches.
+RUN = CALL("accum", SER("close"), SER("self"), NUM(1))
+WITH_RUN = lambda t: OP("+", t, RUN)                               # noqa: E731
+REACH_CAP = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH]
+RECURRENCE_CAP = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_RECURRENCE]
 
 
 def chain_of_nodes(n: int) -> dict:
@@ -280,6 +286,7 @@ def test_a_session_anchored_call_SATURATES_the_lookback_budget():
     reads it instead of finding it in a member's screenshot.
     """
     cap = ast_budget.DEFAULT_BUDGET["maxLookback"]
+    assert cap == RECURRENCE_CAP
     vwap = {"type": "call", "name": "vwap", "args": []}
     avwap = {"type": "call", "name": "avwap",
              "args": [{"type": "num", "value": 1762189200}]}
@@ -301,6 +308,12 @@ def test_a_session_anchored_call_SATURATES_the_lookback_budget():
                  {"type": "call", "name": "change", "args": [vwap]},
                  {"type": "offset", "value": 1, "args": [vwap]}):
         assert ast_interpret.max_lookback(tree) > cap
+        # ⭐⭐ E1b (2026-12-02) — WITHOUT A RUNNING VALUE THE SHAPE DRAWS: the reach class holds the
+        # chart's history, so `crossOver(close, vwap())` is a formula a member can now save.
+        assert ast_budget.lookback_class(tree) == ast_budget.LOOKBACK_REACH
+        assert ast_budget.budget_result(tree, None)["ok"], tree
+        # ...and beside a running value the session still spends the recurrence class's whole budget.
+        tree = WITH_RUN(tree)
         result = ast_budget.budget_result(tree, None)
         assert not result["ok"]
         assert result["guard"] == "budget:lookback", result
@@ -320,7 +333,7 @@ def test_a_session_anchored_call_SATURATES_the_lookback_budget():
     for tree in ({"type": "call", "name": "sma",
                   "args": [close, {"type": "num", "value": cap + 1}]},
                  {"type": "offset", "value": cap + 1, "args": [close]}):
-        plain = ast_budget.budget_result(tree, None)
+        plain = ast_budget.budget_result(WITH_RUN(tree), None)
         assert not plain["ok"] and plain["guard"] == "budget:lookback"
         assert "trading session" not in plain["error"], plain["error"]
         assert "sma()" not in plain["error"], plain["error"]
@@ -372,12 +385,13 @@ def test_each_cap_admits_AT_the_boundary_and_refuses_ONE_over_it(cap, guard):
     number below is READ OUT OF ``DEFAULT_BUDGET``, never typed — and the
     parametrisation is DERIVED from ``CAP_GUARD``, so a fourth cap arrives here
     with no edit and a renamed one fails by name."""
-    limit = ast_budget.DEFAULT_BUDGET[cap]
     build = {
         "maxNodes": chain_of_nodes,
         "maxLookback": lambda n: CALL("sma", SER("close"), NUM(n)),
         "maxSeriesRefs": chain_of_series,
     }[cap]
+    # ⭐ E1b: the cap of THE CLASS the fixture is in (`sma` is the reach class), read, never typed.
+    limit = ast_budget.budget_ceiling(build(1))[cap]
 
     at_the_cap = build(limit)
     assert ast_budget._MEASURE[cap](at_the_cap) == limit, "the fixture is not AT the cap"
@@ -404,7 +418,7 @@ def test_the_lookback_budget_is_a_TREE_SUM_not_the_largest_single_argument():
     derived from, which is the defect this whole file exists to refuse. ``n`` now
     comes FROM the cap, so the pair straddles it wherever it sits.
     """
-    cap = ast_budget.DEFAULT_BUDGET["maxLookback"]
+    cap = REACH_CAP                        # `sma` of `sma` is the reach class (E1b)
     n = -(-(cap + 1) // 2)                 # ceil((cap + 1) / 2)
     assert 2 * n > cap, "the nested pair must exceed the cap"
     assert n <= cap, "…and one leg alone must not"
@@ -412,6 +426,117 @@ def test_the_lookback_budget_is_a_TREE_SUM_not_the_largest_single_argument():
     assert ast_interpret.max_lookback(CALL("sma", inner, NUM(n))) == 2 * n
     assert ast_budget.budget_result(inner, None)["ok"] is True
     assert ast_budget.budget_result(CALL("sma", inner, NUM(n)), None)["guard"] == "budget:lookback"
+
+
+@pytest.mark.parametrize("rec", [
+    lambda n: CALL("accum", SER("close"), CALL("max", SER("self"), SER("close")), NUM(n)),
+    lambda n: WITH_RUN(CALL("sma", SER("close"), NUM(n))),
+    lambda n: CALL("median", SER("close"), NUM(n)),
+    lambda n: CALL("sma", CALL("rci", SER("close"), NUM(2)), NUM(n - 2)),
+])
+def test_the_RECURRENCE_class_keeps_960_exactly_at_the_boundary_and_one_over_it(rec):
+    """⭐⭐ E1b — THE RECURRENCE CLASS IS UNCHANGED. A tree holding a running value or a superlinear
+    reducer (anywhere in it, not only at the root) is admitted at the compute-cap ruling's 960 and refused
+    one bar past it, at the save door and at compute; the refusal names the call that keeps it there."""
+    assert RECURRENCE_CAP == ast_budget.DEFAULT_BUDGET["maxLookback"] == 960
+    at = rec(RECURRENCE_CAP)
+    assert ast_budget.lookback_class(at) == ast_budget.LOOKBACK_RECURRENCE
+    assert ast_interpret.max_lookback(at) == RECURRENCE_CAP
+    assert ast_budget.budget_result(at, None)["ok"] is True
+    over = rec(RECURRENCE_CAP + 1)
+    result = ast_budget.budget_result(over, None)
+    assert result["ok"] is False and result["guard"] == "budget:lookback", result
+    assert result["caps"]["maxLookback"] == RECURRENCE_CAP
+    assert f"may reach back {REACH_CAP} bars" in result["error"], result["error"]
+    assert any(f"`{n}()`" in result["error"] for n in ("accum", "median", "rci")), result["error"]
+    assert guard_of(lambda: ast_interpret.interpret(over, BARS)) == "budget:lookback"
+
+
+def test_the_class_is_READ_OFF_THE_MANIFEST_never_a_list_of_names():
+    """⭐⭐ E1b — WHICH CALLS PUT A TREE IN THE RECURRENCE CLASS is every entry that DECLARES bar-to-bar
+    state (``recurrence`` / ``multiState``) or ``windowWork: "superlinear"``, and nothing else. Derived from
+    the manifest here too, both directions, so an entry gaining or losing a declaration moves its class
+    with no code change and an undeclared entry can never sit in the recurrence class by name."""
+    declared = {name for name, spec in TABLE["functions"].items() if isinstance(spec, dict) and (
+        "recurrence" in spec or "multiState" in spec or spec.get("windowWork") == "superlinear")}
+    assert {"accum", "median", "rci", "percentileLinearInterpolation", "percentileNearestRank"} <= declared
+    for name, spec in TABLE["functions"].items():
+        if not isinstance(spec, dict):
+            continue
+        tree = CALL(name, *[NUM(2) if a == "int" else SER("close") for a in spec["args"]])
+        expect = ast_budget.LOOKBACK_RECURRENCE if name in declared else ast_budget.LOOKBACK_REACH
+        assert ast_budget.lookback_class(tree) == expect, name
+        # ...wherever it sits: under a timeframe, another symbol, a bar offset, an argument.
+        for wrapped in ({"type": "tf", "value": "W", "args": [tree]},
+                        {"type": "sym", "value": "SPY", "args": [tree]},
+                        {"type": "offset", "value": 3, "args": [tree]},
+                        CALL("sma", OP("*", NUM(2), tree), NUM(5))):
+            assert ast_budget.lookback_class(wrapped) == expect, (name, wrapped["type"])
+    assert ast_budget.lookback_class(CALL("sma", SER("close"), NUM(20))) == ast_budget.LOOKBACK_REACH
+    assert ast_budget.lookback_class(NUM(1)) == ast_budget.LOOKBACK_REACH
+    # a malformed tree is not this walk's to refuse
+    assert ast_budget.lookback_class({"type": "call", "name": None, "args": "x"}) == ast_budget.LOOKBACK_REACH
+
+
+def test_the_REACH_cap_is_the_alert_and_sweep_windows_own_number_read_from_both_lanes():
+    """⭐⭐ E1b — THE REACH CLASS'S CAP IS ``HISTORY_WINDOW_BARS - WINDOW_PREFIX_BARS``, AND EACH OF THOSE IS
+    THE NUMBER A FETCH ALREADY USES: the server's window (``bars_window``), and the prefix the alert window
+    (``indicator_alert_evaluator.BARS_MIN``) and the sweep (``scan_evaluator._MIN_BARS``) fetch beyond a
+    tree's own lookback. So a reach-cap tree's alert and sweep window is whole (``bars_wanted(cap)`` is
+    the server window, never clipped below the tree's own prefix), and one bar more would be. Read out of
+    ``budget.js`` too: the two lanes hold the same two numbers."""
+    import re
+    from api.services.bars_window import HISTORY_WINDOW_BARS
+    from api.services import indicator_alert_evaluator as alerts
+    from api.services.screener import scan_evaluator
+    assert ast_budget.HISTORY_WINDOW_BARS == HISTORY_WINDOW_BARS
+    assert ast_budget.WINDOW_PREFIX_BARS == alerts.BARS_MIN == scan_evaluator._MIN_BARS
+    assert REACH_CAP == HISTORY_WINDOW_BARS - alerts.BARS_MIN
+    assert alerts.bars_wanted(REACH_CAP) == REACH_CAP + alerts.BARS_MIN == alerts.BARS_MAX
+    assert alerts.bars_wanted(REACH_CAP + 1) < REACH_CAP + 1 + alerts.BARS_MIN, "the control: one more is clipped"
+    for cap in ast_budget.LOOKBACK_CAP.values():
+        assert alerts.bars_wanted(cap) >= cap + alerts.BARS_MIN
+    src = io.open(_JS_BUDGET, encoding="utf-8").read()
+    js = {name: int(re.search(rf"export const {name} = (\d+)\b", src).group(1))
+          for name in ("SERVER_WINDOW_BARS", "WINDOW_PREFIX_BARS")}
+    assert js == {"SERVER_WINDOW_BARS": ast_budget.HISTORY_WINDOW_BARS,
+                  "WINDOW_PREFIX_BARS": ast_budget.WINDOW_PREFIX_BARS}, js
+    assert re.search(r"\[LOOKBACK_CLASS\.REACH\]: SERVER_WINDOW_BARS - WINDOW_PREFIX_BARS,", src)
+    assert re.search(r"\[LOOKBACK_CLASS\.RECURRENCE\]: DEFAULT_BUDGET\.maxLookback,", src)
+
+
+def test_a_DOCUMENT_holding_a_running_value_anywhere_keeps_the_recurrence_cap_on_every_tree():
+    """⭐⭐ E1b — ``document_budget`` (the port of ``budget.js::documentBudget``): a document whose plots, colours or
+    object program hold a running value or a superlinear reducer anywhere runs every tree under the recurrence
+    class's cap, so a Pine import with ``var`` state does not newly install for one recurrence-free long window."""
+    long = CALL("highest", SER("high"), NUM(2000))
+    plain = {"kind": "ast", "trees": {"a": long, "b": CALL("sma", SER("close"), NUM(20))}}
+    assert ast_budget.document_budget(plain) is None
+    assert ast_budget.budget_result(long, ast_budget.document_budget(plain))["ok"]
+    mixed = {"kind": "ast", "trees": {"a": long, "b": RUN}}
+    assert ast_budget.document_budget(mixed) == {"maxLookback": RECURRENCE_CAP}
+    assert ast_budget.budget_result(long, ast_budget.document_budget(mixed))["guard"] == "budget:lookback"
+    objects = {"kind": "ast", "ast": long, "objects": {"program": [{"read": {"tree": OP("+", NUM(1), RUN)}}]}}
+    assert not ast_budget.budget_result(long, ast_budget.document_budget(objects))["ok"]
+    ranked = {"kind": "ast", "trees": {"a": long, "b": CALL("rci", SER("close"), NUM(9))}}
+    assert not ast_budget.budget_result(long, ast_budget.document_budget(ranked))["ok"]
+    assert ast_budget.document_budget({**mixed, "budget": {"maxLookback": 50, "maxNodes": 9}}) == \
+        {"maxLookback": 50, "maxNodes": 9}
+    assert ast_budget.document_budget({**mixed, "budget": {"maxLookback": 4000}}) == {"maxLookback": RECURRENCE_CAP}
+    assert guard_of(lambda: ast_interpret.interpret(long, BARS, None, ast_budget.document_budget(mixed))) \
+        == "budget:lookback"
+    assert ast_budget.document_budget(None) is None
+
+
+def test_a_stored_budget_clamps_the_REACH_class_downward_only_too():
+    """⛔ E1b — the class raises the ceiling a stored blob is clamped under, never past it."""
+    tree = CALL("sma", SER("close"), NUM(2000))
+    assert ast_budget.budget_result(tree, None)["ok"]
+    assert ast_budget.budget_result(tree, {"maxLookback": 10 ** 9})["caps"]["maxLookback"] == REACH_CAP
+    assert ast_budget.budget_result(tree, {"maxLookback": 1500})["guard"] == "budget:lookback"
+    assert ast_budget.effective_budget({"maxLookback": 2000}) == dict(ast_budget.DEFAULT_BUDGET)
+    assert guard_of(lambda: ast_interpret.interpret(tree, BARS, None, {"maxLookback": 1999})) \
+        == "budget:lookback"
 
 
 # ═══════════════════════════════════════════════════════════════════════════ #
@@ -632,7 +757,7 @@ def test_the_measurements_survive_the_tree_that_kills_the_walker():
         "ok": False, "guard": "budget:nodes",
         "error": ("exceeds the node budget — this formula measures 8001 and the "
                   f"cap is {ast_budget.DEFAULT_BUDGET['maxNodes']}"),
-        "caps": dict(ast_budget.DEFAULT_BUDGET),
+        "caps": dict(ast_budget.budget_ceiling(fat)),
         "measured": {"maxNodes": 8001},
     }
     # ⭐ `measured` HOLDS ONE KEY, AND THAT IS THE SHORT-CIRCUIT BEING ASSERTED:

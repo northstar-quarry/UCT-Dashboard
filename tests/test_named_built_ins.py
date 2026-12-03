@@ -53,7 +53,8 @@ def test_the_built_in_names_and_what_each_carries():
     assert [e["id"] for e in ni.built_ins() if ni.built_in_setting(e) is not None] == ["session_vwap_bands"]
     for e in ni.built_ins():
         b = ni.built_in(e)
-        assert {"indicator", "name", "what"} <= set(b) <= {"indicator", "name", "what", "setting", "own_version"}, e["id"]
+        assert {"indicator", "name", "what"} <= set(b) <= {"indicator", "name", "what", "setting", "own_version",
+                                                         "formula_read"}, e["id"]
         assert ("setting" in b) == (ni.built_in_setting(e) is not None) and b.get("own_version", True) is True
         assert not ni.passes(e) and e in ni.held_names()             # never a formula the assistant is handed
         assert not ({"outputs", "formula", "tree", "params", "evidence"} & set(e))
@@ -188,15 +189,19 @@ def test_what_a_browser_can_add_is_bounded_and_needs_the_word(conv):
     assert conv.can_add_built_ins(OFFERS, ["", "y" * (conv.BUILT_IN_ID_MAX + 1), "ok"]) == frozenset({"ok"})
 
 
-def test_only_a_built_in_name_is_ever_offered(conv, clean_env, model):
+def test_only_a_built_in_name_is_ever_offered(conv, clean_env, model, monkeypatch):
     """A held name that is NOT a built-in, a checked name and an ordinary request carry no offer,
     whatever the browser says it can add."""
+    # (2026-12-01) TTM Squeeze is read as the checked Squeeze Momentum now (`checked_as`); without it, a plain held name
+    monkeypatch.delitem(ni.entry("ttm_squeeze"), "checked_as", raising=False)
     model([])
     r = ask(conv, "Add the TTM Squeeze", accepts=OFFERS, addable=["rsRating", "rsPhases", "ttm_squeeze"])
     assert r["ok"] is False and r["gate"] == conv.NAMED_UNCHECKED_GATE and "offer" not in r
-    # Mansfield Relative Strength IS a built-in name: offered only for ITS indicator, never another
-    r = ask(conv, "Add the Mansfield Relative Strength", accepts=OFFERS, addable=["rsRating", "rsLine"])
-    assert r["ok"] is False and r["gate"] == conv.NAMED_BUILT_IN_GATE and "offer" not in r
+    # Mansfield Relative Strength IS a built-in name: offered only for ITS indicator, never another. (2026-11-30: it is
+    # no longer held either; where its built-in cannot be offered the house definition is built, with no offer:
+    # tests/test_named_indicators_held.py)
+    assert not conv.door_answers_by_name("Add the Mansfield Relative Strength", CHART, frozenset({"rsRating", "rsLine"}))
+    assert conv.door_answers_by_name("Add the Mansfield Relative Strength", CHART, frozenset({"rsMansfield"}))
     r = ask(conv, "Add the Mansfield Relative Strength", accepts=OFFERS, addable=["rsMansfield"])
     assert r["ok"] is True and r["offer"]["indicator"] == "rsMansfield"
     assert r["offer"]["label"] == "Add UCT Mansfield RS to this chart"

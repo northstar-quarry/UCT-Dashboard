@@ -18,16 +18,21 @@ TWO STORES, BOTH ALREADY HELD BY THE SERVER (nothing here calls an agency):
     knowable (``available_at``) and how UCT knows it (``pit``):
         V  captured live as published, or from an authoritative vintage archive with its release time;
         U  an agency history declared unrevised, placed by a conservative documented release rule;
-        L  a backfill of the LATEST revised value (later revisions baked in): ⛔ NEVER READ HERE;
-        X  provenance unknown: ⛔ NEVER READ.
+        L  a backfill of the LATEST revised value (later revisions baked in): ⛔ ITS VALUE IS NEVER READ HERE;
+        X  provenance unknown: ⛔ ITS VALUE IS NEVER READ.
+    A GAP (a period the agency never published: Oct-2025 CPI, cancelled in the 2025 funding lapse, and so every
+    year-over-year that needs it) is read whatever its class: it has no value to have been revised, so the field
+    withholds that release by name instead of carrying the month before.
     A value is placed on its RELEASE (``available_at``), never its observation period. A series UCT holds only as a
     latest-revised backfill therefore begins with the first release UCT captured live, and says so by name. A later
     revision of an OLDER period is never the series' value on that day (the newer period already out stands); a
     revision of the newest period, or a release that revises the prior week and adds a new one, reads the newest.
 
-FRED / ALFRED are never a source (their terms prohibit storing or caching their content: `fred_economic.py`,
-`econ/licensing.py`); the high-yield credit spread (ICE BofA) has no licence; both are refused by name in the catalogue
-(`fieldsRefused`), with what would unblock them.
+⚰️ (until 2026-11-30) "FRED / ALFRED are never a source (their terms prohibit storing or caching their content:
+`fred_economic.py`, `econ/licensing.py`); the high-yield credit spread (ICE BofA) has no licence; both are refused by
+name in the catalogue (`fieldsRefused`), with what would unblock them." ⭐ Since the owner ruling of 2026-11-30
+(OR-2026-11-30-ALL-DATA) a FRED series is read BY ID on the bars path (`FRED:<ID>`, `api/services/fred_series.py`,
+placed by this module's own `econ_points` rule), the high-yield spread as `FRED:BAMLH0A0HYM2`; neither is a field here.
 
 FRESHNESS: a point goes stale by its cadence (`data_freshness.due_of`): the daily rule for the yields and fed funds,
 ``release-weekly`` for claims, ``release-monthly`` for CPI and unemployment. Past ``staleFrom`` the chart withholds the
@@ -106,14 +111,30 @@ def econ_points(series: str, rows: Optional[list]) -> list[dict]:
     by then, on the session its release became known (``available_at``)."""
     u, pf = _uct(), _uct()._pf()
     rule = (ECON.get(series) or (None, "daily"))[1]
-    keep = []
+    # ⭐ (2026-11-30) ONE vintage per (period, instant): the highest release at the same ``available_at`` is the
+    # one in force (the store's own order, `econ.store.latest_rows`). A class correction is appended that way
+    # (`econ.ingest.reclassify_backfill`): same value, same instant, a corrected ``pit``; it decides, never the row
+    # it corrects -- otherwise an L row re-classed U would still be dropped, or a U row re-classed L still read.
+    at: dict = {}
     for r in rows or []:
-        if not isinstance(r, (list, tuple)) or len(r) < 6 or r[4] not in PIT_SAFE:
+        if not isinstance(r, (list, tuple)) or len(r) < 6:
             continue
         t, ps, pe = u._num(r[2]), u._day(r[0]), u._day(r[1])
         if t is None or ps is None or pe is None:
             continue
-        keep.append((t, ps, u._num(r[5]) or 0.0, pe, u._num(r[3])))
+        rid = u._num(r[5]) or 0.0
+        k = (t, ps)
+        if k not in at or rid > at[k][2]:
+            at[k] = (t, ps, rid, pe, u._num(r[3]), r[4])
+    keep = []
+    for t, ps, rid, pe, v, pit in at.values():
+        # ⭐ a GAP is read whatever its class: a period the agency never published (Oct-2025 CPI, the 2025 lapse)
+        # carries no value a later revision could have baked in, and its instant is placed on the late side, so
+        # the field withholds that release BY NAME (``method: gap``) instead of silently carrying the month
+        # before until it goes stale. A VALUE is read only from a PIT-safe vintage.
+        if v is not None and pit not in PIT_SAFE:
+            continue
+        keep.append((t, ps, rid, pe, v))
     keep.sort(key=lambda x: (x[0], x[1], x[2]))
     newest = None
     out = []

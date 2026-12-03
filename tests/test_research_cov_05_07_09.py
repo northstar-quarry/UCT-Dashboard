@@ -2,10 +2,11 @@
 
 RECORDED fixtures, no network. Everything under tests/fixtures/research_cov/ was
 recorded 2026-10-02 from the live sources this code reads:
-  * fmp_*.json        -- FMP /stable/key-executives (AAPL, MSFT),
-                         /stable/governance-executive-compensation (AAPL, trimmed to
-                         its newest two fiscal years), /stable/analyst-estimates
-                         (AAPL, period=quarter, limit=12). API key never recorded.
+  * fmp_*.json        -- SYNTHETIC since 2026-12-01 (vendor payloads cannot be
+                         redistributed from a public repo): FMP's field names for
+                         /stable/key-executives, /stable/governance-executive-compensation
+                         and /stable/analyst-estimates (period=quarter) with invented
+                         people and round figures, written by research_cov/_generate_fmp.py.
   * feed_*.atom       -- EDGAR browse-edgar?action=getcurrent, one per form, read
                          through fundamentals_pit/sec_client (CRLF -> LF only).
                          EXCEPT the share-offering forms added 2026-11-27 (feed_S-3*,
@@ -90,7 +91,9 @@ def _fake_fmp(monkeypatch, execs=None, comp=None, execs_exc=None):
 def _form4_snapshot(state="ok"):
     docs = [("form4_aapl_0001140361-26-020298.xml", "0001140361-26-020298", "2026-05-08"),
             ("form4_aapl_0001140361-26-037584.xml", "0001140361-26-037584", "2026-09-10"),
-            ("form4_aapl_0001140361-26-035362.xml", "0001140361-26-035362", "2026-08-20")]
+            ("form4_aapl_0001140361-26-035362.xml", "0001140361-26-035362", "2026-08-20"),
+            # SYNTHETIC (hand-written) filing for the synthetic CEO, so the executive <- insider-role join is exercised
+            ("form4_synth_0000000000-26-000001.xml", "0000000000-26-000001", "2026-07-02")]
     roles = []
     for f, acc, d in docs:
         roles += eo.form4_owner_roles(eo.parse_form4((EO_FIX / f).read_bytes(), accession=acc, filing_date=d))
@@ -142,11 +145,11 @@ class TestPeopleShape:
     def test_null_since_and_null_pay_are_unavailable_with_a_reason(self):
         rows = rp.shape_executives(_j("fmp_key_executives_AAPL.json"), as_of="2026-10-02")
         assert len(rows) == 18
-        perica = next(r for r in rows if r["name"] == "Adrian Perica")
+        perica = next(r for r in rows if r["name"] == "Pat Placeholder")
         assert perica["since"] is None and "took the title" in perica["unavailable"]["since"]
         assert perica["pay"] is None and "no pay" in perica["unavailable"]["pay"]
-        cook = next(r for r in rows if r["name"] == "Timothy D. Cook")
-        assert cook["pay"] == 16759518 and cook["pay_note"] == "year not stated by FMP"
+        cook = next(r for r in rows if r["name"] == "Alex J. Sample")
+        assert cook["pay"] == 3000000 and cook["pay_note"] == "year not stated by FMP"
         assert all(r["source"] == rp.SRC_EXECS and r["as_of"] == "2026-10-02" for r in rows)
 
     def test_compensation_is_the_newest_year_deduplicated_and_cited(self):
@@ -154,7 +157,7 @@ class TestPeopleShape:
         assert out["year"] == 2025
         names = [r["name_and_position"] for r in out["rows"]]
         assert len(names) == len(set(names)) == 6
-        assert names[0].startswith("Tim Cook")             # sorted by total, largest first
+        assert names[0].startswith("Alex Sample")             # sorted by total, largest first
         assert all(r["url"].startswith("https://www.sec.gov/") and r["filing_date"] for r in out["rows"])
 
     @pytest.mark.parametrize("execname,other,ok", [
@@ -174,11 +177,11 @@ class TestPeoplePayload:
         _fake_fmp(monkeypatch)
         out = rp.people("aapl", snapshot_fn=lambda s: _form4_snapshot())
         assert out["ticker"] == "AAPL"
-        cook = next(r for r in out["executives"]["rows"] if r["name"] == "Timothy D. Cook")
-        assert cook["comp_total"] == 74294811 and cook["comp_year"] == 2025
+        cook = next(r for r in out["executives"]["rows"] if r["name"] == "Alex J. Sample")
+        assert cook["comp_total"] == 64000000 and cook["comp_year"] == 2025
         roles = out["insider_roles"]
         assert roles["state"] == "ok" and roles["rows"] and all(r["source"] == rp.SRC_EDGAR for r in roles["rows"])
-        assert any(r["insider_role"] for r in out["executives"]["rows"]) or roles["rows"]
+        assert any(r["insider_role"] for r in out["executives"]["rows"])
 
     def test_an_fmp_failure_is_unavailable_with_its_reason_never_empty(self, monkeypatch):
         from api.services import fmp_client

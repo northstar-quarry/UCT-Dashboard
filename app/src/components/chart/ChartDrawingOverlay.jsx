@@ -47,6 +47,7 @@ import {
   renderPosition, renderAnchoredVwap, renderSelectionHandles, renderCrosshair,
   renderBarsTime, wrapTextLines,
 } from './drawingRenderers'
+import { useRenderBox } from './latestCallback'
 
 // ─── Tool definitions ────────────────────────────────────────────────────────
 const POINT_COUNT = {
@@ -65,6 +66,8 @@ const POINT_COUNT = {
 // the empty right-pad — e.g. extending a trendline forward). Bounded so a stray
 // far-right click can't fling a point thousands of bars into the void.
 const FUTURE_BARS_CAP = 500
+/** The size each chart's overlay last had, by the chart's API object (it outlives a flip's remount): see the canvas setup. */
+const _overlaySizes = new WeakMap()
 
 // ⛔ THE RENDERERS, THE GEOMETRY, THE HIT TESTS AND THE COLOUR RULES USED TO
 // LIVE HERE — roughly 750 lines of them, module-private inside a React
@@ -407,11 +410,37 @@ export default function ChartDrawingOverlay({
                              //   preventDefault Escape/Ctrl+Z/Ctrl+V app-wide, ×N cells.
   quickBarInset = 10,        // px above the chart's bottom edge for the touch quick-action
                              //   bar — the phone shell raises it above its docked draw bar.
+  // ⛔ (review of #3517, F1) THE OVERLAY STAYS MOUNTED ACROSS A FLIP (StockChart), SO ITS GESTURES MUST NOT. `gestureKey`
+  // names what the drawings belong to (the chart's symbol + timeframe): when it moves, every gesture in progress (the
+  // pending points of a placement, a drag or handle adjust, a text edit, the selection, the menus) is dropped, so
+  // nothing begun on one symbol is completed, moved or saved on the next. `inert` (the bars=null gap of a flip, where the
+  // overlay still holds the LAST symbol's bars while add/update already write to the NEXT symbol's store): the overlay
+  // takes no pointer and no key, and resets as it enters.
+  gestureKey = null,
+  inert = false,
+  // ...but the SELECTION is reset only when `selectionKey` (the symbol) moves: a timeframe press shows the same drawings,
+  // so the drawing selected is the same object (null: follow gestureKey)
+  selectionKey = null,
 }) {
+  // ⛔⛔ (2026-12-02, master red since #3517: StockChart.closureChains STRICT "AAA: legacy bars") THE HEAVY LOCALS ARE READ
+  // THROUGH `__heavy`, NEVER CAPTURED. Since #3517 this overlay stays MOUNTED across a flip, so a closure kept across renders
+  // (a listener installed once, a callback memoized on stable deps) kept its render's context, and through the callbacks
+  // that context held, older renders' contexts: every link carried that render's `bars`, so every symbol the chart showed
+  // stayed alive. As StockChart (f210cb885e, chart/latestCallback.useRenderBox): code that runs DURING a render (a memo
+  // factory, an IIFE in the JSX, a callback the render calls) reads `__heavy.<name>`; code that runs after a commit (a
+  // handler, a listener, an effect) reads `__heavy.committed.<name>`. Deps arrays keep the values, so every memo and
+  // effect re-runs on exactly the same changes.
+  const __heavy = useRenderBox()
+  __heavy.put('bars', bars)
   // the board this overlay's chart sits on (board keep-alive, boardVisibility.js): a hidden layer board answers no key
   const boardVisibility = useContext(BoardVisibilityContext)
   const boardVisibilityRef = useRef(boardVisibility)
   boardVisibilityRef.current = boardVisibility
+  // (review of #3517, F1) a flip's gap: every handler below answers nothing while it holds. ⛔ (re-review N1) written
+  // in a LAYOUT effect, never in render: a transition render that is interrupted or never commits would otherwise clear
+  // it while the overlay still committed is the one in the gap (the last symbol's bars, the next symbol's addDrawing).
+  const inertRef = useRef(inert)
+  useLayoutEffect(() => { inertRef.current = inert }, [inert])
   // ⭐ ONE TIME BASE (drawingTimeBase.js): every numeric point time this overlay reads or writes is
   // RAW UNIX — the raw bars' own `t`. Legacy Agent points (chart time) are re-expressed on the way in;
   // every write is stamped `tb:'unix'`; LWC (keyed by CHART time) is only ever asked via pointChartTime.
@@ -522,7 +551,8 @@ export default function ChartDrawingOverlay({
   // ── Time → bar index lookup ──
   // ⭐ (2026-11-21, key-press profile) BUILT ON THE FIRST LOOKUP, NOT IN THE RENDER (lazyTimeIndex.js). A new
   // object per `bars`, as the Map was, so every callback and effect keyed on it re-runs exactly as before.
-  const timeToIndex = useMemo(() => lazyTimeIndex(bars), [bars])
+  const timeToIndex = useMemo(() => lazyTimeIndex(__heavy.bars), [bars])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
+  __heavy.put('timeToIndex', timeToIndex)   // (it holds `bars`: the same rule)
 
   // Nearest bar index for a time that may not be an EXACT bar on the current
   // timeframe. A drawing placed on the daily chart anchors to a daily date
@@ -534,17 +564,17 @@ export default function ChartDrawingOverlay({
   // intraday epoch-number bars are never mis-compared; same-timeframe lookups
   // hit the exact map and never reach the search.
   const nearestIndex = useCallback((time) => {
-    if (time == null || !bars?.length) return null
-    const exact = timeToIndex.get(time)
+    if (time == null || !__heavy.bars?.length) return null
+    const exact = __heavy.timeToIndex.get(time)
     if (exact != null) return exact
-    if (typeof time !== typeof bars[0].t) return null
-    let lo = 0, hi = bars.length - 1, res = -1
+    if (typeof time !== typeof __heavy.bars[0].t) return null
+    let lo = 0, hi = __heavy.bars.length - 1, res = -1
     while (lo <= hi) {
       const mid = (lo + hi) >> 1
-      if (bars[mid].t <= time) { res = mid; lo = mid + 1 } else { hi = mid - 1 }
+      if (__heavy.bars[mid].t <= time) { res = mid; lo = mid + 1 } else { hi = mid - 1 }
     }
     return res < 0 ? 0 : res   // before the first bar → first bar
-  }, [bars, timeToIndex])
+  }, [bars, timeToIndex])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   // Bottom edge (CSS px) of the price pane = pane-0 height. Kept because the
   // instant-snap transient in `toPixel` needs the pane height directly.
@@ -774,8 +804,8 @@ export default function ChartDrawingOverlay({
     // right-pad, so extrapolate there. Gated on `futureBars` so every in-data point
     // takes the byte-identical original path below — no regression to existing
     // drawings. Falls through to the normal mapping if extrapolation fails.
-    if (Number.isFinite(futureBars) && futureBars > 0 && bars?.length) {
-      const targetLogical = (bars.length - 1) + futureBars
+    if (Number.isFinite(futureBars) && futureBars > 0 && __heavy.bars?.length) {
+      const targetLogical = (__heavy.bars.length - 1) + futureBars
       try { x = chart.timeScale().logicalToCoordinate(targetLogical) } catch {}
       // Robust fallback: logicalToCoordinate returns null for a logical index beyond
       // the extrapolatable right-pad (seen on INTRADAY), which then fell through to the
@@ -802,7 +832,7 @@ export default function ChartDrawingOverlay({
       // Fallback: extrapolate from logical index. Uses the CONTAINING bar so a
       // daily-anchored drawing maps onto the right weekly/monthly bar (and vice
       // versa) instead of disappearing when the exact date isn't a bar.
-      if (x == null && bars?.length) {
+      if (x == null && __heavy.bars?.length) {
         const idx = nearestIndex(time)
         if (idx != null) {
           try { x = chart.timeScale().logicalToCoordinate(idx) } catch {}
@@ -841,7 +871,7 @@ export default function ChartDrawingOverlay({
       if (y != null) y += priceZoneTop()
     }
     return { x, y }
-  }, [chartRef, seriesRef, bars, nearestIndex, pricePaneBottomPx, priceZoneTop])
+  }, [chartRef, seriesRef, bars, nearestIndex, pricePaneBottomPx, priceZoneTop])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   /**
    * Stored anchors -> pixels, ONE OUTPUT SLOT PER INPUT ANCHOR.
@@ -909,7 +939,7 @@ export default function ChartDrawingOverlay({
   const migratedRef = useRef(false)
   useEffect(() => { migratedRef.current = false }, [drawings])
   useEffect(() => {
-    if (!onMigrate || !drawings?.length || !bars?.length) return
+    if (!onMigrate || !drawings?.length || !__heavy.committed.bars?.length) return
     let raf = null, tries = 0, sawMotion = false
     const attempt = () => {
       raf = null
@@ -943,26 +973,26 @@ export default function ChartDrawingOverlay({
     }
     raf = requestAnimationFrame(attempt)
     return () => { if (raf) cancelAnimationFrame(raf) }
-  }, [onMigrate, drawings, bars, pricePaneBottomPx, seriesRef])
+  }, [onMigrate, drawings, bars, pricePaneBottomPx, seriesRef])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   // ── Coordinate conversion: pixel → chart ──
   // Robust: uses visible range + linear interpolation if coordinateToLogical fails
   const toChart = useCallback((pixelX, pixelY) => {
     const chart = chartRef?.current
     const series = seriesRef?.current
-    if (!chart || !series || !bars?.length) return null
+    if (!chart || !series || !__heavy.committed.bars?.length) return null
 
     let time = null
     let futureBars = null
-    const lastIdx = bars.length - 1
+    const lastIdx = __heavy.committed.bars.length - 1
     // Given a raw logical index, resolve to either an in-data bar time OR (when the
     // click is PAST the last candle, i.e. in the right-pad) a future point: anchor
     // to the last bar's time + a bounded whole-bar offset. This is what lets a
     // trendline endpoint be placed in the empty space to the right.
     const fromLogical = (logical) => {
       const rounded = Math.round(logical)
-      if (rounded > lastIdx) { time = bars[lastIdx].t; futureBars = Math.min(FUTURE_BARS_CAP, rounded - lastIdx) }
-      else { time = bars[Math.max(0, rounded)].t; futureBars = null }
+      if (rounded > lastIdx) { time = __heavy.committed.bars[lastIdx].t; futureBars = Math.min(FUTURE_BARS_CAP, rounded - lastIdx) }
+      else { time = __heavy.committed.bars[Math.max(0, rounded)].t; futureBars = null }
     }
     // Method 1: try coordinateToLogical (LWC v5)
     try {
@@ -1016,7 +1046,7 @@ export default function ChartDrawingOverlay({
     return paneY != null
       ? { time, price, paneY, pane: paneKey, ...fb }
       : { time, price, pane: paneKey, ...fb }
-  }, [chartRef, seriesRef, bars, paneGeom])
+  }, [chartRef, seriesRef, bars, paneGeom])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   // Line mode (index pane): time → line value, for magnet-snap-to-line + advance %.
   const timeToLineValue = useMemo(() => {
@@ -1036,8 +1066,8 @@ export default function ChartDrawingOverlay({
       const lv = timeToLineValue.get(coords.time)
       return lv == null ? coords : { ...coords, price: lv }
     }
-    const idx = timeToIndex.get(coords.time)
-    const b = idx != null ? bars[idx] : null
+    const idx = __heavy.committed.timeToIndex.get(coords.time)
+    const b = idx != null ? __heavy.committed.bars[idx] : null
     if (!b) return coords
     let best = null, bestDist = Infinity
     for (const v of [b.o, b.h, b.l, b.c]) {
@@ -1046,7 +1076,7 @@ export default function ChartDrawingOverlay({
       if (d < bestDist) { bestDist = d; best = v }
     }
     return best == null ? coords : { ...coords, price: best }
-  }, [magnet, timeToIndex, bars, lineData, timeToLineValue])
+  }, [magnet, timeToIndex, bars, lineData, timeToLineValue])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
 
   // ── Canvas setup & resize ──
   useEffect(() => {
@@ -1063,13 +1093,25 @@ export default function ChartDrawingOverlay({
       sizeRef.current = { w: width, h: height }
     }
 
-    // Set initial size immediately
-    const rect = wrapper.getBoundingClientRect()
-    setSize(rect.width, rect.height)
+    // ⚡ (2026-11-30, the 40 ms scoreboard: this mount read was 62-75 ms summed over a flip sweep, production,
+    // source-mapped) StockChart mounts this overlay AGAIN on every symbol flip (it is gated on `bars?.length`, and the
+    // bars are null between tickers), and the read below forced a synchronous layout of the whole board inside the
+    // flip's commit. The size this chart's overlay last had (kept by the ResizeObserver, per chart API object, which
+    // outlives the flip) is used instead; only the first mount on a chart reads layout. A size that moved since is
+    // corrected by the observer's first observation, after the frame's layout and before its paint.
+    const chartKey = chartRef?.current || null
+    const known = chartKey ? _overlaySizes.get(chartKey) : null
+    if (known) setSize(known.w, known.h)
+    else {
+      const rect = wrapper.getBoundingClientRect()
+      setSize(rect.width, rect.height)
+    }
+    if (chartKey) _overlaySizes.set(chartKey, sizeRef.current)
 
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       setSize(width, height)
+      if (chartKey) _overlaySizes.set(chartKey, sizeRef.current)
       redrawRef.current?.()
     })
     ro.observe(wrapper)
@@ -1229,11 +1271,11 @@ export default function ChartDrawingOverlay({
         // catalyst's date snaps to the session's big-volume candle (where the news
         // broke); daily/weekly stay on the daily bar. Everything downstream anchors
         // to that candle's EXACT time so placeCalloutPoint + the leader line agree.
-        const ai = resolveCatalystAnchor(d.calloutAnchorTime, bars, nearestIndex)
-        const b = ai != null ? bars[ai] : null
+        const ai = resolveCatalystAnchor(d.calloutAnchorTime, __heavy.committed.bars, nearestIndex)
+        const b = ai != null ? __heavy.committed.bars[ai] : null
         if (!b) continue
         const res = placeCalloutPoint({
-          ctx, bars, toPixel, nearestIndex, drawings,
+          ctx, bars: __heavy.committed.bars, toPixel, nearestIndex, drawings,
           anchorTime: b.t, text: d.text, fontSize: calloutFs,
           plotRight, h, vRange,
         })
@@ -1274,7 +1316,7 @@ export default function ChartDrawingOverlay({
 
     // ⭐ ONE SPACING ESTIMATE PER FRAME, shared by every measurement on the
     // chart. Only used to extrapolate anchors that sit in empty future space.
-    const barSeconds = inferBarSeconds(bars)
+    const barSeconds = inferBarSeconds(__heavy.committed.bars)
     // The label boxes this frame paints, keyed by drawing id and rebuilt from
     // scratch: a drawing deleted or scrolled away must not leave a hitbox behind.
     // (Distinct from `labelBoxes` below, which is the anti-overlap reservation
@@ -1347,7 +1389,7 @@ export default function ChartDrawingOverlay({
         ctx.strokeStyle = ink
         ctx.lineWidth = d.lineWidth || 1
         ctx.setLineDash([])
-        renderAnchoredVwap(ctx, d.points[0], bars, timeToIndex, toPixel)
+        renderAnchoredVwap(ctx, d.points[0], __heavy.committed.bars, __heavy.committed.timeToIndex, toPixel)
         if (d.id === selectedId) {
           renderSelectionHandles(ctx, resolvePixels(d.points, rect), ink)
         }
@@ -1461,7 +1503,7 @@ export default function ChartDrawingOverlay({
         // any of the sixteen combinations instead of the one its type implied.
         case 'measure':
         case 'priceRange': {
-          const m = measurementFor(d.points, pts, { bars, indexOf: nearestIndex, barSeconds })
+          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
           // Model Book's index pane asks for the percentage alone — a SURFACE
           // override, so it wins over whatever the drawing itself says.
           const shown = measurePctOnly
@@ -1471,7 +1513,7 @@ export default function ChartDrawingOverlay({
           break
         }
         case 'dateRange': {
-          const m = measurementFor(d.points, pts, { bars, indexOf: nearestIndex, barSeconds })
+          const m = measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
           renderBarsTime(ctx, pts, d, { lines: measureLines(d, m, priceText), bounds: rect })
           break
         }
@@ -1484,11 +1526,11 @@ export default function ChartDrawingOverlay({
           // stored value (% between the two clicked line points).
           let ad = d
           if (!lineData && d.points?.length >= 2) {
-            const ai = timeToIndex.get(d.points[0].time)
-            const bi = timeToIndex.get(d.points[d.points.length - 1].time)
-            if (ai != null && bi != null && bars[ai] && bars[bi]) {
-              const mv = computeAdvanceMove(bars[ai], bars[bi])
-              if (mv) ad = { ...d, advPct: mv.pct, advDelta: mv.delta, advHigh: bars[bi].h, advLow: bars[bi].l }
+            const ai = __heavy.committed.timeToIndex.get(d.points[0].time)
+            const bi = __heavy.committed.timeToIndex.get(d.points[d.points.length - 1].time)
+            if (ai != null && bi != null && __heavy.committed.bars[ai] && __heavy.committed.bars[bi]) {
+              const mv = computeAdvanceMove(__heavy.committed.bars[ai], __heavy.committed.bars[bi])
+              if (mv) ad = { ...d, advPct: mv.pct, advDelta: mv.delta, advHigh: __heavy.committed.bars[bi].h, advLow: __heavy.committed.bars[bi].l }
             }
           } else if (lineData && d.points?.length >= 2) {
             const a = d.points[0].price, b = d.points[d.points.length - 1].price
@@ -1635,7 +1677,7 @@ export default function ChartDrawingOverlay({
             const shown = measurePctOnly
               ? { ...proto, showDollar: false, showPercent: true, showBars: false, showTime: false }
               : proto
-            const m = measurementFor([...pendingPoints, mouseCoords], previewPts, { bars, indexOf: nearestIndex, barSeconds })
+            const m = measurementFor([...pendingPoints, mouseCoords], previewPts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
             renderMeasure(ctx, previewPts, proto, { lines: measureLines(shown, m, priceText), bounds: previewRect })
             break
           }
@@ -1643,14 +1685,14 @@ export default function ChartDrawingOverlay({
             const proto = { type: 'dateRange', ...(newDrawingProps('dateRange', toolDefaults) || {}) }
             const flat = constrainPoints('dateRange', [...pendingPoints, mouseCoords])
             const flatPx = resolvePixels(flat, previewRect)
-            const m = measurementFor(flat, flatPx, { bars, indexOf: nearestIndex, barSeconds })
+            const m = measurementFor(flat, flatPx, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })
             renderBarsTime(ctx, flatPx, proto, { lines: measureLines(proto, m, priceText), bounds: previewRect })
             break
           }
           // ⚰️ No preview for a retired type — the branch is unreachable (the
           // creation gate above never lets `pendingPoints` fill), and leaving a
           // call here would suggest otherwise to the next reader.
-          case 'avwap': renderAnchoredVwap(ctx, pendingPoints[0] || mouseCoords, bars, timeToIndex, toPixel); break
+          case 'avwap': renderAnchoredVwap(ctx, pendingPoints[0] || mouseCoords, __heavy.committed.bars, __heavy.committed.timeToIndex, toPixel); break
           case 'advance': {
             // ⭐ THE CONNECTOR IS CONSTRUCTION GEOMETRY AND LIVES ONLY HERE. It
             // shows the span being measured WHILE placing; the finished drawing
@@ -1665,11 +1707,11 @@ export default function ChartDrawingOverlay({
               const a = previewPts[0]?.rawPrice, b = previewPts[previewPts.length - 1]?.rawPrice
               if (a > 0 && b != null) ad = { type: 'advance', ...proto, advPct: ((b - a) / a) * 100, advDelta: b - a, advHigh: b }
             } else {
-              const ai = timeToIndex.get(pendingPoints[0].time)
-              const bi = timeToIndex.get(mouseCoords.time)
-              if (ai != null && bi != null && bars[ai] && bars[bi]) {
-                const mv = computeAdvanceMove(bars[ai], bars[bi])
-                if (mv) ad = { type: 'advance', ...proto, advPct: mv.pct, advDelta: mv.delta, advHigh: bars[bi].h, advLow: bars[bi].l }
+              const ai = __heavy.committed.timeToIndex.get(pendingPoints[0].time)
+              const bi = __heavy.committed.timeToIndex.get(mouseCoords.time)
+              if (ai != null && bi != null && __heavy.committed.bars[ai] && __heavy.committed.bars[bi]) {
+                const mv = computeAdvanceMove(__heavy.committed.bars[ai], __heavy.committed.bars[bi])
+                if (mv) ad = { type: 'advance', ...proto, advPct: mv.pct, advDelta: mv.delta, advHigh: __heavy.committed.bars[bi].h, advLow: __heavy.committed.bars[bi].l }
               }
             }
             if (ad) renderAdvance(ctx, previewPts, ad, toPixelY, lineData ? 9 : 16, plotRight, autoInk, { lines: advanceLines(ad, priceText) })
@@ -1971,6 +2013,7 @@ export default function ChartDrawingOverlay({
     if (!hasHover) return
     const onMove = (e) => {
       const g = hoverGuardRef.current
+      if (inertRef.current) return
       // A tool is armed → overlay already interactive; mid-drag → don't re-hit-test
       // (would fight the drag and could flip pointerEvents out from under it).
       if (g.activeTool || g.isDragging) return
@@ -2003,6 +2046,7 @@ export default function ChartDrawingOverlay({
     const canvas = canvasRef.current
     if (!canvas) return
     const onCtx = (e) => {
+      if (inertRef.current) return
       const rect = canvas.getBoundingClientRect()
       const hitId = hitTestAllRef.current(e.clientX - rect.left, e.clientY - rect.top)
       if (!hitId) return   // not on a drawing → let the chart's menu handle it
@@ -2017,6 +2061,8 @@ export default function ChartDrawingOverlay({
 
   // ── Mouse handlers ──
   const handlePointerDown = useCallback((e) => {
+    // (review of #3517, F1) nothing lands in a flip's gap: the held bars are the last symbol's
+    if (inertRef.current) return
     // Right mouse button is the context-menu path, not draw/drag.
     if (e.pointerType === 'mouse' && e.button !== 0) return
 
@@ -2198,13 +2244,13 @@ export default function ChartDrawingOverlay({
               drawingData.advHigh = b
             }
           } else {
-            const ai = timeToIndex.get(newPending[0].time)
-            const bi = timeToIndex.get(newPending[1].time)
-            if (ai != null && bi != null && bars[ai] && bars[bi]) {
-              const mv = computeAdvanceMove(bars[ai], bars[bi])
+            const ai = __heavy.committed.timeToIndex.get(newPending[0].time)
+            const bi = __heavy.committed.timeToIndex.get(newPending[1].time)
+            if (ai != null && bi != null && __heavy.committed.bars[ai] && __heavy.committed.bars[bi]) {
+              const mv = computeAdvanceMove(__heavy.committed.bars[ai], __heavy.committed.bars[bi])
               if (mv) { drawingData.advPct = mv.pct; drawingData.advDelta = mv.delta }
-              drawingData.advHigh = bars[bi].h
-              drawingData.advLow = bars[bi].l   // decline labels anchor below this
+              drawingData.advHigh = __heavy.committed.bars[bi].h
+              drawingData.advLow = __heavy.committed.bars[bi].l   // decline labels anchor below this
             }
           }
         }
@@ -2231,6 +2277,7 @@ export default function ChartDrawingOverlay({
   }, [activeTool, hoverActive, pendingPoints, color, lineWidth, lineStyle, toChart, snap, addDrawing, setSelectedId, timeToIndex, bars, lineData, drawings, hitTestAll, hitTestHandle, repeatMode, isDragging, removeDrawing, selectedId, markTapHintSeen, toolDefaults])
 
   const handlePointerMove = useCallback((e) => {
+    if (inertRef.current) return
     const pos = getCanvasPos(e)
     if (!pos) return
     const coords = toChart(pos.x, pos.y)
@@ -2328,7 +2375,7 @@ export default function ChartDrawingOverlay({
       // dragging it further right keeps it in the right-pad; dragging it back into
       // the data drops futureBars (returns to a real bar time). In-data points behave
       // exactly as before.
-      const _lastIdx = bars.length - 1
+      const _lastIdx = __heavy.committed.bars.length - 1
       const moveX = (p) => {
         // NO HORIZONTAL MOVEMENT MEANS NO HORIZONTAL WRITE.
         //
@@ -2350,13 +2397,13 @@ export default function ChartDrawingOverlay({
           : (nearestIndex(p.time) ?? 0)   // nearest, not exact - see effLogical note
         const rawIdx = origIdx + timeDelta
         if (rawIdx > _lastIdx) {
-          return { ...p, time: bars[_lastIdx].t, futureBars: Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx), ...moveY(p) }
+          return { ...p, time: __heavy.committed.bars[_lastIdx].t, futureBars: Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx), ...moveY(p) }
         }
         // `...p` FIRST so fields this function does not know about survive a drag.
         // The old version built a fresh {time, ...moveY(p)} object, so anything
         // else on a point was dropped by the first person who moved the drawing -
         // which is exactly how a new per-point property gets silently lost.
-        const next = { ...p, time: bars[Math.max(0, rawIdx)]?.t || p.time, ...moveY(p) }
+        const next = { ...p, time: __heavy.committed.bars[Math.max(0, rawIdx)]?.t || p.time, ...moveY(p) }
         if (!(Number.isFinite(p.futureBars) && p.futureBars > 0)) delete next.futureBars
         return next
       }
@@ -2514,6 +2561,7 @@ export default function ChartDrawingOverlay({
     // Would a touch at this CLIENT point be ours? The one decision both event
     // families share — one hit test, so they can never disagree.
     const claimAt = (target, clientX, clientY) => {
+      if (inertRef.current) return null   // a flip's gap: nothing to claim
       if (ctxMenuOpenRef.current) return null   // menu/sheet open → let taps reach it
       // The floating quick bar overlays the canvas — a tap on its buttons must
       // never hit-test the drawing beneath it into a drag (capture phase: the
@@ -2685,17 +2733,17 @@ export default function ChartDrawingOverlay({
       if (dBars && p.time != null) {
         // Mirror the drag's moveX: honor FUTURE points (past the last candle) so a
         // nudge can push an endpoint into the right-pad instead of clamping at it.
-        const _lastIdx = bars.length - 1
+        const _lastIdx = __heavy.committed.bars.length - 1
         const origIdx = (Number.isFinite(p.futureBars) && p.futureBars > 0)
           ? _lastIdx + p.futureBars
           : nearestIndex(p.time)   // nearest, not exact — mirrors the drag's moveX
         if (origIdx != null) {
           const rawIdx = origIdx + dBars
           if (rawIdx > _lastIdx) {
-            np.time = bars[_lastIdx].t
+            np.time = __heavy.committed.bars[_lastIdx].t
             np.futureBars = Math.min(FUTURE_BARS_CAP, rawIdx - _lastIdx)
           } else {
-            np.time = bars[Math.max(0, rawIdx)]?.t ?? p.time
+            np.time = __heavy.committed.bars[Math.max(0, rawIdx)]?.t ?? p.time
             delete np.futureBars
           }
         }
@@ -2730,6 +2778,8 @@ export default function ChartDrawingOverlay({
     if (readOnly) return undefined
     const handler = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      // (review of #3517, F1) nor one in a flip's gap
+      if (inertRef.current) return
       // A drawing on a popped desk does not answer keys typed on the page in the main window.
       if (isHiddenDeskKey(e)) return
       // ...nor one on a hidden layer board (board keep-alive): Ctrl+Z on the board in front is not its undo
@@ -2749,6 +2799,10 @@ export default function ChartDrawingOverlay({
       // **Trendline**. The member then clicks the chart to carry on and starts
       // drawing instead. `e.target.isContentEditable` is here for the same reason
       // one level down: the builder's formula surfaces are not <input> either.
+      // ⚡ (2026-12-02) An arrow key with NO drawing selected does nothing below (the arrow branch nudges the selected
+      // drawing and returns; no other branch reads an arrow): it leaves before the modal question, a query over the
+      // whole page on every press of a list walk. With a drawing selected the question is asked, as before.
+      if (!selectedId && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
       if (isModalOpen(e.target)) return
       if (e.target.isContentEditable) return
 
@@ -2832,6 +2886,32 @@ export default function ChartDrawingOverlay({
     return () => window.removeEventListener('keydown', handler)
   }, [activeTool, pendingPoints, selectedId, isDragging, setActiveTool, setSelectedId, removeDrawing, addDrawing, undo, redo, readOnly])
 
+  // ⛔ (review of #3517, F1) a flip (gestureKey) or the gap entering (inert) drops every gesture in progress. A LAYOUT
+  // effect: in the commit that shows the flip, before any input can reach the handlers. The first run (the mount) has
+  // nothing to drop.
+  const gestureSeenRef = useRef(null)
+  useLayoutEffect(() => {
+    const was = gestureSeenRef.current
+    const selKey = selectionKey ?? gestureKey
+    gestureSeenRef.current = { key: gestureKey, inert, selKey }
+    if (!was) return
+    // the selection: only when the drawings' owner (the symbol) moved
+    if (was.selKey !== selKey) setSelectedId?.(null)
+    if (was.key === gestureKey && (was.inert || !inert)) return
+    setPendingPoints([])
+    setMouseCoords(null)
+    setTextInput(null)
+    setCtxMenu(null)
+    setAdjustingId(null)
+    setDragHud(null)
+    dragRef.current = null
+    setIsDragging(false)
+    setHoverDrawingId(null)
+    setHoverActive(false)
+    if (longPressRef.current) { clearTimeout(longPressRef.current); longPressRef.current = null }
+    activePointersRef.current.clear()
+  }, [gestureKey, inert, selectionKey])   // eslint-disable-line react-hooks/exhaustive-deps -- setters are stable; setSelectedId is read at the flip
+
   // Reset pending on tool change
   useEffect(() => {
     setPendingPoints([])
@@ -2888,6 +2968,7 @@ export default function ChartDrawingOverlay({
 
   // ── Double-click a text annotation to edit it in place ──
   const handleDoubleClick = (e) => {
+    if (inertRef.current) return
     if (activeTool && activeTool !== 'cursor') return   // not while placing new drawings
     const pos = getCanvasPos(e)
     if (!pos) return
@@ -2913,7 +2994,7 @@ export default function ChartDrawingOverlay({
   const isDrawingTool = activeTool && activeTool !== 'cursor'
   // Interactive when a tool is armed OR the mouse is hovering a drawing (no-tool
   // direct manipulation). Transparent otherwise so the chart keeps pan/zoom.
-  const canvasPointerEvents = (activeTool || hoverActive) ? 'auto' : 'none'
+  const canvasPointerEvents = !inert && (activeTool || hoverActive) ? 'auto' : 'none'
   // When a tool is armed the overlay owns touch input (so taps/drags aren't
   // hijacked by browser scroll/zoom). When no tool is armed the overlay is
   // transparent (pointerEvents:none) and the chart keeps its native pinch/pan.
@@ -3119,7 +3200,7 @@ export default function ChartDrawingOverlay({
         // On-screen x of a point (later bar index = further right); futureBars
         // pushes a point into the empty right-pad, so it counts toward x.
         const effIdx = (p) => {
-          let idx = timeToIndex.get(p.time)
+          let idx = __heavy.timeToIndex.get(p.time)
           if (idx == null) idx = nearestIndex(p.time)
           if (idx == null) idx = 0
           return idx + (Number.isFinite(p.futureBars) ? p.futureBars : 0)

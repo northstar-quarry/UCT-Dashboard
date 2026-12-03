@@ -997,7 +997,8 @@ export default function Breadth() {
   // ── Monitor grid: virtualized over the FULL timeline index, rows loaded on
   //    demand in blocks (see useMonitorGrid). A teleport to any year is an instant
   //    scroll-to-index; only the visible rows fetch, so scrolling stays light. ──
-  const grid = useMonitorGrid({ enabled: activeTab === 'breadth', liveRow: liveBreadth.row, universe })
+  // (2026-11-30) the latest window's rows seed the sheet until its timeline index lands (useMonitorGrid `seedRows`)
+  const grid = useMonitorGrid({ enabled: activeTab === 'breadth', liveRow: liveBreadth.row, universe, seedRows: storedRows })
   // ⛔ Drill lists are UCT's (the collector's ticker lists): off UCT no cell is drillable yet.
   const gridDrill = useCallback((row, col, live) => (isUct ? drillTarget(row, col, live) : null), [isUct])
   // ⭐ EVERY Monitor value cell opens a window (owner 2026-11-19): its stock list when it has one

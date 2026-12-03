@@ -61,7 +61,9 @@ export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'rese
   // terminal data wave 15 (dark): the Agent half of the bare FTD, the bare OIC and PEER's licensed list
   'market.failsToDeliver', 'options.oiChangeMarket', 'peers.related',
   // terminal data wave 16 (dark): the Agent half of VOL with OVS, FSRC, FIL and FUND
-  'options.volatility', 'filings.search', 'filings.blackline', 'fundamentals.history'])]
+  'options.volatility', 'filings.search', 'filings.blackline', 'fundamentals.history',
+  // Research S4-3 (dark; /config `study` for a listed admin only): the study catalog and the isolated study run
+  'catalog.describe', 'study.run'])]
 
 /** PKG2: the data kinds an entry runs under. `"kinds": "ALL"` marks an entry run only by corpus.dark.test.jsx with every
  *  gated kind on (written while its kind was not in production's list: the asset quotes, and before 2026-11-24
@@ -71,7 +73,7 @@ export const isDark = (entry) => entry?.kinds === 'ALL'
 
 /** The /api/agent/config answer for a kinds list (coach on only for the whole catalog). */
 export const configFor = (kinds) => ({ stream: false, nl1: false, data: true, scan: kinds.includes('screen.run'), data_kinds: kinds, news: true,
-  planner: 'v1', coach: kinds === ALL_KINDS })
+  planner: 'v1', coach: kinds === ALL_KINDS, ...(kinds === ALL_KINDS ? { study: true } : {}) })
 
 /** Registers the built-ins and the server-gated capabilities a server serving `kinds` would activate. */
 export async function registerCatalog(kinds = PROD_KINDS) {

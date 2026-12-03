@@ -11668,6 +11668,88 @@
       ]
     },
     {
+      "id": "drawing.duplicateTo",
+      "source": "Charts gap list D2 (11-30): copy a drawing to another chart (ChartDrawingOverlay Ctrl+C / Ctrl+V)",
+      "board": "TIMED_TWO",
+      "needs": [
+        "drawing.duplicateTo"
+      ],
+      "capabilities": [
+        "drawing.duplicateTo"
+      ],
+      "before": [
+        {
+          "say": "draw a trendline on the NVDA chart from 2026-09-02 at 100 to 2026-10-28 at 180",
+          "model": {
+            "ops": [
+              {
+                "action": "drawing.addTrendline",
+                "target": "$drawings[0]",
+                "args": {
+                  "from": {
+                    "date": "2026-09-02",
+                    "price": 100
+                  },
+                  "to": {
+                    "date": "2026-10-28",
+                    "price": 180
+                  },
+                  "color": null,
+                  "style": null
+                }
+              }
+            ]
+          },
+          "expect": {
+            "drawings": {
+              "count": 1,
+              "has": {
+                "type": "trendline"
+              }
+            }
+          }
+        }
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "drawing.duplicateTo",
+            "target": "$drawings[1]",
+            "args": {
+              "from": "$ctx:drawings.0.ref",
+              "drawing": "$ctx:drawings.0.drawings.0.id",
+              "kind": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "drawings": {
+          "chart": 1,
+          "count": 1,
+          "has": {
+            "type": "trendline"
+          }
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "drawings": {
+            "chart": 1,
+            "count": 0
+          }
+        }
+      },
+      "phrasings": [
+        "copy this trendline to the AMD chart",
+        "copy the trendline onto the AMD chart too",
+        "put a copy of this trendline on the AMD chart"
+      ]
+    },
+    {
       "id": "drawing.setPositionAlerts",
       "source": "C1-118 (pl-exec5): a position drawing's Alerts row (stop and target)",
       "board": "DRAW",
@@ -19321,7 +19403,7 @@
           "say": "how does SPY do after breadth thrusts",
           "expect": {
             "unchanged": true,
-            "modelTurns": 0,
+            "modelTurns": 1,
             "receipt": false,
             "noCalls": [
               "history\\.eventStudy"
@@ -19332,7 +19414,7 @@
           "say": "what happened to SPY after a Zweig breadth thrust",
           "expect": {
             "unchanged": true,
-            "modelTurns": 0,
+            "modelTurns": 1,
             "receipt": false,
             "noCalls": [
               "history\\.eventStudy"

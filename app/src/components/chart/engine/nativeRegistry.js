@@ -142,7 +142,7 @@ import { timeframeFlags } from '../indicators'
 import { smaOfSeries, emaOfSeries, smaColumn, emaColumn, maSeries, MA_TYPES, numbersToPoints } from '../movingAverages'
 import { TECH_CATEGORY as CAT } from '../technicalCategories'
 import * as S from '../technicalStudies'
-import { checkBudget } from './ast/budget'
+import { checkBudget, documentBudget } from './ast/budget'
 import { lintRepaint, declaredInputs } from './ast/lint'
 import { freshnessFor } from './ast/freshness'
 // ⭐ W1b — THE BADGE AGGREGATORS ARE IMPORTED, NEVER RE-DERIVED HERE.
@@ -3657,7 +3657,9 @@ export function validateAstLane(def) {
     try {
       // ⭐⭐ e95 unit 2b — the tree the member's chart draws at the knobs' defaults (`defaultBoundDocument`): an arm a
       // knob does not pick at its default is measured when a binding picks it (the compute-time budget)
-      budget = checkBudget(budgetTreeOf(key), def.compute.budget)
+      // ⭐⭐ E1b — under the DOCUMENT's budget (`documentBudget`): a document holding a running value anywhere
+      // keeps the recurrence class's lookback cap on every tree, exactly today's install verdict
+      budget = checkBudget(budgetTreeOf(key), documentBudget(def.compute))
     } catch (err) {
       errors.push(
         `${treePath}: refused at registration by ${JSON.stringify(err && err.guard ? err.guard : 'an unnamed guard')} ` +

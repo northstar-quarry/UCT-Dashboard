@@ -19,7 +19,8 @@
  * (sendCaptureToJournal), Copy is the browser clipboard. News alerts are not
  * offered from a headline (switched off in production until the owner approves).
  */
-import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { noQuotes } from './tradeExchangeNewsQuotes'
 import useSWR from 'swr'
 import UIcon from '../../../components/ui/UIcon'
 import { AuthContext } from '../../../context/AuthContext'
@@ -90,27 +91,38 @@ export function withOffsets(parts) {
   return parts.map((p) => { const o = at; at += String(p.text ?? '').length; return { ...p, offset: o } })
 }
 
-function Headline({ item, linkedSym, onSym, colorMode, prices, staleSymbols, provisional, clampLines, expanded, headRef, needles }) {
+/** A ticker's hover text from the NEWEST quote in the store. */
+const symTitle = (quotes, sym, named, provisional) =>
+  `${tickerTitle(sym, quotes.quote(sym), quotes.isStale(sym), { named })}${provisional ? ' · ticker detected automatically (provisional)' : ''}`
+
+function Headline({ item, linkedSym, onSym, colorMode, quotes = noQuotes, provisional, clampLines, expanded, headRef, needles }) {
   const parts = withOffsets(tokenize(item.content, item.tickers, item.mentions))
   const ranges = needles ? hitRanges(item.content, needles) : null
   const clamp = clampLines && !expanded
+  // ⚡ (2026-12-02) the TONES of this headline's tickers, from the widget's quote store (tradeExchangeNewsQuotes): a
+  // quote tick re-renders this headline only when one of them moves, never the row or the widget
+  const syms = parts.filter((p) => p.sym).map((p) => p.sym)
+  useSyncExternalStore(quotes.subscribe, () => (colorMode === 'performance' ? quotes.tones(syms) : ''))
   return (
     <span ref={headRef} className={`${styles.headline}${clamp ? ' ' + styles.clamped : ''}`}
       style={clamp ? { WebkitLineClamp: clampLines } : undefined}>
       {parts.map((p, i) => {
         if (!p.sym) return <span key={i}><Hl text={p.text} ranges={ranges} offset={p.offset} /></span>
-        const q = prices?.[p.sym]
-        const stale = !!staleSymbols?.has?.(p.sym)
-        const t = tickerTone(q, stale)
+        const t = tickerTone(quotes.quote(p.sym), quotes.isStale(p.sym))
         const tone = colorMode === 'performance' ? styles[TONE_CLASS[t]]
           : colorMode === 'neutral' ? styles.symNeutral : ''
+        // the price and its time ride the hover title: written as the pointer or focus arrives, so it names the newest
+        // quote though a tick that moves no tone renders nothing
+        const titleOnHover = (e) => { e.currentTarget.title = symTitle(quotes, p.sym, p.named, provisional) }
         return (
           <button
             key={i}
             type="button"
             className={`${styles.sym}${tone ? ' ' + tone : ''}${p.sym === linkedSym ? ' ' + styles.symLinked : ''}`}
             onClick={() => onSym(p.sym)}
-            title={`${tickerTitle(p.sym, q, stale, { named: p.named })}${provisional ? ' · ticker detected automatically (provisional)' : ''}`}
+            onPointerEnter={titleOnHover}
+            onFocus={titleOnHover}
+            title={symTitle(quotes, p.sym, p.named, provisional)}
           ><Hl text={p.text} ranges={ranges} offset={p.offset} /></button>
         )
       })}
@@ -118,18 +130,13 @@ function Headline({ item, linkedSym, onSym, colorMode, prices, staleSymbols, pro
   )
 }
 
-/** Only what a row DISPLAYS from a quote: a tick that moves none of it is no render. */
-const quoteKey = (q) => (q ? `${q.price}|${q.change_pct}|${q.updated_at || q.timestamp || ''}` : '')
-const ROW_KEYS = ['item', 'linkedSym', 'colorMode', 'provisional', 'clampLines', 'expanded', 'flashing',
+/** A row renders when what it shows changes. Its tickers' tones are the headline's own subscription (above), so no
+ *  quote reaches this comparison: `quotes` is the widget's store, the same object for the widget's life. */
+const ROW_KEYS = ['item', 'linkedSym', 'colorMode', 'quotes', 'provisional', 'clampLines', 'expanded', 'flashing',
   'showCategory', 'groupCount', 'groupOpen', 'related', 'onSym', 'onToggleExpand', 'onToggleGroup', 'onActions',
   'actionsOpen', 'onExplain', 'explainOpen', 'onCloseExplain', 'onSave', 'saved', 'needles']
 function rowPropsEqual(a, b) {
   for (const k of ROW_KEYS) if (a[k] !== b[k]) return false
-  if (!a.quotesUsed && !b.quotesUsed) return true
-  for (const t of a.item.tickers || []) {
-    if (quoteKey(a.prices?.[t]) !== quoteKey(b.prices?.[t])) return false
-    if (!!a.staleSymbols?.has?.(t) !== !!b.staleSymbols?.has?.(t)) return false
-  }
   return true
 }
 
@@ -197,7 +204,7 @@ function ReleaseLink({ item }) {
   )
 }
 
-export const Row = memo(function Row({ item, linkedSym, onSym, colorMode, prices, staleSymbols, provisional,
+export const Row = memo(function Row({ item, linkedSym, onSym, colorMode, quotes, provisional,
   clampLines, expanded, onToggleExpand, flashing, showCategory, groupCount = 0, groupOpen = false,
   onToggleGroup, related = false, onActions, actionsOpen, onExplain, explainOpen, onCloseExplain, onSave, saved = false,
   needles = null }) {
@@ -263,8 +270,8 @@ export const Row = memo(function Row({ item, linkedSym, onSym, colorMode, prices
           )}
         </span>
       </span>
-      <Headline item={item} linkedSym={linkedSym} onSym={onSym} colorMode={colorMode} prices={prices}
-        staleSymbols={staleSymbols} provisional={provisional} clampLines={clampLines}
+      <Headline item={item} linkedSym={linkedSym} onSym={onSym} colorMode={colorMode} quotes={quotes || undefined}
+        provisional={provisional} clampLines={clampLines}
         expanded={expanded} headRef={headRef} needles={needles} />
       <span className={styles.badges}>
         {item.repeat_count > 0 && (

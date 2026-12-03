@@ -352,7 +352,8 @@ def collect(*, fetch=True, flag_values=False) -> dict:
         pass  # absent file = nothing pending; that is the normal state
 
     def site():
-        health = json.loads(http_get(f"{SITE}/api/health"))
+        # ?leader=1 (2026-11-30): a web FOLLOWER answers plain /api/health; the LEADER (the lifespan, the jobs) is asked.
+        health = json.loads(http_get(f"{SITE}/api/health?leader=1"))
         build = json.loads(http_get(f"{SITE}/build.json?lc={int(time.time())}"))
         html = http_get(f"{SITE}/")
         m = re.search(r'src="/?(assets/index-[^"]+\.js)"', html)

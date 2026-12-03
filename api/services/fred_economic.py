@@ -24,6 +24,14 @@ primary agencies via `api.services.econ` (BLS, BEA, Census, Fed Board, NY Fed,
 Treasury, EIA, DOL, FHFA). Re-introducing FRED is a licensing decision that must
 change this file, `api/services/econ/licensing.py` and
 tests/econ/test_fred_retired.py together.
+
+⭐ 2026-11-30 -- FRED IS READ AGAIN, BUT NOT HERE. The owner stated "we have approval
+for all data" (owner ruling OR-2026-11-30-ALL-DATA, `econ/licensing.OWNER_RULINGS`;
+the licensing register's section of that date). FRED / ALFRED is now read BY SERIES
+ID, point in time, by the econ service (`api/services/econ/fred.py`, on econ-ingest,
+which holds the key) and served to a member's formula by `api/services/fred_series.py`
+(`/api/bars/FRED:<ID>`). The ruling's scope is storage and member display: this
+voice-tools stub (values into a model) stays retired, unchanged.
 """
 from __future__ import annotations
 

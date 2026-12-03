@@ -267,6 +267,11 @@ REGISTER: dict[tuple, tuple] = {
         OUTSIDE, "the daily split repair sweep reads the vendor's ADJUSTED daily/week/month only as a PROOF "
                  "against bars_split_repair's planned post-image; it writes nothing from the vendor (the rows "
                  "written are the detector's own rescale) and labels nothing."),
+    ("api/services/daily_basis_rewrite.py", VENDOR_ADJUSTED): (
+        OUTSTANDING, "the split-only D rewrite (2026-12-01 ruling: the vendor's split-only adjusted=true basis is the "
+                     "store's one basis) WRITES the vendor's adjusted daily bars into the store, digest-gated and "
+                     "vendor-proven; the rows then carry that basis unlabelled, the same label debt as bars_fetch. "
+                     "CP7's label."),
     ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "

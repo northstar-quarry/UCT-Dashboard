@@ -2060,6 +2060,17 @@
       ]
     },
     {
+      "key": "uct.conflation",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart drawing rollout switch",
+      "files": [
+        "app/src/components/chart/conflationSwitch.js"
+      ]
+    },
+    {
       "key": "uct.barStore",
       "store": "localStorage",
       "scope": "device-local",
@@ -2079,6 +2090,39 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/components/chart/useLegacyChartBars.js"
+      ]
+    },
+    {
+      "key": "uct.barsLayoutMigrate",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart cache upkeep progress",
+      "files": [
+        "app/src/lib/barsLayoutMigrate.js"
+      ]
+    },
+    {
+      "key": "uct.barsLayoutMigrate.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart cache upkeep switch",
+      "files": [
+        "app/src/lib/barsLayoutMigrate.js"
+      ]
+    },
+    {
+      "key": "uct.barspack.layoutVersion",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Daily market data update marker",
+      "files": [
+        "app/src/lib/barsPackClient.js"
       ]
     },
     {

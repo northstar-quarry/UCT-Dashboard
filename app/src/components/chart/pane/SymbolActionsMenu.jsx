@@ -14,6 +14,12 @@ import { createPortal } from 'react-dom'
 // symbol was known to have actions (its leveraged family and the ETF list are fetched), 1.3-2.6 s after the first paint
 // on a cold profile, pushing the timeframe strip 26 px right on every cold open (diag 46357584759). `inert`: the caret
 // keeps its exact box but is invisible, disabled, out of the tab order and hidden from assistive tech, with no menu.
+// ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) is told which
+// interaction this was through its global, never an import (it lives in the after-load beacon chunk). The type codes are
+// RUM_TYPES indexes; interactionSpeed.test pins the literals. No instrument on the page: nothing is marked.
+const RUM_MENU = 5
+const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
+
 export default function SymbolActionsMenu({ children, styles, themeVars = null, label = 'More for this symbol', inert = false }) {
   const [openState, setOpen] = useState(false)
   // an inert slot can hold no open menu (actions gone, or never known), and (review of #3413, N1) going inert CLOSES it:
@@ -81,7 +87,7 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
         data-inert={inert ? '' : undefined}
         style={inert ? { visibility: 'hidden' } : undefined}
         data-guide={inert ? undefined : 'chart.symbolActions'}
-        onClick={inert ? undefined : () => setOpen((o) => !o)}
+        onClick={inert ? undefined : () => { markRum(RUM_MENU); setOpen((o) => !o) }}
       >
         <svg width="10" height="7" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />

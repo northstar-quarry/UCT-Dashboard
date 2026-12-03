@@ -9,6 +9,11 @@
   A6 the archive file round-trips (numbers, text, missing values) and reads one column at a time
   A7 a past-day scan reads the archive: the session before a holiday, today's statics joined, forward returns
      from later archived sessions, and a criterion the session lacks refused by name
+  A10 ⛔ a signal from session T's rows (published ~03:00 on T+1) ENTERS AT T+1's CLOSE: every forward return is
+      measured from that entry, never from T's close (the 2026-12-02 look-ahead)
+  A11 the entry day skips weekends and exchange holidays
+  A12 the receipt names the screened day, that it was published the next morning, and the entry day; today's
+      classification stays disclosed, in the server's words, in the widget
   A8 point-in-time fundamentals use only what was public by that day's close; RS changes look back by sessions
 """
 import importlib
@@ -153,32 +158,93 @@ def _fake_archive(monkeypatch, sessions):
     monkeypatch.setattr(h, "load", lambda d: loaded.get(int(d)))
 
 
-def test_a7_a_past_day_is_a_read(monkeypatch):
-    cal = [20241126, 20241127, 20241129, 20241202, 20241203, 20241204, 20241205]
+_CAL = [20241126, 20241127, 20241129, 20241202, 20241203, 20241204, 20241205, 20241206]
+# the bars store on ONE (today's) split basis: AAA split 2-for-1 after the scan day, so the archive's as-traded
+# close (10) is not what returns divide; the store's adjusted closes are. The screened close (Nov 27) and the entry
+# close (Nov 29, the next session: Thanksgiving is skipped) DIFFER, so a return measured from the wrong one shows.
+_STORE = {("AAA", 20241127): 5.0, ("AAA", 20241129): 5.5, ("AAA", 20241205): 9.0, ("AAA", 20241206): 6.6,
+          ("AAA", 20261127): 8.25}
+
+
+def _fake_run(monkeypatch, calls=None):
     _fake_archive(monkeypatch, {
         20241127: {"AAA": {"price": 10.0, "adr_pct": 5.0, "chg_pct_1d": 1.0}, "BBB": {"price": 50.0, "adr_pct": 2.0}},
         20241205: {"AAA": {"price": 12.0}, "BBB": {"price": 49.0}},
     })
-    monkeypatch.setattr(asof_scan, "resolve_session", lambda req: max(d for d in cal if d <= req))
+    monkeypatch.setattr(asof_scan, "resolve_session", lambda req: max(d for d in _CAL if d <= req))
     monkeypatch.setattr(asof_scan, "latest_session", lambda: 20261127)
-    monkeypatch.setattr(asof_scan, "_calendar_after", lambda s, n: [d for d in cal if d > s][:n])
+
+    def cal_after(s, n):
+        if calls is not None:
+            calls.append(s)
+        return [d for d in _CAL if d > s][:n]
+    monkeypatch.setattr(asof_scan, "_calendar_after", cal_after)
     monkeypatch.setattr(asof_scan, "_today_statics", lambda: {"AAA": {"sector": "Tech", "company": "Aaa Inc"}, "BBB": {"sector": "Energy"}})
-    # the bars store on ONE (today's) split basis: AAA split 2-for-1 after the scan day, so the archive's
-    # as-traded close (10) is not what returns divide; the store's adjusted closes are
-    store = {("AAA", 20241127): 5.0, ("AAA", 20241205): 6.0, ("AAA", 20261127): 7.5}
-    monkeypatch.setattr(asof_scan, "_closes", lambda tickers, sessions: {k: v for k, v in store.items() if k[0] in tickers and k[1] in sessions})
-    r = asof_scan.run({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}, {"key": "sector", "op": "in", "values": ["Tech"]}]}, "2024-11-28")
+    monkeypatch.setattr(asof_scan, "_closes", lambda tickers, sessions: {k: v for k, v in _STORE.items() if k[0] in tickers and k[1] in sessions})
+
+
+_SPEC = {"filters": [{"key": "adr_pct", "op": "gte", "min": 4}, {"key": "sector", "op": "in", "values": ["Tech"]}]}
+
+
+def test_a7_a_past_day_is_a_read(monkeypatch):
+    _fake_run(monkeypatch)
+    r = asof_scan.run(_SPEC, "2024-11-28")
     assert r["session"] == "2024-11-27" and r["market_closed"] is True
     assert r["total"] == 1
     row = r["rows"][0]
     assert row["ticker"] == "AAA" and row["close_then"] == 10.0 and row["company"] == "Aaa Inc"
-    assert row["fwd_1w"] == pytest.approx(20.0)                         # 5 sessions later = Dec 5
+    assert row["fwd_1w"] == pytest.approx(20.0)                         # 5 sessions after the Nov 29 entry = Dec 6
     assert row["fwd_1m"] is None                                         # that session has not happened in the fake calendar
-    assert row["since_pct"] == pytest.approx(50.0)
+    assert row["since_pct"] == pytest.approx(50.0)                       # from the entry close, 5.5 -> 8.25
     refused = asof_scan.run({"filters": [{"key": "pe_fwd", "op": "lte", "max": 20}]}, "2024-11-27")["refused"]
     assert [x["key"] for x in refused] == ["pe_fwd"]
     with pytest.raises(ValueError):
         asof_scan.run({"filters": []}, "2024-11-26")                    # before the archive starts
+
+
+def test_a10_entry_is_the_next_session_never_the_screened_one(monkeypatch):
+    """⛔ T's rows are published ~03:00 on T+1, so a signal from them enters at T+1's close. A run that returned to
+    T's close (the 2026-12-02 look-ahead) reads 80% at one week and 65% since: this rail names that by value."""
+    calls = []
+    _fake_run(monkeypatch, calls)
+    r = asof_scan.run(_SPEC, "2024-11-27")
+    assert r["session"] == "2024-11-27" and r["entry"] == "2024-11-29" and r["entry_rule"] == "next_session_close"
+    assert calls == [20241129]                                           # horizons are counted from the entry, never from T
+    row = r["rows"][0]
+    assert row["entry_session"] == "2024-11-29" and row["entry_session"] != r["session"]
+    assert row["entry_move_pct"] == pytest.approx(10.0)                  # screened close 5.0 -> entry close 5.5
+    assert row["fwd_1w"] == pytest.approx(20.0) and row["fwd_1w"] != pytest.approx(80.0)
+    assert row["since_pct"] == pytest.approx(50.0) and row["since_pct"] != pytest.approx(65.0)
+
+
+def test_a11_the_entry_skips_weekends_and_holidays():
+    """The exchange calendar (`screener_series.next_session`): a holiday, a weekend, a holiday-weekend, a plain day."""
+    assert asof_scan.entry_session(20241127) == 20241129                 # Wed before Thanksgiving -> Fri
+    assert asof_scan.entry_session(20241129) == 20241202                 # Fri -> Mon
+    assert asof_scan.entry_session(20240703) == 20240705                 # Jul 3 -> Jul 5 (Independence Day)
+    assert asof_scan.entry_session(20241126) == 20241127                 # Tue -> Wed
+    for s in (20241127, 20241129, 20240703, 20241126):
+        assert asof_scan.entry_session(s) > s                            # never the screened day itself
+
+
+def test_a12_the_receipt_says_when_the_data_was_public_and_when_it_entered(monkeypatch):
+    _fake_run(monkeypatch)
+    r = asof_scan.run(_SPEC, "2024-11-28")
+    assert r["notes"][0] == ("Screened on 2024-11-27's data (published the next morning), entered at 2024-11-29's "
+                             "close; every later return is measured from that entry.")
+    # today's classification stays disclosed, and the widget shows the server's own sentence word for word
+    assert asof_scan.STATICS_NOTE in r["notes"]
+    import pathlib
+    jsx = (pathlib.Path(__file__).resolve().parents[1] / "app/src/pages/charts/widgets/HistoryScanResults.jsx").read_text(encoding="utf-8")
+    assert f'const STATICS_NOTE = "{asof_scan.STATICS_NOTE}"' in jsx
+    assert f"const ENTRY_RULE = '{asof_scan.ENTRY_RULE}'" in jsx
+    # every STATIC column the note covers is named in it (a new today-sourced column must be disclosed too)
+    named = {"sector": "Sector", "industry": "industry", "theme": "theme", "company": "company name",
+             "security_type": "type", "is_etf": "type", "is_leveraged": "type", "exchange": "exchange",
+             "country": "country", "ipo_date": "IPO date"}
+    assert set(named) == set(asof_scan.STATIC_COLUMNS)
+    for col, word in named.items():
+        assert word in asof_scan.STATICS_NOTE, col
 
 
 def test_a8_point_in_time_fundamentals_and_rs_changes():

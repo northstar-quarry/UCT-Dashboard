@@ -9,9 +9,9 @@
 //
 // This module owns only the words and the member's catalog (the list `GET /api/member-series` answers), which the
 // proof badge reads to state where each series' history begins by name. It decides no placement: the server does.
-import { MEMBER_SERIES_TICKER } from './ast/parse.js'
+import { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER, FORMULA_DATA_READS } from './ast/parse.js'
 
-export { MEMBER_SERIES_TICKER }
+export { MEMBER_SERIES_TICKER, OWN_DATA_READ_TICKER }
 export const MEMBER_SERIES_FAMILY = 'member-series'
 export const MEMBER_SERIES_PATH = '/api/member-series'
 
@@ -28,17 +28,39 @@ export function isMemberSeriesTicker(ticker) {
 // (`tests/test_member_own_data.py` reads this line and pins them equal).
 export const OWN_DATA_CHART_SCOPED = Object.freeze(['MY:OWN_ENTRIES', 'MY:OWN_EXITS', 'MY:OWN_SHARES', 'MY:OWN_ALERTS'])
 
+/** Is `ticker` an own-data read a formula may name (`parse.js::OWN_DATA_READ_TICKER`)? */
+export function isOwnDataReadTicker(ticker) {
+  return typeof ticker === 'string' && OWN_DATA_READ_TICKER.test(ticker)
+}
+
 /** Is `ticker` one of the member's own-data series read on the chart's symbol? */
 export function isChartScopedOwnData(ticker) {
   return typeof ticker === 'string' && OWN_DATA_CHART_SCOPED.includes(ticker.trim().toUpperCase())
 }
 
+// ⭐⭐ (2026-11-30, gaps #5 + #8) — UCT's sector / industry / theme reads (`SECTOR:ETF`, `INDUSTRY:RANK`, `THEME:A50`, …:
+// `api/services/universe_pit.py`) are read on the chart's own symbol too: `/api/bars/SECTOR:ETF@AAPL` answers AAPL's
+// sector fund as UCT recorded AAPL's sector on each session. Derived from the vocabulary's family, never listed here.
+export const UNIVERSE_SYMBOL_FAMILY = 'uct_universe_symbol'
+// ⭐⭐ (2026-12-01, D3-A) — and the screener's per-stock columns (`SCR:IV_RANK`, `SCR:PE_FWD`, …:
+// `api/services/screener_series.py`): `/api/bars/SCR:IV_RANK@AAPL` answers AAPL's screener value on each archived session.
+export const SCREENER_SYMBOL_FAMILY = 'uct_screener_symbol'
+const CHART_SCOPED_FAMILIES = Object.freeze([UNIVERSE_SYMBOL_FAMILY, SCREENER_SYMBOL_FAMILY])
+
+/** Is `ticker` one of UCT's sector / industry / theme or screener-column reads (read on the chart's symbol)? */
+export function isChartScopedUniverseRead(ticker) {
+  const t = String(ticker || '').trim().toUpperCase()
+  return Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t) &&
+    CHART_SCOPED_FAMILIES.includes(FORMULA_DATA_READS[t].family)
+}
+
 /** The symbol the chart fetches for `ticker` on a chart of `chartSymbol`: `MY:OWN_ENTRIES@AAPL` for a chart-scoped
- *  own-data series, the ticker itself for anything else, and null when a chart-scoped one has no chart symbol (it is
- *  then never asked for, and the binder names it as not in hand). */
+ *  own-data series (and `SECTOR:ETF@AAPL` for a sector / industry / theme read), the ticker itself for anything else,
+ *  and null when a chart-scoped one has no chart symbol (it is then never asked for, and the binder names it as not
+ *  in hand). */
 export function ownDataFetchSymbol(ticker, chartSymbol) {
   const t = String(ticker || '').trim().toUpperCase()
-  if (!isChartScopedOwnData(t)) return t
+  if (!isChartScopedOwnData(t) && !isChartScopedUniverseRead(t)) return t
   const s = String(chartSymbol || '').trim().toUpperCase()
   return /^[A-Z][A-Z0-9.-]{0,9}$/.test(s) ? `${t}@${s}` : null
 }

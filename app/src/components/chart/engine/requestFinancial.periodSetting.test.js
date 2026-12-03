@@ -48,8 +48,11 @@ describe('rule 16: one constant read per option, chosen by the input', () => {
     expect(reads(src)).toEqual([])
   })
 
-  it('CONTROL: a fiscal-year read is refused, which is why the rule says to leave it out', () => {
-    expect(refusals(pine(['plot(request.financial(syminfo.tickerid, "TOTAL_REVENUE", "FY"))']))[0])
+  it('CONTROL: a fiscal-year read of a figure UCT serves no fiscal year of is refused, which is why the rule says to leave it out', () => {
+    // ⭐ fundamentals depth (2026-11-30): revenue, diluted EPS, net income and free cash flow are now served for FY;
+    // a balance-sheet line is not
+    expect(refusals(pine(['plot(request.financial(syminfo.tickerid, "TOTAL_EQUITY", "FY"))']))[0])
       .toMatchObject({ code: R.FINANCIAL_PERIOD })
+    expect(refusals(pine(['plot(request.financial(syminfo.tickerid, "TOTAL_REVENUE", "FY"))']))).toEqual([])
   })
 })

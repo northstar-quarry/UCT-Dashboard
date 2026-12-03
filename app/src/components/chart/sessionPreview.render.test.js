@@ -35,7 +35,7 @@ describe('session candle → render plan (the seam that broke)', () => {
     expect(applied[applied.length - 1].t).toBe('2026-07-17')
 
     // The fix: plan against the painted bars → a real paint happens.
-    expect(barsRenderPlan(RTH, applied).mode).toBe('full')
+    expect(barsRenderPlan(RTH, applied).mode).toBe('append')   // painted (update() of the new candle), never skipped
 
     // The bug: plan against filteredBars (unchanged by design) → skipped forever.
     expect(barsRenderPlan(RTH, RTH).mode).toBe('noop')

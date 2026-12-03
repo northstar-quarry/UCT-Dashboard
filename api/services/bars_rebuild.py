@@ -47,6 +47,11 @@ MANIFEST_KEY = PREFIX + "manifest.json"
 #: Added to a rebuilt series' served history_rev, once per manifest version (a different scale from
 #: bars_identity's, so the two epochs never cancel or collide).
 EPOCH_STEP = 10_000_000
+#: ⭐ (2026-12-01) added ONCE to every rebuilt series' epoch: the worker (web's /api/bars-history origin) served the
+#: STORED rows of rebuilt tickers until it loaded the rebuild (DHR 2023-01-05 = 37.1524 against 226.236), and a
+#: browser keeps a history it holds until `history_rev` rises. Below EPOCH_STEP, so retiring a ticker (its rev rises
+#: by at least one) still raises its epoch. Never lower it. Rail: tests/test_rebuilt_history_refetch.py.
+WORKER_FIX_EPOCH = 5_000_000
 #: One manifest read per interval (a few hundred bytes); series are fetched only when new. A widened or
 #: narrowed rollout reaches every pod within this, with no deploy.
 SYNC_EVERY_S = 15 * 60
@@ -83,12 +88,44 @@ def _set_manifest(m: dict) -> None:
 
 def load_local() -> bool:
     """The manifest already on this volume (a restart serves at once). False when there is none."""
+    path = local_dir() / "manifest.json"
     try:
-        m = json.loads((local_dir() / "manifest.json").read_text(encoding="utf-8"))
+        mt = os.stat(path).st_mtime_ns
+        m = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     _set_manifest(m)
+    _seen["mtime"] = mt
     return True
+
+
+#: ⛔ EVERY PROCESS FOLLOWS THE VOLUME'S MANIFEST WITHIN SECONDS (2026-12-01). A sync in ONE process (or a side
+#: process) writes the volume copy, and every other process kept its old manifest until its own 15-minute tick: after
+#: six tickers were retired at 21:30Z the worker kept serving ADP's rebuilt history (from its in-memory series cache)
+#: as immutable, and bars-api's 14 processes answered with different epochs. Each reader now stats the manifest at
+#: most every `_MTIME_CHECK_S` and reloads it when its mtime moved. Rails: tests/test_bars_rebuild_mtime_reload.py.
+_MTIME_CHECK_S = 2.0
+_seen = {"mtime": None, "checked": 0.0}
+
+
+def _fresh() -> None:
+    """Reload the volume's manifest when another process (or a side process) wrote a newer one. Never raises."""
+    if not enabled():
+        return
+    now = time.monotonic()
+    if now - _seen["checked"] < _MTIME_CHECK_S:
+        return
+    _seen["checked"] = now
+    try:
+        mt = os.stat(local_dir() / "manifest.json").st_mtime_ns
+    except OSError:
+        return
+    if mt == _seen["mtime"]:
+        return
+    if _seen["mtime"] is None and _state["loaded"]:
+        _seen["mtime"] = mt                  # a state set without the file (a sync in flight, a test): adopt the stamp
+        return
+    load_local()
 
 
 def _rev(sym: str, revs=None, version=None) -> int:
@@ -140,7 +177,15 @@ def sync(client=None, bucket: Optional[str] = None) -> dict:
                 out["removed"] += 1
         _write_atomic(local_dir() / "manifest.json", json.dumps(m).encode("utf-8"))
         _set_manifest(m)
+        try:
+            _seen["mtime"] = os.stat(local_dir() / "manifest.json").st_mtime_ns
+        except OSError:
+            pass
         out.update(ok=True, version=version, symbols=len(syms))
+        # one line per successful sync (a success used to log nothing, so a boot that was still downloading read like
+        # one that never started: 2026-12-01 on the worker)
+        _log.info("[bars-rebuild] synced v%s: fetched=%d removed=%d symbols=%d", version, out["fetched"],
+                  out["removed"], len(syms))
     except Exception as e:  # noqa: BLE001 - a failed sync keeps serving what is on the volume
         out["reason"] = f"{type(e).__name__}: {e}"
         _log.warning("[bars-rebuild] sync failed: %s", out["reason"])
@@ -155,18 +200,43 @@ def start_background_sync() -> None:
     load_local()
 
     def _loop():
+        t0 = time.monotonic()
+        first = sync()
+        _log.info("[bars-rebuild] first sync done in %.1f s (%s)", time.monotonic() - t0,
+                  "ok" if first.get("ok") else first.get("reason"))
         while True:
-            sync()
             time.sleep(SYNC_EVERY_S)
+            sync()
 
     _thread = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-rebuild-sync", daemon=True)
     _thread.start()
 
 
 def active(ticker: str) -> bool:
+    _fresh()
     if not enabled() or not _state["loaded"]:
         return False
     return str(ticker or "").upper() in _state["symbols"]
+
+
+def vouches(ticker: str) -> bool:
+    """Can THIS process say its D/W/M answer for `ticker` is the one every serving pod gives? False while the rebuild
+    is switched on but its manifest is not loaded here (no volume copy, first sync not landed: this process cannot
+    tell a rebuilt ticker from any other), or the ticker is on the served list and its rebuilt series is not on this
+    volume (the stored rows would be served in its place). True when the rebuild is switched off (BARS_REBUILD_SERVE=0:
+    the stored rows are what every pod serves, on purpose).
+
+    ⛔ WHY (2026-12-01). The worker, web's /api/bars-history origin, never loaded the rebuild and served the STORED rows
+    of rebuilt tickers (DHR 2023-01-05 = 37.1524 against bars-api's 226.236) as `immutable` for a year at the edge. An
+    answer this process cannot vouch for is never marked cacheable (`routers/bars.serve_bars_history`)."""
+    if not enabled():
+        return True
+    _fresh()
+    if not _state["loaded"]:
+        return False
+    if str(ticker or "").upper() in _state["symbols"]:
+        return series(ticker) is not None
+    return True
 
 
 def series(ticker: str) -> Optional[list]:
@@ -239,6 +309,7 @@ def apply(ticker: str, bars: list, tf: str, head: bool = False) -> Optional[list
 def history_epoch(ticker: str, tf: str) -> int:
     """What to add to `ticker`'s served history_rev at `tf`: the manifest version's epoch while its rebuilt
     history is served, else 0."""
+    _fresh()
     if str(tf).upper() not in DATE_TFS or not enabled() or not _state["loaded"]:
         return 0
     sym = str(ticker or "").upper()
@@ -250,7 +321,7 @@ def history_epoch(ticker: str, tf: str) -> int:
     # must not label them with the newer history (a browser would keep them as the new history).
     if series(ticker) is None:
         return 0
-    return _rev(sym) * EPOCH_STEP
+    return _rev(sym) * EPOCH_STEP + WORKER_FIX_EPOCH
 
 
 def status() -> dict:

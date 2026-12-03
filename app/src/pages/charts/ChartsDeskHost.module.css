@@ -1,0 +1,19 @@
+/* (2026-11-30) the layer route keep (ChartsDeskHost.jsx): the wrapper of a workspace kept behind another page.
+   Shown, it is a plain box the workspace fills, as <main>'s first child was before. Hidden, it leaves the page's flow at
+   the rect it had (set inline) and STAYS LAID OUT at that size: never painted (visibility; opacity for a descendant that
+   sets `visibility: visible`), never hit, and nothing in it touches the layout of the page in front (contain).
+   ⛔ NOT content-visibility: hidden. It skips the subtree's layout, so every ResizeObserver inside saw a 0 x 0 box while
+   away: the charts collapsed their canvases (42 visible -> 14), the lists dropped ~900 rows, and the return re-laid out
+   and re-rendered them all (+450-530 ms, long tasks 120-148 ms: A/B 46524759516). */
+.routeLayer {
+  height: 100%;
+  min-height: 0;
+}
+.routeLayerHidden {
+  position: fixed;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  contain: strict;
+  z-index: -1;
+}

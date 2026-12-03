@@ -56,7 +56,7 @@ from api.services import bars_fetch as _bars_fetch  # noqa: F401
 # Cash-settled indexes (SPX, NDX, VIX, RUT, DJX, XSP, XND) — the equity bar
 # /pricehistory silently returns empty for these, so route through yfinance.
 # See api/index_bars.py for the symbol map and divisor logic.
-from api.index_bars import is_index, fetch_index_bars
+from api.index_bars import is_index, fetch_index_bars, index_alias
 
 router = APIRouter()
 
@@ -355,7 +355,8 @@ def warm_bars_endpoint(payload: dict = Body(...), user: dict = Depends(require_b
     tf = str(payload.get("tf") or "D")
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker required")
-    if is_econ_symbol(ticker):          # never warm an economic series (no bars exist)
+    if (is_econ_symbol(ticker) or is_fred_symbol(ticker) or is_universe_symbol(ticker)
+            or is_screener_symbol(ticker)):   # no store bars exist
         return {"ok": True, "kicked": False}
     if tf not in _SNAPWARM_TFS:
         raise HTTPException(status_code=400, detail="unsupported tf")
@@ -439,6 +440,91 @@ def _econ_refusal(ticker: str) -> JSONResponse:
         "ticker": (ticker or "").strip().upper(), "bars": [],
         "error": "economic series are served by /api/econ"})
     resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def is_fred_symbol(ticker) -> bool:
+    """⭐ (2026-11-30) A FRED identity (`FRED:<ID>`): served by THIS pod from the econ service's published ALFRED
+    vintages (`api/services/fred_series.py`), point in time; never the stock bars path, the tier or bars.db."""
+    from api.services import fred_series as _fred
+    return _fred.is_fred_ticker(ticker)
+
+
+def _fred_refusal(ticker: str) -> JSONResponse:
+    """A door that cannot serve a FRED series (the tier, the sealed history) answers so by name, never an empty 200."""
+    resp = JSONResponse(status_code=404, content={
+        "ticker": (ticker or "").strip().upper(), "bars": [],
+        "error": "FRED series are served by /api/bars/FRED:<ID> on the web pod"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _fred_response(ticker, tf, bars):
+    """`/api/bars/FRED:<ID>`: the series as UCT knew it on each session (`fred_series.build_bars`)."""
+    from api.services import fred_series as _fred
+    resp = JSONResponse(content=_fred.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                                 bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def _pair_alias(ticker):
+    """⭐⭐ (2026-12-01, lane D1) a formula's Bitcoin read (`CRYPTO:BTCUSD`) is the BTCUSD chart's own bars."""
+    try:
+        from api import crypto_bars as _cb
+        return _cb.pair_alias(ticker)
+    except Exception:  # noqa: BLE001 -- unchanged: the ordinary routing decides
+        return ticker
+
+
+def _unserved_read_refusal(ticker) -> "JSONResponse | None":
+    """⭐⭐ (2026-12-01, lane D1) A read of the formula vocabulary that is NOT served right now (an exchange breadth series
+    whose universe's authority is not serving a verified build: `formula_data_reads_uct.unserved_now`, asked of the
+    runtime registry row, the predicate `_is_market_indicator` routes on) answers so BY NAME, never an empty or stale
+    200 off the stock path. Any other ticker: None (its own branch serves it)."""
+    try:
+        from api.services.formula_data_reads_uct import unserved_now
+        why = unserved_now(ticker)
+    except Exception:  # noqa: BLE001 -- the registry could not be read: the ordinary routing decides
+        return None
+    if not why:
+        return None
+    resp = JSONResponse(status_code=409, content={"ticker": (ticker or "").strip().upper(), "bars": [],
+                                                  "error": why, "refusal": "data-read:not-served-now"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def is_universe_symbol(ticker) -> bool:
+    """⭐ (2026-11-30, gaps #5 + #8) A sector / industry / theme or volume breadth read (`SECTOR:ETF@AAPL`, `VOL:TRIN`):
+    served by THIS pod from the evening's point-in-time record (`api/services/universe_pit.py`); never the tier, never
+    a provider, never bars.db under that name."""
+    from api.services import universe_pit as _up
+    return _up.is_ticker(ticker)
+
+
+def _universe_response(ticker, tf, bars):
+    from api.services import universe_pit as _up
+    resp = JSONResponse(content=_up.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                               bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def is_screener_symbol(ticker) -> bool:
+    """⭐ (2026-12-01, D3-A) A screener column read on the chart's symbol (`SCR:IV_RANK@AAPL`): served by THIS pod from
+    the screener history archive's per-ticker index (`api/services/screener_series.py`), each session's value on the
+    NEXT session's bar (when the nightly build made it public); never the tier, never a provider, never bars.db under
+    that name."""
+    from api.services import screener_series as _ss
+    return _ss.is_ticker(ticker)
+
+
+def _screener_response(ticker, tf, bars):
+    from api.services import screener_series as _ss
+    resp = JSONResponse(content=_ss.build_bars(ticker, tf if isinstance(tf, str) else "D",
+                                               bars if isinstance(bars, int) else 5000))
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -801,10 +887,26 @@ async def get_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
+    # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
+    ticker = index_alias(ticker)
     if is_econ_symbol(ticker):          # ⛔ before proxy, provider, add-ons -- see is_econ_symbol
         return _econ_refusal(ticker)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider
+    if _unserved is not None:
+        return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (get)
     if is_theme_index_symbol(ticker):   # ⛔ same place, same reason -- see is_theme_index_symbol
         return _theme_index_refusal(ticker, tf)
+    if is_fred_symbol(ticker):          # ⭐ (2026-11-30) FRED by id: this pod, point in time, before proxy/provider
+        _resp, _ms = await _bars_thread(False, _fred_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+    if is_universe_symbol(ticker):      # ⭐ (2026-11-30) sector / industry / theme / volume breadth, from this pod's record
+        _resp, _ms = await _bars_thread(False, _universe_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+    if is_screener_symbol(ticker):      # ⭐ (2026-12-01, D3-A) a screener column on the chart's symbol, from the archive
+        _resp, _ms = await _bars_thread(False, _screener_response, ticker, tf, bars)
+        return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
     if not isinstance(session, str):    # called in-process: the Query() default object
         session = ""
     # A currency pair (BTCUSD), dark behind CRYPTO_BARS_ENABLED: served by THIS pod from
@@ -835,7 +937,15 @@ async def get_bars(
         _resp, _ms = await _bars_thread(_warm, _crypto.pair_bars_response, ticker, tf, bars, since, to)
         return _stamp_bars_wait(_resp, _gate_ms + _ms)
     origin = os.environ.get("BARS_ORIGIN_URL", "").rstrip("/")
-    if origin and _bars_proxy_should_route(ticker, warm):
+    # ⭐ (2026-12-01) the EDGE marks a read it sends web because the tier failed or was out-waited
+    # (`x-bars-edge-fallback: 1`, worker.js): never proxied back to that tier (20:59Z swap: web asked the restarting
+    # tier again, 8 s timeout, then served locally, p95 10 s), and served under EDGE_FALLBACK_BUDGET_S.
+    _edge_fallback = False
+    try:
+        _edge_fallback = request is not None and request.headers.get("x-bars-edge-fallback") == "1"
+    except Exception:  # noqa: BLE001
+        _edge_fallback = False
+    if origin and not _edge_fallback and _bars_proxy_should_route(ticker, warm):
         try:
             # `session` only when asked: an absent param keeps the legacy call/URL exactly.
             _extra = (session,) if session else ()
@@ -852,7 +962,8 @@ async def get_bars(
     # identical to the pre-Phase-2 sync route, which FastAPI also ran in the threadpool.
     # (2026-11-25) ...on this route's OWN limiter, a warm on the smaller warm share (see BARS_THREADS).
     _resp, _ms = await _bars_thread(_warm, serve_bars_http, ticker, tf, bars, since, to, warm,
-                                    *((session,) if session else ()))
+                                    *((session,) if session else ()),
+                                    **({"edge_fallback": True} if _edge_fallback else {}))
     return _stamp_bars_wait(_resp, _gate_ms + _ms)
 
 
@@ -1257,10 +1368,17 @@ def serve_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) the tier enters here too: VIX spot is the VIX chart's bars
     if is_econ_symbol(ticker):          # the tier + in-process callers enter here, not via get_bars
         return _econ_refusal(ticker)
+    if is_fred_symbol(ticker):          # the tier holds no FRED series: said by name, never an empty 200
+        return _fred_refusal(ticker)
     if is_theme_index_symbol(ticker):   # the Worker sends /api/bars/* straight to the tier: it enters here
         return _theme_index_refusal(ticker, tf)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the tier enters here too
+    if _unserved is not None:
+        return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (serve)
     _bars_fetch.set_request_interactive(not warm)
     try:
         sess = _bars_fetch.normalize_session(session) if tf in _INTRADAY_TFS else None
@@ -1478,13 +1596,13 @@ def _serve_eth_hourly(ticker: str, bars: int, since: str, to: str, warm: int):
 SLOW_BARS_LOG_MS = 500
 
 
-def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session=""):
+def serve_bars_http(ticker, tf, bars=200, since="", to="", warm=0, session="", edge_fallback=False):
     """`serve_bars` for an HTTP request behind the edge: runs it under ONE wait budget
     (bars_fetch._bounded_wait) so the sum of every request-path wait stays under the
     edge's 8 s abort. ⚠️ HTTP routes only — in-process callers (seasonality,
     cot_prewarm, data_exports, discord...) call `serve_bars` and keep each wait's own
     ceiling (review F3). Resolves `serve_bars` at call time, so a patched core is used."""
-    _bars_fetch.start_request_budget()
+    _bars_fetch.start_request_budget(edge_fallback=edge_fallback)
     try:
         return (serve_bars(ticker, tf, bars, since, to, warm, session) if session
                 else serve_bars(ticker, tf, bars, since, to, warm))
@@ -1958,6 +2076,15 @@ def _kick_history_backfill(sym: str, tf: str) -> None:
         pass
 
 
+def _rebuild_vouches(sym: str) -> bool:
+    """`bars_rebuild.vouches`, False when it cannot be asked (an answer nobody vouches for is not cached)."""
+    try:
+        from api.services import bars_rebuild as _reb
+        return _reb.vouches(sym)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
                        v: str = "", d: str = "", if_none_match: str = "", partial: bool = False):
     """Core serving logic for edge-cacheable SEALED history — SHARED by the web route
@@ -1968,6 +2095,8 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     never a provider fetch/write (that write-storm is the 2026-08-31 OOM class)."""
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
+    if is_fred_symbol(ticker):
+        return _fred_refusal(ticker)
     tfu = (tf or "D").upper()
 
     def _no_store(resp):
@@ -1988,6 +2117,7 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
     # it and lets Cloudflare cache it. An un-warmed symbol serves whatever depth is stored
     # (the client's live /api/bars tail still covers the recent range) — never a fetch.
     sym = (ticker or "").strip().upper()
+    unvouched = False
     try:
         from api.services import breadth_symbols as _bsym
         if _bsym.is_breadth_symbol(sym):
@@ -2018,6 +2148,9 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
             # PURE read — no fetch, no write; cut at an unproven gap like /api/bars (`read_newest`)
             rows = _bars_fetch.read_newest(sym, tfu, bars)
             all_bars = _fmt_sqlite_bars(rows, tfu, sym) if rows else []
+            # ⛔ (2026-12-01) an answer this process cannot vouch for is never cached (`bars_rebuild.vouches`): the
+            # worker served the STORED rows of rebuilt tickers, immutable for a year at the edge.
+            unvouched = not _rebuild_vouches(sym)
             # ⛔⛔ (2026-11-28) A SHALLOW STORE IS NOT A WHOLE HISTORY. An un-warmed symbol "serves whatever depth is
             # stored", and that answer was stamped sealed + immutable for a year: the client held a short D/W/M
             # history as the complete one (a short chart; `historyComplete` read complete). Until the store is KNOWN
@@ -2060,6 +2193,15 @@ def serve_bars_history(ticker: str, tf: str = "D", bars: int = 60000,
         out.headers["Cache-Control"] = "no-store"
         out.headers["X-Bars-History"] = "partial"
         out.headers["Server-Timing"] = f'bars;desc="history-fallback";dur={len(sealed)}'
+        return out
+    if unvouched:
+        # ⛔ (2026-12-01) the rebuilt history is switched on and THIS process has not loaded it (or not this ticker's
+        # series): the body may be the stored rows the rebuild replaces on every other pod. Served (the chart still
+        # draws), never cached: the next ask returns to the origin, which serves the rebuilt history once loaded.
+        # Rail: tests/test_worker_rebuild_load.py.
+        out.headers["Cache-Control"] = "no-store"
+        out.headers["X-Bars-History"] = "unvouched"
+        out.headers["Server-Timing"] = f'bars;desc="history-unvouched";dur={len(sealed)}'
         return out
     # Cache policy:
     #  • d matches the CURRENT sealed boundary  → IMMUTABLE, ~1 year. Safe because the date
@@ -2197,22 +2339,57 @@ async def _proxy_bars_history_to_worker(ticker, tf, bars, v, d, origin):
         _bars_history_proxy_client = httpx.AsyncClient(
             timeout=httpx.Timeout(15.0, connect=3.0), follow_redirects=False)
     url = f"{origin}/api/bars-history/{_quote(ticker)}"
-    r = await _bars_history_proxy_client.get(
-        url, params={"tf": tf, "bars": bars, "v": v, "d": d},
-        headers=bars_service_headers())
+    # ⭐ (2026-12-01) THE WORKER'S GZIP PASSES THROUGH. The worker already answers gzipped with a length
+    # (`gzip_with_length`); httpx used to DECODE it here and web then gzipped the same 100-900 KB again on its GIL.
+    # The raw bytes are read undecoded (`aiter_raw`) and handed on with their Content-Encoding; `gzip_with_length`
+    # leaves an encoded answer untouched, and `_proxied_history_answer` decodes only for a client that cannot take it.
+    async with _bars_history_proxy_client.stream(
+            "GET", url, params={"tf": tf, "bars": bars, "v": v, "d": d},
+            headers={**bars_service_headers(), "accept-encoding": "gzip"}) as r:
+        raw = b"".join([chunk async for chunk in r.aiter_raw()])
     # ⛔⛔ Same rule as the tier proxy above: a 401/403 from the WORKER means the
     # secret is misconfigured there, so it drops into the caller’s
     # fall-back-to-local path. The member gets the web’s shallow tail rather than
     # an error, and deep history returns the moment the secret is right.
     if r.status_code in (401, 403):
         raise RuntimeError(f"bars worker refused the service token ({r.status_code})")
-    resp = _Response(content=r.content, status_code=r.status_code,
+    encoding = (r.headers.get("content-encoding") or "").strip().lower()
+    if encoding == "deflate":
+        import zlib as _zlib                      # decoded to plain bytes (zlib-wrapped or raw deflate)
+        try:
+            raw = _zlib.decompress(raw)
+        except _zlib.error:
+            raw = _zlib.decompress(raw, -15)
+        encoding = ""
+    elif encoding and encoding != "gzip":
+        # ⛔ (review of #3564, N1) An encoding this proxy cannot pass through or decode (br, zstd, ...) must NEVER be
+        # served as plain bytes: an immutable URL would be poisoned in the zone's cache for a year. It is a failure:
+        # the caller falls back (the web's own history, marked partial, never cached).
+        raise RuntimeError(f"bars worker answered an unsupported Content-Encoding: {encoding!r}")
+    if encoding == "gzip" and r.status_code == 200:
+        _check_gzip(raw)
+    resp = _Response(content=raw, status_code=r.status_code,
                      media_type=r.headers.get("content-type", "application/json"))
+    if encoding == "gzip":
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Vary"] = "Accept-Encoding"
     # Preserve the cache directives so Cloudflare caches the worker's deep response identically.
     for _h in ("cache-control", "server-timing"):
         if _h in r.headers:
             resp.headers[_h] = r.headers[_h]
     return resp
+
+
+def _check_gzip(raw: bytes) -> None:
+    """(review of #3564) Belt and braces before an encoded body is passed through and cached: the gzip magic
+    (1f 8b, deflate method 08) and a plausible ISIZE trailer (the uncompressed length mod 2**32, the last four
+    bytes, little-endian: non-zero and no more than ~1,032x the compressed size, deflate's ceiling). Raises on a
+    mismatch, so the caller falls back rather than caching a truncated or mislabelled body."""
+    if len(raw) < 18 or raw[:3] != b"\x1f\x8b\x08":
+        raise RuntimeError("bars worker's gzip body does not start with the gzip magic")
+    isize = int.from_bytes(raw[-4:], "little")
+    if isize == 0 or isize > len(raw) * 1032 + 64:
+        raise RuntimeError(f"bars worker's gzip trailer is implausible (ISIZE {isize} for {len(raw)} bytes)")
 
 
 # ⛔ (2026-11-25 wide sweep) /api/bars-history NEVER WAITS BEHIND /api/bars. A pure SQLite read of 173 sealed rows took
@@ -2393,8 +2570,23 @@ async def get_bars_history(
     history worldwide without the web ever holding the 20 GB. Otherwise serve the web's own
     (shallow tail) history via serve_bars_history — the unchanged, backward-compatible path.
     See docs/superpowers/specs/2026-08-31-edge-deep-history."""
+    ticker = index_alias(ticker)        # ⭐⭐ (2026-12-02) VIX spot by its formula spellings: the VIX chart's own bars
     if is_econ_symbol(ticker):
         return _econ_refusal(ticker)
+    if is_fred_symbol(ticker):
+        return _fred_refusal(ticker)
+    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the sealed history: by name too
+    if _unserved is not None:
+        return _unserved
+    ticker = _pair_alias(ticker)        # (2026-12-01, lane D1) CRYPTO:BTCUSD is the BTCUSD chart's own bars (history)
+    # ⭐ (2026-12-01) ON A WEB FOLLOWER this route answers ONLY the plain proxied case: a stock's sealed history from the
+    # bars worker's deep store, through this process's own breaker and limiter (both per process by design: a follower
+    # holding its own breaker is harmless). Everything composed from leader-held stores (a currency pair, a market
+    # indicator, breadth, a Pine seed) and the shallow fallback when the worker fails are the LEADER's: handed to it
+    # unchanged (web_follower_proxy hand-off). The leader keeps serving every case exactly as before.
+    from api.services import web_roles as _web_roles
+    if _web_roles.is_follower():
+        return await _bars_history_on_follower(ticker, request, _access, tf, bars, v, d)
     # A currency pair (see routers/crypto.py): for an admitted caller this route answers the
     # pair's settled bars from the web pod's own held series, uncached, and is never proxied.
     from api.routers import crypto as _crypto
@@ -2420,11 +2612,11 @@ async def get_bars_history(
         # ⛔ BREADTH TOO, for the same reason: a breadth pseudo-ticker's sealed history is
         # composed on the web pod (collector rows + the OHLC store + the breadth authority
         # seam), none of which the worker has. `/api/bars` already keeps breadth local.
-        resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
-        if resp is None:
+        out = await _proxied_history_answer(ticker, tf, bars, v, d, origin, request, _access)
+        if out is None:
             fell_back = True  # breaker open / worker failed: the web's own history at once, marked partial, never cached
         else:
-            return await _history_thread(gzip_with_length, resp, request.headers.get("accept-encoding", ""))
+            return out
     # ⛔ (2026-10-10) OFF THE EVENT LOOP. This handler is `async`, and `serve_bars_history` is
     # synchronous: a breadth / market-indicator build here (seconds, cold) froze every request
     # on the single web pod for its whole duration. Same threadpool `/api/bars` uses.
@@ -2436,6 +2628,69 @@ async def get_bars_history(
                                 accept_encoding)
     return await _history_thread(_serve_and_pack, request.headers.get("accept-encoding", ""),
                                  request.headers.get("if-none-match", ""))
+
+
+async def _bars_history_on_follower(ticker, request, _access, tf, bars, v, d):
+    """The follower's `/api/bars-history` (see `get_bars_history`): the worker's answer for a plain stock, else the
+    leader's (the hand-off marker)."""
+    from api.services import web_follower_proxy
+    from api.routers import crypto as _crypto
+    origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
+    plain = (origin and os.environ.get("BARS_HISTORY_PROXY_ENABLED", "0") == "1"
+             and not _crypto.serves(ticker, _access) and not _is_market_indicator(ticker)
+             and not _is_breadth_symbol(ticker) and not _is_pine_seed(ticker))
+    if plain:
+        out = await _proxied_history_answer(ticker, tf, bars, v, d, origin, request, _access)
+        if out is not None:
+            return out
+    return web_follower_proxy.hand_off_response()
+
+
+def _gunzipped(resp):
+    """`resp` with its gzip body decoded and the encoding headers dropped (headers otherwise kept)."""
+    import gzip as _gzip
+    from starlette.responses import Response as _Resp
+    headers = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-encoding")}
+    return _Resp(content=_gzip.decompress(bytes(resp.body)), status_code=resp.status_code, headers=headers)
+
+
+async def _proxied_history_answer(ticker, tf, bars, v, d, origin, request, access):
+    """The worker's history, gzipped with its length on this route's limiter, or None (the breaker / a failure).
+
+    ⭐ (2026-12-01) IT SAYS WHERE ITS TIME WENT. Production's /api/bars-history p95 at web sat in the 1-2.5 s bucket
+    with ~88 origin reads a minute, and nothing on the answer could split the web queue from the worker from the
+    compression: the worker's `bars;desc="history-read";dur=` is a BAR COUNT, not a time. Server-Timing now adds
+    `hist-upstream` (the worker round trip, ms), `hist-wait` (waiting for this route's limiter), `hist-gzip` (the
+    compression on the thread), and `hist-caller;desc=member|service` (a PUSH_SECRET caller, e.g. the pre-warm sweep).
+    ⚠️ Cloudflare keeps these headers with the body: a cache HIT replays the FILL's numbers."""
+    import time as _t
+    t0 = _t.perf_counter()
+    resp = await _history_via_proxy(ticker, tf, bars, v, d, origin)
+    upstream_ms = (_t.perf_counter() - t0) * 1000.0
+    if resp is None:
+        return None
+    accept = request.headers.get("accept-encoding", "")
+    marks: dict = {}
+
+    def pack():
+        marks["start"] = _t.perf_counter()
+        if (resp.headers.get("content-encoding") or "").lower() == "gzip" and "gzip" not in (accept or "").lower():
+            out = _gunzipped(resp)            # the rare client that cannot take gzip gets plain bytes
+        else:
+            out = gzip_with_length(resp, accept)   # an already-gzipped worker answer passes through untouched
+        marks["end"] = _t.perf_counter()
+        return out
+    queued = _t.perf_counter()
+    out = await _history_thread(pack)
+    caller = "service" if isinstance(access, dict) and access.get("via") else "member"
+    stages = (f'hist-upstream;dur={upstream_ms:.1f}, hist-wait;dur={(marks["start"] - queued) * 1000.0:.1f}, '
+              f'hist-gzip;dur={(marks["end"] - marks["start"]) * 1000.0:.1f}, hist-caller;desc="{caller}"')
+    try:
+        prior = out.headers.get("server-timing")
+        out.headers["Server-Timing"] = f"{prior}, {stages}" if prior else stages
+    except Exception:                                      # noqa: BLE001 - an instrument never costs the answer
+        pass
+    return out
 
 
 # ⭐⭐ A LENGTH, OR CACHE RESERVE NEVER KEEPS IT (2026-11-19). Cloudflare's Cache Reserve (the

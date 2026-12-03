@@ -9,9 +9,12 @@ MATCH; they are UCT data, said so in the member's words). This module answers `G
 until F1b.
 
 WHAT IT SERVES: the (id, period) pairs `pineDataCatalog.json` maps under the `financial` family's `fields`, each
-onto the stored series of the SAME definition (catalog.py). Today: TOTAL_REVENUE FQ / TTM, EARNINGS_PER_SHARE_DILUTED
-FQ / TTM (GAAP, today's share basis), TOTAL_EQUITY FQ, TOTAL_SHARES_OUTSTANDING FQ and FREE_CASH_FLOW TTM. Any other
-id or period is refused by the engine by name (`fieldsRefused`, `periods`); this route never serves one.
+onto the stored series of the SAME definition (catalog.py). Today: TOTAL_REVENUE, EARNINGS_PER_SHARE_DILUTED (GAAP,
+today's share basis) and NET_INCOME FQ / TTM / FY, TOTAL_EQUITY, TOTAL_ASSETS, TOTAL_LIABILITIES and
+TOTAL_SHARES_OUTSTANDING FQ, FREE_CASH_FLOW TTM / FY, GROSS_MARGIN, OPERATING_MARGIN, NET_MARGIN and RETURN_ON_EQUITY
+TTM (fundamentals depth, 2026-11-30). FY is the trailing series' `fiscal_year` points (`fiscal_year_points`). Any other
+id or period is refused by the engine by name (`fieldsRefused`, `periods`, a field's `periodsWhy`); this route never
+serves one.
 
 POINT IN TIME, per point (one per filing that changed the figure, as the store holds them):
   publicAt    the instant the filing became PUBLIC (unix seconds UTC: acceptance, or 06:00 ET on the filing date for
@@ -192,7 +195,46 @@ def points_of(rows: list) -> list[dict]:
     return out
 
 
-# ── the store read (the background pool only) ───────────────────────────────────────────────────────────────────
+#: ⭐ FUNDAMENTALS DEPTH (2026-11-30) -- THE FISCAL-YEAR READ (`FY`). A fiscal year's figure is in force until the next
+#: 10-K: a year longer than a quarter's, so its staleness cap is the store's (asof.MAX_PERIOD_AGE) one year later.
+FY_SPAN = timedelta(days=365)
+#: A trailing point whose period ends at least this long after the fiscal year in force describes a NEWER fiscal year
+#: (52/53-week fiscal years end 357-371 days apart; a quarter inside the year ends at most ~280 days after it).
+FY_NEXT_MIN_DAYS = 345
+
+
+def fiscal_year_points(pts: list[dict]) -> list[dict]:
+    """The FY read of a trailing series' served points (`points_of`, publication order): its points whose method is
+    `fiscal_year` (the store took the annual fact a 10-K reported for exactly that fiscal year, `metrics.ttm`), each on
+    the session its 10-K became public, and a GAP (`v: None`) from the first filing that makes a NEWER fiscal year's
+    period known without its reported annual figure (a trailing figure summed from quarters is not the year as
+    reported, and the older year is never carried as current). An amended 10-K is one more point for the same year,
+    taking effect from its own filing only: what an earlier bar read is never rewritten."""
+    from api.services.fundamentals_pit import asof
+    out: list[dict] = []
+    cur: Optional[dict] = None
+    for p in pts:
+        if p["method"] == "fiscal_year" and p["v"] is not None:
+            stale = (date.fromisoformat(p["periodEnd"]) + asof.MAX_PERIOD_AGE + FY_SPAN + timedelta(days=1)).isoformat()
+            cur = {**p, "staleFrom": stale}
+            out.append(cur)
+            continue
+        if cur is None or out[-1]["method"] == "gap":
+            continue
+        if (date.fromisoformat(p["periodEnd"]) - date.fromisoformat(cur["periodEnd"])).days >= FY_NEXT_MIN_DAYS:
+            out.append({"publicAt": p["publicAt"], "knownFrom": p["knownFrom"], "v": None, "periodEnd": p["periodEnd"],
+                        "method": "gap", "staleFrom": None})
+    return out
+
+
+def _period_select(period: str, catalog: Optional[dict] = None) -> Optional[str]:
+    """The catalog period's `select` (`fiscal_year` for FY), or None."""
+    from api.services import pine_data_catalog as cat
+    spec = (cat.families(catalog)[FAMILY].get("periods") or {}).get(period)
+    return spec.get("select") if isinstance(spec, dict) else None
+
+
+# ── the store read (the background pool only)───────────────────────────────────────────────────────────────────
 def _read_store(sym: str) -> dict:
     """`{"company": {...} | None, "metrics": {...}, "source": {...}}` for `sym` from the published artifact."""
     from api.services.fundamentals_pit import serving
@@ -423,8 +465,9 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
             # (``pine_financial_uct``: each point in time, each history beginning at its first value, by name)
             out[key] = _uct().field(block, spec, store, store.get("symbol") or "")
             continue
-        if spec.get("store") == "current_levels":
+        if spec.get("store") in _uct().CURRENT_STORES:
             # ⭐⭐ E106 Unit 7 -- a CURRENT level is never stored with the figures: ``read`` lays it over at request time
+            # (⭐⭐ E107: and so is the next scheduled earnings report)
             continue
         if company is None:
             out[key] = {**block, "state": "none", "points": [], "knownFrom": None}
@@ -435,6 +478,9 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
                                "figures are withheld"}
             continue
         pts = points_of(metrics.get(spec["series"]) or [])
+        if _period_select(spec["period"], catalog) == "fiscal_year":
+            # ⭐ fundamentals depth: the fiscal year as its 10-K reported it (``fiscal_year_points``)
+            pts = fiscal_year_points(pts)
         first = next((p for p in pts if p["v"] is not None), None)
         if first is None:
             out[key] = {**block, "state": "missing", "points": [], "knownFrom": None,
@@ -571,16 +617,25 @@ def kick(sym: str) -> bool:
     return True
 
 
-def read(sym: str, now: Optional[float] = None) -> dict:
-    """What a request answers. Never a store read: a copy as it stands (a stale one kicks a refresh), or `pending`
-    with a refresh kicked."""
-    now = time.time() if now is None else now
+def held(sym: str, remember: bool = True) -> Optional[dict]:
+    """⭐⭐ (2026-11-30) The copy UCT holds for `sym` as it stands (the in-process copy, then the disk snapshot), or
+    None. NEVER a store read and NEVER a refresh queued: `read` (a member's request) kicks one on a miss; a universe
+    sweep (`ast_data_supply.SweepSupply`) reads only this, so a scan never gathers figures for every symbol it sweeps.
+    `remember=False` (a sweep) leaves the in-process copies the members' charts keep warm where they are."""
     with _MEM_LOCK:
         doc = _MEM.get(sym)
     if doc is None:
         doc = _read_disk(sym)
-        if doc is not None:
+        if doc is not None and remember:
             _remember(sym, doc)
+    return doc
+
+
+def read(sym: str, now: Optional[float] = None) -> dict:
+    """What a request answers. Never a store read: a copy as it stands (a stale one kicks a refresh), or `pending`
+    with a refresh kicked."""
+    now = time.time() if now is None else now
+    doc = held(sym)
     if doc is None:
         kick(sym)
         return {"schema": SCHEMA, "symbol": sym, "state": "pending",

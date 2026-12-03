@@ -12,6 +12,15 @@
 //                            uses its last close; the Agent reads the current price, and refuses the entry when it
 //                            cannot). Always shown first; Undo removes the alerts unless one already went off.
 //
+//   drawing.duplicateTo           Ctrl+C on one chart, Ctrl+V on ANOTHER (ChartDrawingOverlay's copy / paste): the source drawing
+//                            without its id, unlocked, added through the same store writer to the DESTINATION symbol's
+//                            drawings (the target). Its points are kept exactly: a different chart, so nothing to step
+//                            off (the UI's paste offset exists so a copy on the SAME chart is not drawn on top). The
+//                            destination is the target (named, clicked or asked: the target rails decide, never this
+//                            code); the source is `from` (a drawings entry) plus `drawing` (an id) or `kind` (one of its
+//                            kind there; several: asked, never picked). Undo removes the copy only; the source is
+//                            never written (verifyCopy reads both back).
+//
 // ⛔ WHAT THE MENU DOES NOT OFFER, THE AGENT DOES NOT DO. A retired type (the 3-point position) has no Duplicate in its
 // menu (drawingSettingsSchema RETIRED_ACTIONS: a clone would be a backdoor around the retirement), so it is refused here
 // too — and a position's alerts exist only while its three points make a long or a short (positionSide).
@@ -31,7 +40,73 @@ const nameOf = (d) => objectTypeName(d.type).toLowerCase().replace('fibonacci', 
 /** The drawing's menu offers this control (the same table DrawingContextMenu renders from). */
 export const menuOffers = (type, id) => controlIdsFor(type).includes(id)
 
+
+/** The source drawing a copy names, or { why }: `drawing` (an id) wins; else exactly ONE drawing of `kind` on the source. */
+export function copySource(src, { drawing, kind }) {
+  if (!src || !Array.isArray(src.drawings)) return { why: 'That source chart has no drawings entry — use a ref from the drawings entry.' }
+  if (typeof drawing === 'string' && drawing) {
+    const d = src.drawings.find(x => x.id === drawing)
+    return d ? { d } : { why: `There's no drawing “${drawing}” on ${src.symbol} — use an id from the drawings entry.` }
+  }
+  if (typeof kind !== 'string' || !kind) return { why: `Which drawing on ${src.symbol} should I copy?` }
+  const hits = src.drawings.filter(x => x.type === kind && !x.hidden)
+  if (!hits.length) return { why: `There's no ${objectTypeName(kind).toLowerCase()} on ${src.symbol} to copy.` }
+  if (hits.length > 1) return { why: `${src.symbol} has ${hits.length} ${objectTypeName(kind).toLowerCase()}s — which one should I copy? `
+    + hits.map(x => `${nameOf(x)} (${x.id})`).join(', ') + '.' }
+  return { d: hits[0] }
+}
+
+/** The body a copy writes: the source drawing without its id, unlocked; its points exactly as they are. */
+export const copyBody = (d) => { const { id: _id, ...rest } = d; return { ...JSON.parse(JSON.stringify(rest)), locked: false } }
+
+/**
+ * PR4-style VERIFIER READER for drawing.duplicateTo, over the live host after the write: the copy LANDED on the destination
+ * (a drawing with the copy's id, type and points on `dest`) and the SOURCE is unchanged (the same drawings, by value, as
+ * before the write). → { ok, why }. Never trusts the plan: it reads both entries back.
+ */
+export function verifyCopy(host, { source, dest, sourceBefore, added }) {
+  const read = (ref) => { try { return host?.drawings?.read(ref) || null } catch { return null } }
+  const d = read(dest)
+  const s = read(source)
+  if (!d) return { ok: false, why: 'the destination chart has no drawings to read back' }
+  const got = (d.drawings || []).find(x => x.id === added?.id)
+  if (!got || got.type !== added?.body?.type || JSON.stringify(got.points) !== JSON.stringify(added?.body?.points)) {
+    return { ok: false, why: `the copy is not on ${d.symbol}` }
+  }
+  if (!s || JSON.stringify(s.drawings) !== JSON.stringify(sourceBefore)) return { ok: false, why: `the source on ${s?.symbol || source} changed` }
+  return { ok: true, why: null }
+}
+
 export function registerDrawingOps(common, { registerCapability, byId, notFound, boundIds, prepareBound, money, addedBy }) {
+  registerCapability({
+    ...common,
+    name: 'drawing.duplicateTo',
+    summary: 'Paste ONE drawing onto ANOTHER chart (Ctrl+C on its chart, Ctrl+V on this one): the same drawing, same points, unlocked, on the target chart\'s symbol. The source drawing stays as it is. Undo removes the pasted one only.',
+    hints: 'target = the DESTINATION drawings entry (the chart the member named or clicked; never a guess: ask). from = the SOURCE drawings entry. drawing = the source drawing\'s id, or null with kind = its type (trendline, horizontal, …) when the member named the kind; several of that kind there → ask. On the SAME chart use drawing.duplicate.',
+    args: { type: 'object', properties: { from: { type: 'string' }, drawing: { type: ['string', 'null'] }, kind: { type: ['string', 'null'] } },
+      required: ['from', 'drawing', 'kind'], additionalProperties: false },
+    argRefs: { from: 'drawing' },        // `from` names another drawings entry: translated back like a target
+    check(st, { from, drawing, kind }, env) {
+      if (String(from) === String(st.symbol) || from === env?.target?.ref) return `That drawing is already on ${st.symbol} — copying it there would draw it twice (duplicate it instead).`
+      const src = env?.peer?.(from)
+      const { d, why } = copySource(src, { drawing, kind })
+      if (why) return why
+      if (isRetired(d.type)) return `That ${nameOf(d)} is a retired tool — it can't be copied.`
+      if (d.hidden) return `That ${nameOf(d)} is hidden — show it first, then copy it.`
+      if (!Array.isArray(d.points) || !d.points.length) return `I can't read that ${nameOf(d)}'s points to copy it.`
+      return null
+    },
+    apply(st, { from, drawing, kind }, env) {
+      const { d } = copySource(env.peer(from), { drawing, kind })
+      return { ...st, n: st.n + 1, drawings: [...st.drawings, { id: `${TEMP}${st.n + 1}`, ...copyBody(d) }] }
+    },
+    describe(b, a, { from }) {
+      const added = addedBy(b, a)
+      if (added.length !== 1) return null
+      return `Copied the ${nameOf(added[0])} from ${String(from)} to ${a.symbol}: the same points, unlocked — on every chart showing ${a.symbol}`
+    },
+  })
+
   registerCapability({
     ...common,
     name: 'drawing.duplicate',

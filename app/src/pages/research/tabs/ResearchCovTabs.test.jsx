@@ -32,19 +32,19 @@ const PEOPLE = {
   executives: {
     state: 'ok', source: EXECS_SRC, as_of: '2026-10-02',
     rows: [
-      { name: 'Timothy D. Cook', title: 'Chief Executive Officer & Director', since: null, pay: 16759518,
+      { name: 'Alex J. Sample', title: 'Chief Executive Officer & Director', since: null, pay: 3000000,
         pay_currency: 'USD', pay_note: 'year not stated by FMP', unavailable: { since: 'FMP does not report when this officer took the title' },
-        comp_total: 74294811, comp_year: 2025, insider_role: 'Chief Executive Officer', source: EXECS_SRC, as_of: '2026-10-02' },
-      { name: 'Adrian Perica', title: 'Vice President of Corporate Development', since: null, pay: null,
+        comp_total: 64000000, comp_year: 2025, insider_role: 'Chief Executive Officer', source: EXECS_SRC, as_of: '2026-10-02' },
+      { name: 'Pat Placeholder', title: 'Vice President of Corporate Development', since: null, pay: null,
         unavailable: { since: 'FMP does not report when this officer took the title', pay: 'FMP reports no pay figure for this officer' },
         comp_total: null, insider_role: null, source: EXECS_SRC, as_of: '2026-10-02' },
     ],
   },
   compensation: {
     state: 'ok', source: 'FMP /stable/governance-executive-compensation (proxy summary compensation table)', as_of: '2026-10-02', year: 2025,
-    rows: [{ name_and_position: 'Tim Cook Chief Executive Officer', year: 2025, salary: 3000000, stock_award: 57534997,
-      incentive: 12000000, total: 74294811, filing_date: '2026-01-08',
-      url: 'https://www.sec.gov/Archives/edgar/data/320193/000130817926000008/0001308179-26-000008-index.htm' }],
+    rows: [{ name_and_position: 'Alex Sample Chief Executive Officer', year: 2025, salary: 3000000, stock_award: 57534997,
+      incentive: 10000000, total: 64000000, filing_date: '2026-01-08',
+      url: 'https://www.sec.gov/Archives/edgar/data/9999999/000000000026000001/0000000000-26-000001-index.htm' }],
   },
   insider_roles: { state: 'unavailable', source: 'SEC EDGAR Form 4', window_days: 180, rows: null,
     reason: 'EDGAR Form 4 reading is switched off on this server (EDGAR_OWNERSHIP_ENABLED)' },
@@ -62,7 +62,7 @@ describe('PeopleTab (COV-05)', () => {
     const heads = within(screen.getByTestId('people-execs')).getAllByRole('columnheader').map((h) => h.textContent)
     expect(heads).toContain('Reported pay')
     expect(heads.join(' ')).not.toMatch(/FMP/)
-    const perica = screen.getByTestId('exec-Adrian Perica')
+    const perica = screen.getByTestId('exec-Pat Placeholder')
     const missing = within(perica).getAllByTestId('people-missing')
     expect(missing).toHaveLength(2) // since + pay
     for (const m of missing) {
@@ -74,7 +74,7 @@ describe('PeopleTab (COV-05)', () => {
     expect(missing[1].getAttribute('title')).toBe('FMP reports no pay figure for this officer')
     expect(perica.textContent).toContain('not in proxy table')
     // terminal compact ladder (round 2): M at one decimal
-    expect(screen.getByTestId('exec-Timothy D. Cook').textContent).toContain('$74.3M (2025)')
+    expect(screen.getByTestId('exec-Alex J. Sample').textContent).toContain('$64.0M (2025)')
   })
 
   it('officer pay is labelled through the shared primitives: a lower-case "usd" is dollars, a foreign code is named', async () => {
@@ -84,7 +84,7 @@ describe('PeopleTab (COV-05)', () => {
       { ...execs.rows[0], name: 'Wei Chen', pay: 2500000, pay_currency: 'twd', comp_total: null },
     ] } }
     wrap(<PeopleTab sym="aapl" />)
-    expect((await screen.findByTestId('exec-Timothy D. Cook')).textContent).toContain('$16.8M*')
+    expect((await screen.findByTestId('exec-Alex J. Sample')).textContent).toContain('$3.0M*')
     expect(screen.getByTestId('exec-Wei Chen').textContent).toContain('TWD 2.5M*')
   })
 
@@ -151,7 +151,7 @@ describe('EstimateHistoryTab (COV-07)', () => {
 const ROW_8K = {
   form: '8-K', company: 'Apple Inc.', cik: 320193, ticker: 'AAPL', accession: '0001140361-26-033120',
   filed: '2026-08-21', accepted: '2026-08-21T16:30:12.000Z', source: 'SEC EDGAR submissions',
-  url: 'https://www.sec.gov/Archives/edgar/data/320193/000114036126033120/0001140361-26-033120-index.htm',
+  url: 'https://www.sec.gov/Archives/edgar/data/9999999/000000000026000001/0000000000-26-000001-index.htm',
   items: [{ code: '5.02', label: 'Departure / Election of Directors or Officers; Compensatory Arrangements' }],
 }
 

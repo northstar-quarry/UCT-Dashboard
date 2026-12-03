@@ -68,8 +68,12 @@ def test_THE_FILE_every_defined_term_cites_an_artifact_that_exists_and_holds_its
                                            "inside_week"}
     for t in defined:
         tree = trader_terms.firm_tree(t)
-        assert tree is not None, f"{t['id']}: its source {t['source']} resolves to no tree"
-        published = literals(tree)
+        if t["source"]["kind"] in ("detector", "playbook"):
+            # ⭐⭐ (2026-12-01) a house pattern detector's constants, or the firm playbook's own numbers
+            assert trader_terms.published_numbers(t), f"{t['id']}: its source {t['source']} publishes no number"
+        else:
+            assert tree is not None, f"{t['id']}: its source {t['source']} resolves to no tree"
+        published = literals(tree) | trader_terms.published_numbers(t)
         house = trader_terms._house(t["source"]["slug"]) if t["source"]["kind"] == "house" else None
         if house:
             published |= numbers_in(house.get("summary"))
@@ -93,7 +97,20 @@ def test_THE_FILE_every_asked_setup_is_in_the_firms_taxonomy():
     firm = starter_library.setups()
     for t in trader_terms.terms():
         src = t["source"]
-        assert src["kind"] in ("house", "checked_library", "chart_twin", "setup", "unpublished"), t["id"]
+        assert src["kind"] in ("house", "checked_library", "chart_twin", "setup", "unpublished", "detector",
+                               "playbook", "published"), t["id"]
+        if src["kind"] == "published":
+            # ⭐⭐ (2026-12-02 final sweep, T237 / T088) a rule its author published in full: who, where, and its tree
+            assert src.get("by") and src.get("work") and t["id"] in trader_terms.PUBLISHED_TREES, t["id"]
+        if src["kind"] == "detector":
+            # every constant it cites is the detector's own, read from the module (never restated)
+            assert set(trader_terms.detector_constants(src)) == set(src["constants"]), t["id"]
+        if src["kind"] == "playbook":
+            assert trader_terms.playbook_text(src["setup"]), f"{t['id']}: no playbook block for {src['setup']!r}"
+        if t.get("default"):
+            # a question's house default is one of its own choices, cited to the house artifact that uses its number
+            assert t["default"] in t["ask"]["choices"], t["id"]
+            assert numbers_in(t["default"]) <= trader_terms.published_numbers({"source": t["default_source"]}), t["id"]
         if src["kind"] == "setup":
             assert src["name"] in firm, f"{t['id']}: {src['name']!r} is not in setupGroups.js"
         if src["kind"] in ("setup", "unpublished") and "{n}" not in (t.get("definition") or ""):
@@ -173,13 +190,31 @@ def test_an_inside_week_is_said_to_be_read_on_weekly_bars():
 
 # ── an unpublished rule or number: the door asks ──
 
-def test_the_door_ASKS_which_low_an_undercut_and_rally_breaks_with_no_model_call(conv, clean_env, model):
-    client = model([])
-    r = conv.converse("mark an undercut and rally", user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["ok"] is True and r["turn"] == "question" and r["asked_by"] == "door" and client.calls == []
-    q = r["envelope"]["questions"][0]
-    assert q["id"] == "term-undercut-and-rally" and q["choices"][1] == "The lowest low of the last 20 bars"
-    assert r["cost_usd"] == 0.0
+def test_an_undercut_and_rally_is_BUILT_with_the_house_lookback_and_the_others_are_flips(conv, clean_env, model):
+    # ⭐⭐ (2026-12-01, capability sweep S124) asked before; UCT's own undercut-and-reclaim detector uses 10 bars
+    from api.services.pattern_engine.detectors.uct import uct_undercut_reclaim
+    assert uct_undercut_reclaim.UR_RANGE_N == 10
+    tree = call("lowest", {"type": "series", "name": "low"}, num(10))
+    client = model([emits(env(0, [{"op": "create", "name": "U&R", "outputs": [{"tree": tree}]}], reply="Built it."))])
+    r = conv.converse("mark an undercut and rally", user_id="u1", view=empty_view(0), chart=CHART, accepts=["note.by"])
+    assert r["ok"] is True and r["turn"] == "patch" and len(client.calls) == 1
+    sent = client.calls[0]["messages"][0]["content"]
+    assert "mark an undercut and rally. The lowest low of the last 10 bars" in sent
+    row = notes_of(client.calls[0])["trader_terms"][0]
+    assert row["definition"] == "the bar's low breaks below the lowest low of the prior 10 bars and the bar closes back above that low"
+    said = [a["text"] for a in r["envelope"]["assumptions"] if a.get("by") == "uct"]
+    assert any("prior 10 bars" in a and "undercut-and-reclaim detector" in a for a in said), said
+    flip = next(f for f in r["flips"] if f["id"] == "term:undercut_and_rally")
+    assert [c["message"] for c in flip["choices"]] == ["mark an undercut and rally. The lowest low of the last 20 bars",
+                                                        "mark an undercut and rally. The lowest low of the last 50 bars"]
+
+
+def test_THE_RAIL_the_undercut_default_can_fail_a_question_is_still_asked_without_one():
+    t = {**trader_terms.term("undercut_and_rally")}
+    t.pop("default")
+    hits = [{"id": t["id"], "wrote": "undercut and rally", "term": t}]
+    assert trader_terms.apply_defaults("mark an undercut and rally", hits) == ("mark an undercut and rally", [])
+    assert trader_terms.open_question(hits, "mark an undercut and rally")["id"] == "term-undercut-and-rally"
 
 
 def test_the_answer_is_read_as_the_request_plus_the_answer(conv, clean_env, model):
@@ -207,19 +242,40 @@ def test_an_answer_that_does_not_settle_it_stands_alone():
 
 def test_a_setup_with_no_published_rule_is_asked_and_the_members_rule_settles_it(conv, clean_env, model):
     client = model([])
-    r = conv.converse("mark a wedge pop", user_id="u1", view=empty_view(0), chart=CHART)
-    assert r["turn"] == "question" and client.calls == [] and r["envelope"]["questions"][0]["id"] == "term-wedge-pop"
+    r = conv.converse("mark a wedge drop", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["turn"] == "question" and client.calls == [] and r["envelope"]["questions"][0]["id"] == "term-wedge-drop"
     assert "choices" not in r["envelope"]["questions"][0]
-    t = trader_terms.term("wedge_pop")
-    assert not trader_terms.settled(t, "mark a wedge pop")
-    assert trader_terms.settled(t, "mark a wedge pop: the close crosses above the 21 ema")
-    row = trader_terms.turn_notes(trader_terms.found("a wedge pop when close crosses above"), "x")["trader_terms"][0]
+    t = trader_terms.term("wedge_drop")
+    assert not trader_terms.settled(t, "mark a wedge drop")
+    assert trader_terms.settled(t, "mark a wedge drop: the close crosses below the 21 ema")
+    row = trader_terms.turn_notes(trader_terms.found("a wedge drop when close crosses below"), "x")["trader_terms"][0]
     assert row["rule"] == trader_terms.MEMBER_RULE and "definition" not in row
 
 
+@pytest.mark.parametrize("words,term,phrase", [
+    ("VCP", "vcp", "15 bars' high-to-low range"),                                 # S109
+    ("bull flag", "bull_flag", "8% or more above"),                               # S118
+    ("wedge pop / ema crossback qullamaggie", "wedge_pop", "9-bar and the 20-bar EMA"),   # S128
+    ("high tight flag", "high_tight_flag", "90% or more above"),                  # S129
+    ("alert when the squeeze fires", "squeeze", "inside the Keltner Channels"),  # S247
+    # (2026-12-02 sweep, T086, lane L1) asked for a threshold before; UCT's own PEG detector has one
+    ("power earnings gap markers", "power_earnings_gap", "8% or more above the prior close"),
+])
+def test_a_common_setup_word_is_BUILT_to_the_house_definition_with_no_question(conv, clean_env, model, words, term, phrase):
+    # ⭐⭐ (2026-12-01, capability sweep) asked before ("UCT has no published rule for a VCP yet")
+    client = model([emits(env(0, [{"op": "create", "name": "Setup", "outputs": [{"tree": CLOSE}]}], reply="Built it."))])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, accepts=["note.by"])
+    assert r["ok"] is True and r["turn"] == "patch" and len(client.calls) == 1, r
+    rows = {row["term"]: row for row in notes_of(client.calls[0])["trader_terms"]}
+    assert phrase in rows[term]["definition"] and rows[term]["rule"] == trader_terms.DEFINED_RULE
+    said = [a["text"] for a in r["envelope"]["assumptions"] if a.get("by") == "uct"]
+    assert any("read as UCT's definition" in a for a in said), said
+
+
 def test_a_question_ABOUT_the_word_is_the_assistants_to_answer(conv, clean_env, model):
-    client = model([emits(env(0, [], disposition="answer", reply="A wedge pop is a reclaim through the averages."))])
-    r = conv.converse("what is a wedge pop?", user_id="u1", view=empty_view(0), chart=CHART)
+    # (2026-12-01: a wedge pop is defined now; a wedge drop is still a term the door asks about)
+    client = model([emits(env(0, [], disposition="answer", reply="A wedge drop is a loss of the averages."))])
+    r = conv.converse("what is a wedge drop?", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["disposition"] == "answer" and len(client.calls) == 1
 
 
@@ -231,4 +287,4 @@ def test_a_trader_term_in_no_list_is_never_guessed():
 def test_the_term_questions_are_closed_ids_the_telemetry_keeps():
     from api.services import indicator_telemetry
     ids = indicator_telemetry._clarify_ids()
-    assert "term-undercut-and-rally" in ids and "term-wedge-pop" in ids and "average_kind" in ids
+    assert "term-undercut-and-rally" in ids and "term-wedge-drop" in ids and "average_kind" in ids

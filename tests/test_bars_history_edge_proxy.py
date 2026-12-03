@@ -51,16 +51,9 @@ def _stored(bars):
 
 
 def _fake_worker(content: bytes, cache_control: str):
-    """A fake worker origin: an httpx-style AsyncClient whose .get returns `content`."""
-    resp = MagicMock()
-    resp.content = content
-    resp.status_code = 200
-    resp.headers = {"content-type": "application/json",
-                    "cache-control": cache_control,
-                    "server-timing": 'bars;desc="history-read";dur=5000'}
-    client = MagicMock()
-    client.get = AsyncMock(return_value=resp)
-    return client
+    """A fake worker origin (tests/_fake_history_worker.py): its `.stream` answers `content`."""
+    from tests._fake_history_worker import FakeWorker
+    return FakeWorker(content, cache_control)
 
 
 def test_proxy_off_serves_the_webs_own_history(monkeypatch):
@@ -94,16 +87,16 @@ def test_proxy_on_forwards_to_the_worker_and_preserves_cache_headers(monkeypatch
     # Cloudflare must see the immutable directive from the worker.
     assert r.headers.get("cache-control") == "public, max-age=31536000, immutable"
     # It actually forwarded to the worker origin URL (trailing slash normalized).
-    assert worker.get.await_count == 1
-    called_url = worker.get.call_args.args[0]
+    assert len(worker.calls) == 1
+    called_url = worker.calls[0]["url"]
     assert called_url == "http://worker.railway.internal:8080/api/bars-history/AMZN"
 
 
 def test_proxy_error_falls_back_to_local_never_5xx(monkeypatch):
     monkeypatch.setenv("BARS_HISTORY_PROXY_ENABLED", "1")
     monkeypatch.setenv("BARS_HISTORY_ORIGIN_URL", "http://worker.railway.internal:8080")
-    broken = MagicMock()
-    broken.get = AsyncMock(side_effect=Exception("worker unreachable"))
+    from tests._fake_history_worker import BrokenWorker
+    broken = BrokenWorker()
     monkeypatch.setattr(bars_mod, "_bars_history_proxy_client", broken)
     bars = [{"t": "2020-01-02", "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10}]
     with _stored(bars):

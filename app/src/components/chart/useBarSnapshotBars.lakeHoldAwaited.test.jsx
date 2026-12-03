@@ -5,9 +5,15 @@
 // store (fake server, fake lake, synthetic prices), with a SAVED 60m copy (so the chart's own subscribe load of the 60m
 // key is not awaited and cannot hide this one):
 //   H1 while the hold waits, the 60m key's lake load answers its per-piece wait with nothing (decodes at once)
-//   H2 control: with no switch (the 60m chart mounted directly over its saved copy), the same load yields per piece
+//   H2 control: with no switch (the 60m chart mounted directly over its saved copy) and NOTHING waiting on the load, the
+//      same load yields per piece. ⚠️ (2026-12-02, #3710 review F1) a first paint short of its view on a SHOWN board is
+//      itself a paint waiting on the lake (useBarSnapshotBars asks it `awaited`), so on a shown board this mount decodes at
+//      once too (H2a pins that); only a board that is not shown (`away`, a kept board: #3710 keeps the quiet join there)
+//      leaves the load to nobody, and that is the control (H2b)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createElement } from 'react'
 import { renderHook, act } from '@testing-library/react'
+import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 import { createBarStore } from '../../data/barStore/index'
 import { LAKE_JOIN_WAIT_MS } from '../../data/barStore/prefetch'
 import { keyOf } from '../../data/barStore/types'
@@ -44,7 +50,7 @@ function dayBars(tfMin, d, uptoMs) {
 /** The server's answer at `nowMs`: today's session only (a few bars), developing bar included. */
 function answer(tfMin, nowMs) {
   const bars = []
-  for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
+  for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { if (S.hole60 && tfMin === 60 && b === OPEN(13) + 3600) continue; const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
   const nowS = Math.floor(nowMs / 1000)
   const last = bars.at(-1)
   return {
@@ -56,7 +62,7 @@ function answer(tfMin, nowMs) {
 /** The lake: the four sessions before today plus today's closed buckets (they prove the basis). */
 function lakeRows(tfMin, nowMs) {
   const rows = []
-  for (const d of [9, 10, 11, 12, 13]) rows.push(...dayBars(tfMin, d, nowMs))
+  for (const d of [9, 10, 11, 12, 13]) rows.push(...dayBars(tfMin, d, nowMs).filter((r) => !(S.hole60 && tfMin === 60 && r.t === OPEN(13) + 3600)))
   return rows
 }
 
@@ -107,7 +113,7 @@ const k60 = keyOf({ sym: SYM, tf: '60' })
 const loadOf = (w) => w.history.olderBars.mock.calls.find((c) => c[0] === k60)
 const waitsNow = (w) => { const w0 = loadOf(w)?.[2]?.yieldTask?.(); return w0 && typeof w0.then === 'function' ? 'yields' : 'at once' }
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null })
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null; S.hole60 = false })
 afterEach(() => { S.store?.dispose(); vi.useRealTimers(); S.saved60 = null })
 
 describe("a timeframe switch's lake hold waits on a load that never yields", () => {
@@ -127,11 +133,26 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     expect(waitsNow(w)).toBe('at once')
   })
 
-  it('H2 control: no switch, the 60m chart over its saved copy: its lake load yields per piece', async () => {
+  const mountNoSwitch = (wrapper) => {
     S.saved60 = [9, 10, 11].flatMap((d) => dayBars(60, d, SWITCH))
     const w = world({ lakeDelayMs: 400, restDelayMs: 80 })
     const p = params({ resolvedTf: '60', _barsTf: '60', activeTfRef: { current: '60' } })
-    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p, ...(wrapper ? { wrapper } : {}) })
+    return { w, p, h }
+  }
+
+  it('H2a no switch, on a shown board: the first paint short of its view waits on the load, so it decodes at once (#3710 F1)', async () => {
+    const { w, p, h } = mountNoSwitch(null)
+    for (let i = 0; i < 5; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(10) }); h.rerender(p) }
+    expect(loadOf(w)).toBeTruthy()
+    expect(waitsNow(w)).toBe('at once')
+  })
+
+  it('H2b control: no switch, on a board that is not shown (away): nothing waits on the load, and it yields per piece', async () => {
+    const board = createBoardVisibility({ layer: true, kept: true })
+    board.away = true
+    const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: board }, children)
+    const { w, p, h } = mountNoSwitch(wrapper)
     for (let i = 0; i < 5; i++) { await act(async () => { await vi.advanceTimersByTimeAsync(10) }); h.rerender(p) }
     expect(loadOf(w)).toBeTruthy()
     expect(waitsNow(w)).toBe('yields')
@@ -224,8 +245,9 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
   })
 
   // ⛔ (review of #3063) PAST THE BOUND WITH NO ANSWER: the honest loading state, never the gapped copy
-  it('H6 (P2) a kept copy behind the clock whose key never answers: past the bound, no bars (loading), never the gapped copy', async () => {
+  it('H6 (P2) a GAPPED kept copy (a regular-session bucket missing inside the view) whose key never answers: past the bound, no bars (loading)', async () => {
     const { TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
+    S.hole60 = true                                                                  // the 10:30 hour never served
     const w = world({ lakeDelayMs: 50, restDelayMs: 80 })
     let p = params()
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
@@ -244,6 +266,31 @@ describe("a timeframe switch's lake hold waits on a load that never yields", () 
     h.rerender(p)
     expect(h.result.current._tfSwitchHold, 'released at the bound').toBe(false)
     expect(h.result.current.bars ?? null, 'the gapped copy painted past the bound').toBe(null)
+    off()
+  })
+
+
+  it('H6b (2026-11-30) a WHOLE kept copy only behind the clock (same session) whose key never answers: held to the bound, then its rows PAINT', async () => {
+    const { TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
+    const w = world({ lakeDelayMs: 50, restDelayMs: 80 })
+    let p = params()
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    const off = w.store.keepKey(k60)
+    w.store.network.fetchOnce(k60, { priority: 'background', session: 'rth' }).catch(() => {})
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 3600 * 1000) })
+    w.request.mockImplementation(() => new Promise(() => {}))                       // the press's ask never answers
+    h.rerender(p)
+    p = { ...p, resolvedTf: '60', _barsTf: '60' }
+    p._onScreenSrcRef.current = { sym: SYM, tf: '5', ext: false, bars: h.result.current.bars }
+    p._shownTfRef = { current: { sym: SYM, tf: '5' } }
+    h.rerender(p)
+    await act(async () => { await vi.advanceTimersByTimeAsync(TF_SWITCH_EMPTY_HOLD_MS + 100) })
+    h.rerender(p)
+    expect(h.result.current._tfSwitchHold, 'released at the bound').toBe(false)
+    // (2026-11-30, rig 46490868788: BLANK at +4.0 s under the new label) past the bound the rows the key holds paint
+    expect(Array.isArray(h.result.current.bars) && h.result.current.bars.length > 0, 'past the bound the held rows did not paint').toBe(true)
     off()
   })
 

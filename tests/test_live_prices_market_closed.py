@@ -314,3 +314,25 @@ def test_zero_prev_close_is_not_served(session_closes):
         "post_market",
     )
     assert out == {}
+
+
+
+# ── 2026-11-30: post-market volume is never below the day's own number ─────────────────────────────────────────────
+_POSTMARKET_NBIS = {**_PREMARKET_NBIS, "day": {**(_PREMARKET_NBIS.get("day") or {}), "v": 9_000_000}}
+
+
+def test_post_market_volume_is_never_below_the_days_own_number(session_closes, no_exvol_warm):
+    """The summed intraday aggregate leaves out the closing cross and the official reports (NVDA 213 M against a day
+    of 280.7 M); day.v grows with post-market prints. Post-market serves the larger."""
+    lp.cache.set(lp._exvol_key("NBIS"), 332_241, ttl=60)
+    try:
+        out = lp._fetch_snapshots(_ClosedClient(_POSTMARKET_NBIS), ["NBIS"], "post_market")
+        assert out["NBIS"]["volume"] == 9_000_000
+        lp.cache.set(lp._exvol_key("NBIS"), 9_500_000, ttl=60)        # an aggregate above it still wins
+        out = lp._fetch_snapshots(_ClosedClient(_POSTMARKET_NBIS), ["NBIS"], "post_market")
+        assert out["NBIS"]["volume"] == 9_500_000
+        lp.cache.set(lp._exvol_key("NBIS"), 332_241, ttl=60)
+        out = lp._fetch_snapshots(_ClosedClient(_POSTMARKET_NBIS), ["NBIS"], "pre_market")
+        assert out["NBIS"]["volume"] == 332_241                        # pre-market: the aggregate, as before
+    finally:
+        lp.cache.invalidate(lp._exvol_key("NBIS"))

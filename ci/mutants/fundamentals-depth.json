@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Fundamentals depth (2026-11-30): QB1..QB8 / TB1..TB8 and FY0..FY3 on real SEC filings, point in time; NET_INCOME, TOTAL_ASSETS, TOTAL_LIABILITIES and the trailing margins / ROE mapped from the held EDGAR store; the measures a member names reach the door as recipes; what is still not held refused by name.",
+ "mutants": [
+  {
+   "id": "FD-1",
+   "mutant": "the FY read takes every trailing point, quarters included, as a fiscal year",
+   "file": "api/services/pine_financial.py",
+   "from": "        if p[\"method\"] == \"fiscal_year\" and p[\"v\"] is not None:",
+   "to": "        if p[\"v\"] is not None:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "fiscal_year"
+  },
+  {
+   "id": "FD-2",
+   "mutant": "a newer fiscal year without its reported annual figure carries the older year",
+   "file": "api/services/pine_financial.py",
+   "from": "FY_NEXT_MIN_DAYS = 345",
+   "to": "FY_NEXT_MIN_DAYS = 3450",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_a_newer_year_without_its_reported_annual_figure_is_unknown_never_the_older_year"
+  },
+  {
+   "id": "FD-3",
+   "mutant": "a fiscal year goes stale on the quarterly cap",
+   "file": "api/services/pine_financial.py",
+   "from": "            stale = (date.fromisoformat(p[\"periodEnd\"]) + asof.MAX_PERIOD_AGE + FY_SPAN + timedelta(days=1)).isoformat()",
+   "to": "            stale = (date.fromisoformat(p[\"periodEnd\"]) + asof.MAX_PERIOD_AGE + timedelta(days=1)).isoformat()",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_fy_is_in_force_until_its_next_10k"
+  },
+  {
+   "id": "FD-4",
+   "mutant": "FY is served as the trailing series itself (a quarter's trailing figure read as the year)",
+   "file": "api/services/pine_financial.py",
+   "from": "        if _period_select(spec[\"period\"], catalog) == \"fiscal_year\":",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "fiscal_year"
+  },
+  {
+   "id": "FD-5",
+   "mutant": "GROSS_MARGIN reads the operating margin series",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "            \"TTM\": \"gross_margin_ttm\"",
+   "to": "            \"TTM\": \"operating_margin_ttm\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_trailing_margins_at_a_fiscal_year_end_are_the_10k_lines_over_revenue"
+  },
+  {
+   "id": "FD-6",
+   "mutant": "a fiscal year back steps one quarter, not a year",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "const LAG_MONTHS = Object.freeze({ Q: 3, T: 3, Y: 12 })",
+   "to": "const LAG_MONTHS = Object.freeze({ Q: 3, T: 3, Y: 3 })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/fundamentalsDepth.test.js",
+   "expectRed": "fiscal year"
+  },
+  {
+   "id": "FD-7",
+   "mutant": "a lag reads points published AFTER its own (a later restatement reaches back over drawn bars)",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "      if (!(q.publicAt <= p.publicAt)) continue",
+   "to": "      if (false) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/fundamentalsDepth.test.js",
+   "expectRed": "restatement"
+  },
+  {
+   "id": "FD-8",
+   "mutant": "eight quarters back is not a read",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])(?:@([A-Z]{1,5}(?:\\.[A-Z])?))?$/",
+   "to": "export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-7]|YB[1-3]|DB[1-7])(?:@([A-Z]{1,5}(?:\\.[A-Z])?))?$/",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/fundamentalsDepth.test.js",
+   "expectRed": "QB8"
+  },
+  {
+   "id": "FD-9",
+   "mutant": "the chart lane drops the fiscal-year step (a YB read lags by quarters)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    : lagFinancialField(derived, read.lag, read.lagMonths || 3)",
+   "to": "    : lagFinancialField(derived, read.lag)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/fundamentalsDepth.test.js",
+   "expectRed": "member path"
+  },
+  {
+   "id": "FD-10",
+   "mutant": "a one-quarter margin is refused with the period's general reason, not the field's own",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "    const why = (served.periodsWhy && served.periodsWhy[period]) || (PERIODS[period] && PERIODS[period].why)",
+   "to": "    const why = PERIODS[period] && PERIODS[period].why",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestFinancial.test.js",
+   "expectRed": "refused by name"
+  },
+  {
+   "id": "FD-11",
+   "mutant": "CANSLIM C asks for 20 percent, not 25",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "     \"formula\": f'{_qg(0)} >= 0.25 && {_pos(\"EV-FED-QB4\")}',",
+   "to": "     \"formula\": f'{_qg(0)} >= 0.20 && {_pos(\"EV-FED-QB4\")}',",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_the_canslim_recipes_say_25_percent_and_three_years"
+  },
+  {
+   "id": "FD-12",
+   "mutant": "the recipes never reach the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        out[\"data_recipes\"] = recipes",
+   "to": "        out[\"data_recipes_off\"] = recipes",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_a_measure_the_member_names_reaches_the_turn_as_its_recipe"
+  },
+  {
+   "id": "FD-13",
+   "mutant": "debt to equity is not said by name when asked",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not isinstance(spec, Mapping) or not (spec.get(\"formulaOnly\") or spec.get(\"asked\")):",
+   "to": "        if not isinstance(spec, Mapping) or not spec.get(\"formulaOnly\"):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_debt_to_equity_is_refused_by_name_when_asked"
+  },
+  {
+   "id": "FD-14",
+   "mutant": "the 3-quarter acceleration recipe drops the guard on a year-ago loss",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "                 f'{_pos(\"EV-FED-QB4\")} && {_pos(\"EV-FED-QB5\")} && {_pos(\"EV-FED-QB6\")} && {_pos(\"EV-FED-QB7\")}'),",
+   "to": "                 f'{_pos(\"EV-FED-QB4\")}'),",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_fundamentals_depth.py",
+   "expectRed": "test_the_acceleration_recipe_reads_eight_quarters_back_and_guards_every_base"
+  }
+ ]
+}

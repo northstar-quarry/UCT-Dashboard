@@ -13,6 +13,9 @@ from zoneinfo import ZoneInfo
 # Redact at record creation, by parameter NAME, before any handler sees it.
 from api.services.log_redaction import install as _install_log_redaction
 _install_log_redaction()
+# The default JSON answer is encoded by orjson, not jsonable_encoder on the event loop (api/services/fast_json_response.py).
+from api.services import fast_json_response as _fast_json_response
+_fast_json_response.install()
 
 # ⛔ The front-door service runs this same image. If its own start command is ever not
 # applied, the default command would boot THIS module there: a second copy of the whole
@@ -295,6 +298,7 @@ from api.routers import admin_purge as admin_purge_router
 from api.routers import desk as desk_router
 from api.routers import admin_api_health as admin_api_health_router
 from api.routers import admin_llm_usage as admin_llm_usage_router  # /admin/ai-spend: every Claude call, by feature
+from api.routers import indicator_demand as indicator_demand_router  # Create Indicator demand log + digest
 from api.services import llm_usage as _llm_usage
 _llm_usage.install()  # hook the Anthropic SDK once: every model call lands in the AI-spend ledger
 from api.routers import provider_coverage as provider_coverage_router
@@ -1027,44 +1031,10 @@ def _seed_cache_from_volume():
 
 
 def _resolve_priority_tickers() -> list[str]:
-    """Resolve UCT20 + watchlists + candidates + theme core tier into a deduped sorted ticker list.
-
-    Returns empty list if no subsystems are available (e.g., wire_data not yet pushed).
-    """
-    tickers: set[str] = set()
-
-    # UCT20 + candidates from wire_data
-    try:
-        from api.services import engine
-        wd = engine._load_wire_data() or {}
-        uct20 = wd.get("uct20") or {}
-        for sym in uct20.get("symbols", []) or []:
-            if sym:
-                tickers.add(sym.upper())
-        # Pullback candidates if present
-        candidates = wd.get("candidates") or {}
-        for bucket_name in ("pullback_ma", "remount", "gappers"):
-            bucket = candidates.get(bucket_name) or []
-            for c in bucket:
-                sym = c.get("sym") if isinstance(c, dict) else None
-                if sym:
-                    tickers.add(sym.upper())
-    except Exception:
-        pass
-
-    # Public watchlists
-    try:
-        from api.services import watchlist_service
-        for wl in (watchlist_service.list_public_watchlists() or []):
-            items = wl.get("items", []) if isinstance(wl, dict) else []
-            for item in items:
-                sym = item.get("sym") if isinstance(item, dict) else None
-                if sym:
-                    tickers.add(sym.upper())
-    except Exception:
-        pass
-
-    return sorted(tickers)
+    """UCT20 + candidates + public watchlists: `api.services.priority_tickers.resolve` (one resolver for every
+    process since 2026-12-01; the jobs process must never import this module)."""
+    from api.services import priority_tickers
+    return priority_tickers.resolve()
 
 
 def _run_priority_audit_now() -> None:
@@ -1099,7 +1069,9 @@ def _start_priority_audit_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
-        _run_priority_audit_now()
+        from api.services import boot_pace
+        with boot_pace.pace("priority-audit"):        # one boot warmer at a time (2026-11-30)
+            _run_priority_audit_now()
     threading.Thread(target=_delayed, daemon=True, name="startup-priority-audit").start()
 
 
@@ -1169,8 +1141,10 @@ def _warm_hot_tier_now() -> None:
 # holding a thread on the member-serving pod for a quarter of every minute.
 # Writing the two as one expression is what stops a future interval change from
 # silently restoring the overrun.
-DISCORD_CHART_WARM_INTERVAL_S = int(os.environ.get("DISCORD_CHART_WARM_INTERVAL_S", "60"))
-DISCORD_CHART_WARM_BUDGET_S = DISCORD_CHART_WARM_INTERVAL_S / 3.0
+# ONE authority since 2026-12-01: api/services/discord_chart_warm.py (the cycle body runs there, in this
+# scheduler job or in web's jobs process); these names are that module's, for the scheduler line below.
+from api.services.discord_chart_warm import INTERVAL_S as DISCORD_CHART_WARM_INTERVAL_S  # noqa: E402
+from api.services.discord_chart_warm import BUDGET_S as DISCORD_CHART_WARM_BUDGET_S  # noqa: E402
 
 
 #: The post-deploy render smoke runs this long after boot: past the pod's boot storm (the first
@@ -1208,49 +1182,14 @@ def _discord_flow_daily_stats() -> None:
 
 
 def _discord_chart_hot_warm() -> None:
-    """Re-render the charts members keep asking for, just before their cache
-    entry expires. A chart costs ~2.4 s of a shared Chromium and the same
-    handful of names get asked over and over in a 750-member server, so this is
-    what turns the common case into a cache hit. Bounded by the hot set itself
-    (a key nobody asked for recently stops being warmed) and by `limit`."""
-    log = logging.getLogger(__name__)
-    if os.environ.get("DISCORD_CHART_HOTWARM_ENABLED", "1").strip().lower() in ("0", "false", "off", ""):
+    """Re-render the charts members keep asking for, just before their cache entry expires: one body for this
+    scheduler job and for web's jobs process (api/services/discord_chart_warm.py). While the jobs process has the task
+    (jobs_split.MOVABLE["discord_chart_hot_warm"]) the leader steps aside; after a hand-back it runs it again."""
+    from api.services import jobs_split
+    if not jobs_split.leader_runs("discord_chart_hot_warm"):
         return
-    try:
-        from api.services import discord_chart_house as house, discord_interactions as di
-        from api.routers import discord_interactions as rt
-        if not house.house_enabled():
-            return
-        # The day's names, so the FIRST member to ask gets a hit too. Seeded with
-        # zero hits, so anything a member actually asked for outranks them.
-        # ⛔ The two sources are read SEPARATELY on purpose. They were one try
-        # block, and `engine.get_movers` does not exist (movers live in
-        # api.services.massive) - so the AttributeError killed the leaders too
-        # and the seed was a silent no-op from the day it shipped. One bad
-        # source must never take the other down with it.
-        size, _ = di.roster_budget()
-        roster: list = []
-        try:
-            from api.services import engine
-            roster += [r.get("sym") or r.get("ticker") for r in (engine.get_leadership() or [])[: size // 2]]
-        except Exception as e:  # noqa: BLE001
-            log.debug("[discord-chart] roster: no leadership (%s)", e)
-        try:
-            from api.services import massive
-            movers = massive.get_movers() or {}
-            roster += [x.get("sym") for x in (movers.get("ripping") or [])[: size // 4]]
-            roster += [x.get("sym") for x in (movers.get("drilling") or [])[: size // 4]]
-        except Exception as e:  # noqa: BLE001
-            log.debug("[discord-chart] roster: no movers (%s)", e)
-        seeded = di.seed_roster([s for s in roster if s], limit=size)
-        if seeded:
-            log.info("[discord-chart] roster seeded %d chart(s) from %d name(s)", seeded, len(roster))
-        _, limit = di.roster_budget()
-        di.warm_hot_charts(bars_fn=rt.fetch_bars, render_fn=rt.render_chart_png,
-                           house_fn=house.render_house_chart, quote_fn=rt.fetch_ext_quote, limit=limit,
-                           deadline_s=DISCORD_CHART_WARM_BUDGET_S)
-    except Exception:
-        log.exception("[discord-chart] hot warm cycle failed")
+    from api.services import discord_chart_warm
+    discord_chart_warm.run_cycle()
 
 
 BUZZ_POLL_INTERVAL_S = int(os.environ.get("BUZZ_POLL_INTERVAL_S", "60"))
@@ -1378,7 +1317,7 @@ def _start_hot_tier_warm_background(delay_seconds: int = 45) -> None:
         time.sleep(delay_seconds)
         # readiness gate: charts are cold until this finishes (see readiness.py)
         with readiness.gate("hot_tier"):
-            _warm_hot_tier_now()
+            _warm_hot_tier_now()   # NOT paced: the charts' readiness gate goes first (review of #3478)
     threading.Thread(target=_delayed, daemon=True, name="hot-tier-warmer").start()
 
 
@@ -1484,7 +1423,9 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
 
         def _warm(label, fn):
             try:
-                fn()
+                from api.services import boot_pace
+                with boot_pace.pace(f"dashboard-warm {label}"):   # one at a time in the boot window (2026-11-30)
+                    fn()
                 log.info("[dashboard-warm] %s ok", label)
             except Exception:
                 log.exception("[dashboard-warm] %s failed", label)
@@ -1770,58 +1711,13 @@ def _start_calendar_enrichment_warm_background(delay_seconds: int = 90) -> None:
     already ran once per TTL expiry -- triggered by a user, on the request
     path, inside the anyio threadpool. This moves it off that path and makes
     it predictable; it does not make it more frequent.
+
+    ONE AUTHORITY since 2026-12-01: api/services/calendar_enrichment_warm.py (the cycle body runs there, in this
+    process or in web's jobs process: jobs_split.MOVABLE["calendar_enrichment_rewarm"]). The leader's loop asks
+    `jobs_split.leader_runs` every cycle and steps aside while the jobs process has it.
     """
-    import threading
-
-    def _delayed():
-        import time
-        time.sleep(delay_seconds)
-        # Rotates one NEIGHBOURING week per cycle. The current week has to be
-        # re-warmed every cycle (300s TTL), but the surrounding weeks hold 4h
-        # (future) / 12h (past) TTLs, so refreshing one per 240s cycle keeps all
-        # four hot at ~16-minute intervals without ever warming 25 days at once.
-        neighbour_offsets = [-2, -1, 1, 2]
-        turn = 0
-        while True:
-            try:
-                from api.routers.calendar import (
-                    get_enrichment_batch, _week_dates, _week_dates_for,
-                    _current_week_monday, _today_et,
-                )
-                from datetime import timedelta
-
-                dates = ",".join(d.isoformat() for d in _week_dates())
-                out = get_enrichment_batch(dates=dates)
-
-                # Browsing to the previous or next week used to fall straight
-                # through to a 33-57s cold build (measured: 120 reporters =
-                # 57.2s, 67 reporters = 33.3s) because this warmer only ever
-                # covered the CURRENT week. `_ENRICH_WINDOW_DAYS` is 14, so
-                # anything past +/-2 weeks returns {} instantly and needs no
-                # warm -- these four offsets are the entire remaining surface.
-                offset = neighbour_offsets[turn % len(neighbour_offsets)]
-                turn += 1
-                monday = _current_week_monday(_today_et()) + timedelta(weeks=offset)
-                nbr = ",".join(d.isoformat() for d in _week_dates_for(monday))
-                nbr_out = get_enrichment_batch(dates=nbr)
-
-                logging.getLogger(__name__).info(
-                    "[calendar-enrich-warm] current week %d day(s)/%d syms; "
-                    "week%+d %d day(s)/%d syms",
-                    len(out or {}), sum(len(v or {}) for v in (out or {}).values()),
-                    offset,
-                    len(nbr_out or {}), sum(len(v or {}) for v in (nbr_out or {}).values()),
-                )
-            except Exception:
-                logging.getLogger(__name__).exception("[calendar-enrich-warm] failed")
-            # 240s, under the 300s _ENRICH_TTL. The margin has to exceed the
-            # compute itself (~25s) or the entry expires while the warm that
-            # would have refreshed it is still running, and a user walks into
-            # the gap -- which is the whole defect, reintroduced.
-            time.sleep(240)
-
-    threading.Thread(target=_delayed, daemon=True,
-                     name="calendar-enrichment-warmer").start()
+    from api.services import calendar_enrichment_warm
+    calendar_enrichment_warm.start_on_leader(delay_seconds)
 
 
 RS_WARM_OK_SLEEP_S = 3000          # 50 min, under the 3600s cache TTL
@@ -1866,6 +1762,7 @@ def _start_rs_rankings_warm_background(delay_seconds: int = 120) -> None:
             ok = False
             try:
                 from api.services import rs_ranking
+                # NOT paced: a multi-minute compute would hold the boot slot past the window (review of #3478)
                 rankings = rs_ranking.compute_rs_scores(force=not first)
                 logging.getLogger(__name__).info(
                     "[rs-rankings] warmed: %d entries", len(rankings)
@@ -1911,7 +1808,9 @@ def _start_industry_map_background(delay_seconds: int = 75) -> None:
         time.sleep(delay_seconds)
         try:
             from api.services import industry_map
-            industry_map.prewarm()
+            from api.services import boot_pace
+            with boot_pace.pace("industry-map"):      # one boot warmer at a time (2026-11-30)
+                industry_map.prewarm()
         except Exception:
             logging.getLogger(__name__).exception("[startup] industry-map prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="industry-map-warmer").start()
@@ -1933,7 +1832,9 @@ def _start_darkpool_prewarm_background(delay_seconds: int = 60) -> None:
         time.sleep(delay_seconds)
         try:
             from api.darkpool_aggregator import prewarm_if_cold
-            prewarm_if_cold()
+            from api.services import boot_pace
+            with boot_pace.pace("darkpool"):          # one boot warmer at a time (2026-11-30)
+                prewarm_if_cold()
         except Exception:
             logging.getLogger(__name__).exception("[startup] darkpool prewarm failed")
     threading.Thread(target=_delayed, daemon=True, name="darkpool-prewarm-warmer").start()
@@ -1992,7 +1893,9 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
             building = 0
             for name, fn in scans:
                 try:
-                    out = fn()
+                    from api.services import boot_pace
+                    with boot_pace.pace(f"scanner {name}"):   # one boot warmer at a time (2026-11-30)
+                        out = fn()
                     if isinstance(out, dict) and out.get("status") == "computing":
                         building += 1
                 except Exception:
@@ -2387,8 +2290,53 @@ def _run_snapshot_resume() -> None:
                       f"samples={vc.get('samples')} reason={vc.get('reason')}")
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: volume curve error: {e}")
+            # The rows are now a complete build, so the two after-steps that need one run here too.
+            # Before 12-02 they did not: with web redeployed through 03:00 ET most nights, the history
+            # archive had never written a single nightly session (each day reached the archive only
+            # from the worker's rebuild, two sessions later). "Caught up" only says every row was
+            # touched; the nightly's own test also refuses OLD prices (a failed settled-bars fetch,
+            # under 95% of rows on the session), which would record membership on stale prices and
+            # archive the previous session over its good file. So the same test gates them here.
+            short = _nightly_shortfall(stats)
+            if short is None:
+                _record_screen_membership("resume")
+                _archive_screener_history("resume")
+            else:
+                print(f"[scheduler] screener snapshot resume: membership + history archive skipped ({short})")
     except Exception as e:  # noqa: BLE001
         print(f"[scheduler] screener snapshot resume error: {type(e).__name__}: {e}")
+
+
+def _record_screen_membership(source: str) -> None:
+    """"New today" (dark): record each screen's tickers. Call only after a COMPLETE build -- a
+    short build's membership would mark real names as dropped tomorrow. Never raises."""
+    try:
+        from api.services.screener import membership
+        if membership.job_enabled():
+            mr = membership.record_all()
+            print(f"[scheduler] screener membership ({source}): {mr}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler] screener membership ({source}) error: {e}")
+
+
+def _archive_screener_history(source: str) -> None:
+    """The history archive (Scanner "As of", owner 11-28): the built rows become the session they
+    describe, so a past-day scan reads them later. Call only after a COMPLETE build. Runs in its own
+    process (reading every row on a web thread costs minutes: asof_scan's GIL note). Never raises.
+    Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0."""
+    try:
+        if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") != "1":
+            return
+        import subprocess
+        import sys as _sys
+        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
+        if os.name == "posix":
+            cmd = ["nice", "-n", "10", *cmd]
+        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+        print(f"[scheduler] screener history archive ({source}): rc={ar.returncode} "
+              f"{(ar.stdout or '').strip()[-300:]}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler] screener history archive ({source}) error: {e}")
 
 
 # -- UCT Relative Strength: the IBD-style rating history (engineering map --------
@@ -3150,31 +3098,11 @@ def register_screener_jobs(scheduler):
                           f"samples={vc.get('samples')} reason={vc.get('reason')}")
                 except Exception as e:  # noqa: BLE001
                     print(f"[scheduler] screener volume curve error: {e}")
-                # "New today" (dark): record each screen's tickers, but only after a
-                # COMPLETE build -- a short build's membership would mark real names
-                # as dropped tomorrow.
-                try:
-                    from api.services.screener import membership
-                    if membership.job_enabled() and _nightly_shortfall(stats) is None:
-                        mr = membership.record_all()
-                        print(f"[scheduler] screener membership: {mr}")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[scheduler] screener membership error: {e}")
-                # The history archive (Scanner "As of", owner 11-28): tonight's rows become the session they
-                # describe, so a past-day scan reads them later. Only after a COMPLETE build, and in its own
-                # process (reading every row on a web thread costs minutes: asof_scan's GIL note).
-                # Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0.
-                try:
-                    if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") == "1" and _nightly_shortfall(stats) is None:
-                        import subprocess
-                        import sys as _sys
-                        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
-                        if os.name == "posix":
-                            cmd = ["nice", "-n", "10", *cmd]
-                        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
-                        print(f"[scheduler] screener history archive: rc={ar.returncode} {(ar.stdout or '').strip()[-300:]}")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[scheduler] screener history archive error: {e}")
+                # "New today" + the history archive: only after a COMPLETE build (see the helpers). A
+                # build a deploy killed gets both from `_run_snapshot_resume` once it catches up.
+                if _nightly_shortfall(stats) is None:
+                    _record_screen_membership("nightly")
+                    _archive_screener_history("nightly")
             _alert_if_nightly_short(stats)
         except Exception as e:
             print(f"[scheduler] screener snapshot build error: {e}")
@@ -3277,6 +3205,17 @@ def register_screener_jobs(scheduler):
                                           minute=_fund_trends.TICK_MINUTE_ET, timezone=_ET),
                       id="screener_fund_trends_evening", max_instances=1,
                       replace_existing=True, coalesce=True, misfire_grace_time=1800)
+
+    # -- D3-C: the daily record of the current levels (GEX walls, zero gamma, dark-pool zone, max pain) --
+    #
+    # 16:40 ET weekdays, after the close: each tracked symbol's levels, computed through the overlays' own serve
+    # paths, APPENDED to `level_history.db` (a recorded session is never rewritten). On the WEB pod because every
+    # input is the web's (its `darkpool.db`, the overlays' caches). `LEVEL_HISTORY_ENABLED=0` stops it.
+    from api.services import level_history as _level_history
+    scheduler.add_job(_level_history.scheduled_run,
+                      trigger=CronTrigger(day_of_week="mon-fri", hour=16, minute=40, timezone=_ET),
+                      id="level_history_daily_record", max_instances=1,
+                      replace_existing=True, coalesce=True, misfire_grace_time=3 * 3600)
 
     # -- UCT Relative Strength evidence: the web pull of the worker's artifact --
     #
@@ -3860,37 +3799,16 @@ def register_company_news_jobs(scheduler):
             print(f"[news] fmp cycle error: {e}")
 
     def _per_company():
-        """SEC + the local tweet store, ROTATING across the whole universe.
-
-        Both are free and per-company: sec_news.fetch is one HTTP request per
-        ticker (the submissions document is cached per CIK and filtered in
-        memory) and the tweet store is already on disk, so this adds no metered
-        cost.
-
-        ⛔ It must ROTATE. This used to poll a fixed head of the list every
-        cycle, so the same handful of symbols were refreshed forever and a
-        ticker outside it -- LITE, for one -- could never receive a filing no
-        matter how long the service ran. The offset persists in the store, so
-        the sweep resumes where it left off across restarts.
-
-        ⚡ It skips a run that would overlap the opening or closing rush (desktop
-        speed plan 10.5): measured 2026-11-11 at 09:38-09:45 ET, 390 s wall and
-        42.5 s of this pod's CPU while members loaded every page. Coverage is
-        not time-critical; the next 20-minute interval runs after the rush.
-        """
-        from api.services import market_rush
-        rush = market_rush.should_wait(datetime.now(_ET), 8)
-        if rush:
-            print(f"[news] per-company sweep skipped: {rush} rush")
+        """SEC + the local tweet store, ROTATING across the whole universe: ONE body,
+        `ingest.percompany_sweep` (the jobs move-out, stage 3, lifted it out of this
+        closure so the jobs process runs the same code). The leader asks at RUN time
+        where it runs and skips while the jobs process holds it (WEB_JOBS_MOVED)."""
+        from api.services import jobs_split
+        from api.services.news import ingest
+        if not jobs_split.leader_runs(ingest.PERCOMPANY_JOB):
+            print("[news] per-company sweep: in the jobs process")
             return
-        try:
-            from api.services.news import ingest
-            syms = ingest._active_universe(SEC_SYMS, rotate="sec_sweep")
-            if syms:
-                ingest.run_sec_cycle(syms)
-                ingest.run_x_cycle(syms)
-        except Exception as e:
-            print(f"[news] per-company cycle error: {e}")
+        ingest.percompany_sweep(SEC_SYMS)
 
     def _prune():
         try:
@@ -3903,7 +3821,8 @@ def register_company_news_jobs(scheduler):
     # Free lane, so this is a COVERAGE knob, not a cost one: 150 symbols every
     # 20 min walks a ~3,700-name universe in about 8 hours. Kept separate from
     # NEWS_FALLBACK_SYMBOLS, which bounds the METERED FMP fallback.
-    SEC_SYMS = int(os.environ.get("NEWS_SEC_SYMBOLS_PER_CYCLE", "150"))
+    from api.services.news import ingest as _news_ingest
+    SEC_SYMS = _news_ingest.percompany_symbols()
     # ⛔ Both jobs get an explicit early `next_run_time`. An IntervalTrigger
     # schedules its FIRST run one full interval AFTER the scheduler starts, and
     # every deploy restarts the scheduler -- so on a day with frequent deploys
@@ -5207,6 +5126,8 @@ async def lifespan(app: FastAPI):
     try:
         from api.services import bg_lane
         bg_lane.activate(_BOOT_T0)
+        from api.services import boot_pace as _boot_pace
+        _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:
@@ -7001,6 +6922,23 @@ async def lifespan(app: FastAPI):
         if not _light_skip("bars-prewarm"):
             threading.Thread(target=run_prewarmer_forever, daemon=True, name="prewarm").start()
 
+    # The members' watchlists and tags for bars-api's 1m epoch pre-cover seed (api/services/bars_m1_seed_push.py): only
+    # THIS tier's auth.db is live. Gated BARS_M1_SEED_PUSH=1 (default OFF); one query every 10 min, on its own thread.
+    try:
+        from api.services import bars_m1_seed_push, jobs_split
+        if jobs_split.leader_runs("m1_seed_push"):        # WEB_JOBS_MOVED may hand it to the jobs process
+            bars_m1_seed_push.start_web_loop()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] 1m seed push start error (non-fatal): {e}")
+    # The members' tracked symbols for the WORKER (api/services/member_list.py): only this tier's auth.db is live, so it
+    # publishes the list to R2 every 10 min; the worker's prewarm and deep-history warm read it there.
+    try:
+        from api.services import jobs_split as _js_ml, member_list as _member_list
+        if _js_ml.leader_runs("member_list_publish"):        # WEB_JOBS_MOVED may hand it to the jobs process
+            _member_list.start_publisher()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] member list publisher start error (non-fatal): {e}")
+
     # Slow background backfill: warm the ticker_meta disk cache for every
     # cap_universe ticker so /api/ticker-search autocomplete shows company
     # names for any ticker, not just ones previously viewed. Skips already-
@@ -7343,6 +7281,12 @@ async def lifespan(app: FastAPI):
     if (os.environ.get("MARKET_INDICATORS_BOOT_JOBS", "1") != "0"
             and not _light_skip("market-indicator-jobs")):
         def _market_indicator_jobs():
+            try:  # restore the last snapshot, then wait out the post-deploy window (series.py)
+                from api.services.market_indicators import series as _ms0
+                _r0 = _ms0.restore_availability()
+                time.sleep(_ms0.boot_delay_s(_r0))
+            except Exception:
+                pass
             while True:
                 if os.environ.get("MARKET_INDICATORS_CBOE_REFRESH", "1") != "0":
                     try:
@@ -11575,6 +11519,12 @@ async def lifespan(app: FastAPI):
 
             def _oi_market_warm_job():
                 from api.services.options_analytics import oi_market as _oim_w
+                from api.services import jobs_split as _js_w
+                # The jobs move-out, stage 2: the jobs process builds the lists when WEB_JOBS_MOVED names
+                # them; the leader builds them again only after a hand-back (asked at run time, not at boot).
+                if not _js_w.leader_runs(_oim_w.JOB_NAME):
+                    print("[scheduler] OIC market list warm: in the jobs process")
+                    return
                 print(f"[scheduler] OIC market list warm: {_oim_w.warm()}")
 
             def _insider_market_warm_job():
@@ -11701,6 +11651,26 @@ async def lifespan(app: FastAPI):
                   "registered job(s) will not run")
         else:
             _scheduler.start()
+        # The jobs move-out, stage 2 (api/services/jobs_split.py): the leader watches for a jobs process that is
+        # gone and takes its tasks back. Nothing when WEB_JOBS_MOVED names no task.
+        try:
+            from api.services import jobs_split as _js
+            from api.services.options_analytics import oi_market as _js_oim
+            from api.services import group_stats as _js_gs
+            from api.services.news import ingest as _js_news
+            _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
+            _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
+            _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            from api.services import bars_m1_seed_push as _js_m1s
+            _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
+            from api.services import member_list as _js_ml2
+            _js.on_handback("member_list_publish", _js_ml2.start_publisher)
+            from api.services import calendar_enrichment_warm as _js_cew
+            _js.on_handback(_js_cew.JOB_NAME, _js_cew.start_after_handback)
+            if _js.start_handback_watch():
+                print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] jobs hand-back watch failed (non-fatal): {e}")
         _boot_mark("S10266")
         print("[startup] COT scheduler running -- Fridays at 3:50 PM ET (retries 4:15, 4:45); daily catchup at 6 PM ET")
         _boot_mark("S10267")
@@ -11996,12 +11966,14 @@ async def lifespan(app: FastAPI):
         try:
             from datetime import datetime as _grp_dt, timedelta as _grp_td
             from api.services import group_stats as _group_stats
-            _scheduler.add_job(_group_stats.scheduled_refresh,
+            # The jobs move-out, stage 3: `leader_tick` asks at RUN time where the build runs; while the jobs
+            # process holds it (WEB_JOBS_MOVED) the leader only re-reads its file and builds as the G1 fallback.
+            _scheduler.add_job(_group_stats.leader_tick,
                                trigger=CronTrigger(hour="20-23", minute="20,50", timezone=_ET),
                                id="group_stats_evening", max_instances=1, coalesce=True,
                                misfire_grace_time=1200, replace_existing=True)
-            _scheduler.add_job(_group_stats.scheduled_refresh, trigger="date",
-                               run_date=_grp_dt.now(_ET) + _grp_td(seconds=600),
+            _scheduler.add_job(_group_stats.leader_tick, trigger="date",
+                               run_date=_grp_dt.now(_ET) + _grp_td(seconds=_group_stats.JOBS_BOOT_DELAY_S),
                                id="group_stats_boot", replace_existing=True)
             print("[startup] group fundamentals and breadth registered (evening ticks 20:20-23:50 ET, boot +10 min)")
         except Exception as e:
@@ -12465,11 +12437,38 @@ def build_json():
     )
 
 
+_VOLUME_WIRE_DATE: dict = {"mtime": None, "date": None}
+
+
+def _volume_wire_date():
+    """The wire's date from the volume copy the push writes (`/data/wire_data.json`), memoised on its mtime: what a
+    web FOLLOWER answers in `/api/health` (its process cache never holds the wire; the leader's does). Never raises."""
+    try:
+        from api.services.engine import PERSISTENT_WIRE_DATA_FILE
+        mt = os.path.getmtime(PERSISTENT_WIRE_DATA_FILE)
+        if _VOLUME_WIRE_DATE["mtime"] != mt:
+            with open(PERSISTENT_WIRE_DATA_FILE, encoding="utf-8") as f:
+                _VOLUME_WIRE_DATE.update(mtime=mt, date=(json.load(f) or {}).get("date"))
+        return _VOLUME_WIRE_DATE["date"]
+    except Exception:  # noqa: BLE001 - a health answer never fails on its wire date
+        return None
+
+
 @app.get("/api/health")
 def health():
+    """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
+    answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
+    busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
+    `wire_date` comes from the volume copy when this process's cache does not hold the wire."""
     from api.services.cache import cache
+    from api.services import web_roles as _wr
     wire = cache.get("wire_data")
     wire_date = wire.get("date") if wire else None
+    follower = _wr.role() == "follower"
+    if follower or not wire_date:
+        # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
+        vol = _volume_wire_date()
+        wire_date = max((d for d in (wire_date, vol) if d), default=None)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12489,7 +12488,17 @@ def health():
         "bg_lane": _bg_lane_stats(),
         # web in several processes: which process answered and how many there are (the single process: no key).
         **_web_process_health(),
+        # A follower answers this (review of #3466, F1/F2): what its BACKGROUND ping last saw of the leader, and the
+        # leader's own boot / bg_lane (they replace this process's, with their age).
+        **_follower_leader_health(follower),
     }
+
+
+def _follower_leader_health(follower: bool) -> dict:
+    if not follower:
+        return {}
+    from api.services import web_follower
+    return {"leader": web_follower.leader_view(), **web_follower.leader_values()}
 
 
 def _web_process_health() -> dict:
@@ -12666,6 +12675,7 @@ def health_cache(_admin: dict = Depends(require_admin)):
 
 from api import debug_dump_router as _debug_dump_router
 app.include_router(_debug_dump_router.router)
+app.include_router(_debug_dump_router.internal_router)   # GET /internal/leader-latency (PUSH_SECRET)
 app.include_router(terminal_next_reports.router)
 # TERM-007/017 + X-15: the Wednesday measurement window, read-only (require_admin).
 from api.routers import measurement_window as _measurement_window_router  # noqa: E402
@@ -13039,6 +13049,7 @@ app.include_router(desk_router.router)
 app.include_router(admin_api_health_router.router)
 app.include_router(admin_llm_usage_router.router)
 app.include_router(admin_llm_usage_router.internal_router)  # PUSH_SECRET ingest from other services / sibling repos
+app.include_router(indicator_demand_router.router)  # demand log: member report + admin digest + worker trigger
 app.include_router(provider_coverage_router.router, dependencies=_OPEN_READS)  # /api/admin/provider-coverage — Task 22/23
 app.include_router(fmp_adapter_status_router.router, dependencies=_OPEN_READS)  # /api/admin/fmp-adapter-status — D1 §7.3
 app.include_router(massive_adapter_status_router.router, dependencies=_OPEN_READS)  # /api/admin/massive-adapter-status — D1 §7.3

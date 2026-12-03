@@ -64,7 +64,7 @@ vi.mock('../../components/screener/ScanResults', () => ({
   default: (props) => <div data-testid="scan-results-mock" data-payload={props.payload ? 'given' : 'none'} />,
 }))
 
-import { DEFAULT_BUDGET } from '../../components/chart/engine/ast/budget'
+import { DEFAULT_BUDGET, LOOKBACK_CAP } from '../../components/chart/engine/ast/budget'
 import ScreensManager, { SPY_WINDOW, SPY_WINDOW_BARS, NEW_SCAN_MODE } from './ScreensManager'
 
 beforeEach(() => {
@@ -347,5 +347,8 @@ describe('⭐ the concierge window is DERIVED from the budget', () => {
   it('is at least the deepest warmup the budget PERMITS, plus the bar that yields a value', () => {
     expect(DEFAULT_BUDGET.maxLookback).toBeGreaterThan(0)
     expect(barsParam()).toBeGreaterThanOrEqual(DEFAULT_BUDGET.maxLookback + 1)
+    // ⭐ E1b: every CLASS's cap, the reach class's included (a tree with no running value reaches further).
+    for (const cap of Object.values(LOOKBACK_CAP)) expect(barsParam()).toBeGreaterThanOrEqual(cap + 1)
+    expect(Math.max(...Object.values(LOOKBACK_CAP))).toBeGreaterThan(DEFAULT_BUDGET.maxLookback)
   })
 })

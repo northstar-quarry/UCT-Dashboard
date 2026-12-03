@@ -4,13 +4,15 @@
 // What `inert` gave, and what replaces it:
 //   hit-testing, focusability, find-in-page, a11y tree -> `visibility: hidden` on .boardSlotLayer, which only holds
 //     while nothing inside a chart sets `visibility: visible` (the CSS rail below);
+//     (2026-12-01: visibility is inherited too, so the flip itself is now a clip and `visibility: hidden` follows once
+//     the member rests: boardLayer.flipOnly.test.jsx. The CSS rail below still guards the rested layer.)
 //   blurring focus in the layer that hid -> useLayerFocusFixup (focus moves to the front);
 //   "am I in the hidden layer?" -> HIDDEN_LAYER_SELECTOR (ChartPane's refocus asked `[inert]`).
 import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
-import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS } from './boardLayer'
+import { boardLayerProps, useLayerFocusFixup, HIDDEN_LAYER_SELECTOR, BOARD_LAYER_CLASS, SLOT_HIDDEN_CLASS } from './boardLayer'
 
 describe('the chart slot flips without inert', () => {
   it('N1 (red first) a keepLayout flip changes no inert: hidden and shown both carry inert false', () => {
@@ -19,7 +21,9 @@ describe('the chart slot flips without inert', () => {
     expect(hidden.inert).toBe(false)
     expect(shown.inert).toBe(false)
     expect(hidden['aria-hidden']).toBe(true)
-    expect(hidden.className).toContain(BOARD_LAYER_CLASS)
+    // (2026-12-01) ...and no inherited property at all: the slot's hidden class is a clip (boardLayer.flipOnly.test.jsx)
+    expect(hidden.className.split(' ')).toContain(SLOT_HIDDEN_CLASS)
+    expect(hidden.className.split(' ')).not.toContain(BOARD_LAYER_CLASS)
   })
 
   it('N2 a kept board (no keepLayout) is still inert', () => {
@@ -28,11 +32,13 @@ describe('the chart slot flips without inert', () => {
 
   it('N3 HIDDEN_LAYER_SELECTOR matches inside the slot layer class and inside [inert]', () => {
     const { container } = render(<div>
-      <div className={BOARD_LAYER_CLASS}><button data-x="slot" /></div>
+      <div className={SLOT_HIDDEN_CLASS}><button data-x="slot" /></div>
+      <div className={BOARD_LAYER_CLASS}><button data-x="bare" /></div>
       <div inert><button data-x="board" /></div>
       <div><button data-x="front" /></div>
     </div>)
     expect(container.querySelector('[data-x="slot"]').closest(HIDDEN_LAYER_SELECTOR)).not.toBeNull()
+    expect(container.querySelector('[data-x="bare"]').closest(HIDDEN_LAYER_SELECTOR)).not.toBeNull()
     expect(container.querySelector('[data-x="board"]').closest(HIDDEN_LAYER_SELECTOR)).not.toBeNull()
     expect(container.querySelector('[data-x="front"]').closest(HIDDEN_LAYER_SELECTOR)).toBeNull()
   })
@@ -50,32 +56,48 @@ describe('useLayerFocusFixup: focus in the layer a flip hid moves to the front',
     return <Slot front={front} focusFront={focusFront} />
   }
 
-  it('F1 (red first) focus in the old front calls focusFront, which takes it', () => {
+  it('F1 (red first) focus in the old front calls focusFront, which takes it', async () => {
     let host
     const focusFront = vi.fn(() => host.querySelector('[data-b="1"]').focus())
     const r = render(<Host front={0} focusFront={focusFront} />)
     host = r.container
     host.querySelector('[data-b="0"]').focus()
     r.rerender(<Host front={1} focusFront={focusFront} />)
+    await Promise.resolve()
     expect(focusFront).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(host.querySelector('[data-b="1"]'))
   })
 
-  it('F2 a focusFront that cannot take the focus still leaves nothing focused in the hidden layer', () => {
+  it('F4 (2026-12-01, the 9-chart flip) the move is made AFTER the commit, before the task ends: never inside it', async () => {
+    let host
+    const focusFront = vi.fn(() => host.querySelector('[data-b="1"]').focus())
+    const r = render(<Host front={0} focusFront={focusFront} />)
+    host = r.container
+    host.querySelector('[data-b="0"]').focus()
+    r.rerender(<Host front={1} focusFront={focusFront} />)
+    expect(focusFront, 'focus() inside the commit forces style and layout of the board').not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(focusFront).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(host.querySelector('[data-b="1"]'))
+  })
+
+  it('F2 a focusFront that cannot take the focus still leaves nothing focused in the hidden layer', async () => {
     const r = render(<Host front={0} focusFront={() => {}} />)
     const b0 = r.container.querySelector('[data-b="0"]')
     b0.focus()
     r.rerender(<Host front={1} focusFront={() => {}} />)
+    await Promise.resolve()
     expect(document.activeElement).not.toBe(b0)
   })
 
-  it('F3 focus outside the layers is left alone', () => {
+  it('F3 focus outside the layers is left alone', async () => {
     const focusFront = vi.fn()
     const outside = document.createElement('input')
     document.body.appendChild(outside)
     const r = render(<Host front={0} focusFront={focusFront} />)
     outside.focus()
     r.rerender(<Host front={1} focusFront={focusFront} />)
+    await Promise.resolve()
     expect(focusFront).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(outside)
     outside.remove()

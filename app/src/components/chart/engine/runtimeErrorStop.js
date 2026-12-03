@@ -62,6 +62,7 @@
 // imports this module, and the binder imports `objectColumns`, so every pane has
 // it; a caller that computes columns without the object lane loaded gets the
 // unstopped columns, as before.
+import { documentBudget } from './ast/budget'
 import { interpret, periodAnchorMask, maxLookback } from './ast/interpret'
 import { timeframeFlags } from '../indicators'
 import { foldBound } from './ast/bind'
@@ -177,7 +178,7 @@ export function runtimeErrorStopFor(def, bars, instanceInputs, ctx = {}) {
   if (key !== null && byKey && byKey.has(key)) return byKey.get(key)
 
   const bindConsts = bindConstsFor({ tf: ctx && ctx.tf, inputs, symbol: ctx && ctx.symbol })
-  const budget = def.compute && def.compute.budget
+  const budget = documentBudget(def.compute)   // ⭐⭐ E1b: the document's class
   const iopts = {
     tf: ctx && ctx.tf,
     newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,

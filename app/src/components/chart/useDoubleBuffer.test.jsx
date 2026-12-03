@@ -9,7 +9,7 @@
 //   H6 (F2) the board hidden: the shown layer is hidden through the nesting, the widget gives its shadow back and drops
 //      the hidden pane; the board shown again: the shadow comes back. The budget is the board SLOT's.
 //   H7 (F1) the views: a zoomed front refuses the flip; the shadow mirrors the front's span in idle time, then a press flips
-//   H8 (F5) focus inside the old front moves to the new front at the flip
+//   H8 (F5) focus inside the old front moves to the new front at the flip (H8c: after the commit, in its task)
 //   H9 (owner, 2026-11-27; it was F6's "no flip in replay") change-date mode: at a 2006 cutoff a press flips when the
 //      hidden chart reported that cutoff; a hidden chart of another cutoff refuses
 //   H10 (live dry run) right after a flip, and at mount, the hidden pane takes the row ahead with no idle time
@@ -352,6 +352,22 @@ describe('useDoubleBuffer', () => {
     expect(db.shadowsHeld(board)).toBe(1)
   })
 
+  it('H6c (2026-11-30) a board hidden because the workspace is AWAY (the layer route keep) keeps its shadow and its pane', async () => {
+    const board = createBoardVisibility({ layer: true })
+    const h = mount({ parentVis: board })
+    report(h.result, 0, 'AAA')
+    await idle()
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
+    act(() => { board.away = true; board.set('hidden') })
+    expect(h.result.current.handles[h.result.current.front].state, 'NON-VACUITY: the panes are hidden with the board').toBe('hidden')
+    await idle()
+    expect(db.shadowsHeld(board), 'the away board gave its shadow back').toBe(1)
+    expect(h.result.current.syms, 'the away board dropped its hidden pane (the return mounts it again)').toEqual(['AAA', 'BBB'])
+    act(() => { board.set('visible'); board.away = false })
+    await idle()
+    expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
+  })
+
   it('H7 (F1) a zoomed front refuses the flip; the shadow mirrors the zoom in idle time; then a press flips', async () => {
     const h = await ready()
     await idle()                                         // (whatever mirror the shadow's report scheduled has run)
@@ -417,8 +433,22 @@ describe('useDoubleBuffer', () => {
     expect(document.activeElement).toBe(els[0].querySelector('button'))
     press(h, 'BBB')
     expect(h.result.current.front).toBe(1)
+    await Promise.resolve()
     expect(panes[1].focus).toHaveBeenCalledTimes(1)
     expect(panes[0].focus).not.toHaveBeenCalled()
+  })
+
+  it('H8c (2026-12-01, the 9-chart flip) the focus moves AFTER the commit, before the task ends: never inside it', async () => {
+    const h = await ready()
+    els[0].querySelector('button').focus()
+    press(h, 'BBB')
+    // the commit is done (the new front shown) and the focus has not moved inside it: a focus() there forced style and
+    // layout of the whole board mid-commit (17 ms of the key task)
+    expect(h.result.current.front).toBe(1)
+    expect(panes[1].focus).not.toHaveBeenCalled()
+    // ...and it has moved by the end of the same task (a microtask: no input can come between)
+    await Promise.resolve()
+    expect(panes[1].focus).toHaveBeenCalledTimes(1)
   })
 
   it('H8b focus elsewhere stays where it is', async () => {

@@ -27,7 +27,10 @@
     {"input": "sessionHigh", "value": 4, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "sessionHigh"}]}},
     {"input": "sessionLow", "value": 1, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "sessionLow"}]}},
     {"input": "openingRangeHigh", "value": 5, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "openingRangeHigh"}]}},
-    {"input": "openingRangeLow", "value": 0.5, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "openingRangeLow"}]}}
+    {"input": "openingRangeLow", "value": 0.5, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "openingRangeLow"}]}},
+    {"input": "cummax", "value": 2, "ast": {"type": "op", "name": "-", "args": [{"type": "series", "name": "high"}, {"type": "series", "name": "cummax"}]}},
+    {"input": "cummin", "value": 1.5, "ast": {"type": "op", "name": "*", "args": [{"type": "series", "name": "low"}, {"type": "series", "name": "cummin"}]}},
+    {"input": "cumSince", "value": 3, "ast": {"type": "op", "name": "+", "args": [{"type": "series", "name": "close"}, {"type": "series", "name": "cumSince"}]}}
   ],
   "old_names": ["sma", "atan", "percentileLinearInterpolation", "valuewhenOccurrence"],
   "call_refused": {"input": "alma", "value": 9, "ast": {"type": "call", "name": "alma", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 3}, {"type": "num", "value": 0.85}, {"type": "num", "value": 6}]}}

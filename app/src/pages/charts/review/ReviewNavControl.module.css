@@ -19,9 +19,8 @@
   padding: 3px;
   border: 1px solid var(--border, #2a3340);
   border-radius: 26px;
-  background: color-mix(in srgb, var(--bg-surface, #0f1216) 88%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  /* ⚡ (2026-11-30) a solid scrim, no backdrop-filter: a blur over the live board re-filters the whole viewport on every chart tick (the smoothness sweep, 2026-11-30). A denser fill keeps it legible. */
+  background: color-mix(in srgb, var(--bg-surface, #0f1216) 94%, transparent);
   /* The control fades when idle; it must never be display:none, or it would
      MOVE the moment it reappears and muscle memory would be worthless. */
   opacity: 1;

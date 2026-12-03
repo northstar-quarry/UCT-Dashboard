@@ -424,6 +424,15 @@ _rs_evidence_state = {k: None for k in _RS_EVIDENCE_HEALTH_KEYS}
 _rs_evidence_state_lock = threading.Lock()
 
 
+def _pine_financial_warm_health() -> dict:
+    """The `pine_financial_sweep_warm` health key: off / running / idle / failed, the passes and the last pass."""
+    try:
+        from api.services import pine_financial_warm
+        return pine_financial_warm.health()
+    except Exception as e:  # noqa: BLE001 -- health must answer
+        return {"state": "unreadable", "error": type(e).__name__}
+
+
 def _rs_evidence_health() -> dict:
     """The `rs_evidence` health key: the latest pass, every field None before one."""
     with _rs_evidence_state_lock:
@@ -1001,6 +1010,7 @@ def _build_app() -> FastAPI:
             # UCT RS evidence job (unit 2b-02): the latest nightly pass, every
             # field None while RS_EVIDENCE_ENABLED is off or before the first run.
             "rs_evidence": _rs_evidence_health(),
+            "pine_financial_sweep_warm": _pine_financial_warm_health(),
             # Chart-data synthetic monitor (P0a): last cycle, open alerts, age.
             "chart_monitor": _chart_monitor_health(),
         }
@@ -1251,6 +1261,11 @@ def main():
         _hist.start_background()
     except Exception as e:
         log.warning(f"screener history supervisor did not start (non-fatal): {e}")
+    try:   # D3-A: the archive's per-ticker index, so a formula reads a screener column (SCR:<COLUMN>) on past bars
+        from api.services import screener_series as _scr_series
+        _scr_series.start_worker_job()
+    except Exception as e:
+        log.warning(f"screener series index job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")
@@ -1286,6 +1301,18 @@ def main():
         _start_rs_evidence_pass()
     except Exception as e:
         log.warning(f"rs evidence pass failed to start (non-fatal): {e}")
+    # The scan universe's company-filings copy (2026-11-30): dark unless PINE_FINANCIAL_SWEEP_WARM_ENABLED=1 here; one daemon
+    # thread, one symbol at a time, uploading each copy for the web sweep (`pine_financial_warm`).
+    try:
+        from api.services import pine_financial_warm
+        pine_financial_warm.start_worker_warm()
+    except Exception as e:  # noqa: BLE001 -- a warm that cannot start never stops the worker booting
+        log.warning(f"pine financial sweep warm failed to start (non-fatal): {e}")
+    try:   # Create Indicator demand loop: nightly $0 replay + Monday digest, run on the web pod (indicator_demand_schedule)
+        from api.services import indicator_demand_schedule
+        indicator_demand_schedule.start()
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"indicator demand jobs failed to start (non-fatal): {e}")
     _start_memwatch()
     # OBSERVE ONLY (2026-11-06): one [memobs] line per 10 min -- RSS vs page cache and the suspect structures'
     # sizes, so a memory limit is chosen from a measured trading day. Reads only; MEM_OBSERVE_ENABLED=0 stops it.
@@ -1320,6 +1347,16 @@ def main():
         _bars_corrections.start_background_sync()
     except Exception as e:
         log.warning(f"bars-corrections sync failed to start (non-fatal): {e}")
+    # ⛔ The rebuilt deep daily history (bars_rebuild), as on bars-api and web: THIS process answers
+    # /api/bars-history (web's BARS_HISTORY_ORIGIN_URL) and builds the daily pack, both through
+    # sanitize_daily_bars. Without it they served the STORED rows of every rebuilt ticker (2026-12-01: DHR
+    # 2023-01-05 = 37.1524 here, 226.236 on bars-api). Loads the volume copy at once, then syncs from the
+    # bars bucket. BARS_REBUILD_SERVE=0 = off. Rail: tests/test_worker_rebuild_load.py.
+    try:
+        from api.services import bars_rebuild as _bars_rebuild
+        _bars_rebuild.start_background_sync()
+    except Exception as e:
+        log.warning(f"bars-rebuild sync failed to start (non-fatal): {e}")
     try:
         from api.services.barspack import start_barspack_builder
         start_barspack_builder()

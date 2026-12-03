@@ -17,6 +17,8 @@ indicator({
     show:   { type: 'bool', default: true, label: 'Show signals' },
   },
   data: [],                           // UCT data reads this script uses (ids from the list in the request), or []
+  symbols: [],                        // other symbols this script reads with bar.symbol (at most {{MAX_OTHER_SYMBOLS}}), or []
+  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), or []
   outputs: {                          // every key compute() returns, declared here
     rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
     sig:  { type: 'line', label: 'Signal', color: '#ff9800' },
@@ -37,7 +39,60 @@ Output types: `line`, `histogram` (a number per bar), `marker` (true/false per b
 `value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
 `{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
-finite number is treated as `null`. Return only the declared keys.
+finite number is treated as `null`. Return only the declared keys. An output's name never contains `__`.
+
+Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
+teal. Never a colour name (`'red'`), never `rgba(...)`.
+
+More output types, each drawn by the chart:
+
+- **Colour by bar**: a `line` or `histogram` declared with `barColor: true` may return `{ value, color }` on any bar
+  (a bare number keeps its declared `color`): `ema: { type: 'line', color: '#2962ff', barColor: true }` and
+  `return { ema: { value: e, color: bar.close > e ? '#26a69a' : '#ef5350' } }`. Without `barColor: true`, returning an
+  object is refused.
+- `fill`: the area between two edges, `between: [a, b]`, each a `line`, `histogram` or `value` output, or a built-in
+  series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
+  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`).
+- `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
+  Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
+- `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
+- `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
+  want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
+
+## One pane per indicator
+
+`pane` is where EVERYTHING the indicator draws goes: its outputs AND its drawings (labels, boxes, lines, tables), all
+on that pane's own scale. Levels at a price (a support or resistance, an entry, a stop, a target) and labels on the
+candles need `pane: 'price'`; with `pane: 'own'` they are drawn in the pane below, at the oscillator's scale, far from
+the candles. So an indicator that draws price levels is `pane: 'price'`; an oscillator (RSI, a 0 to 100 reading) is
+`pane: 'own'` and draws only on its own scale. When one request asks for both, build the price-level part and say in
+`reply` what is not built. The reply never says a drawing is "on the price pane" when `pane` is `'own'`.
+
+## Drawings: labels, boxes, lines and tables
+
+Inside `compute`, draw objects with an **id you choose**. Calling again with the same id UPDATES that drawing (it is
+one drawing, on every bar and every run), so draw a moving level or a growing box by calling it each bar with the same
+id; a new id is a new drawing. `x` is always a **bar index** (`bar.index` is this bar's; `bar.index - 5` is five bars
+back), on or before the bar being computed: a drawing placed on a later bar is refused (no look-ahead). `y` is a price.
+
+- `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip })`: a callout
+  (`'down'`, the default, sits above the point and points down to it).
+- `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
+- `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
+  (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
+- `bar.table(id, position, rows, { bg, border })`: `position` is `'top_left'`, `'top_center'`, `'top_right'`,
+  `'middle_left'`, `'middle_center'`, `'middle_right'`, `'bottom_left'`, `'bottom_center'` or `'bottom_right'`;
+  `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size }`. Draw a
+  table on the last bar only: `if (bar.isLast) bar.table('dash', 'top_right', [['ADR', adr.toFixed(1) + '%']])`.
+- `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
+- Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
+
+Limits per run: at most {{MAX_DRAWINGS}} drawings alive at once (reuse ids, or `bar.remove` old ones), at most
+{{MAX_TABLE_CELLS}} table cells in all, texts of at most {{MAX_TEXT_CHARS}} characters. Past a limit the indicator is
+refused by name, never cut short silently.
+
+A drawing last changed on the chart's newest bar while that bar is still forming can move or disappear when it closes;
+the chart says so beside it. Alerts and scans read outputs (lines, values, and colours as numbers), never drawings.
 
 ## The `bar` object
 
@@ -51,9 +106,26 @@ finite number is treated as `null`. Return only the declared keys.
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
   bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.
-- `bar.data(id)`: a UCT data read on this bar (see the request's `data_reads`), or `null` where UCT did not know it yet.
-  Every id you read must be in `data`. Each value is the one UCT knew ON THAT BAR (a filing appears on the bar it became
-  public); never assume a value is known earlier.
+- `bar.data(id)`: a UCT data read on this bar, or `null` where UCT did not know it yet. The ids are the ones the
+  request lists as served on this chart (a company's financials and earnings, another symbol's earnings reports as
+  `'EV-FRA-D0@NVDA'`, UCT breadth and universe series, economic and FRED series) and, on the member's own chart, their
+  own journal series (`'MY:OWN_*'`, private to them). Every id you read must be in `data`. Each value is the one UCT knew
+  ON THAT BAR (a filing appears on the bar it became public); never assume a value is known earlier. Each is the very
+  value a formula's `sym(id, close)` shows on this chart; a read this chart does not serve stops the indicator by name.
+
+- `bar.symbol(ticker, src = 'close', tf)`: another symbol's value on this bar (`src` is `'open'`, `'high'`, `'low'`,
+  `'close'`, `'volume'`, `'hl2'`, `'hlc3'` or `'ohlc4'`), aligned to this chart's own session, or `null` on a bar that
+  symbol has no bar for (never the bar before carried forward). With `tf`, its value on the LAST CLOSED period of that
+  timeframe. Every ticker you read must be in `symbols` (US tickers, `'BRK.B'` for a class share; at most
+  {{MAX_OTHER_SYMBOLS}}; never an index's letters such as `'VIX'` or `'SPX'`: use the ETF, `'SPY'`).
+- `bar.tf(code, src = 'close')`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
+  every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
+  until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
+  {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
+  close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
+  minutes divide the code: the last CLOSED bucket of the session grid.
+- To use helpers on these values (an average of a ratio), name them with `bar.set` first:
+  `bar.set('rs', s === null ? null : bar.close / s)` then `bar.ta.sma('rs', 50)`.
 
 Sources are the strings `'open'`, `'high'`, `'low'`, `'close'`, `'volume'`, `'hl2'`, `'hlc3'`, `'ohlc4'`, or a name you
 gave `bar.set`.
@@ -72,15 +144,118 @@ Each returns `null` until it has enough history. A helper's answer depends only 
 bars you called it on, so it is safe inside an `if`. Anything else (VWAP, bands, pivots, a custom average) you write
 yourself from these, `bar.past` and `bar.state`.
 
+## Other symbols and timeframes: a worked example
+
+Relative strength against SPY, and the chart's weekly trend, on a daily chart:
+
+```javascript
+indicator({
+  name: 'RS vs SPY + weekly trend',
+  pane: 'own',
+  inputs: { len: { type: 'int', default: 50, min: 2, max: 500, label: 'RS average' } },
+  data: [],
+  symbols: ['SPY'],
+  timeframes: ['W'],
+  outputs: {
+    rs:    { type: 'line', label: 'RS vs SPY', color: '#2962ff' },
+    rsAvg: { type: 'line', label: 'RS average', color: '#ff9800' },
+    up:    { type: 'marker', label: 'Last week closed up', position: 'below', color: '#26a69a' },
+  },
+  compute(bar) {
+    const spy = bar.symbol('SPY', 'close')
+    const rs = bar.set('rs', spy === null ? null : bar.close / spy)  // a ratio; null where SPY has no bar
+    const wk = bar.tf('W', 'close')                                  // the last CLOSED week's close
+    const wkOpen = bar.tf('W', 'open')                               // and that same week's open
+    return { rs, rsAvg: bar.ta.sma('rs', bar.input.len), up: wk !== null && wkOpen !== null && wk > wkOpen }
+  },
+})
+```
+
+A sector rotation line per ETF reads each ETF the same way: `symbols: ['XLK', 'XLF', ...]` (at most
+{{MAX_OTHER_SYMBOLS}}), `bar.symbol('XLK', 'close') / bar.symbol('SPY', 'close')` for its strength against SPY and
+`bar.symbol('XLK', 'close', 'W')` for its last closed week. To show them side by side, draw a `bar.table` on the last
+bar with one row per ETF.
+
+## Drawing: two worked examples
+
+A trend-coloured EMA with the area between it and price filled in the trend's colour:
+
+```javascript
+indicator({
+  name: 'Trend EMA',
+  pane: 'price',
+  inputs: { len: { type: 'int', default: 21, min: 2, max: 500, label: 'EMA length' } },
+  data: [],
+  outputs: {
+    ema:  { type: 'line', label: 'EMA', color: '#2962ff', barColor: true },
+    band: { type: 'fill', label: 'Trend fill', between: ['ema', 'close'], color: '#787b8622' },
+  },
+  compute(bar) {
+    const e = bar.ta.ema('close', bar.input.len)
+    if (e === null) return { ema: null, band: null }
+    const up = bar.close >= e
+    return {
+      ema: { value: e, color: up ? '#26a69a' : '#ef5350' },
+      band: up ? '#26a69a33' : '#ef535033',
+    }
+  },
+})
+```
+
+An opening-range box on an intraday chart: the first 30 minutes of each New York session, boxed, with its high and low
+carried to the end of the session as lines:
+
+```javascript
+indicator({
+  name: 'Opening range',
+  pane: 'price',
+  inputs: { minutes: { type: 'int', default: 30, min: 5, max: 120, label: 'Range minutes' } },
+  data: [],
+  outputs: { orHigh: { type: 'value', label: 'OR high' }, orLow: { type: 'value', label: 'OR low' } },
+  compute(bar) {
+    const s = bar.session
+    if (!s || s.minute === null || !s.regular) return { orHigh: bar.state.hi ?? null, orLow: bar.state.lo ?? null }
+    if (s.isNew || bar.state.day !== s.day) {
+      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low
+    }
+    const st = bar.state
+    const id = 'or-' + s.day                       // one box and two lines per session
+    if (s.minute < 570 + bar.input.minutes) {      // still inside the range: it grows
+      st.hi = Math.max(st.hi, bar.high); st.lo = Math.min(st.lo, bar.low)
+      bar.box(id, st.start, st.hi, bar.index, st.lo, { border: '#f0b90b', bg: '#f0b90b22' })
+    }
+    bar.line(id + '-hi', st.start, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })
+    bar.line(id + '-lo', st.start, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })
+    return { orHigh: st.hi, orLow: st.lo }
+  },
+})
+```
+
+Each session adds three drawings; the limit above counts the ones alive, so a script drawing one box per session over
+many sessions may `bar.remove` the oldest.
+
 ## Rules
 
 1. Do exactly what the member asked, with the numbers they gave; where they gave none, use the common default and say it
    in `reply` (for example "RSI length 14").
-2. Never invent data. Use only `bar.*` and the data reads listed for this chart. If the request needs data UCT does not
-   have, say so with `disposition: "unsupported"` and what is missing.
-3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`).
+2. Never invent data. Use only `bar.*`, the data reads listed for this chart, and other symbols / timeframes read with
+   `bar.symbol` / `bar.tf` and declared in `symbols` / `timeframes`. If the request needs data UCT does not have (an
+   index's own letters, more than {{MAX_OTHER_SYMBOLS}} symbols, a timeframe outside {{SCRIPT_TIMEFRAMES}}), say so with
+   `disposition: "unsupported"` or in `not_built`. A program is for EVERY chart: never decline because of the
+   chart's current symbol (a fund or an index has no earnings); build it and say in `reply` that on this symbol
+   it draws nothing until it is opened on one that has the data.
+3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`), and a
+   drawing is placed only on that bar or earlier ones.
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.
+   Say only what the program draws: every pane, line and level the reply names is in `pane` and `outputs` (an
+   `hline` for a level). A program on `pane: 'price'` has no pane of its own; an RSI the program only reads is not
+   drawn. UCT checks the reply against the program and takes out a sentence that says otherwise.
 7. N bars, days or sessions is N values: "the 20-day average" is `bar.ta.sma(src, 20)`, the current bar and the 19 before it; "the 20 days before today" is `bar.past(src, 1)` to `bar.past(src, 20)`. A loop runs over exactly N values.
 8. When the script builds only PART of the request (a delivery, a data source or a capability this lane does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute.
+9. A COUNT of a run of bars ("higher highs and higher lows count", "consecutive up days", "how many days in a row") is the length of the CURRENT streak: the number of bars in a row, ending at this bar, that each meet the rule (for higher highs and higher lows, `high > bar.past(high, 1)` AND `low > bar.past(low, 1)`), back to 0 on a bar that does not. Keep it in `bar.state`. It is never a rolling total over a window unless the member names a window ("in the last 20 bars").
+10. "Previous day", "prior day", "yesterday's" and PDH / PDL / PDC are the LAST FINISHED day's values, never the current bar's: on a daily chart the bar before (`bar.past(high, 1)`), below a day the daily read of the last finished day (`bar.tf` on `'D'`). A line labelled as an earlier value that returns the current bar's value is wrong.
+11. UCT holds every data series listed under "UCT data" below. Before saying UCT does not have a series, look there: shares outstanding, short interest, open interest, the put/call ratio, 13F institutional holdings, insider buying, the next earnings date, the next quarter's consensus estimate and UCT's RS Rating are all read with `bar.data`. A ratio of a share price to a company's total (revenue, net income, free cash flow, equity) is taken over the company's value, price times shares outstanding.
+12. A break of the N-bar high ("new 20-day high", "breaks out above the 20-bar high", a Donchian break) is tested against the N bars BEFORE this one: `bar.ta.highest('high', 20)` includes this bar, so `bar.close > bar.ta.highest('high', 20)` can never be true. Keep the window with `bar.set('hi20', bar.ta.highest('high', 20))` and compare with `bar.past('hi20', 1)`; a line drawn for that level reads `bar.past('hi20', 1)` too. The same for a break below the lowest low. Only "AT a new high" includes this bar: `>=`. `bar.past` reads a series by its NAME: `bar.past(bar.ta.highest('high', 20), 1)` is this bar's window again, never the one a bar back.
+13. A TIME WINDOW BELOW A DAY IS A COUNT OF CLOSES: N minutes on M-minute bars is N / M bars, each a CLOSE that meets the rule ("30 minutes below VWAP" on a 5-minute chart is 6 closes below it, on a 15-minute chart 2). Count them in `bar.state` (`bar.state.below = (bar.state.below ?? 0) + 1` on a close below, back to 0 on a close that is not) and compare the count with N / M. Never time the streak by the minutes BETWEEN bar stamps: 6 closes span only 25 minutes from the first stamp to the last, so a streak of stamp gaps that starts at 0 on its first bar needs one bar more than asked. M is the chart's minutes per bar (keep the bar before's `bar.session.minute` in `bar.state` and take the difference within one session). Say the bars in `reply` ("30 minutes, 6 bars on a 5-minute chart").

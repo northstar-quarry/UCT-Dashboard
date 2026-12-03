@@ -260,7 +260,7 @@ class SideFeeds:
         if p is None or p <= 0:
             return
         try:
-            hl_ok = trade_conditions.classify(trade.get("c"))[0]
+            hl_ok = trade_conditions.classify3(trade.get("c"), ts_ms=trade.get("t"))[0]
         except Exception:  # noqa: BLE001 - nhnl_live: an unknown classification counts
             hl_ok = True
         if not hl_ok:

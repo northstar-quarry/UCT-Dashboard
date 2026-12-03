@@ -37,7 +37,7 @@ registerStrategyBrokerGate(strategyBrokerEnabled)
 import { PINE_RECURRENCE_ORIGIN, validateUserDefinitions } from '../../engine/nativeRegistry'
 // ⭐ e95 unit 2b — the document a member's chart draws until a knob is moved (the install and the up-front gates read it)
 import { defaultBoundDocument } from '../../engine/astColumns.js'
-import { checkBudget } from '../../engine/ast/budget'
+import { checkBudget, documentBudget } from '../../engine/ast/budget'
 import { pineNaConditionIsFalse } from '../../engine/ast/interpret'
 import { probeRuntimeProgram, probeObjectRuntime, runtimeVersionStamp, colourInputsTheRunReads, libraryPinsOf, withMemberDoorClock } from '../../engine/runtime/runtimeColumns'
 import { requestTargetsUnservable } from '../../engine/runtime/requestSupply'
@@ -2166,7 +2166,7 @@ export function hostInstallRefusalOf(doc, rows = []) {
   const boundTreeOf = (key) => (key === null ? atDefaults.compute.ast : atDefaults.compute.trees[key])
   for (const [key] of trees) {
     let b = null
-    try { b = checkBudget(boundTreeOf(key), doc.compute.budget) } catch { b = null }
+    try { b = checkBudget(boundTreeOf(key), documentBudget(doc.compute)) } catch { b = null }
     if (!b || b.ok || !BUDGET_PLAIN[b.guard]) continue
     const capKey = BUDGET_CAP_OF[b.guard]
     const row = (rows || []).find((r) => r && r.key === key) || (key === null ? (rows || [])[0] : null)

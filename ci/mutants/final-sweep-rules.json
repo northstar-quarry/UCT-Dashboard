@@ -1,0 +1,141 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-02 final prod sweep, the door's rules for T242 (a member's own stop that starts and restarts on an event is theirs; the standard stop built in its place is refused and handed to the script lane), T237 / T088 (Minervini's Trend Template and MarketSmith's Ants are house terms built as published, a change that leaves out one of their numbers is refused), and T237's silent repair (a change is never shown with no reply; a built-in read says where its history begins). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "FR-1",
+      "mutant": "the member's stop re-seeded on their event is refused again",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if variant and _reseeds_on_event(body):\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T242s_stop_restarted",
+      "expectRed": "test_THE_FINDING_T242s_stop_restarted"
+    },
+    {
+      "id": "FR-2",
+      "mutant": "the standard stop built in place of the member's is no longer named as that",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if variant and _resets_on_self(body):\n                # a WORDING gate (what the member's words name): on the last attempt the standard stop ships, saying\n",
+      "to": "            if False:\n                # a WORDING gate (what the member's words name): on the last attempt the standard stop ships, saying\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_standard_stop_built_in_place",
+      "expectRed": "test_THE_FINDING_the_standard_stop_built_in_place"
+    },
+    {
+      "id": "FR-3",
+      "mutant": "the variant repair is dropped for the standard one",
+      "file": "api/services/definition_conversation.py",
+      "from": "_variant_stop_repair(where, event, own, chart) if variant else\n                               _standard_stop_repair(where, message))",
+      "to": "_standard_stop_repair(where, message))",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_ratchet_that_neither_restarts",
+      "expectRed": "test_THE_FINDING_a_ratchet_that_neither_restarts"
+    },
+    {
+      "id": "FR-4",
+      "mutant": "the first bar is read as an event",
+      "file": "api/services/definition_conversation.py",
+      "from": "if any(n.get(\"type\") == \"series\" and n.get(\"name\") in (\"isfirst\", \"barindex\") for n in _walk(cond)):",
+      "to": "if False:",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_condition_that_reads_the_first_bar",
+      "expectRed": "test_CONTROL_a_condition_that_reads_the_first_bar"
+    },
+    {
+      "id": "FR-5",
+      "mutant": "a last answer refused for dropping the member's stop no longer goes to the script lane",
+      "file": "api/services/definition_conversation.py",
+      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})",
+      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE})",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_LANE_a_last_answer",
+      "expectRed": "test_THE_LANE_a_last_answer"
+    },
+    {
+      "id": "FR-6",
+      "mutant": "a published rule's dropped number passes",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if dropped:\n            said = ",
+      "to": "        if False:\n            said = ",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_T237s_template",
+      "expectRed": "test_THE_FINDING_T237s_template"
+    },
+    {
+      "id": "FR-7",
+      "mutant": "the house-rule gate is never called at the door",
+      "file": "api/services/definition_conversation.py",
+      "from": "              (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),\n",
+      "to": "              (check_unit_scales,), (check_rolling_base,),\n",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_T237",
+      "expectRed": "test_AT_THE_DOOR_T237"
+    },
+    {
+      "id": "FR-8",
+      "mutant": "a member's own number for the term is overruled",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if house_terms.own_number(t, message):\n            continue\n        trees",
+      "to": "        trees",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_member_who_gives_their_own_number",
+      "expectRed": "test_CONTROL_a_member_who_gives_their_own_number"
+    },
+    {
+      "id": "FR-9",
+      "mutant": "a fraction written another way is read as a dropped number",
+      "file": "api/services/trader_terms.py",
+      "from": "    return {round(x, 6) for x in (v, v - 1, 1 - v, v * 100, (v - 1) * 100, (1 - v) * 100)}",
+      "to": "    return {round(v, 6)}",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_fraction_written_another_way",
+      "expectRed": "test_CONTROL_a_fraction_written_another_way"
+    },
+    {
+      "id": "FR-10",
+      "mutant": "every term is held to its numbers, whatever its source",
+      "file": "api/services/trader_terms.py",
+      "from": "    if (t.get(\"source\") or {}).get(\"kind\") != PUBLISHED:\n        return []\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_CONTROL_a_term_from_any_other_source",
+      "expectRed": "test_CONTROL_a_term_from_any_other_source"
+    },
+    {
+      "id": "FR-11",
+      "mutant": "Minervini's 30% above the low is UCT's 25%",
+      "file": "api/services/trader_terms.py",
+      "from": "\"above_low\": 1.3,",
+      "to": "\"above_low\": 1.25,",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_TERMS_the_trend_template",
+      "expectRed": "test_THE_TERMS_the_trend_template"
+    },
+    {
+      "id": "FR-12",
+      "mutant": "the Ants count every close, not the up closes",
+      "file": "api/services/trader_terms.py",
+      "from": "    up = _op(\"?:\", _op(\">\", _s(\"close\"), _back(1, _s(\"close\"))), _n(1), _n(0))",
+      "to": "    up = _n(1)",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_TERMS_the_trend_template",
+      "expectRed": "test_THE_TERMS_the_trend_template"
+    },
+    {
+      "id": "FR-13",
+      "mutant": "a change with an empty reply is shown silent",
+      "file": "api/services/definition_conversation.py",
+      "from": "        candidate, replied = mend_empty_reply(candidate)",
+      "to": "        replied = False",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_T237",
+      "expectRed": "test_AT_THE_DOOR_T237"
+    },
+    {
+      "id": "FR-14",
+      "mutant": "a reply already written is overwritten",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not ops or not isinstance(reply, str) or reply.strip():",
+      "to": "        if not ops or not isinstance(reply, str):",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_MEND_a_change_with_an_empty_reply",
+      "expectRed": "test_THE_MEND_a_change_with_an_empty_reply"
+    },
+    {
+      "id": "FR-15",
+      "mutant": "a built-in read's history is not said",
+      "file": "api/services/definition_conversation.py",
+      "from": "                             + (f\"; its {begins}\" if begins else \"\") + \". \"",
+      "to": "                             + \". \"",
+      "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_NOTE_the_rs_rating_read",
+      "expectRed": "test_THE_NOTE_the_rs_rating_read"
+    }
+  ]
+}

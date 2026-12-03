@@ -60,6 +60,26 @@ _b0_minutes: dict[str, dict[int, tuple]] = {}
 _b0_dirty: set[str] = set()
 #: Buckets carried by the flush in flight (not prunable until it is acknowledged).
 _inflight: set[tuple[str, int]] = set()
+
+# ── PR B (2026-11-30 open: +2,659 late rows) ─────────────────────────────────────────────────────────────────────────
+#: The flush's HTTP read timeout. ⛔ ABOVE the bars-api follower's own forward to its leader
+#: (bars_api_roles.FORWARD_TIMEOUT_S, 15 s): at 10 s a push the leader was still applying was given up here, merged
+#: into the next one and sent again, so slow pushes grew and the same rows were applied twice.
+FLUSH_TIMEOUT_S = float(os.environ.get("BARS_LIVE_FLUSH_TIMEOUT_S", "20"))
+#: At most this many 5m rows per push, the NEWEST buckets first; the rest stay dirty for the next push. A backlog
+#: drains in bounded pushes instead of one that outgrows every timeout. A capped push carries no watermark: the
+#: proof advances only with a push that carried every dirty row (`complete`).
+PUSH_MAX_ROWS = int(os.environ.get("BARS_LIVE_PUSH_MAX_ROWS", "12000") or 12000)
+#: The push not yet acknowledged, re-sent BYTE FOR BYTE with its own (epoch, seq) until the tier answers it, so the
+#: tier can answer a push it already applied as a duplicate instead of applying it again.
+_pending: Optional[dict] = None
+#: ⛔ A push's `seq` is its OWN: one per payload built, never reused for different rows (review of #3490, F1). It was
+#: the acknowledged count + 1, so after an applied push whose answer was lost and whose resend was refused (4xx), the
+#: next push carried other rows under the applied seq and the tier answered it as a duplicate: nothing written, the
+#: rows acknowledged anyway. `acked` (the epoch's acknowledged pushes) tells the tier about a missed start instead.
+_send_seq = 0
+#: A capped push keeps this share of its rows for the OLDEST dirty buckets, so a long backlog cannot starve them.
+PUSH_OLDEST_SHARE = 0.1
 #: Successful flushes in the current epoch (the tier uses it to spot a missed start).
 _epoch_flushes: int = 0
 _watermark_ms: int = 0
@@ -97,7 +117,8 @@ def resync(now_ms: Optional[int] = None) -> None:
 
 
 def _new_epoch(now_ms: Optional[int], carry: bool) -> None:
-    global _epoch_ms, _first_full_bucket_s, _b0_bucket_s, _epoch_flushes
+    global _epoch_ms, _first_full_bucket_s, _b0_bucket_s, _epoch_flushes, _send_seq
+    _send_seq = 0
     now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
     b0 = (now_ms // 1000) // BUCKET_S * BUCKET_S
     carried: dict[str, dict[int, tuple]] = {}
@@ -204,16 +225,29 @@ def bucket_row(sym: str, bucket: int) -> Optional[list]:
             min(m[2] for m in ordered), ordered[-1][3], sum(m[4] for m in ordered)]
 
 
-def take_payload() -> dict:
+def take_payload(max_rows: Optional[int] = None) -> dict:
+    """The next push: every dirty bucket, at most `max_rows` (PUSH_MAX_ROWS) of them, the newest first. A push that
+    left any behind is not `complete` and carries no watermark."""
+    global _send_seq
+    cap = PUSH_MAX_ROWS if max_rows is None else max_rows
+    ordered = sorted(_dirty, key=lambda k: (-k[1], k[0]))
+    if cap and cap > 0 and len(ordered) > cap:
+        oldest = int(cap * PUSH_OLDEST_SHARE)
+        dirty = ordered[:cap - oldest] + (ordered[-oldest:] if oldest else [])
+    else:
+        dirty = ordered
+    complete = len(dirty) == len(ordered)
+    _send_seq += 1
     rows = []
-    dirty = list(_dirty)
     for sym, bucket in dirty:
         r = bucket_row(sym, bucket)
         if r is not None:
             rows.append(r)
     _inflight.clear()
-    _inflight.update(_dirty)
-    _dirty.clear()
+    _inflight.update(dirty)
+    _dirty.difference_update(dirty)
+    if not complete:
+        _stats["capped_pushes"] = _stats.get("capped_pushes", 0) + 1
     minutes = []
     b0_syms = list(_b0_dirty)
     for sym in b0_syms:
@@ -222,11 +256,16 @@ def take_payload() -> dict:
     _b0_dirty.clear()
     payload = {
         "epoch_ms": _epoch_ms,
-        "seq": _epoch_flushes + 1,
+        "seq": _send_seq,
+        "acked": _epoch_flushes,
         "first_full_bucket_ms": None if _first_full_bucket_s is None else _first_full_bucket_s * 1000,
-        "watermark_ms": _watermark_ms or None,
+        # ⛔ The proof's watermark only with a push that carried every dirty row (a capped one left buckets behind).
+        "watermark_ms": (_watermark_ms or None) if complete else None,
         "rows": rows,
         "minutes": minutes,
+        # This forwarder re-sends an unacknowledged push AS IS (`_pending`), so the tier may answer a repeat of an
+        # (epoch, seq) it applied as a duplicate. An older forwarder (no key) merges after a failure: never deduped.
+        "resend_as_is": True,
     }
     if enabled_1m():
         payload["m1"] = m1_rows(dirty, b0_syms)
@@ -319,6 +358,47 @@ def _note_flush_ok(elapsed_s: float, payload: dict, now: Optional[float] = None)
     run.update(n=0, since=None, logged_at=None, unlogged=0)
 
 
+def next_payload() -> Optional[dict]:
+    """The push to send now: the unacknowledged one again (same epoch and seq, same rows), else a new one. A pending
+    push of an older epoch is dropped (the new epoch's tier repairs the old one's gap itself)."""
+    global _pending
+    if _epoch_ms is None:
+        return None
+    if _pending is not None and _pending.get("epoch_ms") != _epoch_ms:
+        _pending = None
+        _inflight.clear()
+    if _pending is not None:
+        _stats["resends"] = _stats.get("resends", 0) + 1
+        return _pending
+    return take_payload()
+
+
+def push_failed(payload: dict, status: Optional[int] = None) -> None:
+    """The push was not acknowledged. A server error or no answer: it is kept and sent again AS IS (the tier may have
+    applied it; the same (epoch, seq) lets it say so). A 4xx would refuse the same bytes forever: its rows go back to
+    the dirty set and ride the next push, as before."""
+    global _pending
+    if status is not None and 400 <= status < 500 and status not in (408, 409, 429):
+        _pending = None
+        requeue(payload)
+        return
+    _pending = payload
+
+
+def push_answered(payload: dict, reply: Optional[dict]) -> bool:
+    """The tier answered 2xx. True = acknowledged (applied now, or a duplicate of one it applied); False = it is
+    still applying that very push (`in_progress`): keep it and ask again."""
+    global _pending
+    if isinstance(reply, dict) and reply.get("in_progress"):
+        _pending = payload
+        return False
+    _pending = None
+    if isinstance(reply, dict) and reply.get("duplicate"):
+        _stats["duplicates_acked"] = _stats.get("duplicates_acked", 0) + 1
+    flushed(payload, reply)
+    return True
+
+
 async def _flush_loop() -> None:
     import httpx
     from api.bars_auth import bars_service_headers
@@ -327,12 +407,12 @@ async def _flush_loop() -> None:
         _log.warning("[bars-live-ingest] BARS_ORIGIN_URL unset; universe bars not forwarded")
         return
     url = f"{origin}/internal/live-bars"
-    async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(FLUSH_TIMEOUT_S, connect=3.0)) as client:
         while True:
             await asyncio.sleep(FLUSH_S)
-            if _epoch_ms is None:
+            payload = next_payload()
+            if payload is None:
                 continue
-            payload = take_payload()
             t_post = time.monotonic()
             try:
                 if "m1" in payload:
@@ -352,12 +432,13 @@ async def _flush_loop() -> None:
                     reply = None
             except Exception as e:  # noqa: BLE001
                 _stats["flush_errors"] += 1
-                # Re-queue: the buckets are still held, so the next flush resends them.
-                requeue(payload)
+                # Kept and sent again as is (push_failed): never merged into a new push.
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                push_failed(payload, status)
                 _note_flush_failure(e, time.monotonic() - t_post, payload)
                 continue
             _note_flush_ok(time.monotonic() - t_post, payload)
-            flushed(payload, reply)
+            push_answered(payload, reply)
 
 
 def start_flusher(loop: asyncio.AbstractEventLoop) -> None:
@@ -388,7 +469,9 @@ def status() -> dict:
 
 
 def _reset_for_tests() -> None:
-    global _epoch_ms, _first_full_bucket_s, _watermark_ms, _b0_bucket_s, _epoch_flushes
+    global _epoch_ms, _first_full_bucket_s, _watermark_ms, _b0_bucket_s, _epoch_flushes, _pending, _send_seq
+    _pending = None
+    _send_seq = 0
     _epoch_ms = _first_full_bucket_s = _b0_bucket_s = None
     _watermark_ms = 0
     _epoch_flushes = 0

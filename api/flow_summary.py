@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 import anyio
 
 from api.flow_admin_auth import require_flow_user
+from api.services import jobs_split
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -337,6 +338,11 @@ def _latest_date(conn, source: str = "stocks"):
     return dated[0][0]
 
 
+#: The flow columns `compute_top_conviction` reads: the board's projection (and nothing else reads these rows).
+_BOARD_COLUMNS = ("Symbol", "Type", "CallPut", "Side", "Strike", "Spot", "Premium", "Volume", "Color",
+                  "ExpirationDate", "Dte", "MktCap", "Sector", "ER")
+
+
 def _fetch_latest_rows(source: str = "stocks") -> tuple[str | None, list[dict]]:
     if not os.path.exists(DB_PATH):
         return None, []
@@ -351,8 +357,11 @@ def _fetch_latest_rows(source: str = "stocks") -> tuple[str | None, list[dict]]:
         # compute_top_conviction keeps — a row it would keep (is_swp/is_blk and
         # not is_ml) always matches this LIKE, so output is unchanged (verified
         # identical live 2026-07-23); Python remains the final authority.
+        # ⭐ (2026-11-30) ONLY the columns `compute_top_conviction` reads (`_BOARD_COLUMNS`, held to its `r.get(...)`
+        # keys by tests/test_flow_board_columns.py): measured on web's leader, building a dict of all 28 columns per
+        # row ran every sample, holding the GIL that member requests wait on. Same rows, same board.
         cur = conn.execute(
-            "SELECT * FROM flow WHERE source = ? AND CreatedDate = ? "
+            f"SELECT {', '.join(_BOARD_COLUMNS)} FROM flow WHERE source = ? AND CreatedDate = ? "
             "AND (UPPER(Type) LIKE '%SW%' OR UPPER(Type) LIKE '%BL%') "
             "AND UPPER(Type) NOT LIKE 'ML/%'",
             (source, latest),
@@ -380,15 +389,22 @@ def _compute_board() -> tuple:
 
 
 def _persist_board(board: tuple) -> None:
-    """Best-effort write of the board to disk so a fresh process starts warm."""
+    """Best-effort write of the board to disk so a fresh process starts warm.
+
+    ⛔ A temp name of this process's own (review of #3484, G2): the board has more than one writer (the jobs process,
+    the leader's fallback, a process still running the old warmer), and two writers sharing one `.tmp` interleave
+    into a torn file that os.replace then publishes. Each writer replaces the board with a whole file of its own."""
+    tmp = f"{_BOARD_FILE}.tmp-{os.getpid()}"
     try:
         _at, latest, items = board
-        tmp = _BOARD_FILE + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"at": _at, "date": latest, "items": items}, f)
         os.replace(tmp, _BOARD_FILE)
     except Exception:
-        pass
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def _load_board_from_disk() -> tuple | None:
@@ -441,6 +457,36 @@ def _kick_background_refresh() -> None:
     threading.Thread(target=_bg, daemon=True, name="flow-conviction-refresh").start()
 
 
+#: The jobs move-out, stage 2 (api/services/jobs_split.py): the warmer's task name in WEB_JOBS_MOVED.
+JOB_NAME = "flow_conviction_refresh"
+#: While the jobs process produces the board, a reader computes it itself only once the persisted board is this old
+#: (the producer refreshes every 45 s; 180 s = it missed three): never a dead tile, never a second producer otherwise.
+PRODUCER_STALE_S = 180
+_disk_seen_mtime = 0.0
+
+
+def _is_follower() -> bool:
+    from api.services import web_roles
+    return web_roles.is_follower()
+
+
+def _disk_board_if_newer(board: tuple | None) -> tuple | None:
+    """The persisted board, when the file changed since last read and it is newer than `board` (one stat per call;
+    the JSON is parsed only when the producer wrote a new one)."""
+    global _disk_seen_mtime
+    try:
+        mtime = os.path.getmtime(_BOARD_FILE)
+    except OSError:
+        return None
+    if mtime == _disk_seen_mtime:
+        return None
+    disk = _load_board_from_disk()
+    if disk is None:
+        return None
+    _disk_seen_mtime = mtime
+    return disk if board is None or disk[0] > board[0] else None
+
+
 def get_top_conviction(limit: int = 10) -> dict:
     """Per-ticker conviction board sliced to `limit`. Computes the full board at
     most once per _BOARD_TTL, single-flight, stale-while-revalidate, disk-backed
@@ -453,6 +499,19 @@ def get_top_conviction(limit: int = 10) -> dict:
     # Fresh in-memory board — slice + return.
     if board and now - board[0] < _BOARD_TTL:
         return _slice_board(board, limit)
+
+    # The jobs process produces the board (WEB_JOBS_MOVED): read what it persisted; compute here only if it went
+    # quiet for PRODUCER_STALE_S (then the steps below run exactly as before).
+    if not jobs_split.produces_here(JOB_NAME):
+        disk = _disk_board_if_newer(board)
+        if disk is not None:
+            with _BOARD_LOCK:
+                _BOARD = disk
+            board = disk
+        # Only the leader falls back to computing: a follower serves the board it has, however old (review of
+        # #3484), so a quiet producer costs one compute on the pod, not one per process.
+        if board and (now - board[0] < PRODUCER_STALE_S or _is_follower()):
+            return _slice_board(board, limit)
 
     # Stale in-memory board — serve it NOW, refresh in the background.
     if board:
@@ -526,5 +585,13 @@ def _start_cache_warmer() -> None:
                      name="flow-conviction-warmer").start()
 
 
-if os.environ.get("FLOW_CONVICTION_WARMER", "1") != "0":
-    _start_cache_warmer()
+def start_warmer_if_enabled() -> None:
+    """The warmer, unless FLOW_CONVICTION_WARMER=0 (the jobs process's starter, and the leader's on a hand-back)."""
+    if os.environ.get("FLOW_CONVICTION_WARMER", "1") != "0":
+        _start_cache_warmer()
+
+
+# Where the warmer runs: here unless the jobs process took it (WEB_JOBS_MOVED); the leader starts it on a hand-back.
+jobs_split.on_handback(JOB_NAME, start_warmer_if_enabled)
+if jobs_split.produces_here(JOB_NAME):
+    start_warmer_if_enabled()

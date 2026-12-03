@@ -4,8 +4,10 @@
 //       1366 px, Safari: no memory report; review of #2911, M1); no matchMedia and no report: no board
 //   KD2 the order: storage ('0' is the opt-out, '1' / '2' a choice) over the build's VITE_BOARD_KEEPALIVE over the
 //       device's default, which is the LAYER mode
+//   KD3 (2026-11-30) the Charts ROUTE keep follows the same device rule: a device the board keep-alive refuses keeps no
+//       route; storage '0' opts out; the keep-alive off turns it off
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { boardKeepAliveMode, deviceCanKeepBoard, KEEPALIVE_MIN_DEVICE_GB, BOARD_KEEPALIVE_KEY } from './boardKeepAlive'
+import { boardKeepAliveMode, deviceCanKeepBoard, chartsRouteKeepOn, CHARTS_ROUTE_KEEP_KEY, KEEPALIVE_MIN_DEVICE_GB, BOARD_KEEPALIVE_KEY } from './boardKeepAlive'
 
 // a media query answer for a window `width` px wide with a `coarse` (or fine) pointer: each comma-separated part is OR-ed
 const mq = (narrow, coarse = false) => (q) => ({
@@ -45,20 +47,32 @@ describe('the board keep-alive default', () => {
 //   KD3 under 8 GB (or no report) one; 8-15 GB two; 16 GB or more four; the desktop app four; storage `uct.boardKeepAlive.k`
 //       (1..8) over everything
 describe('the kept-board limit', () => {
-  it('KD3 K by device memory, the desktop app, and the storage override', async () => {
-    const { keptBoardLimit, BOARD_KEEP_K_KEY, KEPT_BOARDS_MAX } = await import('./boardKeepAlive')
-    expect(keptBoardLimit({}, false), 'no memory report').toBe(1)
-    expect(keptBoardLimit({ deviceMemory: 4 }, false)).toBe(1)
-    expect(keptBoardLimit({ deviceMemory: 7.9 }, false)).toBe(1)
-    expect(keptBoardLimit({ deviceMemory: 8 }, false), 'an 8 GB device (Chromium reports at most 8)').toBe(2)
-    expect(keptBoardLimit({ deviceMemory: 15 }, false)).toBe(2)
-    expect(keptBoardLimit({ deviceMemory: 16 }, false)).toBe(4)
-    expect(keptBoardLimit({ deviceMemory: 2 }, true), 'the desktop app').toBe(4)
+  it('KD3 K is one on every tier, the desktop app included (2026-12-03); the storage override still works', async () => {
+    const { keptBoardLimit, BOARD_KEEP_K_KEY, KEPT_BOARDS_MAX, KEPT_BOARDS_DEFAULT } = await import('./boardKeepAlive')
+    expect(KEPT_BOARDS_DEFAULT).toBe(1)
+    // the old tiers' arguments are ignored: 16 GB, an 8 GB device, the desktop app
+    expect(keptBoardLimit({ deviceMemory: 16 }, false)).toBe(1)
+    expect(keptBoardLimit({ deviceMemory: 8 }, false)).toBe(1)
+    expect(keptBoardLimit({ deviceMemory: 2 }, true), 'the desktop app').toBe(1)
+    expect(keptBoardLimit(), 'no arguments').toBe(1)
     localStorage.setItem(BOARD_KEEP_K_KEY, '3')
-    expect(keptBoardLimit({ deviceMemory: 2 }, false), 'the storage choice').toBe(3)
+    expect(keptBoardLimit(), 'the storage choice').toBe(3)
     localStorage.setItem(BOARD_KEEP_K_KEY, '99')
-    expect(keptBoardLimit({}, false)).toBe(KEPT_BOARDS_MAX)
+    expect(keptBoardLimit()).toBe(KEPT_BOARDS_MAX)
     localStorage.setItem(BOARD_KEEP_K_KEY, 'x')
-    expect(keptBoardLimit({ deviceMemory: 8 }, false), 'a bad value is no choice').toBe(2)
+    expect(keptBoardLimit(), 'a bad value is no choice').toBe(1)
+  })
+
+  it('KD3 the route keep follows the device rule', () => {
+    localStorage.setItem(BOARD_KEEPALIVE_KEY, '2')
+    expect(chartsRouteKeepOn({ deviceMemory: 8 }, mq(false)), 'NON-VACUITY: a desktop keeps the route').toBe(true)
+    expect(chartsRouteKeepOn({ deviceMemory: KEEPALIVE_MIN_DEVICE_GB }, mq(false))).toBe(true)
+    expect(chartsRouteKeepOn({ deviceMemory: KEEPALIVE_MIN_DEVICE_GB / 2 }, mq(false)), 'a small device kept the route').toBe(false)
+    expect(chartsRouteKeepOn({}, mq(true)), 'the touch tier kept the route').toBe(false)
+    localStorage.setItem(CHARTS_ROUTE_KEEP_KEY, '0')
+    expect(chartsRouteKeepOn({ deviceMemory: 8 }, mq(false)), 'the opt-out').toBe(false)
+    localStorage.removeItem(CHARTS_ROUTE_KEEP_KEY)
+    localStorage.setItem(BOARD_KEEPALIVE_KEY, '0')
+    expect(chartsRouteKeepOn({ deviceMemory: 8 }, mq(false)), 'the keep-alive off').toBe(false)
   })
 })

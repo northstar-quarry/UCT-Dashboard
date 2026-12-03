@@ -276,6 +276,29 @@ def put_bytes(key: str, data: bytes, content_type: str) -> bool:
         return False
 
 
+def list_keys(prefix: str, limit: int = 1000) -> list:
+    """The object keys under ``prefix`` (at most ``limit``, oldest listing order R2 gives), or [] when R2 is not
+    configured or the listing fails. Never raises. (The econ service reads the FRED demand markers this way.)"""
+    cl = _client()
+    if not cl or not prefix:
+        return []
+    out: list = []
+    token = None
+    try:
+        while len(out) < limit:
+            kw = {"Bucket": _bucket(), "Prefix": prefix, "MaxKeys": min(1000, limit - len(out))}
+            if token:
+                kw["ContinuationToken"] = token
+            resp = cl.list_objects_v2(**kw)
+            out += [o["Key"] for o in (resp.get("Contents") or []) if o.get("Key")]
+            token = resp.get("NextContinuationToken")
+            if not resp.get("IsTruncated") or not token:
+                break
+    except Exception:
+        return out[:limit]
+    return out[:limit]
+
+
 def get_bytes(key: str) -> Optional[bytes]:
     """Download an R2 object's bytes, or None (missing / unconfigured / error).
     Never raises — the caller decides how to degrade on a miss."""
@@ -1454,6 +1477,43 @@ def get_hotset() -> list:
     return []
 
 
+# The members' tracked symbols (watchlists + tags), published by WEB (its auth.db is the live one) for the worker,
+# whose own auth.db is a stale copy (api/services/member_list.py, 2026-12-01).
+_MEMBER_LISTS_KEY = "member_lists.json"
+
+
+def put_member_lists(symbols: list) -> bool:
+    """Publish the members' tracked symbols to R2 ({symbols, at, n}). Best-effort."""
+    client = _client()
+    bucket = _bucket()
+    if not (client and bucket) or not symbols:
+        return False
+    try:
+        syms = sorted({str(t).upper() for t in symbols if t})
+        body = json.dumps({"symbols": syms, "at": time.time(), "n": len(syms)}).encode()
+        client.put_object(Bucket=bucket, Key=_MEMBER_LISTS_KEY, Body=body, ContentType="application/json")
+        return True
+    except Exception as e:
+        logger.warning(f"[data_sync] put_member_lists failed (non-fatal): {e}")
+        return False
+
+
+def get_member_lists() -> Optional[dict]:
+    """The published member list ({symbols, at, n}), or None when R2 cannot answer (never an empty list as an answer)."""
+    client = _client()
+    bucket = _bucket()
+    if not (client and bucket):
+        return None
+    try:
+        resp = client.get_object(Bucket=bucket, Key=_MEMBER_LISTS_KEY)
+        data = json.loads(resp["Body"].read())
+        if isinstance(data, dict) and isinstance(data.get("symbols"), list):
+            return data
+    except Exception:
+        pass
+    return None
+
+
 def sync_if_newer() -> Optional[str]:
     """Pull latest snapshot from remote IF it's newer than what we have locally.
 
@@ -1599,6 +1659,11 @@ def _list_snapshot_ts_desc() -> list[str]:
 #     the intraday split heal exists to remove.
 # Pairs are merged in CHUNKS, each its own short `BEGIN IMMEDIATE` transaction, with
 # the lock hold time measured and logged (merge start / end, max + total lock ms).
+
+def _rth():
+    from api.services import rth_write_budget
+    return rth_write_budget
+
 
 _MERGE_INTRADAY_TFS = ("1", "5", "15", "30", "60")
 _MERGE_CHUNK_PAIRS = max(1, int(os.environ.get("DATA_SYNC_MERGE_CHUNK_PAIRS", "200")))
@@ -2049,6 +2114,7 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                         + (f" ({skipped} unchanged since the last delta, skipped)" if record_fp else ""))
             added = corrected = chunks = 0
             max_lock = total_lock = 0.0
+            rested = 0.0
             size = _MERGE_CHUNK_PAIRS
             i = 0
             note = False        # series_meta seen (fingerprint revs can be read)
@@ -2086,14 +2152,24 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
                 total_lock += held
                 chunks += 1
                 i += len(chunk)
-                if held > _MERGE_CHUNK_BUDGET_S and size > 1:
+                # ⭐ In the regular session the merge holds each chunk for less and rests longer between them
+                # (rth_write_budget, 2026-11-30: the 14:39 ET merge held the write lock 76 s of a 141 s run while live
+                # pushes and member reads waited); outside it, exactly as before.
+                _budget = _rth().merge_chunk_budget_s(_MERGE_CHUNK_BUDGET_S)
+                if held > _budget and size > 1:
                     size = max(1, size // 2)     # adapt: shorter holds next time
+                elif _rth().in_session() and held < _budget / 2 and size < _MERGE_CHUNK_PAIRS:
+                    # ...and, in session only, back up once chunks are quick again (review of #3461, F1): one heavy pair
+                    # must not pin the rest of the run at one pair per chunk. Off session: exactly as before.
+                    size = min(_MERGE_CHUNK_PAIRS, size * 2)
                 # Rest as long as the chunk held the lock (capped): a writer waiting in
                 # SQLite's busy handler gets it (see _MERGE_YIELD_MAX_S). Not in a store
                 # adoption's locked pass (`deadline`): its caller holds the write lock, so
                 # nobody could use the gap and the pass would only burn its budget.
                 if i < len(pairs):
-                    time.sleep(0 if deadline is not None else min(held, _MERGE_YIELD_MAX_S))
+                    _nap = 0 if deadline is not None else _rth().merge_rest(held, _MERGE_YIELD_MAX_S, rested_s=rested)
+                    rested += _nap
+                    time.sleep(_nap)
             if record_fp:
                 # Only after every chunk committed: a merge that raised records nothing,
                 # so its pairs are merged again next time.

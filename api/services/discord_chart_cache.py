@@ -31,6 +31,8 @@ this trades latency for an OOM.
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
+import json
 import os
 import threading
 import time
@@ -83,6 +85,121 @@ def clear() -> None:
         _entries.clear()
         _inflight.clear()
         _results.clear()
+    d = _disk_dir()
+    if d and os.path.isdir(d):
+        for f in os.listdir(d):
+            try:
+                os.remove(os.path.join(d, f))
+            except OSError:
+                pass
+
+
+# ⭐ THE RENDERS ON THE VOLUME (2026-12-01). The hot-chart warm (`discord_chart_warm`) moves to web's non-serving jobs
+# process (jobs_split), but the slash command that serves its renders runs on the leader. So every stored render is
+# ALSO written to <DATA_DIR>/discord_chart_cache/ (PNG first, then its meta, each temp + os.replace; the meta names
+# the key, the filename and the WALL-clock expiry of the same TTL), and a memory miss reads it there. Byte-bounded
+# (_DISK_MAX_BYTES, oldest file first). Off with DISCORD_CHART_DISK_CACHE=0 or without a volume; under pytest only a
+# test's own DATA_DIR is used.
+_DISK_MAX_BYTES = int(os.environ.get("DISCORD_CHART_DISK_BYTES", str(96 * 1024 * 1024)))
+
+
+def _disk_dir():
+    if os.environ.get("DISCORD_CHART_DISK_CACHE", "1") == "0":
+        return None
+    base = os.environ.get("DATA_DIR")
+    if not base:
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return None
+        base = "/data"
+    if not os.path.isdir(base):
+        return None
+    return os.path.join(base, "discord_chart_cache")
+
+
+def _disk_name(key: str) -> str:
+    return hashlib.sha1(key.encode("utf-8")).hexdigest()
+
+
+def _atomic_write(path: str, data: bytes) -> None:
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+
+
+def _disk_put(key: str, png: bytes, filename: str, ttl_s: int) -> None:
+    d = _disk_dir()
+    if not d:
+        return
+    try:
+        os.makedirs(d, exist_ok=True)
+        base = os.path.join(d, _disk_name(key))
+        now_w = time.time()
+        _atomic_write(base + ".png", png)
+        _atomic_write(base + ".json", json.dumps({"key": key, "filename": filename, "ttl": int(ttl_s),
+                                                  "stored": now_w, "expires": now_w + int(ttl_s),
+                                                  "bytes": len(png)}).encode("utf-8"))
+        _disk_bound(d, keep=base + ".png")
+    except Exception:  # noqa: BLE001 - the memory copy already serves this process
+        pass
+
+
+def _disk_bound(d: str, keep: str | None = None) -> None:
+    files = []
+    total = 0
+    for f in os.listdir(d):
+        if not f.endswith(".png"):
+            continue
+        p = os.path.join(d, f)
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        files.append((st.st_mtime_ns, p, st.st_size))
+        total += st.st_size
+    if total <= _DISK_MAX_BYTES:
+        return
+    for _mt, p, size in sorted(files):                 # oldest first; never the render just written
+        if p == keep:
+            continue
+        for q in (p, p[:-4] + ".json"):
+            try:
+                os.remove(q)
+            except OSError:
+                pass
+        total -= size
+        if total <= _DISK_MAX_BYTES:
+            return
+
+
+def _disk_meta(key: str):
+    d = _disk_dir()
+    if not d:
+        return None
+    try:
+        with open(os.path.join(d, _disk_name(key) + ".json"), encoding="utf-8") as fh:
+            meta = json.load(fh)
+    except Exception:  # noqa: BLE001 - none, torn or unreadable: a miss
+        return None
+    if not isinstance(meta, dict) or meta.get("key") != key:
+        return None
+    if time.time() >= float(meta.get("expires") or 0):
+        return None
+    return meta
+
+
+def _disk_get(key: str):
+    meta = _disk_meta(key)
+    if meta is None:
+        return None
+    try:
+        with open(os.path.join(_disk_dir(), _disk_name(key) + ".png"), "rb") as fh:
+            png = fh.read()
+    except OSError:
+        return None
+    if not png.startswith(b"\x89PNG") or (meta.get("bytes") is not None and len(png) != int(meta["bytes"])):
+        return None
+    return png, meta.get("filename") or "chart.png", meta
 
 
 def _evict_locked(now_v: float) -> None:
@@ -105,7 +222,7 @@ def _evict_locked(now_v: float) -> None:
             return
 
 
-def age_of(key: str, *, now: Callable[[], float] = time.monotonic) -> float | None:
+def _age_mem(key: str, *, now: Callable[[], float] = time.monotonic) -> float | None:
     """Seconds since this entry was stored, or None if it is not cached. Lets a
     warmer decide what is going stale without knowing how the cache stores it."""
     with _lock:
@@ -119,6 +236,15 @@ def age_of(key: str, *, now: Callable[[], float] = time.monotonic) -> float | No
         return max(0.0, ttl - (expires - now()))
 
 
+def age_of(key: str, *, now: Callable[[], float] = time.monotonic) -> float | None:
+    """Seconds since this entry was stored (this process's copy, else the volume's), or None if neither holds it."""
+    a = _age_mem(key, now=now)
+    if a is not None:
+        return a
+    meta = _disk_meta(key)
+    return None if meta is None else max(0.0, time.time() - float(meta.get("stored") or 0))
+
+
 def cache_bytes() -> int:
     with _lock:
         return sum(len(png) for _, png, _ in _entries.values())
@@ -128,15 +254,24 @@ def get(key: str, *, now: Callable[[], float] = time.monotonic):
     """(png, filename) if cached and fresh, else None."""
     with _lock:
         hit = _entries.get(key)
-        if not hit:
-            return None
-        expires, png, filename = hit
-        if now() >= expires:
+        if hit:
+            expires, png, filename = hit
+            if now() < expires:
+                _used[key] = now()                  # a HIT is a use: LRU keeps what members ask for
+                return png, filename
             _entries.pop(key, None)
             _used.pop(key, None)
-            return None
-        _used[key] = now()                      # a HIT is a use: LRU keeps what members ask for
-        return png, filename
+    disk = _disk_get(key)                       # another process's render (the jobs process's warm)
+    if disk is None:
+        return None
+    png, filename, meta = disk
+    left = float(meta["expires"]) - time.time()
+    with _lock:
+        _entries[key] = (now() + left, png, filename)
+        _used[key] = now()
+        _ttl_of[key] = int(meta.get("ttl") or left)
+        _evict_locked(now())
+    return png, filename
 
 
 def put(key: str, png: bytes, filename: str, *, ttl_s: int, now: Callable[[], float] = time.monotonic) -> None:
@@ -145,6 +280,7 @@ def put(key: str, png: bytes, filename: str, *, ttl_s: int, now: Callable[[], fl
         _used[key] = now()
         _ttl_of[key] = int(ttl_s)
         _evict_locked(now())
+    _disk_put(key, png, filename, ttl_s)
 
 
 def single_flight(key: str, producer: Callable[[], object], *, ttl_s,

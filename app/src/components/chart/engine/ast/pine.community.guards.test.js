@@ -159,7 +159,9 @@ const REFUSES = Object.freeze({
   // ⭐ WAS `pine:named-argument` @47 ON `source`. Two walls fell in one change —
   // the named `ta.sma` at 47 and the fully-named `request.security` at 41 — and
   // the third is honest: line 40 reads another symbol built by `ticker.new(…)`.
-  '26-spy-to-es-qqq-to-nq.pine': ['pine:request', 40, 'request.security'],
+  // ⚰️ '26-spy-to-es-qqq-to-nq.pine' WAS HERE as ['pine:request', 40, 'request.security'] and it TRANSLATES now
+  // (E1b, 2026-12-02): its Futures VWAP plot, `sma(vwap(), 3)`, holds no running value, so it is the reach class
+  // and fits; every plot reading the ETF still stops on the request @40 BY NAME, with `session.regular` offered.
   // ⚰️⭐ `27` LEFT THIS TABLE on 2026-08-30 and CAME BACK THE SAME DAY at a
   // different wall. It refused `pine:function` @37 on `bool`; the cast turned out
   // to be published (TradingView's v6 migration guide: `na`, `0` and `0.0` cast

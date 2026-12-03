@@ -5,7 +5,7 @@ SERVER finds that passage in the transcript and computes {segment, start, end}.
 A passage it cannot find yields no anchor, so the bullet renders uncited rather
 than wrongly cited.
 
-No network: the transcript is the recorded DIS excerpt the quote gate already
+No network: the transcript is the SYNTHETIC excerpt the quote gate already
 uses, and the model response is a recorded-shape fixture fed through
 `finish_from_message` — the same function the live and Batch lanes share.
 """

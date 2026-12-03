@@ -45,7 +45,9 @@ def _file() -> Tuple[Dict[str, Any], ...]:
     try:
         rows = json.loads(PATH.read_text(encoding="utf-8"))["names"]
         return tuple({"id": r["id"], "name": r["name"], "aliases": tuple(r["aliases"]),
-                      "distinctive": r.get("distinctive") is True} for r in rows)
+                      "distinctive": r.get("distinctive") is True,
+                      "proprietary": r["proprietary"] if isinstance(r.get("proprietary"), str) else None}
+                     for r in rows)
     except Exception:                              # noqa: BLE001
         logger.exception("[indicator-names] the catalogue could not be read")
         return ()
@@ -114,6 +116,12 @@ def now_in_library() -> Dict[str, str]:
     from api.services import named_indicators
     by_spelling = {norm(alias): entry_id for alias, entry_id in named_indicators.phrases()}
     return {r["id"]: by_spelling[a] for r in _file() for a in r["aliases"] if a in by_spelling}
+
+
+def proprietary_of(entry_id: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-02 final sweep, T011 / T059, lane L1) Who owns a name whose formula is NOT PUBLIC (Jurik's JMA, de
+    Kempenaer's RS-Ratio), or None. What is built for one is an approximation of it, and says so."""
+    return next((r["proprietary"] for r in _file() if r["id"] == entry_id and r.get("proprietary")), None)
 
 
 def ids() -> frozenset:

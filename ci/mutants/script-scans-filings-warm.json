@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "JavaScript indicators in scans (one plot, the alert lane's own script column per symbol, a shared nightly wall budget whose withheld symbols are named and block the receipt, swept after trees and runtime documents) and the worker's dark universe-wide company-filings warm (filings fields only, the chart's builder, the fresher copy wins, nothing read with the flag off).",
+ "mutants": [
+  {
+   "id": "SS-1",
+   "mutant": "a script document is refused at the scan door again (kind)",
+   "file": "api/services/scan_definition.py",
+   "from": "    if script_definitions.is_script(definition):",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_a_script_document_is_scannable_under_its_own_handle"
+  },
+  {
+   "id": "SS-2",
+   "mutant": "a scan reads the newest stored bar instead of the run's own session",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "        rows = list(bars[:index + 1])",
+   "to": "        rows = list(bars)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_the_as_of_bar_is_the_runs_session_not_the_newest_stored"
+  },
+  {
+   "id": "SS-3",
+   "mutant": "the JavaScript budget is never read (every symbol run whatever it costs)",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "        if budget.spent():",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_a_symbol_the_budget_did_not_reach_is_withheld_by_name_and_no_receipt_is_filed"
+  },
+  {
+   "id": "SS-4",
+   "mutant": "a document the budget cut part-way files a receipt describing part of the universe as all of it",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "    if mode == NIGHTLY and not budget_withheld and not limit_withheld:",
+   "to": "    if mode == NIGHTLY and not limit_withheld:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_a_symbol_the_budget_did_not_reach_is_withheld_by_name_and_no_receipt_is_filed"
+  },
+  {
+   "id": "SS-5",
+   "mutant": "a script plot holding numbers is read as a condition",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "        odd = next((x for x in column if x is not None and x not in (0.0, 1.0)), None)",
+   "to": "        odd = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_a_refused_symbol_and_a_number_are_not_computable_by_name"
+  },
+  {
+   "id": "SS-6",
+   "mutant": "a script document is sorted with the trees (minutes of script ahead of members' formulas)",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "    return SCRIPT_TIER if scan_script.is_script(item[1]) else TREE_TIER",
+   "to": "    return TREE_TIER",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_a_script_is_swept_after_trees_and_runtime_documents"
+  },
+  {
+   "id": "SS-7",
+   "mutant": "the nightly sweep never hands a script document on",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "            elif scan_script.is_script(definition):",
+   "to": "            elif False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_definitions_to_sweep_hands_a_script_document_on"
+  },
+  {
+   "id": "SS-8",
+   "mutant": "each script document gets its own budget (the night's is never shared or counted)",
+   "file": "api/services/screener/scan_evaluator.py",
+   "from": "            tick=int(started.timestamp()), script_budget=script_budget),",
+   "to": "            tick=int(started.timestamp())),",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_the_night_shares_one_budget_and_its_receipt_counts_what_it_withheld"
+  },
+  {
+   "id": "SS-9",
+   "mutant": "a script reading another symbol is admitted to the universe sweep",
+   "file": "api/services/screener/scan_script.py",
+   "from": "    if symbols:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_scan_script_lane.py",
+   "expectRed": "test_the_door_refuses_by_gate"
+  },
+  {
+   "id": "W-1",
+   "mutant": "the warmed copy carries every field, not the filings fields only",
+   "file": "api/services/pine_financial_warm.py",
+   "from": "                \"fields\": {k: v for k, v in fields.items() if k in keep}})",
+   "to": "                \"fields\": fields})",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_warm.py",
+   "expectRed": "test_the_warmed_copy_is_the_charts_builder_filings_fields_only"
+  },
+  {
+   "id": "W-2",
+   "mutant": "a pass re-reads a symbol whose copy is still fresh",
+   "file": "api/services/pine_financial_warm.py",
+   "from": "        if at is not None and now() - at < pine_financial.TTL_S:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_warm.py",
+   "expectRed": "test_a_pass_reads_each_due_symbol_once_and_its_counts_close"
+  },
+  {
+   "id": "W-3",
+   "mutant": "the warmed copy wins over a fresher held chart copy",
+   "file": "api/services/pine_financial_warm.py",
+   "from": "    return warmed if _speaks_for(warmed) > _speaks_for(held) else held",
+   "to": "    return warmed",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_warm.py",
+   "expectRed": "test_the_web_reader_prefers_the_cache_then_r2_and_the_later_copy_wins"
+  },
+  {
+   "id": "W-4",
+   "mutant": "the sweep reads the warmed copy with the flag off",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if not pine_financial_warm.enabled():",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_warm.py",
+   "expectRed": "test_the_flag_off_is_the_held_copy_alone"
+  },
+  {
+   "id": "W-5",
+   "mutant": "a held copy kept over a failed refresh speaks for its later refreshedAt",
+   "file": "api/services/pine_financial_warm.py",
+   "from": "    at = doc.get(\"staleSince\") if doc.get(\"familyState\") == \"unavailable\" else doc.get(\"refreshedAt\")",
+   "to": "    at = doc.get(\"refreshedAt\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_warm.py",
+   "expectRed": "test_the_web_reader_prefers_the_cache_then_r2_and_the_later_copy_wins"
+  },
+  {
+   "id": "W-6",
+   "mutant": "the web reader fetches from R2 even when its cached copy is fresh",
+   "file": "api/services/pine_financial_warm.py",
+   "from": "    if cached is not None and now() - float(cached.get(\"refreshedAt\") or 0) < pine_financial.TTL_S:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_warm.py",
+   "expectRed": "test_the_web_reader_prefers_the_cache_then_r2_and_the_later_copy_wins"
+  }
+ ]
+}

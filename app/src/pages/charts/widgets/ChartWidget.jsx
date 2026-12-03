@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, useLayerBoard, whileBoardShown } from '../../../components/chart/boardVisibility'
 import { useNavigate } from 'react-router-dom'
 import { isHiddenDeskKey } from '../deskKeyGate'
@@ -27,6 +27,9 @@ import ChartTabStrip from './ChartTabStrip'
 import { prefetchReplayTimeframes, prefetchAllTimeframes } from '../../../utils/barsWarm'
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
+import { usePressedTf } from './usePressedTf'
+import { useLatestCallback } from '../../../components/chart/latestCallback'
+import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { fetchTf } from '../../../components/chart/timeframes'
@@ -42,14 +45,14 @@ import { chartGroupKey } from '../../../hooks/handoffGroups'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
 import { noteMemberDate } from '../../../components/chart/viewDate'
 import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/chart/groupViewDate'
-import { createDateBoxNav } from './dateBoxNav'
+import { createDateBoxNav, anchorFromViewFor } from './dateBoxNav'
 import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
+import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
-import { thirdLayerOn } from '../../../components/chart/doubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
-import { boardLayerProps, useLayerFocusFixup } from '../../../components/chart/boardLayer'
+import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
 import { SWRConfig } from 'swr'
 import { primeTypedIntent } from './typedIntentPrime'
@@ -69,15 +72,27 @@ import { WORKSPACE_PICKER_TYPES, labelMap, catalogMeta } from '../../../widgets/
 import { nextGroup, isSuspendedGroup } from '../colorGroups'
 import { resolveThemeColor } from '../../../lib/theme'
 import useExtraGroupsEnabled from '../useExtraGroupsEnabled'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 
 // Same widget roster + labels the workspace "Widgets ▾ → Add" menu uses, so the
 // chart's right-click "Add widget" submenu never drifts from it.
 /** (lane C, PR 1.5) How long a chart rests on a symbol and timeframe before its bar's other timeframes are warmed. */
 export const TF_DWELL_MS = 300
+/** ⭐ (2026-12-01, the 40 ms scoreboard: a first 1m press from D waited 437 ms on the network) once the chart has settled, in
+ *  idle time, the SHOWN symbol's intraday timeframes on its bar get their TAIL page (a few KB, the edge's tail cache), so a
+ *  first press of any of them paints from the device; at most this many symbols a page load (each once). */
+export const TAIL_WARM_SYMS_MAX = 40
+const _tailWarmed = new Set()
+/** Tests: forget the symbols warmed this page load. */
+export function __resetTailWarmForTests() { _tailWarmed.clear() }
+/** Tests: as if `n` other symbols had been tail-warmed this page load. */
+export function __fillTailWarmForTests(n) { for (let i = 0; i < n; i++) _tailWarmed.add(`__T${i}`) }
 const ADD_WIDGET_TYPES = WORKSPACE_PICKER_TYPES
 const ADD_WIDGET_LABELS = labelMap('menu')
 /** (owner, 2026-11-27) a pan or zoom of the front chart at a date moves the date once it has rested this long. */
 const MEMBER_VIEW_REST_MS = 150
+// the double buffer's layer slots: the front and one hidden layer
+const DB_SLOTS = [0, 1]
 
 // The chart capture (symbol, tf, visible range, merged settings) is built by ONE
 // shared builder, also used by the touch shell's Tools sheet (MobileChartsApp).
@@ -119,7 +134,8 @@ function useLayerCrosshair(crosshairBus, widgetIdRef, vis, layerSym) {
 }
 
 export default function ChartWidget({ color, opts, onOptsChange, chartId = null }) {
-  const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, groupTfSets, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = useWorkspace()
+  const ws = useWorkspace()
+  const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, pressChartTf, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = ws
   const navigate = useNavigate()
   // T3 integrated header: non-null only for a single chart on the /charts board grid.
   const widgetChrome = useContext(WidgetChromeContext)
@@ -149,7 +165,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       : (activeExtra?.color || color))
   // Declared HERE, beside the other tab-derived values, because the symbol
   // handoff below needs it and `sym` is read only a few lines further down.
-  const tf = isMainTab ? (opts?.tf || 'D') : (activeExtra?.tf || 'D')
+  // (review of #3669, F6) this chart's OWN group's timeframe set: another group's press never re-renders it
+  const groupTfSet = useGroupTfSet(ws, activeColor)
+  // ⭐ (2026-12-02) `opts.tf` (an extra tab: its `tf`) stays the one stored timeframe; a PRESS is this chart's own state
+  // until its layout write lands a frame later, so the press re-renders this chart and not the board (usePressedTf.js).
+  const { tf, setTf: pressTf } = usePressedTf({ opts, tfKey: isMainTab ? 'main' : (activeExtra?.id ?? null), chartId, onOptsChange, pressChartTf })
 
   // ⭐ PHASE C TASK 12 — THE CHART ID THIS SURFACE PUBLISHES.
   //
@@ -292,13 +312,18 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // intraday timeframe the colour group shows (chart/dateWarm.js; a newer text aborts the older)
   const [dateWarm] = useState(() => createDateWarm())
   useEffect(() => () => dateWarm.cancel(), [dateWarm])
+  // ⭐ (2026-12-02, never-seen paths row 7) a calendar day or year RESTED ON in the date popover: primed like a typed
+  // date, from the EDGE ONLY (dateRest.js: no pane timeframe is named, so nothing is read through the store)
+  const onDateRest = useCallback((ms) => {
+    restWarm(dateWarm, dateWarmCtx.current, ms, { neighbors: scanNeighborsFor, showExtended: !!paneExtRef.current })
+  }, [dateWarm])
   const dateWarmCtx = useRef(null)
-  dateWarmCtx.current = { sym, tf, tfs: groupTfSets?.[activeColor] }
+  dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
   const onDateDraft = useCallback((text, ms) => {
     const c = dateWarmCtx.current
     if (!c?.sym) return
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
-    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current })
+    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf })
   }, [dateWarm])
   // ⭐ (PR 1.3) the lists on this colour warm their next rows on the window this chart reads at the date (groupViewDate)
   // (review of #3020) per timeframe: the key family THIS chart reads (its fetch tf; the date only when that read is a
@@ -401,12 +426,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const tfRegId = useId()
   useEffect(() => registerGroupTf?.(activeColor, tfRegId, barsTf), [activeColor, tfRegId, barsTf, registerGroupTf])
 
-  const setTf = useCallback((nextTf) => {
+  const setTf = useLatestCallback((nextTf) => {
     if (nextTf === tf) return
     noteTfPress(tf, nextTf)   // (lane C, PR 1.5) the member's habits: what the dwell below and the hidden layer prepare
-    if (isMainTab) onOptsChange?.({ ...(opts || {}), tf: nextTf })
-    else if (activeExtra) onOptsChange?.(patchChartTab(opts, activeExtra.id, { tf: nextTf }))
-  }, [opts, tf, onOptsChange, isMainTab, activeExtra])
+    pressTf(nextTf)
+  })
 
   // EVERY chart surface in the workspace owns its OWN settings, so editing one
   // widget (or tab) never touches another or the dashboard. The global blob is
@@ -430,15 +454,42 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   })()
   const tfBarCodes = useMemo(() => tfBarKey.split(','), [tfBarKey])
   const dated = !!anchorKey
+  // the intraday tails' warm, per symbol (below): aborted when the symbol changes or the widget unmounts, never by a press
+  const tailCtlRef = useRef({ sym: null, ctl: null })
+  useEffect(() => () => {
+    const tc = tailCtlRef.current
+    try { tc.ctl?.abort() } catch { /* gone */ }
+    tc.sym = null; tc.ctl = null
+  }, [sym])
   useEffect(() => {
     if (!sym || replayCutoff) return undefined
     let alive = true
     // (review of #2996, F1) leaving the symbol or timeframe aborts what the dwell has not asked yet
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     let cancelPaintWait = null
-    const timer = setTimeout(() => {
+    let idleH = null
+    // the SYMBOL's controller (tailCtlRef): one per symbol, aborted when the symbol changes or the widget goes
+    const symCtl = () => {
+      const tc = tailCtlRef.current
+      if (tc.sym !== sym || !tc.ctl) { try { tc.ctl?.abort() } catch { /* gone */ } tc.sym = sym; tc.ctl = typeof AbortController === 'function' ? new AbortController() : null }
+      return tc.ctl
+    }
+    // (review of #3709) a HIDDEN board's chart asks nothing: nothing aborts the symbol's signal at a hide (the layer is
+    // kept), so its histories would go out at the shown charts' rank. Its dwell runs once the board is shown.
+    let offShown = null
+    let timer = null
+    const dwell = () => {
+      timer = null
+      if (boardHiddenNow(layerBoard)) {
+        if (!offShown) offShown = layerBoard.subscribe(() => {
+          if (!alive || boardHiddenNow(layerBoard)) return
+          offShown?.(); offShown = null
+          if (timer == null) timer = setTimeout(dwell, TF_DWELL_MS)
+        })
+        return
+      }
       cancelPaintWait = whenFirstChartPainted(() => {
-        if (!alive) return
+        if (!alive || boardHiddenNow(layerBoard)) return
         const codes = tfBarKey.split(',')
         const first = habitualTfs(tf, { k: 2, available: codes })
         const order = [...first, ...codes.filter((c) => c !== tf && !first.includes(c))]
@@ -447,12 +498,38 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         const bases = [...new Set(order.map((c) => fetchTf(c)))].filter((b) => b && b !== fetchTf(tf) && (!dated || ['D', 'W', 'M'].includes(b)))
         try {
           // device + edge only, never an origin warm (F1)
-          if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal })
+          // ⭐ (2026-12-02) ...and this symbol's D / W / M on the SYMBOL's signal (`ownSignal`): asked ahead of the list's
+          // neighbour rows, and a timeframe press no longer aborts the history the press itself is about to need
+          // ⚡ (2026-12-02, rig 46990435020) ...and its intraday histories on the same signal (prefetch.js `keep`), at the
+          // normal lane: a 5m -> 15m -> 30m -> 1h walk no longer drops 1h's lake prime at each press
+          if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal, ownSignal: symCtl()?.signal })
         } catch { /* a warm never breaks the chart */ }
+        // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
+        // not today's rows): a first press of 1m from D finds its rows on the device. Never at a date; each symbol once a
+        // page load, TAIL_WARM_SYMS_MAX symbols at most.
+        const intra = dated ? [] : bases.filter((b) => !['D', 'W', 'M'].includes(b))
+        if (!intra.length || _tailWarmed.has(sym) || _tailWarmed.size >= TAIL_WARM_SYMS_MAX) return
+        const go = () => {
+          idleH = null
+          if (!alive || ctl?.signal?.aborted || _tailWarmed.has(sym) || _tailWarmed.size >= TAIL_WARM_SYMS_MAX) return
+          _tailWarmed.add(sym)
+          // ⚡ (2026-12-01, the owner board's scoreboard 46714318726: the FIRST 1m press of every walk 385-556 ms, the second
+          // 74-91) THE TAILS' WARM OUTLIVES A TIMEFRAME PRESS. It ran on this effect's signal, which every timeframe press
+          // aborts: the walk presses ~1.5 s apart, the warm's queued pages (1m last) were dropped at the next press, and the
+          // symbol stayed marked warmed. It runs on the SYMBOL's signal now (tailCtlRef), aborted only when the symbol
+          // changes or the widget goes.
+          try { prefetchAllTimeframes(sym, { tfs: intra, showExtended: !!paneExtRef.current, edge: 'tail', signal: symCtl()?.signal }) } catch { /* a warm only */ }
+        }
+        idleH = typeof requestIdleCallback === 'function' ? { i: requestIdleCallback(go, { timeout: 3000 }) } : { t: setTimeout(go, 500) }
       })
-    }, TF_DWELL_MS)
-    return () => { alive = false; clearTimeout(timer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ } }
-  }, [sym, tf, tfBarKey, replayCutoff, dated])
+    }
+    timer = setTimeout(dwell, TF_DWELL_MS)
+    return () => {
+      alive = false; clearTimeout(timer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ }
+      try { offShown?.() } catch { /* gone */ } offShown = null
+      if (idleH) { try { if (idleH.i != null) cancelIdleCallback(idleH.i); else clearTimeout(idleH.t) } catch { /* gone */ } idleH = null }
+    }
+  }, [sym, tf, tfBarKey, replayCutoff, dated, layerBoard])
   // Identity-stable write sink for the active surface. MUST be useCallback, not
   // an inline arrow at the ChartPane call site: it flows through
   // useChartSurfaceSettings' `write` into StockChart as onSettingsPersist, which
@@ -481,6 +558,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // StockChart's own rule (utils/viewSession.resolveShowExtended — the one derivation) on the settings the
   // canvas itself draws with (`canvasCs`: the widget's blob over the ACCOUNT's settings, not the defaults).
   paneExtRef.current = resolveShowExtended(canvasCs)
+  // The board header follows Chart Settings → Canvas → Scale text size (owner 12-01): 11 = the default header.
+  useUctHeaderScale(headerScaleFor(canvasCs?.textSize ?? 11, 11))
   const paneExt = paneExtRef.current
   // ⭐ (P2, the tf-press tail: 23 of 45 slow presses waited on the FIRST visit's lake join + decode, 87-125 ms, the pieces
   // already cached) THE TWO HABITUAL TIMEFRAMES' LAKE DEPTH IS JOINED BEFORE THE PRESS: after the same dwell as the warm
@@ -676,7 +755,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   // Every ticker change routes through here; the pane adds the refocus so the
   // user can type the next ticker without re-clicking the chart.
-  const handleSymbolChange = useCallback((s) => {
+  const handleSymbolChange = useLatestCallback((s) => {
     if (!s) return
     // Searching a ticker ABANDONS "Group only" theme view: restore a normal chart of
     // the new ticker by clearing the hide-base flag + the group overlays.
@@ -684,7 +763,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       persistActiveSettings({ ...chartCsRef.current, compareHideBase: false, comparisonSymbols: [], preset: 'custom' })
     }
     setGroupSym(activeColor, s)
-  }, [activeColor, setGroupSym, persistActiveSettings])
+  })
   // ⭐ (2026-11-23, the typed ticker) the settled typed text starts the linked group's device reads (the same ones the
   // Enter's setGroupSym starts: handoffGroups.primeGroup), so Enter can show it in its own task (typedIntentPrime.js)
   const handleTypedIntent = useCallback((s) => { primeTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
@@ -697,13 +776,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const dock = useMemo(() => normalizeDock(opts?.dock), [opts?.dock])
   const dockRef = useRef(dock)
   dockRef.current = dock
-  const setDock = useCallback((updater) => {
+  const setDock = useLatestCallback((updater) => {
     const next = typeof updater === 'function' ? updater(dockRef.current) : updater
     // A refused transform (a duplicate add, a no-op collapse) hands back the SAME
     // dock — nothing to persist.
     if (next === dockRef.current) return
     onOptsChange?.({ ...(opts || {}), dock: next })
-  }, [opts, onOptsChange])
+  })
 
   // ⭐ THE HOST FEATURES THIS WIDGET OFFERS TO Indicators → Add to Chart. The
   // dock stays the one owner of their state (per WIDGET, shared by every chart
@@ -722,25 +801,25 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     () => Object.fromEntries(extraTabs.map(t => [t.id, t.color])),
     [extraTabs],
   )
-  const handleAddTab = useCallback(() => {
+  const handleAddTab = useLatestCallback(() => {
     onOptsChange?.(addChartTab(opts, { color: activeColor, tf: 'D' }))
-  }, [opts, activeColor, onOptsChange])
-  const handleSelectTab = useCallback((idx) => {
+  })
+  const handleSelectTab = useLatestCallback((idx) => {
     onOptsChange?.(setActiveChartTab(opts, idx))
-  }, [opts, onOptsChange])
-  const handleCloseTab = useCallback((id) => {
+  })
+  const handleCloseTab = useLatestCallback((id) => {
     onOptsChange?.(closeChartTab(opts, id))
-  }, [opts, onOptsChange])
-  const handleRenameTab = useCallback((id, name) => {
+  })
+  const handleRenameTab = useLatestCallback((id, name) => {
     onOptsChange?.(renameChartTab(opts, id, name))
-  }, [opts, onOptsChange])
-  const handleCycleTabColor = useCallback((id) => {
+  })
+  const handleCycleTabColor = useLatestCallback((id) => {
     const t = extraTabs.find(x => x.id === id)
     if (!t) return
     // Tab colours cycle the linkable groups only (no N), A-D or A-H by the flag.
     const next = nextGroup(t.color, extraGroupsOn, { includeNone: false })
     onOptsChange?.(patchChartTab(opts, id, { color: next }))
-  }, [opts, extraTabs, onOptsChange, extraGroupsOn])
+  })
 
   // ── Right-click context menu (charts-workspace only) ──
   // Providing onBarContextMenu makes StockChart route the right-click HERE instead
@@ -797,7 +876,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // so its watermark starts centered. Persisted via onOptsChange like tf.
   const wmPos = opts?.watermarkPos ?? null
   const startWatermarkAdjust = useCallback(() => { setWmAdjusting(true); closeCtx() }, [closeCtx])
-  const endWatermarkAdjust = useCallback((pos) => {
+  const endWatermarkAdjust = useLatestCallback((pos) => {
     // `anchor` = the spot in PIXELS from the pane's nearest edges. It's what keeps
     // the mark where it was put when the chart later changes size (company panel
     // opening, widget resize) — the x/y fraction alone re-resolves against the new
@@ -805,17 +884,17 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     // older build (or a surface that ignores anchors) still reads the position.
     if (pos) onOptsChange?.({ ...(opts || {}), watermarkPos: { x: pos.x, y: pos.y, anchor: pos.anchor ?? null } })
     setWmAdjusting(false)
-  }, [opts, onOptsChange])
+  })
   // A position saved before anchors existed gets one derived + stored on first draw.
-  const adoptWatermarkAnchor = useCallback((anchor) => {
+  const adoptWatermarkAnchor = useLatestCallback((anchor) => {
     if (!anchor) return
     const cur = opts?.watermarkPos
     if (!cur || cur.anchor) return
     onOptsChange?.({ ...(opts || {}), watermarkPos: { ...cur, anchor } })
-  }, [opts, onOptsChange])
-  const resetWatermark = useCallback(() => {
+  })
+  const resetWatermark = useLatestCallback(() => {
     onOptsChange?.({ ...(opts || {}), watermarkPos: null })
-  }, [opts, onOptsChange])
+  })
 
   // Location-aware right-click item — one row keyed to WHERE the click landed,
   // opening Chart settings at the matching section. Order = priority (watermark
@@ -986,22 +1065,22 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // <Activity> keep-alive, the touch tier, the store off, or the board's shadows all taken -> one pane, as before.
   const boardVisAny = useContext(BoardVisibilityContext)   // any board handle (the <Activity> one too): it must be a layer
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
-  // (lane C, plan 2.4) a THIRD layer (two hidden panes) on a desktop of 8 GB or more; decided once (doubleBuffer.thirdLayerOn)
-  const [dbLayers] = useState(() => (dbEligible && thirdLayerOn() ? 3 : 2))
-  const layerInstRef = useRef([null, null, null])
-  const layerElRef = useRef([null, null, null])
+  const layerInstRef = useRef(DB_SLOTS.map(() => null))
+  const layerElRef = useRef(DB_SLOTS.map(() => null))
   const db = useDoubleBuffer({
-    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, ext: paneExt, canvas: canvasCs, cutoff: replayCutoff || null, anchor: anchorKey,
+    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayCutoff || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
-  const [layerPaneRefs] = useState(() => [{ current: null }, { current: null }, { current: null }])
-  const [layerElFns] = useState(() => [0, 1, 2].map((i) => (el) => { layerElRef.current[i] = el }))
+  const [layerPaneRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
+  const [layerElFns] = useState(() => DB_SLOTS.map((i) => (el) => { layerElRef.current[i] = el }))
   // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
   const [layerElsNow] = useState(() => () => layerElRef.current)
   useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
+  // ...and a hidden layer is only CLIPPED in a flip; it takes `visibility: hidden` (out of find-in-page) once the member rests
+  useLayerRest(db.on ? db.front : -1, layerElsNow)
   // each layer's time range: the front's moves the shadow's zoom (useDoubleBuffer, F1)
   // (owner, 2026-11-27) ...and, while a date is set, the member's own move of the FRONT chart moves the date (dateNav
   // fromView), once the gesture rests (a drag or a wheel fires a range per frame)
@@ -1014,7 +1093,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     memberViewTimerRef.current = setTimeout(() => { memberViewTimerRef.current = 0; dateNav.fromView() }, MEMBER_VIEW_REST_MS)
   }
   useEffect(() => () => clearTimeout(memberViewTimerRef.current), [])
-  const [layerTimeRange] = useState(() => [0, 1, 2].map((i) => (r, info) => { dbViewChangedRef.current?.(i); memberViewRef.current?.(i, info) }))
+  const [layerTimeRange] = useState(() => DB_SLOTS.map((i) => (r, info) => { dbViewChangedRef.current?.(i); memberViewRef.current?.(i, info) }))
   const [paneTimeRange] = useState(() => (r, info) => { memberViewRef.current?.(null, info) })
   const dbViewChangedRef = useRef(null)
   dbViewChangedRef.current = db.viewChanged
@@ -1024,7 +1103,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   panelSlotReadyRef.current = panelSlotReady
   const dbFrontRef = useRef(0)
   dbFrontRef.current = db.front
-  const [layerRefFns] = useState(() => [0, 1, 2].map((i) => (inst) => {
+  const [layerRefFns] = useState(() => DB_SLOTS.map((i) => (inst) => {
     layerInstRef.current[i] = inst
     layerPaneRefs[i].current = inst
     if (i === dbFrontRef.current) paneRef.current = inst
@@ -1037,63 +1116,34 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerSubscribeCrosshair = [
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[0], db.syms[0]),
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[1], db.syms[1]),
-    useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[2] || db.handles[1], db.syms[2] ?? null),   // (2.4) unused with two layers
   ]
 
-  // ⭐ (E1) THE SESSION FLIP's settings per layer (useDoubleBuffer `stores`): the layer forced to the other session draws
-  // what the toggle would write; a hidden layer keeps the blob it drew with through a session flip. Off: every layer the
-  // widget's settings and its one sink, as before.
-  // A FORCED layer's own writes (a hidden chart's migration, never a member's: it is inert) go to the widget's settings
-  // with the widget's session and preset put back, so a hidden layer can never move the session the member sees.
-  // The FRONT's sink asks the double buffer first (`beforeSession`): a session press whose layer is stale only because a
-  // tick landed after it was prepared runs that layer's waiting pass now, in the click, before the write is decided.
-  const extNowRef = useRef(paneExt)
-  extNowRef.current = paneExt
-  const storedNowRef = useRef(activeStoredSettings)
-  storedNowRef.current = activeStoredSettings
-  const dbBeforeSessionRef = useRef(null)
-  dbBeforeSessionRef.current = db.extOn ? db.beforeSession : null
-  const [layerSinks] = useState(() => [0, 1, 2].map(() => ({ forced: null, front: null })))
   const persistRef = useRef(persistActiveSettings)
   persistRef.current = persistActiveSettings
-  const sinkFor = (i) => {
-    if (!db.extOn) return persistActiveSettings
-    // (review LOW) a PINNED hidden layer draws the settings of before the press too: its writes keep the session
-    const forced = db.exts?.[i] != null || !!db.pins?.[i]
-    const isFront = i === db.front
-    const holder = layerSinks[i]
-    if (forced) {
-      if (!holder.forced) {
-        holder.forced = (next) => {
-          const cur = storedNowRef.current
-          const out = { ...(next || {}) }
-          out.extendedHoursShading = !!extNowRef.current
-          if (cur && Object.prototype.hasOwnProperty.call(cur, 'preset')) out.preset = cur.preset
-          else delete out.preset
-          persistRef.current(out)
-        }
-      }
-      return holder.forced
-    }
-    if (isFront) {
-      if (!holder.front) {
-        holder.front = (next) => {
-          try {
-            const before = dbBeforeSessionRef.current
-            if (before && next && resolveShowExtended(next) !== !!extNowRef.current) before(resolveShowExtended(next))
-          } catch { /* the press is decided as it is */ }
-          persistRef.current(next)
-        }
-      }
-      return holder.front
-    }
-    return persistActiveSettings
-  }
+  // ⚡ (2026-11-30, the 40 ms flip program) ONE write sink per widget for the pane's life, calling the newest one: the pane is
+  // memo'd on its props (ChartPane samePaneProps), and `persistActiveSettings` changes identity with the settings it
+  // writes, which re-rendered every layer's pane (the React profile: `props:onStore` on a third of a flip's pane renders).
+  // The pane only calls it on a write (useChartSurfaceSettings), so the newest one is always the one called.
+  // (every layer writes through this one sink: a flip hands no pane a new function)
+  const [persistStable] = useState(() => (next) => persistRef.current(next))
 
   // ⭐ THE PANE, rendered once (one pane) or per layer (the double buffer, chart/useDoubleBuffer.js): every prop the
   // same for both layers except the symbol, the ref and the crosshair subscription (each layer's own handle gates it).
   // (lane C, PR 2.1) and the TIMEFRAME: each layer's own (the hidden one may hold the front's symbol at the member's
   // habitual next timeframe, so a timeframe press flips); the front's is always the widget's
+  // (review of #3722, F4) the date the member's own pan or zoom last set (dateBoxNav.anchorFromViewFor)
+  const viewKeyRef = useRef(null)
+  if (anchorKey && viewDate?.fromView) viewKeyRef.current = anchorKey
+  const layerAnchorProps = () => {
+    const a = anchorKey ? viewDate : null
+    return {
+      anchorDate: a ? a.date : null,
+      anchorWidth: a ? a.width : null,
+      hideAnchorMarker: a ? true : undefined,
+      onAnchorRelease: a ? clearViewDate : undefined,
+      anchorFromView: anchorFromViewFor(null, anchorKey, viewDate, viewKeyRef.current),
+    }
+  }
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null) => (
         <ChartPane
           ref={paneRefArg}
@@ -1101,12 +1151,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           tf={layerIdx != null && layerIdx !== db.front && db.tfs?.[layerIdx] ? db.tfs[layerIdx] : tf}
           onSymbolChange={handleSymbolChange}
           onTypedIntent={handleTypedIntent}
-          typedIntentTfs={groupTfSets?.[activeColor] || null}
+          typedIntentTfs={groupTfSet}
           onTfChange={setTf}
+          onTfIntent={db.on ? db.prepareTf : null}
           allowEconomic
           chartFeatures={chartFeatures}
-          stored={layerIdx != null && db.stores ? db.stores[layerIdx] : activeStoredSettings}
-          onStore={layerIdx != null ? sinkFor(layerIdx) : persistActiveSettings}
+          stored={activeStoredSettings}
+          onStore={persistStable}
           chartId={paneChartId}
           chartsTheme={chartsTheme}
           onApplyThemeAll={applyThemeToAllCharts}
@@ -1121,6 +1172,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             ...((paneSym === sym ? hostPriceLines : (hostOverlay?.priceLinesFor?.(paneSym) || null))?.length
               ? { priceLines: paneSym === sym ? hostPriceLines : hostOverlay.priceLinesFor(paneSym) } : {}),
             onTimeRangeChange: layerIdx != null ? layerTimeRange[layerIdx] : paneTimeRange,
+            // (the abandoned re-target) a new value renders this layer's pane and chart again (useDoubleBuffer `nonces`)
+            ...(layerIdx != null && db.renderNonces?.[layerIdx] ? { layerRenderNonce: db.renderNonces[layerIdx] } : {}),
             onCrosshairMove: reportCrosshair,
             tfBarCodes,   // (lane C, #2996 F2) the habitual timeframes the chart prepares are the bar's (custom codes too)
             subscribeCrosshair: paneSubscribeCrosshair,
@@ -1163,11 +1216,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // the "Exit Replay Mode" pill centered in this chart's clear top area.
             replayCutoff: replayCutoff || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
-            anchorDate: anchorKey ? viewDate.date : null,
-            anchorWidth: anchorKey ? viewDate.width : null,
-            hideAnchorMarker: anchorKey ? true : undefined,
-            onAnchorRelease: anchorKey ? clearViewDate : undefined,
-            anchorFromView: anchorKey && viewDate.fromView ? true : undefined,
+            ...layerAnchorProps(),
             // FULLY freeze live in replay: replay is static historical data, so kill the SSE
             // subscription + the per-tick live-price re-render (was left on, which churned the
             // chart every ~100ms — candles flickering off/on + a laggy crosshair). Same as Model
@@ -1235,7 +1284,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // Time Navigator — seated right after the timeframe buttons, before the
             // MARKET CAP / NEXT EARNINGS / UCT RATING info fields.
             tfBarAfterTf: <ChartDateNav paneRef={layerIdx != null ? layerPaneRefs[layerIdx] : paneRef} themeVars={menuVars}
-              nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} />,
+              nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
             tfBarRight: (
               <>
                 {/* TERM-055 split-adjustment label + "As traded" toggle: removed from the chart

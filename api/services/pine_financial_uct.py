@@ -27,6 +27,17 @@ UNIT 6 -- EVENT SERIES, EACH ON THE SESSION IT WAS PUBLIC:
                        public (an item public after a close counts on the next session); a session the whole store holds
                        nothing for (an ingest outage) is a gap, never 0.
 
+E107 -- EARNINGS AS EVENTS (2026-11-30), from the earnings data UCT already holds (`pine_events`' copy, FMP, licensing
+register T-35/T-36, LA member display):
+  * ``earnings_reports``   one point per reported quarter, known from the session AFTER its report date (UCT does not
+                       hold whether a report came before the open or after the close, so never on the date's own
+                       session: the placement `request.earnings` reads with `lookahead_off`). Read as the latest report,
+                       or k reports before it (`EV-F<code>-DB<k>`, `pineFinancial.js::reportLagField`); the days since a
+                       report and the move across it are derived on the chart's own daily bars (`derive`).
+  * ``earnings_schedule``  the NEXT scheduled report (its date, the days until it), a CURRENT value only, exactly as a
+                       GEX wall: one point in force for the session it was computed in, never drawn on an earlier bar (a
+                       schedule moves, and a past bar never knew today's), refused by name when no schedule is held.
+
 UNIT 7 -- CURRENT LEVELS ONLY (`current_fields`): the GEX walls, the strongest dark-pool zone and the positioning max
 pain, read from what the server already HOLDS for the chart's own overlays (never a vendor walk on this path), served as
 ONE point in force for the session it was computed in. A formula may read the level as it stands; one that asks for its
@@ -57,6 +68,8 @@ NEWS_MAX_DAYS = 3 * 365
 #: News providers counted, each by the licensing pair it is served under; any other provider is not counted.
 NEWS_PROVIDERS = {"fmp": ("fmp", "news"), "sec": ("sec_edgar", "fundamentals")}
 NEWS_SOURCE_CLASSES = ("primary", "wire", "journalism", "social")
+#: ⭐⭐ E108: the news sentiment's weight per item (`news.sentiment`: rules over the headline, unclassified is 0).
+SENTIMENT_WEIGHT = {"bullish": 1, "bearish": -1}
 
 
 # ── shared placement helpers (pine_financial's own calendar) ─────────────────────────────────────────────────────
@@ -308,17 +321,20 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
     return out
 
 
-def news_points(published: Optional[list], store_days: Optional[set], now: float) -> list[dict]:
+def news_points(published: Optional[list], store_days: Optional[set], now: float,
+                weights: Optional[list] = None) -> list[dict]:
     """Counts per session: ``published`` the instants (unix seconds) the symbol's counted items became public, and
     ``store_days`` the sessions (ISO) on which the WHOLE store holds any item. Every session from the first counted
     item's to the last one whose close has passed is a point: how many items became public after the previous close and
-    by its own (``known_from``), 0 when none, a GAP when the store holds nothing at all that session."""
+    by its own (``known_from``), 0 when none, a GAP when the store holds nothing at all that session. ⭐⭐ E108: with
+    ``weights`` (one per item, aligned with ``published``) each item adds its weight instead of 1 (the sentiment)."""
     pf = _pf()
     counts: dict = {}
-    for t in published or []:
+    for i, t in enumerate(published or []):
         kf = pf.known_from(t) if _num(t) is not None else None
         if kf is not None:
-            counts[kf] = counts.get(kf, 0) + 1
+            w = 1 if weights is None else (weights[i] if i < len(weights) else 0)
+            counts[kf] = counts.get(kf, 0) + w
     if not counts:
         return []
     first = date.fromisoformat(min(counts))
@@ -424,17 +440,20 @@ def read_news(sym: str, now: Optional[float] = None) -> Optional[dict]:
     floor = datetime.fromtimestamp(now - NEWS_MAX_DAYS * 86400, tz=timezone.utc).isoformat()
     uri = "file:" + path.replace("\\", "/") + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as c:
-        q = ("SELECT i.published_at FROM news_items i JOIN news_tickers t ON t.news_id = i.id "
+        q = ("SELECT i.published_at, i.sentiment FROM news_items i JOIN news_tickers t ON t.news_id = i.id "
              "WHERE t.ticker = ? AND t.relevance = 'direct' AND i.reject_reason = '' AND i.is_primary = 1 "
              f"AND i.source_class IN ({','.join('?' * len(NEWS_SOURCE_CLASSES))}) "
              f"AND i.provider IN ({','.join('?' * len(ok))}) AND i.published_at >= ?")
-        pub = [_instant(r[0]) for r in c.execute(q, (str(sym or "").upper(), *NEWS_SOURCE_CLASSES, *ok, floor))]
-        pub = [t for t in pub if t is not None]
+        got = [(_instant(r[0]), r[1]) for r in c.execute(q, (str(sym or "").upper(), *NEWS_SOURCE_CLASSES, *ok, floor))]
+        got = [(t, sent) for t, sent in got if t is not None]
+        pub = [t for t, _sent in got]
+        # ⭐⭐ E108: each item's sentiment as UCT's own rules classified its headline when it was ingested
+        sentiment = [SENTIMENT_WEIGHT.get(str(sent or "")) or 0 for _t, sent in got]
         if not pub:
-            return {"published": [], "storeDays": set()}
+            return {"published": [], "storeDays": set(), "sentiment": []}
         first = _pf().known_from(min(pub))
         days = _store_days(c, first, now) if first else set()
-    return {"published": pub, "storeDays": days}
+    return {"published": pub, "storeDays": days, "sentiment": sentiment}
 
 
 #: series -> (reader key, points builder, the sentence when nothing is held)
@@ -448,6 +467,7 @@ def _why(store: str) -> str:
                             "covers the S&P 500 and the symbols members open, from its first snapshot on)",
         "insider_form4": "UCT has not read this symbol's SEC Form 4 filings completely yet",
         "company_news": "UCT holds no company news about this symbol yet",
+        "earnings_reports": "UCT holds no reported earnings for this symbol",
     }.get(store, "UCT holds no value for this figure yet")
 
 
@@ -463,6 +483,13 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     if kind in _econ().ECON_STORES:
         # ⭐⭐ E106 Part I2 -- the Treasury's yields and the agencies' releases, each on the session it became public
         return _econ().field(block, spec, docs.get("econ"))
+    if kind in _more().MORE_STORES:
+        # ⭐⭐ E108 -- open interest, analyst actions and consensus, 13F ownership (``pine_financial_more``)
+        return _more().field(block, spec, docs.get("more"))
+    if kind == "level_history":
+        # ⭐⭐ D3-C -- a current level as UCT recorded it after each session's close (``level_history``), placed as the
+        # current field places it; nothing before the first recorded session
+        return finish(block, _levels().points(s, docs.get("levels")), _levels().why(docs.get("levels")))
     if kind == "rs_rating_pit":
         pts = rs_rating_points(docs.get("rs_rating"))
     elif kind == "uct20_ledger":
@@ -475,21 +502,47 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
         pts = insider_points(docs.get("insider"))
     elif kind == "company_news":
         n = docs.get("news") or {}
-        pts = news_points(n.get("published"), n.get("storeDays"), _time.time() if now is None else now)
+        # ⭐⭐ E108: the news SENTIMENT is the same items, each weighted +1 bullish / -1 bearish / 0 unclassified
+        weights = n.get("sentiment") if s == "news_sentiment" else None
+        if s == "news_sentiment" and not isinstance(weights, list):
+            return finish(block, [], "UCT's news store was read without its sentiment")
+        pts = news_points(n.get("published"), n.get("storeDays"), _time.time() if now is None else now, weights)
+    elif kind == "earnings_reports":
+        earn = docs.get("earnings")
+        if isinstance(earn, dict) and earn.get("notReported"):
+            return finish(block, [], "a fund reports no earnings")
+        pts = report_points(s, earn)
     else:
         pts = []
     return finish(block, pts, _why(kind))
 
 
-UCT_STORES = ("rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
+UCT_STORES = ("level_history",   # ⭐⭐ D3-C (2026-12-01): the daily record of the current levels
+              "rs_rating_pit", "uct20_ledger", "uct_exposure_published", "estimate_history", "insider_form4",
               "company_news",
+              # ⭐⭐ E107 (2026-11-30): each reported quarter (`report_points`)
+              "earnings_reports",
               # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
-              "treasury_par_yields", "econ_release")
+              "treasury_par_yields", "econ_release",
+              # ⭐⭐ E108 (2026-11-30): `pine_financial_more`
+              "options_oi_log", "analyst_actions", "analyst_timeline", "institutional_13f", "earnings_timing",
+              # ⭐⭐ D3-B (2026-12-01): a symbol's dark-pool block notional and prints per session
+              "darkpool_daily")
 
 
 def _econ():
     from api.services import pine_financial_econ
     return pine_financial_econ
+
+
+def _more():
+    from api.services import pine_financial_more
+    return pine_financial_more
+
+
+def _levels():
+    from api.services import level_history
+    return level_history
 
 
 def read_all(sym: str) -> dict:
@@ -499,14 +552,155 @@ def read_all(sym: str) -> dict:
     for key, fn in (("rs_rating", lambda: read_rs_rating(sym)), ("uct20", read_uct20), ("exposure", read_exposure),
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
                     ("news", lambda: read_news(sym)),
+                    ("earnings", lambda: read_earnings(sym)),          # ⭐⭐ E107
                     # ⭐⭐ E106 Part I2: market-wide, the same for every symbol (each of its reads fails on its own)
-                    ("econ", lambda: _econ().read_all())):
+                    ("econ", lambda: _econ().read_all()),
+                    # ⭐⭐ D3-C: each current level as UCT recorded it after each session's close
+                    ("levels", lambda: _levels().read(sym)),
+                    # ⭐⭐ E108: open interest, the analyst pass's store, the 13F ledger (each of its reads on its own)
+                    ("more", lambda: _more().read_all(sym))):
         try:
             out[key] = fn()
         except Exception:  # noqa: BLE001 -- the field says so by name
             log.exception("pine_financial %s read failed for %s", key, sym)
             out[key] = None
     return out
+
+
+# ── E107: earnings as events ────────────────────────────────────────────────────────────────────────────────────
+#: How old the held schedule may be and still say what is scheduled TODAY (`pine_events` refreshes every 12 hours).
+SCHEDULE_MAX_AGE_S = 36 * 3600
+#: series -> the report row's value. ``report_day`` / ``report_gap`` carry the report date's day number instead: the
+#: chart derives the days since it and the move across it from its own daily bars (`pineFinancial.js::deriveReportField`)
+REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate"}
+_EPOCH = date(1970, 1, 1)
+
+
+def read_earnings(sym: str) -> Optional[dict]:
+    """The earnings family of ``pine_events``' copy (FMP reported quarters + the next scheduled one). Runs on the
+    financial refresh's background pool only: a symbol with no events copy yet is gathered here once (a vendor call is
+    allowed on this pool, never on a request)."""
+    from api.services import pine_events
+    s = str(sym or "").upper()
+    doc = pine_events._read_disk(s)
+    if doc is None:
+        doc = pine_events.refresh(s)
+    fam = (doc.get("families") or {}).get("earnings") if isinstance(doc, dict) else None
+    return fam if isinstance(fam, dict) else None
+
+
+def report_points(series: str, earn: Optional[dict]) -> list[dict]:
+    """One point per REPORTED quarter, oldest first: known from the session after its report date (``_after_day``: the
+    time of day is not held), carried until the next report (no ``staleFrom``: a report stays the latest until another
+    is made, as `request.earnings` carries it). ``v`` is the row's value (a report with no estimate held is a GAP for the
+    estimate series), or the report date's day number for a derived series."""
+    if not isinstance(earn, dict) or earn.get("state") not in ("ok", "unavailable"):
+        return []
+    pf = _pf()
+    out = []
+    for r in earn.get("rows") or []:
+        if not isinstance(r, dict):
+            continue
+        d = _day(r.get("date"))
+        if d is None:
+            continue
+        t = _after_day(d)
+        kf = pf.known_from(t)
+        if kf is None:
+            continue
+        v = _num(r.get(REPORT_VALUES[series])) if series in REPORT_VALUES else float((d - _EPOCH).days)
+        out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": d.isoformat(),
+                    "method": "gap" if v is None else "direct", "staleFrom": None})
+    return out
+
+
+def _next_session(kf: str) -> str:
+    pf = _pf()
+    nxt = date.fromisoformat(kf) + timedelta(days=1)
+    for _ in range(pf._SESSION_SEARCH_DAYS):
+        if pf._session_close_utc(nxt) is not None:
+            break
+        nxt += timedelta(days=1)
+    return nxt.isoformat()
+
+
+def schedule_point(series: str, earn: Optional[dict], now: float) -> tuple[list[dict], Optional[str]]:
+    """``(points, why)`` of the NEXT scheduled report as it stands NOW: ONE point in force for the session ``now`` falls in
+    (the next one, after the close) and no other, or no point and why, by name. ``next_report_days`` is the calendar days
+    from that session to the report date; ``next_report_date`` the date as a number (YYYYMMDD)."""
+    pf = _pf()
+    if not isinstance(earn, dict):
+        return [], "UCT has not gathered this symbol's earnings yet (it is gathered when the chart first asks)"
+    if earn.get("state") == "refused":
+        said = (earn.get("refusal") or {}).get("sentence")
+        return [], f"earnings data is not served on this chart{f' ({said})' if said else ''}"
+    if earn.get("notReported"):
+        return [], "a fund reports no earnings"
+    if "scheduled" not in earn:
+        return [], ("UCT's copy of this symbol's earnings was gathered before the next scheduled report was kept; it is "
+                    "gathered again within 12 hours")
+    sch = earn.get("scheduled")
+    day = _day(sch.get("date")) if isinstance(sch, dict) else None
+    if day is None:
+        return [], "UCT's earnings calendar holds no scheduled report for this symbol"
+    seen = _num(earn.get("fetchedAt"))
+    if seen is None or now - seen > SCHEDULE_MAX_AGE_S or earn.get("state") == "unavailable":
+        return [], ("UCT's copy of this symbol's earnings calendar is more than a day old, so what is scheduled today is "
+                    "not known")
+    kf = pf.known_from(now)
+    if kf is None:
+        return [], "no session follows now in the exchange calendar UCT holds"
+    k = date.fromisoformat(kf)
+    if day < k:
+        return [], (f"the report scheduled for {day.isoformat()} has passed and its result is not in UCT's copy yet, so "
+                    "the next one is not known")
+    if series == "next_report_days":
+        v = float((day - k).days)
+    elif series == "next_report_date":
+        v = float(day.year * 10000 + day.month * 100 + day.day)
+    else:
+        return [], "UCT holds no such schedule value"
+    return [{"publicAt": int(now), "knownFrom": kf, "v": v, "periodEnd": kf, "method": "current",
+             "staleFrom": _next_session(kf)}], None
+
+
+def next_session_point(earn: Optional[dict], timing: Optional[dict], now: float) -> tuple[list[dict], Optional[str]]:
+    """``(points, why)`` of the NEXT scheduled report's SESSION as it stands NOW: 1 before the open, 2 after the close, 3
+    during the session. The scheduled date is ``schedule_point``'s (each of its refusals stands, by name); the session is
+    the earnings calendar's ``hour`` for THAT date in the read held in memory (`pine_financial_more.held_hours`). ONE
+    point, in force for the session ``now`` falls in and no other, never back-filled; no point and why, by name, when the
+    calendar's read is missing or more than a day old, holds no report on the scheduled date, or gives it no session."""
+    pts, why = schedule_point("next_report_date", earn, now)
+    if not pts:
+        return [], why
+    day = _day(earn["scheduled"]["date"]).isoformat()
+    if not isinstance(timing, dict):
+        return [], ("UCT has not read this symbol's earnings calendar session yet (it is read with the chart's figures, "
+                    "at most every 12 hours)")
+    seen = _num(timing.get("fetchedAt"))
+    if seen is None or now - seen > SCHEDULE_MAX_AGE_S:
+        return [], ("UCT's read of this symbol's earnings calendar session is more than a day old, so the next report's "
+                    "session is not known")
+    hours = timing.get("hours") if isinstance(timing.get("hours"), dict) else {}
+    if day not in hours:
+        return [], (f"UCT's earnings calendar holds no report on {day}, the date the next report is scheduled for, so "
+                    "its session is not known")
+    v = _more().SESSION_CODE.get(str(hours.get(day) or "").strip().lower())
+    if v is None:
+        return [], (f"UCT's earnings calendar gives no session (before the open, after the close or during it) for the "
+                    f"report scheduled for {day}")
+    return [{**pts[0], "v": v}], None
+
+
+def held_earnings(sym: str) -> Optional[dict]:
+    """The earnings family of ``pine_events``' copy AS IT STANDS (memory or disk; never a vendor call on the request
+    path: a symbol with no copy kicks ONE background refresh there and reads none now)."""
+    from api.services import pine_events
+    doc = pine_events.read(str(sym or "").upper())
+    if not isinstance(doc, dict) or doc.get("state") != "ready":
+        return None
+    fam = (doc.get("families") or {}).get("earnings")
+    return fam if isinstance(fam, dict) else None
 
 
 # ── Unit 7: current levels only ──────────────────────────────────────────────────────────────────────────────────
@@ -540,6 +734,14 @@ def held_levels(sym: str) -> dict:
         out["posn"] = positioning._RESULTS.get(f"posn::levels::{s}::month")
     except Exception:  # noqa: BLE001 -- the field says so by name
         out["posn"] = None
+    try:
+        out["earn"] = held_earnings(s)                     # ⭐⭐ E107: the next scheduled report
+    except Exception:  # noqa: BLE001 -- the field says so by name
+        out["earn"] = None
+    try:
+        out["hours"] = _more().held_hours(s)               # the calendar's session per report date (E108's read)
+    except Exception:  # noqa: BLE001 -- the field says so by name
+        out["hours"] = None
     return out
 
 
@@ -583,19 +785,36 @@ CURRENT_WHY = {
 }
 
 
-def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict] = None) -> dict:
+#: The stores laid over at request time, never stored with the figures (`pine_financial.build_fields` skips them).
+CURRENT_STORES = ("current_levels", "earnings_schedule")
+
+
+def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict] = None,
+                   now: Optional[float] = None) -> dict:
     """Every ``current`` field's block for ``sym`` as it stands now (`pine_financial.read`, never stored)."""
+    import time as _time
     pf = _pf()
     held = held_levels(sym) if held is None else held
+    now = _time.time() if now is None else now
     out = {}
     for key, spec in pf.field_map(catalog).items():
-        if spec.get("store") != "current_levels":
+        if spec.get("store") not in CURRENT_STORES:
             continue
         block = {"id": spec["id"], "period": spec["period"], "series": spec["series"], "unit": spec["unit"],
                  "current": True}
         refused = field_licence_refusal(spec)
         if refused:
             out[key] = {**block, "state": "refused", "points": [], "knownFrom": None, "why": refused}
+            continue
+        if spec.get("store") == "earnings_schedule":
+            # ⭐⭐ E107 -- the next scheduled report, as scheduled now (``schedule_point``)
+            # and its SESSION from the calendar's held read for that date (``next_session_point``)
+            if spec["series"] == "next_report_session":
+                pts, why = next_session_point(held.get("earn"), held.get("hours"), now)
+            else:
+                pts, why = schedule_point(spec["series"], held.get("earn"), now)
+            out[key] = ({**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]} if pts
+                        else {**block, "state": "none", "points": [], "knownFrom": None, "why": why})
             continue
         v, t = current_value(spec["series"], held)
         pts = current_point(v, t)

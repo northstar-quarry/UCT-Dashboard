@@ -650,6 +650,11 @@ _refresh_inflight: set[str] = set()
 _refresh_lock = threading.Lock()
 
 
+from api.services.bounded_refresh import BoundedRefresh as _BoundedRefresh  # noqa: E402
+#: The stale-serve rebuilds: 2 workers per process, one pending per symbol, at most 64 pending.
+_REFRESH_LANE = _BoundedRefresh("fund-table-refresh", workers=2, max_pending=64)
+
+
 def _schedule_refresh(ticker):
     """Background rebuild after a stale-serve (deduped per ticker)."""
     with _refresh_lock:
@@ -666,7 +671,11 @@ def _schedule_refresh(ticker):
             with _refresh_lock:
                 _refresh_inflight.discard(ticker)
 
-    threading.Thread(target=_run, daemon=True, name=f"fund-table-refresh-{ticker}").start()
+    # ⭐ (2026-12-01) On the bounded lane (api/services/bounded_refresh.py), never a thread per symbol: a full lane
+    # drops the kick and frees the key, so the next stale read asks again.
+    if not _REFRESH_LANE.kick(ticker, _run):
+        with _refresh_lock:
+            _refresh_inflight.discard(ticker)
 
 
 def invalidate(ticker):

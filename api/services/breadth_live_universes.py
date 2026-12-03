@@ -73,7 +73,7 @@ _CANON_LOOKBACK = 15
 _DERIVED_AFTER_ANCHOR = ("adv_decline", "net_new_high_low", "ratio_5day", "ratio_10day")
 #: Present in the method's raw output but never a published library metric here.
 _NEVER_PUBLISH = ("mcclellan_osc", "new_ath", "_measured", "_zero_prev_close",
-                  "up_from_open", "down_from_open")
+                  "up_from_open", "down_from_open", "_up_volume", "_down_volume")
 
 
 def serving() -> bool:

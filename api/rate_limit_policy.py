@@ -414,7 +414,10 @@ FAMILIES: dict[str, Family] = {
         "are exempt; the ceiling bounds anyone guessing at the secret.",
         ("/api/push", "/api/internal",
          # The TSDR lessons transcript worker's two require_push_secret routes.
-         "/api/tsdr-lessons"),
+         "/api/tsdr-lessons",
+         # The web leader-latency diagnostic (api/debug_dump_router.py, PUSH_SECRET-gated, 2026-11-30). The exact
+         # path, never an /internal prefix: a new /internal route must fail this census and be decided.
+         "/internal/leader-latency"),
     ),
     "docs": Family(
         TIER_STANDARD,
@@ -787,12 +790,23 @@ class RateLimitPolicyMiddleware:
         if scope.get("type") != "http":
             return await self.app(scope, receive, send)
         m = mode()
-        if m == MODE_OFF:
+        if m == MODE_OFF or _already_charged(scope):
             return await self.app(scope, receive, send)
         refusal = await evaluate(scope, m)
         if refusal is not None:
             return await refusal(scope, receive, send)
         return await self.app(scope, receive, send)
+
+
+def _already_charged(scope) -> bool:
+    """A follower's hand-off of a request it already ran through this policy (route_lanes.serve_split: a follower
+    cache miss handed to the leader). Honoured ONLY on the leader's token-gated loopback port, so a member's own
+    `x-web-handed` header (dropped by the follower as hop-by-hop, and meaningless on the public socket) never skips
+    the policy."""
+    from api.services import web_roles
+    if not scope.get(web_roles.LOOPBACK_SCOPE_KEY):
+        return False
+    return any(k.lower() == b"x-web-handed" for k, _ in scope.get("headers", ()) or ())
 
 
 # ── the census ───────────────────────────────────────────────────────────────

@@ -41,8 +41,12 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false
 vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ session: 'post' }) }))
 
 import ChartPane, { __ladderFitsForTests } from './ChartPane'
+import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 
 const F = __ladderFitsForTests()
+// (owner 12-01) a board pane's header is drawn zoomed (default text size: 0.88), so its fits are keyed on the width in
+// HEADER units: the 466 px pane is a 530-unit header row
+const HW = Math.round(466 / uctHeaderZoom(1))
 const READS = { n: 0 }
 const restore = []
 let actEnv
@@ -82,7 +86,7 @@ test('W1/W2 the fit is settled at the measured width before the paint, and nothi
     root.render(
       <>
         <ChartPane chartId="wbp" tf="D" sym="ZZZQ" onSymbolChange={() => {}} onTfChange={() => {}} slots={{ identityDragClass: 'drag' }} stored={{ header: { titleMode: 'both' } }} />
-        <PaintProbe onPaint={() => { atPaint = { reads: READS.n, fit: F.at('wbp', 466, 'ZZZQ', 'both'), clock: !!host.querySelector('[data-testid="market-clock"]') }; resolve() }} />
+        <PaintProbe onPaint={() => { atPaint = { reads: READS.n, fit: F.at('wbp', HW, 'ZZZQ', 'both'), clock: !!host.querySelector('[data-testid="market-clock"]') }; resolve() }} />
       </>,
     )
   })
@@ -91,7 +95,7 @@ test('W1/W2 the fit is settled at the measured width before the paint, and nothi
   expect(atPaint.fit, 'the ladder had not settled at the pane width when the browser could paint').toBe(1)
   expect(atPaint.clock, 'the painted header is not the fitted one').toBe(false)
   expect(F.clipKeys().filter((k) => k.startsWith('wbp|null|')), 'a row read at an unmeasured width').toEqual([])
-  expect(F.clipKeys().some((k) => k.startsWith('wbp|466|')), 'NON-VACUITY: the row was read at the pane width').toBe(true)
+  expect(F.clipKeys().some((k) => k.startsWith(`wbp|${HW}|`)), 'NON-VACUITY: the row was read at the pane width').toBe(true)
   await new Promise((r) => setTimeout(r, 50))   // the passive effects and any later work
   expect(READS.n - atPaint.reads, 'the row was read again after the paint (a second fit)').toBe(0)
   expect(host.querySelector('[data-testid="market-clock"]')).toBeNull()

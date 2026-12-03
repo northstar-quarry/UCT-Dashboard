@@ -2,6 +2,39 @@
 
 Run with: python -m api.flow_worker_main  (Railway: FLOW_WORKER_ENABLED=1)
 
+Redeploy trigger 2026-12-01 (the web jobs move-out, stage 3): jobs_split (two new MOVABLE entries) changes a module this
+worker reaches but does not watch. Behaviour here is unchanged: WEB_JOBS_PROCESS / WEB_JOBS_MOVED are web's and unset on
+this service. `tests/test_flow_worker_watch_coverage.py` named it; this header edit is the trigger it prescribes. Deploy
+by hand, off-hours, as always.
+
+Redeploy trigger 2026-12-01 (the settle unstick + bars-api stack dump): bars_live_store and debug_dump_router change
+modules this worker reaches but does not watch. The settle runs on bars-api; this worker only reaches it.
+`tests/test_flow_worker_watch_coverage.py` named them; this header edit is the trigger it prescribes. Deploy by hand,
+off-hours, as always.
+
+Redeploy trigger 2026-11-30 (post-market day volume): routers/live_prices changes a module this worker reaches but does
+not watch. Live prices are served by web; this worker only reaches them. `tests/test_flow_worker_watch_coverage.py`
+named it; this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
+Redeploy trigger 2026-11-30 (the web jobs move-out, stage 2): flow_summary, web_roles and the new jobs_split change modules
+this worker reaches but does not watch. Behaviour here is unchanged: WEB_JOBS_PROCESS / WEB_JOBS_MOVED are web's and
+unset on this service, so every task stays where it runs today. `tests/test_flow_worker_watch_coverage.py` named them;
+this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
+Redeploy trigger 2026-11-30 (one RS compute, never in the boot window): rs_ranking (service and router) changes modules
+this worker reaches but does not watch. The RS compute runs on web; this worker only reaches it.
+`tests/test_flow_worker_watch_coverage.py` named them; this header edit is the trigger it prescribes. Deploy by hand,
+off-hours, as always.
+
+Redeploy trigger 2026-11-30 (PR B, the live forwarder): bars_live_store changes a module this worker reaches but does
+not watch. The live store runs on bars-api; this worker only reaches it. `tests/test_flow_worker_watch_coverage.py`
+named it; this header edit is the trigger it prescribes. Deploy by hand, off-hours, as always.
+
+Redeploy trigger 2026-11-30 (fix 4, the vendor's condition table everywhere): trade_conditions and bars_api_main change
+modules this worker reaches but does not watch. The classification it reaches now loads the vendor's table with the
+stdlib and falls back to the recorded copy. `tests/test_flow_worker_watch_coverage.py` named them; this header edit is
+the trigger it prescribes. Deploy by hand, off-hours, as always.
+
 Redeploy trigger 2026-11-29 (G1/G3/G4, the Create Indicator conversation): definition_conversation, indicator_telemetry
 and the new trader_terms change modules this worker reaches but does not watch. The conversation runs on web; this worker
 only reaches them. `tests/test_flow_worker_watch_coverage.py` named them; this header edit is the trigger it prescribes.

@@ -1,0 +1,294 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Sweep fix lane 'patterns' (2026-12-02 final capability sweep): T277 / T287 / T298 (a reply's opening sentence survives the held-data corrector and the adjustable-claim mend), T104 / T106 / T107 (checked library entries; their text is held to the shipped parser's trees, which the values file holds to independent references), T110 (the Fair Value Gaps recipe), T165 (the post-earnings ADR recipe), and the reviews of #3715 (a fund exempts only a 13F claim and a place outside the US any claim, the report's session read on the report-known bar and used only on a report date that was a session, the opening sentence never rewritten, the FVG box ceiling, the Darvas windows). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SP-1",
+   "mutant": "a foreign market named in a refusal's why is read as a false claim (T277)",
+   "file": "api/services/data_catalogue.py",
+   "from": "\\bmutual[\\s-]+funds?\\b|\" + _FOREIGN + r\"|\"",
+   "to": "\\bmutual[\\s-]+funds?\\b|\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "opening_why_survives"
+  },
+  {
+   "id": "SP-2",
+   "mutant": "a place outside the US after the data word no longer marks it a true absence (T277)",
+   "file": "api/services/data_catalogue.py",
+   "from": " or _FOREIGN_AFTER.search(s[m.end():])",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "opening_why_survives"
+  },
+  {
+   "id": "SP-2b",
+   "mutant": "a named fund after a 13F claim no longer marks it a true absence (T287)",
+   "file": "api/services/data_catalogue.py",
+   "from": "            or (holdings and _FUND_AFTER.search(s[m.end():]))):",
+   "to": "            ):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "named_fund_or_a_place"
+  },
+  {
+   "id": "SP-2c",
+   "mutant": "ANY capitalised name after a 13F claim exempts it again (review of #3715: 13F data for Microsoft)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?:(?=[A-Z])\\w*(?i:fund)|Capital|",
+   "to": "r\"(?:[A-Z]\\w*|Capital|",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2e",
+   "mutant": "a fund-like name exempts EVERY claim family again (re-review of #3715: short interest for Apollo Global Management)",
+   "file": "api/services/data_catalogue.py",
+   "from": "or (holdings and _FUND_AFTER.search(s[m.end():]))",
+   "to": "or (True and _FUND_AFTER.search(s[m.end():]))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2f",
+   "mutant": "'fund' need not be a whole word again (re-review of #3715: Fundamental Global)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?:(?=[A-Z])\\w*(?i:fund)|Capital|",
+   "to": "r\"(?:(?=[A-Z])\\w*(?i:fund)\\w*|Capital|",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2g",
+   "mutant": "a firm noun followed by a company's own word (Corp, stock) exempts again (re-review of #3715: Ares Management Corp)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+(?i:corp(?:oration)?|inc|co|ltd|plc|group|holdings|stock|shares?|options|common)\\b)\")",
+   "to": "r\"\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2i",
+   "mutant": "a firm noun the name goes on past exempts again (final re-review of #3715: Capital One)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?",
+   "to": "r\"(?!['’]s?",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2j",
+   "mutant": "a possessive firm noun exempts again (final re-review of #3715: Ares Management's shares)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?\\s+(?i:stock|shares?|options|common)\\b)\"",
+   "to": "r\"(?!\\s+[A-Z])\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-2k",
+   "mutant": "ANY possessive after the firm noun reads as a stock again (review of #3715's merge: the Magellan Fund's portfolio, Third Point Partners' book)",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?!\\s+[A-Z])(?!['’]s?\\s+(?i:stock|shares?|options|common)\\b)\"",
+   "to": "r\"(?!\\s+[A-Z])(?!['’])\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "named_fund_or_a_place"
+  },
+  {
+   "id": "SP-2h",
+   "mutant": "only two words may stand between a 13F claim and its 'for' (re-review of #3715: '13F institutional ownership data for Renaissance Technologies LLC')",
+   "file": "api/services/data_catalogue.py",
+   "from": "{0,4}?\\s+(?:for|of|from|by|in)\\s+",
+   "to": "{0,1}?\\s+(?:for|of|from|by|in)\\s+",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "named_fund_or_a_place"
+  },
+  {
+   "id": "SP-2d",
+   "mutant": "the United States counts as a place whose data UCT does not hold",
+   "file": "api/services/data_catalogue.py",
+   "from": "_AFTER_LEAD + r\"(?:\" + _FOREIGN + r\")\", re.I)",
+   "to": "_AFTER_LEAD + r\"(?:\" + _FOREIGN + r\"|United States)\", re.I)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "company_an_exchange_or_the_us"
+  },
+  {
+   "id": "SP-3",
+   "mutant": "a spaced dash no longer ends the clause, so a cut takes the why before it",
+   "file": "api/services/data_catalogue.py",
+   "from": "[.;:!?]|\\s[—–]\\s|\\bbut\\b",
+   "to": "[.;:!?]|\\bbut\\b",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "spaced_dash"
+  },
+  {
+   "id": "SP-4",
+   "mutant": "'seasonally adjusted' describing the data is read as an adjustable claim (T298)",
+   "file": "api/services/definition_conversation.py",
+   "from": "_ADJUSTABLE_WORDS.search(_ADJUSTED_DATA.sub(\" \", sentence))",
+   "to": "_ADJUSTABLE_WORDS.search(sentence)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
+   "expectRed": "adjusted_describing_the_data"
+  },
+  {
+   "id": "SP-4b",
+   "mutant": "bare 'adjusted for' about a number is read as describing the data again (review of #3715)",
+   "file": "api/services/definition_conversation.py",
+   "from": "inflation)[\\s-]+adjusted\\b\", re.I)",
+   "to": "inflation)[\\s-]+adjusted\\b|\\badjusted\\s+for\\b\", re.I)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
+   "expectRed": "adjusted_about_a_number"
+  },
+  {
+   "id": "SP-5",
+   "mutant": "the adjustable-claim mend cuts the reply's opening sentence (T298; re-review of #3715: never rewritten)",
+   "file": "api/services/definition_conversation.py",
+   "from": "if said and said[0] in cut:",
+   "to": "if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py tests/test_door_adjustable_claim.py",
+   "expectRed": "never_rewritten"
+  },
+  {
+   "id": "SP-6",
+   "mutant": "Smash Day reads the CURRENT bar's close against the prior low (T106's build)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"close[1] < low[2] && high > high[1]\"",
+   "to": "\"formula\": \"close < low[1] && high > high[1]\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+   "expectRed": "shipped_parser"
+  },
+  {
+   "id": "SP-7",
+   "mutant": "Holy Grail takes ADX above the level ANY time in 100 bars, not at the touch (T107's build)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"adx(high, low, close, {adx_length})[1] > {level} && low[1] <= ema(",
+   "to": "\"formula\": \"highest(adx(high, low, close, {adx_length}), 100)[1] > {level} && low[1] <= ema(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+   "expectRed": "shipped_parser"
+  },
+  {
+   "id": "SP-8",
+   "mutant": "the Heikin Ashi open is the real bar's (o + c) / 2, not the recursion (T104's build)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"accum((open + close) / 2, (self + (open[1] + high[1] + low[1] + close[1]) / 4) / 2, 300)\"",
+   "to": "\"formula\": \"(open[1] + close[1]) / 2\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+   "expectRed": "shipped_parser"
+  },
+  {
+   "id": "SP-9",
+   "mutant": "an FVG box's top and bottom are swapped, so the creation bar fills its own gap (T110)",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes/fair-value-gaps.pine",
+   "from": "box.new(bar_index - 2, low, bar_index, high[2],",
+   "to": "box.new(bar_index - 2, high[2], bar_index, low,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/assistantRecipes.values.test.js",
+   "expectRed": "fair-value-gaps"
+  },
+  {
+   "id": "SP-10",
+   "mutant": "an FVG is filled on first touch of its top, not when a later low reaches high[2]",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes/fair-value-gaps.pine",
+   "from": "if low <= box.get_bottom(b)",
+   "to": "if low <= box.get_top(b)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/assistantRecipes.values.test.js",
+   "expectRed": "fair-value-gaps"
+  },
+  {
+   "id": "SP-11",
+   "mutant": "the post-earnings ADR sum is not restarted at the report (T165)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "accum(high / low - 1, {_REPORT_KNOWN} ? high / low - 1 + (",
+   "to": "accum(high / low - 1, 0 ? high / low - 1 + (",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11b",
+   "mutant": "a report before the open no longer counts the report date as reaction day 1 (review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "({_FLS} == 1 || {_FLS} == 3))\"",
+   "to": "({_FLS} == 3))\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11c",
+   "mutant": "a report after the close freezes the ADR before it a session early (review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "{_FLS} == 2))\"",
+   "to": "{_FLS} == 9))\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11e",
+   "mutant": "a report dated on no session (a Saturday, a holiday) counts the previous Friday as its reaction day (re-review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "_PRIOR_BAR_IS_REPORT_DAY = f\"({_DAYS_FROM_PRIOR_BAR} == {_FRD})\"",
+   "to": "_PRIOR_BAR_IS_REPORT_DAY = f\"({_DAYS_FROM_PRIOR_BAR} >= {_FRD})\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11f",
+   "mutant": "the calendar's session is used only when it changed on the report-known bar, so a consistent before-the-open reporter loses its report day (final re-review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "_REPORT_DAY_REACTS = f\"({_PRIOR_BAR_IS_REPORT_DAY} && ({_FLS} == 1 || {_FLS} == 3))\"",
+   "to": "_REPORT_DAY_REACTS = f\"({_PRIOR_BAR_IS_REPORT_DAY} && (na({_FLS}[1]) || {_FLS} != {_FLS}[1]) && ({_FLS} == 1 || {_FLS} == 3))\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "reads_stood_in"
+  },
+  {
+   "id": "SP-11d",
+   "mutant": "'range' beside 'post earnings' hands the ADR recipe again (review of #3715)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "(\"adr\", \"post earnings\"),\n",
+   "to": "(\"adr\", \"post earnings\"), (\"range\", \"post earnings\"),\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "not_handed_it"
+  },
+  {
+   "id": "SP-12",
+   "mutant": "a tuple in `asked` matches on ANY of its phrases (\"after earnings\" alone hands the ADR recipe)",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "return any(all(_words(q) in w for q",
+   "to": "return any(any(_words(q) in w for q",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "not_handed_it"
+  },
+  {
+   "id": "SP-13",
+   "mutant": "an FVG request is no longer handed its recipe (T110)",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes.json",
+   "from": "\"fair value gap\",",
+   "to": "\"fair value gap zzz\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "fair_value_gap_recipe"
+  },
+  {
+   "id": "SP-14",
+   "mutant": "the FVG kept-gaps input can exceed the box ceiling, so the collector takes open gaps (review of #3715)",
+   "file": "app/src/components/chart/supportLoop/assistantRecipes.json",
+   "from": "maxval=66",
+   "to": "maxval=99",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "box_ceiling"
+  },
+  {
+   "id": "SP-15",
+   "mutant": "the Darvas top is held 500 bars while its bottom is held 300 (review of #3715)",
+   "file": "api/data/named_indicators.json",
+   "from": "\"formula\": \"valuewhen(high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3), high[3], 300)\"",
+   "to": "\"formula\": \"valuewhen(high[3] >= highest(high, {lookback})[3] && high[3] > highest(high, 3), high[3], 500)\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "darvas_top_is_held"
+  },
+  {
+   "id": "SP-16",
+   "mutant": "the Kalman entry no longer tells the member its gain is the settled one (review of #3715)",
+   "file": "api/data/named_indicators.json",
+   "from": "Kalman filter at its settled gain,",
+   "to": "Kalman filter,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sweep_patterns_dec2.py",
+   "expectRed": "kalman_entry_says"
+  }
+ ]
+}

@@ -95,7 +95,7 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
     # what it read is real: sixteen guard gates (E101 added the intraday read's placement), each with its one owner, and the fourteen ways a reference can be wrong
     # (U-DAILY (e96) added the daily read's two: `check_daily_reads` had borrowed `envelope:reference`)
     raised = raisers()
-    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 23  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
+    assert set(dc.GUARD_REFUSALS) <= set(raised) and len(dc.GUARD_REFUSALS) == 54  # (2026-12-03 regression re-check, T057) + envelope:number-as-yes-no  # (2026-12-02 variety set) + envelope:breakout-includes-bar, envelope:event-as-state, envelope:within-off-by-one  # (2026-12-02, H05 / H40) + envelope:stop-flips-side, envelope:house-rule-added  # (2026-12-02, hidden set H14) + envelope:own-data-not-a-price  # (live re-check 2026-12-02, T129) + envelope:reply-timeframe  # (live re-check of 2026-12-02, T199) + envelope:release-changes  # (review of #3764, H1) + envelope:no-data-build  # (2026-12-02 live verify, T211; #3751 F6) + envelope:ttm-quarter  # (2026-12-02 final sweep, T218) + envelope:unit-scale  # (2026-12-02 final sweep, T242 / T237) + envelope:stop-variant-dropped, envelope:house-rule-dropped  # (2026-12-02 final sweep) + envelope:same-line-twice, envelope:reply-disowns, envelope:flat-around-level  # (2026-12-01, lane D1) + envelope:data-read-unserved  # (lane D2) + envelope:data-read-breadth, envelope:data-read-econ  # (lane L1) + envelope:release-average, envelope:first-claim, envelope:never-true  # (2026-12-01 re-sweep) + envelope:signal-every-bar  # (2026-12-01, sweep) + the five formula shapes and a price over a company total  # (2026-11-30) + envelope:data-read-symbol  # (2026-11-30, G6) + envelope:house-number-unused  # (2026-11-29, G1) + envelope:picture-number-unstated  # (2026-11-29) + envelope:data-read-current (E106 U7)  # (2026-11-29) + envelope:adjustable-claim  # (2026-11-29) + envelope:input-unwired, check_unwired_inputs
     assert {gate: next(iter(raised[gate])) for gate in dc.GUARD_REFUSALS} == {
         "envelope:days-as-bars": "check_day_lengths", "envelope:days-choice-in-days": "check_day_lengths",
         "envelope:date-number": "check_date_numbers", "envelope:bars-back-sign": "_refuse_negative_bars_back",
@@ -112,13 +112,51 @@ def test_THE_RAIL_no_guard_borrows_another_gates_sentence():
         # ⭐⭐ E101 (2026-11-28): the intraday read's placement
         "envelope:intraday-read-placement": "check_intraday_reads",
         # ⭐⭐ E106 (2026-11-28): a UCT data read's placement and its field
-        "envelope:data-read-placement": "check_data_reads", "envelope:input-unwired": "check_unwired_inputs", "envelope:adjustable-claim": "check_adjustable_claims", "envelope:data-field": "_check_scopes",
+        "envelope:data-read-placement": "check_data_reads", "envelope:data-read-unserved": "check_data_reads", "envelope:input-unwired": "check_unwired_inputs", "envelope:adjustable-claim": "check_adjustable_claims", "envelope:data-field": "_check_scopes",
         # ⭐⭐ E106 Unit 7 (2026-11-29): a current level's past values
         "envelope:data-read-current": "check_current_reads",
         # ⭐⭐ G1 (2026-11-29): on a picture turn every number of the change is said as an assumption
         "envelope:picture-number-unstated": "check_picture_numbers",
         # ⭐⭐ G6 (2026-11-30): a term built for the member's own house number uses it
-        "envelope:house-number-unused": "check_house_overrides"}
+        "envelope:house-number-unused": "check_house_overrides",
+        # ⭐⭐ (2026-11-30): a data read of another symbol UCT does not serve that way
+        "envelope:data-read-symbol": "_check_scopes",
+        # ⭐⭐ (2026-12-01, capability sweep): five formula shapes that drew a wrong number under a right name
+        "envelope:prior-as-current": "check_prior_reads", "envelope:blend-weights": "check_blend_weights",
+        "envelope:stop-no-reset": "check_stop_resets", "envelope:rolling-base": "check_rolling_base",
+        "envelope:event-after-every-bar": "check_event_windows",
+        "envelope:price-over-company-total": "check_price_over_company_total",
+        # (lane L1, 2026-12-02 sweep): an average of a release series, and a "only the first" read-back
+        "envelope:release-average": "check_release_averages", "envelope:first-claim": "check_first_claims",
+        "envelope:release-changes": "check_release_changes",
+        "envelope:never-true": "check_never_true",
+        # ⭐⭐ (2026-12-01 re-sweep, S010): a trade signal marks the bar its condition becomes true
+        "envelope:signal-every-bar": "check_signal_transitions",
+        # (lane D2, 2026-12-01): an economic series a formula never reads (PIT class L or X)
+        "envelope:data-read-econ": "check_data_reads",
+        # (lane D2, 2026-12-01): a Breadth Library read not served right now (not published, or not point in time)
+        "envelope:data-read-breadth": "check_data_reads",
+        # (2026-12-02 final sweep, T042 / T059): one line under several names, a reply that disowns its change, a flat line
+        "envelope:same-line-twice": "check_same_line_twice", "envelope:reply-disowns": "check_reply_disowns",
+        "envelope:flat-around-level": "check_flat_around_level",
+        # (2026-12-02 final sweep, T242 / T237): the member's own stop swapped for the standard one; a published rule's number
+        "envelope:stop-variant-dropped": "check_stop_resets", "envelope:house-rule-dropped": "check_house_rules",
+        "envelope:unit-scale": "check_unit_scales",
+        # (review of #3764, H1): data nobody holds, with no stand-in, builds nothing
+        "envelope:no-data-build": "check_no_data_builds",
+        # (live re-check 2026-12-02, T129): a reply never describes bars this chart does not have
+        "envelope:reply-timeframe": "check_reply_timeframe",
+        # (2026-12-02 live verify, T211; #3751 F6): a quarter's value from trailing-twelve-month reads
+        "envelope:ttm-quarter": "check_ttm_quarter",
+        # (2026-12-02 variety set): a breakout's window holding its own bar, an event built as a state, a window one bar long
+        "envelope:breakout-includes-bar": "check_breakout_windows", "envelope:event-as-state": "check_event_words",
+        "envelope:within-off-by-one": "check_within_windows",
+        # (2026-12-02, hidden set H14): a member's own journal series used as a price
+        "envelope:own-data-not-a-price": "check_own_data_units",
+        # (2026-12-02, hidden set H05 / H40): a one-sided stop built as the flip; a house rule added to the member's list
+        "envelope:stop-flips-side": "check_stop_side", "envelope:house-rule-added": "check_house_extras",
+        # (2026-12-03 regression re-check, T057): a count, a price or a sum used as a yes/no
+        "envelope:number-as-yes-no": "check_yes_no_conditions"}
 
 
 @pytest.mark.parametrize("gate", sorted(dc.GUARD_REFUSALS))

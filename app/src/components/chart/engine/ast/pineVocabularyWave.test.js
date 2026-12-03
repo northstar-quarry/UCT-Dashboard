@@ -146,8 +146,11 @@ describe('a screener column the budget refuses is refused at the translate door 
   // be SAVED"). The guard is this module's; the reason is budget.js's.
   const screener = (src) => translatePine(src, { strict: false })
 
-  it("screener lane: wrapping the session-long vwap refuses by name, with the budget's own reason", () => {
-    const t = screener(`${V6}plot(ta.sma(ta.vwap, 3))`)
+  it("screener lane: wrapping the session-long vwap beside a running value refuses by name, with the budget's own reason", () => {
+    // ⭐ E1b (2026-12-02): bare, `sma(vwap(), 3)` holds no running value (the reach class) and fits; beside a
+    // running value (`var`, an accum) the session still spends the recurrence class's whole budget.
+    expect(screener(`${V6}plot(ta.sma(ta.vwap, 3))`).ok).toBe(true)
+    const t = screener(`${V6}[st, dir] = ta.supertrend(3, 10)\nplot(ta.sma(ta.vwap, 3) + st)`)
     expect(t.ok).toBe(false)
     expect(t.mode).toBe('screener')
     expect(t.refusal.guard).toBe('pine:budget')

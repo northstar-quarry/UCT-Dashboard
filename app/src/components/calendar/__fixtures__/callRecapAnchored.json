@@ -1,62 +1,61 @@
 {
-  "_note": "TERM-044: the grounded recap exactly as call_recap_grounded.finish_from_message produces it from tests/fixtures/call_recap_bullet_anchor_response.json against the DIS_2026Q3 transcript excerpt. Regenerate from that fixture; never hand-edit.",
+  "_note": "SYNTHETIC: the grounded recap exactly as call_recap_grounded.finish_from_message produces it from tests/fixtures/call_recap_bullet_anchor_response.json against the synthetic transcript excerpt. Regenerate with tests/fixtures/_generate_transcript_fixtures.py; never hand-edit.",
   "recap": {
-    "headline": "Disney beat its own operating-income guide and reiterated the full-year outlook.",
+    "headline": "Example Holdings posts a synthetic quarter and keeps its placeholder outlook",
     "sentiment": "positive",
     "sentiment_detail": {
-      "score": 55,
-      "label": "Positive",
-      "rationale": "Segment operating income ran ahead of guidance and the outlook held.",
+      "score": 1,
+      "label": "constructive",
+      "rationale": "Synthetic rationale for a test fixture.",
       "drivers": [
-        "segment OI up 21%",
-        "record Experiences Q3",
-        "outlook reiterated"
+        "placeholder driver one",
+        "placeholder driver two"
       ]
     },
     "bullets": [
-      "Total segment operating income rose 21%, ahead of prior guidance, on 7% company revenue growth.",
-      "Disney Experiences posted record fiscal Q3 revenue and segment operating income.",
-      "The full-year outlook was reiterated.",
-      "Management guided to 40% Experiences margin expansion next year.",
-      "Disney+ and ESPN grew their audiences.",
-      "Execution was described as strong."
+      "Widget unit posted another period of steady placeholder growth (synthetic).",
+      "Pretend-service subscriber counts rose again on the sample bundle.",
+      "Management reiterated the placeholder full-year outlook.",
+      "Widget margins are guided sharply higher next year.",
+      "Both segments grew compared with last year.",
+      "The team says it is on track."
     ],
     "quotes": [
       {
-        "topic": "Quarter",
-        "quote": "This was an excellent quarter for us",
+        "topic": "outlook",
+        "quote": "ings is a made-up company, so let me walk through the made-up quarter. The widget unit del",
         "segment": 2,
-        "speaker": "Josh D’Amaro"
+        "speaker": "Jordan D’Synthwell"
       }
     ],
     "forward_looking": [],
     "guidance": "maintained",
-    "guidance_detail": "Full-year outlook reiterated.",
+    "guidance_detail": "Synthetic outlook reiterated.",
     "qa_highlights": [],
     "speakers": {
-      "Josh D’Amaro": "CEO"
+      "Jordan D’Synthwell": "CEO"
     },
     "bullet_anchors": [
       {
         "segment": 2,
         "start": 186,
         "end": 300,
-        "speaker": "Josh D’Amaro",
-        "text": "Total segment operating income came in ahead of our prior guidance, up 21% with total company revenue growth of 7%"
+        "speaker": "Jordan D’Synthwell",
+        "text": "of steady placeholder growth, and our team kept every fixture line short and easy to check. In the gadget segment,"
       },
       {
         "segment": 2,
         "start": 306,
         "end": 375,
-        "speaker": "Josh D’Amaro",
-        "text": "Disney Experiences delivered record fiscal Q3 revenue and segment OI."
+        "speaker": "Jordan D’Synthwell",
+        "text": "riber counts for the pretend service rose again, which we credit to t"
       },
       {
         "segment": 2,
         "start": 41,
         "end": 184,
-        "speaker": "Josh D’Amaro",
-        "text": "This was an excellent quarter for us, and our Q3 results and reiterated full year outlook show we're operating from a real position of strength"
+        "speaker": "Jordan D’Synthwell",
+        "text": "ings is a made-up company, so let me walk through the made-up quarter. The widget unit delivered what we'd call its seventh straight-line perio"
       },
       null,
       null,

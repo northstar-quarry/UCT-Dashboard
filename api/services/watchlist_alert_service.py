@@ -740,43 +740,73 @@ def deliver_alert_payload(
     return _delivery_report(True, channels, errors)
 
 
+#: ⭐ (2026-12-01, review of #3544 A1) Prices a call could not check at once because another check held `_check_lock`.
+#: They used to be DROPPED: with web followers answering most live-prices polls the leader builds fewer sets, so a
+#: dropped price might not be checked again until its next fetch, and a brief crossing could be missed. Now they
+#: are merged here per symbol (the latest price wins) and the running check drains them before it lets go.
+_pending_prices: dict = {}
+_pending_lock = threading.Lock()
+
+
+def _check_prices(price_data: dict) -> None:
+    """One alert check + delivery over `price_data`. Never raises."""
+    try:
+        prices_flat = {sym: info["price"] if isinstance(info, dict) else info for sym, info in price_data.items()}
+        reports: list[dict] = []
+        triggered = check_alerts_against_prices(prices_flat, reports=reports)
+        if triggered:
+            # 🔴 THE ONLY PLACE THIS LANE EVER SAYS ANYTHING, so it may not
+            # say "triggered" and mean "delivered". A fire that reached
+            # nobody is not retried here — the row is already deactivated —
+            # so this line is the whole audit trail and it names the
+            # channels that failed instead of counting to N and stopping.
+            _logger.info("Triggered %d price alert(s)", len(triggered))
+            bad = [r for r in reports if r["channels_failed"]]
+            if bad:
+                _logger.warning(
+                    "PRICE ALERT DELIVERY INCOMPLETE: %d of %d fire(s) missed "
+                    "a channel and will NOT be retried — %s",
+                    len(bad), len(reports),
+                    [r["errors"] or r["channels"] for r in bad],
+                )
+    except Exception as e:
+        _logger.warning("Alert check failed: %s", e)
+
+
+def _drain_pending() -> None:
+    """Holding `_check_lock`: check every pending price set until none is left, then let go. A set queued between
+    the last drain and the release is picked up by re-taking the lock (or by whoever took it first)."""
+    while True:
+        try:
+            while True:
+                with _pending_lock:
+                    batch = dict(_pending_prices)
+                    _pending_prices.clear()
+                if not batch:
+                    break
+                _check_prices(batch)
+        finally:
+            _check_lock.release()
+        with _pending_lock:
+            more = bool(_pending_prices)
+        if not more or not _check_lock.acquire(blocking=False):
+            return
+
+
 def run_alert_check(price_data: dict):
-    """Run the alert check + delivery OFF the caller's thread. Skips if already checking.
+    """Run the alert check + delivery OFF the caller's thread; a set that arrives while a check runs is QUEUED
+    (merged per symbol, latest price wins) and checked when the running one finishes, never dropped.
 
     This is called from the /api/live-prices poll (an anyio threadpool worker). The
     work — an auth.db scan, then per-fire email (Resend) + Discord + DB writes — used
     to run INLINE despite this docstring, so a slow delivery pinned the poll worker
     (and, under load, starved the shared pool). Now the worker returns immediately and
-    a daemon thread does the delivery; the non-blocking lock still prevents pileup.
+    a daemon thread does the delivery; one check runs at a time (no pileup).
     """
     if not price_data:
         return
+    with _pending_lock:
+        _pending_prices.update(price_data)
     if not _check_lock.acquire(blocking=False):
-        return
-
-    def _work():
-        try:
-            prices_flat = {sym: info["price"] if isinstance(info, dict) else info for sym, info in price_data.items()}
-            reports: list[dict] = []
-            triggered = check_alerts_against_prices(prices_flat, reports=reports)
-            if triggered:
-                # 🔴 THE ONLY PLACE THIS LANE EVER SAYS ANYTHING, so it may not
-                # say "triggered" and mean "delivered". A fire that reached
-                # nobody is not retried here — the row is already deactivated —
-                # so this line is the whole audit trail and it names the
-                # channels that failed instead of counting to N and stopping.
-                _logger.info("Triggered %d price alert(s)", len(triggered))
-                bad = [r for r in reports if r["channels_failed"]]
-                if bad:
-                    _logger.warning(
-                        "PRICE ALERT DELIVERY INCOMPLETE: %d of %d fire(s) missed "
-                        "a channel and will NOT be retried — %s",
-                        len(bad), len(reports),
-                        [r["errors"] or r["channels"] for r in bad],
-                    )
-        except Exception as e:
-            _logger.warning("Alert check failed: %s", e)
-        finally:
-            _check_lock.release()
-
-    threading.Thread(target=_work, daemon=True, name="alert-check").start()
+        return                                  # the running check drains it before it releases
+    threading.Thread(target=_drain_pending, daemon=True, name="alert-check").start()

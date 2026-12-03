@@ -42,7 +42,9 @@
     "US Treasury",
     "BLS",
     "DOL",
-    "NY Fed"
+    "NY Fed",
+    "FRED",
+    "ICE BofA"
   ],
   "families": {
     "earnings": {
@@ -132,7 +134,8 @@
           "unit": "usd",
           "periods": {
             "FQ": "revenue_q",
-            "TTM": "revenue_ttm"
+            "TTM": "revenue_ttm",
+            "FY": "revenue_ttm"
           }
         },
         "EARNINGS_PER_SHARE_DILUTED": {
@@ -140,7 +143,65 @@
           "unit": "usd_per_share",
           "periods": {
             "FQ": "eps_diluted_q",
-            "TTM": "eps_diluted_ttm"
+            "TTM": "eps_diluted_ttm",
+            "FY": "eps_diluted_ttm"
+          }
+        },
+        "NET_INCOME": {
+          "code": "NI",
+          "unit": "usd",
+          "periods": {
+            "FQ": "net_income_q",
+            "TTM": "net_income_ttm",
+            "FY": "net_income_ttm"
+          }
+        },
+        "TOTAL_ASSETS": {
+          "code": "TA",
+          "unit": "usd",
+          "periods": {
+            "FQ": "assets"
+          }
+        },
+        "TOTAL_LIABILITIES": {
+          "code": "TL",
+          "unit": "usd",
+          "periods": {
+            "FQ": "liabilities"
+          }
+        },
+        "GROSS_MARGIN": {
+          "code": "GM",
+          "unit": "percent",
+          "periods": {
+            "TTM": "gross_margin_ttm"
+          },
+          "periodsWhy": {
+            "FQ": "UCT's filings store derives gross margin over trailing twelve months only (gross profit and revenue over the same four quarters); a one-quarter margin needs a stored quarterly gross profit series, which the store does not keep"
+          }
+        },
+        "OPERATING_MARGIN": {
+          "code": "OM",
+          "unit": "percent",
+          "periods": {
+            "TTM": "operating_margin_ttm"
+          },
+          "periodsWhy": {
+            "FQ": "UCT's filings store derives operating margin over trailing twelve months only (operating income and revenue over the same four quarters); a one-quarter margin needs a stored quarterly operating income series, which the store does not keep"
+          }
+        },
+        "NET_MARGIN": {
+          "code": "NM",
+          "unit": "percent",
+          "periods": {
+            "TTM": "net_margin_ttm"
+          }
+        },
+        "RETURN_ON_EQUITY": {
+          "code": "RE",
+          "unit": "percent",
+          "periods": {
+            "TTM": "roe_ttm"
           }
         },
         "TOTAL_EQUITY": {
@@ -161,7 +222,8 @@
           "code": "FC",
           "unit": "usd",
           "periods": {
-            "TTM": "fcf_ttm"
+            "TTM": "fcf_ttm",
+            "FY": "fcf_ttm"
           }
         },
         "UCT_ATM_IV": {
@@ -447,6 +509,217 @@
           },
           "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
         },
+        "UCT_GEX_CALL_WALL_RECORDED": {
+          "code": "KC",
+          "unit": "price",
+          "periods": {
+            "D": "call_wall"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX call wall (the strike of the largest call gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_GEX_PUT_WALL_RECORDED": {
+          "code": "KP",
+          "unit": "price",
+          "periods": {
+            "D": "put_wall"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX put wall (the strike of the largest put gamma within 15 percent of the price); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_GEX_ZERO_GAMMA_RECORDED": {
+          "code": "KZ",
+          "unit": "price",
+          "periods": {
+            "D": "zero_gamma"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "UCT's GEX zero gamma level; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_LEVEL_RECORDED": {
+          "code": "KD",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_level"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the price of UCT's strongest dark-pool zone (confirmed off-exchange prints of the last 20 sessions, by notional); as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_ZONE_LOW_RECORDED": {
+          "code": "KL",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_low"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the low edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_DARK_POOL_ZONE_HIGH_RECORDED": {
+          "code": "KH",
+          "unit": "price",
+          "periods": {
+            "D": "dark_pool_zone_high"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "the high edge of UCT's strongest dark-pool zone; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_MAX_PAIN_RECORDED": {
+          "code": "KM",
+          "unit": "price",
+          "periods": {
+            "D": "max_pain"
+          },
+          "store": "level_history",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; as UCT RECORDED it after each session's close (a daily record kept from its first session, never backfilled), each recorded value in force for the session it was computed in and never on an earlier bar; history begins with the first session UCT recorded it, and before that the level was never kept, so no value exists"
+        },
+        "UCT_NEXT_EARNINGS_DAYS": {
+          "code": "NE",
+          "unit": "days",
+          "periods": {
+            "D": "next_report_days"
+          },
+          "store": "earnings_schedule",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the calendar days from this session to the company's next scheduled earnings report (0 on the report date), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values"
+        },
+        "UCT_NEXT_EARNINGS_DATE": {
+          "code": "ND",
+          "unit": "date",
+          "periods": {
+            "D": "next_report_date"
+          },
+          "store": "earnings_schedule",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the date of the company's next scheduled earnings report written as a number (20261215 for 15 December 2026), as UCT's earnings calendar schedules it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar (a schedule moves, and a past bar never knew today's), so a formula cannot read its past values"
+        },
+        "UCT_NEXT_EARNINGS_SESSION": {
+          "code": "NS",
+          "unit": "session",
+          "periods": {
+            "D": "next_report_session"
+          },
+          "store": "earnings_schedule",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "finnhub",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the session of the company's next scheduled earnings report, 1 before the open, 2 after the close, 3 during the session, as UCT's earnings calendar gives it today; the CURRENT value only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values"
+        },
+        "UCT_EARNINGS_EPS_ACTUAL": {
+          "code": "RA",
+          "unit": "usd_per_share",
+          "periods": {
+            "D": "report_eps_actual"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's reported EPS as UCT's earnings data holds it, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report"
+        },
+        "UCT_EARNINGS_EPS_ESTIMATE": {
+          "code": "RS",
+          "unit": "usd_per_share",
+          "periods": {
+            "D": "report_eps_estimate"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report"
+        },
+        "UCT_EARNINGS_DAYS_SINCE": {
+          "code": "RD",
+          "unit": "days",
+          "periods": {
+            "D": "report_day"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "derive": "daysSince",
+          "charts": [
+            "D"
+          ],
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session)"
+        },
+        "UCT_EARNINGS_GAP_PCT": {
+          "code": "RG",
+          "unit": "percent",
+          "periods": {
+            "D": "report_gap"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "derive": "gap",
+          "charts": [
+            "D"
+          ],
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the percent from the last close before an earnings report's date to the first open after it, on the chart's own daily bars; UCT does not hold whether a report came before the open or after the close, so the move spans both (a report before the open includes that session's trading as well as its gap); known from the session after the report date, carried until the next report"
+        },
         "UCT_US10Y_YIELD": {
           "code": "TY",
           "unit": "percent",
@@ -544,34 +817,205 @@
             "dataClass": "economic"
           },
           "disclosure": "the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live"
+        },
+        "UCT_DP_NOTIONAL": {
+          "code": "DN",
+          "unit": "usd",
+          "periods": {
+            "D": "dp_notional"
+          },
+          "store": "darkpool_daily",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) summed by notional each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists"
+        },
+        "UCT_DP_PRINTS": {
+          "code": "DV",
+          "unit": "items",
+          "periods": {
+            "D": "dp_prints"
+          },
+          "store": "darkpool_daily",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "equity_trades"
+          },
+          "disclosure": "UCT's own dark-pool store: the symbol's off-exchange block prints of $4 million notional or more (07:00-19:00 ET, the screener's Dark Pool columns' definition) counted each session, known from the session after it (its prints are posted that night and the all-symbol flat file the next morning, so never on its own session) and standing for that one session; a session with no qualifying print found has no value (never 0: no block, blocks under the floor and a symbol not polled read the same); history begins with the oldest session the store keeps (about 120 sessions), nothing older exists"
+        },
+        "UCT_CALL_OI": {
+          "code": "OC",
+          "unit": "contracts",
+          "periods": {
+            "D": "call_oi"
+          },
+          "store": "options_oi_log",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "open_interest"
+          },
+          "disclosure": "UCT's own options log: the total open interest of every listed call on the symbol as the log recorded it after each session's close (the clearing house's count as of the session before, published that morning), each session's known from that session; history begins with the log's first session (2026-09-30) and a session the log did not record is a gap, never filled in"
+        },
+        "UCT_PUT_OI": {
+          "code": "OP",
+          "unit": "contracts",
+          "periods": {
+            "D": "put_oi"
+          },
+          "store": "options_oi_log",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "open_interest"
+          },
+          "disclosure": "UCT's own options log: the total open interest of every listed put on the symbol as the log recorded it after each session's close (the clearing house's count as of the session before, published that morning), each session's known from that session; history begins with the log's first session (2026-09-30) and a session the log did not record is a gap, never filled in"
+        },
+        "UCT_PUT_CALL_OI_RATIO": {
+          "code": "OR",
+          "unit": "ratio",
+          "periods": {
+            "D": "put_call_oi"
+          },
+          "store": "options_oi_log",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "open_interest"
+          },
+          "disclosure": "the symbol's total put open interest divided by its total call open interest of the same session (no call open interest: a gap), from UCT's own options log as the log recorded it after each session's close (the clearing house's count as of the session before, published that morning), each session's known from that session; history begins with the log's first session (2026-09-30) and a session the log did not record is a gap, never filled in"
+        },
+        "UCT_ANALYST_UPGRADES": {
+          "code": "UG",
+          "unit": "actions",
+          "periods": {
+            "D": "analyst_upgrades"
+          },
+          "store": "analyst_actions",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "analyst_grades"
+          },
+          "disclosure": "the analyst upgrades of the symbol each session, from UCT's nightly record of each firm's rating actions, each action known from the session after its own date (its time of day is not held, so never on that date's own session); 0 on a session with none, a gap on a session whose days UCT's nightly read had not covered; history begins with the first night UCT recorded the actions (they are never backfilled)"
+        },
+        "UCT_ANALYST_DOWNGRADES": {
+          "code": "DW",
+          "unit": "actions",
+          "periods": {
+            "D": "analyst_downgrades"
+          },
+          "store": "analyst_actions",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "analyst_grades"
+          },
+          "disclosure": "the analyst downgrades of the symbol each session, from UCT's nightly record of each firm's rating actions, each action known from the session after its own date (its time of day is not held, so never on that date's own session); 0 on a session with none, a gap on a session whose days UCT's nightly read had not covered; history begins with the first night UCT recorded the actions (they are never backfilled)"
+        },
+        "UCT_ANALYST_RATING": {
+          "code": "AR",
+          "unit": "score",
+          "periods": {
+            "D": "analyst_rating"
+          },
+          "store": "analyst_timeline",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "analyst_grades"
+          },
+          "disclosure": "the analysts' consensus rating scored 5 strong buy, 4 buy, 3 hold, 2 sell, 1 strong sell, as UCT's nightly analyst pass observed it, each observation known from the first session whose close follows the moment it was taken (a symbol outside the nightly set is observed about once a week); history begins with UCT's first observation of the symbol, never backfilled"
+        },
+        "UCT_PRICE_TARGET": {
+          "code": "PT",
+          "unit": "usd",
+          "periods": {
+            "D": "price_target"
+          },
+          "store": "analyst_timeline",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "estimates"
+          },
+          "disclosure": "the analysts' consensus price target (their median when no consensus is given), as UCT's nightly analyst pass observed it, each observation known from the first session whose close follows the moment it was taken (a symbol outside the nightly set is observed about once a week); history begins with UCT's first observation of the symbol, never backfilled"
+        },
+        "UCT_13F_HOLDERS": {
+          "code": "HO",
+          "unit": "holders",
+          "periods": {
+            "D": "holders_13f"
+          },
+          "store": "institutional_13f",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "ownership"
+          },
+          "disclosure": "the number of institutions holding the stock from 13F filings, for the newest quarter whose 45-day filing window has closed, as UCT snapshotted it (at most once a day, for the symbols a chart asks for), each snapshot known from the later of the day UCT took it and the day after the quarter's filing deadline, never the quarter's end; history begins with UCT's first snapshot of the symbol (nothing earlier is drawn)"
+        },
+        "UCT_13F_SHARES": {
+          "code": "HS",
+          "unit": "shares",
+          "periods": {
+            "D": "shares_13f"
+          },
+          "store": "institutional_13f",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "ownership"
+          },
+          "disclosure": "the shares institutions hold from 13F filings, for the newest quarter whose 45-day filing window has closed, as UCT snapshotted it (at most once a day, for the symbols a chart asks for), each snapshot known from the later of the day UCT took it and the day after the quarter's filing deadline, never the quarter's end; history begins with UCT's first snapshot of the symbol (nothing earlier is drawn)"
+        },
+        "UCT_13F_SHARES_CHANGE": {
+          "code": "HC",
+          "unit": "percent",
+          "periods": {
+            "D": "shares_13f_change"
+          },
+          "store": "institutional_13f",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "ownership"
+          },
+          "disclosure": "the percent change of the shares institutions hold from the quarter before from 13F filings, for the newest quarter whose 45-day filing window has closed, as UCT snapshotted it (at most once a day, for the symbols a chart asks for), each snapshot known from the later of the day UCT took it and the day after the quarter's filing deadline, never the quarter's end; history begins with UCT's first snapshot of the symbol (nothing earlier is drawn)"
+        },
+        "UCT_NEWS_SENTIMENT": {
+          "code": "NT",
+          "unit": "items",
+          "periods": {
+            "D": "news_sentiment"
+          },
+          "store": "company_news",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "news"
+          },
+          "disclosure": "the company news UCT holds as directly about the symbol that became public that session (after the previous close and by its own), each headline counted +1 when UCT's own rules read it as bullish and -1 as bearish (most are neither and count 0), from licensed sources only; a session UCT's news store holds nothing for is a gap, never 0"
+        },
+        "UCT_LAST_EARNINGS_SESSION": {
+          "code": "LS",
+          "unit": "session",
+          "periods": {
+            "D": "report_session"
+          },
+          "store": "earnings_timing",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "finnhub",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the session of each earnings report as UCT's earnings calendar gives it, 1 before the open, 2 after the close, 3 during the session, each report's known from the session after its report date (never on the date's own session) and carried until the next report; a report the calendar gives no session for is a gap; history begins with the oldest report the calendar gives for the symbol (about three years at most)"
         }
       },
       "fieldsRefused": {
-        "UCT_FRED_SERIES": {
-          "code": "FD",
-          "formulaOnly": true,
-          "why": "FRED's terms prohibit storing, caching or archiving its content and need the St. Louis Fed's written consent for commercial use, so UCT never reads it; UCT reads macro series from the agencies that publish them instead",
-          "unblock": "nothing for a series an agency publishes (ask for it by name: the 10-year or 2-year Treasury yield, the 10-year less 2-year spread, fed funds, CPI year over year, the unemployment rate, initial claims); a FRED-only series would need the St. Louis Fed's written consent",
-          "asked": [
-            "fred",
-            "alfred",
-            "st louis fed"
-          ]
-        },
-        "UCT_HY_CREDIT_SPREAD": {
-          "code": "HY",
-          "formulaOnly": true,
-          "why": "the high-yield credit spread is ICE BofA's index, which no agency publishes and UCT holds no licence for, so it is not shown on a member's chart",
-          "unblock": "a licence from ICE Data Indices clearing member display, recorded on UCT's licensing register",
-          "asked": [
-            "high yield spread",
-            "hy spread",
-            "hy oas",
-            "credit spread",
-            "junk spread",
-            "junk bond spread"
-          ]
-        },
         "_": "Ids refused by their own name and reason (each a `code` the engine names it by). An id in neither list is refused as one UCT does not serve.",
         "EARNINGS_PER_SHARE": {
           "code": "EP",
@@ -581,33 +1025,28 @@
           "code": "EB",
           "why": "UCT serves earnings per share as diluted GAAP EPS only (`EARNINGS_PER_SHARE_DILUTED`)"
         },
-        "GROSS_MARGIN": {
-          "code": "GM",
-          "why": "UCT holds gross margin over trailing twelve months only, which is not TradingView's per-period figure"
-        },
         "TOTAL_DEBT": {
           "code": "TD",
-          "why": "UCT does not hold total debt: filers tag debt too inconsistently for one definition"
+          "why": "UCT's filings store holds no total debt figure: filers tag debt too inconsistently for one definition (the Screener shows a vendor's current debt-to-equity ratio, today's value only, which no formula reads on past bars)"
+        },
+        "DEBT_TO_EQUITY": {
+          "code": "DE",
+          "why": "UCT's filings store holds no total debt (filers tag debt too inconsistently for one definition), so it serves no debt to equity a formula reads on past bars (the Screener's debt-to-equity is a vendor's current value only); `TOTAL_LIABILITIES` / `TOTAL_EQUITY` is liabilities to equity, a different ratio",
+          "unblock": "one definition of total debt that holds across filers' tags, derived in UCT's filings store",
+          "asked": [
+            "debt to equity",
+            "debt/equity",
+            "debt equity ratio",
+            "d/e"
+          ]
         },
         "BOOK_VALUE_PER_SHARE": {
           "code": "BV",
-          "why": "UCT does not hold book value per share"
+          "why": "the Screener holds today's book value per share, but no formula reads it on past bars: UCT keeps no point-in-time history of it as a read (`TOTAL_EQUITY` / `TOTAL_SHARES_OUTSTANDING` is book value per share as each filing reported it)"
         },
         "FLOAT_SHARES_OUTSTANDING": {
           "code": "FL",
-          "why": "UCT does not hold float shares (it holds shares outstanding, `TOTAL_SHARES_OUTSTANDING`)"
-        },
-        "NET_INCOME": {
-          "code": "NI",
-          "why": "UCT holds net income from company filings, but its definition has not been matched to this id yet"
-        },
-        "TOTAL_ASSETS": {
-          "code": "TA",
-          "why": "UCT holds total assets from company filings, but its definition has not been matched to this id yet"
-        },
-        "TOTAL_LIABILITIES": {
-          "code": "TL",
-          "why": "UCT holds total liabilities from company filings, but its definition has not been matched to this id yet"
+          "why": "the Screener holds today's float, but no formula reads float on past bars: UCT keeps no point-in-time history of it as a read (it holds shares outstanding as each filing reported it, `TOTAL_SHARES_OUTSTANDING`)"
         },
         "ACCOUNTS_PAYABLE": {
           "code": "AP",
@@ -666,7 +1105,7 @@
           "code": "ES",
           "formulaOnly": true,
           "why": "it needs no read of its own: an earnings surprise is the reported EPS less its estimate, both already readable on the day of the report",
-          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent",
+          "unblock": "nothing: write sym(\"EV-EA-00\", close) - sym(\"EV-EE-00\", close), or divide by the estimate for a percent; the screener's own newest-report surprise in percent is sym(\"SCR:EPS_SURPRISE_LAST\", close) and its beat streak sym(\"SCR:EPS_BEAT_STREAK\", close)",
           "asked": [
             "surprise",
             "beat",
@@ -676,8 +1115,8 @@
         "UCT_LEVEL_HISTORY": {
           "code": "LH",
           "formulaOnly": true,
-          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only: UCT keeps no record of where each level stood on past sessions, so their past values cannot be read",
-          "unblock": "a daily record of each level kept from now on (none is kept yet)",
+          "why": "GEX walls, dark-pool zones and positioning levels are served as the current level only, and UCT began recording where each level stood after each session's close only from the first recorded session on: a level's value on a session before that record began was never kept, so it cannot be read",
+          "unblock": "nothing for the sessions since the record began: read the recorded level (UCT_GEX_CALL_WALL_RECORDED, UCT_GEX_PUT_WALL_RECORDED, UCT_GEX_ZERO_GAMMA_RECORDED, UCT_DARK_POOL_LEVEL_RECORDED, UCT_DARK_POOL_ZONE_LOW_RECORDED, UCT_DARK_POOL_ZONE_HIGH_RECORDED, UCT_MAX_PAIN_RECORDED); the sessions before it stay unreadable",
           "asked": [
             "gex history",
             "past walls",
@@ -698,7 +1137,9 @@
         },
         "FY": {
           "letter": "Y",
-          "why": "UCT's filings store holds no fiscal-year series yet"
+          "select": "fiscal_year",
+          "definition": "The fiscal year's figure AS REPORTED for the whole year in the company's 10-K (the store's trailing figure at a fiscal year end, read from the annual fact itself, method `fiscal_year`), known from the session the 10-K became public. When a newer fiscal year has closed and the newest filing did not yield its reported annual figure, the fiscal-year read is UNKNOWN from that filing on (never the older year carried).",
+          "why": "UCT serves a fiscal-year figure only for a figure a 10-K reports for the whole year (revenue, diluted EPS, net income, free cash flow)"
         },
         "FH": {
           "letter": "H",

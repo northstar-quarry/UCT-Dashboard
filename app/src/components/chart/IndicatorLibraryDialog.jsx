@@ -64,7 +64,7 @@
 // owes them a sentence when it cannot. See `indicatorCatalog.userRefusalRows`.
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
-import { useState, useMemo, useRef, useEffect, useCallback, useId, useSyncExternalStore } from 'react'
+import { memo, useState, useMemo, useRef, useEffect, useCallback, useId, useSyncExternalStore } from 'react'
 // ⭐ RS split U1 — a `meta.requiresServer` definition is offered only once the
 // live server lists it; the version is what re-lists when the answer lands.
 import { isCatalogRowOffered, subscribeServerDefinitions, serverDefinitionsVersion } from './engine/serverCompute'
@@ -282,7 +282,15 @@ export function toggledRow(row, settings, registry) {
 // definition that declares `meta.tour` and whose tour this member has not seen (`useIndicatorTours`). Never on
 // showing a hidden instance, never on a second instance. The HOST shows the tour and calls `markSeen` when the
 // member finishes or skips it; this dialog only reports the add. Absent prop ⇒ no preferences read for it.
-export default function IndicatorLibraryDialog({ open, onClose, settings, onChange, registry, onCreateFormula, onCreateIndicator = null, sheetClassName = '', extraRows = null, onFirstAdd = null }) {
+// ⚡ (2026-11-30, the 40 ms flip program) A CLOSED INDICATOR LIBRARY DOES NOT RE-RENDER. Its host re-renders on every flip
+// (ChartToolbar: 3.5 renders a flip, profiled by the React profile build: lib/reactProfHook.js) and handed it new callbacks and
+// objects each time, while a closed one renders nothing (`if (!open) return null`). Props are compared only while it is
+// open or opening: closed -> closed skips the render; any render with `open` true on either side runs as before, so the
+// open render always reads the newest props, and every effect here that acts while closed is keyed on `open`.
+const renderOnlyIfOpen = (prev, next) => !prev.open && !next.open
+export default memo(IndicatorLibraryDialog, renderOnlyIfOpen)
+
+function IndicatorLibraryDialog({ open, onClose, settings, onChange, registry, onCreateFormula, onCreateIndicator = null, sheetClassName = '', extraRows = null, onFirstAdd = null, initialShelf = null, initialQuery = null }) {
   const [query, setQuery] = useState('')
   // ⭐ MEMBERS, ON A PHONE AND A TABLET (2026-11-16). The published library is a tab of the
   // Indicators window, and that window is not the indicators surface at 1024px and below:
@@ -315,7 +323,10 @@ export default function IndicatorLibraryDialog({ open, onClose, settings, onChan
   // add", and the cause is one render old and invisible.
   useEffect(() => {
     if (!open) return
-    setQuery('')
+    // ⭐ (2026-12-02) …unless the opener named what to show: the Ctrl/Cmd+K palette opens a UCT or a members' row here,
+    // on its own list with its name in the box (`initialShelf` / `initialQuery`), where that list's own Add lives
+    setQuery(typeof initialQuery === 'string' ? initialQuery : '')
+    if (initialShelf) setShelf(initialShelf)
     // Desktop only: type-to-filter the moment the dialog opens. On touch the
     // autofocus is a double bug — iOS Safari zooms the viewport for any
     // focused input under 16px, and the software keyboard eats half the sheet

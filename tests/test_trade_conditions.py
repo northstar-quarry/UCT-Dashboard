@@ -12,6 +12,21 @@ from api.services import realtime_candle as rc
 from api.services.bar_broadcaster import BarBroadcaster
 
 
+def _serve_table(monkeypatch, payload):
+    """The vendor's condition table, answered by the stdlib urlopen the live load uses (fix 4: never httpx)."""
+    import io
+    import json
+    import urllib.request
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Resp(json.dumps(payload).encode()))
+
+
 @pytest.fixture(autouse=True)
 def _enable_filter(monkeypatch):
     # The filter ships DEFAULT-OFF after the 2026-07-16 extended-hours incident;
@@ -49,13 +64,16 @@ def test_out_of_sequence_and_synthetic_block_both():
     assert tc.classify([2]) == (False, False)   # Average Price Trade
 
 
-def test_sold_last_marks_extreme_but_not_last():
-    # Sold Last (30): a late print may set a high/low but is not the "last".
-    assert tc.classify([30]) == (True, False)
+def test_sold_last_sets_high_low_and_the_last():
+    # Sold Last (30): the vendor's table says it updates high/low AND open/close (fix 4, 2026-11-30: the hand-written
+    # fallback refused it as the last).
+    assert tc.classify([30]) == (True, True)
 
 
-def test_official_close_sets_last_not_high_low():
-    assert tc.classify([15]) == (False, True)
+def test_official_close_sets_neither_last_nor_high_low():
+    # MC Official Close (15): the vendor's table says updates_open_close FALSE (fix 4, 2026-11-30; the closing minute
+    # replay put every official-close print in the 16:00 bar, and the vendor's 16:00 open is never one of them).
+    assert tc.classify([15]) == (False, False)
 
 
 def test_most_restrictive_condition_wins():
@@ -215,19 +233,19 @@ def _fallback_rules(monkeypatch):
 
 
 def test_classify3_volume_verdicts(_fallback_rules):
-    assert tc.classify3([15]) == (False, True, False)    # MC official close: sets last, not h/l, not volume
-    assert tc.classify3([16]) == (False, True, False)    # MC official open
-    assert tc.classify3([38]) == (False, True, False)    # corrected consolidated close
+    assert tc.classify3([15]) == (False, False, False)   # MC official close: no last, no h/l, no volume (the table)
+    assert tc.classify3([16]) == (False, False, False)   # MC official open: the vendor says it sets no open/close (2026-11-30)
+    assert tc.classify3([38]) == (True, True, False)     # corrected consolidated close: the table, no volume
     assert tc.classify3([37]) == (False, False, True)    # an odd lot is a real trade: volume only
     assert tc.classify3([0]) == (True, True, True)
-    assert tc.classify3([0, 15]) == (False, True, False)  # the most restrictive condition wins, per metric
-    assert tc.classify3([12, 15]) == (False, True, False)
+    assert tc.classify3([0, 15]) == (False, False, False)  # the most restrictive condition wins, per metric
+    assert tc.classify3([12, 15]) == (False, False, False)
     assert tc.classify3(None) == (True, True, True)
     assert tc.classify3([15], source="finnhub") == (True, True, True)   # not a SIP table: never classified
 
 
 def test_classify_keeps_its_two_value_shape(_fallback_rules):
-    assert tc.classify([15]) == (False, True)
+    assert tc.classify([15]) == (False, False)
     assert tc.classify([37]) == (False, False)
 
 
@@ -270,9 +288,8 @@ def test_provider_load_installs_the_volume_set(monkeypatch):
                  "update_rules": {"consolidated": {"updates_high_low": True, "updates_open_close": True,
                                                    "updates_volume": False}}}]}
 
-    import httpx
     monkeypatch.setenv("MASSIVE_API_KEY", "test-not-a-key")
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _R())
+    _serve_table(monkeypatch, _R().json())
     monkeypatch.setattr(tc, "_loaded_from_provider", False)
     monkeypatch.setattr(tc, "_hl_ineligible", set(tc._hl_ineligible))
     monkeypatch.setattr(tc, "_last_ineligible", set(tc._last_ineligible))
@@ -283,13 +300,13 @@ def test_provider_load_installs_the_volume_set(monkeypatch):
     assert tc.classify3([99]) == (True, True, False)
 
 
-def test_broadcaster_official_close_moves_the_close_not_volume_or_high_low(_fallback_rules):
+def test_broadcaster_official_close_moves_nothing_but_the_tape(_fallback_rules):
     bb = BarBroadcaster()
     _push(bb, "V", 100.0, s=100, c=[0])
     _push(bb, "V", 102.0, s=100, c=[0])
     _push(bb, "V", 101.0, s=5000, c=[15])           # the official close report, inside the range
     b = _partial(bb, "V")
-    assert b["c"] == 101.0                          # it IS the last sale (updates_open_close)
+    assert b["c"] == 102.0                          # not the last sale either (the vendor's table, fix 4)
     assert (b["h"], b["l"]) == (102.0, 100.0)       # not a high/low
     assert b["v"] == 200                            # and not volume: the vendor's AM leaves it out
 
@@ -318,9 +335,8 @@ def test_the_pinned_codes_never_update_high_low_whatever_the_vendor_table_says(m
                     + [{"id": 37, "name": "Odd Lot Trade", "update_rules": {"consolidated": {
                         "updates_high_low": False, "updates_open_close": False, "updates_volume": True}}}]}
 
-    import httpx
     monkeypatch.setenv("MASSIVE_API_KEY", "test-not-a-key")
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _R())
+    _serve_table(monkeypatch, _R().json())
     monkeypatch.setattr(tc, "_loaded_from_provider", False)
     monkeypatch.setattr(tc, "_hl_ineligible", set(tc._hl_ineligible))
     monkeypatch.setattr(tc, "_last_ineligible", set(tc._last_ineligible))
@@ -359,10 +375,9 @@ def test_a_pinned_print_never_sets_the_close_either_whatever_the_vendor_table_sa
                     + [{"id": 37, "name": "Odd Lot Trade", "update_rules": {"consolidated": {
                         "updates_high_low": False, "updates_open_close": False, "updates_volume": True}}}]}
 
-    import httpx
     monkeypatch.setattr(tc, "FILTER_ENABLED", True)
     monkeypatch.setenv("MASSIVE_API_KEY", "test-not-a-key")
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _R())
+    _serve_table(monkeypatch, _R().json())
     monkeypatch.setattr(tc, "_loaded_from_provider", False)
     monkeypatch.setattr(tc, "_hl_ineligible", set(tc._hl_ineligible))
     monkeypatch.setattr(tc, "_last_ineligible", set(tc._last_ineligible))

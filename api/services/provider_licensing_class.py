@@ -336,8 +336,9 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
     ),
     # ⭐⭐ E106 Part I2 (2026-11-30): the macro series a formula reads (`pine_financial_econ`), each the register's own
     # row. Scope: member display (a formula on the member's own chart); AI use and external publication stay their own
-    # rows. FRED / ALFRED have NO row on purpose (RED, never a source: `econ/licensing.py`), nor does ICE BofA (the
-    # high-yield spread: proprietary, unlicensed); both fall to `_DEFAULT` and the catalogue refuses them by name.
+    # rows. ⚰️ (superseded 2026-11-30, kept for the history) "FRED / ALFRED have NO row on purpose (RED, never a source:
+    # `econ/licensing.py`), nor does ICE BofA (the high-yield spread: proprietary, unlicensed); both fall to `_DEFAULT`
+    # and the catalogue refuses them by name." Both now have rows (below), on the owner's statement of 2026-11-30.
     ("us_treasury", "par_yields"): LicensingClassEntry(
         "A", "Daily Treasury Par Yield Curve Rates from the Treasury's own XML feed (api/services/treasury_yields.py): US "
              "Government work (17 U.S.C. 105), the data.gov record gives CC0 (register T-95). Scope: member display; "
@@ -360,6 +361,43 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
               "storing, copying and distributing, with its reference-rate notice required (the econ registry's Phase 0 "
               "clearance GREEN / cleared, notice_required) (register T-106). Scope: member display; AI use and external "
               "publication are their own rows.", "T-106",
+    ),
+    # ⭐⭐⭐ OWNER RULING 2026-11-30 (register: FRED / ALFRED AND ICE BofA: APPROVAL STATED BY THE OWNER), verbatim "we have
+    # approval for all data": the owner states UCT holds approval to store and display to members data from every
+    # source it pulls, FRED / ALFRED and the ICE BofA indices included. `econ/licensing.OWNER_RULINGS` is the gate's
+    # copy; `fred_series.licence_refusal` reads both. The owner's statement, not a contract any agent saw.
+    ("fred", "economic"): LicensingClassEntry(
+        "LA", "FRED / ALFRED series by id (the Federal Reserve Bank of St. Louis) through UCT's economic data service "
+              "(api/services/econ/fred.py), stored with every ALFRED vintage and read point in time by a member's "
+              "formula. Moved RED->LA 2026-11-30 on the owner's statement 'we have approval for all data' (owner "
+              "ruling OR-2026-11-30-ALL-DATA; register T-107). The FRED API notice is shown with the values. Scope: "
+              "storage and member display; AI use and external publication are their own rows.", "T-107",
+    ),
+    # ⭐⭐ (2026-12-01, lane D1) Bitcoin from FMP (`api/crypto_bars.py`). The owner was asked whether FMP crypto may be
+    # shown to members and said "you decide"; ruled YES under his 2026-11-30 statement "we have approval for all data"
+    # (OR-2026-11-30-ALL-DATA: storage and member display for every source UCT pulls). Register T-109. The switch that
+    # shows it (`CRYPTO_BARS_ENABLED`) is unchanged: this row records that member display is cleared, nothing more.
+    ("fmp", "crypto"): LicensingClassEntry(
+        "LA", "Bitcoin's daily price (BTCUSD, /stable/ historical price endpoints) through api/crypto_bars.py, shown on "
+              "its chart and read by a member's formula (CRYPTO:BTCUSD). Owner asked 2026-12-01, answered 'you decide'; "
+              "ruled YES under owner ruling OR-2026-11-30-ALL-DATA ('we have approval for all data': storage and member "
+              "display for every source UCT pulls) (register T-109). Scope: storage and member display; AI use, "
+              "external publication and attribution are their own rows.", "T-109",
+    ),
+    ("ice_bofa", "indices"): LicensingClassEntry(
+        "LA", "The ICE BofA indices FRED publishes (the option-adjusted credit spreads, BAML* ids), read through FRED "
+              "(api/services/econ/fred.py). Moved RED->LA 2026-11-30 on the owner's statement 'we have approval for "
+              "all data' (owner ruling OR-2026-11-30-ALL-DATA; register T-107). Scope: storage and member display; AI "
+              "use and external publication are their own rows.", "T-107",
+    ),
+    # ⭐⭐⭐ OWNER ANSWER 2026-11-30 (register: ALL DATA APPROVED BY THE OWNER, row T-108; owner ruling
+    # OR-2026-11-30-ALL-DATA), verbatim: "we have approval for all data". E108's earnings report session (before the open / after the close) a member's formula reads
+    # (`pine_financial_more`). Supersedes T-52's R for this use only; T-52 is unchanged for every other Finnhub use.
+    ("finnhub", "earnings"): LicensingClassEntry(
+        "LA", "The earnings calendar's report session (`hour`: before the open / after the close) of a symbol's next and "
+              "past reports (/calendar/earnings). Owner answer 2026-11-30, verbatim: \"we have approval for all data\" "
+              "(owner ruling OR-2026-11-30-ALL-DATA; register T-108; supersedes T-52's R for this use only). Scope: "
+              "member display; AI use, external publication and attribution are their own rows.", "T-108",
     ),
 }
 

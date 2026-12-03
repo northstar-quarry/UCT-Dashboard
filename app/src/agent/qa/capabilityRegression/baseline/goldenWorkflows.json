@@ -1320,7 +1320,7 @@
           "say": "how does SPY do after breadth thrusts",
           "expect": {
             "unchanged": true,
-            "modelTurns": 0,
+            "modelTurns": 1,
             "noCalls": [
               "history\\.eventStudy"
             ]
@@ -1786,6 +1786,67 @@
             "drawings": {
               "count": 0
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": "GW-S4.study-catalog-then-run",
+      "source": "Research S4-3 (DRAFT, 11-29; owner option B 11-30): an armed admin's planner-v1 request carries study.catalog + study.run AFTER its budgeted routing; the model plans study.catalog, then study.run; the member sees the study, the step result carries only rs: refs",
+      "kinds": "ALL",
+      "capabilities": [
+        "study.catalog",
+        "study.run"
+      ],
+      "board": "ONE",
+      "steps": [
+        {
+          "say": "what datasets can UCT study",
+          "model": {
+            "ops": [
+              {
+                "action": "study.catalog",
+                "target": "$stockData",
+                "args": {
+                  "ids": null,
+                  "match": "revenue"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "reads": [
+              "^POST /api/agent/data .*catalog\\.describe.*\"match\":\"revenue\""
+            ],
+            "says": [
+              "UCT research catalog"
+            ],
+            "unchanged": true,
+            "modelTurns": 1
+          }
+        },
+        {
+          "say": "NVDA revenue for the last 8 quarters",
+          "model": {
+            "ops": [
+              {
+                "action": "study.run",
+                "target": "$stockData",
+                "args": {
+                  "plan": "{\"v\":1,\"nodes\":[{\"id\":\"n1\",\"op\":\"read_periods\",\"in\":{},\"args\":{\"ds\":\"fundamentals.quarterly\",\"symbols\":[\"NVDA\"],\"fields\":[\"revenue\"],\"last\":8}}],\"show\":{\"tables\":[\"$n1\"],\"summary\":\"tables.v1\"}}"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "reads": [
+              "^POST /api/agent/data .*study\\.run.*read_periods"
+            ],
+            "says": [
+              "Synthetic study: 8 quarters read"
+            ],
+            "unchanged": true,
+            "modelTurns": 1
           }
         }
       ]

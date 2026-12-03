@@ -27,6 +27,12 @@ import { projectFrameColumns, frameKey, frameBarsUsable } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
 import { boundDocument } from './knobBind'
 import { bindConstsFor } from './ast/bind'
+// ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
+import { formulaDataReadOf } from './ast/parse.js'
+import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness, placeDataReadRows } from './otherSymbols'
+import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
+// ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
+import { scriptReadTrees } from './jsLane/scriptReads.js'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
@@ -35,10 +41,14 @@ function boundAt(def, inputs) {
   return boundDocument(def, bindConstsFor({ inputs }))
 }
 
-/** Every tree a stored formula document holds: its one tree, or its per-plot trees. */
+/** Every tree a stored formula document holds: its one tree, or its per-plot trees. ⭐⭐ (2026-12-01) A JavaScript
+ *  indicator holds none of its own; its declared reads ARE formula trees (`scriptReadTrees`: `tf(close, 'D')`,
+ *  `tf(sym('SPY', close), 'D')`), so `bar.tf('D')` on a chart below a day is supplied the symbol's daily bars by exactly
+ *  this module, and shows the last FINISHED day, never today's forming one. */
 function treesOf(def) {
   const c = def && def.compute
   if (!c || typeof c !== 'object') return []
+  if (c.kind === 'script') return scriptReadTrees(def)
   const out = []
   if (c.ast && typeof c.ast === 'object') out.push(c.ast)
   if (c.trees && typeof c.trees === 'object') for (const k of Object.keys(c.trees)) out.push(c.trees[k])
@@ -56,8 +66,43 @@ export function dailyReadNeeds(def, sym, inputs) {
   const bound = boundAt(def, inputs)
   if (!sym || !defReadsDaily(bound)) return []
   const out = [String(sym).toUpperCase()]
-  for (const t of treesOf(bound)) for (const s of dailyReadSymbols(t)) if (!out.includes(s)) out.push(s)
+  for (const t of treesOf(bound)) {
+    for (const s of dailyReadSymbols(t)) if (!out.includes(s) && !isPlacedDataRead(s)) out.push(s)
+  }
   return out
+}
+
+/** ⭐⭐ E107 — a UCT data read placed from its own door (financial, corporate events, `USI:` breadth), never a bars fetch:
+ *  on the daily frame it is placed by the daily chart's own decision (`otherSymbols.js::dataReadsOnDailyBars`). */
+function isPlacedDataRead(t) {
+  // (⭐⭐ 2026-11-30: a read of another symbol too, `EV-FRA-D0@NVDA`: placed from that symbol's door, never a bars fetch)
+  const r = formulaDataReadOf(t)
+  return !!r && r.venue !== 'bars'
+}
+
+/** ⭐⭐ E1 (2026-12-02) — A UCT DATA SERIES READ INSIDE A DAILY READ CARRIES ITS FEED'S FRESHNESS, exactly as on a daily
+ *  chart (`otherSymbols.js::resolveFormulaSymbols`, H10): a `bars`-venue read (VIX and the Market Indicators, UCT breadth,
+ *  FRED) or a member's own series (`MY:`) is marked with `dataFreshnessRecordOf`, so a day past the one its next value
+ *  was due is withheld and named `data:late`, never the last value carried as if current. Any other symbol: its bars. */
+function freshDailySeries(ticker, entry, own, sym) {
+  const member = isMemberSeriesTicker(ticker)
+  const read = member ? { family: MEMBER_SERIES_FAMILY, words: memberSeriesWords(ticker, entry && entry.freshness), venue: 'bars' }
+    : formulaDataReadOf(ticker)
+  const fresh = read && read.venue === 'bars' ? dataFreshnessRecordOf(ticker, entry, read) : null
+  // ⭐⭐ (2026-12-01, lane D1) a read keyed another way than the daily bars it is read on (an index's UTC-midnight rows, a
+  // Bitcoin UTC day) is placed on THOSE daily bars first (`otherSymbols.js::placeDataReadRows`); not placeable: not handed
+  const rows = read && read.placement
+    ? placeDataReadRows(entry.bars, read.placement, { chartBars: own && own.bars, symbol: sym }, read) : entry.bars
+  if (rows === null) return null
+  return fresh ? markDataFreshness(rows, fresh) : rows
+}
+
+/** ⭐⭐ E107 — the data reads this document's daily reads name, as the binding at `inputs` draws it. */
+export function dailyDataReads(def, inputs) {
+  const bound = boundAt(def, inputs)
+  const out = new Set()
+  for (const t of treesOf(bound)) for (const s of dailyReadSymbols(t)) if (isPlacedDataRead(s)) out.add(s)
+  return [...out].sort()
 }
 
 let _serial = 1
@@ -79,7 +124,7 @@ const usableEntry = (entry) => !!entry && entry.status === SOURCE_STATUS.AVAILAB
  *   `frame.stale` turns true when the projection found the chart showing a day the daily bars do not know has finished
  *   (the binder asks for a refresh, as it does for a calculated frame).
  */
-export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs) {
+export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs, dataCtx = null) {
   if (!isBelowADay(chartTf)) return null
   const needs = dailyReadNeeds(def, sym, inputs)
   if (!needs.length) return null
@@ -90,7 +135,18 @@ export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs) {
   const parts = [`${needs[0]}#${serialOf(own.bars)}`]
   for (const s of needs.slice(1)) {
     const e = map.get(frameKey('D', s))
-    if (usableEntry(e)) { symbols[s] = e.bars; parts.push(`${s}#${serialOf(e.bars)}`) }
+    const series = usableEntry(e) ? freshDailySeries(s, e, own, sym) : null
+    if (series) { symbols[s] = series; parts.push(`${s}#${serialOf(e.bars)}`) }
+  }
+  // ⭐⭐ E107 — UCT data a daily read names (`tf(sym('EV-FED-T0', close), 'D')`), placed on these DAILY bars by the daily
+  // chart's own decision (point in time, its masks unchanged); still gathering is a wait, as the daily bars are. A read
+  // refused there is simply not handed, and the daily read withholds its bars by name.
+  const data = dailyDataReads(def, inputs)
+  if (data.length) {
+    const placed = dataReadsOnDailyBars(def, data, dataCtx || {}, own.bars)
+    if (placed.pending) return { pending: true }
+    Object.assign(symbols, placed.symbols)
+    parts.push(`data:${placed.sig}`)
   }
   const newestFinal = own.newestBarIsForming === false
   const frame = {

@@ -1,8 +1,10 @@
 import {
-  forwardRef, lazy, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+  forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { LayerFrontFocusContext } from '../layerPaint'
+import { samePaneProps } from './samePaneProps'
 import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
+import { useLayerBoard, boardHiddenNow } from '../boardVisibility'
 import useHistoryUserId from '../useHistoryUserId'
 import { recordIndicatorChange } from '../indicatorHistoryStore'
 import { anyLabelFor as indicatorLabelFor } from '../indicatorCatalog'
@@ -79,7 +81,10 @@ import { PaintMemberContext, viewNeed } from '../paintLog'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
-import { publishTypedNext } from '../neighborFrames'
+import { publishTypedNext, typedNextFor } from '../neighborFrames'
+import { createTypedLocal, publishTypedLocal } from '../typedLocal'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
+import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
@@ -91,7 +96,8 @@ import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
 import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
-import { noteSessionUse, noteSessionHover } from '../doubleBuffer'
+import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
+import { modifyDefinition } from './modifyDoor'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -251,6 +257,7 @@ const SHIFT_F = chordById('SHIFT_F')
  *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
+ *   onTfIntent             (code) => void   a left mouse press on a timeframe button, before its click (ChartTfBar)
  *   density                "full" | "compact" | "mini"; compact drops the meta
  *                          row, the session toggle and the clock (keeps
  *                          identity + TFs + the settings gear). mini drops all
@@ -303,6 +310,7 @@ function ChartPane({
   onTypedIntent = null,
   typedIntentTfs = null,
   onTfChange = null,
+  onTfIntent = null,
   density = 'full',
   // Host features for the settings modal's Indicators tab (a ChartWidget's
   // Earnings Strip / Company Info). Passed straight through; null elsewhere.
@@ -563,9 +571,6 @@ function ChartPane({
   // Written over what the canvas SHOWS (canvasCs), so flipping EXT changes nothing else the member sees
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
-    // (E1) the one derivation of this write (utils/viewSession.sessionToggleWrite): the double buffer's session layer is
-    // drawn with exactly this blob
-    noteSessionUse()   // (E1 review F2) the member uses the toggle: the double buffer prepares the other session from now on
     writeActiveSettings(sessionToggleWrite(canvasCs, on))
   }, [canvasCs, writeActiveSettings])
 
@@ -652,6 +657,19 @@ function ChartPane({
   const [paneOuterWidth, setPaneOuterWidth] = useState(null)
   const [studioDockHost, setStudioDockHost] = useState(null)
   const [studioOpen, setStudioOpen] = useState(false)
+  // ⭐ (2026-12-01, ruling C) the room the studio asks for besides its column: the rule row above the chart
+  // (`strip`) and, where the pane is too narrow for a column, the conversation sheet below the chart (`sheet`)
+  const [studioRoom, setStudioRoom] = useState(null)
+  const onStudioDockChange = useCallback((openNow, room) => {
+    setStudioOpen(!!openNow)
+    if (!openNow) setStudioRoom(null)
+    else if (room && typeof room === 'object') {
+      // ⭐ (2026-12-02) `column`: the width the member dragged the conversation to (remembered per member by the studio)
+      const column = Number.isFinite(room.column) && room.column > 0 ? Math.round(room.column) : null
+      setStudioRoom((prev) => (prev && prev.strip === room.strip && prev.sheet === room.sheet && prev.column === column
+        ? prev : { strip: room.strip | 0, sheet: room.sheet | 0, column }))
+    }
+  }, [])
   // Timeframe/info collision measurement. The TF bar and the info row share one
   // flex-wrap row; when they don't fit on one line it WRAPS (info + holdings drop
   // to their own lines, stealing chart height). A width threshold can't see the
@@ -729,6 +747,11 @@ function ChartPane({
   const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon || isPair) ? DWM : null)
   // The /charts integrated header is ONE row at every width (owner 11-14).
   const oneRowMode = !!slots?.identityDragClass && !mini && showTfBar
+  // Header size (owner 12-01): on the board the header is drawn zoomed by the chart's scale text size
+  // (ChartsWorkspace.module.css --uhd-z), so every header fit below is keyed on the width in HEADER units: a bigger
+  // header at the same pane width is a narrower row and re-fits (sheds timeframes / abbreviates) instead of overlapping.
+  const fitWidth = paneWidth == null ? null
+    : slots?.identityDragClass ? Math.round(paneWidth / uctHeaderZoom((canvasCs?.textSize ?? 11) / 11)) : paneWidth
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []
@@ -862,7 +885,7 @@ function ChartPane({
     () => metaItems.map((i) => `${i.label.length}:${String(i.value ?? '').length}${i.style ? `:${i.style.size || ''}${i.style.box ? 'b' : ''}` : ''}`).join(','),
     [metaItems],
   )
-  useLayoutEffect(() => { setTfCap(99); setInfoForceAbbrev(false) }, [paneWidth, infoSig])
+  useLayoutEffect(() => { setTfCap(99); setInfoForceAbbrev(false) }, [fitWidth, infoSig])
   useLayoutEffect(() => {
     if (oneRowMode || compact || mini || !showTfBar || Array.isArray(effTfCodes)) return
     const el = tfBarRef.current
@@ -877,7 +900,7 @@ function ChartPane({
     } else if (!infoForceAbbrev && metaItems.length) {
       setInfoForceAbbrev(true)
     }
-  }, [tfCap, infoForceAbbrev, paneWidth, infoSig, compact, mini, showTfBar, effTfCodes, metaItems.length])
+  }, [tfCap, infoForceAbbrev, fitWidth, infoSig, compact, mini, showTfBar, effTfCodes, metaItems.length])
 
   // Identity-row collision. Measured EVERY render (no dep array) so it also catches
   // the live %-change growing wide enough to touch the session buttons, not just
@@ -894,7 +917,7 @@ function ChartPane({
   const identityFitRef = useRef(null)
   const identityResetRef = useRef(null)
   useLayoutEffect(() => {
-    const resetKey = `${paneWidth}|${headerLabel}|${sym}`
+    const resetKey = `${fitWidth}|${headerLabel}|${sym}`
     if (identityResetRef.current !== resetKey) {
       identityResetRef.current = resetKey
       if (sessionForceAbbrev || titleForceCollapse) {
@@ -906,7 +929,7 @@ function ChartPane({
     if (mini || oneRowMode) return
     const el = identityRef.current
     if (!el) return
-    const sig = `${paneWidth}|${sessionForceAbbrev ? 1 : 0}${titleForceCollapse ? 1 : 0}|${sym}|${effHeaderLabel}|${rowFitSig(el)}`
+    const sig = `${fitWidth}|${sessionForceAbbrev ? 1 : 0}${titleForceCollapse ? 1 : 0}|${sym}|${effHeaderLabel}|${rowFitSig(el)}`
     if (identityFitRef.current === sig) return
     identityFitRef.current = sig
     if (el.scrollWidth <= el.clientWidth + 1) return
@@ -924,11 +947,18 @@ function ChartPane({
   // rename); a reserved room is fixed-width, so the name landing in it needs none
   const ladderLabelKey = ladderLabelKeyOf(hdr.titleMode, nameReserved, headerLabel)
   const ladderContent = `${sym}|${hdr.titleMode}|${ladderLabelKey}|${infoSig}|${visibleTfs.length}`
+  // ⚡ (2026-12-01, the owner's session: 3.9 s of forced layout in the ladder's frame callback, 7.4 s more in commits) the
+  // layer this pane sits on (a double-buffer layer, a kept board): hidden, its header fit reads layout only in idle time,
+  // or on the show, before the paint (useRowLadder `hiddenNow`)
+  const ladderBoard = useLayerBoard()
+  const [ladderHidden] = useState(() => () => boardHiddenNow(ladderBoard))
   useRowLadder({
+    hiddenNow: ladderHidden,
+    subscribeVisibility: ladderBoard ? ladderBoard.subscribe : null,
     // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
     // a whole climb of forced layouts thrown away by the measured one
-    on: oneRowMode && paneWidth != null,
-    width: paneWidth,
+    on: oneRowMode && fitWidth != null,
+    width: fitWidth,
     // (2026-11-29, item 2) the SYMBOL and title mode, not the full label: a company name landing later is not new content
     // (its room is reserved, and at the ticker-only levels it is not even shown); a re-fit for it moved the row after paint
     content: ladderContent,
@@ -936,18 +966,21 @@ function ChartPane({
     setLevel: setRowLevel,
     max: ROW_LEVEL_MAX,
     startLevelFor: (w) => ladderFitAt(chartId, w, sym, hdr.titleMode),
-    onSettled: (l, proved) => rememberLadderFit(chartId, paneWidth, l, sym, hdr.titleMode, proved, ladderContent),
+    onSettled: (l, proved) => rememberLadderFit(chartId, fitWidth, l, sym, hdr.titleMode, proved, ladderContent),
     startProvedFor: (w) => ladderFitProvedAt(chartId, w, sym, hdr.titleMode, ladderContent),
     // ⚡ (2026-11-29) a new symbol's fit is read in the next frame, before paint, not inside the commit (useRowLadder)
     deferMeasure: true,
     // ...a SWITCH only (review of #3175): a live field's change reads at once, whatever task it commits in
     deferKey: `${sym}|${hdr.titleMode}`,
+    // ⚡ (2026-12-02) ...and a timeframe press, for the read only: the strip's active button moves the row's signature, and
+    // that read was a forced layout of the board inside the press's commit (useRowLadder `measureKey`)
+    measureKey: `${sym}|${hdr.titleMode}|${tf}`,
     // (b) a symbol switch starts from the level this chart last fitted that symbol at (no climb from where it was)
     startOnKeyChange: true,
     // (b) the rested re-fit's futile step down (14 -> 13 clipped -> 14), 2-4 forced layouts ~1.8 s after every press (diag
     // 46329845263): remembered per (chart, content, width bucket), so the same row at the same width never re-tries it
-    onDescentFailed: (l) => rememberFutileRefit(chartId, ladderContent, paneWidth, l),
-    skipRefit: () => futileRefitAt(chartId, ladderContent, paneWidth) === rowLevel,
+    onDescentFailed: (l) => rememberFutileRefit(chartId, ladderContent, fitWidth, l),
+    skipRefit: () => futileRefitAt(chartId, ladderContent, fitWidth) === rowLevel,
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
@@ -956,7 +989,7 @@ function ChartPane({
       const tf = tfBarRef.current
       // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
       // start-level memory is bucketed
-      const sig = ladderClipSig(paneWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
+      const sig = ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
       const last = ladderFitRef.current
       if (last && last.sig === sig) return last.clipped
       // the same row on this chart before this pane mounted (`_ladderClips`): the answer it read stands
@@ -1152,7 +1185,9 @@ function ChartPane({
   }, [settingsOpen])
   const definitionDoors = useMemo(() => ({
     canModify: () => { try { return !!paneToolbarApi.current?.canModifyWithIntelligence?.() } catch { return false } },
-    modify: (defId) => { setSettingsOpen(false); try { return paneToolbarApi.current?.openCreateIndicator?.({ defId }) ?? false } catch { return false } },
+    // ⭐⭐ (2026-12-02) `seed`: the inspector's plain-words bar — the studio opens on this definition and SENDS the words;
+    // Chart Settings closes only when they were placed (`modifyDoor.js`)
+    modify: (defId, opts = null) => modifyDefinition(paneToolbarApi.current, defId, opts, () => setSettingsOpen(false)),
     editFormula: (defId) => { setSettingsOpen(false); try { return paneToolbarApi.current?.openFormulaEditor?.({ defId }) ?? false } catch { return false } },
     customCopy: async (def, inputs) => {
       setSettingsOpen(false)
@@ -1286,6 +1321,8 @@ function ChartPane({
   // The header's search (a ticker typed and entered, or one of its results picked): the same handler, with the
   // switch-speed instrument told the switch was TYPED (lib/switchSpeed.js: a picked result is a pointer event, and
   // the event alone would file it under `click`). Set, switch, cleared: one task.
+  // (review of #3723, B; one mechanism since #3719) a search closing BECAUSE a ticker was chosen keeps the typed next
+  // symbol: the SEARCH says so on its close (`selected`, to handleTypedCandidates and handleTypedLocal alike).
   const handleSearchedSymbol = useCallback((s) => {
     try { noteOpened(s) } catch { /* the member's history is a ranking aid only */ }
     hintSwitchTrigger(TRIGGER_TYPED)
@@ -1321,11 +1358,61 @@ function ChartPane({
   const paintMember = useContext(PaintMemberContext)
   const paintMemberRef = useRef(paintMember)
   paintMemberRef.current = paintMember
+  // ⭐ (2026-12-02, zero-network item 1) THE DEVICE LANE OF THE TYPED TEXT (../typedLocal): on every text change, with no
+  // pause, the top three completions are read from the device store (no network), and the top one is named this chart's
+  // typed next symbol as soon as its device copy paints and covers the view: its hidden pane starts a keystroke before
+  // the candidate pool's 70 ms pause and its fetches would have named it. Only where the device store is on; never at a
+  // member date on an intraday chart (that view reads a window key the device does not hold).
+  const typedLocalRef = useRef(null)
+  if (!typedLocalRef.current) {
+    typedLocalRef.current = createTypedLocal({
+      deviceWarm: storeDeviceWarm, devicePaints: storeDevicePaints,
+      // the second and third names: the device client's BACKGROUND lane. Through prefetch.deviceWarm, which hydrates a
+      // key the registry does not hold BEFORE the device read makes its entry (review of #3723, A: going to
+      // persist.refreshDevice directly made an empty entry that hid a deep memory copy from Enter's decision)
+      deviceWarmBackground: (s, tf, o) => storeDeviceWarm(s, tf, { ...o, background: true }),
+      // one name, never one that is already the typed next symbol (the pool lane names the pair: typedLocal.js)
+      publish: (c, typed) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor }),
+    })
+  }
+  // ⛔ THE NEWEST TYPED TEXT'S TOP NAME, WHICHEVER LANE TOLD IT (review of #3723, F3): the device lane and the settled-text
+  // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
+  // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
+  const typedTextRef = useRef(null)   // { top, at }
+  const handleTypedLocal = useCallback((list, opts) => {
+    // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
+    // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
+    // switch that is under way.
+    if (list == null) {
+      typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
+      return
+    }
+    let dated = null
+    try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
+    if (dated) return
+    const center = symRef.current
+    const tf = effectiveTf
+    const ext = extOnRef.current
+    const topU = String((Array.isArray(list) ? list : []).find((x) => x && String(x).toUpperCase() !== String(center || '').toUpperCase()) || '').toUpperCase()
+    if (topU) typedTextRef.current = { top: topU, at: Date.now() }
+    typedLocalRef.current.report(list, {
+      center, tf, showExtended: ext,
+      covers: (s) => {
+        const need = viewNeed(paintMemberRef.current, tf)
+        return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
+      },
+      // the same chart symbol, and this is still the newest typed text's top name on either lane
+      live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
+    })
+  }, [effectiveTf])
+  useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
+  useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
   const handleTypedIntent = useCallback((s) => {
     // (2026-11-28, plan 1.4) the same text told twice (the candidate pool's top one, then the search's own exact or unique
     // match) is ONE intent: the second call would replace the first's pending hidden-pane decision with a slower one
     const cur = typedNextRef.current
     const typedU = String(s || '').toUpperCase()
+    if (typedU) typedTextRef.current = { top: typedU, at: Date.now() }
     // (review of #2979) ...on the same timeframe: a re-type after a timeframe change is a new key, warmed again
     if (cur && cur.s === typedU && cur.tf === effectiveTf && cur.center === symRef.current && Date.now() - cur.at < TYPED_INTENT_SAME_MS) return
     // (review of #2934, B1) the typed key and its linked keys ask the rows this chart's view will draw (D/W/M: a cover page)
@@ -1341,7 +1428,8 @@ function ChartPane({
     const center = symRef.current
     const mine = { s: typedU, tf: effectiveTf, center, at: Date.now() }
     typedNextRef.current = mine
-    const live = () => typedNextRef.current === mine && symRef.current === center   // no newer text; same chart symbol
+    // no newer text (on this lane or the device lane: typedTextRef); same chart symbol
+    const live = () => typedNextRef.current === mine && symRef.current === center && typedTextRef.current?.top === typedU
     // (item 3) the hidden pane is told only on rows that cover the view's need (dated at a member date)
     const covers = () => {
       try {
@@ -1377,17 +1465,37 @@ function ChartPane({
   const lastTopRef = useRef(null)
   // what this member's charts show counts toward their typed ranking too (lib/typedHistory, a quarter of a typed open)
   useEffect(() => { if (chartSym) { try { noteOpened(chartSym, { weight: SHOWN_WEIGHT }) } catch { /* */ } } }, [chartSym])
-  const handleTypedCandidates = useCallback((list) => {
+  // (review of #3719, F3) the names are withdrawn for the centre they were PUBLISHED under: a result picked in the search
+  // changes the chart's symbol before the close is handled, and the old centre's pair would stand for TYPED_NEXT_MS
+  const withdrawTyped = useCallback(() => {
+    const centers = [typedNextRef.current?.center, symRef.current].filter((c, i, a) => c && a.indexOf(c) === i)
+    typedNextRef.current = null
+    lastTopRef.current = null
+    for (const c of centers) if (typedNextFor(c)) publishTypedNext(c, null)
+  }, [])
+  // ...and when the pane goes away with a search open: nothing pending tells late (the refs are cleared)
+  useEffect(() => () => { if (typedNextRef.current) withdrawTyped() }, [withdrawTyped])
+  const handleTypedCandidates = useCallback((list, opts) => {
+    // ⭐ (2026-12-02) `null`: THE SEARCH CLOSED (SymbolSearch). The typed name is withdrawn at once, so the hidden layer
+    // goes back to the list's row instead of holding the typed name for TYPED_NEXT_MS. Nothing is aborted:
+    // a warm in flight (the symbol Enter just chose) lands as before.
+    // ⛔ (re-check of #3723) ...UNLESS THE CLOSE IS A SELECTION (`selected`): Enter chooses X and closes in one handler,
+    // and the hand-off may release X up to COLUMNS_WAIT_MS later. Withdrawn here, the hook would re-plan after the
+    // paint, move X's layer to the row ahead and clear its report: X then lands on no layer, a normal switch where a
+    // name left standing flips. So a selection only ENDS THE LANE; the name stands until the new centre's plan replaces it
+    // or it expires (TYPED_NEXT_MS).
+    if (list === null) {
+      if (opts?.selected) { lastTopRef.current = null } else withdrawTyped()
+      return
+    }
     const syms = Array.isArray(list) ? list.filter(Boolean) : []
     // (after #2947: charts at any date) at a date, an intraday chart reads the window ending there: the pool warms THAT key
     let viewWindow = null
     try { viewWindow = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { viewWindow = null }
     try { storeWarmTypedCandidates(syms, effectiveTf, { viewWindow, showExtended: extOnRef.current }) } catch { /* a warm never breaks search */ }
     const top = syms[0] ? String(syms[0]).toUpperCase() : null
-    if (!top || top === lastTopRef.current) return
-    lastTopRef.current = top
-    handleTypedIntent(top)
-  }, [effectiveTf, handleTypedIntent])
+    if (top && top !== lastTopRef.current) { lastTopRef.current = top; handleTypedIntent(top) }
+  }, [effectiveTf, handleTypedIntent, withdrawTyped])
   useEffect(() => { lastTopRef.current = null }, [chartSym, effectiveTf])
 
   const handleChartClick = useCallback((e) => {
@@ -1521,7 +1629,7 @@ function ChartPane({
   // Docked = the chart section gives up `studioDockW` on the right. Below
   // STUDIO_DOCK_W_MIN + STUDIO_DOCK_MIN_CHART_W the chart would be a sliver, so the
   // dock OVERLAYS the right edge instead (the narrow fallback) — still no backdrop.
-  const studioDockW = studioDockWidth(paneOuterWidth)
+  const studioDockW = studioDockWidth(paneOuterWidth, studioRoom && studioRoom.column)
   const studioDocked = studioOpen && (paneOuterWidth == null || paneOuterWidth >= STUDIO_DOCK_W_MIN + STUDIO_DOCK_MIN_CHART_W)
   // ── /charts integrated header (WidgetHost → ChartWidget slots.identityDragClass) ──
   // The session switch is always the short RTH|EXT form (left of the clock), the settings
@@ -1533,7 +1641,7 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, onHover: noteSessionHover, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
   // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
   // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing
@@ -1546,6 +1654,7 @@ function ChartPane({
       tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
+      onTfIntent={onTfChange ? onTfIntent : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
@@ -1626,10 +1735,14 @@ function ChartPane({
   const paneClass = styles.chartWidget
     + (studioOpen ? ` ${styles.studioOpen}` : '')
     + (studioDocked ? ` ${styles.studioDocked}` : '')
+    + (studioOpen && !studioDocked && studioRoom ? ` ${styles.studioStacked}` : '')
 
   return (
     <div ref={paneRef} className={paneClass} onPointerEnter={onActivate} onFocusCapture={onActivate}
-      style={studioOpen ? { '--studio-dock-w': `${studioDocked ? studioDockW : STUDIO_DOCK_W_MAX}px` } : undefined}>
+      style={studioOpen ? {
+        '--studio-dock-w': `${studioDocked ? studioDockW : STUDIO_DOCK_W_MAX}px`,
+        ...(studioRoom ? { '--studio-strip-h': `${studioRoom.strip}px`, '--studio-sheet-h': `${studioRoom.sheet}px` } : {}),
+      } : undefined}>
       {slots?.top}
       {/* Top border row: logo + company name + day $/% change — sits above the
           timeframe/meta row so a long company name never pushes the session
@@ -1651,6 +1764,7 @@ function ChartPane({
           onSymbolChange={onSymbolChange ? handleSearchedSymbol : null}
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
+          onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
           economic={allowEconomic}
           showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
           dayGain={themeIdx.isIndex ? idxGain : null}
@@ -1716,14 +1830,14 @@ function ChartPane({
           headerCustomStats={shownCustomStats}
           onHeaderCustomStats={shownCustomStats ? onHeaderCustomStats : null}
           studioDockHost={studioDockHost}
-          onStudioDockChange={setStudioOpen}
+          onStudioDockChange={onStudioDockChange}
           tf={effectiveTf}
           /* The old drawing-toolbar compare entry is retired — comparisons are
              managed by the /charts Tools → Compare Symbols panel now (rendering via
              cs.comparisonSymbols is unchanged). */
           hideCompare
-          /* /charts chart widget: a tighter price-axis floor (less empty space at the right). */
-          axisFloor={integratedHeader ? 60 : null}
+          /* (2026-12-02) no tighter price-axis floor for the /charts widget: a 60 px column was out-grown by any 4-digit
+             price and re-measured per symbol, a follow-up frame per press (chart/axisWidth.js). Every chart takes the pin. */
           {...(isBreadthLike ? {
             // UCT BREADTH: /api/bars serves the synthetic candles, so NO barsOverride —
             // just freeze the live paths. Watermark = the SYMBOL on top (e.g. UCTA50)
@@ -1956,4 +2070,8 @@ function _typedViewWindow(member, tf) {
   try { return viewWindowOfMemberDate(memberViewDate(member), tf) } catch { return null }
 }
 
-export default forwardRef(ChartPane)
+// ⚡ (2026-11-30, the 40 ms flip program) A PANE RENDERS WHEN WHAT IT IS ASKED FOR CHANGES (samePaneProps.js): its host's
+// fresh `stockChartProps` / `slots` literals of equal structure no longer re-render every double-buffer layer's pane on
+// every widget render (13 ChartPane renders a flip, profiled). Its own state, context and a changed prop render it as
+// before.
+export default memo(forwardRef(ChartPane), samePaneProps)

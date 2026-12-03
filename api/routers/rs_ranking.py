@@ -195,7 +195,12 @@ def rs_rankings(_user: dict = Depends(require_paid)):
                                 content={"status": "warming",
                                          "error": "RS rankings are being computed; retry shortly"})
         from api.services import deal_status
-        return Response(content=_body(data, deal_status.consumer_pending()), media_type="application/json")
+        # The list is a JSON array (its shape is the panel's): WHEN it was computed rides a header, so a ranking
+        # seeded from a snapshot after a deploy says how old it is.
+        at = _rs.as_of()
+        headers = {"X-RS-As-Of": str(int(at))} if at else None
+        return Response(content=_body(data, deal_status.consumer_pending()), media_type="application/json",
+                        headers=headers)
     except Exception as e:
         return JSONResponse(
             status_code=503,

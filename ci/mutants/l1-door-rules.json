@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane L1 (2026-12-02 capability sweep): an assumption that says prior / previous / last finished is held to the TREE (T117), an average over daily bars of a release series is refused (T198 / T199), a read-back that says only the first bar is marked must match a transition (T149), and the model's copy of `reply` says what it is (T149 / T237 / T239 / T240). tests/test_door_l1_rules.py. Every rule, broken once, must turn its rail red. And the final sweep: a proprietary name's build is a declared approximation (T011 / T059), a price above its own bar's high is never true (T129), UCT's definition is said only of a build that holds its reads (T093), and a running value the formula language cannot hold goes to the JavaScript lane (T244). tests/test_door_l1_final_sweep.py.",
+ "mutants": [
+  {
+   "id": "L1-1",
+   "mutant": "an assumption's prior words are never read (only labels, as before T117)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not _prior_claim_sentences(text):",
+   "to": "        if True:",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_pivots_said_to_read_the_last_finished_day"
+  },
+  {
+   "id": "L1-2",
+   "mutant": "an assumption about one output is held to the whole change instead of that output",
+   "file": "api/services/definition_conversation.py",
+   "from": "        trees = [by_key[output]] if output in by_key else [t for _w, _x, t in outputs]",
+   "to": "        trees = [t for _w, _x, t in outputs]",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_an_assumption_about_one_output_is_held_to_that_output"
+  },
+  {
+   "id": "L1-3",
+   "mutant": "a release series inside an average is never seen",
+   "file": "api/services/definition_conversation.py",
+   "from": "            reads = [t for t in _sym_reads(source) if t in cadences]",
+   "to": "            reads = []",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_an_average_over_daily_bars_of_a_release_series_is_refused"
+  },
+  {
+   "id": "L1-4",
+   "mutant": "a chart whose one bar is one release is refused too",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if code is not None and tf == code:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_releases_averaged_one_by_one_a_weekly_chart_and_a_daily_series_pass"
+  },
+  {
+   "id": "L1-6",
+   "mutant": "a quarterly filing figure is not read as a release series",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if period in (\"FQ\", \"TTM\"):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_the_release_series_are_read_off_the_catalogue"
+  },
+  {
+   "id": "L1-7",
+   "mutant": "an assumption that says only the first is never read",
+   "file": "api/services/definition_conversation.py",
+   "from": "    claims = [(output, clause, text) for output, text in _assumption_texts(envelope)\n              for clause in first_claim_clauses(text)]\n",
+   "to": "    claims = []\n",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_only_the_first_said_over_a_condition_that_marks_every_bar_is_refused"
+  },
+  {
+   "id": "L1-8",
+   "mutant": "a reply that says only the first is never read",
+   "file": "api/services/definition_conversation.py",
+   "from": "    claims += [(None, clause, reply) for clause in first_claim_clauses(reply)]\n",
+   "to": "    claims += []\n",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_only_the_first_said_over_a_condition_that_marks_every_bar_is_refused"
+  },
+  {
+   "id": "L1-9",
+   "mutant": "the first after each event (barssince read on the bar before) is not a transition",
+   "file": "api/services/definition_conversation.py",
+   "from": "                and args[0].get(\"type\") == \"call\" and args[0].get(\"name\") == \"barssince\":",
+   "to": "                and False:",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_first_bar_written_as_a_transition_passes"
+  },
+  {
+   "id": "L1-10",
+   "mutant": "the first of a run (X and not X on the bar before) is not a transition",
+   "file": "api/services/definition_conversation.py",
+   "from": "                and args[0].get(\"type\") == \"offset\" and (args[0].get(\"value\") or 0) >= 1:",
+   "to": "                and False:",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_first_bar_written_as_a_transition_passes"
+  },
+  {
+   "id": "L1-11",
+   "mutant": "the model reads the shared contract's words for reply again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        \"description\": REPLY_DESCRIPTION,",
+   "to": "        \"description\": schema[\"properties\"][\"reply\"][\"description\"],",
+   "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
+   "expectRed": "test_the_models_reply_field_says_what_it_is_and_invites_no_stand_in"
+  },
+  {
+   "id": "L1-12",
+   "mutant": "a reply presenting a proprietary name's approximation as the original passes",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if _APPROXIMATION_SAID.search(said):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_an_approximation_presented_as_the_proprietary_original_is_refused"
+  },
+  {
+   "id": "L1-13",
+   "mutant": "the door's note for a proprietary name says the generic sentence again",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if any(owner for _w, owner in owned):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_the_doors_own_note_says_approximation_and_proprietary"
+  },
+  {
+   "id": "L1-14",
+   "mutant": "a price above its own bar's high is not refused",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if prices and price.get(\"name\") in prices:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_close_above_its_own_high_is_refused"
+  },
+  {
+   "id": "L1-15",
+   "mutant": "the never-true comparison is read in one direction only (high < close passes)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                pairs.append((flipped, b, a))",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_close_above_its_own_high_is_refused"
+  },
+  {
+   "id": "L1-16",
+   "mutant": "a term built from the member's own rule is said to be UCT's definition again",
+   "file": "api/services/trader_terms.py",
+   "from": "        if said and not built_as_house(t, built_trees):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_an_ma_undercut_is_not_said_to_be_ucts_undercut_and_rally"
+  },
+  {
+   "id": "L1-17",
+   "mutant": "a term's own reads (`holds`) are never read",
+   "file": "api/services/trader_terms.py",
+   "from": "    need = set(t.get(\"holds\") or ())",
+   "to": "    need = set()",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_an_ma_undercut_is_not_said_to_be_ucts_undercut_and_rally"
+  },
+  {
+   "id": "L1-18",
+   "mutant": "a running-value refusal is the answer again, never handed to the JavaScript lane",
+   "file": "api/services/definition_conversation.py",
+   "from": "    beyond_a_formula = (not result.get(\"ok\")) and result.get(\"gate\") in SCRIPT_LANE_GATES",
+   "to": "    beyond_a_formula = False",
+   "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FINDING_a_running_value_refusal_is_handed_to_the_javascript_lane"
+  }
+ ]
+}

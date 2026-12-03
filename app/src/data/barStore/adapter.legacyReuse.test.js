@@ -20,7 +20,8 @@ const copiedSince = (prev, next) => { const had = new Set(prev); return next.fil
 beforeEach(() => _resetAdapterMemos())
 
 describe('legacyBars across the phases of one key', () => {
-  for (const tf of ['60', 'D']) {
+  // (2026-12-01) an INTRADAY key's rows are handed out as the store's own (legacyRows.passthrough below): only D copies
+  for (const tf of ['D']) {
     it(`${tf}: the answer copies nothing, a tail its new rows, a prepend its older rows, a split the moved rows`, () => {
       const a = legacyBars(snap(storeRows(1000, 6000), tf))
       expect(a).toEqual(fullCopy(storeRows(1000, 6000), tf))
@@ -49,20 +50,31 @@ describe('legacyBars across the phases of one key', () => {
     })
   }
 
-  it('a row carrying any other field is never reused for a plain copy (the copy has exactly six fields)', () => {
-    const tf = '60'
+  it('a D row carrying any other field is never reused for a plain copy (the copy has exactly six fields)', () => {
+    const tf = 'D'
     const a = legacyBars(snap(storeRows(0, 100), tf))
-    // poison the prior: a reused object must be exactly what the copy would build
     const b = legacyBars(snap(storeRows(0, 100), tf))
     for (const r of b) expect(Object.keys(r).sort()).toEqual(['c', 'h', 'l', 'o', 't', 'v'])
     expect(copiedSince(a, b)).toBe(0)
+  })
+
+  // ⚡ (2026-12-01, the 4h press's heap profile: `_legacyCopy` re-made every row of a never-built intraday key, ~2 MB a deep
+  // chart, only to drop the store's bookkeeping fields) AN INTRADAY ROW IS HANDED OUT AS ITSELF
+  it('P1 (red first) intraday: legacyBars hands out the store\'s own rows (frozen), no copy', () => {
+    const rows = storeRows(0, 500)
+    const out = legacyBars(snap(rows, '60'))
+    expect(out, 'an intraday key was copied').toBe(rows)
+    expect(out[3]).toBe(rows[3])
+    expect(() => { out[3].c = 1 }).toThrow(TypeError)
+    // the values a legacy reader reads by name are the store's
+    expect({ t: out[3].t, o: out[3].o, h: out[3].h, l: out[3].l, c: out[3].c, v: out[3].v }).toEqual(fullCopy(rows, '60')[3])
   })
 })
 
 describe('a shared legacy row is never written (dev / test builds freeze every copied row)', () => {
   it('a write to a copied or a REUSED row throws', () => {
-    const a = legacyBars(snap(storeRows(0, 100), '60'))
-    const b = legacyBars(snap(storeRows(0, 101), '60'))
+    const a = legacyBars(snap(storeRows(0, 100), 'D'))
+    const b = legacyBars(snap(storeRows(0, 101), 'D'))
     expect(b[5]).toBe(a[5])
     for (const r of [a[0], b[5], b[100]]) expect(() => { r.c = 1 }).toThrow(TypeError)
   })

@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "CREATE INDICATOR DOOR, CAPABILITY SWEEP 2026-12-01, PART B. (1) A request about the member's own trades goes to the formula lane first and never to Pine; a lane that says 'only a formula reads it' hands the turn to the formula lane. (2) A crossover of three lengths is three plain averages, not TEMA. (3) TTM Squeeze is built as the checked Squeeze Momentum; a house default answers a term's question. (4) A forex or futures price is refused by name, and no question offers one. (5) A false 'adjustable' sentence is cut, not repaired. (6) A built stand-in always says 'This does not'. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SB1",
+   "mutant": "a journal ask is not recognised",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))",
+   "to": "    return False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k \"own_trades or FORMULA_lane_first or NEVER_pine or IS_readable\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB1b",
+   "mutant": "a journal read counts as a ticker the member never named (the backstop refuses every journal build)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if _own_ticker(n[\"value\"]):\n                continue\n            if n[\"value\"] not in data:",
+   "to": "            if n[\"value\"] not in data:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k \"ROOT_CAUSE or IS_readable\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB2",
+   "mutant": "a journal ask the formula lane declines goes on to Pine",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if result.get(\"disposition\") != \"unsupported\" or not js_open:\n            return result",
+   "to": "        if result.get(\"disposition\") != \"unsupported\":\n            return result",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k NEVER_pine",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB3",
+   "mutant": "a lane saying 'only a formula reads it' ends the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not says_formula_only(scripted):\n            return scripted",
+   "to": "        if True:\n            return scripted",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k HANDS_the_turn",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB4",
+   "mutant": "a crossover of three lengths is matched to TEMA again",
+   "file": "api/services/definition_conversation.py",
+   "from": "                    and str(t.get(\"matched_as\") or \"\").lower() in rule[0] and len(lengths) >= rule[1]):",
+   "to": "                    and str(t.get(\"matched_as\") or \"\").lower() in rule[0] and len(lengths) >= 99):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k three_emas",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB5",
+   "mutant": "TTM Squeeze is held again",
+   "file": "api/services/named_indicators.py",
+   "from": "    return target if target is not None and passes(target) else None",
+   "to": "    return None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k ttm",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB6",
+   "mutant": "a term's house default is never used (the undercut question is asked again)",
+   "file": "api/services/trader_terms.py",
+   "from": "        if not choice or choice not in ((t.get(\"ask\") or {}).get(\"choices\") or ()) or settled(t, message):",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py -k house_lookback",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB7",
+   "mutant": "a currency pair's price reaches the model",
+   "file": "api/services/definition_conversation.py",
+   "from": "        markets = data_catalogue.unheld_markets(message)\n        if not markets:\n            return None",
+   "to": "        markets = []\n        if not markets:\n            return None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k refused_by_name_with_no_call",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB8",
+   "mutant": "a question keeps a choice UCT cannot build",
+   "file": "api/services/definition_conversation.py",
+   "from": "                markets = ((data_catalogue.unheld_markets(c) + data_catalogue.unreadable_indexes(c))   # (S150 re-sweep)",
+   "to": "                markets = (([])   # (S150 re-sweep)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k loses_those_choices",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB9",
+   "mutant": "a question with no buildable choice is asked anyway",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return bool(choices) and all(data_catalogue.unheld_markets(c) for c in choices)",
+   "to": "    return False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k NO_buildable_choice",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB10",
+   "mutant": "a false adjustable sentence is sent back for a second call again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return {**envelope, \"reply\": kept}, len(cut)",
+   "to": "        return envelope, 0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k \"cut_by_the_door or second_call\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB11",
+   "mutant": "an offered number is read as a claim about a setting",
+   "file": "api/services/definition_conversation.py",
+   "from": "        said = sentence[:offered.start()] if offered else sentence",
+   "to": "        said = sentence",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k not_claims",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB12",
+   "mutant": "a built stand-in no longer says what it is not",
+   "file": "api/services/data_catalogue.py",
+   "from": "    if not families or _THIS_DOES_NOT.search(text):\n        return text",
+   "to": "    if True:\n        return text",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k always_says_what_it_is_not",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SB13",
+   "mutant": "the stand-in rule leaves the formula lane's instructions",
+   "file": "api/services/definition_conversation.py",
+   "from": "            + data_catalogue.index_text() + \"\\n\\n\" + data_catalogue.STAND_IN_RULE",
+   "to": "            + data_catalogue.index_text()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k every_lanes_instructions",
+   "expectRed": "failed"
+  }
+ ]
+}

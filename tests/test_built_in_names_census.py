@@ -72,6 +72,10 @@ def reading(conv, words):
         if u.get("built_in"):
             return "offer", u["built_in"]["id"]
         return "refused", refusal.get("gate")
+    # (2026-11-30) a built-in name whose house definition is a chart twin is built where it is not offered, and
+    # offered where it can be (`house_built_in`)
+    if u.get("house_built_in"):
+        return "offer", u["house_built_in"]["id"]
     named = [e["id"] for e in (u.get("named") or [])]
     if named:
         return "library", named[0]
@@ -168,7 +172,7 @@ def test_an_offer_names_the_built_in_exactly_as_the_list_does(conv):
 
 def test_the_answer_says_what_it_is_and_what_else_the_member_can_do():
     said = ni.built_in_answer(ni.entry("builtin_atr_bands"))
-    assert said == ("ATR Bands is one of UCT's own indicators: the close with a band a multiple of ATR either side of it. "
+    assert said == ("ATR Bands is an indicator built into UCT's charts: the close with a band a multiple of ATR either side of it. "
                     "Add it with one tap, or describe what you'd change and I'll build your own.")
     assert ni.OWN_VERSION_LINE == "Add it with one tap, or describe what you'd change and I'll build your own."
     # a rank across the whole market is nothing a formula on one chart could be, and the answer does not offer one
@@ -214,8 +218,8 @@ def test_the_members_own_version_is_still_theirs_to_have_built(conv):
     patch = env(0, [{"op": "create", "name": "x", "placement": "price", "outputs": [
         {"key": "a", "tree": call("ema", {"type": "series", "name": "close"}, num(20))}]}])
     notes = conv.own_words_notes(patch, got["own_words"])
-    assert [n["text"] for n in notes] == ["Built from your own description, as your own formula. ATR Bands is one of "
-                                          "UCT's own indicators, in the Indicators list."]
+    assert [n["text"] for n in notes] == ["Built from your own description, as your own formula. ATR Bands is built "
+                                          "into UCT's charts, in the Indicators list."]
 
 
 # ═══ 2b. "build your own" is said exactly where the door takes one ════════
@@ -308,7 +312,7 @@ def test_a_built_in_with_an_open_defect_is_never_offered_without_saying_so(monke
     monkeypatch.setattr(ni, "open_defects", lambda: {"atrBands": {"what": "its bands are drawn one bar late", "ref": "X", "since": "2026-11-19"},
                                                      "rsLine": {"what": "its average is a bar short", "ref": "Y", "since": "2026-11-19"}})
     said = ni.built_in_answer(ni.entry("builtin_atr_bands"))
-    assert said == ("ATR Bands is one of UCT's own indicators: the close with a band a multiple of ATR either side of it. "
+    assert said == ("ATR Bands is an indicator built into UCT's charts: the close with a band a multiple of ATR either side of it. "
                     "UCT's built-in differs from the published indicator today: its bands are drawn one bar late; a fix is "
                     "pending. Add it with one tap, or describe what you'd change and I'll build your own.")
     own = ni.built_in_answer(ni.entry("builtin_uct_relative_strength"))
@@ -378,10 +382,15 @@ def test_the_note_on_a_members_own_version_reads_as_a_sentence_for_one_two_and_t
     said = lambda *ids: conv.own_words_notes(patch, [ni.entry(i) for i in ids])[0]["text"]   # noqa: E731
     head = "Built from your own description, as your own formula. "
     assert said("rs_rating") == head + "UCT RS Rating is one of UCT's own indicators, in the Indicators list."
-    assert said("rs_rating", "builtin_atr_bands") == head + ("UCT RS Rating and ATR Bands are UCT's own indicators, in the "
-                                                             "Indicators list.")
+    # ⭐ H34: a standard built-in (ATR Bands) is never called UCT's own beside one that is
+    assert said("rs_rating", "builtin_atr_bands") == head + ("UCT RS Rating is one of UCT's own indicators, in the "
+                                                             "Indicators list. ATR Bands is built into UCT's charts, "
+                                                             "in the Indicators list.")
     assert said("rs_rating", "builtin_atr_bands", "rs_phases") == head + (
-        "UCT RS Rating, ATR Bands and UCT RS Phases are UCT's own indicators, in the Indicators list.")
+        "UCT RS Rating and UCT RS Phases are UCT's own indicators, in the Indicators list. ATR Bands is built into "
+        "UCT's charts, in the Indicators list.")
+    assert said("builtin_dollar_volume", "builtin_atr_bands") == head + (
+        "Dollar Volume and ATR Bands are built into UCT's charts, in the Indicators list.")
     for ids in (("rs_rating",), ("mansfield_relative_strength", "rs_phases")):
         assert "UCT's own UCT" not in said(*ids)
 
@@ -420,11 +429,18 @@ def test_the_door_reads_at_least_one_drawing_request_as_a_built_ins_name(conv):
 
 
 def _held_by_kind():
-    """The names UCT holds back, by what the door does with them: refused by name, or written as a script."""
-    held = ni.held_names()
+    """The names UCT holds back, by what the door does with them: refused by name, or written as a script.
+    (2026-12-01) A held name UCT READS AS one of its checked formulas (``checked_as``: TTM Squeeze, the Squeeze Momentum
+    Indicator) is refused by nothing: it is in neither list (``_read_as_checked``)."""
+    held = [e for e in ni.held_names() if ni.checked_as(e) is None]
     plain = [e for e in held if ni.built_in(e) is None and not ni.needs_script(e)]
     scripted = [e for e in held if ni.needs_script(e)]
     return plain, scripted
+
+
+def _read_as_checked():
+    """The held names built as a checked library formula (``checked_as``)."""
+    return [e for e in ni.held_names() if ni.checked_as(e) is not None]
 
 
 def test_a_drawing_word_does_not_take_a_held_name_past_its_refusal(conv, clean_env, model, monkeypatch):
@@ -432,7 +448,20 @@ def test_a_drawing_word_does_not_take_a_held_name_past_its_refusal(conv, clean_e
     lane open for every account, a drawing word must not turn that refusal into a script written from memory."""
     from api.services import script_conversation as sc
     monkeypatch.setenv(sc.SCRIPT_ENABLED_ENV, "all")
+    # ⭐⭐ (2026-12-01) a name read as a checked formula is BUILT whatever the verb: the door never answers it by name
+    read_as = _read_as_checked()
+    for e in read_as:
+        words = f"draw {e['name']} with a label on the last bar"
+        assert conv.door_answers_by_name(words, CHART) is False, words
+        got = conv.understand_turn(words, CHART)
+        assert got["refusal"] is None and [n["id"] for n in got["named"]] == [ni.checked_as(e)["id"]], words
     plain, scripted = _held_by_kind()
+    if not plain:
+        # every plain held name is read as a checked formula today: the refusal mechanism is held on them with the
+        # pointer taken away, so a name held back again (no `checked_as`) is still refused whatever the verb
+        for e in read_as:
+            monkeypatch.delitem(e, "checked_as")
+        plain, scripted = _held_by_kind()
     assert plain, "no held name is refused by name any more: this test has nothing to hold"
     for e in plain:
         for words in (f"draw {e['name']} with a label on the last bar", f"{e['name']} as a table",

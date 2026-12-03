@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
+import { currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction } from '../authoring/studioTelemetry'
@@ -41,7 +42,7 @@ import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName
 import {
   restoreConversation, initialConversationState, initialTranscript, hasSomethingToKeep,
   localTurn, modelTurn, undoTurn, saveConversation, noteDiscarded, previewDefinitionOf,
-  historySteps, goBackToTurn,
+  historySteps, goBackToTurn, styleTurn, looksTurn, codeTurn, stackFlipOn,
 } from '../authoring/authoringSession'
 
 // Re-exported for existing importers (the functions moved with the pipeline).
@@ -107,7 +108,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   // ⭐ `showsScripts`: THIS window checks a script answer with its own engine and shows it and its
   // verdict (`authoringSession.modelTurn` -> `scriptAnswer.checkScript`, the script entry of the panel),
   // so it is the one sender that tells the door it accepts one (`converseClient.ACCEPTS_SCRIPT`).
-  const gateCtx = useMemo(() => ({ tf, symbol: sym, showsScripts: true, ...(builtInsKey ? { builtIns: builtInsKey.split(',') } : {}) }),
+  // ⭐ `answersSavedValues` (2026-11-30): "what does my saved <indicator> say on <TICKER>" typed here is answered with
+  // the H15 capability's own answer (`authoringSession.modelTurn` -> `definitionValue.answerValue`), so this window
+  // tells the door it accepts the hand-off (`converseClient.ACCEPTS_SAVED_VALUE`).
+  const gateCtx = useMemo(() => ({ tf, symbol: sym, showsScripts: true, answersSavedValues: true, ...(builtInsKey ? { builtIns: builtInsKey.split(',') } : {}) }),
     [tf, sym, builtInsKey])
 
   // Keep the session current. Nothing to keep (a fresh, untouched dock) is not
@@ -137,6 +141,13 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       return next
     })
   }, [])
+
+  /** ⭐⭐ (review of #3762, H1) START A NEW INDICATOR: the script this conversation was changing stops being what the
+   *  next message changes (`workingScript.ENDS_THE_SCRIPT`); it stays in the transcript. */
+  const startNew = useCallback(() => {
+    if (!currentScriptOf(transcriptRef.current)) return
+    say({ role: 'uct', kind: NEW_INDICATOR_KIND, lines: [NEW_INDICATOR_LINE] })
+  }, [say])
 
   /** ⭐ AN OFFER SETTLED — taken, or found to be no longer possible. The entry stops offering
    *  (one tap, one outcome) and what happened is said on a line of its own. */
@@ -169,9 +180,12 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcriptRef.current)
+    // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
+    const script = before.working ? null : currentScriptOf(transcriptRef.current)
+    const prior = transcriptRef.current
     say({ role: 'member', text: words })
-    // the local half (pre-flight, a name-only message) — no request leaves the browser
-    const local = localTurn(before, words, { sym, tf, gateCtx })
+    // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser
+    const local = localTurn(before, words, { sym, tf, gateCtx, transcript: prior })
     if (local) return take(local)
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
@@ -180,6 +194,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       return take(await modelTurn(before, () => stateRef.current, words,
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
+          ...(script ? { script } : {}),
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
           ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
     } finally {
@@ -187,6 +202,41 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       setBusy(false)
     }
   }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf])
+
+  /**
+   * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request
+   * re-issues the turn that made the choice against the indicator as it was BEFORE that turn (`undoTurn` is pure:
+   * nothing is committed by it), through the same `modelTurn` every turn takes, so the engine still decides what is
+   * applied and the read-back still says what was built. ⭐ (2026-12-02) It lands as ONE step ON TOP OF the reading it
+   * replaced (`stackFlipOn`): Undo after a pick goes back to the previous reading, never to before the build.
+   * ⛔ Only for the newest build: a flip of an earlier version says so and changes nothing.
+   */
+  const flipTo = useCallback(async (entry, flip, choice, { working = null } = {}) => {
+    const cur = stateRef.current
+    if (busy || saving || !entry || !flip || !choice || typeof choice.message !== 'string') return false
+    // the build is current at its own revision, or (after an Undo back to it) by its very definition object
+    const current = cur.revision === entry.revision || (!!working && working === cur.working)
+    if (!current || !cur.history.length) {
+      say({ role: 'uct', kind: 'flip', lines: ['That choice was for an earlier version, so nothing changed.'] })
+      return false
+    }
+    const base = undoTurn(cur, gateCtx).state
+    const snippets = transcriptSnippets(transcriptRef.current)
+    say({ role: 'member', text: choice.label, flip: true })
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
+    abortRef.current = ctl
+    setBusy(true)
+    try {
+      const out = await modelTurn(base, () => (stateRef.current === cur ? base : stateRef.current), choice.message,
+        { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
+          keepCreateLabel: keepAssistantLabel, ...(choice.readings ? { readings: choice.readings } : {}),
+          ...(typeof chartOf === 'function' ? { chartOf } : {}) })
+      return take(out && out.changed && out.state && stateRef.current === cur ? { ...out, state: stackFlipOn(out.state, cur) } : out)
+    } finally {
+      if (abortRef.current === ctl) abortRef.current = null
+      setBusy(false)
+    }
+  }, [busy, saving, gateCtx, say, take, converseTracked, chartOf])
 
   /** ⭐ STOP — give up waiting for the turn in flight. The answer, if one still comes, is
    *  not read (`modelTurn`); the working indicator and the preview are untouched. */
@@ -236,6 +286,32 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     if (busy || saving || !cur.working) return { ok: false }
     const out = settingTurn(cur, setting, value, { gateCtx })
     if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
+
+  /** ⭐ (2026-12-02) One output's look (the settings window's Style rows): `set_style`, one Undo step, no model call. */
+  const setStyle = useCallback((output, change) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = styleTurn(cur, output, change, { gateCtx })
+    if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
+  /** ⭐ (2026-12-02) Several outputs' looks as ONE step (the settings window's Defaults menu). */
+  const setLooks = useCallback((changes) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = looksTurn(cur, changes, { gateCtx })
+    if (out.ok) take(out)
+    return out
+  }, [busy, saving, gateCtx, take])
+  /** ⭐ (2026-12-02) The Code tab: check (`dryRun`) or apply hand-typed formulas, one Undo step, no model call. */
+  const checkCode = useCallback((sources) => codeTurn(stateRef.current, sources, { gateCtx, dryRun: true }), [gateCtx])
+  const applyCode = useCallback((sources) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = codeTurn(cur, sources, { gateCtx })
+    if (out.ok && out.changed) take(out)
     return out
   }, [busy, saving, gateCtx, take])
 
@@ -296,8 +372,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
    * chart gains the durable instance — the moment the preview must go, so the
    * chart never draws the preview and the saved indicator together.
    */
-  const save = useCallback(async ({ settings = null, onChange = null, beforeAttach = null } = {}) => {
-    const cur = stateRef.current
+  const save = useCallback(async ({ settings = null, onChange = null, beforeAttach = null, asNew = false } = {}) => {
+    const held = stateRef.current
+    // ⭐ (2026-12-02) SAVE AS NEW: the indicator being edited is left as it is; this one is stored as a new indicator
+    const cur = asNew && held.defId ? { ...held, defId: null, baseVersion: null, base: null } : held
     if (!cur.working || saving || busy) return { ok: false }
     setSaving(true)
     try {
@@ -349,10 +427,13 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
-    settleOffer,
+    previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    setStyle, setLooks, checkCode, applyCode,
+    settleOffer, startNew,
+    workingScript: state.working ? null : currentScriptOf(transcript),
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),
+    canSaveAsNew: editing && !!state.working && !busy && !saving && (!needsAck.length || acked),
   }
 }

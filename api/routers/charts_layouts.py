@@ -59,7 +59,10 @@ def resolve_shared_layout(token: str, user: dict = Depends(get_current_user)):
     other route in this app) but NOT ownership — that's the whole point of a
     share link. A dead token (never existed, revoked, or its layout deleted)
     reads as a plain 404, same as any other missing resource."""
-    row = svc.resolve_share(token)
+    try:
+        row = svc.resolve_share(token)
+    except svc.LayoutShareRefused as exc:      # ⛔ G14: by name
+        raise HTTPException(status_code=403, detail={"reason": exc.reason, "why": exc.why}) from exc
     if not row:
         raise HTTPException(status_code=404, detail="This link is no longer valid")
     return row
@@ -76,6 +79,11 @@ def save_layout(body: LayoutIn, user: dict = Depends(get_current_user)):
     if not isinstance(body.layout, dict) or not isinstance(body.layout.get("widgets"), list):
         raise HTTPException(status_code=400, detail="Invalid layout")
     created_by = user.get("display_name") or user.get("email")
+    if scope == "global":
+        # ⛔ G14: a prebuilt template is shown to every member; one naming the author's own journal series is refused
+        why = svc.own_data_refusal({"layout": body.layout, "groups": body.groups})
+        if why:
+            raise HTTPException(status_code=403, detail={"reason": "own-data", "why": why})
     if body.create_only:
         row = svc.create(scope, user["id"], name, body.layout, body.groups, created_by)
         if row is None:
@@ -135,7 +143,10 @@ def share_layout(layout_id: int, user: dict = Depends(get_current_user)):
     if not row or row["scope"] != "user":
         raise HTTPException(status_code=404, detail="Not found")
     _assert_may_write(row, user)
-    out = svc.share(user["id"], layout_id)
+    try:
+        out = svc.share(user["id"], layout_id)
+    except svc.LayoutShareRefused as exc:      # ⛔ G14: by name
+        raise HTTPException(status_code=403, detail={"reason": exc.reason, "why": exc.why}) from exc
     if out is None:
         raise HTTPException(status_code=404, detail="Not found")
     return out

@@ -1,6 +1,6 @@
 """M1 PR2b -- the model's step items, server side.
 
-  OFF IDENTITY   with the ledger off (and shadow: `on` is unreachable), everything run_turn sends the model -- the schema,
+  OFF IDENTITY   with the ledger off (and shadow; ON-2: `on` only for a listed admin), everything run_turn sends the model -- the schema,
                  the system text, every kwarg but the conversation -- is byte for byte the PR2a base's (the pinned hash was
                  computed with the base's turn.py: C:/w/pl-m1-2a @ 1cf4612ea9). TurnIn.ledger is ignored unless the server
                  itself is `on` for this admin; a member is never.
@@ -91,16 +91,21 @@ MEMBER = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a02", "plan": "pro", "role": "
 @pytest.mark.parametrize("server", [None, "shadow", "on", "1"])
 @pytest.mark.parametrize("who", ["owner", "member"])
 @pytest.mark.parametrize("requested", [None, "off", "shadow", "on", "ON", "items"])
-def test_turnin_ledger_never_asks_for_items_while_on_is_unreachable(monkeypatch, server, who, requested):
+def test_turnin_ledger_asks_for_items_only_for_the_listed_admin_with_the_server_on(monkeypatch, server, who, requested):
+    # ON-2: the ONE combination that asks is the listed admin, server `on`, browser exactly 'on'. Every other cell -- a
+    # member (even listed, door open), the server shadow / unset / unknown, any other request value -- asks for nothing.
     if server:
         monkeypatch.setenv(ls.LEDGER_ENV, server)
         monkeypatch.setenv(ls.LEDGER_USERS_ENV, f"{OWNER['id']},{MEMBER['id']}")
     monkeypatch.setenv(rx.MEMBERS_ENV, "1")
     user = OWNER if who == "owner" else MEMBER
-    assert rx._ledger_items(user, requested) is False
+    want = server == "on" and who == "owner" and requested == "on"
+    assert rx._ledger_items(user, requested) is want
 
 
-def test_a_turn_request_with_ledger_on_reaches_run_turn_without_items(monkeypatch):
+@pytest.mark.parametrize("server,who,want", [("on", "owner", True), ("shadow", "owner", False), (None, "owner", False),
+                                             ("on", "member", False)])
+def test_a_turn_request_with_ledger_on_reaches_run_turn_with_items_only_for_the_armed_admin(monkeypatch, server, who, want):
     seen = {}
 
     def fake_run_turn(**kw):
@@ -109,15 +114,17 @@ def test_a_turn_request_with_ledger_on_reaches_run_turn_without_items(monkeypatc
                 "usage": {"model": "m", "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "stages": {}}, "title": None}
     monkeypatch.setattr(turn, "run_turn", fake_run_turn)
     monkeypatch.setattr(rx, "is_paid_user", lambda u: True)
-    monkeypatch.setenv(ls.LEDGER_ENV, "on")
-    monkeypatch.setenv(ls.LEDGER_USERS_ENV, OWNER["id"])
+    if server:
+        monkeypatch.setenv(ls.LEDGER_ENV, server)
+    monkeypatch.setenv(ls.LEDGER_USERS_ENV, f"{OWNER['id']},{MEMBER['id']}")
+    monkeypatch.setenv(rx.MEMBERS_ENV, "1")                   # the door open, the member listed: the role still decides
     from api.middleware.auth_middleware import get_current_user_with_plan
     app = FastAPI()
     app.include_router(rx.router)
-    app.dependency_overrides[get_current_user_with_plan] = lambda: dict(OWNER)
+    app.dependency_overrides[get_current_user_with_plan] = lambda: dict(OWNER if who == "owner" else MEMBER)
     r = TestClient(app, raise_server_exceptions=False).post("/api/agent/turn", json={"message": "hi", "capabilities": [], "ledger": "on"})
     assert r.status_code == 200, r.text
-    assert seen and "items" not in seen
+    assert seen and (seen.get("items") is True) is want and ("items" in seen) is want
 
 
 # ── ON (unit): the schema, the rule, the report ───────────────────────────────────────────────────────────────────

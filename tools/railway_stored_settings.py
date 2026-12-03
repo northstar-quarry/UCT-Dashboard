@@ -61,6 +61,10 @@ SERVICES = {
     # Track 6 (2026-11-22): the private Pine runtime service, created as a NEW service (which never
     # reads a config file), so its file reaches Railway only through `--apply --service pine-runtime`.
     "pine-runtime": "services/pine_runtime/railway.json",
+    # 2026-11-30: the economic-data ingestion service (`python -m api.econ_main`), built from its own
+    # file. Measured that day, its stored settings differed from the file: restart ON_FAILURE (file:
+    # ALWAYS), health timeout and draining unset (file: 600 s, 30 s).
+    "econ-ingest": "railway.econ.json",
 }
 
 #: (section, key) in a config file -> field of Railway's `ServiceInstanceUpdateInput`.

@@ -82,7 +82,10 @@ def resolve(spelling: str) -> dict:
     """{spelling, universe, metric, aliasOf, witness} or {spelling, refusal}. Pure: no data read."""
     s = (spelling or "").strip().upper()
     if s in NOT_HELD:
-        return {"spelling": s, "refusal": f"`{s}` is not held: UCT has no up or down volume breadth series yet."}
+        return {"spelling": s, "refusal": (f"`{s}` is not held: UCT has no exchange's up or down volume series. A "
+                                           "formula reads UCT's own up and down volume over its breadth universe as "
+                                           "sym('VOL:UVOL', close) and sym('VOL:DVOL', close) (UCT's count, not the "
+                                           "exchange's official figure).")}
     alias = ALIASES.get(s)
     base = alias or s
     if base not in SPELLINGS:

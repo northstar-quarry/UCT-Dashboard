@@ -54,6 +54,11 @@ export function useIndicatorColumnCatalog(enabled) {
   const list = (data && Array.isArray(data.columns)) ? data.columns : []
   return list.map((c) => ({
     key: c.key, label: c.label, group: 'indicators',
+    // the server's own grouping of a many-output indicator (`indicator_columns.labels_for`): its display name and
+    // the output's label, so a picker can list an indicator's outputs under it (absent for a house indicator)
+    ...(typeof c.indicator === 'string' && c.indicator ? { indicator: c.indicator } : {}),
+    ...(typeof c.output === 'string' && c.output ? { output: c.output } : {}),
+    ...(typeof c.def_id === 'string' && c.def_id ? { defId: c.def_id } : {}),
     desc: c.group === 'UCT indicators'
       ? 'A UCT indicator, on the newest closed daily bar.'
       : 'Your saved indicator, on the newest closed daily bar. A cell it cannot compute says why.',

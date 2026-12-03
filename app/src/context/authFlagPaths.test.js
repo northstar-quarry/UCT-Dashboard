@@ -35,7 +35,8 @@ describe('⛔⛔ K-R10 — one map, four paths', () => {
     // an earlier version of this rail expected 5 and reported the correct code
     // as broken. The definition's existence is asserted separately above.
     const calls = (CODE.match(/applyServerFlags\s*\(/g) || []).length
-    expect(calls, `expected 4 call sites (/me · login · TOTP verify · signup), got ${calls}`).toBe(4)
+    // (2026-11-30) + the warm reload's SEED from the kept /me answer (lib/authSnapshot.js): a fifth seat, the same flags
+    expect(calls, `expected 5 call sites (/me · login · TOTP verify · signup · the kept-answer seed), got ${calls}`).toBe(5)
   })
 
   it('⛔⛔ EVERY auth response that seats a user applies the flags — DERIVED, not counted', () => {
@@ -50,7 +51,7 @@ describe('⛔⛔ K-R10 — one map, four paths', () => {
     // PAYLOAD from it, which is the only sense in which four is the right number,
     // and it is exactly why this asks the code rather than a remembered list.
     const seats = [...CODE.matchAll(/setUser\s*\(\s*data\.user\s*\)/g)]
-    expect(seats.length, 'no seat-the-user call found — this rail would pass over an empty set').toBe(4)
+    expect(seats.length, 'no seat-the-user call found — this rail would pass over an empty set').toBe(5)
     const unflagged = []
     for (const m of seats) {
       const line = CODE.slice(0, m.index).split('\n').length

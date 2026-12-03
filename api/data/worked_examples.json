@@ -4216,6 +4216,860 @@
      "otherwise": "#787B86"
     }
    ]
+  },
+  {
+   "id": "eps_sales_growth_4q",
+   "request": "A small table in the top right with the last four quarters of earnings per share growth and sales growth, each quarter against the same quarter a year earlier, from company filings.",
+   "ops": [
+    {
+     "op": "create",
+     "name": "EPS and Sales Growth (4Q)",
+     "placement": "price",
+     "primary": "epsLatest",
+     "outputs": [
+      {
+       "key": "epsLatest",
+       "label": "EPS growth, latest quarter",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FED-QB4",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FED-Q0",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FED-QB4",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "epsPrior",
+       "label": "EPS growth, 1 quarter before",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FED-QB5",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FED-QB1",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FED-QB5",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "epsTwoBack",
+       "label": "EPS growth, 2 quarters before",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FED-QB6",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FED-QB2",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FED-QB6",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "epsThreeBack",
+       "label": "EPS growth, 3 quarters before",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FED-QB7",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FED-QB3",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FED-QB7",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "salesLatest",
+       "label": "Sales growth, latest quarter",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FRV-QB4",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FRV-Q0",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB4",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "salesPrior",
+       "label": "Sales growth, 1 quarter before",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FRV-QB5",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB1",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB5",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "salesTwoBack",
+       "label": "Sales growth, 2 quarters before",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FRV-QB6",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB2",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB6",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "key": "salesThreeBack",
+       "label": "Sales growth, 3 quarters before",
+       "hidden": true,
+       "tree": {
+        "type": "op",
+        "name": "?:",
+        "args": [
+         {
+          "type": "op",
+          "name": ">",
+          "args": [
+           {
+            "type": "sym",
+            "value": "EV-FRV-QB7",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB3",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "sym",
+                "value": "EV-FRV-QB7",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 1
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "num",
+            "value": 0
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "op": "set_table",
+     "position": "top_right",
+     "cells": [
+      {
+       "row": 0,
+       "col": 0,
+       "text": "Quarter",
+       "size": "small"
+      },
+      {
+       "row": 0,
+       "col": 1,
+       "text": "EPS growth",
+       "size": "small"
+      },
+      {
+       "row": 0,
+       "col": 2,
+       "text": "Sales growth",
+       "size": "small"
+      },
+      {
+       "row": 1,
+       "col": 0,
+       "text": "Latest quarter",
+       "size": "small"
+      },
+      {
+       "row": 1,
+       "col": 1,
+       "output": "epsLatest",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 1,
+       "col": 2,
+       "output": "salesLatest",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 2,
+       "col": 0,
+       "text": "1 quarter before",
+       "size": "small"
+      },
+      {
+       "row": 2,
+       "col": 1,
+       "output": "epsPrior",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 2,
+       "col": 2,
+       "output": "salesPrior",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 3,
+       "col": 0,
+       "text": "2 quarters before",
+       "size": "small"
+      },
+      {
+       "row": 3,
+       "col": 1,
+       "output": "epsTwoBack",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 3,
+       "col": 2,
+       "output": "salesTwoBack",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 4,
+       "col": 0,
+       "text": "3 quarters before",
+       "size": "small"
+      },
+      {
+       "row": 4,
+       "col": 1,
+       "output": "epsThreeBack",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      },
+      {
+       "row": 4,
+       "col": 2,
+       "output": "salesThreeBack",
+       "format": "decimal1",
+       "suffix": "%",
+       "size": "small"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

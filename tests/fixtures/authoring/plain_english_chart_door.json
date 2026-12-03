@@ -41,7 +41,8 @@
     {"message": "Add Gann Fan", "refused": "Gann Fan"},
     {"message": "Add the Elliott Wave", "refused": "Elliott Wave"},
     {"message": "show the McClellan Oscillator", "model": true, "terms": ["mcclellan_oscillator"]},
-    {"message": "Add the Schaff Trend Cycle", "gate": "named:unchecked", "says": "Schaff Trend Cycle needs the script builder"},
+    {"message": "Add the Schaff Trend Cycle", "model": true, "terms": ["schaff_trend_cycle"]},
+    {"message": "Add the TTM Squeeze", "model": true, "terms": ["squeeze_momentum"]},
     {"message": "show the Klinger Oscillator", "model": true, "terms": ["klinger_volume_oscillator"]},
     {"message": "add a klinger oscillator in a lower pane", "model": true, "terms": ["klinger_volume_oscillator"]}
   ]

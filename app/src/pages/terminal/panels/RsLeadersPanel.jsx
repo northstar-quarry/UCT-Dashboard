@@ -27,6 +27,19 @@ export const RSL_SIZES = Object.freeze([50, 100, 250, 500])
 /** Pure: a stored size, or TOP_N for anything the panel does not offer. */
 export const rslSize = (v) => (RSL_SIZES.includes(v) ? v : TOP_N)
 const POLL_MS = 30 * 60 * 1000
+/** The server says when the ranking was computed (`X-RS-As-Of`, unix seconds; after a deploy it can serve a
+ *  snapshot while it recomputes). Older than this, the panel says so (2026-11-30). */
+export const RS_AS_OF_HEADER = 'X-RS-As-Of'
+export const RS_STALE_S = 15 * 60
+
+/** Pure: the "as of" sentence when the ranking is older than RS_STALE_S, else null. */
+export function rsAsOfNote(asOf, nowMs = Date.now()) {
+  if (!asOf || !Number.isFinite(asOf)) return null
+  const ageS = nowMs / 1000 - asOf
+  if (ageS <= RS_STALE_S) return null
+  const at = formatTimeEt(new Date(asOf * 1000), { zoneSuffix: 'ET', absent: '' })
+  return `Ranks as of ${at}: a newer ranking is being computed.`
+}
 
 const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
 
@@ -65,7 +78,8 @@ const tone = (v) => (v > 0 ? styles.up : v < 0 ? styles.down : undefined)
 
 export default function RsLeadersPanel() {
   const inPanel = useInTerminalPanel()
-  const read = useMarketRead(RS_URL, { refreshInterval: POLL_MS })
+  const read = useMarketRead(RS_URL, { refreshInterval: POLL_MS, asOfHeader: RS_AS_OF_HEADER })
+  const asOfNote = rsAsOfNote(read.asOf)
   // The server answers 503 {"status":"warming"} with Retry-After: 30 while it builds the ranking.
   const warming = !read.body && isWarmingError(read.error)
   const warmPoll = useWarmingPoll(warming, read.retry, { everyMs: 10_000, maxTries: 12 })
@@ -79,7 +93,8 @@ export default function RsLeadersPanel() {
   // Polish pass 3: the shared Columns menu over this panel's own sort (Reset puts both back).
   const cols = usePanelColumns({ columns: COLUMNS, sortIn: 'view', sortIsDefault: sort.key === 'order' && sort.dir === 'asc' })
   const rows = useMemo(() => sortRows(board.rows, sort, { valueOf, isNumeric, tiebreak: byOrder }), [board.rows, sort])
-  usePanelFreshness(board.rows.length ? panelAsOf('UCT RS ranking (daily closes)', read.receivedAt) : null)
+  // The data's own time when the server sends it (X-RS-As-Of), else the read's.
+  usePanelFreshness(board.rows.length ? panelAsOf('UCT RS ranking (daily closes)', read.asOf ?? read.receivedAt) : null)
   usePanelSymbolRows(rows.map((r) => r.sym), 'RS leaders', { total: board.total })
 
   if (read.loading) return <PanelSkeleton label="Loading RS rankings" testId="terminal-rsl-loading" />
@@ -102,6 +117,7 @@ export default function RsLeadersPanel() {
   return (
     <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-rsl">
       {read.error && <p className={styles.note} role="status">{failureText(read.error, 'RS rankings')} Showing the last read.</p>}
+      {asOfNote && <p className={styles.note} role="status" data-testid="terminal-rsl-as-of">{asOfNote}</p>}
       <div className={styles.toolbar} role="toolbar" aria-label="RS leaderboard settings">
         <div className={styles.group} role="group" aria-label="How many names">
           <span className={styles.muted}>Show the top</span>

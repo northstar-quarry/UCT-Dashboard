@@ -6,7 +6,8 @@
 //
 // The anchored recap is RECORDED, not hand-typed: `__fixtures__/
 // callRecapAnchored.json` is `call_recap_grounded.finish_from_message`'s real
-// output for a recorded model response against the DIS transcript excerpt,
+// output for a recorded-shape model response against the SYNTHETIC transcript
+// excerpt (tests/fixtures/_generate_transcript_fixtures.py regenerates both),
 // and `tests/test_call_recap_bullet_anchors.py` fails if the two drift.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, within } from '@testing-library/react'

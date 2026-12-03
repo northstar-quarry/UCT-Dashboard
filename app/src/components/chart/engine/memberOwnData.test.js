@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest'
 import { parseFormula } from './ast/parse.js'
 import { resolveFormulaSymbols } from './otherSymbols'
 import { chartBarsWindows, secondaryNeedUrls } from './useSecondarySources'
-import { OWN_DATA_CHART_SCOPED, isChartScopedOwnData, ownDataFetchSymbol, isMemberSeriesTicker } from './memberSeries'
+import { OWN_DATA_CHART_SCOPED, isChartScopedOwnData, ownDataFetchSymbol, isMemberSeriesTicker,
+  isChartScopedUniverseRead, isOwnDataReadTicker } from './memberSeries'
 
 const formulaDef = (src) => {
   const tree = parseFormula(src).ast
@@ -53,5 +54,40 @@ describe('own data on the chart symbol', () => {
     expect(served.served).toEqual(['MY:OWN_ENTRIES'])
     const missing = resolveFormulaSymbols(def, { secondary: new Map() })
     expect(missing.refused.map((r) => r.ticker)).toEqual(['MY:OWN_ENTRIES'])
+  })
+})
+
+// ⭐⭐ (2026-11-30, gaps #5 + #8) — UCT's sector / industry / theme reads are read on the chart's symbol too, and the
+// member's watchlist breadth is one of their own reads. Mutation-proved by ci/mutants/sector-universe.json.
+describe('sector, industry and theme reads on the chart symbol; watchlist breadth as own data', () => {
+  it('a sector / industry / theme read is fetched for the chart symbol; the volume breadth as itself', () => {
+    expect(ownDataFetchSymbol('SECTOR:ETF', 'aapl')).toBe('SECTOR:ETF@AAPL')
+    expect(ownDataFetchSymbol('INDUSTRY:RANK', 'NVDA')).toBe('INDUSTRY:RANK@NVDA')
+    expect(ownDataFetchSymbol('THEME:A50', 'BRK-B')).toBe('THEME:A50@BRK-B')
+    expect(ownDataFetchSymbol('VOL:TRIN', 'AAPL')).toBe('VOL:TRIN')
+    expect(ownDataFetchSymbol('UCTA50', 'AAPL')).toBe('UCTA50')
+    expect(ownDataFetchSymbol('SECTOR:ETF', null)).toBe(null)
+    expect(isChartScopedUniverseRead('VOL:UVOL')).toBe(false)
+    const w = chartBarsWindows(['SECTOR:ETF', 'VOL:UVOL'], 'D', 300, 'NVDA')
+    expect(Object.fromEntries(w.map((x) => [x.key, x.symbol]))).toEqual({ 'SECTOR:ETF': 'SECTOR:ETF@NVDA', 'VOL:UVOL': 'VOL:UVOL' })
+  })
+
+  // ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns: read on the chart symbol, from the archive. Mutation-proved
+  // by ci/mutants/screener-series.json.
+  it('a screener column read is fetched for the chart symbol, and parses', () => {
+    expect(ownDataFetchSymbol('SCR:IV_RANK', 'aapl')).toBe('SCR:IV_RANK@AAPL')
+    expect(ownDataFetchSymbol('SCR:PE_FWD', 'NVDA')).toBe('SCR:PE_FWD@NVDA')
+    expect(ownDataFetchSymbol('SCR:IV_RANK', null)).toBe(null)
+    expect(isChartScopedUniverseRead('SCR:STAGE2')).toBe(true)
+    expect(parseFormula("sym('SCR:IV_RANK', close) > 50 and sym('SCR:STAGE2', close) == 1").ast).toBeTruthy()
+  })
+
+  it('the grammar admits them, and RS vs the sector fund parses', () => {
+    expect(parseFormula("close / sym('SECTOR:ETF', close)").ast).toBeTruthy()
+    for (const t of ['MY:OWN_WL_A50', 'MY:OWN_WL_A200', 'MY:OWN_WL_A20_LEADERS']) {
+      expect(isOwnDataReadTicker(t)).toBe(true)
+      expect(parseFormula(`sym('${t}', close) > 50`).ast).toBeTruthy()
+    }
+    expect(isOwnDataReadTicker('MY:OWN_WL_A30')).toBe(false)
   })
 })

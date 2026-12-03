@@ -207,6 +207,15 @@ def equity_collisions(entries: Optional[Iterable[dict]] = None,
 
 # ------------------------------------------------------------------ validation
 
+def _parse_iso_date(s: str) -> bool:
+    from datetime import date
+    try:
+        date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
 def _enum_values(enum) -> frozenset[str]:
     return frozenset(m.value for m in enum)
 
@@ -296,6 +305,18 @@ def validate_registry(entries: Optional[list] = None, *, attributions: Optional[
             E(f"{sym}: units.scale must be a positive number")
         if not u.get("display"):
             E(f"{sym}: units.display empty")
+        if "rebase" in u:
+            # a declared index rebase (validate.check_rebase): the new base IS units.raw, the old one is named,
+            # the first publication in the new base is a date, and the claim carries its evidence
+            rb = u["rebase"] if isinstance(u["rebase"], dict) else {}
+            if not rb.get("from") or rb.get("from") == u.get("raw"):
+                E(f"{sym}: units.rebase.from must name the OLD base (not units.raw)")
+            if rb.get("to") != u.get("raw"):
+                E(f"{sym}: units.rebase.to must equal units.raw (the new base)")
+            if not (isinstance(rb.get("since"), str) and _parse_iso_date(rb["since"])):
+                E(f"{sym}: units.rebase.since must be an ISO date (first publication in the new base)")
+            if not str(rb.get("evidence") or "").strip():
+                E(f"{sym}: units.rebase without evidence")
         # source
         src = e["source"] if isinstance(e["source"], dict) else {}
         adapter = src.get("adapter")
@@ -311,6 +332,20 @@ def validate_registry(entries: Optional[list] = None, *, attributions: Optional[
         rev = (e["revision"] or {}).get("type")
         if rev not in REVISION_TYPES:
             E(f"{sym}: revision.type {rev!r} invalid")
+        # an explicit window (validate.revision_window) overrides the type's default: a positive int, one of
+        # the two kinds, and only with the agency's policy cited, since it widens or narrows the mutation guard
+        rv = e["revision"] if isinstance(e["revision"], dict) else {}
+        wins = [k for k in ("window_periods", "window_years") if k in rv]
+        for k in wins:
+            v = rv[k]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                E(f"{sym}: revision.{k} must be a positive integer")
+        if len(wins) > 1:
+            E(f"{sym}: revision declares both window_periods and window_years")
+        if wins and not str(rv.get("evidence_url") or "").startswith("https://"):
+            E(f"{sym}: revision.{wins[0]} without an agency evidence_url")
+        if wins and rev in ("none", "comprehensive"):
+            E(f"{sym}: revision.{wins[0]} contradicts revision.type {rev}")
         bc = (e["pit"] or {}).get("backfill_class")
         if bc not in pit_classes or bc not in ("U", "L"):
             E(f"{sym}: pit.backfill_class {bc!r} must be U or L")
@@ -354,9 +389,11 @@ def validate_registry(entries: Optional[list] = None, *, attributions: Optional[
         for k in lic.get("attribution_keys") or []:
             if k not in attributions:
                 E(f"{sym}: attribution_keys entry {k!r} does not resolve in attributions.json")
-        # FRED is never a source (owner ruling #10) -- only an excluded record may name it
+        # FRED is never a REGISTRY source (owner ruling #10; restated 2026-11-30: FRED is read by id through econ/fred.py
+        # under owner ruling OR-2026-11-30-ALL-DATA) -- only an excluded record may name it
         if licensing.is_fred_source(e) and e["status"] != SeriesStatus.EXCLUDED.value:
-            E(f"{sym}: FRED/ALFRED source on a non-excluded series (FRED is never a production source)")
+            E(f"{sym}: FRED/ALFRED source on a non-excluded series (FRED is read by id through econ/fred.py, never a "
+              "registry entry)")
         # aliases / synonyms normalized
         for field in ("aliases", "synonyms"):
             vals = e[field]

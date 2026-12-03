@@ -1,0 +1,335 @@
+"""THE ONE AUTHORITY on which background task runs where, once web has a third, NON-SERVING "jobs" process (stage 1 of
+C:/uct-runs/zero-network-20261128/web_jobs_moveout_design.md, 2026-11-30).
+
+⭐ WHY. web's LEADER runs every background producer beside the request path it shares a GIL with. Measured 2026-11-30:
+~200 threads, ~1.5 cores, its event-loop thread mostly waiting for the GIL; /api/live-prices p95 2.6 s. A producer that
+only writes a file or SQLite which the request path READS can run in its own interpreter, on the same volume.
+
+HOW (dark until both switches are set):
+  * `WEB_JOBS_PROCESS=1` turns the jobs process on (serve_dual's parent starts it beside the uvicorn workers);
+  * `WEB_JOBS_MOVED=name,name` names the tasks it takes, each of which must be in `MOVABLE` (its starter + why it may
+    move). A name not in `MOVABLE` is IGNORED, loudly, and stays on the leader: a task never silently stops.
+  * The leader asks `leader_runs(name)` before starting a movable task; the jobs process starts exactly the tasks
+    `jobs_runs(name)` names. Both read the same two variables, so a task runs in exactly one process.
+  * Either switch unset: the leader runs everything, the jobs process is never started (byte-identical to before).
+Stage 1 lists NOTHING in `MOVABLE`: the plumbing ships dark; each task joins in its own PR once its readers are proven.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from typing import Optional
+
+_log = logging.getLogger("uvicorn.error")
+
+ENV_ON = "WEB_JOBS_PROCESS"
+ENV_MOVED = "WEB_JOBS_MOVED"
+
+#: name -> (starter as "module:function", why it may run outside the leader). A starter takes no arguments, returns at
+#: once (it starts its own thread or loop) and never imports api.main. A task joins only with its reader proven: every
+#: request-side reader reads what the producer PERSISTS, never only what it holds in memory (stage 2 rails,
+#: tests/test_web_jobs_process.py).
+MOVABLE: dict[str, tuple[str, str]] = {
+    "flow_conviction_refresh": (
+        "api.flow_summary:start_warmer_if_enabled",
+        "the conviction board's 45 s warmer: it persists every board to FLOW_CONVICTION_CACHE_FILE, and the "
+        "request path reads that file when the producer is elsewhere (computes itself only if it goes stale)"),
+    "options_oi_market": (
+        "api.services.options_analytics.oi_market:start_in_jobs",
+        "the OIC market lists' pair scan: it persists every build (OI_MARKET_PERSIST_DIR, #3468), and the request "
+        "path loads that file and never starts a scan while the producer is elsewhere"),
+    # Stage 3 (2026-12-01): the two producers next in the leader's CPU ranking.
+    "group_stats_build": (
+        "api.services.group_stats:start_in_jobs",
+        "GRP / GRPS's evening build (40-46% of a core on the leader, 1,349 s of CPU): it writes group_stats_v1.json "
+        "atomically, every other process re-reads that file when its (mtime, size) changes, and the leader builds "
+        "only as the G1 fallback once the jobs process is PRODUCER_GRACE_S overdue or marked a failure"),
+    # 2026-12-01: the members' watchlists/tags for bars-api's 1m epoch pre-cover seed. Its only output is a POST to
+    # bars-api; nothing on web's request path reads anything it holds.
+    "m1_seed_push": (
+        "api.services.bars_m1_seed_push:start_web_loop",
+        "the 1m seed's member list: one auth.db query every 10 min, POSTed to bars-api (/internal/live-1m/seed); no "
+        "reader on web's request path, so it may run in any process that can read auth.db (the same volume)"),
+    # 2026-12-01: the members' watchlists/tags published to R2 for the worker (its own auth.db is a stale copy).
+    # Its only output is an R2 object the WORKER reads; nothing on web's request path reads it.
+    "member_list_publish": (
+        "api.services.member_list:start_publisher",
+        "the member list for the worker: one auth.db query every 10 min, written to R2 (member_lists.json); no "
+        "reader on web's request path, so any process that can read auth.db (the same volume) may run it"),
+    # 2026-12-01: the /chart hot-chart warm (the largest named work in the leader's generic pools). Its renders reach
+    # the leader's slash command through the PNG cache's copy on the volume (discord_chart_cache._disk_*), and the
+    # demand it warms through the hot set on the volume (discord_chart_hotset.load_shared).
+    "discord_chart_hot_warm": (
+        "api.services.discord_chart_warm:start_in_jobs",
+        "re-renders what members keep asking /chart for: every render is written to the volume "
+        "(discord_chart_cache, atomic, byte-bounded, same TTL) and the leader's slash command reads it on a memory "
+        "miss; the demand comes from the hot set the leader writes to the volume (discord_chart_hotset)"),
+    # 2026-12-01: the bars watchdog (6.7% of a core on the leader). Read-only of bars; its sweep resolves through
+    # api.services.priority_tickers and its hot-set alert reads the leader's viewed set from the volume.
+    "bars_continuous_audit": (
+        "api.services.bars_continuous_audit:start_in_jobs",
+        "the bars freshness watchdog + audit sweeps: it reads the bars store and the cached payloads and writes only "
+        "audit reports, audit_runs rows and health alerts; its priority tickers come from wire data / auth.db "
+        "(priority_tickers) and its hot set from the leader's file on the volume (hot_intraday_tickers.json); the "
+        "leader's loop skips its passes while the jobs process has it"),
+    "company_news_percompany": (
+        "api.services.news.ingest:start_percompany_in_jobs",
+        "the per-company SEC + tweet-store news sweep (every 20 min): it writes only company_news.db (SQLite, "
+        "WAL), which every reader reads on every call; one body (`ingest.percompany_sweep`) for both processes"),
+    # 2026-12-01: the calendar's earnings enrichment re-warm (~23 of 25 thread-dump samples of the leader sat in it).
+    # Its payloads reach the leader's request path through the volume (calendar_enrichment_store), and the weeks it
+    # needs are the ones the leader built and persisted there: the jobs process never builds a week.
+    "calendar_enrichment_rewarm": (
+        "api.services.calendar_enrichment_warm:start_in_jobs",
+        "the calendar enrichment re-warm (every 240 s): every payload it computes is written to the volume per date "
+        "(atomic, bounded, the same TTL on the wall clock) and the leader's request path reads it on a memory miss "
+        "before it builds; the week's reporters come from the weeks the leader persists (calendar._persist_week), "
+        "and the leader keeps the +/-2 weeks built while the jobs process has the task (rewarm_neighbour_weeks)"),
+}
+
+#: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
+in_jobs_process = False
+
+_warned: set = set()
+_warn_lock = threading.Lock()
+
+
+def enabled() -> bool:
+    return os.environ.get(ENV_ON, "") == "1"
+
+
+def moved() -> list[str]:
+    """The listed task names that are movable, in listed order (none when the process switch is off)."""
+    if not enabled():
+        return []
+    out = []
+    for raw in (os.environ.get(ENV_MOVED) or "").split(","):
+        name = raw.strip()
+        if not name:
+            continue
+        if name not in MOVABLE:
+            with _warn_lock:
+                if name not in _warned:
+                    _warned.add(name)
+                    _log.warning("[jobs-split] %s=%s names %r, which is not movable: it stays on the leader",
+                                 ENV_MOVED, os.environ.get(ENV_MOVED), name)
+            continue
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def leader_runs(name: str) -> bool:
+    """The leader (or the single process) runs `name` unless the jobs process has it; and ALSO once the tasks were
+    handed back (`handed_back()`: the supervisor gave up, or the leader took the jobs lock after it stayed free)."""
+    return name not in moved() or handed_back()
+
+
+def jobs_runs(name: str) -> bool:
+    return name in moved() and not handed_back()
+
+
+def produces_here(name: str) -> bool:
+    """Whether THIS process produces task `name`: the jobs process for what it took, every other process (the leader,
+    a follower, the single process) for what it did not. A request-side reader that is not the producer reads what the
+    producer persisted and never starts the work itself."""
+    return jobs_runs(name) if in_jobs_process else leader_runs(name)
+
+
+def starter(name: str):
+    """The callable that starts task `name` (imported from its own module, never api.main)."""
+    import importlib
+    mod, fn = MOVABLE[name][0].split(":", 1)
+    return getattr(importlib.import_module(mod), fn)
+
+
+# ── the jobs process's own lock: exactly one, even if a parent ever started two ───────────────────────────────────
+_lock_fh = None
+
+
+def lock_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-jobs.lock")
+
+
+def _try_flock(p: str):
+    """The jobs lock's file, locked without waiting, or None when another process holds it."""
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+    fh = open(p, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+def take_lock(path: Optional[str] = None, wait_s: float = 0.0) -> bool:
+    """Take the jobs lock (retrying up to `wait_s`, so the leader's brief probe never turns a start away); the handle
+    stays open for the life of the process. Whoever holds it runs the moved tasks: the jobs process, or the leader
+    after a hand-back. Never both."""
+    global _lock_fh
+    if _lock_fh is not None:
+        return True
+    p = path or lock_path()
+    deadline = time.monotonic() + max(0.0, wait_s)
+    while True:
+        fh = _try_flock(p)
+        if fh is not None:
+            _lock_fh = fh
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def lock_free(path: Optional[str] = None) -> bool:
+    """A non-blocking probe: True when NO process holds the jobs lock (taken and released at once). False in the
+    process that holds it."""
+    if _lock_fh is not None:
+        return False
+    fh = _try_flock(path or lock_path())
+    if fh is None:
+        return False
+    fh.close()                                   # closing the handle releases the lock (flock and msvcrt alike)
+    return True
+
+
+# ── the hand-back (stage 2; review of #3480, S1): a task named in WEB_JOBS_MOVED never stays OFF at runtime ────────
+#: The leader takes the moved tasks back when the supervisor wrote `.web-jobs.gaveup`, or when the jobs lock stayed
+#: free this long. It must outlast the longest legitimate gap with no holder: the supervisor's longest backoff (60 s)
+#: plus a child's spawn and imports (allowed 30 s). A plain "free right now" probe is true during every boot and every
+#: restart backoff, and the leader would then run the task beside the child that comes back.
+HANDBACK_FREE_S = 120.0
+HANDBACK_POLL_S = 5.0
+
+_handbacks: dict = {}                            # name -> the leader-side start for that task
+_handback_lock = threading.Lock()
+_watch_started = False
+took_over = False                                # read by the tests
+
+
+def gaveup_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-jobs.gaveup")
+
+
+def handback_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), ".web-jobs.handback")
+
+
+def handed_back() -> bool:
+    """The moved tasks are back on the leader for the rest of this deploy (a marker file: every process reads it)."""
+    return os.path.exists(gaveup_path()) or os.path.exists(handback_path())
+
+
+def _touch(p: str, text: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        tmp = f"{p}.tmp-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, p)
+    except OSError as e:
+        _log.warning("[jobs-split] could not write %s: %s", p, e)
+
+
+def mark_gave_up(reason: str) -> None:
+    """The supervisor's last word: its child will not be restarted, so the leader takes the tasks back."""
+    _touch(gaveup_path(), f"{time.time():.0f} {reason}\n")
+
+
+def clear_markers() -> None:
+    """serve_dual's parent, before any worker starts: a new deploy starts with the tasks where WEB_JOBS_MOVED says."""
+    for p in (gaveup_path(), handback_path()):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def on_handback(name: str, start) -> None:
+    """Register the leader's own start for task `name`, run once if the task is handed back."""
+    with _handback_lock:
+        _handbacks[name] = start
+
+
+def take_over(reason: str) -> bool:
+    """The leader takes the moved tasks back. It takes the jobs lock FIRST, so no jobs process can run them beside it,
+    then or later; writes the marker every process reads; then starts each registered task. False, and nothing
+    started, while a jobs process still holds the lock."""
+    global took_over
+    if not take_lock():
+        return False
+    _touch(handback_path(), f"{time.time():.0f} pid={os.getpid()} {reason}\n")
+    took_over = True
+    _log.warning("[jobs-split] the leader takes back %s: %s", moved(), reason)
+    with _handback_lock:
+        starts = [(n, _handbacks[n]) for n in moved() if n in _handbacks]
+    for name, start in starts:
+        try:
+            start()
+        except Exception as e:  # noqa: BLE001 - one task's failure never stops the others
+            _log.warning("[jobs-split] %s failed to start on the leader: %s: %s", name, type(e).__name__, e)
+    return True
+
+
+def watch_once(state: dict, now: Optional[float] = None) -> bool:
+    """One look by the leader's watch (every HANDBACK_POLL_S). True once the tasks were taken back."""
+    now = time.monotonic() if now is None else now
+    if not moved() or took_over:
+        return took_over
+    if os.path.exists(gaveup_path()):
+        return take_over("the supervisor gave up")
+    if not lock_free():
+        state["free_since"] = None
+        return False
+    if state.get("free_since") is None:
+        state["free_since"] = now
+    if now - state["free_since"] >= HANDBACK_FREE_S:
+        return take_over(f"no jobs process held the lock for {HANDBACK_FREE_S:.0f} s")
+    return False
+
+
+def start_handback_watch() -> bool:
+    """The LEADER only (api/main.py, beside the scheduler): watch for a jobs process that is gone. Nothing when no
+    task is moved."""
+    global _watch_started
+    if not moved() or _watch_started:
+        return False
+    _watch_started = True
+
+    def _loop():
+        state: dict = {}
+        while True:
+            time.sleep(HANDBACK_POLL_S)
+            try:
+                if watch_once(state):
+                    return
+            except Exception as e:  # noqa: BLE001 - the watch never dies on one bad look
+                _log.warning("[jobs-split] hand-back watch: %s: %s", type(e).__name__, e)
+
+    # bars-api reaches this module (the audit move, #3620): its spawns leave the serving CPU (bars_spawn_census)
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), name="web-jobs-handback", daemon=True).start()
+    return True
+
+
+def _release_for_tests() -> None:
+    global _lock_fh, took_over, _watch_started
+    took_over = False
+    _watch_started = False
+    _handbacks.clear()
+    if _lock_fh is not None:
+        try:
+            _lock_fh.close()
+        except OSError:
+            pass
+    _lock_fh = None
+    _warned.clear()

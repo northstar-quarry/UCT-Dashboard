@@ -349,6 +349,10 @@ GATE_READ_PATHS = (
     # and pins them to the editor's real schema -- a change to this file CAN change a suite
     # result, so a carry-over verdict must not cross it.
     "api/services/journal_two/note_citation_text.py",
+    # ⛔ READ BY app/src/pages/charts/widgets/optionsFlowParsed.test.js (#3734, 2026-12-02), which
+    # readFileSync's this file and pins the symbol-scope Options Flow read's column list to its
+    # `COLUMNS = [...]`: a column renamed or dropped here CAN change a suite result. Exact path.
+    "api/flow_db.py",
     # READ BY other workstreams' vitest suites (the Pine vendor harness; a Terminal decision-card
     # census), found missing by the read-set rail on master 2026-09-27. Exact paths.
     "docs/terminal-research/12-decisions/DECISION_CARDS_2026-09-26.md",
@@ -460,6 +464,9 @@ GATE_READ_PATHS = (
     # ⛔ READ BY app/src/components/chart/engine/__tests__/storeIntradayAgreement.test.js (train e98, #2769): it
     # pins the witness's price grain to `PRICE_DP` in this file. Exact path.
     "api/services/bars_fetch.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#3793): ledgered `keep`
+    # for its hand-listed price calls. Exact path.
+    "api/services/own_data_units.py",
     "docs/agent/CHARTS_COVERAGE_MATRIX.md",
     "docs/agent/CHARTS_TEACH_STATUS.md",
     "docs/economic-data/integration/tools/probe.mjs",
@@ -578,6 +585,8 @@ GATE_READ_PATHS = (
     "api/data/named_indicators.json",
     "api/data/pine_runtime_allowlist.json",
     "api/data/pine_runtime_killlist.json",
+    # (gap #2) the JavaScript lane's contract: `jsLaneDrawings.test.js` runs its worked examples verbatim
+    "api/data/script_lane_contract.md",
     "api/routers/bars.py",
     "api/services/alert_rev_migration.py",
     "api/services/pine_capabilities.py",

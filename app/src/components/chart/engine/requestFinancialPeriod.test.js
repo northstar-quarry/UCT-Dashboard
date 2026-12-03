@@ -69,11 +69,19 @@ describe('e98 E4 — the period setting is the member\'s enum setting; the setti
     expect(refusal).toBeNull()
   })
 
-  it('the member picks FY, a period UCT does not serve for this id: refused BY NAME, that period\'s own reason', () => {
+  it('⭐ fundamentals depth: the member picks FY for diluted EPS, the year as its 10-K reported it: served by its period', () => {
     const { ticker, refusal } = readAt(door(SETTING()), { p: 'FY' })
     expect(ticker).toBe('EV-FED-Y0')
+    expect(refusal).toBeNull()
+  })
+
+  it('the member picks FY for a figure UCT serves no fiscal year of: refused BY NAME, that period\'s own reason', () => {
+    const src = `${H}p = input.string("FQ", "Period", options = ["FQ", "FY"])\n`
+      + 'eq = request.financial(syminfo.tickerid, "TOTAL_EQUITY", p)\nplot(eq, "Equity")\n'
+    const { ticker, refusal } = readAt(door(src), { p: 'FY' })
+    expect(ticker).toBe('EV-FEQ-Y0')
     expect(refusal.code).toBe(R.FINANCIAL_PERIOD)
-    expect(refusal.reason).toContain('served for `FQ` and `TTM` only (`FY`: UCT\'s filings store holds no fiscal-year series yet)')
+    expect(refusal.reason).toContain('served for `FQ` only (`FY`: UCT serves a fiscal-year figure only for a figure a 10-K reports for the whole year')
   })
 
   it('an option outside the catalog\'s periods falls to the call as written: refused by name, never guessed', () => {

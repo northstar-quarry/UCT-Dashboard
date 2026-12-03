@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, lazy } from 'react'
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
@@ -13,6 +13,7 @@ import { OTHER_TOURS } from '../pages/journal-2-0/components/notebook/onboarding
 import FeedbackWidget from './FeedbackWidget'
 import { registerFirstRunSlot } from './firstRun/firstRunStage'
 import ChartsDeskHost from '../pages/charts/ChartsDeskHost'
+import { usePageKey } from '../lib/routePageKey'
 import HubRoot from '../hub/HubRoot'
 import NotebookHubSection from '../hub/sections/NotebookHubSection'
 import HomeHubSection from '../hub/sections/HomeHubSection'
@@ -23,6 +24,9 @@ import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
 import usePreferences from '../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import { initBarsPack } from '../lib/barsPackClient'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
@@ -80,15 +84,17 @@ function usePageTitle() {
 }
 
 export default function Layout({ children }) {
+  // the routed page's key: remounted per path under the shell's route boundary (lib/routePageKey.js)
+  const pageKey = usePageKey()
   // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
   // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
   // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
   usePageTracking()
   usePageTitle()
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
 
   // Pre-seed IndexedDB with the Universe Bars Pack so D/W/M charts are instant
   // on first view. Idle-deferred + idempotent + safe on any failure; only runs
@@ -132,6 +138,10 @@ export default function Layout({ children }) {
   }, [])
 
   const [moreOpen, setMoreOpen] = useState(false)
+  // (review of #3467) the shell is no longer remounted by a navigation, so what it used to reset rides the page key: the
+  // mobile More sheet (a transient menu) closes on a change of page (adjusted in render)
+  const [morePageKey, setMorePageKey] = useState(pageKey)
+  if (morePageKey !== pageKey) { setMorePageKey(pageKey); if (moreOpen) setMoreOpen(false) }
   const openMore = () => setMoreOpen(true)
 
   // The visible NavBar/MobileNav search triggers (2026-09-03 discoverability
@@ -150,6 +160,15 @@ export default function Layout({ children }) {
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
   // `#main-content` navigation would change the router's location for every page in the app.
   const mainRef = useRef(null)
+  // ⛔ (review of #3467, F1) <main> is the app's scroller and is no longer remounted by a navigation: a new PAGE opens at the
+  // top, set before its paint (no jump); an in-page hash link (#anchor) keeps its own scroll
+  const scrolledPageRef = useRef(pageKey)
+  useLayoutEffect(() => {
+    if (scrolledPageRef.current === pageKey) return
+    scrolledPageRef.current = pageKey
+    if (hash) return
+    if (mainRef.current) mainRef.current.scrollTop = 0
+  }, [pageKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const skipToMain = (e) => {
     e.preventDefault()
     mainRef.current?.focus()
@@ -222,13 +241,17 @@ export default function Layout({ children }) {
                 <ChartsDeskHost fallback={<div className={styles.routeFallback} aria-busy="true" />} />
               )}
               <Suspense fallback={<div className={styles.routeFallback} aria-busy="true" />}>
-                {children ?? <Outlet />}
+                {/* ⭐ (2026-11-30, page switches) the PAGE is remounted per path here, under this boundary, not the whole
+                    shell above it (lib/routePageKey.js): this boundary stays mounted, so a switch to a page whose chunk is
+                    still loading keeps the page it leaves on screen (a transition) instead of painting an empty <main>. */}
+                <Fragment key={pageKey}>{children ?? <Outlet />}</Fragment>
               </Suspense>
             </main>
             {/* Backdrop dim behind the desktop nav while it is hovered-open, so the
                 expanded rail reads as a DRAWER over the page (content clearly behind
                 it) instead of the panel edge "cutting off" the page title/content.
-                Driven purely by CSS `:has(nav:hover)` — see Layout.module.css. */}
+                Driven purely by CSS `nav:hover ~ .navScrim` (a SIBLING of the nav, both
+                children of .shell: keep it so) — see Layout.module.css. */}
             <div className={styles.navScrim} aria-hidden="true" />
             {/* Spec §2 exception (a): on a touch viewport with the hub enabled,
                 the hub IS the corner (§2c) — Voice and Feedback fold into it

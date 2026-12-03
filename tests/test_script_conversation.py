@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from api.services import pine_authoring
+from api.services import data_catalogue, pine_authoring
 from api.services import script_conversation as sc
 from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
     _B, FakeClient, call, conv, emits, empty_view, env, model, num, op, out, view,
@@ -132,7 +132,7 @@ def test_a_request_only_a_script_can_hold_is_written_as_a_script_with_no_formula
     assert len(client.calls) == 1
     sent = client.calls[0]
     assert sent["tools"][0]["name"] == sc.TOOL_NAME and sent["tool_choice"] == {"type": "tool", "name": sc.TOOL_NAME}
-    assert sent["system"][0]["text"] == pine_authoring.document() and sent["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert sent["system"][0]["text"].startswith(pine_authoring.document()) and data_catalogue.index_text() in sent["system"][0]["text"] and sent["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert TABLE_REQUEST in sent["messages"][0]["content"] and "NVDA" in sent["messages"][0]["content"]
     assert r["ok"] is True and r["turn"] == "script" and r["disposition"] == "answer"
     # (no recipe is behind a table of the ATR: `reference` is None and the answer says so, section 6)
@@ -170,8 +170,10 @@ def test_when_the_script_declines_too_its_own_reason_is_the_answer(conv, clean_e
 
 
 def test_a_script_the_assistant_declines_is_said_in_its_words(conv, clean_env, model, lane):
+    # (2026-12-02, sweep T148: an EARNINGS ask goes to the formula lane first, so the script lane's own decline is
+    # shown on a request only a script is asked for)
     model([writes(disposition="unsupported", reply="This engine has no earnings data, so a table of earnings cannot be built.")])
-    r = ask(conv, "Show a label of the last four earnings")
+    r = ask(conv, "Show a label of the last four dividends")
     assert r["ok"] is False and r["gate"] == sc.DECLINED_GATE and r["disposition"] == "unsupported"
     assert r["reason"] == "This engine has no earnings data, so a table of earnings cannot be built."
 

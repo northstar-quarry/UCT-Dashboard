@@ -156,31 +156,49 @@ def test_backcast_and_rebased_history_is_not_pit_safe():
 
 # ─────────────────────────────── funding lapses ──────────────────────────────
 
-def test_lapse_downgrades_and_places_late(no_history):
+def test_lapse_places_late_and_keeps_the_registry_class(no_history):
+    """2026-11-30: a lapse moves the TIME (late side), never the class. NSA CPI is declared unrevised
+    (revision none -> U) and stays U through the lapse; NFP revises (L) and stays L."""
     p = place("USCPINSA", "2025-09-01", "2025-09-30")
-    assert p.pit_class == "L" and p.lapse == "2025-10"
+    assert p.pit_class == "U" and p.lapse == "2025-10"
     assert p.available_at == T("2026-01-30", "23:59") and p.method == "rule:lapse"
     assert p.available_at >= T("2025-10-24", "08:30")                              # the actual release
     # the Employment Situation rule was EARLY by 5 weeks (released 2025-11-20)
     p = place("USNFP", "2025-09-01", "2025-09-30")
     assert p.available_at >= T("2025-11-20", "08:30") and p.pit_class == "L"
-    # a row whose rule time is outside every window keeps its class
+    # the cancelled Oct-2025 CPI (never published) and the 2026-01 lapse months: U, placed late
+    for ps in ("2025-10-01", "2025-11-01", "2025-12-01", "2026-01-01", "2026-02-01"):
+        p = place("USCPINSA", ps, month_end(ps))
+        assert p.pit_class == "U" and p.lapse is not None, ps
+    # a row whose rule time is outside every window has the same class
     assert place("USCPINSA", "2026-05-01", "2026-05-31").pit_class == "U"
 
 
-def test_negative_control_without_the_lapse_table_the_row_is_early_and_claims_pit_safe(no_history, no_lapses):
-    """NEGATIVE CONTROL: remove the lapse rule and USCPINSA Sep-2025 claims 'U' (PIT-safe) on a
-    rule time that the 2025 lapse invalidated, and USNFP Sep-2025 lands 5 weeks before its release.
-    test_lapse_downgrades_and_places_late fails on exactly these rows."""
+def test_the_class_is_pit_for_on_every_path():
+    """`place` never assigns a class `pit_for` does not: the registry declaration, U -> L only for a
+    back-cast period. Proved over lapse, snap, back-cast and plain rows of an unrevised and a revising
+    series."""
+    for sym, ps in (("USCPINSA", "2025-09-01"), ("USCPINSA", "2025-10-01"), ("USCPINSA", "1987-12-01"),
+                    ("USCPINSA", "2026-05-01"), ("USCORECPINSA", "2013-09-01"), ("USCPI", "2025-09-01"),
+                    ("USNFP", "2025-09-01")):
+        assert place(sym, ps, month_end(ps)).pit_class == bt.pit_for(spec(sym), ps)[0], (sym, ps)
+    assert bt.pit_for(spec("USCPINSA"), "1987-12-01")[0] == "L"                    # back-cast stays L
+    assert bt.pit_for(spec("USCPI"), "2025-09-01")[0] == "L"                       # SA CPI revises: L
+
+
+def test_negative_control_without_the_lapse_table_the_row_is_early(no_history, no_lapses):
+    """NEGATIVE CONTROL: remove the lapse rule and USNFP Sep-2025 lands 5 weeks before its release
+    and USCPINSA Sep-2025 stays on its plain rule time -- the lapse table is what moves them late
+    (test_lapse_places_late_and_keeps_the_registry_class fails on exactly these rows)."""
     p = place("USCPINSA", "2025-09-01", "2025-09-30")
-    assert p.pit_class == "U" and p.lapse is None
+    assert p.lapse is None and p.available_at < T("2026-01-30", "23:59") and p.method == "rule"
     assert place("USNFP", "2025-09-01", "2025-09-30").available_at < T("2025-11-20", "08:30")
 
 
-def test_lapse_with_history_snaps_to_the_actual_release_but_stays_L():
+def test_lapse_with_history_snaps_to_the_actual_release_and_keeps_the_class():
     p = place("USCPINSA", "2025-09-01", "2025-09-30")
     assert p.available_at == T("2025-10-24", "08:30") and p.method == "scheduled:history"
-    assert p.pit_class == "L" and p.lapse == "2025-10"
+    assert p.pit_class == "U" and p.lapse == "2025-10"
     p = place("USHOUST", "2025-11-01", "2025-11-30")
     assert p.available_at == T("2026-02-18", "08:30") and p.pit_class == "L"
 
@@ -267,8 +285,9 @@ def test_backfill_pipeline_applies_the_lapse_rule(tmp_path):
     fa = FakeAdapter([{"observations": obs}], name="bls")
     ingest.backfill(s, E, http=None, now=NOW, adapter_for=lambda n: fa, entries=E, publish=False)
     got = {r.period_start: r for r in s.vintages("USCPINSA")}
-    assert {p: got[p].pit_class for p in got} == {"2025-07-01": "U", "2025-08-01": "U", "2025-09-01": "L",
-                                                  "2025-11-01": "L", "2025-12-01": "L", "2026-06-01": "U"}
+    # NSA CPI is never revised: U through the lapse too (2026-11-30; before, the lapse months were L)
+    assert {p: got[p].pit_class for p in got} == {"2025-07-01": "U", "2025-08-01": "U", "2025-09-01": "U",
+                                                  "2025-11-01": "U", "2025-12-01": "U", "2026-06-01": "U"}
     assert got["2025-09-01"].available_at == T("2025-10-24", "08:30")               # BLS archive
     assert got["2025-11-01"].available_at == T("2025-12-18", "08:30")
     assert all(r.available_method.startswith(("rule", "scheduled")) for r in got.values())

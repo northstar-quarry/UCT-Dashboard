@@ -27,7 +27,7 @@
 // `computeHeadless` output bar by bar; `pineExportCheck.js` runs the same check in the browser before the
 // script is shown. That is a check against UCT's Pine engine, never a claim about TradingView.
 
-import { TABLE, FORMULA_DATA_READS } from '../engine/ast/parse'
+import { TABLE, formulaDataReadOf } from '../engine/ast/parse'
 import { isBarPriceTree } from '../engine/ast/interpret'
 import { outputTreeOf } from '../engine/outputType'
 import { settingsOf } from '../builder/authoring/derivedSettings'
@@ -335,6 +335,11 @@ export const REFUSED_CALLS = Object.freeze({
   cum: 'is a running total over the history UCT loaded; TradingView totals over its own whole history, so the two are different numbers',
   barsAgo: 'reads a value a computed number of bars back within UCT\'s own bounded window; it has no exact Pine form here',
   cumFrom: 'is a running total from a UCT session anchor; it has no exact Pine form here',
+  // E1 (#3666) added the running extremes and the anchored running total to the closed table; like `cum`,
+  // each is a value over whatever history UCT loaded, so it is refused here by name, never translated.
+  cummax: 'is the highest value over the history UCT loaded; TradingView reads its own whole history, so an earlier, higher value can enter there and the two are different numbers',
+  cummin: 'is the lowest value over the history UCT loaded; TradingView reads its own whole history, so an earlier, lower value can enter there and the two are different numbers',
+  cumSince: 'is a running total from the last bar a condition was true inside the history UCT loaded; before that bar UCT has no value and TradingView may have one, so it has no exact Pine form here',
   pivothigh: 'is placed on the pivot bar itself, reading bars after it; Pine\'s `ta.pivothigh` answers only once the pivot is confirmed, so the two sit on different bars',
   pivotlow: 'is placed on the pivot bar itself, reading bars after it; Pine\'s `ta.pivotlow` answers only once the pivot is confirmed, so the two sit on different bars',
   vwap: 'is UCT\'s session VWAP, anchored to the New York regular session; it is not exported',
@@ -499,8 +504,8 @@ function emitNode(n, segs, cx, scope) {
         const what = n.type === 'sym' ? `\`${String(n.value)}\`` : `a \`${n.type}\` node`
         if (n.type === 'sym') {
           const t = String(n.value).trim().toUpperCase()
-          if (own(FORMULA_DATA_READS, t)) {
-            refuse(what, `is a UCT data read (${FORMULA_DATA_READS[t].family || 'UCT data'}); Pine has no such series`)
+          if (formulaDataReadOf(t)) {
+            refuse(what, `is a UCT data read (${formulaDataReadOf(t).family || 'UCT data'}); Pine has no such series`)
           }
           if (isMemberSeriesTicker(t)) refuse(what, 'is a member series held by UCT; Pine has no such series')
         }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
+import { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { setCurrentAccountId } from '../pages/journal-2-0/lib/offline/currentAccount'
 import { clearIntroSeen } from '../components/intro/introStorage'
 import { latchNotebookFlags, FLAG_FALLBACKS } from '../pages/journal-2-0/lib/offline/notebookFlags'
@@ -8,6 +8,7 @@ import { setRecoveryAuthCheck } from '../lib/recoveryRegistry'
 import { publishPrefsUser } from '../lib/prefsSession'
 import { noteBootUser, setSignedInHint, takeBootMe } from '../lib/bootFetch'
 import { clearBoardSnapshot, reconcileBoardSnapshot } from '../lib/boardSnapshot'
+import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, noteAuthSeedFailure, authSeedWindowLeft, AUTH_PROVISIONAL_RETRY_MS } from '../lib/authSnapshot'
 import { clearCachedDefinitions } from '../lib/userDefsForget'
 import { readFeatureStatus } from '../components/featureStatus/featureStatus'
 import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
@@ -258,6 +259,12 @@ export function AuthProvider({ children }) {
   // a transient reason; AuthGuard renders its splash + auto-retries on it
   // instead of bouncing to /login.
   const [authTransient, setAuthTransient] = useState(false)
+  // ⚡ (2026-11-30, lib/authSnapshot.js) the member is SEEDED from the last /me answer this browser kept, so a warm reload
+  // renders while /me is on its way (a deploy held it 21.7 s): true until /me has answered definitively. A rejection
+  // clears the member (AuthGuard: /login), another member's answer replaces it, a transient failure keeps it and asks again.
+  const [authProvisional, setAuthProvisional] = useState(false)
+  const provisionalRef = useRef(false)
+  const seededAtRef = useRef(0)
 
   // Mirror of `user` for fetchUser's transient branch. fetchUser is a stable
   // useCallback([]) — reading the `user` state inside it would be a stale
@@ -282,6 +289,8 @@ export function AuthProvider({ children }) {
     // The backend did not ANSWER (>=500, or fetch threw). Distinct from a
     // 401/403, which is the backend answering "no".
     const transientFailure = () => {
+      // (re-review of #3518, W1) a seeded page's failed /me starts the window's clock in the record: a reload sees it
+      if (provisionalRef.current) noteAuthSeedFailure()
       if (!userRef.current) {
         // Initial load: we don't KNOW yet — flag it rather than committing
         // user=null-as-logged-out.
@@ -312,6 +321,10 @@ export function AuthProvider({ children }) {
         // ⛔ (2026-11-29) the device's copy of a board is only ever this member's: another member's goes now, before any
         // board can render (lib/boardSnapshot.js)
         reconcileBoardSnapshot(data.user?.id ?? null)
+        // the answer is the authority from here: kept for the next warm reload (or deleted, naming nobody)
+        writeAuthSnapshot(data)
+        provisionalRef.current = false
+        setAuthProvisional(false)
         setUser(data.user)
         setPlan(data.plan)
         setSubscription(data.subscription || null)
@@ -328,6 +341,10 @@ export function AuthProvider({ children }) {
         if (fromBoot) noteBootUser(null)
         publishPrefsUser(null)
         setSignedInHint(false)
+        // ⛔ a seeded member is never left on screen once auth has said no
+        clearAuthSnapshot()
+        provisionalRef.current = false
+        setAuthProvisional(false)
         clearCachedDefinitions()     // (2026-11-26) the member's kept definitions list is forgotten (`lib/userDefsForget.js`)
         setUser(null)
         setPlan('free')
@@ -343,7 +360,52 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // ⚡ (2026-11-30) the seed, in a layout effect: committed before the first paint, so the shell never shows the splash
+  // for a member this browser holds. The fields are set as /me's success sets them (setUser etc. + applyServerFlags).
+  useLayoutEffect(() => {
+    const data = readAuthSnapshot()
+    if (!data?.user) return
+    provisionalRef.current = true
+    seededAtRef.current = Date.now()
+    publishPrefsUser(data.user.id)
+    // a record is only ever written for a member who may enter (lib/authSnapshot.js): the verification state is not kept
+    data.user = { ...data.user, email_verified: true }
+    setUser(data.user)
+    setPlan(data.plan)
+    setAnnualAvailable(false)
+    setTrial(data.trial?.active ? { active: true } : null)
+    try { applyServerFlags(data) } catch { /* a flag the seed cannot carry stays at its default */ }
+    setAuthProvisional(true)
+    setLoading(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   useEffect(() => { fetchUser() }, [fetchUser])
+  // ⛔ (review of #3518, S1) the seed's window is BOUNDED: no definitive /me answer within AUTH_PROVISIONAL_MAX_MS of the
+  // seed (a long outage, a hung request) and it ends. The member is cleared, and AuthGuard shows its splash while /me is
+  // asked again; the record itself stays (the member may well be signed in: only /me can say).
+  const [seedEnded, setSeedEnded] = useState(false)
+  useEffect(() => {
+    if (!authProvisional) return undefined
+    const t = setTimeout(() => {
+      if (!provisionalRef.current) return
+      // a /me that hung the whole window (no failure to note) spends it too, from the seed: a reload does not seed again
+      noteAuthSeedFailure({ now: seededAtRef.current })
+      provisionalRef.current = false
+      setAuthProvisional(false)
+      setUser(null)
+      setPlan('free')
+      setAuthTransient(true)
+      setSeedEnded(true)
+    }, authSeedWindowLeft())
+    return () => clearTimeout(t)
+  }, [authProvisional])
+  // a seeded member whose /me could not answer (a deploy, a blip): asked again until it does, the seed kept meanwhile;
+  // and after the window, until /me answers at all
+  useEffect(() => {
+    if (!authProvisional && !(seedEnded && authTransient)) return undefined
+    const t = setInterval(() => { fetchUser() }, AUTH_PROVISIONAL_RETRY_MS)
+    return () => clearInterval(t)
+  }, [authProvisional, seedEnded, authTransient, fetchUser])
 
   // OI-17 follow-up: livePriceStore's poll has no session context of its own — a
   // 401 there means the session died mid-poll, and only AuthContext can turn that
@@ -473,8 +535,20 @@ export function AuthProvider({ children }) {
   }
 
   const logout = async () => {
-    await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    // ⛔ (review of #3518, S2) the device forgets the member FIRST, synchronously: a sign-out held by a deploy and a tab
+    // closed meanwhile must never leave the member seeded on a shared device
+    clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
+    // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
+    clearCachedDefinitions()
+    setSignedInHint(false)
+    provisionalRef.current = false
+    setAuthProvisional(false)
+    await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
+    // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
+    // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it
+    clearCachedDefinitions()
     setUser(null)
     pingOtherTabs()
     setPlan('free')
@@ -512,7 +586,7 @@ export function AuthProvider({ children }) {
     || !!(trial && trial.active)
 
   return (
-    <AuthContext.Provider value={{ user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
+    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
       {children}
     </AuthContext.Provider>
   )

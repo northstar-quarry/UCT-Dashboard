@@ -88,9 +88,13 @@ function legacyT(t, tf) {
   if (typeof t !== 'number' || !DWM.has(tf)) return t
   return unixToDateLabel(t)
 }
+// ⚡ (2026-12-01, the 4h press's heap profile: `_legacyCopy` re-made every intraday row of a never-built key, ~2 MB a deep
+// chart, only to drop the store's bookkeeping fields (rev / src / fin)) A ROW WHOSE TIME IS UNCHANGED IS HANDED OUT AS
+// ITSELF: the store's rows are frozen (freezeBar), and every legacy reader reads t / o / h / l / c / v by name; the
+// bookkeeping it also carries is ignored. Only a D/W/M row (its time becomes the label date) is copied.
 function toLegacyBar(b, tf) {
   const t = legacyT(b.t, tf)
-  if (t === b.t && !('rev' in b) && !('src' in b) && !('fin' in b)) return b
+  if (t === b.t) return b
   return { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }
 }
 function tfOfSnapshot(snapshot, view) {
@@ -185,7 +189,7 @@ function _legacyCopy(bars, tf, prior) {
     const b = bars[i]
     const t = legacyT(b.t, tf)
     // toLegacyBar's own test: this row is handed out as itself
-    if (t === b.t && !('rev' in b) && !('src' in b) && !('fin' in b)) { out.push(b); continue }
+    if (t === b.t) { out.push(b); continue }
     if (j < m) {
       while (j < m && prior[j].t < t) j++
       if (j < m && _isLegacyCopyOf(prior[j], t, b)) { out.push(prior[j]); reused++; continue }
@@ -392,7 +396,7 @@ function computeBase(snapshot, view, tf, vtid) {
 
 /**
  * snapshot → series. `view`: { tf, showExtended, heikinAshi, replayIndex (null = off),
- * replayCutoff ('YYYY-MM-DD' | null), sessionCandle ({curTime, extAgg, extPrice} | null —
+ * replayCutoff ('YYYY-MM-DD' | null), sessionCandle ({curTime, extAgg, extPrice, session} | null —
  * pass only when StockChart's sessionCandleActive && sessionExtReady hold) }.
  */
 export function toSeries(snapshot, view = {}) {

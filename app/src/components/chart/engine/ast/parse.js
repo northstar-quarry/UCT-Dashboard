@@ -50,6 +50,29 @@ export const FORMULA_DATA_READS = Object.freeze(Object.fromEntries([...(FORMULA_
   ...(FORMULA_DATA_READS_UCT_DOC.reads || [])]
   .map((r) => [r.ticker, Object.freeze({ ...r, charts: Object.freeze([...(r.charts || [])]) })])))
 
+/** ⭐⭐ (2026-11-30) — A DATA READ OF ANOTHER SYMBOL: `<ticker>@<SYMBOL>` (`EV-FRA-D0@NVDA`, the shape of the chart-scoped
+ *  reads, `SECTOR:ETF@AAPL`), for a vocabulary entry marked `otherSymbol` (generated: `pineFinancial.js::
+ *  financialOtherSymbolServed`). The symbol is a US listing as the door spells one (`crossContext.json::tickerPattern`).
+ *  The server's twin is `api/services/formula_data_symbol.py`. */
+export const FORMULA_DATA_READ_OTHER_SYMBOL = /^(.+)@([A-Z]{1,5}(?:\.[A-Z])?)$/
+const _otherSymbolReads = new Map()
+/** The vocabulary entry a `sym` ticker reads (`FORMULA_DATA_READS`), or the base entry read for ANOTHER symbol (`ticker`,
+ *  `symbol`, its words said of that symbol; the same frozen object each call), or null. ONE reading of the spelling. */
+export function formulaDataReadOf(ticker) {
+  const t = typeof ticker === 'string' ? ticker : String(ticker == null ? '' : ticker)
+  if (Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t)) return FORMULA_DATA_READS[t]
+  const m = FORMULA_DATA_READ_OTHER_SYMBOL.exec(t)
+  if (!m || !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, m[1])) return null
+  const base = FORMULA_DATA_READS[m[1]]
+  if (base.otherSymbol !== true) return null
+  if (!_otherSymbolReads.has(t)) {
+    _otherSymbolReads.set(t, Object.freeze({ ...base, ticker: t, symbol: m[2], words: `${m[2]}'s ${base.words}` }))
+  }
+  return _otherSymbolReads.get(t)
+}
+/** Is `ticker` a formula data read (the vocabulary's, or one of them read for another symbol)? */
+export const isFormulaDataRead = (ticker) => formulaDataReadOf(ticker) !== null
+
 export const INTRADAY_HTF_CODES = Object.freeze(['30', '60', '120', '240'])
 
 export { withoutGuardIds, GUARD_NAMESPACES, GUARD_ID_SOURCE } from './guardIdText.js'
@@ -254,6 +277,13 @@ export const TICKER_SHAPE = /^[A-Z][A-Z0-9.-]{0,9}$/
  *  holds is the server's, `api/services/member_series.py`, whose `TICKER_RE` this mirrors; `tests/test_member_series.py`
  *  reads this line and pins them equal). Served by `/api/bars/MY:<NAME>` for the member who owns it, nobody else. */
 export const MEMBER_SERIES_TICKER = /^MY:[A-Z][A-Z0-9_]{0,23}$/
+
+/** ⭐ (2026-11-30) The shape of every own-data read a formula may name (G14): the member's entries, exits, shares and
+ *  alerts, `MY:OWN_AVG_R` and `MY:OWN_AVG_R_<SETUP>` (the server's `member_own_data.parse_ticker` /
+ *  `AVG_R_SETUP_TICKER_RE`; which names the member's journal answers is the server's). Read by the Create Indicator
+ *  gate (`applyPatch.js`) and the read-back (`sentence.js`); `tests/test_door_vocabulary_derived.py` pins it against
+ *  the server's catalogue. */
+export const OWN_DATA_READ_TICKER = /^MY:OWN_(ENTRIES|EXITS|SHARES|ALERTS|PNL|CUM_PNL|WINRATE|AVG_R(_[A-Z][A-Z0-9_]{0,13})?|WL_A(20|50|200)(_[A-Z][A-Z0-9_]{0,11})?)$/
 
 /** The clock names constant for ONE BINDING — read off the manifest.
  *
@@ -474,6 +504,23 @@ export const MULTI_STATE_BINDINGS = Object.freeze(
  *  (memo safety, the scope lock, the sentence) must say yes for `state1`. */
 export const RECURRENCE_BINDINGS = Object.freeze(
   [...new Set([...Object.values(RECURRENCES).map((r) => r.binds), ...MULTI_STATE_BINDINGS])].sort())
+
+/** ⭐⭐ E1b (2026-12-02) — THE DECLARATION THAT AN ENTRY'S WORK PER BAR GROWS FASTER THAN ITS WINDOW.
+ *  `windowWork: "superlinear"` on a function entry: `median` and `rci` rank every value of the window
+ *  against every other (window squared a bar), the two percentiles sort it (window log window a bar).
+ *  Every other windowed entry does at most one pass over its window a bar, so its cost at the whole
+ *  chart's window is a bounded multiple of its cost at the recurrence budget, and that is what lets
+ *  `budget.js::lookbackClass` give a tree with no recurrence and no such entry the chart's history.
+ *  Data, like `recurrence`: the walkers ask "does this call declare it", never "is this call `median`".
+ *  `windowWorkCost.test.js` measures every windowed entry that does NOT declare it, so an undeclared
+ *  quadratic entry goes red there. The Python twin is `ast_table.superlinear_windows`. */
+export const WINDOW_WORK = 'windowWork'
+export const SUPERLINEAR_WINDOW_WORK = 'superlinear'
+export const SUPERLINEAR_WINDOWS = Object.freeze(new Set(
+  Object.entries(TABLE.functions)
+    .filter(([, spec]) => spec && spec[WINDOW_WORK] === SUPERLINEAR_WINDOW_WORK)
+    .map(([name]) => name),
+))
 
 /** The declaration that says an entry is computed over the BAR ARRAY rather than
  *  over the columns its arguments name. `closedTable.json::_functions_bar_readers`
@@ -1473,7 +1520,8 @@ function enterNode(node) {
         // member built, kept, and can never use. The shape check belongs at the
         // door they typed at.
         // ⭐⭐ E106 — or a ticker of the formula data vocabulary (`COT:ES:COMM`, `CBOE:VVIX`): generated, never typed
-        if (!TICKER_SHAPE.test(ticker.value) && !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, ticker.value)
+        // ⭐⭐ (2026-11-30) and one of those read for another symbol (`EV-FRA-D0@NVDA`, `formulaDataReadOf`)
+        if (!TICKER_SHAPE.test(ticker.value) && !isFormulaDataRead(ticker.value)
           && !MEMBER_SERIES_TICKER.test(ticker.value)) {
           return refuse('canonicalise:symbol')
         }

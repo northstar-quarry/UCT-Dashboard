@@ -1,4 +1,5 @@
 // The only module that knows the /api/agent/* wire shapes.
+import { ledgerMode } from './ledger/flag'
 
 const FAILED = "UCT Agent couldn't complete that request. No changes were made."
 
@@ -72,7 +73,25 @@ export function modelSafeBody(body) {
   }
   return out
 }
-export const agentTurn = async (body) => turnReply(await post('/api/agent/turn', modelSafeBody(body)))
+export const agentTurn = async (body) => turnReply(await post('/api/agent/turn', modelSafeBody(withTurnLedger(body))))
+
+// M1 ON-2 (the switch): a v1 turn body carries `ledger: 'on'` ONLY when the effective ledger mode (ledger/flag.js:
+// min(browser key, server config), read now, per request) is `on` — the server then asks the model for step items, and
+// only if ITS own mode for this admin is `on` too. Off or shadow the key is never sent (a caller's own `ledger` is dropped),
+// and a body that had none is returned as the very same object (off identity).
+export function withTurnLedger(body) {
+  if (!body || typeof body !== 'object') return body
+  let on = false
+  try { on = ledgerMode() === 'on' } catch { on = false }
+  return on ? { ...body, ledger: 'on' } : withoutLedger(body)
+}
+// Every OTHER turn sender (planner v2's turn / resume / step result): `ledger` never reaches the wire, whoever set it
+// (AUDIT-2 F1). A body without one is the very same object.
+export function withoutLedger(body) {
+  if (!body || typeof body !== 'object' || !('ledger' in body)) return body
+  const { ledger: _dropped, ...rest } = body
+  return rest
+}
 
 /**
  * The same turn as `agentTurn`, over POST /api/agent/turn/stream (text/event-stream). `onEvent` gets
@@ -87,7 +106,7 @@ export function streamingEnabled() {
 }
 // Whether THIS server streams turns (GET /api/agent/config, read once when the Agent opens). Until it
 // has answered yes, every turn is asked the old way — a server with streaming off sees no change at all.
-let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', failed: false, inflight: null, at: 0 }
+let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, failed: false, inflight: null, at: 0 }
 const CONFIG_TTL_MS = 5 * 60 * 1000
 export function loadAgentConfig() {
   if (serverStream.inflight) return serverStream.inflight
@@ -103,6 +122,7 @@ export function loadAgentConfig() {
       serverStream.coach = !!(c && c.coach === true)          // Wave 3 (UCT_AGENT_COACH): false unless the server says true
       serverStream.routingV2 = !!(c && c.routing_v2 === true)  // NLM-1 (UCT_AGENT_ROUTING_V2): false unless the server says true
       serverStream.ledger = c && (c.ledger === 'shadow' || c.ledger === 'on') ? c.ledger : 'off'   // M1 (UCT_AGENT_LEDGER): absent = off
+      serverStream.study = !!(c && c.study === true)            // Research S4 (UCT_AGENT_STUDY, a listed admin only): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
     .catch(() => { serverStream.failed = true; return serverStream.on })
@@ -122,7 +142,10 @@ export const serverDataKinds = () => (serverStream.data === true && Array.isArra
 // News -> Agent (UCT_AGENT_NEWS): true / false once the config has answered (false on any error, or an Agent this
 // server does not serve), null while it has not.
 export const serverNewsState = () => (serverStream.at ? serverStream.news === true : (serverStream.failed ? false : null))
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', failed: false, inflight: null, at: 0 } }
+export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, failed: false, inflight: null, at: 0 } }
+// Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
+// answered true, and on any error.
+export const serverServesStudy = () => serverStream.study === true
 // Wave 3 COACH (UCT_AGENT_COACH -> config `coach`): false until the config has answered true, and on any error.
 export const serverServesCoach = () => serverStream.coach === true
 // NLM-1 D1 (UCT_AGENT_ROUTING_V2 -> config `routing_v2`): false until the config has answered true, and on any error.
@@ -130,21 +153,21 @@ export const serverRoutingV2 = () => serverStream.routingV2 === true
 // PLANNER v2 (Wave 1 A-05, UCT_AGENT_PLANNER=v2 → config `planner`): 'v1' until the config has answered 'v2', and on any error.
 export const serverPlanner = () => (serverStream.planner === 'v2' ? 'v2' : 'v1')
 // M1 request ledger (UCT_AGENT_LEDGER → config `ledger`, admin + UCT_AGENT_LEDGER_USERS only): 'off' until the config has
-// answered, and on any error. ledger/flag.js caps it (S9: PR1 accepts only off / shadow).
+// answered, and on any error. ledger/flag.js caps it (ACCEPTED_MODES) and takes min(browser, server).
 export const serverLedger = () => (serverStream.ledger === 'shadow' || serverStream.ledger === 'on' ? serverStream.ledger : 'off')
 // One MD-1 gateway read (POST /api/agent/data) -> { ok, data: DataEnvelope } | { ok: false, error }.
 // Only app/src/agent/data/client.js calls this.
 export const agentDataRead = (body) => post('/api/agent/data', body)
 export async function agentTurnStream(body, onEvent = () => {}) {
   if (!streamingEnabled()) return agentTurn(body)
-  return streamTurn('/api/agent/turn/stream', body, onEvent)
+  return streamTurn('/api/agent/turn/stream', withTurnLedger(body), onEvent)
 }
 // PLANNER v2 (STEP-1): the same event stream, ALWAYS streamed (the step events are the turn; the kill switch
 // above is for v1's early reply text). `onEvent` gets {t:'step', …} and {t:'paused', …}; the result is the
 // final event's JSON (its envelope is an `answer` with no ops — nothing executes from it).
-export const agentTurnV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/stream', body, onEvent)
-export const agentResumeV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/resume', body, onEvent)
-export const agentStepResult = (body) => post('/api/agent/turn/step', body)
+export const agentTurnV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/stream', withoutLedger(body), onEvent)
+export const agentResumeV2 = (body, onEvent = () => {}) => streamTurn('/api/agent/turn/resume', withoutLedger(body), onEvent)
+export const agentStepResult = (body) => post('/api/agent/turn/step', withoutLedger(body))
 
 async function streamTurn(url, body, onEvent) {
   let r

@@ -10,6 +10,7 @@
 //   H4 IDB history segment: persist then hydrate gives back the series (up to the cap), the
 //      persisted depth never shrinks on a shallower later write, and a basis heal deletes it.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { chunkRowsOf } from '../data/barStore/testing/fakeIndexedDB'
 import { barsBeforeUrl as urlFor } from './prefetchBars'
 import {
   historyReachesTail, historyLagsTail, TAIL_ENTRY_MAX_BARS,
@@ -233,13 +234,20 @@ function installFakeIDB() {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
+// (2026-11-30) a segment may be stored CHUNKED (barsIDBChunks.js, layouts 2 and 3): its rows, as a reader assembles them
+// (a chunk holds rows, or since layout 3 columns)
+const seg = (rows, key) => {
+  const r = rows.get(key)
+  if (!r || !Array.isArray(r.chunks) || Array.isArray(r.bars)) return r
+  return { ...r, bars: [].concat(...r.chunks.map((c) => chunkRowsOf(rows.get(`${key}#${String(c.id).padStart(9, '0')}${c.g ? `.${c.g}` : ''}`)) || [])) }
+}
 describe('H4 IDB deep-history segment', () => {
   it('persist then hydrate = the series; the tail entry stays capped; depth never shrinks', async () => {
     const rows = installFakeIDB()
     const idb = await import('./barsIDB')
     const series = history(400, '2025-01-06')                // 10,400 15m bars
     await idb.idbPutHistory('DEEP', '15', series)
-    expect(rows.get('DEEP_15@hist').bars.length).toBe(series.length)
+    expect(seg(rows, 'DEEP_15@hist').bars.length).toBe(series.length)
     // A later visit: the 3000-bar tail entry + the segment rebuild the whole series.
     const tail = series.slice(series.length - idb.INTRADAY_MAX_BARS)
     const hist = await idb.idbGetHistory('DEEP', '15')
@@ -248,7 +256,7 @@ describe('H4 IDB deep-history segment', () => {
     // A shallower later write (4000 bars ending later) keeps the deeper stored history.
     const later = series.slice(series.length - 4000)
     await idb.idbPutHistory('DEEP', '15', later)
-    const after = rows.get('DEEP_15@hist').bars
+    const after = seg(rows, 'DEEP_15@hist').bars
     expect(after[0].t).toBe(series[0].t)
     expect(after.length).toBe(series.length)
   })
@@ -257,7 +265,9 @@ describe('H4 IDB deep-history segment', () => {
     const idb = await import('./barsIDB')
     const huge = history(Math.ceil((idb.HISTORY_SEGMENT_MAX + 600) / 26), '2024-01-02')
     await idb.idbPutHistory('BIG', '5', huge)
-    const got = rows.get('BIG_5@hist').bars
+    // (2026-11-30) stored by whole chunks (at most one chunk over the cap); the reader hands out exactly the newest cap
+    expect(seg(rows, 'BIG_5@hist').bars.length).toBeLessThan(idb.HISTORY_SEGMENT_MAX + 512)
+    const got = await idb.idbGetHistory('BIG', '5')
     expect(got.length).toBe(idb.HISTORY_SEGMENT_MAX)
     expect(got.at(-1)).toEqual(huge.at(-1))
     await idb.idbPutHistory('SMALL', '5', history(10))
@@ -292,7 +302,7 @@ describe('H4 IDB deep-history segment', () => {
     // an expired record is not a merge base: a new write replaces it whole and starts a new clock
     const fresh = s.slice(s.length - 3500)
     await idb.idbPutHistory('OLD', '15', fresh)
-    expect(rows.get('OLD_15@hist').bars.length).toBe(fresh.length)
+    expect(seg(rows, 'OLD_15@hist').bars.length).toBe(fresh.length)
     expect(rows.get('OLD_15@hist').createdAt).toBeGreaterThan(Date.now() - DAY)
   })
   it('the restated tail cap never drifts from barsIDB', async () => {

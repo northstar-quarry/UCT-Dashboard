@@ -1,6 +1,6 @@
 // ── M1 PR2b · THE MODEL'S STEP ITEMS → STEPS (design M1-D7 source 1; §1.3 "The model's items") ─────────────────────────
 //
-// The server asks the model for `items` ONLY when the request's ledger is `on` (unreachable, S9 — ledger_stats.ACCEPTED and
+// The server asks the model for `items` ONLY when the request's ledger is `on` (ON-2: the listed admin, env on — ledger_stats and
 // flag.js ACCEPTED_MODES). When an envelope carries them, the ledger's onEnvelope hands them here: each item that passes the
 // SAME checks the server ran (ledger_check — the parity vectors in ../contract/ledger.contract.json) becomes a step whose
 // span is its quote in the member's words, its ops tagged to it, and its claimed targets kept for T2. Anything that fails →

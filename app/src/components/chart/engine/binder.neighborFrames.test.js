@@ -371,3 +371,47 @@ describe('a server-lane column set is prepared only from a landed envelope, and 
     expect(prepKeyOf(nativeRegistry, RS, rsInst()[0], null, { sym: 'BBB', tf: 'D', forming: null })).toBe(null)
   })
 })
+
+// ⚡ (2026-11-30, the 40 ms flip program) the switch meets a NEW ARRAY OF THE SAME ROWS (a network answer, a store
+// revision): every row the very object the preparer read. That array IS the prepared one (`sameRows`).
+describe('a new array of the very rows prepared is the prepared row', () => {
+  it('the switch over a new array of the prepared rows hands the renderer what the control does, and computes nothing', () => {
+    const want = control({ instances: MIXED() })
+    __setNeighborFramesForTests(true)
+    const { reg, calls } = countingRegistry()
+    const fake = createFakeChart()
+    const b = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    const instances = MIXED()
+    b.sync(ctxFor({ registry: reg, instances, bars: barsA }))
+    drain(b.prepare({ bars: barsB, sym: 'BBB' }))
+    calls.length = 0
+    fake.reset()
+    b.sync(ctxFor({ registry: reg, instances, bars: barsB.slice(), sym: 'BBB' }))
+    expect(handed(fake)).toEqual(want)
+    expect(calls, 'the switch computed what was prepared').toEqual([])
+    const st = neighborFramesStats()
+    expect(st.colsHit).toBe(instances.length)
+    expect(st.switchPrepared).toBe(1)
+  })
+  it('the same symbol re-synced with a new array of its rows computes nothing; one new newest row recomputes', () => {
+    __setNeighborFramesForTests(true)
+    const { reg, calls } = countingRegistry()
+    const fake = createFakeChart()
+    const b = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    const instances = MIXED()
+    b.sync(ctxFor({ registry: reg, instances, bars: barsA }))
+    calls.length = 0
+    b.sync(ctxFor({ registry: reg, instances, bars: barsA.slice() }))
+    expect(calls).toEqual([])
+    const ticked = barsA.slice()
+    ticked[ticked.length - 1] = { ...ticked[ticked.length - 1], c: ticked[ticked.length - 1].c + 1 }
+    b.sync(ctxFor({ registry: reg, instances, bars: ticked }))
+    expect(calls.length).toBe(instances.length)
+    // ...and a row changed in the MIDDLE, the newest the same object, is a different row too
+    calls.length = 0
+    const mid = ticked.slice()
+    mid[150] = { ...mid[150], c: mid[150].c + 1 }
+    b.sync(ctxFor({ registry: reg, instances, bars: mid }))
+    expect(calls.length).toBe(instances.length)
+  })
+})

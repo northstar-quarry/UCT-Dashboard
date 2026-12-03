@@ -249,6 +249,54 @@ def adjudicable(ratio: float, tol: float = _SPLIT_TOL) -> bool:
     return not (lo <= 1.0 <= hi)
 
 
+#: ⭐ PRICE SPLITS ARE CLEAN RATIOS (2026-12-01, the split-only ruling: one vendor basis everywhere, TradingView's
+#: default, no spin-off and no dividend back-adjustment). FMP lists spin-offs as "stock-split" rows with an exact but
+#: arbitrary fraction (DHR 2023-10-02 141/125 = 1.128 for Veralto, 2016-07-05 1319/1000 for Fortive; IP 132/125 and
+#: 507/500; KMB 1043/1000; ADP 1139/1000 and 10000/9033; FMC 1153/1000; ITUB 1.213). The vendor's `adjusted=true`
+#: answer applies none of those, so a heal, a repair or a basis id built on them moves rows OFF the vendor's basis.
+#: A ratio is a PRICE split when it is k:1 or 1:k for an integer k (2:1, 1:10, 1:100), or a fraction whose reduced
+#: terms are both <= _PRICE_SPLIT_MAX_TERM (3:2, 5:4, 4:3, 11:10). Everything else (spin-offs, 103/100 and 51/50
+#: stock dividends) is kept in `spinoffs`, for information, and never adjusts a price.
+#: Tolerances are relative. k:1 / 1:k (k >= 2) within 1e-3: a rounded 1/3 (0.3333 in a stored list, 0.333333 in the
+#: canonical basis text) is still 1:3, and no spin-off sits that close to a whole multiple. Small-term fractions within
+#: 1e-5 only: IP's 132/125 spin (1.056) lies 4e-4 from 19:18, so a looser band would call it a split.
+_PRICE_SPLIT_MAX_TERM = 20
+_PRICE_SPLIT_INT_TOL = 1e-3
+_PRICE_SPLIT_TOL = 1e-5
+
+
+def price_split(ratio) -> bool:
+    """Is `ratio` a price split (k:1, 1:k, or small terms), as opposed to a spin-off or stock dividend?"""
+    from fractions import Fraction
+    try:
+        r = float(ratio)
+    except (TypeError, ValueError):
+        return False
+    if not (r > 0) or not math.isfinite(r):
+        return False
+    for x in (r, 1.0 / r):
+        k = round(x)
+        if k >= 2 and abs(x - k) <= _PRICE_SPLIT_INT_TOL * x:
+            return True
+    if abs(r - 1.0) <= 1e-12:
+        return True                         # 1:1, a no-op
+    f = Fraction(r).limit_denominator(_PRICE_SPLIT_MAX_TERM)
+    return (f.numerator <= _PRICE_SPLIT_MAX_TERM and f.denominator <= _PRICE_SPLIT_MAX_TERM
+            and abs(float(f) / r - 1.0) <= _PRICE_SPLIT_TOL)
+
+
+def price_splits(splits) -> list:
+    """The declared events that adjust PRICES (`price_split`), in their given order."""
+    out = []
+    for s in splits or ():
+        try:
+            if price_split(s[1]):
+                out.append(s)
+        except (TypeError, IndexError):
+            continue
+    return out
+
+
 def _pd(s) -> date | None:
     try:
         return date.fromisoformat(str(s)[:10])
@@ -321,7 +369,11 @@ def _fetch_meta(ticker: str) -> dict:
     except Exception as e:  # noqa: BLE001
         _log.warning("bars_sanitize meta fetch failed for %s: %s", ticker, e)
         raise
-    return {"ipo": ipo, "splits": splits}
+    # ⛔ ONE FILTER, HERE, for every consumer of the list (the served-copy heal, the store repair and its sweep, the
+    # intraday heal and its basis id, junction_repair): only price splits adjust prices (`price_split`). Spin-offs stay
+    # listed under `spinoffs`. Rails: tests/test_declared_price_splits.py.
+    kept = price_splits(splits)
+    return {"ipo": ipo, "splits": kept, "spinoffs": [s for s in splits if s not in kept]}
 
 
 def _warm_meta(ticker: str) -> None:
@@ -718,10 +770,18 @@ def _schedule_store_repair(ticker: str, tf: str) -> None:
 
     def _run():
         try:
+            # ⛔ DETECT ONLY (2026-12-01): this hand-off never writes the store. It planned from the declared splits
+            # with no vendor proof and, re-run over a repaired series, compounded a factor (NVDA M, AUOTY M, HPE M on
+            # bars-api). Store writes are the vendor-proven sweep's (split_repair_sweep). The served copy above is
+            # already healed. Rail: tests/test_split_repair_proven_only.py.
             from api.services import bars_split_repair
-            bars_split_repair.repair_ticker(ticker, tf, apply=True)
+            s = bars_split_repair.repair_ticker(ticker, tf, apply=False)
+            if s.get("changed"):
+                _log.warning("[split-heal served-only] %s tf=%s boundaries=%s: %d stored rows still on the old basis "
+                             "(the store is repaired by the vendor-proven sweep, not here)",
+                             ticker, tf, s.get("boundaries"), s.get("changed"))
         except Exception as e:  # noqa: BLE001
-            _log.warning("split store repair failed for %s tf=%s: %s", ticker, tf, e)
+            _log.warning("split store repair check failed for %s tf=%s: %s", ticker, tf, e)
         finally:
             with _warm_lock:
                 _repair_inflight.discard(key)

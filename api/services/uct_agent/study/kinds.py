@@ -114,7 +114,17 @@ def explain_precheck(params) -> "str | None":
     p = params if isinstance(params, dict) else {}
     if not set(p) <= {"name", "scope"}:
         return "study.explain takes a screen's name and an optional scope"
-    return scan._find_args(p)
+    return scan._find_args(p) or _explain_access(p)
+
+
+def _explain_access(params) -> "str | None":
+    """study.explain IS scan.find then scan.explain: each step's datasets through the one access check."""
+    from api.services.uct_agent.study import plan
+    for op in ("scan.find", "scan.explain"):
+        why = plan.access_refusal({"op": op, "args": params if op == "scan.find" else {}})
+        if why:
+            return why
+    return None
 
 
 def _explain(params: dict, ctx: dict) -> dict:
@@ -128,6 +138,10 @@ def _explain(params: dict, ctx: dict) -> dict:
     if not _allowed(ctx):
         log.info("uct_agent.study op=explain status=refused code=study_off")
         return env.refused(EXPLAIN_KIND, params, "UCT Agent studies are not switched on for this account")
+    why = _explain_access(params)
+    if why:
+        log.info("uct_agent.study op=explain status=refused code=dataset_unavailable")
+        return env.refused(EXPLAIN_KIND, params, why)
     c = {"user_id": ctx.get("user_id"), "role": ctx.get("role")}
     try:
         found = scan._find({}, params, c)
@@ -154,6 +168,18 @@ def run_precheck(params) -> "str | None":
     return plan.check(params)
 
 
+def _guide(caller: dict) -> list:
+    """study.run's planner guide (study/guide.py): the armed datasets through the door, the operators, the plan format and
+    worked plans; value-free. The gateway hands it to turn._catalog_lines while study.run is activated, and ONLY for a
+    caller this kind admits: the SAME per-user gate study.run's handler applies (study_allowed: UCT_AGENT_STUDY=1, role
+    exactly admin, the exact UCT_AGENT_STUDY_USERS allowlist). [] for anyone else, whatever their request lists."""
+    c = caller if isinstance(caller, dict) else {}
+    if not study_allowed(c.get("user_id"), c.get("role")):
+        return []
+    from api.services.uct_agent.study import guide
+    return guide.guide_lines()
+
+
 def register(registry) -> None:
     from api.services.uct_agent.marketdata.gateway import Kind
     from api.services.uct_agent.study import catalog
@@ -163,7 +189,7 @@ def register(registry) -> None:
         description="Dataset and field schema for UCT Agent studies (ids, labels, units, cadence); never a value."))
     registry.register(Kind(
         name=RUN_KIND, fn=_run, freshness="periodic", category="market", owner="agent-lead",
-        validate=run_precheck, model_isolated=True,
+        validate=run_precheck, model_isolated=True, guide=_guide,
         description="Run a validated study plan on the server; the member sees the answer, the model never does."))
     registry.register(Kind(
         name=EXPLAIN_KIND, fn=_explain, freshness="periodic", category="market", owner="agent-lead",

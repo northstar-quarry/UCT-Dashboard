@@ -144,7 +144,30 @@ def test_a_setting_the_tool_cannot_store_is_refused(config):
 def test_the_three_services_built_from_a_file_are_listed():
     assert rss.SERVICES == {"web": "railway.web.json", "worker": "railway.json", "flow-worker": "railway.json",
                             "stream-ingest": "railway.ingest.json", "stream-edge": "railway.edge.json",
-                            "pine-runtime": "services/pine_runtime/railway.json"}
+                            "pine-runtime": "services/pine_runtime/railway.json",
+                            "econ-ingest": "railway.econ.json"}
+
+
+def test_the_econ_ingest_file_stores_its_start_command_restart_health_and_draining():
+    """2026-11-30: econ-ingest's STORED settings differed from railway.econ.json (restart ON_FAILURE,
+    health timeout and draining unset). `--apply --service econ-ingest` must carry all four, and the
+    start command it stores is the service's own entrypoint, never the shared railway.json selector."""
+    update = rss.to_update(rss.load_config(rss.SERVICES["econ-ingest"], ROOT))
+    assert update["startCommand"] == "python -m api.econ_main"
+    assert update["restartPolicyType"] == "ALWAYS"
+    assert update["healthcheckPath"] == "/api/health" and update["healthcheckTimeout"] == 600
+    assert update["drainingSeconds"] == 30
+    # what Railway had stored, read 2026-11-30 (serviceInstance + the last deployment's manifest, no variables)
+    measured = {"build": {"builder": "RAILPACK", "buildCommand": None,
+                          "watchPatterns": ["__econ_service_pinned_never_matches__/**"]},
+                "deploy": {"startCommand": "python -m api.econ_main", "restartPolicyType": "ON_FAILURE",
+                           "restartPolicyMaxRetries": 10, "healthcheckPath": "/api/health",
+                           "healthcheckTimeout": None, "drainingSeconds": None}}
+    assert "builder" not in update and "buildCommand" not in update and "watchPatterns" not in update, \
+        "the file names no build: --apply must never change how econ-ingest builds or what restarts it"
+    diff = rss.differences(rss.load_config("railway.econ.json", ROOT), measured)
+    assert sorted(d.split(":")[0] for d in diff) == ["deploy.drainingSeconds", "deploy.healthcheckTimeout",
+                                                     "deploy.restartPolicyType"], diff
 
 
 def test_the_pine_runtime_file_stores_its_dockerfile_health_check_and_watch_paths():

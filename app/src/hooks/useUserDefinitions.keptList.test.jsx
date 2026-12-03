@@ -76,7 +76,27 @@ describe('useUserDefinitions: the kept list is the first answer', () => {
     clearCachedDefinitions()
     expect(readCachedDefinitionRows('m1', SCRIPT_ENGINE_VERSION)).toBe(undefined)
     expect(AUTH_SRC).toMatch(/^import \{ clearCachedDefinitions \} from '\.\.\/lib\/userDefsForget'$/m)
-    expect(AUTH_SRC).toMatch(/setSignedInHint\(false\)\s*\n\s*clearCachedDefinitions\(\)/)
+    // (2026-12-02) EVERY sign-out path forgets it, in the same synchronous run as `setSignedInHint(false)`: no `await`
+    // between the two (a held sign-out request, a closed tab), on the 401 path and on the pressed sign-out. Comments
+    // are stripped first. ⚰️ It asked for the call on the very next line: a line added between them (2026-11-30) turned
+    // it red with the product right, and it never looked at `logout`, which did not forget the list at all.
+    const code = AUTH_SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const outs = [...code.matchAll(/setSignedInHint\(false\)/g)].map((m) => m.index)
+    expect(outs.length, 'CONTROL: the sign-out paths are seen').toBeGreaterThanOrEqual(2)
+    // (review of #3733) a path's run also ENDS where its function does (the next `const name = ` at the provider's indent):
+    // the 401 path's window is fetchUser, not whatever follows it in the file
+    const fnEnds = [...code.matchAll(/\n {2}const \w+ = /g)].map((m) => m.index)
+    expect(fnEnds.length, 'CONTROL: the function starts are seen').toBeGreaterThan(3)
+    for (const at of outs) {
+      // the synchronous run around it: back to the last `await` or block opening `{` on its own line end, on to the next `await`
+      const before = code.slice(0, at)
+      const from = Math.max(before.lastIndexOf('await '), before.lastIndexOf('=> {'), before.lastIndexOf('} else {'))
+      const nextAwait = code.indexOf('await ', at)
+      const fnEnd = fnEnds.find((i) => i > at)
+      const next = Math.min(nextAwait === -1 ? code.length : nextAwait, fnEnd === undefined ? code.length : fnEnd)
+      const run = code.slice(from, next)
+      expect(run, `sign-out at ${at} does not forget the kept list before its next await`).toMatch(/clearCachedDefinitions\(\)/)
+    }
   })
 
   it('K5 (2026-11-27) the kept list starts a page load only: once served, a remount reads the store, never the kept copy', async () => {

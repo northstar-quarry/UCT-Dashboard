@@ -186,6 +186,8 @@ REFUSALS: Mapping[str, str] = {
                    "after a bar it skipped, so the member's chart withholds it there"),
     # ⭐⭐ E106 Unit 8 — a UCT data read a sweep cannot read (`ast_data_supply.lane_refusal`)
     "data_read": "this screen reads UCT data a backtest does not read yet:",
+    # ⭐⭐ (2026-11-30) a per-symbol read (`ast_data_supply.SweepSupply`) UCT holds for NO symbol of the universe
+    "data_not_held": "no symbol of this universe has the per-symbol UCT figures this screen reads in hand",
 }
 
 
@@ -985,9 +987,22 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     # ⭐⭐ E106 Unit 8 — UCT'S OWN SERIES (breadth, the Market Indicators library) a screen reads are ONE series for
     # the whole market: placed once by the server's twin of the chart's supply (`ast_data_supply`), keyed as the
     # store keys a day, a late feed's bars withheld. Every other data read is refused here, by name, before a bar is read.
+    # ⭐⭐ (2026-11-30) ...and the PER-SYMBOL reads (a company's filing figures, its sector / industry / theme record) are
+    # placed on each symbol's own bars in the walk below (`ast_data_supply.SweepSupply`), from what UCT already holds: a
+    # symbol whose figures are not held is NOT TESTED, in its own bucket (`symbols_data_not_held`), never a silent drop.
+    per_symbol = None
     if column_for is None:
         from api.services import ast_interpret as _lane, ast_data_supply as _fds
-        data_reads = _fds.data_reads_in(_lane.symbols_named(tree))
+        named = _lane.symbols_named(tree)
+        why = _fds.sweep_refusal(named)
+        if why:
+            # the reads refused on their own; a refusal of the COMBINATION (mixed venues) names every data read
+            bad = (tuple(sorted({str(t).strip().upper() for t in named if _fds.sweep_refusal([t])}))
+                   or tuple(sorted({str(t).strip().upper() for t in _fds.data_reads_in(named)})))
+            return refuse("data_read", why[1], names=bad)
+        per_symbol = _fds.SweepSupply(named) or None
+        data_reads = tuple(t for t in _fds.data_reads_in(named)
+                           if per_symbol is None or str(t).strip().upper() not in per_symbol.tickers)
         if data_reads:
             # keyed as THIS universe's bars key a day (the store's `YYYYMMDD`, or an ISO day), read off its first bar
             first = next((b for s in list(symbols)[:1] for b in (bars_for(s) or [])[:1]), None)
@@ -1022,6 +1037,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     unanswered_only = 0     # in-window bars, but the screen answered none of them
     withheld = 0            # ⭐ M3: the member's chart withholds it on these bars -> NOT TESTED
     withheld_why: Optional[str] = None
+    data_not_held = 0       # ⭐⭐ a per-symbol data read UCT does not hold for it -> NOT TESTED
     warmup_seen = warmup
     try:
         for sym in symbols:
@@ -1030,6 +1046,13 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                 missing_bars += 1
                 continue
             bars = list(bars)
+            sym_opts = opts
+            if per_symbol is not None:
+                got, why = per_symbol.for_symbol(sym, bars)
+                if why is not None:
+                    data_not_held += 1
+                    continue
+                sym_opts = dict(opts or {}, symbols={**dict((opts or {}).get("symbols") or {}), **got})
             col = column_for(sym, bars) if column_for is not None else None
             # W5-T15 r2: a column MAY carry the warm-up the SERVICE reported for this run
             # (`.warmup_bars`, from the run's own `withheldBars`): those leading bars are
@@ -1037,7 +1060,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
             sym_warm = max(warmup, int(getattr(col, "warmup_bars", 0) or 0))
             warmup_seen = max(warmup_seen, sym_warm)
             scan = _scan_symbol(tree, bars, frm=frm, to=to, warmup=sym_warm,
-                                fields=fields, opts=opts, col=col)
+                                fields=fields, opts=sym_opts, col=col)
             # ⭐⭐ C48 / C45 (M3) — ASKED AFTER THE TREE, as the chart and the sweep ask
             # it (a symbol whose bars the tree refuses keeps that refusal). Withheld,
             # the symbol contributes no bar to any count: its every answer is the
@@ -1067,7 +1090,7 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                    {"tested": tested, "missing_bars": missing_bars,
                     "no_window_bars": no_window_bars,
                     "unanswered_only": unanswered_only,
-                    "withheld": withheld})
+                    "withheld": withheld, "data_not_held": data_not_held})
 
     coverage: Dict[str, int] = {
         "symbols_requested": len(symbols),
@@ -1080,6 +1103,8 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
         "symbols_no_answer_in_window": unanswered_only,
         # ⭐ M3 — and a fourth, present only when a definition's gates were asked
         **({"symbols_withheld": withheld} if withheld_for is not None else {}),
+        # ⭐⭐ and a fifth, present only when the screen reads a per-symbol data read (`SweepSupply`)
+        **({"symbols_data_not_held": data_not_held} if per_symbol is not None else {}),
         # ⛔ OVER `tallies`, NEVER OVER `scans` — see the walk above. A symbol
         # kept out of the horizon loop still had bars, and they are still part of
         # what this window looked like.
@@ -1096,6 +1121,17 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
     if withheld:
         # ⭐ M3 — WHY, by the gate's own sentence (the first symbol's), beside the count
         method["withheld"] = {"guard": "pine:block", "symbols": withheld, "reason": withheld_why}
+    if per_symbol is not None:
+        # ⭐⭐ WHY, by the supply's own sentences (the first of each code), beside the count; the time it took
+        method["data_reads"] = per_symbol.summary()
+        per_symbol.close()
+    if tested == 0 and data_not_held:
+        return refuse("data_not_held",
+                      f"— {data_not_held} of {len(symbols)} symbols have none in hand "
+                      f"({missing_bars} had no bars, {no_window_bars} none between {frm} and {to}, "
+                      f"{unanswered_only} nothing the screen could answer). The first: "
+                      f"{next(iter(per_symbol.first.values()), '')}",
+                      warmup=warmup, coverage=coverage)
     if tested == 0 and withheld:
         return refuse("block_runs",
                       f"— {withheld} of {len(symbols)} symbols are withheld "

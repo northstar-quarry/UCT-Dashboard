@@ -114,8 +114,10 @@ const EXPECT = {
   // lines on ideal plans) — this legacy drop of "add rsi" is left to PR2b's model items (accountingRemainder.test.js)
   droppedClause: null,
   deferredDrop: ['1 of 2 steps done, 1 not done.', 'Done: the rest of your request (above).', 'Not done: the change to Chart (QQQ) — That target is not on the workspace.'],
-  // the ideal plan (the RSI add runs as its follow-up): every step done; S3 — no "Not acted on" line on an ideal plan
-  idealModel: ['All 2 steps done.', 'Done: the first part of your request (above).', 'Done: the change to Chart (QQQ).'],
+  // the ideal plan (the RSI add runs as its follow-up): every step done; S3 — no "Not acted on" line on an ideal plan.
+  // (criterion F, owner 11-30) a DONE follow-up of the whole-message step is how UCT carried that request out, not a part the
+  // member asked for: one part, done, said by its receipts — no block (the transcript is off's, exactly)
+  idealModel: null,
 }
 // the aggregate sentences the block replaces under `on` (M1-D12) — never said twice
 const AGGREGATE = /^(?:All \d+ steps done\.|Done in \d+ steps|Done \d+ of \d+ steps, then stopped|Stopped at “|I stopped there, so I didn’t start)/

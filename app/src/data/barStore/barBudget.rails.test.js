@@ -291,18 +291,19 @@ describe('B9 the adapter and the mem cache drop an intraday slot before a daily 
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); _resetAdapterMemos(); memClear() })
   afterEach(() => { vi.useRealTimers(); _resetAdapterMemos(); memClear() })
 
-  it('adapter: the daily copy read FIRST outlives every newer intraday copy', () => {
-    _setAdapterMemoLimits({ maxEntries: 32, maxBars: 30_000 })
+  it('adapter: the daily copy read FIRST outlives every newer intraday slot', () => {
+    _setAdapterMemoLimits({ maxEntries: 3, maxBars: 30_000 })
     const reg = createRegistry({ ctx: () => ({ nowMs: NOW }) })
     const D = keyOf({ sym: 'BASE', tf: 'D' })
     reg.dispatch(D, full(5000, DAY, 1))
     legacyBars(reg.peek(D), 'D')
-    // four 15m keys of 9,000 bars each: their legacy copies (the store's rows carry rev/src/fin) need 36,000 > 30,000
+    // (2026-12-01) an intraday key's legacy rows are the store's own (no copy, no weight): four 15m slots over the
+    // three-slot cap drop an INTRADAY slot first, never the daily copy
     for (let i = 0; i < 4; i++) {
       const k = K15(SYMS[i])
       reg.dispatch(k, { type: 'rest-full', payload: { bars: rowsOf(9000, 900, 3) } })
       const s = reg.peek(k)
-      expect(legacyBars(s, '15')).not.toBe(s.bars)   // a copy: it weighs
+      expect(legacyBars(s, '15')).toBe(s.bars)   // the store's rows: weighs nothing
     }
     expect(_adapterMemoStats().legacy.keys).toContain(`${D}|D`)
     expect(_adapterMemoStats().legacy.bars).toBeLessThanOrEqual(30_000)

@@ -43,4 +43,15 @@ describe('StickyText', () => {
     expect(css).toMatch(/\.box\s*\{[^}]*text-decoration:\s*inherit;[^}]*text-decoration-color:\s*inherit;/)   // a hidden row's strike-through
     expect(css).toMatch(/\.box::after\s*\{[^}]*content:\s*attr\(data-sticky-shape\);[^}]*grid-area:\s*1 \/ 1;[^}]*visibility:\s*hidden;/)
   })
+  // (2026-12-01, owner: the MA legend's values sat a line below their labels) a bare text node is an AUTO-placed grid
+  // item, and auto-placement skips the cell the ::after holds: the value went to a second row. It must be an element
+  // placed in the SAME cell, carrying the strike-through.
+  it('the value is its own element in cell 1/1, never an auto-placed text node', () => {
+    const { container } = render(<StickyText k="r2|v">{'122.41'}</StickyText>)
+    const box = container.firstChild
+    expect([...box.childNodes].every(n => n.nodeType === 1)).toBe(true)
+    expect(box.firstChild.textContent).toBe('122.41')
+    const css = readFileSync(join(process.cwd(), 'src/components/chart/legend/StickyText.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.val\s*\{[^}]*grid-area:\s*1 \/ 1;[^}]*text-decoration:\s*inherit;/)
+  })
 })

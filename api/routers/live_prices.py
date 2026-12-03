@@ -16,11 +16,12 @@ simultaneous Massive fetches and exhaust the shared threadpool (the launch-day
 524 scenario). The valve + herd-collapse re-check keep that to a handful.
 """
 import hashlib
+import os
 import threading
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from api.middleware.auth_middleware import get_current_user
 from api.services.cache import TTLCache
@@ -651,9 +652,10 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # axis tag and the Regular-Hours view depend on it. Consumers that
             # want the live pre/post number read ext_price, gated on ext_session.
 
-        # Extended hours: swap in the chart-matching aggregate total. day.v is 0
-        # pre-market and RTH-only post-market, and min.av over-counts, so pre/post
-        # we use the summed intraday aggregate (per-ticker, cached + async-warmed).
+        # Extended hours: pre-market, day.v has not started and min.av over-counts, so the summed intraday aggregate
+        # (per-ticker, cached + async-warmed) is the volume. POST-market, day.v is NOT regular-hours-only: it grows with
+        # every post-market print and holds what the minute bars never carry (the closing cross, the official reports),
+        # so the larger of day.v and the aggregate is served (below; 2026-11-30, measured).
         # Only ACTIVE names reach here — degraded/weekend rows already `continue`d
         # to the last-session path above, so they never trigger a warm.
         if session != "regular":
@@ -670,6 +672,15 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
                 last = _EXVOL_LAST.get(ticker)
                 if last is not None and last[0] == _today:
                     volume = last[1]
+            # ⛔ POST-MARKET: the day's own number wins when it is larger (2026-11-30, measured). The summed intraday
+            # aggregate leaves out what the vendor's minute bars never carry (the closing cross, the official
+            # open/close reports, some Form T): NVDA 2026-11-30 summed 213 M against a day of 280.7 M. day.v is NOT
+            # regular-hours-only after the close: it grows with every post-market print (its gap to the summed
+            # minutes stayed 67.44 M from 16:06 to 17:35 ET). Pre-market keeps the aggregate (day.v has not started).
+            if session == "post_market":
+                day_v = int(day.get("v") or 0)
+                if day_v > (volume or 0):
+                    volume = day_v
 
         out[ticker] = {
             "price": round(float(price), 2),
@@ -752,6 +763,163 @@ def _error_answer(status_code: int, content: dict, response) -> JSONResponse:
 
 
 @router.get("/api/live-prices")
+async def live_prices_route(
+    tickers: str = Query(..., description="Comma-separated ticker symbols (max 250)"),
+    user: dict = Depends(get_current_user),
+    response: Response = None,
+    request: Request = None,
+):
+    """`get_live_prices` on its OWN thread lane (api/services/route_lanes.py, "live_prices").
+
+    ⭐ (2026-12-01) The body waits up to `_SEM_WAIT_S` (8 s) on the Massive valve while holding a worker thread. On
+    the shared default pool, the 50-member load test's polls held those tokens while every other sync route and
+    dependency queued behind them (64/64 borrowed, 327 waiting). On its own lane a poll that waits holds a
+    live-prices slot only. Server code keeps calling `get_live_prices` directly, unchanged."""
+    from api.services import route_lanes, web_roles
+    if web_roles.is_follower():
+        got = await route_lanes.run("live_prices", _follower_answer, tickers=tickers, response=response)
+        if got is route_lanes.HAND_OFF:
+            from api.services import web_follower_proxy
+            return web_follower_proxy.hand_off_response()
+        body, stale = got
+        if stale:
+            _schedule_leader_refresh(stale, request)
+        return body
+    return await route_lanes.run("live_prices", get_live_prices, tickers=tickers, user=user, response=response)
+
+
+def _share_fetched(fetched: dict) -> None:
+    """The LEADER publishes the rows it just fetched (and cached for `_CACHE_TTL`) to the container's shared quote
+    store, so a follower can answer the next polls of them (api/services/shared_quotes.py). Only a leader: in the
+    single process nobody else reads it. Never raises."""
+    if not fetched:
+        return
+    try:
+        from api.services import shared_quotes, web_roles
+        if web_roles.role() == "leader":
+            shared_quotes.put_many(fetched)
+    except Exception:
+        pass
+
+
+# THE GRACE (2026-12-01, measured on production). 14:00-17:40Z the leader answered 4,867 /api/live-prices polls (p95
+# 2.5 s) and the three followers 3,690 (p95 25 ms). A poll is a whole watchlist, answered here only when EVERY row is
+# within _CACHE_TTL; rows the leader fetched at different moments expire at different moments, so most polls of a long
+# list found one row just past 15 s and went to the GIL-bound leader. Now a row up to FOLLOWER_GRACE_S older is still
+# served, and the stale tickers are fetched on the leader BEHIND the answer (one background ask per set per
+# _REFRESH_DEDUP_S, at most _REFRESH_MAX_INFLIGHT at once), so the next poll finds them fresh. The leader still fetches
+# every price and runs every alert check. A row is never served older than _CACHE_TTL + FOLLOWER_GRACE_S.
+# LIVE_PRICES_FOLLOWER_GRACE_S=0 is the old rule.
+try:
+    FOLLOWER_GRACE_S = max(0.0, float(os.environ.get("LIVE_PRICES_FOLLOWER_GRACE_S", "5")))
+except (TypeError, ValueError):
+    FOLLOWER_GRACE_S = 5.0
+_REFRESH_DEDUP_S = 3.0
+_REFRESH_MAX_INFLIGHT = 4
+_REFRESH_RECENT: dict = {}
+_refresh_inflight = [0]
+_FORWARD_HEADERS = ("cookie", "authorization")
+
+
+def _schedule_leader_refresh(stale: list, request) -> None:
+    """Ask the leader, in the background, for the `stale` tickers (it fetches, publishes, runs the alert check).
+    Deduplicated per set; no identity (no request) = nothing asked. Never raises."""
+    try:
+        if not stale or request is None:
+            return
+        key = ",".join(sorted(stale))
+        now = time.monotonic()
+        last = _REFRESH_RECENT.get(key)
+        if last is not None and now - last < _REFRESH_DEDUP_S:
+            return
+        if len(_REFRESH_RECENT) > 2048:
+            _REFRESH_RECENT.clear()
+        headers = {k: request.headers.get(k) for k in _FORWARD_HEADERS if request.headers.get(k)}
+        if not headers:
+            return
+        if _start_refresh_task(sorted(stale), headers):
+            _REFRESH_RECENT[key] = now
+    except Exception:  # noqa: BLE001 - the member already has the answer
+        pass
+
+
+def _start_refresh_task(tickers: list, headers: dict) -> bool:
+    import asyncio
+    if _refresh_inflight[0] >= _REFRESH_MAX_INFLIGHT:
+        return False
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    _refresh_inflight[0] += 1
+
+    async def run():
+        try:
+            await _refresh_on_leader(tickers, headers)
+        finally:
+            _refresh_inflight[0] -= 1
+    loop.create_task(run())
+    return True
+
+
+async def _refresh_on_leader(tickers: list, headers: dict) -> None:
+    """One loopback GET of the leader's /api/live-prices for `tickers` (its token, the member's own identity). The
+    answer is discarded: the leader's fetch publishes the rows to the shared store. Never raises."""
+    try:
+        from api.services import web_follower_proxy, web_roles
+        h = dict(headers)
+        h[web_roles.TOKEN_HEADER.decode()] = web_roles.leader_token()
+        h["x-web-hop"] = "follower-refresh-%d" % os.getpid()
+        url = f"http://127.0.0.1:{web_roles.LEADER_PORT}/api/live-prices?tickers={','.join(tickers)}"
+        await web_follower_proxy._client().get(url, headers=h, timeout=10.0)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _follower_answer(tickers: str, response: Response = None):
+    """(rows, stale tickers) for a follower, or route_lanes.HAND_OFF (see live_prices_follower)."""
+    from api.services import route_lanes, shared_quotes
+    raw_list = [t.strip().upper() for t in (tickers or "").split(",") if t.strip()]
+    if not raw_list or len(raw_list) > _MAX_TICKERS:
+        return route_lanes.HAND_OFF
+    unique = list(dict.fromkeys(raw_list))
+    from api.services import breadth_symbols as _breadth_syms
+    if any(_breadth_syms.is_breadth_symbol(t) for t in unique):
+        return route_lanes.HAND_OFF
+    got = shared_quotes.get_fresh_aged(unique, _CACHE_TTL + FOLLOWER_GRACE_S)
+    if got is None:
+        return route_lanes.HAND_OFF
+    rows, ages = got
+    if response is not None:
+        from api.routers.auth import set_kill_cookies_when_killed
+        set_kill_cookies_when_killed(response)
+        response.headers["Cache-Control"] = "no-store"
+    return rows, [tk for tk in unique if ages.get(tk, 0) > _CACHE_TTL]
+
+
+def live_prices_follower(tickers: str, response: Response = None):
+    """A FOLLOWER's answer to a poll: ONLY when every ticker has a row the leader fetched within `_CACHE_TTL`, the
+    same rows the leader's per-ticker cache holds, in the same order, with the same kill cookies and no-store. Anything
+    else is the leader's (route_lanes.HAND_OFF): a bad request (its 400s), a breadth pseudo-ticker (a cache only the
+    leader warms), a missing or stale row (the leader fetches, publishes and runs the alert check)."""
+    from api.services import route_lanes, shared_quotes
+    raw_list = [t.strip().upper() for t in (tickers or "").split(",") if t.strip()]
+    if not raw_list or len(raw_list) > _MAX_TICKERS:
+        return route_lanes.HAND_OFF
+    unique = list(dict.fromkeys(raw_list))
+    from api.services import breadth_symbols as _breadth_syms
+    if any(_breadth_syms.is_breadth_symbol(t) for t in unique):
+        return route_lanes.HAND_OFF
+    rows = shared_quotes.get_fresh(unique, _CACHE_TTL)
+    if rows is None:
+        return route_lanes.HAND_OFF
+    if response is not None:
+        from api.routers.auth import set_kill_cookies_when_killed
+        set_kill_cookies_when_killed(response)
+        response.headers["Cache-Control"] = "no-store"
+    return rows
+
+
 def get_live_prices(
     tickers: str = Query(..., description="Comma-separated ticker symbols (max 250)"),
     user: dict = Depends(get_current_user),
@@ -852,6 +1020,7 @@ def get_live_prices(
                         for tk, val in fetched.items():
                             cache.set(_px_key(tk), val, ttl=_CACHE_TTL)
                             result[tk] = val
+                        _share_fetched(fetched)
                 # if not acquired within the wait: serve whatever the cache gave
                 # us rather than piling another call onto a saturated upstream.
             finally:

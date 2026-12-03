@@ -160,6 +160,7 @@
     "stock.uct20List",
     "stock.uctRating",
     "stock.volumeFootprint",
-    "stock.yearlyHighsLows"
+    "stock.yearlyHighsLows",
+    "study.run"
   ]
 }

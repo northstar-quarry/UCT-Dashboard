@@ -631,7 +631,8 @@ describe('the manifest', () => {
     // U-BUILTIN B3 (2026-11-19) 94 -> 95: `asin`, Pine's `math.asin` (pointwise, acos's twin).
     // e95 unit 2 (2026-11-22) 95 -> 97: `vwapAnchor` and `vwapAnchorDev`, Pine's anchored `ta.vwap`.
     // e95 unit 2b (2026-11-22) 97 -> 98: `refusedArm`, the leaf a knob arm the translator refused stands as.
-    expect(Object.keys(TABLE.functions)).toHaveLength(98)
+    // E1 (2026-12-02) 98 -> 101: `cummax`, `cummin`, `cumSince`, the window-free running extremes and anchored total.
+    expect(Object.keys(TABLE.functions)).toHaveLength(101)
     // ⭐ THE FOURTH SECTION (Phase E Task 1). Counted SEPARATELY from the three
     // above, not folded into one total: 48 is the BAR vocabulary a corpus case
     // can exercise against 579 bars, and 54 is the per-symbol vocabulary that
@@ -766,7 +767,8 @@ describe('the manifest', () => {
     // U-BUILTIN B3 (2026-11-19) 148 -> 149: `asin`.
     // e95 unit 2 (2026-11-22) 149 -> 151: `vwapAnchor`, `vwapAnchorDev`.
     // e95 unit 2b (2026-11-22) 151 -> 152: `refusedArm`.
-    expect(bar.size).toBe(152)
+    // E1 (2026-12-02) 152 -> 155: `cummax`, `cummin`, `cumSince`.
+    expect(bar.size).toBe(155)
     const declared = new Set([...bar, ...Object.keys(TABLE.scalars)])
     // ⭐ 276 -> 287 (2026-11-06, UCT RS Phase 2a units 2a-01 and 2a-07): the bar half
     // is untouched at 138; the scalar half went 138 -> 139 (`base_pivot_px`) -> 149
@@ -777,7 +779,8 @@ describe('the manifest', () => {
     // ⭐ 290 -> 297 (2026-11-17): the bar half 141 -> 148 (the regular session's seven); 148 + 149 = 297.
     // ⭐ 298 -> 300 (2026-11-22, e95 unit 2): the bar half 149 -> 151 (`vwapAnchor`, `vwapAnchorDev`); 151 + 149 = 300.
     // ⭐ 300 -> 301 (2026-11-22, e95 unit 2b): the bar half 151 -> 152 (`refusedArm`); 152 + 149 = 301.
-    expect(declared.size).toBe(301)
+    // E1 (2026-12-02) 301 -> 304: the bar half 152 -> 155; 155 + 149 = 304.
+    expect(declared.size).toBe(304)
     // ⭐ +1 more: `mfiPine` (#241), merged beside the four clock columns at integration.
     // +1 more: `periodseconds` (#246), the chart's bar length, merged at integration.
     // ⚠️ `tableVersion` WENT 1 -> 2 ON 2026-08-26, AND THE CRITERION IN THIS

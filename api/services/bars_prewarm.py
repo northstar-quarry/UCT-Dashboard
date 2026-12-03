@@ -714,62 +714,13 @@ def run_prewarmer_supervised():
 
 
 def _collect_watchlist_and_tag_tickers() -> set:
-    """Every symbol a member is actually tracking: distinct, upper-cased `sym`
-    across auth.db's `watchlist_items` and `ticker_tags`.
-
-    X24, found 2026-08-26 and live for as long as this code has existed: this
-    imported `auth_db.get_db_path`, a name that has NEVER existed there (the
-    module's only public door is `get_connection`; the path lives in a private
-    `_DB_PATH`). The resulting ImportError was swallowed by a bare
-    `except Exception: pass` wrapped around the WHOLE block, so the worker
-    prewarm ring never once read a watchlist or a ticker tag -- charts for the
-    symbols members actually watch have been colder than intended, silently.
-
-    ⛔ AND IT WAS NEVER ONE FILE. An AST sweep of `api/` for names imported
-    from `auth_db` that do not exist found THREE, in three spellings, so a grep
-    for any one of them finds at most two:
-        bars_prewarm.py      `from ... import get_db_path`   (this file)
-        deep_history_warm.py `from ... import get_db_path`
-        call_recap_warmer.py `auth_db.get_conn`
-    The rail that makes the class impossible is `tests/test_auth_db_names_are_real.py`,
-    which derives the question from the module rather than from a name.
-
-    `get_connection()` is the knowing side: fresh connection per call,
-    `row_factory=sqlite3.Row`, both PRAGMAs already decided there. Its
-    `timeout=3` was tuned for auth.db's spot on the UNIVERSAL REQUEST path
-    (2026-07-01 524-outage hardening); this runs on the WORKER, once per
-    prewarm cycle, never under per-request load, so inheriting 3s is generous
-    and safe -- but it is someone else's number, tuned for a different reason.
-
-    A dead import/attribute/name here is a PROGRAMMING ERROR -- literally how
-    X24 hid -- and is logged loudly. A missing table or a momentarily-locked
-    auth.db is a RUNTIME CONDITION (auth.db lives on another service's volume)
-    and stays swallowed quietly: the prewarm loop must never crash the worker
-    over it.
-    """
-    out: set = set()
-    try:
-        from api.services.auth_db import get_connection
-        db = get_connection()
-    except (ImportError, AttributeError, NameError, TypeError):
-        _log.exception("[prewarm] auth.db door is broken -- watchlists NOT read")
-        return out
-    except Exception as exc:                                       # noqa: BLE001
-        _log.debug("[prewarm] auth.db unavailable: %s", exc)
-        return out
-    try:
-        for tbl, col in (("watchlist_items", "sym"), ("ticker_tags", "sym")):
-            try:
-                for (sym,) in db.execute(f"SELECT DISTINCT {col} FROM {tbl}"):
-                    # ⛔ never an economic series (`ECON:*`, served by /api/econ, no bars
-                    # exist) -- same rule as api.routers.bars.is_econ_symbol
-                    if sym and not sym.strip().upper().startswith("ECON:"):
-                        out.add(sym.upper().strip())
-            except Exception as exc:                               # noqa: BLE001
-                _log.debug("[prewarm] %s unreadable: %s", tbl, exc)
-    finally:
-        db.close()
-    return out
+    """Every symbol a member is actually tracking (watchlists + ticker tags), from the ONE source for this process
+    (`api/services/member_list.py`, 2026-12-01): web reads its live auth.db; the WORKER, whose auth.db is a stale copy,
+    reads the list web publishes to R2 (a loud fallback to its own auth.db only when R2 cannot answer). The X24 history
+    (a dead `auth_db` import swallowed for months) lives with the reader there, and
+    `tests/test_auth_db_names_are_real.py` still guards it."""
+    from api.services import member_list
+    return member_list.member_symbols()
 
 
 def _partition_reference_universe(rows, *, instant_enabled: bool):
@@ -869,7 +820,8 @@ def run_prewarmer_forever():
                     if sym: tickers.add(sym.upper())
     except Exception:
         pass
-    tickers.update(_collect_watchlist_and_tag_tickers())
+    _members = _collect_watchlist_and_tag_tickers()
+    tickers.update(_members)
     # Snapshot the ACTIVE set (what users actually navigate from: priority
     # + wire/UCT20/candidates/earnings + watchlists + tags) BEFORE the
     # cap_universe bulk-add. Heavy intraday warming is scoped to this set
@@ -877,6 +829,8 @@ def run_prewarmer_forever():
     # cap_universe long tail still gets light Daily/Weekly/Monthly + the
     # on-demand-correct Part-1 path — just not proactive 5-TF intraday.
     _active = set(tickers)
+    # (2026-12-01) bars-api's 1m seed list is pushed by `bars_m1_seed_push._web_loop` alone (one source, relevance
+    # order): a second push from here overwrote it with an alphabetical one.
     try:
         cap_path = os.path.join(os.path.dirname(__file__), "..", "data", "cap_universe.json")
         if os.path.exists(cap_path):

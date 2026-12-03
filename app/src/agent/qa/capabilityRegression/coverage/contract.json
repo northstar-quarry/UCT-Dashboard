@@ -1016,6 +1016,19 @@
    ],
    "fast": false
   },
+  "drawing.duplicateTo": {
+   "domain": "drawing",
+   "group": "drawings",
+   "target": "drawing",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false
+  },
   "drawing.favoriteTool": {
    "domain": "drawing",
    "group": "drawingExtras",
@@ -3344,6 +3357,34 @@
    "query": true,
    "surfaces": [
     "*"
+   ],
+   "fast": false
+  },
+  "study.catalog": {
+   "domain": "study",
+   "group": null,
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "charts",
+    "terminal"
+   ],
+   "fast": false
+  },
+  "study.run": {
+   "domain": "study",
+   "group": null,
+   "target": "market",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "charts",
+    "terminal"
    ],
    "fast": false
   },

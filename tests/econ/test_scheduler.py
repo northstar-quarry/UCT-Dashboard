@@ -169,7 +169,9 @@ def test_weekly_reconcile_bounded_history_pull(tmp_path, keyed):
     assert sc.due(NOW0 + 86400) == []
     j = sc.due(NOW0 + sch.RECONCILE_EVERY_S)
     assert j and (j[0].mode, j[0].purpose) == ("history", "reconcile")
-    assert j[0].start.year == 2026 - sch.RECONCILE_YEARS
+    # USCPI is seasonal_factor_revision (5 years): newest 2026-08 -> the window admits 2021-09.. ; the reconcile
+    # asks for exactly that, never for periods the window calls history (econ/revisions-vintage)
+    assert j[0].start.isoformat() == "2021-09-01"
     # never while a live window is open for the same adapter
     assert all(x.purpose == "live" for x in sc.due(CPI_OCT + 5))
 

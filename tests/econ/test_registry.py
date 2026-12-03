@@ -361,7 +361,7 @@ def test_fred_source_is_an_error_even_green_cleared():
     ents = _base()
     ents[0]["source"] = {**ents[0]["source"], "agency": "Federal Reserve Bank of St. Louis (FRED)", "adapter": "bls"}
     _assert_fires(ents, "FRED/ALFRED source on a non-excluded series")
-    _assert_fires(ents, "FRED/ALFRED is never a production source")
+    _assert_fires(ents, "FRED/ALFRED is never a registry source")   # rule 1 as restated 2026-11-30
 
 
 def test_enabled_weekly_needs_anchor():

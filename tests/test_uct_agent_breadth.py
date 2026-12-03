@@ -233,7 +233,8 @@ def test_MIRROR_the_servers_local_only_set_is_every_localOnly_capability():
     # peers.related
     # Terminal data wave 16: the four capabilities over the isolated kinds options.volatility / filings.search /
     # filings.blackline / fundamentals.history
-    assert found == set(turn.LOCAL_ONLY_ACTIONS) == {"breadth.show", "breadth.history", "history.afterEvent", "journal.reviewTrades",
+    # Research S4-3: study.run (the study's member answer; the model reads only study.forward's view)
+    assert found == set(turn.LOCAL_ONLY_ACTIONS) == {"study.run", "breadth.show", "breadth.history", "history.afterEvent", "journal.reviewTrades",
                                                      "news.movers", "rs.compare", "stock.analystActions", "stock.sessionHighsLows",
                                                      "stock.longRunLeaders", "stock.darkPoolLevels", "stock.yearlyHighsLows",
                                                      "stock.themeRotation", "stock.confluenceBoard", "stock.expectedMove",

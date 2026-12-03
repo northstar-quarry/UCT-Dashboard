@@ -81,6 +81,99 @@ async def orphan_watch(port: int, orphan_s: float = ORPHAN_S, check_s: float = O
             return
 
 
+#: ⭐ (review of #3466, F1) the follower's answer to /api/health must not hide a dead or GIL-stuck leader. A BACKGROUND
+#: task (never the request path) GETs the leader's /api/health on its loopback port every LEADER_PING_S and keeps what
+#: it saw here; the follower's health reports it as `leader {ok, last_ok_age_s, rtt_ms}` (ok turns false once the last
+#: good answer is older than LEADER_STALE_S) and carries the leader's own `boot` / `bg_lane` with their age (F2).
+LEADER_PING_S = float(os.environ.get("WEB_FOLLOWER_LEADER_PING_S", "3") or 3)
+LEADER_PING_TIMEOUT_S = 2.0
+LEADER_STALE_S = float(os.environ.get("WEB_FOLLOWER_LEADER_STALE_S", "10") or 10)
+LEADER_STATE: dict = {"last_ok_mono": None, "rtt_ms": None, "body": None, "body_mono": None, "pings": 0, "fails": 0}
+
+
+def _dechunk(body: bytes) -> bytes:
+    out, rest = b"", body
+    while rest:
+        size_line, _, rest = rest.partition(b"\r\n")
+        n = int(size_line.split(b";")[0] or b"0", 16)
+        if n == 0:
+            break
+        out, rest = out + rest[:n], rest[n + 2:]
+    return out
+
+
+async def leader_health(port: int, timeout: float = LEADER_PING_TIMEOUT_S):
+    """(status, parsed JSON body or None, rtt ms) of one loopback GET of the leader's /api/health; (None, None, None)
+    when it could not be had within `timeout`."""
+    import json as _json
+    t0 = time.perf_counter()
+    try:
+        reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), timeout)
+    except (OSError, asyncio.TimeoutError):
+        return None, None, None
+    try:
+        from api.services import web_roles
+        writer.write(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                     + web_roles.TOKEN_HEADER + b": " + web_roles.leader_token().encode() + b"\r\n\r\n")
+        await writer.drain()
+        raw = await asyncio.wait_for(reader.read(), timeout)
+        rtt = (time.perf_counter() - t0) * 1000.0
+        head, _, body = raw.partition(b"\r\n\r\n")
+        status = int(head.split(b" ")[1]) if head.startswith(b"HTTP/") else None
+        if b"transfer-encoding: chunked" in head.lower():
+            body = _dechunk(body)
+        try:
+            parsed = _json.loads(body.decode("utf-8")) if body else None
+        except ValueError:
+            parsed = None
+        return status, parsed, rtt
+    except (OSError, asyncio.TimeoutError, IndexError, ValueError):
+        return None, None, None
+    finally:
+        try:
+            writer.close()
+        except Exception:                                   # noqa: BLE001
+            pass
+
+
+async def leader_ping_once(port: int) -> None:
+    status, body, rtt = await leader_health(port)
+    LEADER_STATE["pings"] += 1
+    if status == 200:
+        now = time.monotonic()
+        LEADER_STATE.update(last_ok_mono=now, rtt_ms=round(rtt, 1))
+        if isinstance(body, dict):
+            LEADER_STATE.update(body=body, body_mono=now)
+    else:
+        LEADER_STATE["fails"] += 1
+
+
+async def leader_ping(port: int, every_s: float = LEADER_PING_S) -> None:
+    """The background half of F1: keep LEADER_STATE current."""
+    while True:
+        await leader_ping_once(port)
+        await asyncio.sleep(every_s)
+
+
+def leader_view(now: float | None = None) -> dict:
+    """What this follower last saw of its leader: {ok, last_ok_age_s, rtt_ms}. ok = a 200 within LEADER_STALE_S."""
+    now = time.monotonic() if now is None else now
+    last = LEADER_STATE["last_ok_mono"]
+    age = None if last is None else round(now - last, 1)
+    return {"ok": age is not None and age <= LEADER_STALE_S, "last_ok_age_s": age, "rtt_ms": LEADER_STATE["rtt_ms"]}
+
+
+def leader_values(keys=("boot", "bg_lane")) -> dict:
+    """The leader's own last-known values for its leader-only health fields, and how old they are (F2)."""
+    body, at = LEADER_STATE["body"], LEADER_STATE["body_mono"]
+    if not isinstance(body, dict) or at is None:
+        return {}
+    out = {k: body[k] for k in keys if k in body}
+    if out:
+        out["leader_values_age_s"] = round(time.monotonic() - at, 1)
+    return out
+
+
 _tasks: list = []
 
 
@@ -90,7 +183,7 @@ async def startup() -> None:
         from api.services import cache_snapshot
         from api.services.cache import cache as _shared_cache
         if cache_snapshot.enabled():
-            cs = cache_snapshot.restore(_shared_cache)
+            cs = cache_snapshot.restore(_shared_cache, priority=False)   # bodies a follower never serves (#3476 F2)
             print(f"[web-follower] cache snapshot restored: {cs['restored']}/{cs['found']} entries "
                   f"(age {cs['age_seconds']}s)", flush=True)
     except Exception as e:                                  # noqa: BLE001 - a cold follower is still correct
@@ -112,6 +205,8 @@ async def startup() -> None:
               f"allowlisted GET routes here, everything else to 127.0.0.1:{web_roles.LEADER_PORT}", flush=True)
     _tasks.append(asyncio.get_running_loop().create_task(orphan_watch(web_roles.LEADER_PORT),
                                                          name="web-follower-orphan-watch"))
+    _tasks.append(asyncio.get_running_loop().create_task(leader_ping(web_roles.LEADER_PORT),
+                                                         name="web-follower-leader-ping"))
 
 
 async def shutdown() -> None:

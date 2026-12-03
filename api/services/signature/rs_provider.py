@@ -51,6 +51,34 @@ logger = logging.getLogger(__name__)
 # ``cache``. The cache-key build and lookup are in ``total`` and in no stage.
 _TIMING = threading.local()
 
+# ⭐ (2026-12-01) PEEK MODE, for a web FOLLOWER (api/routers/signature.py `server_columns_follower`): inside
+# `peek_only()` an ask is answered ONLY from an answer already built (this process's memory, then `rs_store`, the
+# store every process reads), through exactly the leader's `_rs_kept` and its TTL / age bounds; anything that would
+# compute raises `PeekMiss` instead, and the follower hands the WHOLE request to the leader. A follower therefore
+# never computes, and never answers a partial set.
+_PEEK = threading.local()
+
+
+class PeekMiss(Exception):
+    """Raised in peek mode where an answer would have to be built."""
+
+
+class peek_only:
+    """Context manager: peek mode on this thread for its duration."""
+
+    def __enter__(self):
+        self._was = getattr(_PEEK, "on", False)
+        _PEEK.on = True
+        return self
+
+    def __exit__(self, *exc):
+        _PEEK.on = self._was
+        return False
+
+
+def in_peek() -> bool:
+    return bool(getattr(_PEEK, "on", False))
+
 
 def timing_reset() -> None:
     """Forget this thread's last record (the route calls it before serving)."""
@@ -2085,6 +2113,8 @@ def _rs_kept(ck, intraday: bool):
     except Exception:                                  # noqa: BLE001 — the store answers None, never raises; belt and braces
         kept = None
     if kept is None:
+        if in_peek():
+            raise PeekMiss(ck)
         return None, None
     envelope, left = kept
     try:

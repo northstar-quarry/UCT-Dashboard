@@ -15,7 +15,13 @@ describe('the house set', () => {
     // the previous week's high and low, and inside / outside bars: nothing in them is a quantity
     expect(counts.previous_week_high_low).toBe(0)
     expect(counts.inside_outside_bars).toBe(0)
-    expect(Object.values(counts).filter((n) => n > 0)).toHaveLength(items.length - 2)
+    // ⭐ (2026-11-30, starter L14) a JavaScript document has no formula to read a setting from: its settings are the
+    // program's own inputs, and the flat-base box declares none
+    expect(counts.flat_base_box).toBe(0)
+    // ⭐ (2026-12-01) EPS and Sales Growth (4Q) reads the company's own figures: its only numbers were the eight year-ago
+    // sign guards (a zero or a loss shows no value), which are not settings (`fixedZero`)
+    expect(counts.eps_sales_growth_4q).toBe(0)
+    expect(Object.values(counts).filter((n) => n > 0)).toHaveLength(items.length - 4)
     // (2026-11-29, A2) the RS line's version 2 adds its 52-week high: two lengths, 21 and 252
     expect(counts).toMatchObject({ distribution_day_count: 2, relative_strength_vs_spy: 2, follow_through_day: 4, flat_base: 8 })
   })

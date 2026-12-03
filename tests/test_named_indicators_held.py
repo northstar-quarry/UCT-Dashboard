@@ -25,6 +25,7 @@ import pathlib
 
 import pytest
 
+from api.services import chart_twins
 from api.services import definition_concierge as dc
 from api.services import named_indicators as ni
 from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
@@ -36,7 +37,17 @@ S = lambda n: {"type": "series", "name": n}  # noqa: E731
 CHART = {"sym": "NVDA", "tf": "D"}
 HELD = {e["id"]: e for e in ni.held_names()}
 UNCHECKED = "named:unchecked"
-VOLUME_RULE = op(">", S("volume"), call("highest", S("volume"), num(10)))
+# (2026-12-02 variety set) the 10 days BEFORE this bar: volume > highest(volume, 10) holds this bar's own volume and
+# never fires (`check_breakout_windows`)
+VOLUME_RULE = op(">", S("volume"), {"type": "offset", "value": 1, "args": [call("highest", S("volume"), num(10))]})
+
+
+@pytest.fixture(autouse=True)
+def ttm_as_a_plain_held_name(monkeypatch):
+    """⭐⭐ (2026-12-01, capability sweep S049) TTM Squeeze is READ AS the checked Squeeze Momentum Indicator now
+    (``checked_as``: tests/test_door_capability_sweep_dec1_b.py). It is still the one held name with no built-in and no
+    script form, so these tests use it, without that pointer, as the held mechanism's own example."""
+    monkeypatch.delitem(HELD["ttm_squeeze"], "checked_as", raising=False)
 
 
 def create(tree, key="rule", name="My rule"):
@@ -55,8 +66,10 @@ def test_the_held_names_and_what_each_carries():
     # and (2026-11-19) every built-in on the Indicators list that nothing else answers by name: `builtin_*`
     # (tests/test_built_in_names_census.py holds which, and why each)
     assert {i for i in HELD if not i.startswith("builtin_")} == {
-        "ttm_squeeze", "mansfield_relative_strength", "rs_rating", "rs_phases", "schaff_trend_cycle",
+        "ttm_squeeze", "mansfield_relative_strength", "rs_rating", "rs_phases",
         "session_vwap_bands", "heikin_ashi"}
+    # (2026-11-30) the Schaff Trend Cycle is a checked library entry now (tests/test_named_indicators_values.py)
+    assert "schaff_trend_cycle" in {e["id"] for e in ni.entries()}
     assert all(ni.built_in(HELD[i]) is not None for i in HELD if i.startswith("builtin_"))
     built = {e["id"] for e in ni.entries()}
     built_aliases = {a for e in ni.entries() for a in e["aliases"]}
@@ -108,22 +121,78 @@ def test_a_held_name_alone_is_refused_by_name_before_any_call(conv, clean_env, m
     assert "(for example: " in r["reason"]
 
 
-@pytest.mark.parametrize("message", ["Add the Mansfield Relative Strength", "mansfield relative performance"])
+@pytest.mark.parametrize("message", ["Add the RS Rating", "uct rs rating"])
 def test_a_held_name_that_is_a_built_in_says_so(conv, clean_env, model, message):
-    """Mansfield Relative Strength is one of UCT's own indicators (`rsMansfield`): named alone, it is
-    answered with no assistant call, and a browser that did not say it can add it is told where to
-    look (the offer itself is tests/test_named_built_ins.py)."""
+    """RS Rating is one of UCT's own indicators (`rsRating`): named alone, it is answered with no assistant
+    call, and a browser that did not say it can add it is told where to look (the offer itself is
+    tests/test_named_built_ins.py)."""
     client = model([])
     r = conv.converse(message, user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is False and r["gate"] == conv.NAMED_BUILT_IN_GATE and client.calls == [], r
-    assert r["reason"] == ni.way_forward(HELD["mansfield_relative_strength"]) == (
-        "Mansfield Relative Strength is one of UCT's own indicators (UCT Mansfield RS), not a formula this window "
-        "builds. Look for UCT Mansfield RS in the Indicators list.")
+    assert r["reason"] == ni.way_forward(HELD["rs_rating"])
+
+
+MANSFIELD = chart_twins.TWINS["mansfield"]
+
+
+@pytest.mark.parametrize("message", ["Add the Mansfield Relative Strength", "mansfield relative performance",
+                                     "Add UCT Mansfield RS in a pane"])
+def test_mansfield_is_no_longer_held_a_request_for_it_builds_the_house_definition(conv, clean_env, model, message):
+    """⭐ 2026-11-30 -- the hold is lifted: Mansfield RS has ONE house definition, the Screener column's chart twin
+    (`chart_twins.TWINS["mansfield"]`, proved equal to the column by tests/test_chart_twins_parity.py). Named alone, the
+    turn goes on with THAT formula handed to the assistant, and the patch that holds it (reading SPY, which the member
+    never typed: the definition names it) passes the door."""
+    e = HELD["mansfield_relative_strength"]
+    assert ni.house_term(e) == "mansfield"
+    got = conv.understand_turn(message, CHART)
+    assert got["refusal"] is None and got["named"] == [] and got["own_words"] == [], got["refusal"]
+    (term,) = [t for t in got["notes"]["matched_terms"] if t.get("chart_formula")]
+    assert term["entry"] == "mansfield" and term["chart_formula"] == dc.formula_for(MANSFIELD)
+    assert got["house_built_in"] is e
+    client = model([emits(env(0, [create(MANSFIELD, "mansfield", "Mansfield RS")], reply="Built Mansfield RS."))])
+    r = conv.converse(message, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and r.get("disposition") == "change" and len(client.calls) == 1, r
+    sent = client.calls[0]["messages"][0]["content"]
+    sent = sent if isinstance(sent, str) else json.dumps(sent)
+    assert dc.formula_for(MANSFIELD) in sent.replace("\\u0027", "'"), sent[sent.find("matched_terms"):][:1500]
+    assert r["envelope"]["ops"][0]["outputs"][0]["tree"] == MANSFIELD
+
+
+def test_CONTROL_mansfield_reading_another_benchmark_is_still_refused(conv, clean_env, model):
+    """The house definition names SPY, and only SPY: the same formula over a symbol nobody asked for is refused."""
+    other = json.loads(json.dumps(MANSFIELD).replace('"SPY"', '"QQQ"'))
+    model([emits(env(0, [create(other, "mansfield", "Mansfield RS")], reply="Built."))] * 3)
+    r = conv.converse("Add the Mansfield Relative Strength", user_id="u2", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False, r
+
+
+def test_CONTROL_a_held_name_without_a_house_term_is_still_held(conv):
+    assert ni.house_term(HELD["ttm_squeeze"]) is None and ni.house_term(HELD["rs_rating"]) is None
+    assert ni.house_term({"house_term": "no_such_column"}) is None
+    got = conv.understand_turn("Add the TTM Squeeze", CHART)
+    assert got["refusal"]["gate"] == UNCHECKED
+
+
+def test_the_held_answer_for_mansfield_is_derived_from_the_house_definition():
+    """What a member is told about the name (`describe`, the example in the way forward) states the twin's own numbers:
+    its benchmark and its length, read from the twin and its column."""
+    from api.services.screener import rs_columns
+    e = HELD["mansfield_relative_strength"]
+    assert chart_twins.RS_BENCHMARK in e["describe"] and f"{rs_columns.MANSFIELD_LENGTH}-day" in e["describe"]
+    assert MANSFIELD == chart_twins._mansfield(rs_columns.MANSFIELD_LENGTH)
 
 
 def test_every_held_alias_is_refused_however_it_is_capitalised(conv):
     named_a_publisher = []
     for e in ni.held_names():
+        if ni.house_term(e) is not None:
+            # (2026-11-30) not held: every alias reaches the house term instead (below)
+            for alias in e["aliases"]:
+                for words in (alias, alias.title(), alias.upper()):
+                    got = conv.understand_turn(f"add the {words}", CHART)
+                    assert got["refusal"] is None and got.get("house_built_in") is e, words
+                    assert ni.house_term(e) in [t["name"] for t in got["terms"]], words
+            continue
         for alias in e["aliases"]:
             for words in (alias, alias.title(), alias.upper()):
                 said = f"add the {words}"
@@ -191,12 +260,25 @@ def test_a_question_about_a_held_name_is_discussed_and_cannot_come_back_as_a_cha
 # ═══ 2. the name plus the member's own description ═══════════════════════════
 
 DESCRIBED = [
-    "Mansfield relative strength versus SPY over 52 weeks",
     "TTM Squeeze: the bollinger bands inside the keltner channels over 20 bars",
     "ttm squeeze: bollinger bands inside the keltner channels",
     "ttm squeeze when volume is above the highest volume in 10 days",
+]
+#: (2026-11-30) Mansfield RS described beside its name: no longer the member's own words against no formula, but the
+#: house term with their numbers (the term's rule: keep the house shape with their number, or build their rule and
+#: say how it differs).
+HOUSE_DESCRIBED = [
+    "Mansfield relative strength versus SPY over 52 weeks",
     "mansfield relative strength, the price divided by SPY as a percent above its 200-day average",
 ]
+
+
+@pytest.mark.parametrize("message", HOUSE_DESCRIBED)
+def test_mansfield_described_beside_its_name_is_the_house_term_with_the_members_numbers(conv, message):
+    got = conv.understand_turn(message, CHART)
+    assert got["refusal"] is None and got["own_words"] == [] and got["named"] == []
+    (term,) = [t for t in got["notes"]["matched_terms"] if t.get("chart_formula")]
+    assert term["entry"] == "mansfield" and "the member's number" in term["rule"] and "THEIR rule" in term["rule"]
 NOT_DESCRIBED = [
     "Add the TTM Squeeze", "add a ttm squeeze marker in a lower pane", "ttm squeeze on NVDA",
     "show me the ttm squeeze please", "a ttm squeeze scanner", "ttm squeeze in green",
@@ -409,7 +491,7 @@ def test_the_pieces_of_the_rule():
     assert foreign("Volume Oscillator") == []                             # the product's own vocabulary
     assert foreign("Add Bollinger Bands") == []                           # an opener is no part of a name, wherever it stands
     assert dc.NAME_MAX_WORDS == 4
-    assert {"add", "show", "plot"} <= dc._SENTENCE_OPENERS and "klinger" not in dc._SENTENCE_OPENERS
+    assert {"add", "show", "plot"} <= dc._SENTENCE_OPENERS and "mesa" not in dc._SENTENCE_OPENERS
     assert not (dc._SENTENCE_OPENERS & {"oscillator", "average", "index", "bands"})   # never a word a name is made of
     vocabulary = dc._lexicon_vocabulary(lex)
     assert dc._lexicon_vocabulary(lex) is vocabulary and len(vocabulary) > 200

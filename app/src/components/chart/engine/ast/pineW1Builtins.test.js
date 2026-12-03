@@ -16,7 +16,7 @@ import process from 'node:process'
 import { translatePine, BUILTIN_CALL_TREE } from './pine'
 import { parseFormula } from './parse'
 import { interpret } from './interpret'
-import { checkBudget, DEFAULT_BUDGET } from './budget'
+import { checkBudget, DEFAULT_BUDGET, LOOKBACK_CAP, LOOKBACK_CLASS } from './budget'
 import { buildRuntimeIr } from './pineRuntimeFrontend.js'
 
 const REPO = path.resolve(process.cwd(), '..')
@@ -408,7 +408,7 @@ describe('ta.cog — REFERENCE: TradingView\'s pine_cog, -Σ source[i]·(i+1) / 
     expect(refusalOf(V6('plot(ta.cog(close, 10))'))).toBeNull()
   })
   it('every cap is the budget\'s: a source reaching back past the lookback cap is refused the same way', () => {
-    const cap = DEFAULT_BUDGET.maxLookback
+    const cap = LOOKBACK_CAP[LOOKBACK_CLASS.REACH]   // E1b: `ta.cog` of an sma is the REACH class
     const r = refusalOf(V6(`plot(ta.cog(ta.sma(close, ${cap + 50}), 5))`), pane)
     expect(r && r.guard).toBe('pine:budget')
     expect(r.message).toMatch(new RegExp(`exceeds the lookback budget — this formula measures \\d+ and the cap is ${cap}`))

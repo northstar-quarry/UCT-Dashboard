@@ -62,6 +62,12 @@ describe('H14 lessonOf', () => {
     for (const h of HOUSE.indicators) {
       if (!h.definition) continue
       const lesson = lessonOf(h.definition)
+      // ⭐ (2026-11-30, starter L14) a JavaScript document has no formula to put into words: refused by name, no steps
+      if (h.definition.compute.kind === 'script') {
+        expect(lesson.steps, h.slug).toEqual([])
+        expect(lesson.refusal, h.slug).toMatch(/computed by code UCT does not put into words/)
+        continue
+      }
       expect(lesson.refusal, h.slug).toBeNull()
       expect(lesson.steps[0].kind, h.slug).toBe(STEP.OUTPUT)
       expect(JSON.stringify(lesson), h.slug).not.toContain(h.summary)

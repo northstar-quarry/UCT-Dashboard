@@ -9,11 +9,20 @@ secret, never a raw payload, never a request URL.
 Reason prefixes (the part before ':') are stable machine codes:
   identity  schema  numeric  duplicate  ordering  scale  mutation  partial
   plausibility (a QUARANTINE: the payload is held, not declared corrupt)
+  rebase    (a declared index rebase is pending: only the full history may be written)
+  revision  (NEVER blocking: an out-of-window revision that landed as a vintage = 'warn'; an anomalous
+             revision held back on its own while the rest of the payload lands = 'quarantine')
+
+A REVISION IS NOT BAD DATA. Superseded values stay as their own vintages (the store is append-only), so a
+revised period is never a reason to refuse the payload's other rows: see judge_out_of_window (outside the
+registry window) and plausibility_split (revised periods). `mutation:` now refuses only an unknown
+revision.type and an undeclared rebase (check_rescale).
 """
 from __future__ import annotations
 
 import math
 import statistics
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
@@ -215,39 +224,153 @@ def check_scale(spec, obs: list[RawObs], stored: dict) -> list[str]:
     return []
 
 
-def check_mutation(spec, obs: list[RawObs], stored: dict) -> list[str]:
-    """A value change to a period OLDER than the series' revision window."""
+def revision_window(spec):
+    """The series' revision window: ('periods', n) | ('years', n) | None (unlimited).
+
+    `revision.window_periods` / `revision.window_years` in the registry override the type's default when the
+    agency's published policy differs from the type's (e.g. BLS MXP revises each month for 3 months after its
+    first publication = the newest 4 periods). Raises KeyError for an unknown revision.type."""
+    rev = _g(spec, "revision", {}) or {}
+    wp, wy = _g(rev, "window_periods"), _g(rev, "window_years")
+    if isinstance(wp, int) and not isinstance(wp, bool) and wp > 0:
+        return ("periods", wp)
+    if isinstance(wy, int) and not isinstance(wy, bool) and wy > 0:
+        return ("years", wy)
+    return REVISION_WINDOW[_rev_type(spec)]
+
+
+def years_cut(newest: str, n: int) -> date:
+    """The calendar cut of a ('years', n) window: a period is inside when its start is AFTER this date."""
+    nd = timeutil.as_date(newest)
+    try:
+        return nd.replace(year=nd.year - n)
+    except ValueError:                       # Feb 29
+        return nd.replace(year=nd.year - n, day=28)
+
+
+def first_period_after(cut: date, newest: str, freq: str) -> date:
+    """The first period START on the series' grid that is AFTER `cut` (the oldest period a ('years', n) window
+    admits): the month/quarter/year after the cut's, the week on the newest week's 7-day grid, else cut + 1 day."""
+    f = str(_val(freq) or "").upper()
+    if f in ("M", "Q", "A"):
+        step = {"M": 1, "Q": 3, "A": 12}[f]
+        m = cut.year * 12 + (cut.month - 1) + step
+        return date(m // 12, m % 12 + 1, 1)
+    if f == "W":
+        nd = timeutil.as_date(newest)
+        k = max(0, ((nd - cut).days - 1) // 7)
+        return nd - timedelta(days=7 * k)
+    return cut + timedelta(days=1)
+
+
+def out_of_window_changes(spec, obs: list[RawObs], stored: dict) -> tuple[list[str], list[str]]:
+    """(blocking reasons, periods): the stored periods whose value this payload changes and that lie OLDER than
+    the series' revision window. The window counts back from the newest period of payload + store."""
     rt = _rev_type(spec)
     if rt not in REVISION_WINDOW:
-        return [f"mutation: unknown revision.type {rt!r} (cannot bound history changes)"]
-    window = REVISION_WINDOW[rt]
+        return [f"mutation: unknown revision.type {rt!r} (cannot bound history changes)"], []
+    window = revision_window(spec)
     if window is None or not stored:
-        return []
+        return [], []
     order = sorted(set(stored) | {o.period_start for o in obs})
     newest = order[-1]
     pos = {p: i for i, p in enumerate(order)}
+    kind, n = window
+    cut = years_cut(newest, n) if kind == "years" else None
     changed = []
     for o in obs:
         r = stored.get(o.period_start)
         if r is None or _same(r.value, o.value if isinstance(o.value, (int, float)) else None):
             continue
-        kind, n = window
         if kind == "periods":
             inside = (len(order) - 1 - pos[o.period_start]) < n
         else:
-            nd = timeutil.as_date(newest)
-            try:
-                cut = nd.replace(year=nd.year - n)
-            except ValueError:                       # Feb 29
-                cut = nd.replace(year=nd.year - n, day=28)
             inside = timeutil.as_date(o.period_start) > cut
         if not inside:
             changed.append(o.period_start)
-    if changed:
-        changed.sort()
-        return [f"mutation: {len(changed)} period(s) outside the {rt} revision window changed "
-                f"({changed[0]}..{changed[-1]})"]
-    return []
+    return [], sorted(changed)
+
+
+def _num(v) -> Optional[float]:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        return None
+    return float(v)
+
+
+def _move_sd(stored: dict) -> Optional[float]:
+    """Standard deviation of the series' own period-over-period moves in its STORED (prior-vintage) history,
+    the last 240 moves; None when there is too little history to judge, or the series never moves."""
+    vals = [_num(stored[p].value) for p in sorted(stored)]
+    vals = [v for v in vals if v is not None]
+    diffs = [b - a for a, b in zip(vals, vals[1:])][-240:]
+    if len(diffs) < PLAUSIBILITY_MIN_HISTORY:
+        return None
+    sd = statistics.pstdev(diffs)
+    return sd if sd > 0 else None
+
+
+RESCALE_MIN_PERIODS = 12
+RESCALE_REL_SPREAD = 1e-5
+
+
+def check_rescale(obs: list[RawObs], stored: dict, periods: list[str]) -> list[str]:
+    """An UNDECLARED index rebase: >= RESCALE_MIN_PERIODS out-of-window periods all changed by ONE factor.
+
+    That is a re-expression of the whole series (a new base year), not a revision: landing the slice a payload
+    carries would leave the older history in the old base right next to it. It refuses the payload until the
+    registry declares `units.rebase` (then check_rebase admits only the full history). A real benchmark or
+    seasonal revision moves each period by its own amount, so its ratios spread far beyond RESCALE_REL_SPREAD
+    (which only absorbs the rounding of a published value)."""
+    by_p = {o.period_start: o for o in obs}
+    ratios = []
+    for p in periods:
+        new, old = _num(by_p[p].value), _num(stored[p].value)
+        if new is not None and old:
+            ratios.append(new / old)
+    if len(ratios) < RESCALE_MIN_PERIODS:
+        return []
+    mid = statistics.median(ratios)
+    if mid == 1.0 or max(abs(r - mid) for r in ratios) > RESCALE_REL_SPREAD * abs(mid):
+        return []
+    return [f"mutation: {len(ratios)} period(s) outside the revision window rescaled by one factor ({mid:.6g}) "
+            f"-- an undeclared index rebase? declare units.rebase in the registry"]
+
+
+def judge_out_of_window(spec, obs: list[RawObs], stored: dict, periods: list[str]) -> tuple[list[str], dict]:
+    """Split the out-of-window changed periods into (land, held {period: why}).
+
+    THE RULE. A change to a period older than the registry window is NOT by itself bad data: agencies revise
+    further back than any fixed window (Census wholesale revised its SA history back to Jan 2015 on 2026-10-26;
+    Fed G.17 capacity utilization back to 1968), and a weekly reconcile can first see a revision only after the
+    period has aged out of the window. Refusing the payload blocked every NEW period of the series behind it.
+    So an out-of-window change LANDS as a new vintage (append-only: the prior vintage stays, and an as-of read
+    before the new row's available_at still sees it) when it is sized like an agency revision:
+        |new - old| <= PLAUSIBILITY_SIGMA x (sd of the series' own stored period-over-period moves).
+    It is HELD (not written, quarantined on its own; the rest of the payload still lands) when:
+      * the registry declares revision.type 'none' (the agency states it never revises, so a change is not one),
+      * either value is NA (a revision to or from 'no data' cannot be sized),
+      * the series has too little stored history to size it, or
+      * the revision is larger than PLAUSIBILITY_SIGMA typical moves (another series or a units slip).
+    The scale check has already refused the whole payload on a units slip before this runs."""
+    if not periods:
+        return [], {}
+    rt = _rev_type(spec)
+    sd = _move_sd(stored)
+    by_p = {o.period_start: o for o in obs}
+    land, held = [], {}
+    for p in periods:
+        new, old = _num(by_p[p].value), _num(stored[p].value)
+        if rt == "none":
+            held[p] = "revision.type none"
+        elif new is None or old is None:
+            held[p] = "revision to/from NA"
+        elif sd is None:
+            held[p] = "too little history to size the revision"
+        elif abs(new - old) / sd > PLAUSIBILITY_SIGMA:
+            held[p] = f"revision of {abs(new - old) / sd:.1f} sigma"
+        else:
+            land.append(p)
+    return land, held
 
 
 def check_partial(obs: list[RawObs], stored: dict, start: Optional[str], end: Optional[str],
@@ -271,40 +394,103 @@ def check_partial(obs: list[RawObs], stored: dict, start: Optional[str], end: Op
     return []
 
 
-def check_plausibility(obs: list[RawObs], stored: dict, exempt: Optional[set] = None) -> list[str]:
-    """|period-over-period change| of a NEW or CHANGED value vs the series' own
-    history of changes: beyond 12 sigma -> quarantine."""
-    merged = {p: (float(r.value) if r.value is not None else None) for p, r in stored.items()}
+def rebase_of(spec) -> Optional[dict]:
+    """The registry's declared index rebase (`units.rebase` = {from, to, since, evidence}), or None."""
+    rb = _g(_g(spec, "units", {}), "rebase")
+    return rb if isinstance(rb, dict) and rb.get("since") else None
+
+
+def rebase_pending(spec, stored: dict) -> bool:
+    """True while the series' stored history is still (partly) in the OLD base of a declared rebase.
+
+    A rebase re-expresses EVERY period (a different series of numbers), so the full-history re-acquisition
+    in the new base revises the OLDEST stored period too: until that period's current vintage is at/after
+    `since` (the first publication in the new base), the history has not been re-acquired. Nothing stored
+    = nothing to mix (a first backfill arrives in the new base whole)."""
+    rb = rebase_of(spec)
+    if rb is None or not stored:
+        return False
+    oldest = stored[min(stored)]
+    return int(oldest.available_at) < timeutil.et_to_utc(str(rb["since"]), "00:00")
+
+
+def check_rebase(spec, stored: dict, mode: str, start: Optional[str], end: Optional[str]) -> list[str]:
+    """While a declared rebase is pending, only a FULL-history payload may be written: any narrower one
+    (the latest-mode poll, a bounded reconcile) would put new-base values next to old-base history."""
+    if not rebase_pending(spec, stored):
+        return []
+    if mode == "history" and start is None and end is None:
+        return []
+    rb = rebase_of(spec) or {}
+    return [f"rebase: {rb.get('from')!s:.40} -> {rb.get('to')!s:.40} since {rb.get('since')}: a payload that is not "
+            f"the full history would mix the two bases; the series waits for its full-history re-acquisition"]
+
+
+def plausibility_split(obs: list[RawObs], stored: dict, exempt: Optional[set] = None
+                       ) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+    """(new_bad, revised_bad): periods whose value is beyond PLAUSIBILITY_SIGMA, as (period, sigma).
+
+    A NEW period is judged by its move from the previous period against the series' own history of moves.
+
+    A REVISED period (the store already holds a value for it) is judged differently. The agency published the
+    prior vintage too: when that vintage ALREADY showed an extreme move at this period (the April-2020 COVID
+    collapse: capacity utilization fell ~10 points in one month, ~19 sigma of the series' moves) and the revision
+    itself is ordinary in size, the revision refines a real event and is not anomalous. A revised period is bad
+    only when its new move is extreme AND (the prior vintage's move at that period was not extreme -- an ordinary
+    month revised into a spike -- OR the revision itself is beyond PLAUSIBILITY_SIGMA typical moves)."""
+    old = {p: _num(r.value) for p, r in stored.items()}
+    merged = dict(old)
     fresh = []
     for o in obs:
-        if not isinstance(o.value, (int, float)) or isinstance(o.value, bool) or not math.isfinite(o.value):
+        v = _num(o.value)
+        if v is None:
             continue
         r = stored.get(o.period_start)
         if r is None or not _same(r.value, o.value):
             fresh.append(o.period_start)
-        merged[o.period_start] = float(o.value)
+        merged[o.period_start] = v
     if not fresh:
-        return []
+        return [], []
     fresh_set = set(fresh)
     hist = [merged[p] for p in sorted(stored) if merged.get(p) is not None and p not in fresh_set]
     diffs = [b - a for a, b in zip(hist, hist[1:])][-240:]
     if len(diffs) < PLAUSIBILITY_MIN_HISTORY:
-        return []
+        return [], []
     sd = statistics.pstdev(diffs)
     mu = statistics.fmean(diffs)
     if sd == 0:
-        return []
+        return [], []
     order = sorted(p for p in merged if merged[p] is not None)
     idx = {p: i for i, p in enumerate(order)}
-    bad = []
+    old_order = sorted(p for p in old if old[p] is not None)
+    old_idx = {p: i for i, p in enumerate(old_order)}
+    new_bad, revised_bad = [], []
     for p in fresh:
         i = idx.get(p)
-        if not i:
+        if not i or p in (exempt or ()):
             continue
-        d = merged[p] - merged[order[i - 1]]
-        z = abs(d - mu) / sd
-        if z > PLAUSIBILITY_SIGMA and p not in (exempt or ()):
-            bad.append((p, z))
+        q = order[i - 1]
+        z = abs(merged[p] - merged[q] - mu) / sd
+        if old.get(p) is not None and q in fresh_set and old.get(q) is not None:
+            # a revised period is not blamed for its revised PREDECESSOR: when its move is ordinary against
+            # the predecessor's prior vintage, the extreme (if any) is the predecessor's, judged on its own
+            z = min(z, abs(merged[p] - old[q] - mu) / sd)
+        if z <= PLAUSIBILITY_SIGMA:
+            continue
+        if old.get(p) is None:
+            new_bad.append((p, z))
+            continue
+        j = old_idx.get(p)
+        z_old = abs(old[p] - old[old_order[j - 1]] - mu) / sd if j else 0.0
+        z_rev = abs(merged[p] - old[p]) / sd
+        if z_old <= PLAUSIBILITY_SIGMA or z_rev > PLAUSIBILITY_SIGMA:
+            revised_bad.append((p, z))
+    return new_bad, revised_bad
+
+
+def check_plausibility(obs: list[RawObs], stored: dict, exempt: Optional[set] = None) -> list[str]:
+    """A NEW value beyond 12 sigma of the series' history of moves -> the payload is quarantined."""
+    bad, _ = plausibility_split(obs, stored, exempt)
     if bad:
         worst = max(bad, key=lambda x: x[1])
         return [f"plausibility: {len(bad)} change(s) beyond {PLAUSIBILITY_SIGMA:g} sigma "
@@ -315,17 +501,48 @@ def check_plausibility(obs: list[RawObs], stored: dict, exempt: Optional[set] = 
 # ─────────────────────────────── the gate ────────────────────────────────────
 
 
-def validate_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mode: str = "latest",
-                   start: Optional[str] = None, end: Optional[str] = None,
-                   requested_ids: Optional[Iterable[str]] = None,
-                   covered_periods: Optional[set] = None) -> tuple[list[RawObs], list[str]]:
-    """Validate this spec's slice of a FetchResult. Returns (accepted, reasons):
-    accepted is EMPTY whenever reasons is non-empty (fail closed).
+@dataclass
+class Assessment:
+    """What the gate decided about one series' slice of a payload.
+
+    accepted  rows to write (EMPTY whenever `reasons` is non-empty: fail closed)
+    reasons   blocking reasons: the whole payload is refused / quarantined
+    held      {period: why}: revised periods held back ON THEIR OWN (anomalous revisions); the rest lands
+    landed    out-of-window revisions accepted as agency revisions (written as new vintages)"""
+    accepted: list
+    reasons: list
+    held: dict = field(default_factory=dict)
+    landed: list = field(default_factory=list)
+
+    def events(self, spec) -> list[tuple[str, list[str]]]:
+        """(severity, reasons) validation events of a NON-blocked assessment (secret-free: periods and counts)."""
+        out = []
+        rt = _rev_type(spec)
+        if self.landed:
+            out.append(("warn", [f"revision: {len(self.landed)} period(s) outside the {rt} revision window revised "
+                                 f"({self.landed[0]}..{self.landed[-1]}) -- landed as new vintages"]))
+        if self.held:
+            ps = sorted(self.held)
+            why = ", ".join(sorted(set(self.held.values())))[:120]
+            out.append(("quarantine", [f"revision: {len(ps)} revised period(s) held as anomalous "
+                                       f"({ps[0]}..{ps[-1]}; {why}) -- the rest of the payload landed"]))
+        return out
+
+
+def assess_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mode: str = "latest",
+                 start: Optional[str] = None, end: Optional[str] = None,
+                 requested_ids: Optional[Iterable[str]] = None,
+                 covered_periods: Optional[set] = None) -> Assessment:
+    """Validate this spec's slice of a FetchResult.
 
     mode='history' additionally refuses a payload that omits stored periods in
     [start, end] (None = unbounded on that side); mode='latest' does not.
     requested_ids = every series the request asked for (batch requests);
     defaults to just this spec's symbol.
+
+    A REVISED period is never a reason to refuse the payload: a revision outside the registry window lands as
+    a new vintage when it is sized like an agency revision (judge_out_of_window), and an anomalous revision is
+    held on its own (`held`), so no revision can block the series' NEW periods.
     """
     sid = _g(spec, "symbol")
     allobs = list(getattr(fetch_result, "observations", None) or [])
@@ -339,14 +556,27 @@ def validate_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mo
     reasons += check_duplicates(obs)
     reasons += check_ordering(obs, now)
     if reasons:                       # row-level garbage: don't reason about history with it
-        return [], _dedupe(reasons)
+        return Assessment([], _dedupe(reasons))
     uniq: dict = {}
     for o in obs:
         uniq.setdefault(o.period_start, o)
     obs = [uniq[p] for p in sorted(uniq)]
     stored = _stored(store, sid)
+    reasons += check_rebase(spec, stored, mode, start, end)
+    if reasons:
+        return Assessment([], _dedupe(reasons))
     reasons += check_scale(spec, obs, stored)
-    reasons += check_mutation(spec, obs, stored)
+    held: dict = {}
+    landed: list = []
+    pending = rebase_pending(spec, stored)
+    if not pending:
+        # ⭐ a declared rebase re-expresses EVERY period by design: the revision window cannot bound it. The
+        # payload reaching here is the full history (check_rebase) and check_partial below still refuses one
+        # that omits a stored period, so no old-base value survives next to the new base.
+        bad_type, outside = out_of_window_changes(spec, obs, stored)
+        reasons += bad_type
+        reasons += check_rescale(obs, stored, outside)
+        landed, held = judge_out_of_window(spec, obs, stored, outside)
     if mode == "history":
         reasons += check_partial(obs, stored, start, end, spec, covered_periods=covered_periods)
     # A registry-declared, evidenced exemption for ONE real historical period (e.g. the Sep-1945
@@ -355,9 +585,20 @@ def validate_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mo
     _val = (spec.get("validation") if isinstance(spec, dict) else getattr(spec, "raw", {}).get("validation")) or {}
     _ex = {e.get("period") for e in (_val.get("plausibility_exempt") or []) if isinstance(e, dict) and e.get("evidence")}
     reasons += check_plausibility(obs, stored, exempt=_ex)
+    _, revised_bad = plausibility_split(obs, stored, exempt=_ex)
+    for p, z in revised_bad:
+        held.setdefault(p, f"revised move of {z:.1f} sigma")
     if reasons:
-        return [], _dedupe(reasons)
-    return obs, []
+        return Assessment([], _dedupe(reasons))
+    landed = [p for p in landed if p not in held]
+    return Assessment([o for o in obs if o.period_start not in held], [], held, landed)
+
+
+def validate_fetch(spec, fetch_result, store, **kw) -> tuple[list[RawObs], list[str]]:
+    """(accepted, blocking reasons) of `assess_fetch`: accepted is EMPTY whenever reasons is non-empty, and
+    never carries a period held as an anomalous revision."""
+    a = assess_fetch(spec, fetch_result, store, **kw)
+    return a.accepted, a.reasons
 
 
 def severity(reasons: list[str]) -> str:

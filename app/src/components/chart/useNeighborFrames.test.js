@@ -92,6 +92,19 @@ describe('prepareRow', () => {
     expect(prepared[0].points).toBe(true)
   })
 
+  it('P1 (2026-12-01) the arrays it prepares are checked drawable in idle time, so the switch setData does not scan them', async () => {
+    const { lwcSafeData, lwcSafeStats } = await import('./renderPlan')
+    const s = Object.freeze({ key: keyOf('BBB'), tf: 'D', bars: daily(400), developing: null, baseRev: 3, status: 'current', restSeen: true })
+    snaps.set(keyOf('BBB'), s)
+    drain(prepareRow('BBB', 0, ctx()))
+    const filtered = deriveSession(legacyBars(s), R)
+    const h = deriveHvc(filtered, R)
+    const arrays = [deriveOhlcBase(filtered, R), deriveClose(filtered, R), deriveVol(filtered, h, null, R), deriveVolMa(filtered, R)]
+    const s0 = lwcSafeStats().scanned
+    for (const a of arrays) expect(lwcSafeData(a)).toBe(a)
+    expect(lwcSafeStats().scanned - s0, 'the switch scanned a prepared array').toBe(0)
+  })
+
   it('a row two away gets its columns but not its points', () => {
     snaps.set(keyOf('CCC'), Object.freeze({ key: keyOf('CCC'), tf: 'D', bars: daily(100), developing: null, baseRev: 1, status: 'current', restSeen: true }))
     drain(prepareRow('CCC', 2, ctx()))

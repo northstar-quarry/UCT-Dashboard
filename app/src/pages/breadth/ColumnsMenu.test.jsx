@@ -51,6 +51,20 @@ describe('Breadth Columns menu', () => {
     expect(within(menu()).queryByRole('button', { name: /UCT Core actions/ })).toBeNull()
   })
 
+  // (2026-12-02) the popover's own title stays for screen readers only through a CLASS on it (ContextPopover
+  // `titleClassName`), never `:global(*):has(+ .root)`: an untyped :has() subject is tested on every element of the app
+  it('the popover title, right before the menu root, carries the screen-reader-only class', () => {
+    render(<Harness />)
+    openMenu()
+    const title = menu().previousElementSibling
+    expect(title, 'the title row sits right before the root').not.toBeNull()
+    expect(title.textContent).toBe('Columns')
+    expect(title.className).toMatch(/popTitle/)
+    const css = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'src/pages/breadth/ColumnsMenu.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.popTitle\s*\{[^}]*position:\s*absolute !important;[^}]*clip:\s*rect\(0 0 0 0\)/)
+    expect(css).not.toMatch(/:has\(/)
+  })
+
   it('the family with most visible columns starts open; others fold; a header toggles; counts show', () => {
     render(<Harness />)
     openMenu()

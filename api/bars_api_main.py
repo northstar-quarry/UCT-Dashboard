@@ -259,6 +259,10 @@ async def _lifespan(app: FastAPI):
     # started below runs on the OTHER CPUs (`background_spawning`), so the C work in the jobs stays parallel.
     from api.services import bars_cpu_pin
     bars_cpu_pin.claim_serving(_DATA_DIR)
+    # The vendor's trade-condition rules (fix 4, 2026-11-30): this service classifies prints (halfday_gap, spike_repair)
+    # and never loaded the live table; one background GET per process, the recorded table until it lands.
+    from api.services import trade_conditions as _tc
+    _tc.start_background_load()
     # ⭐ SEVERAL PROCESSES (BARS_API_WORKERS > 1, capacity-500): one LEADER runs everything below, exactly as the
     # single process did; every other process is a FOLLOWER that only serves reads (api/services/bars_api_roles.py
     # says why each piece must stay single). Unset / 1 = "solo": the same work, in the same order, as before.
@@ -481,7 +485,11 @@ def _build_app() -> FastAPI:
                 "threads": threading.active_count(), "rss_mb": _rss_mb(),
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
-                "reloads": dict(bars_api_roles.RELOADS)}
+                "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source()}
+
+    def _trade_rules_source():
+        from api.services import trade_conditions
+        return trade_conditions.rules_source()
 
     def _warm_state():
         from api.services import bars_boot_warm
@@ -579,6 +587,67 @@ def _build_app() -> FastAPI:
         await anyio.to_thread.run_sync(bars_api_roles.publish_view)
         return out
 
+    # ⭐ Every thread's Python stack (2026-12-01: the settle sat in a futex wait for 1.5 h and nothing could say on which
+    # lock). Read-only; service bearer; the LEADER's (a follower forwards it, unless ?local=1 asks for its own).
+    @app.get("/internal/threads-dump")
+    def bars_threads_dump(request: Request, cpu: float = 0.0, local: int = 0,
+                          _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles
+        if bars_api_roles.role() == "follower" and not local:
+            code, out = bars_api_roles.forward_to_leader("GET", f"/internal/threads-dump?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="text/plain")
+        from api import debug_dump_router
+        return Response(content=debug_dump_router.render_threads(cpu), media_type="text/plain")
+
+    # The settle's own stop (2026-12-01): the workers finish the series they hold and take no more; the pass then
+    # records itself stopped. Service bearer; the LEADER's.
+    @app.post("/internal/live-settle/stop")
+    def live_settle_stop(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", "/internal/live-settle/stop", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        return bars_live_store.settle_stop()
+
+    # Settle ONE named day now (2026-12-01: the loop only settles TODAY's, so a pass cut short by a deploy after
+    # midnight ET was never redone). 202 when started in the background; 4xx refusals: a bad / future / non-trading
+    # day, today before it is due, the regular session's write window open, the settle disabled, a pass already running.
+    # Resumes from the day's progress file. The work list is the CURRENT coverage set, not the named day's.
+    # Service bearer; the LEADER's (a follower forwards).
+    @app.post("/internal/live-settle/run")
+    def live_settle_run(request: Request, day: str = "", _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        if bars_api_roles.role() == "follower":
+            code, out = bars_api_roles.forward_to_leader("POST", f"/internal/live-settle/run?{request.url.query}", b"",
+                                                         request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        from fastapi.responses import JSONResponse
+        code, out = bars_live_store.settle_run_day(day)
+        return JSONResponse(out, status_code=code)
+
+    # The epoch PRE-COVER seed's member list (bars_live_store.set_member_seed, 2026-12-01): the web tier pushes the
+    # symbols on members' watchlists, tags, boards and scans, most relevant first; the LEADER keeps it on disk and
+    # pre-covers them for 1m at every epoch start. Service bearer; a follower forwards.
+    @app.post("/internal/live-1m/seed")
+    async def live_1m_seed(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import bars_api_roles, bars_live_store
+        body = await request.body()
+        import asyncio
+        if bars_api_roles.role() == "follower":     # off the event loop: a blocking loopback hand-off
+            code, out = await asyncio.to_thread(bars_api_roles.forward_to_leader, "POST", "/internal/live-1m/seed",
+                                                body, request.headers.get("authorization", ""))
+            return Response(content=out, status_code=code, media_type="application/json")
+        import json as _json
+        from fastapi.responses import JSONResponse
+        try:
+            payload = _json.loads(body or b"{}")
+        except ValueError:
+            return JSONResponse({"detail": "bad json"}, status_code=400)
+        return await asyncio.to_thread(bars_live_store.set_member_seed, payload.get("symbols") or [],
+                                       payload.get("source") or "web")
+
     @app.get("/internal/live-status")
     def live_bars_status(request: Request, _svc: dict = Depends(require_bars_service)):
         from api.services import bars_api_roles, bars_live_store
@@ -668,13 +737,16 @@ def _build_app() -> FastAPI:
 
     @app.post("/internal/split-repair/start")
     def split_repair_start(request: Request, symbols: str = Query(default=""), limit: int = Query(default=0, ge=0),
+                           digests: str = Query(default=""),
                            _svc: dict = Depends(require_bars_service)):
         fwd = _reseal(request, "POST", f"/internal/split-repair/start?{request.url.query}")
         if fwd is not None:
             return fwd
         from api.services import split_repair_sweep
         syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
-        return split_repair_sweep.start(syms or None, limit or None)
+        digs = [s.strip() for s in digests.split(",") if s.strip()]
+        # ?digests= from the plan: only those plans are written; a VENDOR-JUDGED plan is written only with its digest
+        return split_repair_sweep.start(syms or None, limit or None, digests=digs or None)
     # The intraday SPLIT HEAL DRIVER (api/services/split_heal_driver.py): GET = the last plan + run; POST plan
     # (read-only, background; ?symbols=A,B the canary, ?limit=), start (?symbols= &digests= from the plan: only those
     # series are written, by the heal's own apply_split_basis). Service bearer; always in the LEADER.

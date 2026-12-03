@@ -1350,3 +1350,23 @@ others) grew code the main chunk carries. CI read 2,287,414 B at 61093b48 agains
 production promotion was refused at 24ff552542 with 77 merges behind it. Raised by the owner's standing approval of
 budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,286,593 -> 2,294,785 B
 (+8,192 B, about 7 KB of headroom for #3381, #3391 and #3400 still in flight), listed in `owner_raises`.
+
+## 2026-12-01: +16,384 B as ONE raise for master's merges since 2026-11-30 and #3513, owner standing approval
+
+Master itself read 2,305,541 B at 8a5ed327ea against the 2,294,785 B line (+10,756 B): the chart-speed and indicator
+merges of 2026-11-30 and 2026-12-01 grew code the main chunk carries. #3513 (the instant return to Charts: the layer
+route keep in `ChartsDeskHost`, and `awayNow` in `components/chart/boardVisibility.js`, both in the main chunk) adds
+about 1.1 KB (CI read 2,306,620 B on its merge commit). Raised by the owner's standing approval of budget raises, given
+2026-11-27 ("just raise the budget and get it done", then "always"), confirmed for this PR by the coordinator: max
+2,294,785 -> 2,311,169 B (+16,384 B, about 4.5 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-02: +16,384 B for the bar store's record layouts 2 and 3 (#3730, #3740), owner standing approval
+
+#3730 stores a D/W/M record over 512 rows as a manifest plus 512-row chunk records (with a lazy per-key migration) and
+left 1,323 B of headroom; #3740 (layout 3: a chunk holds columns, the reader takes layouts 1/2/3, the writer writes 3)
+put the Notebook first open over. `utils/barsIDB.js` and its chunk helpers are imported by the shared bar-store hooks,
+so they are in the main chunk. CI read 2,313,534 B at ff7d8fed14 against the 2,311,169 B line (+2,365 B). Raised by
+the lead's ruling of 2026-12-02 under the owner's standing approval of budget raises, given 2026-11-27 ("just raise
+the budget and get it done", then "always"): max 2,311,169 -> 2,327,553 B (+16,384 B as ONE raise, about 13 KB of
+headroom), listed in `owner_raises`. Moving the columnar codec and the migration behind a dynamic import could give
+most of these bytes back.

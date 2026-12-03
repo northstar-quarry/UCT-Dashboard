@@ -99,7 +99,7 @@ describe('persistence boundary rails (source-level)', () => {
     expect(s).toMatch(/preview: studioPreview \? studioPreview\.instanceId : null,/)
   })
   it('no product module imports the scripted model stub', () => {
-    const files = ['CreateIndicatorPanel.jsx', 'useIndicatorConversation.js', 'chartPreview.js', '../../ChartToolbar.jsx']
+    const files = ['IndicatorStudio.jsx', 'useIndicatorConversation.js', 'chartPreview.js', '../../ChartToolbar.jsx']
     for (const f of files) expect(src(f)).not.toMatch(/scriptedConverse/)
   })
 })

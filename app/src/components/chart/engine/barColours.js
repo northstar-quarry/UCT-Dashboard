@@ -69,13 +69,19 @@ export function wrapSeriesForBarColours(series, read) {
   const realSet = series.setData.bind(series)
   const realUpd = typeof series.update === 'function' ? series.update.bind(series) : null
   series.__uctBarRaw = null
+  // ⚡ (2026-12-01, the 9-chart flip: a full copy of every chart's candles in every press's task) THE RAW PAYLOAD IS THE
+  // CALLER'S ARRAY, COPIED ON THE FIRST WRITE: an update() is the only writer, and it copies before it writes (the
+  // caller's array may be a filed, frozen one shared with other readers).
+  let rawOwned = false
   series.setData = (data) => {
-    series.__uctBarRaw = Array.isArray(data) ? data.slice() : null
+    series.__uctBarRaw = Array.isArray(data) ? data : null
+    rawOwned = false
     return realSet(applyBarColours(data, read()))
   }
   if (realUpd) {
     series.update = (bar, ...rest) => {
-      const raw = series.__uctBarRaw
+      let raw = series.__uctBarRaw
+      if (raw && !rawOwned && bar && bar.time != null) { raw = series.__uctBarRaw = raw.slice(); rawOwned = true }
       if (raw && bar && bar.time != null) {
         const last = raw[raw.length - 1]
         if (last && last.time === bar.time) raw[raw.length - 1] = bar

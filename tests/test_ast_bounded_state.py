@@ -1092,7 +1092,14 @@ def _over_budget(ast):
     RAISES `BudgetExceeded` and returns `None`; the subscript would have been a
     `TypeError` on the refusing path and a `TypeError` on the passing one, so the
     whole section measured nothing in either direction.
+
+    ⭐⭐ E1b (2026-12-02): the lookback cap is split by class. Bare, each of these holds no running value
+    (the REACH class) and draws; beside a one-bar running value it is the RECURRENCE class, whose cap is
+    the session-sized one these cases were written against, and there it still refuses.
     """
+    if ast_interpret.max_lookback(ast) <= ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH]:
+        assert ast_budget.budget_result(ast, None)["ok"] is True, ast
+    ast = OP("+", ast, CALL("accum", SER("close"), SER("self"), NUM(1)))
     res = ast_budget.budget_result(ast, None)
     assert res["ok"] is False, res
     with pytest.raises(ast_budget.BudgetExceeded) as exc:

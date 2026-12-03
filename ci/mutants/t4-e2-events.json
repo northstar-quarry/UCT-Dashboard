@@ -24,8 +24,8 @@
    "id": "EV3",
    "mutant": "a formula naming the internal event name is fetched as a ticker",
    "file": "app/src/components/chart/engine/otherSymbols.js",
-   "from": "  return [...new Set(symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t) && !vouched.has(t))",
-   "to": "  return [...new Set(symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !vouched.has(t))",
+   "from": "  const tickers = symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !EVENT_TICKER.test(t) && !vouched.has(t))",
+   "to": "  const tickers = symTickersOf(def).filter((t) => !BARE_AMBIGUOUS.has(t) && !vouched.has(t))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestEvents.test.js",
    "expectRed": "never fetched"
   },

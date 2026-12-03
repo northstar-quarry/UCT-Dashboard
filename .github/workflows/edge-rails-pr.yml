@@ -1,0 +1,50 @@
+# promotion-gate: no — pull-request only, advisory. Nothing in the master deploy gate runs the edge Worker's rails.
+#
+# THE EDGE WORKER'S REFERENCE-READ RAILS, ON THE PULL REQUEST (2026-12-01, review of #3549).
+#
+# WHY. No workflow ran edge/bars-edge-router's `node --test` rails (the review confirmed it), so a change to the
+# Worker's cache rule could merge with nothing checking that only an entitled read meets the shared cache, or that an
+# error or a cookie-carrying answer is never stored. This runs reference.test.mjs, the rails for exactly that rule,
+# with the test-only extensionless resolver so its routed-Worker case (worker.js) runs instead of skipping.
+#
+# (2026-12-02) THE WHOLE SUITE, not reference.test.mjs alone. Two rails sat red on master for a day because no PR ran
+# them: entry.test.mjs's production-routes rail (four reference routes added to wrangler.json on 12-01 without the
+# rail's list) and seed.test.mjs's exact-path rail (W.ffs still listed as refused after W/M became packs). Every
+# *.test.mjs under the Worker now runs, so a drift between wrangler.json, the code and its rails fails the PR.
+#
+# CI COST. Seconds: one job, no install (Node's built-in test runner). Path-filtered to the Worker and this file; a
+# newer push to the pull request cancels its older run. Never a push trigger.
+name: edge rails (PR)
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'edge/bars-edge-router/**'
+      - 'app/src/data/historyLake/**'
+      - '.github/workflows/edge-rails-pr.yml'
+
+permissions:
+  contents: read
+
+# CI COST (2026-11-06, owner): a newer push to the same PR cancels that PR's older run of this
+# workflow. Every other event is grouped by its own commit SHA and is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  edge-reference-rails:
+    name: Edge Worker rails (whole suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: node --test (every edge rail)
+        working-directory: edge/bars-edge-router
+        run: node --import ./test-support/extensionless.mjs --test

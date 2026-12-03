@@ -34,7 +34,7 @@ const SURFACES = [
   './IndicatorLibraryDialog.jsx',
   './IndicatorMembersTab.jsx',
   './IndicatorHouseTab.jsx',
-  './builder/studio/CreateIndicatorPanel.jsx',
+  './builder/studio/IndicatorStudio.jsx',
   './builder/SharePanel.jsx',
   './builder/BuilderSheet.jsx',
   './builder/authoring/memberWords.js',

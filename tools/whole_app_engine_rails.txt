@@ -43,6 +43,14 @@
 # app/src/components/StockChart.jsx (the chart warms the runtime lane at boot with the member's documents) and
 # app/src/components/chart/house/housePineIndicators.json (Fred RS is warmed as its run half): a PR that changes either
 # and never touches the engine must run it.
+# 2026-11-30 (gap #2): + jsLaneDrawings.test.js, which reads api/data/script_lane_contract.md (it runs the contract's
+# worked examples verbatim) and tests/fixtures/js_drawings_parity.json (the drawing fixture the server lane shares).
+# 2026-11-30: + jsLaneTimeParity.test.js, which reads tests/fixtures/js_time_parity.json (the time fixture the server
+# lane shares).
+# 2026-12-02 (E1b): + ast/lookbackClassCost.test.js and ast/lookbackClassValues.test.js, the reach-class
+# benchmark and value rails (pine heavy's union job named both).
+# 2026-12-02 (sweep lane "patterns", T165): + ast/postEarningsAdrRecipe.test.js, which reads
+# tests/fixtures/authoring/post_earnings_adr_recipe.json (the post-earnings ADR recipe's formula, its read stood in).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -90,10 +98,13 @@ src/components/chart/engine/ast/budget.test.js
 src/components/chart/engine/ast/freshness.test.js
 src/components/chart/engine/ast/interpret.test.js
 src/components/chart/engine/ast/lint.test.js
+src/components/chart/engine/ast/lookbackClassCost.test.js
+src/components/chart/engine/ast/lookbackClassValues.test.js
 src/components/chart/engine/ast/manifestProse.test.js
 src/components/chart/engine/ast/namedIndicators.test.js
 src/components/chart/engine/ast/parse.test.js
 src/components/chart/engine/ast/pcf.test.js
+src/components/chart/engine/ast/postEarningsAdrRecipe.test.js
 src/components/chart/engine/ast/productScorecard.test.js
 src/components/chart/engine/ast/sentence.test.js
 src/components/chart/engine/ast/strategiesAreRuled.test.js
@@ -105,6 +116,8 @@ src/components/chart/engine/heldSpanFollowsChart.test.js
 src/components/chart/engine/heldWithholds.savedCopies.test.js
 src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
+src/components/chart/engine/jsLaneDrawings.test.js
+src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/nativeRegistry.test.js
 src/components/chart/engine/paneLayout.test.js
 src/components/chart/engine/pineCompareCensus.test.js

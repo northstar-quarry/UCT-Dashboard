@@ -1551,6 +1551,9 @@ if not _INERT_IN_PRODUCTION:
     os.environ.setdefault("BARS_CORRECTIONS_SERVE", "0")
     # And the no-trade filler drop (api/services/bars_fillers.py): opt-IN per test (tests/test_bars_fillers.py).
     os.environ.setdefault("BARS_DROP_NO_TRADE_FILLERS", "0")
+    # And the persisted full-history marker (api/services/histfull_marker.py): a test must never write it into a real
+    # bars.db. Opt-IN per test (tests/test_histfull_marker.py).
+    os.environ.setdefault("BARS_HISTFULL_PERSIST", "0")
 
 
 # ─── boot work that outlives the tests: OFF, or not made to wait, under pytest ──

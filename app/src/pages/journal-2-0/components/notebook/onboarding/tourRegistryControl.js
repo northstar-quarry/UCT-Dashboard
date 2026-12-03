@@ -54,6 +54,13 @@ export function carryRegistryTourOpen(tourId) {
   pendingId = tourId
 }
 
+/** (2026-11-30) The engine that carried `tourId` SURVIVED the navigation (the shell is no longer remounted by a route
+ *  change: lib/routePageKey.js): it goes on with the tour itself, so its carried request is withdrawn (a later gate mount
+ *  must not open it again). Another tour's request is left alone. */
+export function withdrawCarriedRegistryTourOpen(tourId) {
+  if (pendingId === tourId) pendingId = null
+}
+
 /** Whether a request is waiting, WITHOUT taking it. */
 export function hasPendingRegistryTourOpen() {
   return pendingId

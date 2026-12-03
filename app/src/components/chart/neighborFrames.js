@@ -36,6 +36,7 @@
 // the binder, the bar store's adapter and StockChart can all still reach it.
 
 import { chartSpeedKilled } from '../../lib/chartSpeed'
+import { onPress } from '../../lib/pressClock'
 import { BAR_BUDGET_DESKTOP, BAR_BUDGET_TOUCH, touchTier, registerBarHolder, __setTouchTierForTests } from '../../lib/barBudget'
 
 export const NEIGHBOR_FRAMES_KEY = 'uct.neighborframes'
@@ -131,9 +132,10 @@ export function publishTypedNext(center, typed) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
-  const t = String(typed || '').toUpperCase()
+  const t0 = String(typed || '').toUpperCase()
+  const t = t0 && t0 !== c ? t0 : ''
   _typedNext.delete(c)
-  if (t && t !== c) {
+  if (t) {
     _typedNext.set(c, { sym: t, at: Date.now() })
     while (_typedNext.size > SCAN_KEEP) _typedNext.delete(_typedNext.keys().next().value)
   }
@@ -156,6 +158,12 @@ export function scanNeighborsFor(sym) {
 export function typedNextFor(sym) {
   const t = _typedNext.get(String(sym || '').toUpperCase())
   return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.sym : null
+}
+/** When the typed next symbol standing for the charts on `sym` was published (Date.now() ms), or null when none stands.
+ *  It stands until this + TYPED_NEXT_MS. */
+export function typedNextAt(sym) {
+  const t = _typedNext.get(String(sym || '').toUpperCase())
+  return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.at : null
 }
 
 /** Called with the centre whenever a list (or a typed next symbol) publishes. Returns the unsubscribe. */
@@ -314,6 +322,8 @@ function _lru() {
 // LRU counts rows. What is derived is unchanged: the same (array, name, signature) asks the same question.
 const _rowOf = new WeakMap()   // an array derived from a row's rows -> those rows (the row's first array)
 const rowOf = (src) => _rowOf.get(src) || src
+/** The row an array was filed under (itself when it is a row's own rows): what `linkDerivedSource` recorded. */
+export function derivedRowOf(src) { return rowOf(src) }
 /** `child` was derived from `parent` (the session filter of a row's rows, their Heikin-Ashi): file it under the
  *  same row. Once per array: a child keeps the row it was first filed under. */
 export function linkDerivedSource(child, parent) {
@@ -333,6 +343,19 @@ function _underRow(lru, src) {
 
 // ─── one chart time per bar ───────────────────────────────────────────────────────────────────────────
 const _times = _lru()   // a row's rows -> Map(bars of that row -> Map(adjustTime -> times[]))
+// the last times built per `adjustTime` (its bars held weakly): the next array's shared bar times are copied from it
+const _WeakRefT = typeof globalThis.WeakRef === 'function' ? globalThis.WeakRef : null
+const _lastTimes = new WeakMap()   // adjustTime -> { bars: WeakRef, times }
+function _firstAt(rows, t) {
+  let lo = 0, hi = rows.length - 1
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1
+    const x = rows[m]?.t
+    if (x === t) return m
+    if (x < t) lo = m + 1; else if (x > t) hi = m - 1; else return -1
+  }
+  return -1
+}
 
 /**
  * `bars.map(b => adjustTime(b.t))`, built once per (bars, adjustTime) and shared read-only by every
@@ -345,8 +368,17 @@ export function chartTimesFor(bars, adjustTime) {
   const hit = byFn.get(adjustTime)
   if (hit) { _stats.timesHit += 1; return hit }
   const out = new Array(bars.length)
-  for (let i = 0; i < bars.length; i++) out[i] = adjustTime(bars[i].t)
-  Object.freeze(out)   // shared read-only by every reader (review of #3210): a write throws instead of moving a sibling's times
+  // ⚡ (2026-11-30) a new array of the same row: the times of the bars the last array of this `adjustTime` also held are
+  // taken from it (a chart time is a pure function of the bar time), so only new bar times are converted
+  const last = _lastTimes.get(adjustTime)
+  const pb = last ? last.bars.deref?.() ?? null : null
+  const off = pb && pb.length === last.times.length && bars.length ? _firstAt(pb, bars[0].t) : -1
+  for (let i = 0; i < bars.length; i++) {
+    const k = off >= 0 ? i + off : -1
+    out[i] = (k >= 0 && k < pb.length && pb[k].t === bars[i].t) ? last.times[k] : adjustTime(bars[i].t)
+  }
+  Object.freeze(out)
+  if (_WeakRefT) _lastTimes.set(adjustTime, { bars: new _WeakRefT(bars), times: out })   // shared read-only by every reader (review of #3210): a write throws instead of moving a sibling's times
   byFn.set(adjustTime, out)
   _stats.timesBuilt += 1
   _times.weigh(rowOf(bars), out.length)
@@ -512,8 +544,8 @@ function _bindInput() {
   // ⛔ A KEY OR A PRESS ENDS EVERY QUEUED PIECE: it is about to ask the main thread for a switch, and
   // nothing prepared for the old neighbourhood is worth one millisecond of it. What was finished stays
   // filed (it is keyed by content); what was not is simply not there.
-  const cancel = () => cancelIdle()
-  for (const t of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(t, cancel, { capture: true, passive: true })
+  // (2026-12-01) through the page's one press clock (lib/pressClock.js: keydown, pointerdown, wheel)
+  onPress(() => cancelIdle())
 }
 
 function _pick() {

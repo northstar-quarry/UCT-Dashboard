@@ -789,6 +789,17 @@ class _LeaderHandler(BaseHTTPRequestHandler):
         if path == "/internal/live-status":
             from api.services import bars_live_store
             return self._reply(200, bars_live_store.status())
+        if path == "/internal/threads-dump":
+            # bars_api_main's route in a FOLLOWER forwards here: the dump is the LEADER's (review of #3535, S1)
+            from urllib.parse import parse_qs, urlsplit
+            from api import debug_dump_router
+            try:
+                cpu = float((parse_qs(urlsplit(self.path).query).get("cpu") or ["0"])[0])
+            except ValueError:
+                cpu = 0.0
+            cpu = max(0.0, min(cpu, debug_dump_router.CPU_WINDOW_MAX_S))
+            return self._reply_raw(200, [("Content-Type", "text/plain; charset=utf-8")],
+                                   debug_dump_router.render_threads(cpu).encode())
         if path == "/internal/reseal-backfill":
             # bars_api_main's route in a FOLLOWER forwards here: the plan and the run are the leader's
             from api.services import reseal_backfill
@@ -851,6 +862,19 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             if before <= 0:
                 return self._reply(400, {"detail": "bad before"})
             return self._reply(200, {"trimmed": reseal_backfill.trim_changes(before)})
+        if path == "/internal/live-1m/seed":
+            # bars_api_main's route in a FOLLOWER forwards here: the 1m coverage is the LEADER's
+            return self._reply(200, bars_live_store.set_member_seed(payload.get("symbols") or [],
+                                                                     payload.get("source") or "web"))
+        if path == "/internal/live-settle/stop":
+            # bars_api_main's route in a FOLLOWER forwards here: the settle is the LEADER's (review of #3535, S1)
+            return self._reply(200, bars_live_store.settle_stop())
+        if path == "/internal/live-settle/run":
+            # bars_api_main's route in a FOLLOWER forwards here: the settle is the LEADER's
+            from urllib.parse import parse_qs, urlsplit
+            day = (parse_qs(urlsplit(self.path).query).get("day") or [""])[0]
+            code, out = bars_live_store.settle_run_day(day)
+            return self._reply(code, out)
         if path in ("/internal/reseal-backfill/start", "/internal/reseal-backfill/stop",
                     "/internal/reseal-backfill/plan-reconcile"):
             from urllib.parse import parse_qs, urlsplit
@@ -873,8 +897,11 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                 limit = int((q.get("limit") or ["0"])[0])
             except ValueError:
                 return self._reply(400, {"detail": "bad limit"})
-            fn = split_repair_sweep.start_plan if path.endswith("/plan") else split_repair_sweep.start
-            return self._reply(200, fn(syms or None, limit if limit > 0 else None))
+            if path.endswith("/plan"):
+                return self._reply(200, split_repair_sweep.start_plan(syms or None, limit if limit > 0 else None))
+            digs = [s.strip() for s in (q.get("digests") or [""])[0].split(",") if s.strip()]
+            return self._reply(200, split_repair_sweep.start(syms or None, limit if limit > 0 else None,
+                                                             digests=digs or None))
         if path in ("/internal/split-heal/plan", "/internal/split-heal/start"):
             from urllib.parse import parse_qs, urlsplit
             from api.services import split_heal_driver
@@ -962,6 +989,12 @@ def start_leader_services() -> None:
         _log.warning("[bars-api] leader port %d not bound (followers cannot hand off): %s", LEADER_PORT, e)
     from api.services import bars_cpu_pin
     bars_cpu_pin.background_thread(_publisher_loop, "bars-api-view-publish").start()   # off the serving CPU
+    try:    # the session's deferred background writes (rth_write_budget): drain what an earlier leader queued
+        from api.services import rth_write_budget
+        rth_write_budget.apply_pending_bumps()      # a sliced write a killed leader cut short still bumps (N1)
+        rth_write_budget.start()
+    except Exception as e:  # noqa: BLE001 - never stops a leader from starting
+        _log.warning("[bars-api] deferred-write drain not started: %s", e)
     _log.info("[bars-api] LEADER pid=%d (of %d processes): background work + hand-off port 127.0.0.1:%d",
               os.getpid(), workers(), LEADER_PORT)
 

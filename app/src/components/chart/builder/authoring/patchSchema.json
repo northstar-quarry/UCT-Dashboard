@@ -22,7 +22,7 @@
       "type": "string", "maxLength": 1200
     }
   },
-  "x-uct-limits": { "maxOps": 12, "maxOutputs": 8, "maxAssumptions": 12, "maxQuestions": 3, "maxTextLength": 300, "maxLevels": 8 },
+  "x-uct-limits": { "maxOps": 12, "maxOutputs": 16, "maxAssumptions": 12, "maxQuestions": 3, "maxTextLength": 300, "maxLevels": 8 },
   "$defs": {
     "node": {
       "description": "THE EXISTING CANONICAL AST NODE. Placeholder: the server substitutes definition_concierge.tool_schema()['input_schema']['$defs'] (the advertised emit_formula union: num, series, op, call, offset over the closed table) plus PHASE 5's three scope wrappers (sym, tf, tf_live; bounds in crossContext.json). The engine accepts only canonical trees of those node types and proves each by print/parse round trip.",
@@ -90,7 +90,7 @@
       "properties": {
         "op": { "const": "create" },
         "name": { "$ref": "#/$defs/name" },
-        "outputs": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/createOutput" } },
+        "outputs": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/createOutput" } },
         "placement": { "enum": ["pane", "price"] },
         "primary": { "$ref": "#/$defs/outputKey" },
         "inputs": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/memberInput" } }

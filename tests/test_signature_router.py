@@ -378,7 +378,15 @@ def test_every_route_is_a_sync_def(client):
     """`asyncio.run()` inside an `async def` raises RuntimeError: this loop is
     already running. The GEX route calls asyncio.run, so it — and its
     neighbours, for one shape — must be plain `def`."""
+    # ⭐ (2026-12-01) The two column routes are async WRAPPERS whose whole body runs on a worker thread
+    # (`route_lanes.run`, the `signature` lane): asyncio.run inside it meets no running loop, exactly as in a sync def.
+    laned = {"/api/signature/columns", "/api/signature/columns-batch"}
     for r in sig.router.routes:
+        if r.path in laned:
+            assert inspect.iscoroutinefunction(r.endpoint), r.path
+            src = inspect.getsource(r.endpoint)
+            assert 'route_lanes.run("signature"' in src and "await" in src, r.path
+            continue
         assert not inspect.iscoroutinefunction(r.endpoint), r.path
 
 

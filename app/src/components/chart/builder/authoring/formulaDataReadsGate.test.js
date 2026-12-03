@@ -153,7 +153,35 @@ describe('Part I2 (2026-11-30) — the macro series UCT already pulls, each on t
     const sma = { type: 'call', name: 'sma', args: [DATA('EV-FTS-D0'), N(20)] }
     expect(codeOf(() => gateTree(sma, {}, 'value', { tf: 'D' }))).toBe(null)
   })
-  it('⛔ FRED and the high-yield spread are no read at all (refused by name to the assistant)', () => {
+  it('⭐ (2026-11-30) FRED is read by series id on the bars path, never as a financial field', () => {
+    // the owner ruling of 2026-11-30: the high-yield spread is `FRED:BAMLH0A0HYM2`, not a refused `request.financial` id
     for (const t of ['EV-FFD-D0', 'EV-FHY-D0']) expect(FORMULA_DATA_READS[t], t).toBeUndefined()
+    const hy = FORMULA_DATA_READS['FRED:BAMLH0A0HYM2']
+    expect(hy && hy.venue).toBe('bars')
+    expect(hy.words).toMatch(/high-yield credit spread/)
+    expect(hy.words).toMatch(/never a later revision on an earlier date/)
+    expect(codeOf(() => gateTree(O('>', DATA('FRED:BAMLH0A0HYM2'), N(5)), {}, 'value', { tf: 'D' }))).toBe(null)
+    expect(codeOf(() => gateTree(DATA('FRED:BAMLH0A0HYM2'), {}, 'value', { tf: '15' }))).toBe('tree:data-read')
+    expect(codeOf(() => gateTree(DATA('FRED:BAMLH0A0HYM2', S('high')), {}, 'value', { tf: 'D' }))).toBe('tree:data-read')
+    expect(FORMULA_DATA_READS['FRED:NFCI'].charts).toEqual(['D', 'W'])
+  })
+})
+
+describe('E108 (2026-11-30) — open interest, analyst ratings, 13F ownership and news sentiment, each point in time', () => {
+  const N = (value) => ({ type: 'num', value })
+  const MORE = ['EV-FOC-D0', 'EV-FOP-D0', 'EV-FOR-D0', 'EV-FUG-D0', 'EV-FDW-D0', 'EV-FAR-D0', 'EV-FPT-D0',
+    'EV-FHO-D0', 'EV-FHS-D0', 'EV-FHC-D0', 'EV-FNT-D0', 'EV-FLS-D0']
+  it('⭐ each is in the vocabulary as a dated read (never a current-only level), admitted on a daily chart', () => {
+    for (const t of MORE) {
+      expect(FORMULA_DATA_READS[t], t).toBeTruthy()
+      expect(FORMULA_DATA_READS[t].current, t).toBeUndefined()
+      expect(codeOf(() => gateTree(O('>', DATA(t), N(0)), {}, 'value', { tf: 'D' })), t).toBe(null)
+    }
+    expect(FORMULA_DATA_READS['EV-FUG-D0'].words).toMatch(/known from the session after its own date/)
+    expect(FORMULA_DATA_READS['EV-FHO-D0'].words).toMatch(/never the quarter's end/)
+    expect(FORMULA_DATA_READS['EV-FOC-D0'].words).toMatch(/history begins with the log's first session/)
+    // a dated series may be looked back over: each past value is what UCT held by then
+    const sma = { type: 'call', name: 'sma', args: [DATA('EV-FOR-D0'), N(20)] }
+    expect(codeOf(() => gateTree(sma, {}, 'value', { tf: 'D' }))).toBe(null)
   })
 })

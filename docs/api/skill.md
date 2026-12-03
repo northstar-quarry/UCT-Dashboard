@@ -94,11 +94,21 @@ Response 200:
 
 ### POST `/api/j2/personal/series/{name}/points`
 
-(no description recorded)
+Write dated values into one of the member's own data series (`MY:<name>`, made on first push), read by their indicators as `sym('MY:<name>', close)`. Needs a token with the `uct:series:write` scope; tokens minted before it are refused (403).
 
 Scope: `uct:series:write`.
 
-## Member session reads (819)
+| body field | type | meaning |
+|---|---|---|
+| `points` | list of {date, value}, required | `date` is `YYYY-MM-DD`; a point with no date is recorded and placed today. A body of just `{"value": 1.5}` records today's value |
+
+Response 200:
+
+```json
+{"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
+```
+
+## Member session reads (821)
 
 ### Limits
 
@@ -311,6 +321,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/earnings/transcript-search` | paid | research | q (required), limit=40, symbol, since |
 | GET | `/api/earnings/transcript-trend` | paid | research | q (required), months=12, symbol |
 | GET | `/api/earnings/transcript/{ticker}` | paid | research | {ticker}, quarter |
+| GET | `/api/econ/bars/{symbol}` | member | market-analytics | {symbol}, tf=D, bars=5000 |
 | GET | `/api/econ/catalog` | member | market-analytics |  |
 | GET | `/api/econ/latest` | member | market-analytics | symbols (required) |
 | GET | `/api/econ/series/{symbol}` | member | market-analytics | {symbol}, asof, start, end |
@@ -892,6 +903,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/user-definitions/runtime-kill` | paid | screener |  |
 | GET | `/api/user-definitions/{def_id}` | paid | screener | {def_id}, version, graph=False, source=False |
 | GET | `/api/user-definitions/{def_id}/comments` | paid | screener | {def_id}, bar |
+| GET | `/api/user-definitions/{def_id}/find-more` | paid | screener | {def_id} |
 | GET | `/api/user-definitions/{def_id}/history` | paid | screener | {def_id}, graph=False |
 | GET | `/api/user-definitions/{def_id}/list` | paid | screener | {def_id} |
 | GET | `/api/user-definitions/{def_id}/share` | paid | screener | {def_id} |

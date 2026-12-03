@@ -35,11 +35,43 @@ export const FINANCIAL_KEY = '@financial'
 /** A financial read's ticker: `EV-F<id code>-<period letter><gaps>` (served shape) or `EV-F<id code>-X<why>` (refused by
  *  name: `S` another symbol, `C` another currency, `A` an argument not written as a constant, `P` a period not written as
  *  one of TradingView's). TICKER_SHAPE-safe (9 characters). */
-export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[14])$/
+export const FINANCIAL_TICKER = /^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])(?:@([A-Z]{1,5}(?:\.[A-Z])?))?$/
+/** ⭐⭐ (2026-11-30) — A FORMULA'S READ OF ANOTHER SYMBOL'S EARNINGS: `EV-F<code>-<form>@<SYMBOL>` (`EV-FRA-D0@NVDA`), the
+ *  shape of the chart-scoped reads (`SECTOR:ETF@AAPL`). Its supply is that symbol's own entry of the same door
+ *  (`financialKeyOf`), placed on THIS chart's bars by the same rule (`placeFinancial`). Served for a field this function
+ *  says yes to, and refused by name for any other (`financialStaticRefusal`, `other-symbol:financial-symbol`). A Pine
+ *  script never writes it: `request.financial` / `request.earnings` of another symbol stays `XS`, refused by name. */
+export function financialOtherSymbolServed(spec) {
+  // an earnings report read one report at a time is dated by its report and placed by that date alone; a field derived
+  // on the chart's own daily bars (the gap across a report) would be measured on the wrong symbol's bars, a CURRENT level
+  // is the chart symbol's own today, and a filing figure rides the filings door (another symbol's not served yet)
+  return !!spec && typeof spec === 'object' && Number.isInteger(spec.reportLag) && spec.derive !== 'gap' && !spec.current
+}
+/** The chart's secondary-map key for ANOTHER symbol's financial figures (`@financial:NVDA`); the chart's own is
+ *  `FINANCIAL_KEY`. Never a bars key (`heldKeyParts` reads `<TICKER>@D`; this has no `@` after its first character). */
+export function financialKeyOf(symbol) {
+  const s = String(symbol == null ? '' : symbol).trim().toUpperCase()
+  return s ? `${FINANCIAL_KEY}:${s}` : FINANCIAL_KEY
+}
+/** The symbol a financial secondary key names (`@financial:NVDA` → `NVDA`), `''` for the chart's own, null otherwise. */
+export function financialKeySymbol(key) {
+  const k = String(key == null ? '' : key)
+  if (k === FINANCIAL_KEY) return ''
+  return k.startsWith(`${FINANCIAL_KEY}:`) && k.length > FINANCIAL_KEY.length + 1 ? k.slice(FINANCIAL_KEY.length + 1) : null
+}
+export const isFinancialKey = (key) => financialKeySymbol(key) !== null
 /** ⭐⭐ E106 (2026-11-29) — THE LAG FORM, a FORMULA's read only (Pine never writes it: `request.financial` has no such
  *  argument): `EV-F<code>-<Q|T>B<k>` is the figure for the period k quarters before the latest one known on each bar
- *  (`B1` the previous quarter, `B4` the same quarter a year earlier), point in time (`lagFinancialField`). */
-const LAG_FORM = /^[QT]B([14])$/
+ *  (`B1` the previous quarter, `B4` the same quarter a year earlier), point in time (`lagFinancialField`).
+ *  ⭐ FUNDAMENTALS DEPTH (2026-11-30): k from 1 to 8 (two years of quarters), and `YB<k>` (k 1 to 3) the fiscal year k
+ *  years before the latest one reported (`FY0` is the period's own read, `EV-F<code>-Y0`).
+ *  ⭐⭐ E107 (2026-11-30) — and `EV-F<code>-DB<k>` (k 1..7) of a field read one EARNINGS REPORT at a time (`reportLag` in
+ *  the catalog): the value of the report k reports before the latest one known on each bar (`reportLagField`). */
+const LAG_FORM = /^([QT])B([1-8])$|^(Y)B([1-3])$|^(D)B([1-7])$/
+/** Months between one period and the one before it, by the lag form's period letter. */
+const LAG_MONTHS = Object.freeze({ Q: 3, T: 3, Y: 12 })
+/** ⭐⭐ E107 — what a field's `derive` computes on the chart's own DAILY bars (`deriveReportField`, `deriveDaysSince`). */
+export const FINANCIAL_DERIVES = Object.freeze(['daysSince', 'gap'])
 /** The id codes of an id UCT does not know, and of an id not written as a constant string. */
 const UNKNOWN_ID = 'ZZ'
 const UNREAD_ID = 'XX'
@@ -160,7 +192,9 @@ export function financialReadOf(ticker) {
   const id = ID_BY_CODE[code] || null
   if (!id && code !== UNKNOWN_ID && code !== UNREAD_ID) return null
   const lagM = LAG_FORM.exec(m[2])
-  const lag = lagM ? Number(lagM[1]) : null
+  const lag = lagM ? Number(lagM[2] || lagM[4] || lagM[6]) : null
+  // a report-by-report lag (`DB<k>`) has no months between periods: it counts reports (`reportLagField`)
+  const lagMonths = lagM ? LAG_MONTHS[lagM[1] || lagM[3]] || null : null
   const shaped = !m[2].startsWith('X')
   const period = shaped ? PERIOD_BY_LETTER[m[2][0]] || null : null
   if (shaped && !period) return null
@@ -171,13 +205,30 @@ export function financialReadOf(ticker) {
   else if (code === UNREAD_ID) refused = XX_WHY
   else if (REFUSED[id]) refused = `\`${id}\` is not served: ${REFUSED[id].why}`
   else if (period && !series) {
-    const why = PERIODS[period] && PERIODS[period].why
+    // ⭐ fundamentals depth: a field's own reason for a period (`periodsWhy`) before the period's general one
+    const why = (served.periodsWhy && served.periodsWhy[period]) || (PERIODS[period] && PERIODS[period].why)
     refused = `\`${id}\` is served for ${Object.keys(served.periods || {}).map((p) => `\`${p}\``).join(' and ')} only`
       + `${why ? ` (\`${period}\`: ${why})` : ''}`
   }
+  // ⭐⭐ E107 — a report-by-report lag (`DB<k>`) only of a field read one earnings report at a time, and only as far back
+  // as the catalog serves it (`reportLag`)
+  const reportLag = served && Number.isInteger(served.reportLag) ? served.reportLag : null
+  if (!refused && lag !== null && period === 'D' && !(reportLag !== null && lag <= reportLag)) {
+    refused = `\`${id}\` is not read one earnings report at a time, so it has no form ${lag} report${lag === 1 ? '' : 's'} back`
+  }
+  const derive = served && FINANCIAL_DERIVES.includes(served.derive) ? served.derive : null
+  // ⭐⭐ (2026-11-30) a read of ANOTHER symbol (`@<SYMBOL>`): only of a shaped read of a field served that way
+  const symbol = m[3] || null
+  const symbolRefused = !!symbol && !refused && !(shaped && served && financialOtherSymbolServed(served))
   return { code: `F${code}`, family: 'financial', field: id, period, series, unit: served ? served.unit || null : null,
+    symbol, symbolRefused,
     value: null, float32: false, gaps: shaped ? m[2][1] === '1' : null, lookahead: null, why: shaped ? null : m[2][1],
-    refused, periodRefused: !!(refused && served && period && !series), lag }
+    refused, periodRefused: !!(refused && served && period && !series), lag, lagMonths,
+    // ⭐⭐ E107 — `reportLag`: the lag counts reports (`reportLagField`), never fiscal periods; `derive`: the value is
+    // computed on the chart's own daily bars (`deriveReportField`); `charts`: the timeframes such a field is served on
+    ...(reportLag !== null ? { reportLag } : {}),
+    ...(derive ? { derive } : {}),
+    ...(served && Array.isArray(served.charts) ? { charts: [...served.charts] } : {}) }
 }
 export const isFinancialTicker = (ticker) => financialReadOf(ticker) !== null
 
@@ -189,6 +240,8 @@ export function financialLabel(ticker) {
   if (r.field) parts.push(`\`${r.field}\``)
   if (r.period) parts.push(`\`${r.period}\``)
   if (r.gaps === true) parts.push('`barmerge.gaps_on`')
+  // ⭐⭐ (2026-11-30) a formula's read of another symbol is named by its own spelling, with that symbol
+  if (r.symbol) return `\`sym('${String(ticker).trim().toUpperCase()}', close)\` (${r.symbol}'s \`${r.field}\`)`
   return `\`request.financial\`${parts.length ? ` (${parts.join(', ')})` : ''}`
 }
 
@@ -202,6 +255,17 @@ export function financialStaticRefusal(ticker, codes) {
   // the most specific thing a member can change)
   if (r.code === `F${UNREAD_ID}`) return { code: codes.FINANCIAL_ARGUMENT, reason: `${r.refused}${tail}` }
   if (r.refused && !r.periodRefused) return { code: codes.FINANCIAL_FIELD, reason: `${r.refused}${tail}` }
+  // ⭐⭐ (2026-11-30) another symbol's read of a field not served that way (`financialOtherSymbolServed`), by name
+  if (r.symbolRefused) {
+    const spec = r.field ? SERVED[r.field] : null
+    const why = spec && spec.derive === 'gap'
+      ? `it is measured on the daily bars of the symbol it is about, and a formula on this chart holds only this chart's bars`
+      : spec && spec.current ? 'it is a current level, served for the chart\'s own symbol only'
+        : 'UCT serves another symbol\'s earnings reports (the reported EPS, its estimate and the days since each report), '
+          + 'not its other figures'
+    return { code: codes.FINANCIAL_SYMBOL, reason: `\`${r.field || 'this figure'}\` of another symbol (${r.symbol}) is not `
+      + `served: ${why}${tail}` }
+  }
   if (r.why === 'S') {
     return { code: codes.FINANCIAL_SYMBOL, reason: 'this `request.financial` reads another symbol\'s figures; UCT serves '
       + `\`request.financial\` for the chart's own symbol only (\`syminfo.tickerid\`)${tail}` }
@@ -328,12 +392,15 @@ function monthsBefore(iso, months) {
  * point published no later, whose period ends within `MATCH_DAYS` of that date). Matched by PERIOD END, never by counting
  * points: an amended filing is one more point for the same period and must not shift "four quarters back". A period UCT
  * did not hold is a gap. The result is placed by `placeFinancial` exactly like the field itself.
+ * ⭐ FUNDAMENTALS DEPTH (2026-11-30): `months` is the step (`LAG_MONTHS`: 3 for a quarter, 12 for a fiscal year's
+ * `YB<k>`, read over the FY field's points). A RESTATEMENT published later never reaches back: a point only ever reads
+ * points published no later than itself, so a bar drawn before a restatement keeps what it read.
  */
-export function lagFinancialField(field, lag) {
+export function lagFinancialField(field, lag, months = 3) {
   const pts = (field && Array.isArray(field.points) ? field.points : [])
     .filter((p) => p && typeof p.periodEnd === 'string' && ISO.test(p.periodEnd))
   const out = pts.map((p) => {
-    const target = dayNum(monthsBefore(p.periodEnd, 3 * lag))
+    const target = dayNum(monthsBefore(p.periodEnd, months * lag))
     let best = null
     for (const q of pts) {
       if (!(typeof q.v === 'number' && Number.isFinite(q.v))) continue
@@ -346,6 +413,71 @@ export function lagFinancialField(field, lag) {
       lagPeriodEnd: best ? best.periodEnd : null }
   })
   return { ...field, points: out }
+}
+
+/**
+ * ⭐⭐ E107 (2026-11-30) — A REPORT-BY-REPORT LAG (`EV-F<code>-DB<k>`): each point of a field read one earnings report at a
+ * time (one point per report, in report order: `pine_financial_uct.report_points`) carries the value of the report `k`
+ * reports before it. Counted by REPORT, never by fiscal period (an earnings report is one row; nothing amends it). A report
+ * with fewer than `k` before it in UCT's record is a GAP (withheld by name), never a neighbour. Placed by
+ * `placeFinancial` exactly like the field itself, so point in time: the k-th previous report as it stood on each bar.
+ */
+export function reportLagField(field, lag) {
+  const pts = (field && Array.isArray(field.points) ? field.points : [])
+    .filter((p) => p && typeof p.knownFrom === 'string' && ISO.test(p.knownFrom))
+    .slice().sort((a, b) => (a.publicAt - b.publicAt) || (a.periodEnd < b.periodEnd ? -1 : a.periodEnd > b.periodEnd ? 1 : 0))
+  const out = pts.map((p, j) => {
+    const src = j - lag >= 0 ? pts[j - lag] : null
+    const v = src && typeof src.v === 'number' && Number.isFinite(src.v) ? src.v : null
+    return { ...p, v, method: v === null ? 'gap' : p.method, lagPeriodEnd: src ? src.periodEnd : null }
+  })
+  return { ...field, points: out }
+}
+
+/**
+ * ⭐⭐ E107 — A REPORT FIELD WHOSE VALUE IS DERIVED ON THE CHART'S OWN DAILY BARS (`derive: 'gap'`): each report's value is
+ * the percent from the last close BEFORE its report date to the first open AFTER it. UCT does not hold whether a report
+ * came before the open or after the close, so the move spans both (the catalog's words say so). A report whose two bars
+ * are not both in hand, or whose bars skip a session between them (a hole in the chart's bars), is a GAP: never a move
+ * measured across a missing day. `bars` are DAILY bars (`t` a session day); a point's `periodEnd` is its report date.
+ */
+export function deriveReportField(field, bars, derive) {
+  if (derive !== 'gap') return field
+  const days = (Array.isArray(bars) ? bars : []).map((b) => (b ? isoDay(b.t) : null))
+  const n = days.length
+  const out = (field && Array.isArray(field.points) ? field.points : []).map((p) => {
+    const d = p && typeof p.periodEnd === 'string' && ISO.test(p.periodEnd) ? p.periodEnd : null
+    let v = null
+    if (d) {
+      const b = firstWhere(n, (j) => days[j] !== null && days[j] > d)
+      const a = firstWhere(n, (j) => days[j] !== null && days[j] >= d) - 1
+      if (a >= 0 && b < n && b - a <= 2) {
+        // every session strictly between the two bars other than the report date itself must be in hand (none skipped)
+        let whole = true
+        for (let k = 1, x = isoDayPlus(days[a], 1); x && x < days[b] && k < 15; k += 1, x = isoDayPlus(x, 1)) {
+          if (x !== d && isTradingDay(x) && !days.includes(x)) whole = false
+        }
+        const c = bars[a].c
+        const o = bars[b].o
+        if (whole && typeof c === 'number' && c > 0 && typeof o === 'number' && Number.isFinite(o)) v = (o / c - 1) * 100
+      }
+    }
+    return { ...p, v, method: v === null ? 'gap' : p.method }
+  })
+  return { ...field, points: out }
+}
+
+/** ⭐⭐ E107 — `derive: 'daysSince'`: a placed report series carries its report date's day number (days since
+ *  1970-01-01, `pine_financial_uct.report_points`); each bar reads the calendar days from that date to its own day. */
+export function deriveDaysSince(series) {
+  if (!Array.isArray(series)) return series
+  for (const row of series) {
+    const day = isoDay(row.t)
+    const v = row.c
+    const d = day && typeof v === 'number' && Number.isFinite(v) ? Math.round(dayNum(day) - v) : NaN
+    row.o = d; row.h = d; row.l = d; row.c = d
+  }
+  return series
 }
 
 export function placeFinancial(gaps, field, bars, tfCode) {

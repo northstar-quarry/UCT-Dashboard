@@ -27,6 +27,7 @@ import { isNamingClause } from './derivedName'
 import { codeKindOf, IMPORT_MAX_CHARS } from './codePaste'
 import { pictureBody } from './picturePick'
 import { flipsOf, readingsBody } from './assumptionFlips'
+import { scriptCarrierBlock } from './workingScript'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -79,7 +80,13 @@ export function boundedSnippets(snippets) {
 export function snippetOf(entry) {
   if (!entry || typeof entry !== 'object') return null
   if (entry.role === 'member') return { role: 'member', text: String(entry.text || '') }
-  const reply = typeof entry.reply === 'string' ? entry.reply.trim() : ''
+  // ⭐⭐ (2026-12-02) A SCRIPT ANSWER KEEPS THE ASSISTANT'S WORDS IN `said` (`scriptAnswer.scriptEntry`,
+  // `jsScriptAnswer.settleJs`): they are its reply, so a follow-up ("why that period?") is read against them. (Its text
+  // goes as the working script, `workingScript.currentScriptOf`, never in a snippet.) A formula change's `said` stays
+  // out, as it always has.
+  const scripted = entry.kind === 'script' || entry.kind === 'script-js'
+  const reply = typeof entry.reply === 'string' ? entry.reply.trim()
+    : (scripted && typeof entry.said === 'string' ? entry.said.trim() : '')
   const lines = (Array.isArray(entry.lines) ? entry.lines : []).filter((l) => typeof l === 'string' && l && l !== reply)
   return { role: 'assistant', text: [reply, ...lines].filter(Boolean).join(' · ') }
 }
@@ -144,6 +151,14 @@ export const ACCEPTS = Object.freeze(['note.by', 'offer'])
  */
 export const ACCEPTS_SCRIPT = 'script'
 
+/**
+ * ⭐ `saved_value` (2026-11-30): "what does my saved indicator ATR Extension say on NVDA" is handed back by the door
+ * as `saved_value: {indicator, ticker}` (`definition_conversation.saved_value_ask`), and the window answers it with
+ * the H15 capability's own answer (`definitionValue.answerValue`: G11's cells, its refusals, its proof line). Only a
+ * window that does so says it accepts one: `gateCtx.answersSavedValues === true` (the Create Indicator dock).
+ */
+export const ACCEPTS_SAVED_VALUE = 'saved_value'
+
 /** The bounds the server reads `addable` under (`definition_conversation.BUILT_INS_MAX`). */
 export const BUILT_INS_LIMITS = Object.freeze({ max: 40, maxChars: 64 })
 
@@ -155,7 +170,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -167,7 +182,8 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     message: String(message || ''),
     view,
     // ⭐⭐ (2026-11-29) a window that opens scripts also runs a JavaScript indicator (`jsScriptAnswer.settleJs`)
-    accepts: [...ACCEPTS, ...(gateCtx && gateCtx.showsScripts === true ? [ACCEPTS_SCRIPT, 'js'] : [])],
+    accepts: [...ACCEPTS, ...(gateCtx && gateCtx.showsScripts === true ? [ACCEPTS_SCRIPT, 'js'] : []),
+      ...(gateCtx && gateCtx.answersSavedValues === true ? [ACCEPTS_SAVED_VALUE] : [])],
     authoring: { assumptions: view.assumptions, openQuestions: view.openQuestions },
     snippets: boundedSnippets(snippets),
     chart: {
@@ -199,6 +215,10 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // ⭐⭐ G5/G6 — a flip the member pressed: read these terms as UCT's own, not their saved number (omitted otherwise)
   const read = readingsBody(readings)
   if (read) body.readings = read
+  // ⭐⭐ (2026-12-02) THE WORKING SCRIPT a follow-up changes (`workingScript.js`): only from a window that shows scripts,
+  // and only while no formula is on the bench (then the formula is what the member is changing)
+  const carried = gateCtx && gateCtx.showsScripts === true && !(state && state.working) ? scriptCarrierBlock(script) : null
+  if (carried) body.script = carried
   return body
 }
 
@@ -222,7 +242,7 @@ function retryAfterOf(r) {
   } catch { return null }
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null }) {
   const doFetch = fetchImpl || globalThis.fetch
   let r
   try {
@@ -230,7 +250,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings })),
+      body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script })),
       ...(signal ? { signal } : {}),
     })
   } catch {
@@ -281,6 +301,8 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...dataGapOf(body),
     ...offerOf(body),
     ...scriptOf(body),
+    ...jsScriptOf(body),
+    ...savedValueOf(body),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
@@ -326,6 +348,24 @@ export function scriptOf(body) {
   } }
 }
 
+/**
+ * ⭐⭐ (2026-12-01) THE SCRIPT LANE'S ANSWER, AS THE SERVER SENT IT: a UCT JavaScript indicator (`turn: "js"`,
+ * `script.source`). `scriptOf` keeps only a Pine answer, so this one never reached a window and its stand-in drew
+ * nothing (design audit T12, "a stand-in that shows nothing"). What it is worth is the sandbox's to say
+ * (`jsScriptAnswer.settleJs`), never this function's.
+ */
+export function jsScriptOf(body) {
+  const s = body && body.turn === 'js' ? body.script : null
+  if (!s || typeof s !== 'object' || typeof s.source !== 'string' || !s.source.trim()) return {}
+  if (s.source.length > SCRIPT_LIMITS.maxChars || typeof s.pine === 'string') return {}
+  return { script: {
+    source: s.source,
+    name: typeof s.name === 'string' ? s.name.slice(0, SCRIPT_LIMITS.maxName) : '',
+    data: Array.isArray(s.data) ? s.data.filter((d) => typeof d === 'string' && d.length <= 80).slice(0, 16) : [],
+    round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
+  } }
+}
+
 /** The bounds of the admission verdict a script answer may carry (`POST .../runtime-admission`'s own body). */
 export const ADMISSION_LIMITS = Object.freeze({ maxIds: 32, maxIdChars: 80 })
 
@@ -351,6 +391,17 @@ export function admissionOf(raw) {
 
 /** `{pine, errors, round}` as it goes on the wire, or null when there is nothing usable to send. */
 export function scriptRefusalBlock(refusal) {
+  // ⭐⭐ (2026-12-02) THE SANDBOX'S REFUSAL OF A JAVASCRIPT ANSWER (`jsScriptAnswer.settleJs`: `{lane: 'js', round,
+  // source, errors}`) goes back in its own shape, the one the door reads (`definition_conversation._with_script_lane`).
+  // It was dropped here (it has no `pine`), so a repair went out as a fresh request and the sandbox's error never
+  // reached the writer.
+  if (refusal && typeof refusal === 'object' && refusal.lane === 'js') {
+    if (typeof refusal.source !== 'string' || !refusal.source) return null
+    const errs = (Array.isArray(refusal.errors) ? refusal.errors : []).filter((e) => typeof e === 'string' && e.trim())
+      .slice(0, SCRIPT_LIMITS.maxErrors).map((e) => e.replace(/[ \t\r\n]+/g, ' ').trim().slice(0, SCRIPT_LIMITS.maxErrorChars))
+    if (!errs.length) return null
+    return { lane: 'js', source: refusal.source, errors: errs, round: Number.isInteger(refusal.round) && refusal.round >= 1 ? refusal.round : 1 }
+  }
   if (!refusal || typeof refusal !== 'object' || typeof refusal.pine !== 'string' || !refusal.pine) return null
   if (refusal.pine.length > SCRIPT_LIMITS.maxChars) return null
   const errors = (Array.isArray(refusal.errors) ? refusal.errors : [])
@@ -384,6 +435,20 @@ export function offerOf(body) {
   if (!('inputs' in o)) return { offer: { kind: o.kind, indicator: o.indicator } }
   const inputs = offerInputs(o.inputs)
   return inputs ? { offer: { kind: o.kind, indicator: o.indicator, inputs } } : {}
+}
+
+/** The bounds the server reads a saved-value question under (`definition_conversation.SAVED_VALUE_NAME_MAX`). */
+export const SAVED_VALUE_LIMITS = Object.freeze({ maxName: 80, maxTicker: 12 })
+
+/** ⭐ 2026-11-30 — the saved indicator and the ticker a value question named, as the server sent them (the member's
+ *  words, unresolved: `definitionValue.answerValue` resolves and refuses by name). Anything else is none. */
+export function savedValueOf(body) {
+  const v = body && body.saved_value
+  if (!v || typeof v !== 'object' || typeof v.indicator !== 'string' || typeof v.ticker !== 'string') return {}
+  const indicator = v.indicator.trim()
+  const ticker = v.ticker.trim()
+  if (!indicator || !ticker || indicator.length > SAVED_VALUE_LIMITS.maxName || ticker.length > SAVED_VALUE_LIMITS.maxTicker) return {}
+  return { savedValue: { indicator, ticker } }
 }
 
 /** ⭐ F1: the share of today's allowance left (0 to 1) when the server sent one. */

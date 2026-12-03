@@ -1,8 +1,12 @@
-"""FRED is retired: no env var, key or flag can re-arm it (owner ruling #10).
+"""The VOICE TOOLS' FRED stub stays retired; FRED is read only through the econ provider.
 
-Phase 0: https://fred.stlouisfed.org/legal/ prohibits "storing, caching, or
-archiving" FRED content -- incompatible with a product that stores and serves
-history. These rails fail if FRED ingestion becomes reachable again.
+Phase 0 (2026-09-28): https://fred.stlouisfed.org/legal/ prohibits "storing, caching,
+or archiving" FRED content, so FRED was retired everywhere (owner ruling #10).
+⭐ 2026-11-30: the owner stated "we have approval for all data" (owner ruling
+OR-2026-11-30-ALL-DATA, `econ/licensing.OWNER_RULINGS`): FRED / ALFRED is read again
+BY SERIES ID through `api/services/econ/fred.py` (storage and member display), and
+nowhere else. These rails hold that: the voice stub (values into a model) stays
+retired whatever the env says, and no other module calls the FRED API.
 """
 from __future__ import annotations
 
@@ -113,7 +117,7 @@ def test_voice_global_agent_no_longer_offered_fred_tools():
 
 
 def test_no_production_code_calls_the_fred_api():
-    """Only the stub and docs may mention the FRED API host."""
+    """Only the econ provider (`econ/fred.py`) may name the FRED API host."""
     hits = []
     for base in ("api", "tools", "scripts", "services"):
         root = REPO / base
@@ -124,8 +128,8 @@ def test_no_production_code_calls_the_fred_api():
                 continue
             txt = p.read_text(encoding="utf-8", errors="ignore")
             if "api.stlouisfed.org/fred" in txt or "fred/series/observations" in txt:
-                hits.append(str(p.relative_to(REPO)))
-    assert hits == [], hits
+                hits.append(p.relative_to(REPO).as_posix())
+    assert hits == ["api/services/econ/fred.py"], hits
 
 
 def test_admin_health_no_longer_lists_fred_key():
@@ -138,14 +142,28 @@ def test_admin_health_no_longer_lists_fred_key():
     assert {"BLS_API_KEY", "BEA_API_KEY", "CENSUS_API_KEY", "EIA_API_KEY"} <= names
 
 
-def test_licensing_register_classifies_fred_red():
+def test_licensing_register_records_the_owner_ruling_and_keeps_the_prior_reading():
+    """2026-11-30: the FRED section names the owner ruling, adds T-107, and KEEPS the Phase 0 reading (superseded, not
+    deleted): T-60 and T-61 are still there, as written, each marked."""
     reg = (REPO / "docs" / "terminal-research" / "09-security-licensing-cost" / "licensing-register.md").read_text(encoding="utf-8")
+    top = reg[reg.index("### ⭐⭐⭐ FRED / ALFRED AND ICE BofA: APPROVAL STATED BY THE OWNER, 2026-11-30"):]
+    top = top[: top.index("\n### ", 10)]
+    assert '"we have approval for all data"' in top and "OR-2026-11-30-ALL-DATA" in top
+    assert "not a fact any agent verified" in top
     section = reg[reg.index("#### FRED (Federal Reserve Bank of St. Louis)"):]
     section = section[: section.index("\n####", 10)]
-    assert "RED" in section.splitlines()[0]
-    assert "https://fred.stlouisfed.org/legal/" in section
-    assert "storing, caching, or archiving" in section
+    assert "OWNER RULING 2026-11-30" in section.splitlines()[0] and "was RED" in section.splitlines()[0]
+    assert "https://fred.stlouisfed.org/legal/" in section and "storing, caching, or archiving" in section   # kept
     for row in ("| T-60 |", "| T-61 |"):
         line = next(l for l in section.splitlines() if l.startswith(row))
-        assert "**RED**" in line, row
-        assert "R if armed" not in line and "**LA†** (citation" not in line
+        assert "**RED**" in line and "⚰️" in line, row                     # the prior class, kept and marked
+    t107 = next(l for l in section.splitlines() if l.startswith("| T-107 |"))
+    assert "**LA** (owner ruling)" in t107 and "FRED key not configured" in t107
+
+
+def test_the_licensing_gate_reads_the_ruling_row(monkeypatch):
+    from api.services.econ import licensing as L
+    assert L.fred_permitted("DGS10")[0] and L.fred_permitted("BAMLH0A0HYM2")[0]
+    monkeypatch.delitem(L.OWNER_RULINGS, L.OWNER_RULING_ALL_DATA)
+    ok, why = L.fred_permitted("DGS10")
+    assert ok is False and "no owner ruling" in why

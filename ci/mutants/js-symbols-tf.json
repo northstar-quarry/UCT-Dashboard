@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "GAP #1 (2026-11-30): a JavaScript indicator reads other symbols and higher timeframes (bar.symbol / bar.tf), each the formula lane's own read, and the other-symbol cap is 12 for both lanes behind a fetch budget. Every rule, broken once, must turn its rail red: the budget and its refusal in both lanes, the shared spelling guards, the timeframe refusal, the declaration check, the host's undeclared-read refusal, a refused read the script catches, pending vs settled bars, the read key, the LAST CLOSED period, the fetch of a script's symbols, the builder's check; and on the server the timeframe, the fan-out, the host, the declaration, the caught refusal and the alert's own timeframe.",
+ "mutants": [
+  {
+   "id": "JR1",
+   "mutant": "the fetch budget never refuses (13 symbols read)",
+   "file": "app/src/components/chart/engine/crossSymbolCode.js",
+   "from": "  if (distinctStoreTickers(tickers) > OTHER_SYMBOL_BUDGET) return OTHER_SYMBOL_FAN_OUT",
+   "to": "  if (false) return OTHER_SYMBOL_FAN_OUT",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "more than twelve symbols"
+  },
+  {
+   "id": "JR2",
+   "mutant": "the budget is back to 2",
+   "file": "app/src/components/chart/builder/authoring/crossContext.json",
+   "from": "  \"maxOtherSymbols\": 12,",
+   "to": "  \"maxOtherSymbols\": 2,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "more than twelve symbols"
+  },
+  {
+   "id": "JR3",
+   "mutant": "the formula lane fetches over the budget",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "  if (overFetchBudget(tickers)) return []",
+   "to": "  if (false) return []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "the formula lane has the same budget"
+  },
+  {
+   "id": "JR4",
+   "mutant": "the formula lane does not refuse over the budget (waits for bars never fetched)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    if (overBudget && storeReads.includes(ticker)) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "the formula lane has the same budget"
+  },
+  {
+   "id": "JR5",
+   "mutant": "a spelling the store cannot hold is not refused",
+   "file": "app/src/components/chart/engine/crossSymbolCode.js",
+   "from": "  if (tickers.some((t) => !TICKER_RE.test(t))) return OTHER_SYMBOL_UNSERVABLE",
+   "to": "  if (false) return OTHER_SYMBOL_UNSERVABLE",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "a spelling the store cannot hold"
+  },
+  {
+   "id": "JR6",
+   "mutant": "an index's letters are not refused as ambiguous",
+   "file": "app/src/components/chart/engine/crossSymbolCode.js",
+   "from": "  if (tickers.some((t) => AMBIGUOUS.has(t))) return OTHER_SYMBOL_AMBIGUOUS",
+   "to": "  if (false) return OTHER_SYMBOL_AMBIGUOUS",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "a spelling the store cannot hold"
+  },
+  {
+   "id": "JR7",
+   "mutant": "a timeframe outside W / M is not refused",
+   "file": "app/src/components/chart/engine/jsLane/scriptReads.js",
+   "from": "  if (badTf.length) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "a timeframe the lane does not read"
+  },
+  {
+   "id": "JR8",
+   "mutant": "the source's declaration is not checked against the stored one",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (miss.length) throw new Error(\"UCT-READS-UNDECLARED: the script declares \" + miss.join(\", \") + \", which this indicator was not saved with\");",
+   "to": "    if (false) throw new Error(\"UCT-READS-UNDECLARED: the script declares \" + miss.join(\", \") + \", which this indicator was not saved with\");",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "the document was not saved with"
+  },
+  {
+   "id": "JR9",
+   "mutant": "the host answers a read the script did not declare",
+   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "from": "          if (!allowed.has(key) || calls > allowed.size) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
+   "to": "          if (false) ans = { guard: SCRIPT_READS_UNDECLARED, message: `the script asked for a read it does not declare (${key})` }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "cannot ask the host"
+  },
+  {
+   "id": "JR10",
+   "mutant": "a refused read the script caught is drawn around",
+   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "from": "    if (readRefusal !== null) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)",
+   "to": "    if (false) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "a read the host refuses"
+  },
+  {
+   "id": "JR11",
+   "mutant": "a script runs while its symbol's bars are still loading",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "  if (reads.pending) return {}",
+   "to": "  if (false) return {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "bars still loading"
+  },
+  {
+   "id": "JR12",
+   "mutant": "a settled no-bars is read as still loading",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "    if (settled) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "bars still loading"
+  },
+  {
+   "id": "JR13",
+   "mutant": "the read key is split in the wrong order (the symbol read as the timeframe)",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "    const [sym, tf, field] = String(key).split('|')",
+   "to": "    const [tf, sym, field] = String(key).split('|')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "the ratio"
+  },
+  {
+   "id": "JR14",
+   "mutant": "a higher-timeframe read is the FORMING period (tf_live)",
+   "file": "app/src/components/chart/engine/jsLane/scriptReads.js",
+   "from": "  if (tf) node = { type: 'tf', value: tf, args: [node] }",
+   "to": "  if (tf) node = { type: 'tf_live', value: tf, args: [node] }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "never shows the forming week"
+  },
+  {
+   "id": "JR15",
+   "mutant": "a script's declared symbols are never fetched",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "  for (const t of scriptFetchSymbols(def)) out.add(t)",
+   "to": "  for (const t of []) out.add(t)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "is fetched as a formula"
+  },
+  {
+   "id": "JR16",
+   "mutant": "the builder's check does not refuse an over-budget declaration",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "    if (why) return { ok: false, error: `${why.guard}: ${why.message}` }",
+   "to": "    if (false) return { ok: false, error: `${why.guard}: ${why.message}` }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
+   "expectRed": "check refuses"
+  },
+  {
+   "id": "PR1",
+   "mutant": "the server lane admits a timeframe outside W / M",
+   "file": "api/services/script_server_lane.py",
+   "from": "    bad = [t for t in timeframes if t not in allowed]",
+   "to": "    bad = []",
+   "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
+   "expectRed": "timeframe"
+  },
+  {
+   "id": "PR2",
+   "mutant": "the server's fan-out bound never refuses",
+   "file": "api/services/alert_user_series.py",
+   "from": "    if len({store_ticker(t) for t in tickers}) > int(cc[\"maxOtherSymbols\"]):",
+   "to": "    if False:",
+   "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
+   "expectRed": "fan-out"
+  },
+  {
+   "id": "PR3",
+   "mutant": "the server hands the script a read it did not declare",
+   "file": "api/services/script_server_lane.py",
+   "from": "        if key not in allowed:",
+   "to": "        if False:",
+   "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
+   "expectRed": "undeclared_read"
+  },
+  {
+   "id": "PR4",
+   "mutant": "the server does not name the undeclared declaration",
+   "file": "api/services/script_server_lane.py",
+   "from": "        if \"UCT-READS-UNDECLARED:\" in msg:",
+   "to": "        if False:",
+   "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
+   "expectRed": "does_not_supply"
+  },
+  {
+   "id": "PR5",
+   "mutant": "the server draws around a refused read the script caught",
+   "file": "api/services/script_server_lane.py",
+   "from": "        if not isinstance(ans, Mapping) or not isinstance(ans.get(\"v\"), list):",
+   "to": "        if False:",
+   "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
+   "expectRed": "stops_the_run"
+  },
+  {
+   "id": "PR6",
+   "mutant": "the server reads another symbol at no timeframe (never the alert's own)",
+   "file": "api/services/alert_user_series.py",
+   "from": "        col = f.column(bars, {}, tf)",
+   "to": "        col = f.column(bars, {}, None)",
+   "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
+   "expectRed": "equals_the_formula_lane"
+  }
+ ]
+}

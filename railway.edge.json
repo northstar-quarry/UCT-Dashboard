@@ -44,6 +44,8 @@
       "api/services/session_calendar.py",
       "api/services/snapshot_hl.py",
       "api/services/trade_conditions.py",
+      "api/services/rth_write_budget.py",
+      "api/data/massive_trade_conditions.json",
       "api/services/trial.py",
       "api/services/vendor_symbols.py",
       "api/services/yf_util.py",

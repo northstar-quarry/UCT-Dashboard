@@ -388,6 +388,16 @@ def ticker_search(
     want_delisted = chip in ("", "all")
     index_types = _CHIP_TYPES.get(chip)  # None for all/breadth
     from api.services import ticker_search_index as _tsi
+    # ⭐ (2026-12-01) a web FOLLOWER answers from the leader's index on the volume (ticker_search_index.follower_sync);
+    # with none there yet, the leader answers. A follower never queues the name backfill (a vendor read).
+    from api.services import web_roles as _wr
+    follower = _wr.is_follower()
+    if follower:
+        _tsi.follower_sync()
+        if not _tsi.ready():
+            from api.services import web_follower_proxy
+            return web_follower_proxy.hand_off_response()
+    backfill = (lambda _t: None) if follower else _enqueue_name_backfill
 
     results = []
     live_syms = set()
@@ -395,14 +405,14 @@ def ticker_search(
         if _tsi.ready():
             for row in _tsi.search(q, limit, types=index_types):
                 if row.get("name") is None:
-                    _enqueue_name_backfill(row["ticker"])
+                    backfill(row["ticker"])
                 results.append(row)
                 live_syms.add(row["ticker"])
         elif index_types is None or "stock" in (index_types or set()):
             # Index still building — degrade to the bare symbol scan.
             for row in _fallback_symbol_scan(qq, limit):
                 if row.get("name") is None:
-                    _enqueue_name_backfill(row["ticker"])
+                    backfill(row["ticker"])
                 results.append(row)
                 live_syms.add(row["ticker"])
 

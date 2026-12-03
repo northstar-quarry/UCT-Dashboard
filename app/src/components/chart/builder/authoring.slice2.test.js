@@ -21,9 +21,10 @@ describe('pre-flight — the SAME verdicts the server gives (shared case table)'
     // ⭐ PHASE 5: another symbol reaches the model now; an AMBIGUOUS spelling is the
     // symbol refusal left in the browser, and a LOWER timeframe the timeframe one.
     expect(preflight('compare AAPL with SPY', { sym: 'XRPN', tf: 'D' })).toBeNull()
-    const r = preflight('use VIX', { sym: 'AAPL', tf: 'D' })
+    // (2026-12-02, owner ruling: VIX is the CBOE:VIX read now, so the ambiguous spelling here is XSP: SPX is INDEX:SPX since lane D1)
+    const r = preflight('use XSP', { sym: 'AAPL', tf: 'D' })
     expect(r.gate).toBe('unsupported:symbol-ambiguous')
-    expect(r.reason).toMatch(/VIX/)
+    expect(r.reason).toMatch(/XSP/)
     expect(r.reason).not.toMatch(/unsupported:|\bsym\b|node|\{/)
     const t = preflight('on the 5 minute timeframe', { sym: 'AAPL', tf: 'D' })
     expect(t.gate).toBe(GATE_TIMEFRAME)

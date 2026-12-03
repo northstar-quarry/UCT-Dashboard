@@ -66,7 +66,9 @@ describe('ChartDayGain', () => {
     useRealtimePrices.mockReturnValue({
       prices: { DDOG: { price: 210, prev_close: 200, change_pct: 5, change: 10, ext_session: null } },
     })
-    render(<ChartDayGain sym="DDOG" />)
+    // ⛔ (2026-12-01) the MARKET CLOCK pinned to regular hours (a Tuesday, 11:00 ET): the pill's hidden room follows the
+    // clock too (review of #3327), so on the wall clock this read 'Pre' / 'Post' before 09:30 and after 16:00 ET
+    render(<ChartDayGain sym="DDOG" now={() => new Date('2026-12-01T16:00:00Z')} />)
     expect(screen.getByText(/\+10\.00 \(\+5\.00%\)/)).toBeInTheDocument()
     expect(screen.queryByText('Pre')).toBeNull()
     expect(screen.queryByText('AH')).toBeNull()

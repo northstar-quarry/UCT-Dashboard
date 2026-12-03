@@ -81,7 +81,7 @@
    "from": "        if not settled(t, words):",
    "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
-   "expectRed": "test_the_door_ASKS_which_low_an_undercut_and_rally_breaks_with_no_model_call"
+   "expectRed": "test_THE_RAIL_the_undercut_default_can_fail_a_question_is_still_asked_without_one"
   },
   {
    "id": "G4-2",
@@ -90,7 +90,7 @@
    "from": "        return member_number(text) is not None",
    "to": "        return True",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
-   "expectRed": "test_the_door_ASKS_which_low"
+   "expectRed": "test_THE_RAIL_the_undercut_default_can_fail_a_question_is_still_asked_without_one"
   },
   {
    "id": "G4-3",
@@ -114,8 +114,8 @@
    "id": "G4-5",
    "mutant": "the member never reads what a trader word was read as",
    "file": "api/services/definition_conversation.py",
-   "from": "                                                                      message))   # G4: what each word was read as",
-   "to": "                                                                      message) * 0)",
+   "from": "                                                                      [t for _k, t in _patch_outputs(envelope)]))",
+   "to": "                                                                      [t for _k, t in _patch_outputs(envelope)]) * 0)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
    "expectRed": "test_a_defined_term_reaches_the_assistant_with_its_definition_and_the_firms_formula"
   },
@@ -123,8 +123,8 @@
    "id": "G4-6",
    "mutant": "a member's own number is said as UCT's definition",
    "file": "api/services/trader_terms.py",
-   "from": "        if said and \"{n}\" not in (t.get(\"definition\") or \"\") and member_number(words) is not None:",
-   "to": "        if False:",
+   "from": "        elif said and \"{n}\" not in (t.get(\"definition\") or \"\") and member_number(words) is not None:",
+   "to": "        elif False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_trader_terms.py",
    "expectRed": "test_a_member_who_gives_their_own_number_is_told_theirs_was_built"
   },

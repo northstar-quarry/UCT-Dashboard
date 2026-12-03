@@ -359,8 +359,9 @@ describe('persist.js — the real write path (barsMemCache + barsIDB on a fake I
     await flushMicro()
     expect(fakeDb._puts()).toBe(puts0)                             // nothing written inside it
     expect(idles.length).toBe(1)
-    idles.splice(0).forEach((fn) => fn()); await flushMicro()
-    expect(fakeDb._puts()).toBeGreaterThan(puts0)                  // the same write, later
+    idles.splice(0).forEach((fn) => fn())
+    // (2026-11-30) a chunked write merges in a task of its own (barsIDB _yieldToPage): it lands a turn later
+    await vi.waitFor(() => expect(fakeDb._puts()).toBeGreaterThan(puts0))   // the same write, later
   })
 
   it('writes only on a baseRev change, debounced, and never for a local-only copy', async () => {
@@ -380,9 +381,10 @@ describe('persist.js — the real write path (barsMemCache + barsIDB on a fake I
     }
     expect(w.timers.length).toBeLessThanOrEqual(1)
     if (n) expect(w.timers[0].ms).toBe(PERSIST_DEBOUNCE_MS)
-    const puts0 = fakeDb._puts()
+    // (2026-11-30) one write of the series: one record (a chunked intraday tail also puts the chunks that changed)
+    const puts0 = fakeDb._recordPuts()
     w.fire(); await flushMicro()
-    const puts1 = fakeDb._puts()
+    const puts1 = fakeDb._recordPuts()
     expect(puts1 - puts0).toBeLessThanOrEqual(1)
     // a developing-only change (devRev) schedules nothing
     const s = w.registry.getSnapshot(sim.key)
@@ -621,14 +623,14 @@ describe('P4: stamped records (adj_basis / history_rev / cache_key)', () => {
     deep.dispatch(key, { type: 'rest-full', key, payload: ans(all.slice(-2000), { history_rev: 8 }) })
     deep.dispatch(key, { type: 'scroll-back', key, payload: ans(all.slice(-3500, -1999), { history_rev: 8 }) })
     await createPersist({ registry: deep }).writeOnce(key)
-    const seg = fakeDb._rows().get('STMP_5@hist')
+    const seg = fakeDb._records().get('STMP_5@hist')
     expect(seg.meta.historyRev).toBe(8)
     expect(seg.bars[0].t, 'no H7 row kept under the H8 stamp').toBe(all[all.length - 3500].t)
   })
 
   it('INVARIANT: an interior hole in @hist is cut on hydrate (only the run reaching the tail)', async () => {
     await persistedDeep()
-    const rec = fakeDb._rows().get('STMP_5@hist')
+    const rec = fakeDb._records().get('STMP_5@hist')
     // a same-session hole 300 rows into the segment (rows a merge never had)
     const holeAt = 300
     const holed = rec.bars.filter((_, i) => i < holeAt || i >= holeAt + 6)

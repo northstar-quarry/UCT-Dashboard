@@ -13,6 +13,12 @@
 import { classifyIntradayTail } from './marketSession'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
 import { mergeDelta, mergeMonotonic, _closeMismatch } from './barsMerge'
+import {
+  hashRows,
+  RECORD_LAYOUT_COLUMNAR, isChunkedLayout, CHUNK_ROWS, chunkable, dailyChunkable, chunkIdOf, chunkKey, chunkRangeLo, chunkRangeHi,
+  rowsChunkable, chunkMeta, groupByChunk, manifestReadable, chunksNeeded,
+} from './barsIDBChunks'
+import { encodeColumns, decodeColumns, hashCols, timeKindOf } from './barsColumns'
 
 const DB_NAME    = 'uct_bars_v1'
 // Stay at v2. The v3 bump caused a deadlock: existing v2 connections held by
@@ -98,6 +104,8 @@ const DAILY_MAX_AGE_MS = 48 * 60 * 60 * 1000  // 48 hours
 const INTRADAY_MAX_BARS = 3000
 
 let _db = null
+// how many times another connection asked this one to close (a schema upgrade elsewhere): the layout migration stops on it
+let _versionChanges = 0
 
 async function _open() {
   if (_db) return _db
@@ -121,7 +129,7 @@ async function _open() {
       _db = e.target.result
       // When another tab opens this DB at a higher version, close our handle
       // so the upgrade can proceed. Without this, version bumps deadlock.
-      _db.onversionchange = () => { try { _db.close() } catch { /* already closed */ }; _db = null }
+      _db.onversionchange = () => { _versionChanges++; try { _db.close() } catch { /* already closed */ }; _db = null }
       resolve(_db)
     }
     req.onerror   = (e) => { clearTimeout(timeout); reject(e.target.error) }
@@ -131,6 +139,83 @@ async function _open() {
 
 function _key(sym, tf) {
   return `${sym.toUpperCase()}_${tf}`
+}
+
+// ── layout 2 (chunked intraday tails, barsIDBChunks.js): the store-side helpers ──
+/** Every chunk record of `key`, as one key range (a delete with it removes them all, listed or orphaned). */
+function _chunkRange(key) {
+  return typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.bound(chunkRangeLo(key), chunkRangeHi(key)) : null
+}
+function _deleteChunks(store, key) {
+  const r = _chunkRange(key)
+  if (r) { try { store.delete(r) } catch { /* best-effort: an orphan chunk is never read (only listed ids are) */ } }
+}
+/** The manifest's fields a reader sees, with `bars` assembled. */
+function _withoutChunkFields(m, bars) {
+  const { chunks: _c, wseq: _w, ...rest } = m
+  return { ...rest, bars }
+}
+/** ⛔ (review of #3512, C1) a chunk record is the one its manifest lists only if its rows ARE the listed ones: the row
+ *  count, the first and last time, and the content hash. Anything else (a staged chunk of another writer under a colliding
+ *  key, a torn or foreign record) reads as ABSENT, so the whole series is refetched, never served mixed. */
+export function _chunkMatches(r, c) {
+  const b = r && r.bars
+  if (!Array.isArray(b) || b.length !== c.n || !b.length) return false
+  if (b[0]?.t !== c.t0 || b[b.length - 1]?.t !== c.t1) return false
+  return c.h == null || hashRows(b) === c.h
+}
+/**
+ * ⚡ (2026-12-02, layout 3) THE ROWS OF A CHUNK RECORD, or null when it is not the chunk its manifest lists. A record
+ * holding `bars` is a row chunk (`_chunkMatches`); any other is a columnar one (barsColumns.js): its content hash is
+ * taken from the columns (no row built for a chunk that will be refused), then the rows are materialised and held to
+ * the listed count and first and last time. One reader for both, so a manifest may list both (a layout 2 record that
+ * a write or the migration is turning into layout 3, one chunk at a time).
+ */
+export function _chunkRows(r, c) {
+  if (!r) return null
+  if (Array.isArray(r.bars)) return _chunkMatches(r, c) ? r.bars : null
+  if (r.n !== c.n) return null
+  if (c.h != null && hashCols(r) !== c.h) return null
+  const rows = decodeColumns(r)
+  if (!rows || rows.length !== c.n || rows[0].t !== c.t0 || rows[rows.length - 1].t !== c.t1) return null
+  return rows
+}
+/** The record a chunk is stored as: its columns when the plan encoded them (`p.cols`), its rows otherwise. */
+const _chunkRecord = (key, p) => (p.cols ? { key: chunkKey(key, p.id, p.g), ...p.cols } : { key: chunkKey(key, p.id, p.g), bars: p.rows })
+/** Read every chunk of manifest `m` in `store`'s transaction; `done(rows)`,
+ *  rows ascending, or `done(null)` when a listed chunk is missing or holds another row count (never half a series). */
+function _readChunks(store, key, m, done) {
+  const want = m.chunks
+  if (!want.length) { done([]); return }
+  const got = new Array(want.length)
+  let left = want.length, failed = false
+  want.forEach((c, i) => {
+    let req
+    try { req = store.get(chunkKey(key, c.id, c.g)) } catch { failed = true; if (--left === 0) done(null); return }
+    req.onsuccess = () => {
+      const rows = _chunkRows(req.result, c)
+      if (!rows) failed = true
+      else got[i] = rows
+      if (--left === 0) done(failed ? null : (got.length === 1 ? got[0] : [].concat(...got)))
+    }
+    req.onerror = () => { failed = true; if (--left === 0) done(null) }
+  })
+}
+function _readChunksById(store, key, m, ids, done) {
+  const want = m.chunks.filter((c) => ids.includes(c.id))
+  const out = new Map()
+  if (!want.length) { done(out); return }
+  let left = want.length, failed = false
+  for (const c of want) {
+    const req = store.get(chunkKey(key, c.id, c.g))
+    req.onsuccess = () => {
+      const rows = _chunkRows(req.result, c)
+      if (!rows) failed = true
+      else out.set(c.id, rows)
+      if (--left === 0) done(failed ? null : out)
+    }
+    req.onerror = () => { failed = true; if (--left === 0) done(null) }
+  }
 }
 
 /**
@@ -321,8 +406,17 @@ export async function idbGet(sym, tf) {
     return await new Promise((resolve) => {
       const tx  = db.transaction(STORE, 'readonly')
       const req = tx.objectStore(STORE).get(_key(sym, tf))
+      // (2026-11-30) a chunked record (layout 2, barsIDBChunks.js) is its manifest plus its chunks, read in THIS
+      // transaction (one write whole, never half of one); a layout 1 record is read as before
       req.onsuccess = () => {
-        const entry = req.result
+        const m = req.result
+        if (_isManifest(m)) {
+          _readChunks(tx.objectStore(STORE), m.key, m, (bars) => onEntry(bars ? _withoutChunkFields(m, bars) : null))
+          return
+        }
+        onEntry(m)
+      }
+      const onEntry = (entry) => {
         // Every "reads as absent" rule (version, gapped intraday tail, D/W/M age, the
         // retired 60m grid) is `_entryReadable` — shared with the monotonic writer. The
         // comments below explain each rule where it used to live.
@@ -395,7 +489,7 @@ export async function idbDeleteIntraday() {
     const req = store.getAllKeys()
     req.onsuccess = () => {
       for (const k of req.result || []) {
-        if (/_(1|5|15|30|60|60e)(@hist)?$/.test(String(k))) { try { store.delete(k) } catch { /* ignore */ } }
+        if (/_(1|5|15|30|60|60e)(@hist)?(#\d+(\.[0-9a-z]+)?)?$/.test(String(k))) { try { store.delete(k) } catch { /* ignore */ } }
       }
     }
     tx.oncomplete = () => resolve()
@@ -422,6 +516,8 @@ export async function idbPut(sym, tf, bars) {
     const lastT = bars[bars.length - 1]?.t
     await new Promise((resolve) => {
       const tx = db.transaction(STORE, 'readwrite')
+      // a whole record replaces a chunked one: its chunks go with it (layout 2, barsIDBChunks.js)
+      _deleteChunks(tx.objectStore(STORE), _key(sym, tf))
       tx.objectStore(STORE).put({
         key: _key(sym, tf),
         bars,
@@ -462,7 +558,7 @@ export async function idbPut(sym, tf, bars) {
 // write names a basis or is the @hist segment — REPLACES it (never merges its rows under the
 // new stamp); if that record was written after this request began, nothing is written.
 const _stampKey = (m) => (m ? `${m.cacheKey ?? ''}|${m.historyRev ?? ''}|${m.adjBasis ?? ''}` : null)
-export async function idbPutMonotonic(sym, tf, bars, { delta = false, startedAt = null, segment = 'tail', meta: metaIn = null } = {}) {
+export async function idbPutMonotonic(sym, tf, bars, { delta = false, startedAt = null, segment = 'tail', meta: metaIn = null, returnRows = true } = {}) {
   if (!bars?.length) return null
   // `segment: 'history'` writes the deep-history record (`<key>@hist`, see below) by the
   // SAME rule; only its key and its cap differ.
@@ -471,40 +567,357 @@ export async function idbPutMonotonic(sym, tf, bars, { delta = false, startedAt 
   if (history && !['1','5','15','30','60'].includes(logicTfOf(String(tf)))) return null
   try {
     const db = await _open()
-    return await new Promise((resolve) => {
-      let out = null
-      const tx = db.transaction(STORE, 'readwrite')
-      const store = tx.objectStore(STORE)
-      const key = history ? _histKey(sym, tf) : _key(sym, tf)
-      const req = store.get(key)
-      req.onsuccess = () => {
-        const e = req.result
-        // ⛔ An entry idbGet would read as ABSENT (`_entryReadable`: other logic version,
-        // gapped intraday tail, D/W/M past DAILY_MAX_AGE_MS — the wrong-company / pre-split
-        // guard — or the retired 60m grid) is NOT a base: a full answer REPLACES it, a
-        // delta writes nothing. Merging into it would keep its bad bars and re-stamp
-        // savedAt, so the age eviction would never fire again.
-        let cur = _entryReadable(e, tf, Date.now(), { history }) ? e.bars : null
-        const curIsNewer = !!cur && Number.isFinite(startedAt) && Number.isFinite(e.savedAt) && e.savedAt > startedAt
-        if (cur && meta && (history || meta.adjBasis != null || e.meta) && _stampKey(e.meta) !== _stampKey(meta)) {
-          if (curIsNewer || delta) { out = null; return }
-          cur = null                                    // another stamp: replace, never merge
-        }
-        const next = mergeMonotonic(cur, bars, { delta, curIsNewer })
-        if (next && next === cur && meta) store.put({ ...e, meta })   // same rows, newer provenance
-        if (!next?.length || next === cur) { out = cur; return }
-        const capped = history ? _capHistoryForWrite(next) : _capForWrite(tf, next)
-        const born = history ? { createdAt: (cur && Number.isFinite(e.createdAt)) ? e.createdAt : (cur ? (e.savedAt || Date.now()) : Date.now()) } : {}
-        store.put({ key, bars: capped, lastT: capped[capped.length - 1]?.t, savedAt: Date.now(), v: CACHE_LOGIC_VERSION, ...born, ...(meta ? { meta } : {}) })
-        out = capped
-      }
-      tx.oncomplete = () => resolve(out)
-      tx.onerror = () => resolve(null)
-      tx.onabort = () => resolve(null)
-    })
+    // ⚡ (2026-11-30) an intraday TAIL is written CHUNKED (layout 2, barsIDBChunks.js): the write reads the manifest and
+    // only the chunks the rule needs, merges outside the transaction, and puts only the chunks that changed
+    if (chunkable(tf) && rowsChunkable(bars)) return await _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows, history })
+    // ⚡ (2026-12-02, no record read whole) a D / W / M record of MORE THAN CHUNK_ROWS rows is written chunked too. An
+    // answer that long goes straight to the chunked write; a shorter one (a delta, a young listing) is merged by the
+    // whole-record write, which hands over (writing nothing) when what is stored is already a manifest or the merged
+    // series is longer than CHUNK_ROWS. A record of CHUNK_ROWS rows or fewer stays one record: one read, as before.
+    if (!history && dailyChunkable(tf) && rowsChunkable(bars, tf)) {
+      if (bars.length > CHUNK_ROWS) return await _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows, history })
+      const whole = await _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOver: CHUNK_ROWS })
+      if (whole !== _GO_CHUNKED) return whole
+      return await _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows, history })
+    }
+    return await _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history })
   } catch {
     return null
   }
+}
+/** `_putWhole`'s answer when it wrote nothing because the record belongs to the chunked write (`chunkOver`). */
+const _GO_CHUNKED = Object.freeze({ chunked: true })
+
+/** The layout 1 write: the record holds `bars` whole (D/W/M, the `@hist` segment, rows a chunk cannot hold). */
+function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOver = Infinity }) {
+  return new Promise((resolve) => {
+    let out = null
+    const tx = db.transaction(STORE, 'readwrite')
+    const store = tx.objectStore(STORE)
+    const key = history ? _histKey(sym, tf) : _key(sym, tf)
+    const req = store.get(key)
+    req.onsuccess = () => {
+      const e = req.result
+      // (`chunkOver`, D / W / M) a stored manifest is the chunked write's to merge into: nothing is written here
+      if (Number.isFinite(chunkOver) && _isManifest(e)) { out = _GO_CHUNKED; return }
+      // ⛔ An entry idbGet would read as ABSENT (`_entryReadable`: other logic version,
+      // gapped intraday tail, D/W/M past DAILY_MAX_AGE_MS — the wrong-company / pre-split
+      // guard — or the retired 60m grid) is NOT a base: a full answer REPLACES it, a
+      // delta writes nothing. Merging into it would keep its bad bars and re-stamp
+      // savedAt, so the age eviction would never fire again.
+      // (a layout 2 manifest has no `bars` here: it reads as absent, and its chunks go with it)
+      let cur = _entryReadable(e, tf, Date.now(), { history }) ? e.bars : null
+      const curIsNewer = !!cur && Number.isFinite(startedAt) && Number.isFinite(e.savedAt) && e.savedAt > startedAt
+      if (cur && meta && (history || meta.adjBasis != null || e.meta) && _stampKey(e.meta) !== _stampKey(meta)) {
+        if (curIsNewer || delta) { out = null; return }
+        cur = null                                    // another stamp: replace, never merge
+      }
+      const next = mergeMonotonic(cur, bars, { delta, curIsNewer })
+      if (next && next === cur && meta) store.put({ ...e, meta })   // same rows, newer provenance
+      if (!next?.length || next === cur) { out = cur; return }
+      const capped = history ? _capHistoryForWrite(next) : _capForWrite(tf, next)
+      // (`chunkOver`) the merged series has outgrown one record: the chunked write stores it (nothing is written here)
+      if (capped.length > chunkOver) { out = _GO_CHUNKED; return }
+      const born = history ? { createdAt: (cur && Number.isFinite(e.createdAt)) ? e.createdAt : (cur ? (e.savedAt || Date.now()) : Date.now()) } : {}
+      if (_isManifest(e)) _deleteChunks(store, key)
+      store.put({ key, bars: capped, lastT: capped[capped.length - 1]?.t, savedAt: Date.now(), v: CACHE_LOGIC_VERSION, ...born, ...(meta ? { meta } : {}) })
+      out = capped
+    }
+    tx.oncomplete = () => resolve(out)
+    tx.onerror = () => resolve(null)
+    tx.onabort = () => resolve(null)
+  })
+}
+
+/** How many times a chunked write reads again when another writer committed between its read and its commit. */
+export const CHUNKED_WRITE_ATTEMPTS = 3
+const _tailGappedFor = (tf) => (lastT) => classifyIntradayTail(lastT, logicTfOf(String(tf))) === 'gapped'
+// (a columnar CHUNK record also says layout 3: a manifest is the one that lists chunks)
+const _isManifest = (x) => !!x && isChunkedLayout(x.layout) && Array.isArray(x.chunks) && !Array.isArray(x.bars)
+
+/** Read the manifest (or a layout 1 record) and the chunks `need(m)` names, in ONE readonly transaction. */
+function _readForWrite(db, key, need) {
+  return new Promise((resolve) => {
+    const out = { e: undefined, chunks: null }
+    const tx = db.transaction(STORE, 'readonly')
+    const store = tx.objectStore(STORE)
+    const req = store.get(key)
+    req.onsuccess = () => {
+      const e = req.result
+      out.e = e
+      if (!_isManifest(e)) return
+      const ids = need(e)
+      if (!ids || !ids.length) { out.chunks = new Map(); return }
+      _readChunksById(store, key, e, ids, (m) => { out.chunks = m })
+    }
+    tx.oncomplete = () => resolve(out)
+    tx.onerror = () => resolve(null)
+    tx.onabort = () => resolve(null)
+  })
+}
+
+/**
+ * The chunked write (layout 2; the layout is barsIDBChunks.js). The rule is barsMerge `mergeMonotonic`, applied to the
+ * region of the series the answer touches: the stored chunks wholly before that region are kept as they are (never
+ * read, never written), the region's merged rows are grouped into chunks, and a chunk whose rows hash the same as the
+ * stored one is not written again. The stored series is capped at chunk granularity: whole oldest chunks go while the
+ * rest still holds INTRADAY_MAX_BARS (idbGet hands out the newest INTRADAY_MAX_BARS, as before).
+ * Returns the series now stored, capped as `_capForWrite` caps (`returnRows`, the default: the chunks before the region
+ * are read too), or with `returnRows: false` (the persist layer, which ignores it) the region written; null when nothing
+ * was written.
+ */
+async function _putChunked(db, sym, tf, bars, { delta, startedAt, meta, returnRows, history = false }) {
+  const key = history ? _histKey(sym, tf) : _key(sym, tf)
+  const tailGapped = _tailGappedFor(tf)
+  for (let attempt = 0; attempt < CHUNKED_WRITE_ATTEMPTS; attempt++) {
+    // 1) what is stored: the manifest, and only the chunks the rule needs (a layout 1 record is read whole, once: this
+    //    write turns it into chunks)
+    const read = await _readForWrite(db, key, (m) => {
+      if (!_manifestOk(m, tailGapped, history, _daily(tf, history))) return []
+      if (returnRows) return m.chunks.map((c) => c.id)
+      const curIsNewer = Number.isFinite(startedAt) && Number.isFinite(m.savedAt) && m.savedAt > startedAt
+      return chunksNeeded(m, bars, tf, { delta, curIsNewer })
+    })
+    if (!read) return null
+    // 2) the merge, OUTSIDE any transaction AND in a task of its own: a promise settled in an IndexedDB callback runs its
+    //    continuation in that callback's task, the very task the write was moved out of (a hidden page has no input to
+    //    make room for, and its timers are throttled: it goes on at once)
+    await _yieldToPage()
+    const step = _planChunkedWrite(read.e, read.chunks, bars, tf, { delta, startedAt, meta, tailGapped, history })
+    if (!step.write) return step.out
+    // 3) a write of more than one chunk STAGES them, one transaction and one task each, under this write's generation:
+    //    no structured clone of a whole series in one task (a new symbol's first write, a deep segment). Nothing lists
+    //    them until the commit, so no reader can see them early
+    if (step.puts.length > 1) {
+      for (const p of step.puts) {
+        const ok = await _stageChunk(db, key, p)
+        if (!ok) { await _dropStaged(db, key, step.puts); return null }
+        await _yieldToPage()
+      }
+      step.staged = true
+    }
+    // 4) the commit: the manifest must still be the one read (another writer committed in between: read again)
+    const res = await _commitChunked(db, key, read.e, step)
+    if (res !== true && step.staged) await _dropStaged(db, key, step.puts)
+    if (res === 'conflict') continue
+    if (!res) return null
+    if (returnRows) return step.rows
+    // the caller reads only the stored series' first and last time (persist: the @hist segment's bounds)
+    return [{ t: step.manifest.firstT }, { t: step.manifest.lastT }]
+  }
+  return null
+}
+// ⛔ (review of #3512, C1) A GENERATION IS UNIQUE ACROSS TABS: the time, this page's own random id, a fresh random part and
+// a per-page counter. Two tabs writing one key in the same millisecond never stage under the same chunk keys (time and a
+// counter alone collided: one tab's manifest could list a chunk holding the other's rows).
+const _rand36 = (n) => {
+  try {
+    const a = new Uint32Array(n)
+    globalThis.crypto.getRandomValues(a)
+    return [...a].map((x) => x.toString(36)).join('')
+  } catch { return Array.from({ length: n }, () => Math.floor(Math.random() * 2 ** 32).toString(36)).join('') }
+}
+const _TAB_GEN_ID = _rand36(1)
+let _genSeq = 0
+let _genOverride = null
+const _nextGen = () => (_genOverride ? _genOverride() : `${Date.now().toString(36)}${_TAB_GEN_ID}${_rand36(1)}${(++_genSeq).toString(36)}`)
+// ⛔ (review of #3740, F3) A MANIFEST'S WRITE COUNT NEVER STARTS AGAIN AT 1. The commit's conflict check compares it
+// (`m${wseq}`): counted from 1 after a record that was not a manifest (none: `idbDelete`; a whole record an older tab
+// wrote), a write that read manifest A could commit over a NEW manifest B that happens to carry A's count (an ABA), and
+// list chunks cut from A's rows under B's. A count that starts at a random point is told apart from every earlier one.
+// (Still a number: code from before layout 3 adds 1 to it.)
+const _firstWseq = () => {
+  try {
+    const a = new Uint32Array(1)
+    globalThis.crypto.getRandomValues(a)
+    return 2 + (a[0] % 0x3fffffff)
+  } catch { return 2 + Math.floor(Math.random() * 0x3fffffff) }
+}
+/** Test seam: the generation a write stages under (null: the real one). */
+export function __setGenForTests(fn) { _genOverride = fn }
+export function __nextGenForTests() { return _nextGen() }
+/** Put one staged chunk in a transaction of its own. */
+function _stageChunk(db, key, p) {
+  return new Promise((resolve) => {
+    let tx
+    try { tx = db.transaction(STORE, 'readwrite') } catch { resolve(false); return }
+    tx.objectStore(STORE).put(_chunkRecord(key, p))
+    tx.oncomplete = () => resolve(true)
+    tx.onerror = () => resolve(false)
+    tx.onabort = () => resolve(false)
+  })
+}
+/** A write that did not commit removes what it staged (best-effort: an orphan is never listed, so never read). */
+function _dropStaged(db, key, puts) {
+  return new Promise((resolve) => {
+    let tx
+    try { tx = db.transaction(STORE, 'readwrite') } catch { resolve(); return }
+    const store = tx.objectStore(STORE)
+    for (const p of puts) { try { store.delete(chunkKey(key, p.id, p.g)) } catch { /* gone */ } }
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => resolve()
+    tx.onabort = () => resolve()
+  })
+}
+// a macrotask turn (the platform's scheduler.yield, else a MessageChannel message: a timer would be clamped, and a hidden
+// tab throttles timers)
+let _yieldPort = null
+const _yieldToPage = () => {
+  try { if (typeof document !== 'undefined' && document.hidden) return Promise.resolve() } catch { /* no document */ }
+  try { if (typeof globalThis.scheduler?.yield === 'function') return globalThis.scheduler.yield() } catch { /* not there */ }
+  if (typeof MessageChannel !== 'function') return Promise.resolve()
+  if (!_yieldPort) {
+    const ch = new MessageChannel()
+    const waiting = []
+    ch.port1.onmessage = () => { const r = waiting.shift(); if (r) r() }
+    _yieldPort = { post: (r) => { waiting.push(r); ch.port2.postMessage(0) } }
+  }
+  return new Promise((r) => _yieldPort.post(r))
+}
+/** Is this record a D / W / M one (the daily manifest rule, no row cap)? */
+const _daily = (tf, history) => !history && dailyChunkable(tf)
+/** `ageless`: the pack delta's question (it re-stamps whatever is seeded at this version, as it does a layout 1 record). */
+const _manifestOk = (m, tailGapped, history, daily = false, ageless = false) => manifestReadable(m, {
+  version: CACHE_LOGIC_VERSION, tailGapped, history, nowMs: Date.now(), maxAgeMs: HISTORY_SEGMENT_MAX_AGE_MS,
+  daily, dailyMaxAgeMs: ageless ? Infinity : DAILY_MAX_AGE_MS,
+})
+
+/** The merge and the chunk diff of one chunked write (no IndexedDB). `loaded`: id -> rows of the chunks read. */
+export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedAt = null, meta = null, tailGapped = _tailGappedFor(tf), history = false, gen = _nextGen(), ageless = false } = {}) {
+  const layout2 = _isManifest(e)
+  const daily = _daily(tf, history)
+  let m = layout2 && _manifestOk(e, tailGapped, history, daily, ageless) ? e : null
+  // a layout 1 record (the migration) is judged by the reader's own rules, on its whole rows
+  let legacyRows = (!layout2 && _entryReadable(e, tf, Date.now(), { history })) ? e.bars : null
+  if (legacyRows && !rowsChunkable(legacyRows, tf)) legacyRows = null
+  if (m && !loaded) return { write: false, out: null }          // a listed chunk was missing: never merge into half a series
+  const stamp = m ? m.meta : legacyRows ? e.meta : undefined
+  const savedAt = m ? m.savedAt : legacyRows ? e.savedAt : undefined
+  const curIsNewer = (!!m || !!legacyRows) && Number.isFinite(startedAt) && Number.isFinite(savedAt) && savedAt > startedAt
+  if ((m || legacyRows) && meta && (history || meta.adjBasis != null || stamp) && _stampKey(stamp) !== _stampKey(meta)) {
+    if (curIsNewer || delta) return { write: false, out: null }
+    m = null; legacyRows = null                                   // another stamp: replace, never merge
+  }
+  // the @hist segment's birth is carried by every merge, so merging into it never renews its age bound
+  const prevBorn = m ? m.createdAt : legacyRows ? e.createdAt : undefined
+  const prevSaved = m ? m.savedAt : legacyRows ? e.savedAt : undefined
+  const createdAt = (m || legacyRows) ? (Number.isFinite(prevBorn) ? prevBorn : (prevSaved || Date.now())) : Date.now()
+  const capN = history ? HISTORY_SEGMENT_MAX : daily ? Infinity : INTRADAY_MAX_BARS   // (a D / W / M series has no cap)
+  const capRows = (rows) => (history ? _capHistoryForWrite(rows) : _capForWrite(tf, rows))
+  const got = (id) => (loaded && loaded.get(id)) || []
+  let prefix = []          // manifest chunks kept as they are (wholly before the region)
+  let regionStart = -Infinity
+  let regionRows
+  if (legacyRows) {
+    regionRows = mergeMonotonic(legacyRows, bars, { delta, curIsNewer })
+  } else if (!m) {
+    regionRows = delta ? null : bars
+  } else if (curIsNewer) {
+    regionRows = mergeMonotonic([].concat(...m.chunks.map((c) => got(c.id))), bars, { curIsNewer: true })
+  } else {
+    const first = bars[0].t, last = bars[bars.length - 1].t
+    regionStart = chunkIdOf(first, tf)
+    if (delta) {
+      regionRows = mergeDelta([].concat(...m.chunks.filter((c) => c.id >= regionStart).map((c) => got(c.id))), bars)
+    } else {
+      const firstRows = m.firstT < first ? got(regionStart) : []
+      const seam = firstRows.find((b) => b.t === first)
+      const mismatch = _closeMismatch(seam, bars[0])
+      const before = mismatch ? [] : firstRows.filter((b) => b.t < first)
+      const lastId = chunkIdOf(last, tf)
+      const after = m.lastT > last
+        ? [].concat(...m.chunks.filter((c) => c.id >= lastId).map((c) => got(c.id))).filter((b) => b.t > last)
+        : []
+      regionRows = (before.length || after.length) ? [...before, ...bars, ...after] : bars
+      if (mismatch) regionStart = Infinity                          // deeper history across a bad seam goes (no prefix)
+    }
+    prefix = regionStart === Infinity ? [] : m.chunks.filter((c) => c.id < regionStart)
+  }
+  if (!regionRows?.length) return { write: false, out: null }
+  // the region's chunks, and which of them differ from what is stored
+  const old = new Map((m ? m.chunks : []).map((c) => [c.id, c]))
+  const groups = groupByChunk(regionRows, tf)
+  const rowsOf = new Map(groups)
+  let chunks = [...prefix, ...groups.map(([id, rows]) => chunkMeta(id, rows, tf))]
+  // the cap, at chunk granularity: whole oldest chunks go while the rest still holds INTRADAY_MAX_BARS
+  let n = chunks.reduce((a, c) => a + c.n, 0)
+  while (chunks.length > 1 && n - chunks[0].n >= capN) { n -= chunks[0].n; chunks = chunks.slice(1) }
+  const keep = new Set(chunks.map((c) => c.id))
+  const same = (c) => old.has(c.id) && old.get(c.id).h === c.h && old.get(c.id).n === c.n
+  // a chunk written now is put under this write's generation; one unchanged keeps the key it has (the cached meta objects
+  // are shared: copied, never written into)
+  // ⚡ (layout 3) a chunk written now is stored as columns where its rows can be rebuilt exactly (`cols: 1`), as rows
+  // where they cannot (`cols: 0`); a chunk kept as it is keeps what its manifest said of it (nothing: a layout 2 row
+  // chunk, which the migration rewrites)
+  const tk = timeKindOf(tf)
+  const puts = []
+  chunks = chunks.map((c) => {
+    if (rowsOf.has(c.id) && (!m || !same(c))) {
+      const rows = rowsOf.get(c.id)
+      const cols = encodeColumns(rows, tk)
+      puts.push({ id: c.id, g: gen, rows, cols })
+      return { ...c, g: gen, cols: cols ? 1 : 0 }
+    }
+    const o = old.get(c.id)
+    return o ? { ...c, g: o.g, ...(o.cols != null ? { cols: o.cols } : {}) } : c
+  })
+  // every stored chunk key the new manifest does not list goes at the commit (a rewritten id's old generation, a dropped id)
+  const listed = new Set(chunks.map((c) => chunkKey('', c.id, c.g)))
+  const dels = (m ? m.chunks : []).filter((c) => !listed.has(chunkKey('', c.id, c.g))).map((c) => ({ id: c.id, g: c.g }))
+  const firstKept = chunks[0].id
+  const region = chunkIdOf(regionRows[0].t, tf) >= firstKept ? regionRows : regionRows.filter((b) => chunkIdOf(b.t, tf) >= firstKept)
+  const keptPrefix = prefix.filter((c) => keep.has(c.id))
+  const prefixLoaded = keptPrefix.every((c) => loaded && loaded.has(c.id))
+  const rows = prefixLoaded ? capRows([...[].concat(...keptPrefix.map((c) => got(c.id))), ...region]) : null
+  const manifest = {
+    layout: RECORD_LAYOUT_COLUMNAR, v: CACHE_LOGIC_VERSION, chunks, n,
+    firstT: chunks[0].t0, lastT: chunks[chunks.length - 1].t1, ...(history ? { createdAt } : {}), ...(meta ? { meta } : {}),
+  }
+  // `replaceAll`: no manifest was merged into, so every chunk of the key not listed goes at the commit
+  return { write: true, replaceAll: !m, manifest, puts, dels, rows, region }
+}
+
+/** One readwrite transaction: the stored record still the one read (a manifest's `wseq`; a layout 1 record's
+ *  `savedAt`; none), then the changed chunks, the dropped chunks' deletes, and the manifest. 'conflict' when another
+ *  writer got there first. */
+function _commitChunked(db, key, eRead, step) {
+  return new Promise((resolve) => {
+    let out = null
+    const tx = db.transaction(STORE, 'readwrite')
+    const store = tx.objectStore(STORE)
+    const req = store.get(key)
+    req.onsuccess = () => {
+      const e = req.result
+      const was = (x) => (!x ? 'none' : _isManifest(x) ? `m${x.wseq ?? 0}` : `w${x.savedAt ?? ''}`)
+      if (was(e) !== was(eRead)) { out = 'conflict'; return }
+      // (`recheck`, the layout migration) the manifest is built from the record THIS transaction read, or nothing is put
+      let manifest = step.manifest
+      if (step.recheck) {
+        try { manifest = step.recheck(e) } catch { manifest = null }
+        if (!manifest) { out = 'conflict'; return }
+      }
+      for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
+      // a key with no manifest merged into (a layout 1 record, none, or one that could not be merged): every chunk
+      // record of it that the new manifest does not list goes (orphans of an old layout, a crashed write's staging)
+      // ⛔ (review of #3512, C2) EVERY commit sweeps the key's chunk records the new manifest does not list (keys only):
+      // a staged chunk of a write that never committed (a closed page, a failed stage) does not outlive the next commit
+      {
+        const range = _chunkRange(key)
+        const listed = new Set(manifest.chunks.map((c) => chunkKey(key, c.id, c.g)))
+        if (range) {
+          const kr = store.getAllKeys(range)
+          kr.onsuccess = () => { for (const k of kr.result || []) if (!listed.has(String(k))) store.delete(k) }
+        }
+      }
+      if (!step.staged) for (const p of step.puts) store.put(_chunkRecord(key, p))
+      // (`keepSavedAt`, the layout migration: the same rows in another layout are no newer than they were)
+      store.put({ key, ...manifest, savedAt: step.keepSavedAt ? e?.savedAt : Date.now(), wseq: _isManifest(e) ? (e.wseq || 0) + 1 : _firstWseq() })
+      out = true
+    }
+    tx.oncomplete = () => resolve(out)
+    tx.onerror = () => resolve(null)
+    tx.onabort = () => resolve(null)
+  })
 }
 
 /**
@@ -523,6 +936,8 @@ export async function idbDelete(sym, tf) {
       tx.objectStore(STORE).delete(_key(sym, tf))
       // A poisoned series' deep history is poisoned too (same basis): drop it with it.
       tx.objectStore(STORE).delete(_histKey(sym, tf))
+      _deleteChunks(tx.objectStore(STORE), _key(sym, tf))
+      _deleteChunks(tx.objectStore(STORE), _histKey(sym, tf))
       tx.oncomplete = resolve
       tx.onerror    = () => resolve()
     })
@@ -558,17 +973,43 @@ export async function idbGetHistoryEntry(sym, tf) {
   if (!['1','5','15','30','60'].includes(logicTfOf(String(tf)))) return null
   try {
     const db = await _open()
-    return await new Promise((resolve) => {
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(_histKey(sym, tf))
-      req.onsuccess = () => {
-        const e = req.result
-        resolve(_entryReadable(e, tf, Date.now(), { history: true }) ? { bars: e.bars, meta: e.meta ?? null } : null)
+    const key = _histKey(sym, tf)
+    // a chunked segment is capped by whole chunks (up to CHUNK_ROWS - 1 over): the reader hands out the newest HISTORY_SEGMENT_MAX
+    const entryOf = (e) => (_entryReadable(e, tf, Date.now(), { history: true })
+      ? { bars: e.bars.length > HISTORY_SEGMENT_MAX ? e.bars.slice(e.bars.length - HISTORY_SEGMENT_MAX) : e.bars, meta: e.meta ?? null }
+      : null)
+    for (let attempt = 0; attempt < CHUNKED_WRITE_ATTEMPTS; attempt++) {
+      const e = await _getRecord(db, key)
+      if (!_isManifest(e)) return entryOf(e)
+      // ⚡ (2026-11-30, the score sweep 46530998299: a 167 ms onsuccess in a hover gap) a deep segment (up to 20,000 rows)
+      // is read ONE CHUNK PER TRANSACTION AND TASK: no structured clone of the whole segment in one task. Safe across
+      // transactions because a listed chunk is never rewritten in place (a write stages under a new generation key and
+      // deletes the old one only after its manifest commits): a chunk gone missing means a newer manifest committed, and
+      // the read starts again from it.
+      const parts = []
+      let whole = true
+      for (const c of e.chunks) {
+        const rows = _chunkRows(await _getRecord(db, chunkKey(key, c.id, c.g)), c)
+        if (!rows) { whole = false; break }
+        parts.push(rows)
+        await _yieldToPage()
       }
-      req.onerror = () => resolve(null)
-    })
+      if (whole) return entryOf(_withoutChunkFields(e, [].concat(...parts)))
+    }
+    return null
   } catch {
     return null
   }
+}
+
+/** One record, in a readonly transaction of its own (undefined when absent; null on a failed read). */
+function _getRecord(db, key) {
+  return new Promise((resolve) => {
+    let req
+    try { req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key) } catch { resolve(null); return }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => resolve(null)
+  })
 }
 
 export async function idbGetHistory(sym, tf) {
@@ -581,9 +1022,9 @@ export async function idbGetHistory(sym, tf) {
  *  wins that range, older stored history is kept only across a clean seam, and the record
  *  is capped to the newest HISTORY_SEGMENT_MAX. A series the tail entry holds whole
  *  (≤ INTRADAY_MAX_BARS) writes nothing. */
-export async function idbPutHistory(sym, tf, bars, { meta = null } = {}) {
+export async function idbPutHistory(sym, tf, bars, { meta = null, returnRows = true } = {}) {
   if (!Array.isArray(bars) || bars.length <= INTRADAY_MAX_BARS) return null
-  return idbPutMonotonic(sym, tf, bars, { segment: 'history', meta })
+  return idbPutMonotonic(sym, tf, bars, { segment: 'history', meta, returnRows })
 }
 
 /**
@@ -725,8 +1166,42 @@ function _importBatch(db, batch, replaceIfNewer = false) {
       if (!sym || !tf || !bars?.length) { skipped++; continue }
       const key = _key(sym, tf)
       const getReq = store.get(key)
+      const write = () => {
+        if (_isManifest(getReq.result)) _deleteChunks(store, key)   // a whole record replaces a chunked one
+        store.put({
+          key,
+          bars,
+          lastT: bars[bars.length - 1]?.t,
+          savedAt: Date.now(),
+          v: CACHE_LOGIC_VERSION,
+          ...(e.sha ? { sha: e.sha } : {}),
+        })
+        written++
+      }
       getReq.onsuccess = () => {
         const cur = getReq.result
+        // (2026-11-30) a CHUNKED local entry (layout 2) is judged by the same rule: its row count (the manifest's), and
+        // its last rows, read from its last two chunks
+        if (_isManifest(cur)) {
+          // the stored series' last 8 rows (`_findRecentBarByT` looks no further) sit in its last two chunks
+          const tail = cur.chunks.slice(-2)
+          const parts = []
+          let left = tail.length
+          const decide = () => {
+            const last8 = [].concat(...parts).slice(-8)
+            const view = new Array(cur.n)
+            for (let k = 0; k < last8.length; k++) view[cur.n - last8.length + k] = last8[k]
+            if (_keepLocalOverPack({ v: cur.v, lastT: cur.lastT, sha: cur.sha, bars: view }, e, replaceIfNewer)) skipped++
+            else write()
+          }
+          if (!left) { write(); return }
+          tail.forEach((c, i) => {
+            const r = store.get(chunkKey(key, c.id, c.g))
+            r.onsuccess = () => { parts[i] = _chunkRows(r.result, c) || []; if (--left === 0) decide() }
+            r.onerror = () => { parts[i] = []; if (--left === 0) decide() }
+          })
+          return
+        }
         // Never downgrade: keep a current-version local entry that is at least as deep
         // as the pack (deeper scroll-back or a fresher session write) — UNLESS the pack's
         // authoritative tail DISAGREES with the cached values. A stale wrong-scale series
@@ -742,15 +1217,7 @@ function _importBatch(db, batch, replaceIfNewer = false) {
           skipped++
           return
         }
-        store.put({
-          key,
-          bars,
-          lastT: bars[bars.length - 1]?.t,
-          savedAt: Date.now(),
-          v: CACHE_LOGIC_VERSION,
-          ...(e.sha ? { sha: e.sha } : {}),
-        })
-        written++
+        write()
       }
       getReq.onerror = () => { skipped++ }
     }
@@ -826,6 +1293,28 @@ function _deltaBatch(db, batch) {
       const getReq = store.get(key)
       getReq.onsuccess = () => {
         const cur = getReq.result
+        // (2026-11-30) a CHUNKED intraday tail (layout 2) is left to its chart's own writes: an intraday tail is judged
+        // by its last bar, not its age
+        // ⚡ (2026-12-02) A CHUNKED D / W / M RECORD RECEIVES THE DELTA, in this same transaction: the manifest, and only
+        // the chunks from the delta's first day on (the last one, on an ordinary day), are read; the merge is the same
+        // `mergeDelta`, on that region; the chunks that changed and the manifest are put, re-stamped. A chunked D record
+        // left out of the delta would age out of the cache 48 h after its last write (DAILY_MAX_AGE_MS).
+        if (_isManifest(cur)) {
+          if (!dailyChunkable(tf) || cur.v !== CACHE_LOGIC_VERSION || !(cur.n > 0) || !Array.isArray(cur.chunks) || !rowsChunkable(bars, tf)) { skipped++; return }
+          let ids
+          try { ids = chunksNeeded(cur, bars, tf, { delta: true }) } catch { skipped++; return }
+          _readChunksById(store, key, cur, ids, (loaded) => {
+            if (!loaded) { skipped++; return }                       // a listed chunk is missing: never merge into half a series
+            let step
+            try { step = _planChunkedWrite(cur, loaded, bars, tf, { delta: true, ageless: true }) } catch { step = null }
+            if (!step || !step.write) { skipped++; return }
+            for (const d of step.dels) store.delete(chunkKey(key, d.id, d.g))
+            for (const p of step.puts) store.put(_chunkRecord(key, p))
+            store.put({ key, ...step.manifest, savedAt: Date.now(), wseq: (cur.wseq || 0) + 1 })
+            updated++
+          })
+          return
+        }
         // Only maintain entries we already seeded at the current version.
         if (!cur || cur.v !== CACHE_LOGIC_VERSION || !cur.bars?.length) { skipped++; return }
         const merged = mergeDelta(cur.bars, bars)
@@ -841,6 +1330,55 @@ function _deltaBatch(db, batch) {
       getReq.onerror = () => { skipped++ }
     }
   })
+}
+
+
+// ── the layout migration (utils/barsIDBMigrate.js) is built from these. It is a module of its own so that it is loaded
+// lazily, with the walk that calls it and in the walk's worker: never in the page's entry chunk. ──
+// ⛔ THE MIGRATION NEVER TOUCHES THE STORE ITSELF AND NEVER WRITES A RECORD SHAPE OF ITS OWN: it opens, reads, lists,
+// stages and commits only through these (the store's own reader and writer helpers), and the manifest it commits is
+// built here (`wholeAsChunks`). barsIDB.migrate.test.js holds barsIDBMigrate.js to that.
+/** A whole record's rows as the chunked record's parts: the chunk puts (columns where the rows can be rebuilt exactly),
+ *  and the manifest's own fields. */
+function _wholeAsChunks(rows, tf, gen) {
+  const groups = groupByChunk(rows, tf)
+  const tk = timeKindOf(tf)
+  const puts = groups.map(([id, r]) => ({ id, g: gen, rows: r, cols: encodeColumns(r, tk) }))
+  return {
+    puts,
+    shape: {
+      layout: RECORD_LAYOUT_COLUMNAR, v: CACHE_LOGIC_VERSION,
+      chunks: groups.map(([id, r], i) => ({ ...chunkMeta(id, r, tf), g: gen, cols: puts[i].cols ? 1 : 0 })),
+      n: rows.length, firstT: rows[0].t, lastT: rows[rows.length - 1].t,
+    },
+  }
+}
+/** The put that stores a listed chunk's rows again, as columns where they can be rebuilt exactly, under `gen`. */
+const _chunkAsColumns = (c, rows, tf, gen) => ({ id: c.id, g: gen, rows, cols: encodeColumns(rows, timeKindOf(tf)) })
+/** Manifest `cur` with the chunks of `puts` listed under their new keys and marks; every other field is `cur`'s own. */
+function _manifestWithPuts(cur, puts) {
+  const byId = new Map(puts.map((p) => [p.id, p]))
+  const { key: _k, wseq: _w, savedAt: _s, ...carry } = cur
+  return {
+    ...carry, layout: RECORD_LAYOUT_COLUMNAR,
+    chunks: cur.chunks.map((c) => (byId.has(c.id) ? { ...c, g: byId.get(c.id).g, cols: byId.get(c.id).cols ? 1 : 0 } : c)),
+  }
+}
+/** Up to `n` keys after `after`, ascending (keys only: no record is read). */
+function _keysAfter(db, after, n) {
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys(IDBKeyRange.lowerBound(after, true), n)
+    req.onsuccess = () => resolve(req.result || [])
+    req.onerror = () => reject(req.error)
+  })
+}
+export const _migrateInternals = {
+  open: _open, getRecord: _getRecord, keysAfter: _keysAfter, isManifest: _isManifest, daily: _daily, nextGen: _nextGen,
+  capForWrite: _capForWrite, capHistoryForWrite: _capHistoryForWrite, wholeAsChunks: _wholeAsChunks,
+  stageChunk: _stageChunk, dropStaged: _dropStaged, commitChunked: _commitChunked,
+  chunkRows: _chunkRows, manifestOk: _manifestOk, tailGappedFor: _tailGappedFor,
+  chunkAsColumns: _chunkAsColumns, manifestWithPuts: _manifestWithPuts,
+  versionChanges: () => _versionChanges,
 }
 
 // mergeDelta lives in ./barsMerge (pure, no IndexedDB) and is re-exported here.

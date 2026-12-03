@@ -38,7 +38,7 @@
 import { repaintLabel, NOT_CHECKED, CLEAN } from './repaintVerdict.js'
 import { freshnessFor } from './ast/freshness.js'
 import { declaredInputs } from './ast/lint.js'
-import { FORMULA_DATA_READS, TABLE } from './ast/parse.js'
+import { formulaDataReadOf, TABLE } from './ast/parse.js'
 import { symTickersOf, isPineOriginDoc } from './otherSymbols.js'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 import { sha256Hex } from './ast/parse.js'
@@ -134,7 +134,7 @@ function familiesOf(def) {
   if (lane === COMPUTE_LANE.AST) {
     const trees = treesOf(def)
     for (const t of symTickersOf(def)) {
-      const r = own(FORMULA_DATA_READS, t) ? FORMULA_DATA_READS[t] : null
+      const r = formulaDataReadOf(t)
       // ⭐ H1 (2026-11-29) — a member's own data series is named as theirs, never as a symbol's price bars
       if (isMemberSeriesTicker(t)) fam.push(`your data series \`${t}\``)
       else fam.push(r ? `${r.words} (\`${t}\`, ${r.family})` : `price bars of ${t}`)
@@ -184,7 +184,7 @@ function pointInTimeOf(def, repaint) {
       return { state: PIT.NO, why: `It reads ${words} from UCT's latest snapshot, the same value on every bar, so past bars show a value that was not public then.` }
     }
   }
-  const reads = symTickersOf(def).filter((t) => own(FORMULA_DATA_READS, t))
+  const reads = symTickersOf(def).filter((t) => formulaDataReadOf(t) !== null)
   // ⭐ H1 (2026-11-29) — a member series is placed by the server's rule: a dated value on the day it was public, an
   // undated one from the day UCT recorded it, never earlier (`api/services/member_series.py`)
   const mine = symTickersOf(def).filter((t) => isMemberSeriesTicker(t))

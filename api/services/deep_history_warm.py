@@ -124,32 +124,14 @@ def _build_ticker_list() -> list[str]:
             seen.add(s)
             active.append(s)
 
-    # Watchlists + tags (what users actually track).
-    # X24 (2026-08-26): this imported `auth_db.get_db_path`, a name that has
-    # never existed there -- the module's only public door is `get_connection`.
-    # The ImportError was swallowed by the bare `except Exception: pass` below,
-    # so deep history has never once warmed a symbol a member actually tracks.
-    # One of THREE copies, in three spellings; the rail that makes the class
-    # impossible is `tests/test_auth_db_names_are_real.py`.
+    # Watchlists + tags (what users actually track): the ONE source for this process (api/services/member_list.py:
+    # the worker reads the list web publishes to R2; its own auth.db is a stale copy).
     try:
-        from api.services.auth_db import get_connection
-        db = get_connection()
-    except (ImportError, AttributeError, NameError, TypeError):
-        _LOGX24 = __import__("logging").getLogger(__name__)
-        _LOGX24.exception("[deep_history] auth.db door is broken -- watchlists NOT read")
-        db = None
-    except Exception:                                              # noqa: BLE001
-        db = None
-    if db is not None:
-        try:
-            for tbl, col in (("watchlist_items", "sym"), ("ticker_tags", "sym")):
-                try:
-                    for (sym,) in db.execute(f"SELECT DISTINCT {col} FROM {tbl}"):
-                        _add(sym)
-                except Exception:                                  # noqa: BLE001
-                    pass
-        finally:
-            db.close()
+        from api.services import member_list
+        for sym in sorted(member_list.member_symbols()):
+            _add(sym)
+    except Exception:                                              # noqa: BLE001 - best-effort, like every source here
+        pass
 
     # Theme holdings (the Theme Tracker navigation surface).
     try:

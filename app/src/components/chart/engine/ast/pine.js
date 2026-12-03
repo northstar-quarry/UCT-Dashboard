@@ -1257,6 +1257,11 @@ export const PINE_CALL_SHAPES = Object.freeze({
   // assumed: the table reads `{0} raised to the power {1}`, which is base then
   // exponent, and Pine names its parameters in that order too.
   pow: { table: 'pow', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
+  // ⭐⭐ E1 (2026-12-02) — the anchored running total, ORDER WRITTEN DOWN: the table reads "the running total of {0}
+  // since the last bar where {1} was true", source then condition, and the condition slot's ROLE is a boolean the
+  // walkers enforce, so a swapped pair refuses rather than summing a condition. No Pine script spells it (it is the
+  // Create Indicator door's own); it is served on the host lane only (`PINE_INEXPRESSIBLE.cumSince` for a screen).
+  cumsince: { table: 'cumSince', pineArity: 2, build: [{ pine: 0 }, { pine: 1 }] },
   // ⭐⭐ `math.log` IS THE NATURAL LOG AND THIS TABLE CALLS IT `ln`, so the only
   // thing missing was the spelling. A shape renames through `shape.table`, which
   // is the mechanism this file's header already credits to a `PINE_NAME_ALIASES`
@@ -3122,6 +3127,16 @@ export const PINE_INEXPRESSIBLE = Object.freeze({
     + 'anchor fired. Before the first anchor inside the loaded history there is no value, and on a screen the first '
     + 'comparison above it would read the missing value as "no match". A pane may draw '
     + '`ta.vwap(source, anchor, stdev_mult)`.',
+  // ⭐⭐ E1 (2026-12-02) — the table's running extremes (tagged `extreme_dependent`) and anchored running total
+  // (`anchor_dependent`): accepted by the pane, refused by the five comparability consumers. The sentence a screen
+  // gets when a script spells the TABLE name itself (no Pine script does: these are the Create Indicator door's).
+  cummax: 'the highest value so far over whatever history was loaded: with more history an earlier, higher value '
+    + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
+  cummin: 'the lowest value so far over whatever history was loaded: with more history an earlier, lower value '
+    + 'can enter, so on a screen it could answer differently for the same stock on the same day. A pane may draw it.',
+  cumSince: 'a running total since the last bar a condition was true. Before the first such bar inside the loaded '
+    + 'history there is no value, and on a screen the first comparison above it would read the missing value as '
+    + '"no match". A pane may draw it.',
   isfirst: 'the OLDEST bar the fetch delivered, which moves whenever the request '
     + 'reaches further back — so on a screen it would answer differently for the '
     + 'same stock on the same day. `barstate.islast` is the other end and IS '

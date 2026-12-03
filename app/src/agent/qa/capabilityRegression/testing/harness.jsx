@@ -68,6 +68,8 @@ export const BOARDS = {
     { 'N:c1': 'NVDA' }, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w2', name: 'Earnings', symbols: ['AAPL'] }] }],
   // PKG2: a half-width chart (room for new charts) + the saved watchlists — a screen's results go to a list and onto new charts
   SCAN: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w2', name: 'Earnings', symbols: ['AAPL'] }] }],
+  // P4 SCAN-E2E: the SCAN board plus a list of fixture-universe names, so a screen scoped to a list (`within`) is checkable
+  SCAN_LISTS: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w3', name: 'Swing', symbols: ['T02', 'T05', 'T07', 'T12'] }] }],
   // + the chart's drawings (the real drawings store through host.buildDrawingSource) and the indicator-alert library
   //   (the real hook writers through host.buildIndicatorAlertSource over the fixture /api/indicator-alerts below)
   DRAW: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { drawings: true }],
@@ -75,6 +77,8 @@ export const BOARDS = {
     { instanceId: 'inst:rsi:1', defId: 'rsi', inputs: { period: 14 } }] } } }], { 'N:c1': 'NVDA' }, { indicatorAlerts: true }],
   // + the TIME NAVIGATOR over the synthetic history (view, go-to-date, Replay Mode) and the chart's drawings
   TIMED: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { timeNav: true, drawings: true }],
+  // D2 (copy a drawing to another chart): two charts, NVDA left and AMD right, with drawings and the time navigator
+  TIMED_TWO: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }, { timeNav: true, drawings: true }],
   // family C (C1-061): a chart whose watermark was dragged by hand (ChartWidget endWatermarkAdjust's opts.watermarkPos)
   // chartFeatures: a chart whose Company Info panel is added (collapsed, on Ownership, dragged to 520px) and Earnings Strip shown
   DOCKED: () => [[{ ...chart('c1', 0, 0, 24, 20), opts: { settings: bareSettings(), dock: { company: true, open: false, tab: 'ownership', rightW: 520, strip: true, stripH: 140 } } }], { 'N:c1': 'NVDA' }],
@@ -903,6 +907,18 @@ export const rowMatches = (r, f) => (f.op === 'gt' ? r[f.key] > f.min : f.op ===
   : f.op === 'lte' ? r[f.key] <= f.max : f.op === 'between' ? r[f.key] >= f.min && r[f.key] <= f.max : f.op === 'eq' ? r[f.key] === f.value
     : f.op === 'in' ? (f.values || []).includes(r[f.key]) : f.op === 'not_in' ? !(f.values || []).includes(r[f.key]) : true)
 
+/** The engine's ORDER over the fixture universe (P4 SCAN-E2E): a wire `sort` {key, dir}, rows without a value last, ties in
+ *  universe order (a stable sort). A key no row carries (the default market_cap) leaves the universe order as it was.
+ *  OPT-IN (`seed.sortRows`, the FAITHFUL engine: the wire sort AND a `list` scope {key:'list', op:'in', value:'wl:<id>'} read from the
+ *  board's own watchlists): the governed corpus / golden baselines were recorded on the unsorted engine (GW-25 "chart the
+ *  top 3" after a 3-month sort asserts T01-T03, the universe order) and change only with a recorded decision. */
+export const sortedRows = (rows, sort) => {
+  const k = sort?.key
+  if (!k) return rows
+  const sgn = sort.dir === 'asc' ? 1 : -1
+  return rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => ((a[k] == null) - (b[k] == null)) || (a[k] != null && b[k] != null ? sgn * (a[k] - b[k]) : 0) || i - j).map(([r]) => r)
+}
+
 /** The board's EFFECTIVE state — every widget's cell, and each chart's symbol, timeframe and merged settings (what the
  *  member sees): equality = nothing changed for the member. (A stored `tf: 'D'` written back where nothing was stored
  *  is the same chart; `exactState` is the byte-level form, for the cases that promise byte-identical storage.) */
@@ -974,6 +990,13 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
   const srv = stepScript ? installStepServer(p, stepScript, { planner: 'v2' }) : null
   const st = { log: [], replay: null, views: {}, deletedScreens: seed.deletedScreens || [], screenHeads: {}, screens: seed.screens || [{ id: 7, name: 'Momentum Screen', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } }], prefs: { theme: 'dark', default_chart_tf: 'D', alert_sound: 'on', alert_sound_type: 'chime', ...(seed.prefs || {}) }, builderCalls: [], defs: new Map(), ialerts: (seed.indicatorAlerts || []).map(a => ({ user_id: 1, active: true, state: 'armed', created_at: 1, scope: null, ...a })), alerts: (seed.alerts || []).map(a => ({ user_id: 'me', is_active: 1, triggered_at: null, created_at: '2026-11-03T13:00:00Z', alert_type: 'price', drawing_id: null, ...a })) }
   const base = globalThis.fetch
+  // the faithful engine's `list` universe (the Screener's "My Lists": wl:<id>): membership in the board's own watchlist
+  const scopedMatch = (r, f) => {
+    const wl = f.key === 'list' && typeof f.value === 'string' && f.value.startsWith('wl:') ? f.value.slice(3) : null
+    if (wl == null) return rowMatches(r, f)
+    const l = (mounted?.board?.state?.server?.lists || []).find(x => String(x.id) === wl)
+    return !!l && l.items.some(i => i.sym === r.ticker)
+  }
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url); const method = init.method || 'GET'
     const body = init.body ? JSON.parse(init.body) : null
@@ -1061,8 +1084,8 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (ssm && method === 'PUT') { st.screens = st.screens.map(x => (String(x.id) === ssm[1] ? { ...x, ...(body.name ? { name: body.name } : {}), ...(body.spec ? { spec: body.spec } : {}) } : x)); return json(st.screens.find(x => String(x.id) === ssm[1]) || {}) }
     if (ssm && method === 'DELETE') { st.screens = st.screens.filter(x => String(x.id) !== ssm[1]); return json({ ok: true }) }
     if (u === '/api/screener/scan') {
-      const ok = rowMatches
-      const rows = UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f)))
+      const ok = seed.sortRows ? scopedMatch : rowMatches
+      const rows = sortedRows(UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
       return json({ total: rows.length, rows: rows.slice(0, body.page_size || 25), snapshot_date: '2026-10-07' })
     }
     // every other read answers EMPTY / unavailable: the corpus asserts WHICH canonical read ran, never a figure
@@ -1078,7 +1101,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     // asserts WHICH read ran and what the Agent did with a screen, never a figure
     if (u === '/api/agent/data' && (body?.kind === 'screen.run' || body?.kind === 'screen.count')) {
       // SG-1: the engine's semantics — only rows meeting every wire filter come back (a saved id carries no spec: all rows)
-      const rows = UNIVERSE.filter(r => (body.params?.spec?.filters || []).every(f => rowMatches(r, f))).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
+      const rows = sortedRows(UNIVERSE.filter(r => (body.params?.spec?.filters || []).every(f => (seed.sortRows ? scopedMatch : rowMatches)(r, f))), seed.sortRows ? body.params?.spec?.sort : null).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
       st.screenRows = rows
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'eod', as_of: '2026-11-03', stale: false, notes: [], coverage: null,
         data: { rows: rows.slice(0, body.params?.limit || 25), total_matches: rows.length, count: rows.length } })
@@ -1103,6 +1126,18 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (u === '/api/agent/data' && TERMINAL_DATA[body?.kind]) {
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, fetched_at: '2026-11-03T16:00:00Z', delay_s: null,
         stale: false, source: 'fixture', coverage: null, notes: [], provider_calls: 0, ...TERMINAL_DATA[body.kind](body.params || {}) })
+    }
+    // Research S4-3 (dark): the study catalog (the door's value-free schema) and an ISOLATED synthetic study run (a made-up
+    // answer, no market value; its node handle carries a server-style rs: ref)
+    if (u === '/api/agent/data' && body?.kind === 'catalog.describe') {
+      return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, stale: false, notes: [], coverage: null,
+        data: { datasets: [{ id: 'fundamentals.quarterly', title: 'Quarterly financial statements', fields: [{ key: 'revenue', label: 'Revenue', model: 'values' }] }] } })
+    }
+    if (u === '/api/agent/data' && body?.kind === 'study.run') {
+      const iso = (o) => ({ ...o, isolated: true })
+      return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, stale: false, notes: [], coverage: null, isolated: true,
+        data: iso({ nodes: [iso({ id: 'n1', status: 'ok', handle: iso({ type: 'table', ref: 'rs:capreg_turn:n1' }) })],
+          answer: iso({ header: 'Source: UCT financial statements.', text: 'Synthetic study: 8 quarters read.', notes: [], tables: [] }), outputs: iso({}) }) })
     }
     if (u === '/api/agent/data') return json({ contract: 'MD-1.0', kind: body?.kind, params_echo: body?.params, status: 'unavailable', notes: [], data: null })
     return base(url, init)

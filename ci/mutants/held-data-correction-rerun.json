@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The held-data corrector never deletes a true sentence (re-sweep 2026-12-01: S280 per-fund lines deleted, S189 garbled, S279 redundant line). The absence binds to the noun it names; a named holder, one manager, per-holder/per-account are true absences; a 'This does not:' line keeps every true item; a subordinate false clause is never cut; no held line beside a read the answer already reads (tests/test_door_held_data_correction_rerun_dec1.py). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "HD1",
+   "mutant": "an 'is not available' after a qualifier ('as a percent of float') binds to the held name again (S189)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return bool(after and not _AFTER_GAP_QUALIFIER.search(after.group(1)))",
+   "to": "    return bool(after)",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "float"
+  },
+  {
+   "id": "HD2",
+   "mutant": "a named holder's possessive ('Renaissance Technologies' 13F') is no longer a true absence (S280)",
+   "file": "api/services/data_catalogue.py",
+   "from": "or _NAMED_HOLDER.search(phrase)",
+   "to": "or False",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "Renaissance"
+  },
+  {
+   "id": "HD3",
+   "mutant": "per-manager / per-holder / per-account is no longer a true absence (S280)",
+   "file": "api/services/data_catalogue.py",
+   "from": "|\\bper[\\s-]+\" + _HOLDER + r\"\\b|\"",
+   "to": "|\"",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "per-manager"
+  },
+  {
+   "id": "HD4",
+   "mutant": "a single / individual / named manager before the name is no longer a true absence",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"\\b(?:single|individual|specific|named|particular)[\\s-]+(?:hedge[\\s-]+)?\" + _HOLDER + r\"\\b\", re.I)",
+   "to": "r\"\\bNEVER_A_WORD\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "single-manager"
+  },
+  {
+   "id": "HD5",
+   "mutant": "'for any individual fund' after the name is no longer a true absence",
+   "file": "api/services/data_catalogue.py",
+   "from": "r\"(?:for|of|from)\\s+(?:a|an|any|each|one|individual|specific|named|single|particular)\\s+\"",
+   "to": "r\"(?:NEVER_A_WORD)\\s+(?:a|an|any|each|one|individual|specific|named|single|particular)\\s+\"",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "individual fund"
+  },
+  {
+   "id": "HD6",
+   "mutant": "a 'This does not:' line with one false item loses its true items too",
+   "file": "api/services/data_catalogue.py",
+   "from": "            true = [i for i, h in hits if h is None]",
+   "to": "            true = []",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "test_a_this_does_not_line_keeps_every_true_item"
+  },
+  {
+   "id": "HD7",
+   "mutant": "a false clause hanging off ', so' is cut again, garbling the sentence",
+   "file": "api/services/data_catalogue.py",
+   "from": "        if _SUBORDINATE.search(prefix):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "test_a_false_clause_hanging_off_a_so"
+  },
+  {
+   "id": "HD8",
+   "mutant": "UCT's line is added beside an answer that already reads the series (S279)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    said = [c for c in claims if c[\"ticker\"] not in used",
+   "to": "    said = [c for c in claims if True",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S279"
+  },
+  {
+   "id": "HD9",
+   "mutant": "a 'no ... only the aggregate' turn no longer releases the name from the negation",
+   "file": "api/services/data_catalogue.py",
+   "from": "    if negs and not _BEFORE_GAP_TURN.search(phrase):",
+   "to": "    if negs:",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "separate series"
+  },
+  {
+   "id": "HD10",
+   "mutant": "the door no longer tells the corrector which reads the answer already reads",
+   "file": "api/services/definition_conversation.py",
+   "from": "        fixed, claims = data_catalogue.corrected(text, reads_used=used, cut=field == \"reply\")",
+   "to": "        fixed, claims = data_catalogue.corrected(text, cut=field == \"reply\")",
+   "rail": "python -m pytest tests/test_door_held_data_correction_rerun_dec1.py -q -p no:cacheprovider",
+   "expectRed": "S279"
+  }
+ ]
+}

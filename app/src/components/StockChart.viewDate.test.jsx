@@ -207,6 +207,36 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     await waitFor(() => { expect(lw.last.to).toBeGreaterThan(AAA.length - 1) })
     view.unmount()
   })
+  it('N1 on D a re-target that changes ONLY the date reports the committed pass at the new date (no data pass runs)', async () => {
+    const seen = []
+    // ONE reporter for the chart's life, as the double buffer's (a new function per render is a new updateChart: a pass)
+    const report = (r) => { seen.push(r) }
+    const el = (p) => <LayerPaintContext.Provider value={report}><Chart {...p} /></LayerPaintContext.Provider>
+    const view = render(el({ sym: 'AAA', bars: AAA, date: '2006-01-03' }))
+    await framedAt(AAA, '2006-01-03', 120)
+    await waitFor(() => expect(seen.at(-1)?.anchor).toBe('2006-01-03|120'))
+    const setData0 = lw.setData
+    const n0 = seen.length
+    view.rerender(el({ sym: 'AAA', bars: AAA, date: '2006-06-01' }))
+    await framedAt(AAA, '2006-06-01', 120)
+    await waitFor(() => expect(seen.at(-1)?.anchor, 'no report at the new date').toBe('2006-06-01|120'))
+    expect(lw.setData, 'NON-VACUITY: a date-only re-target runs no data pass').toBe(setData0)
+    expect(seen.length).toBe(n0 + 1)
+    expect(seen.at(-1).bars, 'the report names the bars the chart drew').toBe(seen[n0 - 1].bars)
+    expect(seen.at(-1).sym).toBe('AAA')
+    // ...and a Go to that date flips to it (the flip rule on this report; the date before is refused 'anchor')
+    const { flipDecision } = await import('./chart/doubleBuffer')
+    const rep = seen.at(-1)
+    const want = (anchor) => ({ sym: 'AAA', tf: rep.tf, ext: rep.ext, settings: undefined, cutoff: null, anchor })
+    expect(flipDecision(want('2006-06-01|120'), rep, () => rep.bars, () => 'ok')).toMatchObject({ flip: true })
+    expect(flipDecision(want('2006-06-01|120'), seen[n0 - 1], () => rep.bars, () => 'ok'), 'CONTROL: the report before the move').toMatchObject({ flip: false, why: 'anchor' })
+    // back to the present (the date cleared): reported again, at no date
+    view.rerender(el({ sym: 'AAA', bars: AAA, date: null }))
+    await waitFor(() => expect(seen.at(-1)?.anchor, 'no report at the present').toBe(null))
+    expect(lw.setData, 'NON-VACUITY: no data pass').toBe(setData0)
+    expect(seen.at(-1).bars).toBe(rep.bars)
+    view.unmount()
+  })
   it('V5 a range button or Reset view hands the date back (onAnchorRelease); the chart reports its anchor and the frame it gives', async () => {
     const onRelease = vi.fn()
     let api = null

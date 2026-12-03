@@ -832,13 +832,9 @@ const AWAITING_A_DECISION = {
   'app/src/agent/qa/chartsOutcome/outcomeHarness.jsx':
     'Test harness for the eight *.outcome.test.jsx files beside it. Lives outside the TEST_INFRA '
     + 'directories; the honest fix is moving it under a testing/ path, not widening TEST_INFRA.',
-  // ── STUDY UI KIT LEFTOVER — NO IMPORTER AT ALL, OWNER DECIDES (2026-11-08) ──
-  // Zero importers anywhere, tests included, on master and on the 60 most recent
-  // remote branches. Built in round 18 (4a82de5757) and orphaned by the same day's
-  // fix 27f0e7c614 ("the seal off the chart"). Reported as DEAD; kept only because
-  // deleting is the owner's call.
-  'app/src/pages/study/ui/MarkBubble.jsx':
-    'DEAD candidate: the Study kit mark+bubble, unused since the round 18 fix. Delete or re-mount.',
+  // ⚰️ STUDY UI KIT LEFTOVER (`pages/study/ui/MarkBubble.jsx`) stood here from 2026-11-08 until its expiry
+  // lapsed on 2026-11-30. Re-checked 2026-12-02: still zero importers anywhere (tests, tools, Python included),
+  // so it was DELETED with its block and expiry. Recover it from git history (it was built in 4a82de5757).
   // ── BARSTORE P2 — BUILT OFF TO THE SIDE, WIRED IN P3 (2026-11-11) ──────────
   // Chart-data consolidation program (ARCH-PLAN, BARSTORE-SPEC). Step 1 is owner-approved
   // as NEW FILES ONLY with no live behavior change; StockChart starts consuming these in P3
@@ -850,6 +846,23 @@ const AWAITING_A_DECISION = {
     'BarStore P2 — wired in P3 (ARCH-PLAN): the only future setData/update site.',
   'app/src/data/barStore/framing.js':
     'BarStore P2 — wired in P3 (ARCH-PLAN): framing contract.',
+  // ── DERIVE WORKER CORE — BUILT OFF TO THE SIDE, WIRED IN PR-3 (2026-12-01) ──
+  // Infra step change A1a (zero-network program): the chart's per-bar derivations as typed frames in a
+  // worker. PR-1 is NEW FILES ONLY, behind `uct.deriveWorker` (off), with no caller; PR-3 (A1b) wires
+  // StockChart's memos (peekFrame), useNeighborFrames (requestFrame) and windowedChart (materialize).
+  // Read today only by their own rails (data/derive/*.test.js, lib/workerLane.test.js).
+  'app/src/lib/workerLane.js':
+    'Derive worker A1a — the one worker lane (dead-for-page, deadline, supersede); wired in PR-3.',
+  'app/src/data/derive/columns.js':
+    'Derive worker A1a — bars as typed columns; wired in PR-3.',
+  'app/src/data/derive/deriveCore.js':
+    'Derive worker A1a — chartDerived as a typed frame; wired in PR-3.',
+  'app/src/data/derive/materialize.js':
+    'Derive worker A1a — window points from a frame; wired in PR-3 (windowedChart RowSource).',
+  'app/src/data/derive/deriveClient.js':
+    'Derive worker A1a — the page side (requestFrame / peekFrame), flag off; wired in PR-3.',
+  'app/src/data/derive/derive.worker.js':
+    'Derive worker A1a — the worker itself (reached through deriveClient once that is wired); PR-3.',
   // ── SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17) ──────
   // Found when master was red with these on 2026-11-17 (012f5adf1d). Each lost its LAST product
   // importer in a change that removed the surface on purpose and left the module and its tests in
@@ -901,6 +914,16 @@ const AWAITING_A_DECISION = {
     'Reference in-memory sink of the rollup contract; data/deviceStore/live.js is the sink the app runs.',
   'app/src/lib/minuteFrames/index.js':
     'Main-thread lazy loader of the consumer; the device store runs the consumer in its worker instead.',
+  // ── HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02) ──
+  // `tvRunStart` (e14e559c31, 2026-11-27) answers on which bar TradingView's run of a Pine script starts. Its
+  // commit says "No served value changes: nothing calls it yet", and docs/pine/HISTORY-PARITY.md section 8 puts
+  // the call site in PHASE 2 (the binder computes `ctx.tvRunStart`, the runtime lane slices the run with
+  // `computeTvRunWindow`). Phase 2 is open as #2944, NUMBER PENDING: it changes which bars a run sees, so it is
+  // not wired here to green this rail. Its rails (`__tests__/tvRunStart.test.js`) and 18 mutants
+  // (ci/mutants/hp1-tv-run-start.json) hold it meanwhile. Expiry: #2944 lands (entry goes in that commit), or
+  // phase 2 is abandoned and the module goes with it.
+  'app/src/components/chart/engine/tvRunStart.js':
+    'History parity phase 1: TradingView\'s first bar of a Pine run. Pure; wired by phase 2 (#2944, number pending).',
   }
 
 /**
@@ -937,30 +960,45 @@ const PARKING_EXPIRES = {
   // build — and it came out on 2026-09-26 when the wiring landed and the block
   // it dated was removed from AWAITING_A_DECISION. The short expiry was never
   // tested by time; do not read its absence as evidence the mechanism works.
-  'THE PINE RUNTIME, NOT YET MOUNTED (2026-09-09)': '2026-11-30',
-  "THE RUNTIME LANE'S VALUE CHANNELS (2026-09-20)": '2026-11-30',
+  // ⏳ RENEWED 2026-12-02: the eight rows below that lapsed on 2026-11-30 now run to 2026-12-31. Re-checked that
+  // day, block by block; every module is still unreached for the reason its block gives, and none is dead:
+  //   PINE RUNTIME / VALUE CHANNELS: lower.js and objectLane.js are imported by the runtime suites and the
+  //     measurement censuses; the IR lane is still not on the member pane path (ruling D2); peelToBuilding and
+  //     oosHarness are instruments read by tools/pine_coverage and the OOS baseline rail.
+  //   COCKPIT: the door tiles are still named by Dashboard.jsx and by the jsonFetcher/pollingSites rails, and four
+  //     entries are partner-owned (awaiting ack): deleting them is the owner's call, not a fix lane's.
+  //   SEAM 18: most entries are second Vite entries or hand-run tooling, not orphans; DockFundamentals awaits a decision.
+  //   COMMUNITY: still awaiting the product ruling on whether Community ships.
+  //   S4 CP1: read-only by approved scope; its consumer is still its own rail.
+  //   SEVERED: AdjustmentLabel and WhatElseOpenPrompt are still read by Python rails (tests/test_adjustment_basis.py,
+  //     tests/test_what_else_open.py), useDayFacts by the BarStore P3-S1 rail, and agentExecTune is partner-owned.
+  //   FILTER BAND: tests/test_screener_distribution.py still reads FilterBand.jsx.
+  'THE PINE RUNTIME, NOT YET MOUNTED (2026-09-09)': '2026-12-31',
+  "THE RUNTIME LANE'S VALUE CHANNELS (2026-09-20)": '2026-12-31',
   // (The WAVE 2 block's expiry, 2026-10-23, was deleted 2026-10-24 with the
   // block: it lapsed three times, and on the third its five modules were
   // deleted or moved to test infrastructure rather than renewed.)
   // Cockpit renewed 2026-11-08 (lapsed 2026-10-31 unnoticed). Short on purpose: ten weeks
   // live and nobody has asked for a preview back, so the tiles are deletion candidates
   // and the decision is the owner's. doorCoverage.js left the block that day (now wired).
-  'THE DASHBOARD COCKPIT RETIREMENT (2026-08-30)': '2026-11-30',
+  'THE DASHBOARD COCKPIT RETIREMENT (2026-08-30)': '2026-12-31',
   'W5/W9 PINE + NLM-1 + SUPPORT LOOP — DRIVEN BY A TOOL OR A TEST, NOT A SCREEN (2026-11-08)': '2026-12-31',
-  'STUDY UI KIT LEFTOVER — NO IMPORTER AT ALL, OWNER DECIDES (2026-11-08)': '2026-11-30',
-  'SEAM 18 / COMMUNITY SURFACE — RECORDED, NOT DELETED (2026-09-11)': '2026-11-30',
-  'The Community surface itself: 15 files, one coherent feature': '2026-11-30',
+  // (STUDY UI KIT LEFTOVER's expiry, 2026-11-30, was deleted 2026-12-02 with its block and MarkBubble.jsx.)
+  'SEAM 18 / COMMUNITY SURFACE — RECORDED, NOT DELETED (2026-09-11)': '2026-12-31',
+  'The Community surface itself: 15 files, one coherent feature': '2026-12-31',
   'RS TEACHING EXPORT — A BUILD-TOOL ENTRY, NOT A SCREEN (2026-11-07)': '2026-12-31',
   // (W9-T13a STRATEGY REPORT METRICS' expiry, 2026-12-31, was deleted 2026-11-08 with its block:
   // W9-T13b mounted brokerReport.js, dark, behind the broker gate.)
-  'S4 CP1 DIVERGENCE DETECTOR — RECORDED, NOT MOUNTED (2026-09-25, R-29)': '2026-11-30',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
+  'S4 CP1 DIVERGENCE DETECTOR — RECORDED, NOT MOUNTED (2026-09-25, R-29)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
   'BARSTORE P2 — BUILT OFF TO THE SIDE, WIRED IN P3 (2026-11-11)': '2026-12-31',
+  'DERIVE WORKER CORE — BUILT OFF TO THE SIDE, WIRED IN PR-3 (2026-12-01)': '2026-12-31',
   // Short on purpose: three of the four were removed by the owner, so the decision is one line each.
-  'SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17)': '2026-11-30',
+  'SEVERED BY A UI REMOVAL, FILE AND TESTS LEFT BEHIND (2026-11-17)': '2026-12-31',
   'TEST HELPERS OUTSIDE A TEST-INFRA PATH (2026-11-17)': '2026-12-31',
   'PINE DATA CATALOG — S4-0, READ BY THE DATA SUPPLY (2026-11-19)': '2026-12-31',
   'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2026-12-31',
-  'FILTER BAND — ORPHANED BY #178, RECORDED NOT DELETED (2026-09-25)': '2026-11-30',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
+  'HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02)': '2026-12-31',
+  'FILTER BAND — ORPHANED BY #178, RECORDED NOT DELETED (2026-09-25)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
   // ⭐⭐ ADDED BY THE 2026-09-23 MERGE, AND NEITHER PARENT WAS WRONG.
   // `origin/master` carries this parking block and has NO S4 rail; this branch
   // carries the S4 rail and had no such block. The rail meeting the block is

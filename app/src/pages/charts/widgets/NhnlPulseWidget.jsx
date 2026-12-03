@@ -19,6 +19,7 @@ import UIcon from '../../../components/ui/UIcon'
 import NhnlSettingsPanel from './NhnlSettingsPanel'
 import { CHART_FONT_FAMILY } from '../../../utils/chartFont'
 import { mergeNhnlSettings, nhnlDefaultsForTheme, nhnlWidgetStyleVars } from './nhnlSettings'
+import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import chrome from './NewHighsLowsWidget.module.css'
 import styles from './NhnlPulseWidget.module.css'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
@@ -113,6 +114,8 @@ export default function NhnlPulseWidget({ opts, onOptsChange }) {
   const placedTheme = usePlacedTheme(opts?.placedTheme)
   const settings = useMemo(() => mergeNhnlSettings(opts?.settings || null), [opts?.settings])
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
+  // The board header follows the Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(settings.fontSize, 11))
   // Chart lines follow the widget's Highs/Lows theme colors (fall back to the defaults).
   const ink = useThemeInk(CHART_INK)
   const green = settings.upColor || ink.up

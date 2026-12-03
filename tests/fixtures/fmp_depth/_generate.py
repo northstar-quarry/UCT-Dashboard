@@ -2,11 +2,11 @@
 
 ⛔ PROVENANCE, SAID PLAINLY: these are SHAPE fixtures, not recordings. No FMP key
 is available on the box that built them, so the statement rows carry FMP's
-`/stable/*-statement` FIELD NAMES with deterministic made-up VALUES. The one
-RECORDED FMP payload in this repo for this endpoint family is
-`tests/fixtures/broker_estimates/fmp_analyst_estimates_quarter_AAPL.json`
-(captured live by lane cov-05-07-09); the annual analyst-estimates file below
-copies that recording's exact field set so the two can never drift in shape.
+`/stable/*-statement` FIELD NAMES with deterministic made-up VALUES. The quarterly
+analyst-estimates fixture, `tests/fixtures/broker_estimates/fmp_analyst_estimates_quarter_AAPL.json`,
+is SYNTHETIC too since 2026-12-01 (research_cov/_generate_fmp.py; it replaced a live
+recording); the annual analyst-estimates file below copies its exact field set so the
+two can never drift in shape.
 
 Re-run (writes the JSON beside this file):  python tests/fixtures/fmp_depth/_generate.py
 """

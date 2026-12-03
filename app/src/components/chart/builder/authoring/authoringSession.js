@@ -18,7 +18,9 @@
 // but the session the store already holds.
 
 import { newAuthoringState, applyTurn, undo as undoState, undoTo as undoToState, readback, isDirty } from './index'
-import { openAuthoringState } from './authoringState'
+import { openAuthoringState, HISTORY_MAX } from './authoringState'
+import { PATCH_CONTRACT, PATCH_LIMITS } from './patchValidate'
+import { parseFormula, withoutGuardIds } from '../../engine/ast/parse'
 import { converseTurn, STOPPED_GATE, distinctNotUnderstood } from './converseClient'
 import { classifyTurn, OUTCOMES } from './turnOutcome'
 import { liveOffer, withoutOffer } from './builtInOffer'
@@ -37,6 +39,7 @@ import { settingPatch, settingRefusal } from './derivedSettings'
 import { renamePatch, withMemberName } from './memberNamePatch'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
+import { scriptOfDefinition, isUndoAsk, scriptUndoEntry } from './workingScript'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
 const TYPE_WORDS = Object.freeze({
@@ -160,6 +163,14 @@ export const STOPPED_LINE = 'Stopped. A request that was already sent can still 
 export function openedEntry(open) {
   const def = open.def
   const name = (def && def.meta && def.meta.name) || open.defId
+  // ⭐⭐ (2026-12-02) A SAVED SCRIPT INDICATOR OPENS AS THE WORKING SCRIPT (`workingScript.js`): the entry carries it, so
+  // every turn changes it (the door's script lane, as an edit), and it is kept with the conversation like any entry
+  const carried = scriptOfDefinition(def)
+  if (carried) {
+    return { id: 0, role: 'uct', kind: 'opened', carried,
+      lines: [`Opened “${name}” (saved version ${open.version}), a ${carried.lane === 'js' ? 'JavaScript' : 'Pine'} script. `
+        + 'Describe a change and the assistant changes its script. Nothing is saved until you save the new version.'] }
+  }
   const st = openAuthoringState(def, { defId: open.defId, version: open.version })
   const rb = readback(st.working, st, {})
   return {
@@ -195,8 +206,14 @@ export function restoreConversation(sessionKey, open = null) {
 
 /** The authoring state a conversation starts from (restored, opened, or new). */
 export function initialConversationState(initial, open = null) {
-  return (initial && initial.state)
-    || (open && open.def ? openAuthoringState(open.def, { defId: open.defId, version: open.version }) : newAuthoringState())
+  if (initial && initial.state) return initial.state
+  if (!(open && open.def)) return newAuthoringState()
+  // ⭐⭐ (2026-12-02) a saved SCRIPT indicator is no formula: nothing is on the bench (the view is empty, so the door's
+  // script lane answers), and the opened entry carries the script. The ids say which saved indicator this is.
+  if (scriptOfDefinition(open.def)) {
+    return Object.freeze({ ...newAuthoringState(), defId: open.defId, baseVersion: Number.isInteger(open.version) ? open.version : null })
+  }
+  return openAuthoringState(open.def, { defId: open.defId, version: open.version })
 }
 
 /** The transcript a conversation starts from. */
@@ -224,11 +241,17 @@ export function hasSomethingToKeep({ state, transcript, open = null }) {
  * @returns null when the model must be asked, else
  *          `{ok, entries, state: next|null, changed}` (see `modelTurn`).
  */
-export function localTurn(before, words, { sym = null, tf = null, gateCtx = {} } = {}) {
+export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, transcript = null } = {}) {
   const caught = preflight(words, { sym, tf })
   if (caught) {
     return { ok: false, state: null, changed: false,
       entries: [{ role: 'uct', kind: 'unsupported', preflight: true, gate: caught.gate, lines: [caught.reason, NOTHING_CHANGED] }] }
+  }
+  // ⭐⭐ (2026-12-02) "undo" ABOUT THE WORKING SCRIPT goes back to the version before it, here, with no call (a writer
+  // asked to undo would rewrite from memory); with no earlier version, that is said and nothing changes
+  if (!before.working && transcript && isUndoAsk(words)) {
+    const back = scriptUndoEntry(transcript)
+    if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
@@ -316,6 +339,105 @@ export function settingsTurn(before, changes, { gateCtx = {} } = {}) {
       lines: list.map((c) => `Set ${c.setting.caption} ${c.setting.role} from ${c.setting.value} to ${c.value}.`) }] }
 }
 
+/**
+ * ⭐ (2026-12-02) ONE OUTPUT'S LOOK CHANGED BY HAND (the settings window's Style rows): the ordinary `set_style` op
+ * through the same engine door as a turn, so it is one revision and one Undo step and the preview redraws. `change`
+ * is any of `{hidden, style, color, lineStyle, width}` (the patch schema's own words); nothing else is sent.
+ * @returns `{ok, state|null, changed, entries, message?}`
+ */
+export function styleTurn(before, output, change, { gateCtx = {} } = {}) {
+  return looksTurn(before, [{ output, change }], { gateCtx })
+}
+
+/** The ops for one output's look. A MARKS output keeps its marks: its colour is its marker's (`set_marker`), and its
+ *  visibility the ordinary `set_style hidden`; a line, histogram or area output takes `set_style` whole. */
+function lookOps(def, output, change) {
+  const allowed = ['hidden', 'style', 'color', 'lineStyle', 'width']
+  const picked = Object.fromEntries(Object.entries(change || {}).filter(([k, v]) => allowed.includes(k) && v !== undefined))
+  if (typeof output !== 'string' || !Object.keys(picked).length) return []
+  const plot = ((def && def.plots) || []).find((p) => p && p.key === output)
+  if (plot && plot.style === 'markers' && plot.marker) {
+    const ops = []
+    if (picked.color) {
+      const m = plot.marker
+      ops.push({ op: 'set_marker', output, shape: m.shape || 'circle', ...(m.position ? { position: m.position } : {}),
+        ...(typeof m.text === 'string' && m.text ? { text: m.text } : {}), color: picked.color })
+    }
+    if (picked.hidden !== undefined) ops.push({ op: 'set_style', output, hidden: picked.hidden })
+    return ops
+  }
+  return [{ op: 'set_style', output, ...picked }]
+}
+
+/**
+ * ⭐ (2026-12-02) SEVERAL OUTPUTS' LOOKS AT ONCE (the settings window's Defaults menu: reset, load my defaults), as ONE
+ * patch: one revision, one Undo step.
+ * @param {{output: string, change: object}[]} changes
+ */
+export function looksTurn(before, changes, { gateCtx = {} } = {}) {
+  if (!before || !before.working) return { ok: false, state: null, changed: false, entries: [], message: 'Nothing to change.' }
+  const ops = (Array.isArray(changes) ? changes : []).flatMap((c) => lookOps(before.working, c && c.output, c && c.change))
+  if (!ops.length) return { ok: false, state: null, changed: false, entries: [], message: 'Nothing to change.' }
+  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change', ops, assumptions: [] }
+  const out = applyTurn(before, patch, { gateCtx })
+  if (out.result.status !== 'applied') {
+    const errors = out.result.errors || []
+    return { ok: false, state: null, changed: false, entries: [], errors,
+      message: errors.length && !String(errors[0].code || '').startsWith('schema:') ? errorWords(errors[0], before.working) : 'That look could not be applied.' }
+  }
+  return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true, lines: ['Changed how it looks.'] }] }
+}
+
+/**
+ * ⭐ (2026-12-02) THE CODE TAB: an output's formula typed by hand. Each changed line is parsed by the engine's own
+ * parser (`parseFormula`) and sent as the ordinary `set_output_tree` op through the same door as a turn, every line as
+ * ONE patch (one revision, one Undo step). `dryRun` checks without committing: the live status line under the code.
+ * @param {Record<string, string>} sources  output key -> formula text (only the outputs that changed)
+ * @returns `{ok, state|null, changed, entries, message?, unchanged?: true}`
+ */
+export function codeTurn(before, sources, { gateCtx = {}, dryRun = false } = {}) {
+  const keys = Object.keys(sources || {})
+  if (!before || !before.working) return { ok: false, state: null, changed: false, entries: [], message: 'There is no indicator to change yet.' }
+  if (!keys.length) return { ok: true, state: null, changed: false, entries: [], unchanged: true }
+  const ops = []
+  for (const key of keys) {
+    const parsed = parseFormula(String(sources[key] || ''))
+    if (!parsed.ok) {
+      const name = outputNamer(before.working)(key) || key
+      return { ok: false, state: null, changed: false, entries: [], output: key,
+        message: `${name}: this line could not be read (${withoutGuardIds(String(parsed.error || 'it is not a formula'))}).` }
+    }
+    ops.push({ op: 'set_output_tree', output: key, tree: parsed.ast })
+  }
+  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change', ops, assumptions: [] }
+  const out = applyTurn(before, patch, { gateCtx })
+  if (out.result.status !== 'applied') {
+    const errors = out.result.errors || []
+    return { ok: false, state: null, changed: false, entries: [], errors,
+      message: errors.length ? errorWords(errors[0], before.working) : 'That formula could not be applied.' }
+  }
+  if (dryRun) return { ok: true, state: null, changed: false, entries: [] }
+  return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true,
+      lines: [keys.length === 1 ? 'Changed the formula by hand.' : `Changed ${keys.length} formulas by hand.`] }] }
+}
+
+/**
+ * ⭐ (2026-12-02) A PICKED FLIP IS ONE STEP ON TOP OF THE READING IT REPLACED. The flip's turn is re-issued against the
+ * indicator as it was before the build (so the door patches what it built), but the step it lands as keeps the
+ * reading it replaced on the stack: Undo after a chip pick goes back to the previous reading, not to before the build.
+ * `next` is the state the flip's turn produced, `prev` the state the member was looking at when they picked.
+ */
+export function stackFlipOn(next, prev) {
+  if (!next || !prev || !Array.isArray(prev.history)) return next
+  const snapshot = Object.freeze({
+    revision: prev.revision, working: prev.working, intent: prev.intent, requests: prev.requests,
+    assumptions: prev.assumptions, questions: prev.questions,
+  })
+  return Object.freeze({ ...next, history: [...prev.history, snapshot].slice(-HISTORY_MAX) })
+}
+
 /** The longest description of its own work the dock shows from the assistant. */
 export const SAID_MAX = 400
 
@@ -325,9 +447,22 @@ export function saidOf(reply) {
   return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX - 1).trimEnd()}…` : t
 }
 
+/**
+ * ⭐⭐ (2026-12-02, variety set V149) HOW MANY OPS THE DOCK MAY STILL ADD TO THE DOOR'S PATCH. The renames added here
+ * (`withCreateName`, `withCreateLabels`) are validated WITH the door's own ops, against the same contract cap the door
+ * answered under (`PATCH_LIMITS.maxOps`). A 9-op answer with a name and labels added came to 15 and the whole build was
+ * refused as "patch.ops: at most 12", a count the door never saw. A kept name or label is a nicety: it only fills the
+ * room the door's patch leaves, and never pushes a valid patch over the cap.
+ */
+export function opsRoom(envelope) {
+  const max = (PATCH_LIMITS && PATCH_LIMITS.maxOps) || 12
+  return Math.max(0, max - ((envelope && Array.isArray(envelope.ops)) ? envelope.ops.length : 0))
+}
+
 /** PACKAGE 3: `envelope` with its `create` name kept as a custom name (see modelTurn), else the SAME envelope. */
 function withCreateName(envelope, words, accept) {
   if (!envelope || !Array.isArray(envelope.ops)) return envelope
+  if (opsRoom(envelope) < 1) return envelope
   if (soleCueName(words) || memberCueNames(words).length) return envelope
   if (envelope.ops.some((o) => o && o.op === 'rename_definition')) return envelope
   const created = envelope.ops.find((o) => o && o.op === 'create')
@@ -355,7 +490,8 @@ function withCreateLabels(envelope, words, accept) {
     try { ok = accept(label, key) === true } catch { ok = false }
     if (ok) extra.push({ op: 'rename_output', output: key, label })
   })
-  return extra.length ? { ...envelope, ops: [...envelope.ops, ...extra] } : envelope
+  const kept = extra.slice(0, opsRoom(envelope))           // only the room the door's patch leaves (V149)
+  return kept.length ? { ...envelope, ops: [...envelope.ops, ...kept] } : envelope
 }
 
 /**
@@ -399,6 +535,15 @@ export function nameFromAssistant(state, envelope, words, gateCtx, keep, keepLab
   return withCreateLabels(named, words, (label, key) => derivedLabels.has(key) && keepLabel(label, { derivedLabel: derivedLabels.get(key) }))
 }
 
+/** The H15 capability's answer to "what does my saved <indicator> say on <TICKER>" (`definition.valueOn`), loaded
+ *  when first asked (the Compass's module: ONE answer path for both doors). */
+async function defaultAnswerSavedValue({ indicator, ticker }) {
+  const { answerValue } = await import('../../../../agent/capabilities/definitionValue')
+  return answerValue({ indicator, ticker })
+}
+/** Said when that answer could not be produced at all (its own refusals are said by it, by name). */
+export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s value just now, so no value is stated. Try again in a moment.'
+
 /**
  * THE MODEL HALF OF A TURN — one `/converse` call; the server declares what the turn is
  * (`classifyTurn`). ANSWER / UNSUPPORTED / REFUSED are the assistant's words and nothing
@@ -409,8 +554,12 @@ export function nameFromAssistant(state, envelope, words, gateCtx, keep, keepLab
  * @returns `{ok, entries, state: next|null, changed}` — `changed`: a new revision of the
  *          definition (the preview acknowledgement resets, the "updated" cue fires).
  */
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined } = {}) {
-  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...(browserRefusal ? { browserRefusal } : {}) })
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null } = {}) {
+  // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
+  // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
+  // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
+  const carried = script ? { script } : {}
+  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
   // so an answer that landed in the same instant as the press is dropped too.
@@ -422,7 +571,21 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   const gaps = [...unclear, ...unavailableLines(res)]
   const turn = classifyTurn(res)
   const said = (ok, entry, extra = {}) => ({ ok, state: null, changed: false, entries: [entry], outcome: turn.outcome, ...extra })
-  if (turn.outcome === OUTCOMES.ANSWER && res && res.script) {
+  if (res && res.turn === 'js' && res.script && typeof res.script.source === 'string') {
+    // ⭐⭐ (2026-12-01) THE SCRIPT LANE'S STAND-IN: a UCT JavaScript indicator, run in the sandbox ON THIS CHART
+    // (`jsScriptAnswer.settleJs`, the Builder's own path), repaired with the sandbox's own error, and offered to the member
+    // to draw and add. The verdict is the sandbox's. The working indicator is not touched.
+    const { settleJs } = await import('./jsScriptAnswer')
+    const settled = await settleJs(res,
+      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
+      { chart: typeof chartOf === 'function' ? chartOf() : null, cancelled: () => !!(signal && signal.aborted) })
+    if (signal && signal.aborted) {
+      return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
+        entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
+    }
+    return said(!!settled.definition, { ...settled.entry, lines: [...settled.entry.lines, ...gaps] }, { script: true })
+  }
+  if (turn.outcome === OUTCOMES.ANSWER && res && res.script && typeof res.script.pine === 'string') {
     // ⭐ THE ANSWER IS A SCRIPT (`scriptAnswer.js`): this window's own engine judges it. While it
     // does not run fully the engine's refusal goes back for a repair, a bounded number of times;
     // the entry leads with the ENGINE's verdict, whatever it is. The working indicator is not
@@ -433,13 +596,32 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       ? (pine, script, { cancelled } = {}) => (checkScript || defaultCheckScript)(pine, { chart: chartOf(), admission: script && script.admission, cancelled })
       : checkScript
     const settled = await settleScript(res,
-      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, scriptRefusal: refusal }),
+      (refusal) => converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, scriptRefusal: refusal }),
       { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (signal && signal.aborted) {
       return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
         entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
     }
     return said(settled.verdict.runs, { ...settled.entry, lines: [...settled.entry.lines, ...gaps] }, { script: true, rounds: settled.rounds })
+  }
+  if (turn.outcome === OUTCOMES.ANSWER && res && res.savedValue) {
+    // ⭐ 2026-11-30 — "what does my saved indicator ATR Extension say on NVDA": the door recognised the question and
+    // handed back its two words. The answer is the H15 capability's own (`definitionValue.answerValue`: G11's server
+    // cells for that indicator on that ticker, its refusals by name, its proof line), never a second computation and
+    // never the door's placeholder sentence. Nothing about the working indicator changes.
+    let text
+    try {
+      const out = await (answerSavedValue || defaultAnswerSavedValue)(res.savedValue)
+      text = typeof out === 'string' ? out : String((out && out.text) || '')
+    } catch {
+      text = ''
+    }
+    if (signal && signal.aborted) {
+      return { ok: false, state: null, changed: false, outcome: 'stopped', stopped: true,
+        entries: [{ role: 'uct', kind: 'stopped', lines: [STOPPED_LINE, NOTHING_CHANGED] }] }
+    }
+    const lines = text.trim() ? text.split('\n').filter((l) => l.trim()) : [SAVED_VALUE_UNREAD]
+    return said(true, { role: 'uct', kind: 'answer', reply: lines.join('\n'), lines: [...lines, ...gaps], savedValue: true })
   }
   if (turn.outcome === OUTCOMES.ANSWER) {
     // ⭐ an answer may OFFER one action (add one of UCT's own built-in indicators): kept on the
@@ -448,13 +630,21 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     return said(true, { role: 'uct', kind: 'answer', reply: turn.reply, lines: [turn.reply, ...gaps], ...(offer ? { offer } : {}) })
   }
   if (turn.outcome === OUTCOMES.UNSUPPORTED) {
-    return said(false, { role: 'uct', kind: 'unsupported', preflight: !!turn.preflight, gate: turn.gate || null,
-      lines: [turn.reply || memberRefusal(turn.gate, turn.reason), ...gaps, NOTHING_CHANGED] })
+    // ⭐ (2026-12-01, audit problem 8) ONE REPLY: a note naming a phrase the reply already explains is dropped. "UCT does
+    // not serve price bars for ES futures" was followed by "“ES futures” is in UCT's screener data", which contradicted it.
+    const reply = turn.reply || memberRefusal(turn.gate, turn.reason)
+    const told = String(reply || '').toLowerCase()
+    // (only where the reply is the door's own "no price bars for X": a reply that merely mentions the phrase keeps the note)
+    const barsReply = turn.gate === 'unsupported:market-data'
+    const notes = barsReply ? gaps.filter((g) => { const q = (g.match(/[“"]([^”"]+)[”"]/) || [])[1]; return !(q && told.includes(q.toLowerCase())) }) : gaps
+    return said(false, { role: 'uct', kind: 'unsupported', preflight: !!turn.preflight, gate: turn.gate || null, reason: turn.reason || null,
+      lines: [reply, ...notes, NOTHING_CHANGED] })
   }
   if (turn.outcome === OUTCOMES.REFUSED) {
     const failure = clientFailureOf(turn.gate)
     if (failure) logStudioAction(before.lineage, 'turn_failed', { surface: 'studio', failure })
     return said(false, { role: 'uct', kind: 'refusal', gate: turn.gate,
+      reason: turn.reason || null,
       lines: [memberRefusal(turn.gate, turn.reason, { retryAfterS: res && res.retryAfterS }), ...gaps, NOTHING_CHANGED] }, { gate: turn.gate, reason: turn.reason })
   }
   // ⭐ BATCH 1 — a name the member gave in the same message rides in this envelope.
@@ -512,7 +702,9 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       // sent back to the model as context must not change.
       ...(saidOf(turn.reply) ? { said: saidOf(turn.reply) } : {}),
       // ⭐ 2026-11-21: the door's own notes and the assistant's stated assumptions, each under its own label
-      ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}) }] }
+      ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}),
+      // ⭐ G5 (2026-12-01, into the dock): each choice the door made for the member, as the request that changes it
+      ...(res && Array.isArray(res.flips) && res.flips.length ? { flips: res.flips } : {}) }] }
 }
 
 /**

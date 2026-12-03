@@ -70,7 +70,7 @@ def test_status_snapshot_contents_and_no_secrets(tmp_path, keyed, monkeypatch):
     st = svc.status()
     blob = json.dumps(st)
     assert KEY not in blob and "EIAKEY-abcdefghijkl" not in blob
-    assert st["keys_configured"] == {"bls": True, "bea": False, "census": False, "eia": True}
+    assert st["keys_configured"] == {"bls": True, "bea": False, "census": False, "eia": True, "fred": False}
     assert st["providers"]["bls"]["consecutive_failures"] == 1 and "[REDACTED]" in st["providers"]["bls"]["last_error"]
     assert st["retry"][0]["symbol"] == "USCPI" and st["quota"]["bls"]["limit"] == 500
     for k in ("service", "registry", "enabled_series", "states", "next_releases", "last_success_by_provider",
@@ -216,7 +216,12 @@ def test_econ_service_has_its_own_railway_config_and_the_shared_one_is_untouched
     assert econ["deploy"]["startCommand"] == "python -m api.econ_main"
     assert econ["deploy"]["healthcheckPath"] == "/api/health"
     assert econ["deploy"]["restartPolicyType"] == "ALWAYS"
-    assert econ["build"] == shared["build"]
+    # 2026-11-30: the file names NO build (the stream-services precedent, docs/runbooks/railway-config-cutoff.md).
+    # econ-ingest has never read a config file (every deployment: no config file, its stored settings only) and
+    # is built by what Railway stores (RAILPACK, no build command: a Python service needs no frontend build).
+    # The file used to copy the shared NIXPACKS + `npm run build`; `--apply --service econ-ingest` would have
+    # silently changed how the service builds. It stores the deploy settings only.
+    assert "build" not in econ and shared["build"]["builder"] == "NIXPACKS"
     for cfg in ROOT.glob("railway*.json"):
         if cfg.name != "railway.econ.json":
             assert "econ_main" not in cfg.read_text(), cfg.name

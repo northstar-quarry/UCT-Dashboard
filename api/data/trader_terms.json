@@ -1,5 +1,5 @@
 {
-  "_": "TRADER WORDS (G4). The words traders use for a setup or a market day, each mapped to the definition UCT builds and the member reads. Every `defined` term cites a firm artifact that already exists (a house indicator in houseIndicators.json, an entry of the checked library in checkedLibrary.json) and its `definition` restates THAT artifact's numbers; tests/test_trader_terms.py resolves each citation and fails on a number the artifact does not hold. A term with an `ask` has no published definition (or no published number for one of its parts: the setup is in setupGroups.js, the number is nobody's), so the door ASKS before anything is built and never guesses. A word that is in neither list reaches the assistant, whose instructions say to ask what an unknown trader term means. `definition` is the member's sentence: it is said in the read-back of what was built, with the way to change it. `{n}` in a definition is the member's own number, read from their request or their answer. ⭐ G6 (house definitions): a `chart_twin` source is a Screener column whose per-bar chart formula is `api/services/chart_twins.py` (the twin is the authority; this file restates its numbers and the test holds them equal). An `override` names the ONE number of a term a member may set as theirs (Settings, `house_terms.py`): `words` is how the door writes their number into the request, `said` the definition read with it; only a number is ever stored.",
+  "_": "TRADER WORDS (G4). The words traders use for a setup or a market day, each mapped to the definition UCT builds and the member reads. Every `defined` term cites a firm artifact that already exists (a house indicator in houseIndicators.json, an entry of the checked library in checkedLibrary.json) and its `definition` restates THAT artifact's numbers; tests/test_trader_terms.py resolves each citation and fails on a number the artifact does not hold. A term with an `ask` has no published definition (or no published number for one of its parts: the setup is in setupGroups.js, the number is nobody's), so the door ASKS before anything is built and never guesses. A word that is in neither list reaches the assistant, whose instructions say to ask what an unknown trader term means. `definition` is the member's sentence: it is said in the read-back of what was built, with the way to change it. `{n}` in a definition is the member's own number, read from their request or their answer. ⭐ G6 (house definitions): a `chart_twin` source is a Screener column whose per-bar chart formula is `api/services/chart_twins.py` (the twin is the authority; this file restates its numbers and the test holds them equal). An `override` names the ONE number of a term a member may set as theirs (Settings, `house_terms.py`): `words` is how the door writes their number into the request, `said` the definition read with it; only a number is ever stored. ⭐⭐ (2026-12-01, capability sweep) a `detector` source is a house pattern detector (`api/services/pattern_engine/detectors`, its constants named in `constants`), and a `playbook` source the firm's own playbook for a setup (`setupPlaybooks.js`): the definition restates their numbers, read as one formula, and the test holds them equal. A `default` is the one choice of a term's question UCT's own house artifact uses (`default_source`): the door builds with it, says so (`default_said`) and offers the others.",
   "contract": "uct.trader-terms/1",
   "terms": [
     {
@@ -12,7 +12,8 @@
       "id": "distribution_day",
       "phrases": ["distribution day", "distribution days"],
       "source": {"kind": "house", "slug": "distribution_day_count"},
-      "definition": "a day the close is down 0.2% or more from the day before, on higher volume than the day before"
+      "definition": "a day the close is down 0.2% or more from the day before, on higher volume than the day before",
+      "not_built": "O'Neil's count also drops a distribution day once the index closes 5% above that day's close (it otherwise stays 25 sessions); a count over a fixed window of sessions does not test the 5% rally"
     },
     {
       "id": "follow_through_day",
@@ -33,21 +34,39 @@
       "definition": "a week whose high is at or below the prior week's high and whose low is at or above the prior week's low"
     },
     {
+      "id": "inside_day_breakout",
+      "phrases": ["inside day breakout", "inside day breakouts", "inside-day breakout", "inside day break", "inside day yesterday", "break of an inside day", "break of the inside day", "breaks the inside day"],
+      "not_followed_by": ["low", "lows", "lower", "down", "to the downside", "to the down side"],
+      "requires": "\\bbreak\\w*\\b[^.]{0,60}\\bhigh\\b|\\bbreak[\\s-]*outs?\\b|\\bbreak\\w*\\s+(?:above|higher|up)\\b|\\bto\\s+the\\s+up\\s*side\\b",
+      "unless": "\\bbreak\\w*\\s+(?:(?:of|the|an?|inside|day|its)\\s+){0,4}lows?\\b|\\bbreak\\w*\\s+(?:below|under|down\\s+(?:through|from|out\\s+of)?)\\s*(?:the\\s+|its\\s+|an?\\s+)?(?:inside[\\s-]+day(?:['’]s)?\\s+)?(?:lows?|range)\\b|\\bbreak\\w*\\s+(?:(?:the|an?|inside|day|it|out)\\s+){0,4}to\\s+the\\s+down\\s*side\\b|\\binside[\\s-]+day(?:['’]s)?\\s+(?:break\\w*\\s*(?:down|lower|below)\\b|break\\s*downs?\\b)|\\bbreak\\s*downs?\\s+(?:of|from|below)\\s+(?:the\\s+|an?\\s+)?inside[\\s-]+day\\b",
+      "source": {"kind": "house", "slug": "inside_outside_bars", "on": "D", "then": "break_high"},
+      "definition": "a day whose high is at or below the prior day's high and whose low is at or above the prior day's low (the inside day), then a close above the inside day's high, marked on the first bar that closes through it"
+    },
+    {
+      "id": "morning_star",
+      "phrases": ["morning star", "morning stars", "morning-star", "mornin star", "mornin stars", "morning star candle", "morning star pattern"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.candlestick.morning_star", "setup": "Morning Star", "constants": ["_MIN_LONG_BODY_PCT", "_MAX_STAR_BODY_RATIO"]},
+      "definition": "marked on the bar that completes it: a down bar whose body is at least 40% of its range; then a star whose body is at most 30% of that first body, with some range (its high above its low); then an up bar whose body is at least 40% of its range, closing above the midpoint of the first bar's body",
+      "holds": ["abs"],
+      "not_built": "UCT's morning star detector also wants a decline into the pattern and grades the star's gap below the first body and the volume, and keeps only a pattern whose confidence is at least 50, which this marker does not test"
+    },
+    {
       "id": "undercut_and_rally",
       "phrases": ["undercut and rally", "undercut and rallies", "undercut & rally", "undercut-and-rally", "u&r", "u & r"],
       "source": {"kind": "setup", "name": "Classic U&R"},
       "definition": "the bar's low breaks below the lowest low of the prior {n} bars and the bar closes back above that low",
-      "ask": {
-        "text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.",
-        "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]
-      },
-      "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"}
+      "holds": ["lowest"],
+      "ask": {"text": "Which prior low should the undercut break? UCT has no published lookback for an undercut and rally.", "choices": ["The lowest low of the last 10 bars", "The lowest low of the last 20 bars", "The lowest low of the last 50 bars"]},
+      "override": {"title": "Undercut and rally", "what": "lookback", "range": [2, 260], "words": "The lowest low of the last {n} bars"},
+      "default": "The lowest low of the last 10 bars",
+      "default_source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.uct_undercut_reclaim", "constants": ["UR_RANGE_N"]},
+      "default_said": "10 is the lookback of UCT's own undercut-and-reclaim detector"
     },
     {
       "id": "wedge_pop",
       "phrases": ["wedge pop", "wedge pops"],
-      "source": {"kind": "setup", "name": "Wedge Pop"},
-      "ask": {"text": "UCT has no published rule for a wedge pop yet. What should it mark? Say the rule in your own words, for example what crosses what."}
+      "source": {"kind": "playbook", "setup": "Wedge Pop"},
+      "definition": "the close crosses back above both the 9-bar and the 20-bar EMA after the bar before closed below one of them (the firm playbook's pop; the wedge's trendline is not drawn)"
     },
     {
       "id": "wedge_drop",
@@ -107,14 +126,61 @@
     {
       "id": "vcp",
       "phrases": ["vcp", "vcps", "volatility contraction pattern", "volatility contraction patterns", "volatility contraction"],
-      "source": {"kind": "setup", "name": "VCP"},
-      "ask": {"text": "UCT has no published rule for a VCP yet. What should it mark? Say the rule in your own words, for example how many contractions, how deep each one is, and what the last one must be."}
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.vcp", "setup": "VCP", "constants": ["_TREND_TEMPLATE_SMA_SHORT", "_TREND_TEMPLATE_SMA_LONG", "_MAX_FINAL_CONTRACTION_PCT", "_TIGHTENING_RATIO_MAX", "_MAX_FINAL_LOW_AGE"]},
+      "definition": "the close above its 150 and 200-day averages, the 150 above the 200; the last 15 bars' high-to-low range at most 10% of their high and 85% of the prior 15 bars' range, on lower average volume than those 15 (volume drying up)",
+      "not_built": "UCT's VCP detector finds each contraction from swing highs and lows of any length and wants an advance before them; this chart formula compares two fixed 15-bar windows instead"
     },
     {
       "id": "stage_2",
       "phrases": ["stage 2", "stage two", "stage-2", "stage 2 uptrend", "stage two uptrend"],
       "source": {"kind": "unpublished"},
       "ask": {"text": "UCT has no published rule for Stage 2 yet. What should it mark? Say the rule in your own words, for example the close above a rising 30-week average."}
+    },
+    {
+      "id": "ema_crossback",
+      "phrases": ["ema crossback", "ema crossbacks", "ema cross back", "crossback"],
+      "source": {"kind": "playbook", "setup": "EMA Crossback"},
+      "definition": "the close crosses back above both the 9-bar and the 20-bar EMA after a pullback that closed below them, with the 9-bar EMA above the 20-bar EMA (the firm playbook's long EMA Crossback)"
+    },
+    {
+      "id": "bull_flag",
+      "phrases": ["bull flag", "bull flags", "bullish flag", "bullish flags"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.classical.bull_flag", "setup": "Bull Flag", "constants": ["_MIN_POLE_PCT", "_MAX_POLE_BARS", "_MIN_FLAG_BARS", "_MIN_FLAG_RETRACE", "_MAX_FLAG_RETRACE"]},
+      "definition": "a pole: the highest high of the last 20 bars is 8% or more above the lowest low of the 20 bars before it; a flag: no new high in the last 3 bars, and the close 15% to 50% of the pole's height below its high"
+    },
+    {
+      "id": "high_tight_flag",
+      "phrases": ["high tight flag", "high tight flags", "high-tight flag", "high-tight flags", "power play", "powerplay"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.high_tight_flag", "setup": "High Tight Flag (Powerplay)", "constants": ["_MIN_POLE_PCT", "_MAX_POLE_BARS", "_MIN_FLAG_BARS", "_MAX_FLAG_BARS", "_MAX_FLAG_RETRACE", "_MAX_FLAG_VOLUME_RATIO"]},
+      "definition": "an up pole: in the last 65 bars the lowest low comes at most 40 bars before the highest high, which is 90% or more above it; a flag: that high 3 to 25 bars back, and the close within 25% of the pole's height below it",
+      "not_built": "UCT's detector also wants the flag's volume at most 60% of the pole's, which a chart formula with fixed windows does not test"
+    },
+    {
+      "id": "power_earnings_gap",
+      "phrases": ["power earnings gap", "power earnings gaps", "earnings power gap"],
+      "source": {"kind": "detector", "module": "api.services.pattern_engine.detectors.uct.power_earnings_gap", "setup": "Power Earnings Gap", "constants": ["_MIN_GAP_PCT", "_MAX_GAP_PCT", "_MIN_VOLUME_RATIO", "_AVG_LOOKBACK"]},
+      "definition": "a gap up on an earnings report: the open 8% or more above the prior close (a move of the whole price or more is a split, not a gap), on volume at least 3 times the average of the 20 bars before it, on a session UCT's earnings gap read shows a new report",
+      "not_built": "UCT's detector also wants the gap held for the bars after it with tight ranges, which a marker on the gap day does not test; and UCT's earnings read is known the session after a report's date, so a report before the open is seen on the session after its gap"
+    },
+    {
+      "id": "squeeze",
+      "phrases": ["the squeeze", "squeeze fires", "squeeze fired", "squeeze firing", "squeeze fire", "squeeze release", "squeeze released", "squeeze releases", "squeeze is on", "squeeze on", "in a squeeze", "squeeze dots"],
+      "source": {"kind": "checked_library", "id": "squeeze_momentum", "output": "squeeze_on"},
+      "definition": "on while the Bollinger Bands (20 bars, 2 deviations) sit inside the Keltner Channels (20 bars, 1.5 average true ranges), the squeeze of UCT's checked Squeeze Momentum Indicator; it fires on the first bar it is off again",
+      "not_followed_by": ["momentum", "indicator", "pro"]
+    },
+    {
+      "id": "trend_template",
+      "phrases": ["minervini trend template", "minervini's trend template", "trend template", "minervini template", "minervini's template"],
+      "source": {"kind": "published", "by": "Mark Minervini", "work": "Trade Like a Stock Market Wizard (2013), the Trend Template"},
+      "definition": "the close above its 150 and 200-day averages, the 150 above the 200, the 200 higher than 21 bars ago, the 50 above the 150 and the 200, the close above the 50, the close 30% or more above the lowest low of the last 252 bars and within 25% of the highest high of the last 252 bars",
+      "not_built": "Minervini's last rule, a relative strength ranking of 70 or more, is IBD's RS Rating, another publisher's number, and is not part of this formula; UCT's own RS Rating is added only when you ask for it"
+    },
+    {
+      "id": "ants",
+      "phrases": ["ants", "marketsmith ants", "ibd ants"],
+      "source": {"kind": "published", "by": "MarketSmith (Investor's Business Daily)", "work": "the Ants shown on MarketSmith charts"},
+      "definition": "12 or more up closes (a close above the close before) in the last 15 bars, the close 20% or more above the close 15 bars earlier, and volume rising, which MarketSmith does not define further and UCT reads as the average volume of those 15 bars above the average of the 15 before them"
     }
   ]
 }

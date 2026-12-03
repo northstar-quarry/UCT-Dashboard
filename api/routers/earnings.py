@@ -547,7 +547,27 @@ def earnings_analysis(request: Request, sym: str = Depends(sym_shape), cached_on
 
 @router.get("/api/chart/markers/{ticker}")
 @router.get("/api/chart-markers/{ticker}")
-def chart_markers_endpoint(ticker: str, days: int = 730, response: Response = None):
+async def chart_markers_route(ticker: str, days: int = 730, response: Response = None):
+    """`chart_markers_endpoint` on the `reference` lane, single-flighted per (symbol, days)
+    (api/services/route_lanes.py)."""
+    from api.services import route_lanes
+    t = (ticker or "").upper()
+    return await route_lanes.serve_split("reference", ("chart-markers", t, days), chart_markers_endpoint,
+                                         chart_markers_follower, response=response, ticker=t, days=days)
+
+
+def chart_markers_follower(ticker: str, days: int = 730, response: Response = None):
+    """The follower's answer: a cached markers blob only (`peek_chart_markers`: memory, then a disk copy the leader
+    would not refresh), through the same tail; a build or a refresh is the leader's."""
+    from api.services import route_lanes
+    from api.services.earnings_estimates import peek_chart_markers
+    got = peek_chart_markers(ticker.upper())
+    if got is None:
+        return route_lanes.HAND_OFF
+    return chart_markers_endpoint(ticker, days=days, response=response, _get=lambda _t: got)
+
+
+def chart_markers_endpoint(ticker: str, days: int = 730, response: Response = None, _get=None):
     """Earnings beat/miss history + stock splits + dividends for chart annotation.
 
     `days` filters output to events within the last N calendar days
@@ -563,7 +583,7 @@ def chart_markers_endpoint(ticker: str, days: int = 730, response: Response = No
     days = max(1, min(int(days or 730), 36500))
     cutoff = (date.today() - timedelta(days=days)).isoformat()
 
-    raw = get_chart_markers(ticker.upper()) or {}
+    raw = (_get or get_chart_markers)(ticker.upper()) or {}
     if raw.get("earnings") or raw.get("splits") or raw.get("dividends"):
         # A built history only. An empty answer may be a build that has not finished: never kept.
         from api.services import reference_cache

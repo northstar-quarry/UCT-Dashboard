@@ -2,21 +2,40 @@ import logging
 
 from fastapi import APIRouter, Response
 
-from api.services import reference_cache
+from api.services import reference_cache, route_lanes
 
 from pydantic import BaseModel
 
 from api.services.ticker_meta import get_ticker_meta, peek_ticker_meta
 from api.services.ticker_ipo import get_ipo_date
+from api.services import ticker_ipo as _ticker_ipo
 
 _logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# ⭐ (2026-12-01) The two per-symbol routes below are ASYNC wrappers over the unchanged sync bodies: each body runs on
+# the `reference` lane, single-flighted per symbol (api/services/route_lanes.py), never on the shared default pool
+# where the 50-member load test queued it behind every slow read. The sync functions stay callable as before.
 @router.get("/api/ticker-meta/{ticker}")
-def ticker_meta(ticker: str, response: Response = None):
+async def ticker_meta_route(ticker: str, response: Response = None):
+    t = (ticker or "").upper()
+    return await route_lanes.serve_split("reference", ("ticker-meta", t), ticker_meta, ticker_meta_follower,
+                                         response=response, ticker=t)
+
+
+def ticker_meta_follower(ticker: str, response: Response = None):
+    """The follower's answer: the CACHED meta only (memory, then the fresh shared disk row), through the same tail
+    as `ticker_meta`; anything else is the leader's (route_lanes.HAND_OFF)."""
+    got = peek_ticker_meta(ticker.upper())
+    if got is None:
+        return route_lanes.HAND_OFF
+    return ticker_meta(ticker, response, _get=lambda _t: got)
+
+
+def ticker_meta(ticker: str, response: Response = None, _get=None):
     try:
-        meta = get_ticker_meta(ticker.upper())
+        meta = (_get or get_ticker_meta)(ticker.upper())
     except Exception:
         _logger.warning("ticker_meta endpoint error for %s", ticker, exc_info=True)
         return {"name": None, "sector": None, "industry": None}
@@ -64,6 +83,24 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
 
 
 @router.get("/api/ticker-ipo/{ticker}")
+async def ticker_ipo_route(ticker: str, response: Response = None):
+    t = (ticker or "").upper()
+    return await route_lanes.serve_split("reference", ("ticker-ipo", t), ticker_ipo, ticker_ipo_follower,
+                                         response=response, ticker=t)
+
+
+def ticker_ipo_follower(ticker: str, response: Response = None):
+    """The follower's answer: a cached FINAL first-trade answer only (exactly what `get_ipo_date` returns for one);
+    a non-final or missing one is the leader's, which asks the vendor and kicks the resolve."""
+    hit = _ticker_ipo.peek(ticker)
+    # (2026-12-02) ...and one that says whether the history starts there (`history_from_first_trade`): a final answer
+    # cached before that fact existed is the leader's, which resolves it once more
+    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True and "history_from_first_trade" in hit):
+        return route_lanes.HAND_OFF
+    reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)
+    return hit
+
+
 def ticker_ipo(ticker: str, response: Response = None):
     """Official first-listing day (YYYY-MM-DD) or null. Powers the chart's
     first-bar 'IPO' badge: the badge shows only when the earliest loaded bar is at
@@ -71,7 +108,7 @@ def ticker_ipo(ticker: str, response: Response = None):
     exists than is on screen'. Cheap + heavily cached (list_date is immutable)."""
     try:
         out = get_ipo_date(ticker.upper())
-        if isinstance(out, dict) and out.get("first_trade_final") is True:
+        if isinstance(out, dict) and out.get("first_trade_final") is True and "history_from_first_trade" in out:
             # Only a FINAL first-trade day is kept. A non-final answer is re-asked (the page polls
             # it every 65 s) until the resolve lands, exactly as before.
             reference_cache.allow(response, reference_cache.TICKER_IPO_FINAL_S)

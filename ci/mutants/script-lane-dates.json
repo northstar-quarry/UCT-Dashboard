@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script's time is the chart's on the server: the bar store's YYYYMMDD date keys are UTC midnight of their date (never unix seconds, which read August 1970), an intraday key its own instant, and the chart's sandbox hands the prelude ms for intraday bars (never the chart's unix seconds). The shared fixture tests/fixtures/js_time_parity.json is derived by zoneinfo; both lanes reproduce it exactly.",
+ "mutants": [
+  {
+   "id": "SLD-1",
+   "mutant": "a store date key is read as unix seconds again (20260226 -> 1970-08-23)",
+   "file": "api/services/script_server_lane.py",
+   "from": "    if isinstance(t, int) and _YMD_MIN <= t <= _YMD_MAX:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_script_lane_time_parity.py",
+   "expectRed": "test_the_alert_lane_reads_the_same_columns"
+  },
+  {
+   "id": "SLD-2",
+   "mutant": "a date bar is stamped at its New York session open instead of UTC midnight (the chart's Date.parse of the ISO date)",
+   "file": "api/services/script_server_lane.py",
+   "from": "            return datetime(t // 10000, (t // 100) % 100, t % 100, tzinfo=timezone.utc).timestamp() * 1000.0",
+   "to": "            return datetime(t // 10000, (t // 100) % 100, t % 100, tzinfo=timezone.utc).timestamp() * 1000.0 + 14.5 * 3600000.0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_script_lane_time_parity.py",
+   "expectRed": "test_the_server_lane_reproduces_the_charts_time_on_the_stores_bars"
+  },
+  {
+   "id": "SLD-3",
+   "mutant": "the chart's sandbox hands an intraday bar's unix seconds to the prelude verbatim again",
+   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "from": "  if (typeof t === 'number') return Number.isFinite(t) ? (t < 1e11 ? t * 1000 : t) : null",
+   "to": "  if (typeof t === 'number') return Number.isFinite(t) ? t : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTimeParity.test.js",
+   "expectRed": "intraday"
+  },
+  {
+   "id": "SLD-4",
+   "mutant": "the chart's sandbox stops handing the prelude the bar's time (the payload drops barTimeMs)",
+   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "from": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),",
+   "to": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.t]),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTimeParity.test.js",
+   "expectRed": "daily"
+  }
+ ]
+}

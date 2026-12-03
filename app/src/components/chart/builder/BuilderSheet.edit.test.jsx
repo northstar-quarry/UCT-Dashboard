@@ -37,11 +37,11 @@ import { BUILDER_INPUTS, BUILDER_INPUT_SCOPE } from './builderInputs'
 import { evaluateFormula, FORMULA_DEBOUNCE_MS } from './FormulaField'
 import { AuthContext } from '../../../context/AuthContext'
 import { parseFormula } from '../engine/ast/parse'
-import { DEFAULT_BUDGET } from '../engine/ast/budget'
+import { LOOKBACK_CAP, LOOKBACK_CLASS } from '../engine/ast/budget'
 
 //: ⛔ DERIVED, NEVER TYPED -- see the same constant in `BuilderSheet.test.jsx`.
 //: A hardcoded 600 sat on the wrong side of the cap the moment O7 raised it.
-const OVER_CAP_SRC = `sma(close, ${DEFAULT_BUDGET.maxLookback + 2})`
+const OVER_CAP_SRC = `sma(close, ${LOOKBACK_CAP[LOOKBACK_CLASS.REACH] + 2})`
 import { declaredInputs } from '../engine/ast/lint'
 import {
   getDefinition, clearUserDefinitions, computeFor, installUserDefinitions,

@@ -120,12 +120,29 @@ def test_fmp_consensus_call_never_consumes_a_finnhub_token(monkeypatch):
     monkeypatch.setattr(ee.requests, "get", _fh_responder())
     monkeypatch.setattr(ee.fmp_client._session, "get", _fmp_session_responder(_FMP_CONSENSUS_ROW))
 
+    # ⭐ (2026-12-01) The price target has been FMP-only since licensed-first pass 1 (a961219950,
+    # 2026-11-28: `stable/price-target-consensus`, read through `ee._fmp_get` on `ee.requests.get`);
+    # this test still expected it on Finnhub (2 tokens) and has been red since. The FMP URLs are
+    # answered here; the Finnhub calls are RECORDED, so the invariant is stated by path, not count.
+    finnhub_paths = []
+    fh = _fh_responder()
+
+    def routed(url, params=None, timeout=None):
+        if "financialmodelingprep.com" in url:
+            if "price-target-consensus" in url:
+                return _Resp(200, [{"symbol": SYM, "targetHigh": 500.0, "targetLow": 300.0,
+                                    "targetConsensus": 420.0, "targetMedian": 415.0}])
+            return _Resp(200, [])
+        finnhub_paths.append(url.split("finnhub.io/api/v1", 1)[-1])
+        return fh(url, params=params, timeout=timeout)
+    monkeypatch.setattr(ee.requests, "get", routed)
+
     before = fhc._fh_bucket_tokens
     ee.get_earnings_intel(SYM)
     after = fhc._fh_bucket_tokens
 
-    # beat_history (Finnhub, not yet migrated) is the only Finnhub leg that
-    # should fire here — consensus resolved via FMP, price_target resolved
-    # via Finnhub (pt_ok=True) = 2 Finnhub tokens total, never a 3rd for
-    # a redundant /stock/recommendation call.
-    assert abs((before - after) - 2.0) < 0.05
+    # beat_history (Finnhub /stock/earnings, not yet migrated) is the ONLY Finnhub leg here:
+    # consensus resolved via FMP grades-consensus, price target via FMP. One token, and never a
+    # /stock/recommendation (the consensus fallback) or /stock/price-target call.
+    assert finnhub_paths == ["/stock/earnings"], finnhub_paths
+    assert abs((before - after) - 1.0) < 0.05

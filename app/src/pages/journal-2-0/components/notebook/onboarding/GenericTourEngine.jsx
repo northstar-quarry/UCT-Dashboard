@@ -54,7 +54,7 @@ import { UNREACHABLE_COPY, atStart, resolveStart } from './tourStart'
 import { SAMPLE_COPY, addSampleNotebook, isNotebookKey } from './sampleNotebook'
 import { cardIsTopmost, dialogHost } from './tourLayers'
 import { stepsForScreen } from './tourTiers'
-import { carryRegistryTourOpen, stripTourState } from './tourRegistryControl'
+import { carryRegistryTourOpen, stripTourState, withdrawCarriedRegistryTourOpen } from './tourRegistryControl'
 import { importWithOneRetry } from '../../../lib/lazyChunk'
 import { reportError } from '../../../../../lib/errorBeacon'
 import { registerShortcuts } from '../../../../command/shortcutRegistry'
@@ -226,7 +226,12 @@ export default function GenericTourEngine({
         // A start on another PAGE remounts the app shell (RouteErrorBoundary is keyed by
         // pathname), and this engine with it: carry the request so the new gate goes on
         // with this tour instead of dropping it silently (W14-Q2: trade starts never opened).
-        if (new URL(r.path, 'http://tour.invalid').pathname !== location.pathname) carryRegistryTourOpen(entry.id)
+        if (new URL(r.path, 'http://tour.invalid').pathname !== location.pathname) {
+          carryRegistryTourOpen(entry.id)
+          // (2026-11-30) the shell is no longer remounted by a route change: when this engine is still here after the
+          // navigation, it goes on with the tour itself and the carried request is withdrawn (never opened twice)
+          setTimeout(() => { if (aliveRef.current) withdrawCarriedRegistryTourOpen(entry.id) }, 0)
+        }
         // Follow-up A fix round 1 (I2): marked as the walkthrough's own move, so the Notebook does not count it as a
         // link the member followed (`view_used`, lib/notebookUsage.js `linkOpened`).
         navigate(r.path, { state: { ...(stripTourState(location.state) || {}), [TOUR_NAV]: true } })

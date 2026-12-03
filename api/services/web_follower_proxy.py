@@ -41,6 +41,13 @@ _log = logging.getLogger("uvicorn.error")
 #: follower cannot restore, an admin toggle held in a module global) never belongs here.
 _DB = "reads SQLite through the session's own auth.db check, nothing in memory a follower lacks"
 FOLLOWER_ROUTES: dict[str, str] = {
+    # ── liveness: answered by whichever process took the connection (2026-11-30: on the leader it waited 1-5 s for the
+    #    GIL behind its background threads, so a busy leader read as a slow site) ──
+    "/api/health": "this process's own uptime / threads / RSS / build / role; wire_date from the cache or the volume "
+                   "copy the push writes (/data/wire_data.json); the leader's state (`leader`, boot, bg_lane) from the "
+                   "follower's BACKGROUND loopback ping, with its age; `?leader=1` is handed to the leader",
+    "/internal/leader-latency": "PUSH_SECRET-gated diagnostic: this process's loop lag plus one timed loopback GET of "
+                                "the leader's /api/health; nothing held in memory",
     # ── the shell: who am I, my settings ──
     "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
     "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",
@@ -62,12 +69,19 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/j2/settings": "journal_two settings SQLite: " + _DB,
     "/api/voice/settings": "voice_settings_service SQLite (its ALTER is idempotent): " + _DB,
     "/api/voice/insights/pending": "requires_voice_access (DB plan) + a voice_proactive_service SELECT",
+    "/api/voice/insights/unspoken": "requires_voice_access (DB plan) + voice settings SQLite + the same "
+                                    "list_pending_insights SELECT as /insights/pending (2026-11-30 audit)",
     "/api/community/status": "env flags + community_store SQLite: " + _DB,
     "/api/community/unread": "require_community (env + DB plan) + a community_store SQLite count",
     "/api/indicator-alerts/delivery-health": "alert_fired_log SQLite reads: " + _DB,
     "/api/exports/quota": "the export flag is env; daily_counters is a durable SQLite read (never an in-process count)",
     "/api/user-definitions/runtime-kill": "env vars + the committed kill / allow list files, read per call",
     "/api/signature/definitions": "the static signature registry (registry_defs.list_definitions), the same in every process",
+    "/api/ticker-search": "the leader's search index read from the volume (ticker_search_index.json + "
+                          "ticker_search_liquidity.json, both written only by the leader; follower_sync re-reads them "
+                          "when they change); the breadth, indicator, econ and delisted rows read the same registries "
+                          "/api/breadth-symbols and /api/market-indicators already serve here; no name backfill (a "
+                          "vendor read) on a follower; no index on the volume hands off",
     "/api/delisted/{sym}": "the delisted registry loaded from the release JSON, the same file in every process",
     # ── the chart's packs: an R2 GET per request, nothing held in memory ──
     "/api/barspack/manifest": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
@@ -78,6 +92,39 @@ FOLLOWER_ROUTES: dict[str, str] = {
     # ── the two catalogue builders (the 440 KB and 106 KB bodies) ──
     "/api/market-indicators": "require_paid (DB) + a 60 s TTL cache over the registry and env publication flags",
     "/api/breadth-symbols": "require_bars_access (DB) + a 60 s TTL cache over the registry, env flags and the store's availability read",
+    # ── ⭐ (2026-12-01) the per-symbol page reads: HIT ON THE FOLLOWER, MISS ON THE LEADER. Each route's follower body
+    #    (route_lanes.serve_split) reads only the shared store, never a vendor and never a refresh kick, and answers
+    #    anything else with the hand-off marker: WebRoleMiddleware then hands the SAME request to the leader, which
+    #    answers it as the single process would (the route-policy budget is not spent twice: rate_limit_policy).
+    #    The 500-member load test collapsed on these five with their caches warm; the rail is
+    #    tests/test_follower_reference_reads.py (identical answers, hand-off on a miss). ──
+    "/api/ticker-meta/{ticker}": "HIT-ONLY: peek_ticker_meta (memory, then the fresh shared disk row) through the "
+                                 "same tail; a miss or a stale row hands off (the leader builds / refreshes)",
+    "/api/ticker-ipo/{ticker}": "HIT-ONLY: ticker_ipo.peek, a FINAL first-trade answer only; non-final or missing "
+                                "hands off (the leader asks Massive and kicks the resolve)",
+    "/api/chart/markers/{ticker}": "HIT-ONLY: peek_chart_markers (memory, then a disk copy the leader would not "
+                                   "refresh); else hands off (the leader builds / refreshes)",
+    "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
+    "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
+                                    "missing hands off (the leader serves stale and schedules the rebuild)",
+    "/api/bars-history/{ticker}": "PROXY-ONLY: require_bars_access (DB) + a plain stock's sealed history from the bars "
+                                  "worker (async httpx, this process's own breaker and history limiter); a currency "
+                                  "pair, a market indicator, breadth, a Pine seed or a worker failure hands off (the "
+                                  "leader composes those from its stores / serves the shallow fallback)",
+    "/api/signature/columns": "HIT-ONLY: require_paid (DB) + an RS answer already built (rs_provider peek mode: memory, "
+                              "then the shared rs_store, the leader's own TTL / age bounds); a miss, a bars read or a "
+                              "non-RS definition hands off (the leader computes)",
+    "/api/signature/columns-batch": "HIT-ONLY, ALL OR NOTHING: every ask an already built RS answer (peek mode), else "
+                                    "the WHOLE batch hands off: a follower never answers a partial or stale set",
+    "/api/live-prices": "HIT-ONLY: get_current_user (DB) + every ticker's row from the shared quote store "
+                        "(api/services/shared_quotes.py), written by the LEADER when it fetched them, within the same "
+                        "15 s its own cache keeps them plus LIVE_PRICES_FOLLOWER_GRACE_S (5 s; the stale ones are then "
+                        "fetched on the leader behind the answer, alerts and all); kill cookies + no-store as the leader "
+                        "sets them. A 400, a "
+                        "breadth pseudo-ticker or any missing / stale row hands off: the leader fetches (one "
+                        "_MASSIVE_SEM), publishes, and runs the price-alert check (alerts never run on a follower)",
+    "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "
+                                       "_LOOKUP_CACHE (so no rebuild lag) and no self-heal; unreadable hands off",
 }
 
 #: Routes of the same burst that STAY on the leader, and why (the census rail keeps the two lists disjoint). Vetted
@@ -85,20 +132,17 @@ FOLLOWER_ROUTES: dict[str, str] = {
 NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/maintenance": "returns api.main._MAINTENANCE_MODE, a module global the admin toggle sets on the leader",
     "/api/alerts": "the ephemeral alert feed is an in-process cache written by the leader's engines and pushes",
-    "/api/live-prices": "REST-on-miss per-ticker cache + _MASSIVE_SEM per process, and it fires price alerts whose in-app "
-                        "bell lands in THIS process's alert cache; breadth quotes read a cache only the leader warms",
     "/api/breadthpack/manifest": "breadth_pack._state is built in memory by the leader's breadth warmer",
     "/api/breadthpack/{version}/{idx}": "the same in-memory breadth_pack state",
     "/api/user-definitions": "definition_recheck._NOTICES is a no-TTL memo invalidated only by the leader's recheck job",
-    "/api/single-stock-etfs/{symbol}": "a rebuild clears only the leader's _LOOKUP_CACHE; a follower would lag a TTL",
     "/api/watchlists/flagged": "VENDOR-ON-MISS: warm_bars_async provider fetches on a per-process pool",
     "/api/watchlists/{wl_id}": "VENDOR-ON-MISS: warm_bars_async provider fetches on a per-process pool",
-    "/api/ticker-ipo/{ticker}": "VENDOR-ON-MISS: Massive ticker details, single-flight only in-process",
-    "/api/research/snapshot/{sym}": "VENDOR-ON-MISS: yfinance/FMP build, refresh dedup only in-process",
     "/api/bars-today-pack": "VENDOR-ON-MISS: a whole-market Massive snapshot per process per 15 s",
     "/api/etf/symbols": "VENDOR-ON-MISS: a cold paginated Massive ETF listing per process",
     "/api/ticker-logo/{sym}": "VENDOR-ON-MISS: resolve cap and dedup are in-process (_INFLIGHT 8)",
-    "/api/chart/markers/{ticker}": "VENDOR-ON-MISS: provider build, refresh dedup in-process",
+    # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
+    "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
+                             "the render routes' per-minute budget",
 }
 
 #: ⭐ THE LONG-LIVED FEEDS: GET event streams that never end on their own. Only THESE end at the shutdown signal
@@ -140,9 +184,17 @@ def _feed_matchers(templates: tuple):
     return tuple(Route(t, _never, methods=["GET"]) for t in templates)
 
 
+#: ⭐ (2026-12-01) A FOLLOWER-served route's "not mine" answer (route_lanes.serve_split: a cache miss or a stale entry).
+#: The follower branch of WebRoleMiddleware swallows that answer and hands the SAME request to the leader, which
+#: answers it as the single process would. Hop-by-hop below, so it can never reach a member in either direction.
+HAND_OFF_HEADER = b"x-web-hand-to-leader"
+#: Set by the follower on the request it re-sends after a hand-off: the follower's own pass through the app already
+#: spent the member's route-policy budget, so the leader must not spend it again (rate_limit_policy honours it only
+#: on a request that arrived through the token-gated loopback port, `web_roles.LOOPBACK_SCOPE_KEY`).
+HANDED_HEADER = b"x-web-handed"
 #: Hop-by-hop headers (RFC 9110 7.6.1) plus our own marker: never forwarded in either direction.
 HOP_BY_HOP = frozenset({b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization", b"proxy-connection",
-                        b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop",
+                        b"te", b"trailer", b"transfer-encoding", b"upgrade", b"x-web-hop", HAND_OFF_HEADER, HANDED_HEADER,
                         web_roles.TOKEN_HEADER})
 SERVED_BY = b"x-web-served-by"
 #: The shed's detail (`_shed`). Equal to the SPA's RESTARTING_MESSAGE (app/src/lib/retryAfter503.js; railed).
@@ -204,6 +256,16 @@ def follower_serves(app, method: str, path: str) -> bool:
     return not web_roles.maintenance_on()
 
 
+def _asks_the_leader(scope) -> bool:
+    """`/api/health?leader=1`: the LEADER answers (review of #3466, F1), for a monitor that must see the leader itself
+    (dead or GIL-stuck), while plain /api/health stays the follower's fast liveness answer."""
+    if scope.get("path") != "/api/health":
+        return False
+    from urllib.parse import parse_qs
+    q = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
+    return (q.get("leader") or [""])[-1] in ("1", "true", "yes")
+
+
 class WebRoleMiddleware:
     """Pure ASGI (never BaseHTTPMiddleware: it buffers, and the tape and the price feed are SSE)."""
 
@@ -225,18 +287,35 @@ class WebRoleMiddleware:
         if role == "solo":
             await guard_drain(self.app, scope, receive, send, is_feed=feed)
             return
-        if role == "follower" and not follower_serves(route_app, scope.get("method", ""), scope.get("path", "")):
+        if role == "follower" and (not follower_serves(route_app, scope.get("method", ""), scope.get("path", ""))
+                                   or _asks_the_leader(scope)):
             await proxy_to_leader(scope, receive, send, is_feed=feed)
             return
         tag = web_roles.served_by().encode()
+        handed = False
+        follower = role == "follower"
 
         async def send_tagged(message):
+            nonlocal handed
+            if handed:
+                return                                      # the rest of the swallowed hand-off answer
             if message.get("type") == "http.response.start":
+                if follower and any(k.lower() == HAND_OFF_HEADER for k, _ in message.get("headers", ()) or ()):
+                    handed = True                           # "not mine": the leader answers this request instead
+                    return
                 message = dict(message)
                 message["headers"] = [*message.get("headers", ()), (SERVED_BY, tag)]
             await send(message)
 
         await guard_drain(self.app, scope, receive, send_tagged, is_feed=feed)
+        if handed:
+            await proxy_to_leader(scope, receive, send, is_feed=feed, handed=True)
+
+
+def hand_off_response():
+    """The answer a follower-served route gives for "let the leader answer this" (route_lanes.serve_split)."""
+    from starlette.responses import Response
+    return Response(status_code=204, headers={HAND_OFF_HEADER.decode(): "1", "cache-control": "no-store"})
 
 
 async def _shed(send, why: str) -> None:
@@ -316,7 +395,7 @@ async def guard_drain(app, scope, receive, send, why: str = "draining", is_feed=
             watcher.cancel()
 
 
-async def proxy_to_leader(scope, receive, send, port: int | None = None, is_feed=None) -> None:
+async def proxy_to_leader(scope, receive, send, port: int | None = None, is_feed=None, handed: bool = False) -> None:
     """Stream this request to the leader's loopback port and its answer back. Never raises to the server, except
     the server's own cancellation, which first answers a retryable 503 when the answer had not started. A relayed
     FEED (`is_feed`, as in guard_drain) ends at this process's shutdown signal."""
@@ -330,7 +409,7 @@ async def proxy_to_leader(scope, receive, send, port: int | None = None, is_feed
         await send(message)
 
     try:
-        await _hand_off(scope, receive, tracked, port, disconnected, is_feed)
+        await _hand_off(scope, receive, tracked, port, disconnected, is_feed, handed)
     except asyncio.CancelledError:
         if not started and not disconnected.is_set():
             _log.warning("[web-follower] hand-off cancelled before the leader's answer started (shutdown drain): 503")
@@ -338,7 +417,7 @@ async def proxy_to_leader(scope, receive, send, port: int | None = None, is_feed
         raise
 
 
-async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_feed=None) -> None:
+async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_feed=None, handed: bool = False) -> None:
     import httpx
     port = web_roles.LEADER_PORT if port is None else port
     raw_path = scope.get("raw_path") or scope.get("path", "/").encode()
@@ -349,8 +428,16 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_
     # ⛔ The leader's loopback port refuses a request without the current leader's token (web_roles.LoopbackTokenGate);
     # a client's own x-web-leader-token was dropped above with the hop-by-hop headers, so it can never be replayed.
     headers.append((web_roles.TOKEN_HEADER, web_roles.leader_token().encode()))
+    if handed:
+        headers.append((HANDED_HEADER, b"1"))
     has_body = any(k.lower() == b"content-length" and v.strip() not in (b"", b"0") for k, v in headers)
     has_body = has_body or any(k.lower() == b"transfer-encoding" for k, _ in scope.get("headers", ()))
+    if handed:
+        # ⛔ (review of #3542, N1) A hand-off re-sends a GET the follower ALREADY ran: whatever body it carried was
+        # either read there or never will be, so re-streaming it from `receive` would wait for the client to
+        # disconnect. The leader gets the request without a body (these are bodiless GET reads).
+        has_body = False
+        headers = [(k, v) for k, v in headers if k.lower() != b"content-length"]
     body_done = asyncio.Event()
 
     async def body():

@@ -49,6 +49,7 @@ import { registerCatalystsCapability } from './capabilities/catalysts'
 import { registerKnowledgeCapabilities } from './capabilities/knowledge'
 import { registerResearchCapability } from './capabilities/research'
 import { registerHistoryCapability } from './capabilities/history'
+import { registerStudyCapabilities } from './capabilities/study'
 import { registerRsCapability } from './capabilities/rsLeadership'
 import { registerTerminalDataCapability } from './capabilities/terminalData'
 // ⛔ The Terminal data waves (wave 1's local-only answers, waves 2-11) are NOT imported here (2026-11-23). They load in
@@ -140,6 +141,7 @@ export function registerServerGatedBuiltins() {
   registerKnowledgeCapabilities()        // KN-1: playbook.* while the server serves the knowledge kinds
   registerResearchCapability()           // W2-B1 RS-1: research.ask while the server serves `research.company`
   registerHistoryCapability()            // W2-B2: history.afterEvent while the server serves `history.eventStudy`
+  registerStudyCapabilities()            // Research S4-3: study.catalog / study.run while /config says `study` (a listed admin) and both kinds are served
   registerChartDescribeCapability()      // W2-B3: chart.describeSetup while the server serves `bars.daily`
   registerCoachCapabilities()            // Wave 3 (W3-1..4): coach.* / journal.* while the server serves `coach` (UCT_AGENT_COACH)
   registerCotCapability()                // Phase 2: cot.positioning while the server serves `cot.positioning`

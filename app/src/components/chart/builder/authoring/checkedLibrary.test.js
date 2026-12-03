@@ -14,9 +14,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { applyTurn, newAuthoringState } from './index'
-import { settingsOf, settingPatch, settingRefusal } from './derivedSettings'
+import { settingsOf, settingsOfTrees, settingPatch, settingRefusal } from './derivedSettings'
 import { noLongerChecked } from './readback'
-import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, settingsWords, namedByTitle } from './checkedLibrary'
+import { CHECKED_LIBRARY, libraryParts, libraryOutputOf, libraryOutputsOf, ribbonChoice, ribbonContext, settingsWords, namedByTitle } from './checkedLibrary'
 import { compactView } from './compactView'
 import { parameterSlots } from './slots'
 
@@ -53,6 +53,7 @@ describe('the window recognises a library formula by the door\'s own rule (the s
   it.each(CASES.map((c) => [`${c.entry}.${c.output}: ${c.kind}`, c]))('%s', (_name, c) => {
     const { e, o, tree } = built(c)
     const whole = libraryOutputOf(tree, c.inputs || [])
+    // (`twin`: a line that is several outputs of its entry at once is no library output alone: expect null)
     const mine = whole && whole.entry.id === e.id && whole.output.key === o.key ? whole.values : null
     if (c.expect === null) expect(mine).toBeNull()
     else expect(mine).toEqual(c.expect)
@@ -65,11 +66,107 @@ describe('the window recognises a library formula by the door\'s own rule (the s
 
   it('no output of one indicator is read as an output of another', () => {
     for (const e of CHECKED_LIBRARY) {
+      // (lane L1 part 3: the lines are read together, as the window reads a definition)
+      const parts = libraryOutputsOf(e.outputs.map((o) => o.tree))
+      e.outputs.forEach((o, i) => expect([parts[i].entry.id, parts[i].output.key]).toEqual([e.id, o.key]))
       for (const o of e.outputs) {
         const whole = libraryOutputOf(o.tree)
-        expect([whole.entry.id, whole.output.key]).toEqual([e.id, o.key])
+        if (whole) expect([whole.entry.id, whole.output.key]).toEqual([e.id, o.key])
+        else expect(e.id).toBe('guppy_multiple_moving_average')        // a lone EMA of the close is no library output
       }
     }
+  })
+
+  // ⭐ (lane L1 part 3, 2026-12-01) Guppy's twelve lines are all `ema(close, n)`: the recognizer read the 5, 8, 10 ...
+  // lines all as line 1. In the whole ribbon a line is now bound by its order.
+  describe('lines of one shape (Guppy\'s ribbon) are bound by their order, and only in the whole ribbon', () => {
+    const gmma = () => ENTRY.get('guppy_multiple_moving_average')
+    const ema = (n) => ({ type: 'call', name: 'ema', args: [{ type: 'series', name: 'close' }, { type: 'num', value: n }] })
+
+    it('the twelve at their defaults are the twelve lines, each with its own setting', () => {
+      const e = gmma()
+      const parts = libraryOutputsOf(e.params.map((p) => ema(p.default)))
+      expect(parts.map((p) => p.output.key)).toEqual(e.outputs.map((o) => o.key))
+      expect(parts.map((p) => Object.values(p.values)[0])).toEqual(e.params.map((p) => p.default))
+    })
+
+    it('a line moved keeps its place, even onto another line\'s length', () => {
+      const lengths = gmma().params.map((p) => p.default)
+      lengths[0] = 6
+      lengths[1] = 8                                                  // line 2 onto the third line's length
+      const parts = libraryOutputsOf(lengths.map(ema))
+      expect(parts.map((p) => p.output.key)).toEqual(gmma().outputs.map((o) => o.key))
+      expect([parts[0].values, parts[1].values, parts[2].values]).toEqual([{ short1: 6 }, { short2: 8 }, { short3: 8 }])
+    })
+
+    it('a lone EMA, or a few, is not Guppy\'s indicator', () => {
+      expect(libraryOutputOf(ema(8))).toBeNull()
+      expect(libraryOutputsOf([ema(10), ema(50)])).toEqual([null, null])
+      const made = make([{ op: 'create', name: 'x', outputs: [{ key: 'a', tree: ema(20) }] }])
+      expect(settingsOf(made.state.working).map((s) => [s.value, !!s.library])).toEqual([[20, false]])
+    })
+
+    // ⛔ (review of #3677, 2026-12-02) the order rule ran past the twelfth line and bound an extra EMA as line 1 again:
+    // the legend labelled a 200 "EMA 3" and its Input read "Short-term EMA 1 length" = 200
+    it('an extra EMA before or after the twelve stays a plain EMA, and the twelve keep their places', () => {
+      const e = gmma()
+      const keys = e.outputs.map((o) => o.key)
+      const lengths = e.params.map((p) => p.default)
+      for (const at of [0, 12]) {
+        const lines = lengths.map(ema)
+        lines.splice(at, 0, ema(200))
+        const want = [...keys]
+        want.splice(at, 0, null)
+        const parts = libraryOutputsOf(lines)
+        expect(parts.map((p) => (p ? p.output.key : null)), `extra at ${at}`).toEqual(want)
+        expect(parts.filter(Boolean).map((p) => Object.values(p.values)[0])).toEqual(lengths)
+        const settings = settingsOfTrees(lines.map((tree, i) => ({ key: `l${i}`, tree })))
+        expect(settings.filter((s) => s.value === 200).map((s) => !!s.library), `extra at ${at}`).toEqual([false])
+      }
+      // a moved line inside the twelve keeps its place with the extra EMA before it
+      const moved = [200, 6, ...lengths.slice(1)].map(ema)
+      expect(libraryOutputsOf(moved).map((p) => (p ? p.output.key : null))).toEqual([null, ...keys])
+    })
+
+    // ⛔ (review of #3677) the window walked INTO a line and let an `ema(close, n)` inside a cross use up a place in the
+    // ribbon (shifting every line after it); the door reads the ribbon over whole lines only
+    it('an EMA inside another line is never one of the ribbon lines', () => {
+      const e = gmma()
+      const signal = { type: 'call', name: 'crossOver', args: [ema(3), ema(30)] }
+      const lines = [signal, ...e.params.map((p) => ema(p.default)), signal]
+      const ctx = ribbonContext(lines)
+      const got = lines.map((tree) => libraryParts(tree, [], ctx).filter((p) => p.entry.id === e.id).map((p) => [p.output.key, p.at]))
+      expect(got).toEqual([[], ...e.outputs.map((o) => [[o.key, []]]), []])
+    })
+
+    // ⛔ (re-review of #3677) the ribbon was the best RUN of twelve, so an EMA 20 between the 15 and the 30 was bound
+    // as the 30 and the 60 left out, and a retuned ribbon behind an EMA 200 bound the 200 as line 1. The door holds
+    // the same probes (`tests/test_named_gmma_l1.py::RIBBON_PROBES`).
+    it('which lines are the ribbon is chosen in order, on the most default numbers', () => {
+      const keys = gmma().outputs.map((o) => o.key)
+      const lengths = gmma().params.map((p) => p.default)
+      const probes = [
+        [[3, 5, 8, 10, 12, 15, 20, 30, 35, 40, 45, 50, 60], [...keys.slice(0, 6), null, ...keys.slice(6)]],
+        [[200, ...lengths.map((n) => n + 1)], new Array(13).fill(null)],
+        [lengths.map((n) => n + 1), keys],
+        [[200, 6, ...lengths.slice(1)], [null, ...keys]],
+        [[3, 3, ...lengths.slice(1)], [null, ...keys]],
+      ]
+      for (const [lines, want] of probes) {
+        expect(libraryOutputsOf(lines.map(ema)).map((p) => (p ? p.output.key : null)), lines.join(',')).toEqual(want)
+      }
+      const set = (pairs) => (i, j) => pairs.some(([a, b]) => a === i && b === j)
+      expect(ribbonChoice(4, 2, set([[0, 0], [3, 1]]))).toEqual([0, 3])
+      expect(ribbonChoice(4, 2, () => false)).toBeNull()
+      expect(ribbonChoice(3, 1, (i) => i > 0)).toEqual([1])            // an equal tie: the earliest
+      expect(ribbonChoice(2, 2, () => false)).toEqual([0, 1])
+      expect(ribbonChoice(1, 2, () => true)).toBeNull()
+    })
+
+    it('the line labels carry no number a member can move', () => {
+      expect(gmma().outputs.map((o) => o.label))
+        .toEqual(['Short-term', 'Long-term'].flatMap((g) => [1, 2, 3, 4, 5, 6].map((i) => `${g} EMA ${i}`)))
+    })
   })
 
   it('the OUTERMOST output is the one recognised: a signal line is not also the line it smooths', () => {

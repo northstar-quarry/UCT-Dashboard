@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E1 item 1a (e1/running-extremes): cummax / cummin (the highest / lowest so far over the loaded history) and cumSince (the running total since the last bar a condition was true) read no window, so all-time asks build on any history length. Both lanes compute them with cum's na rule; no look-ahead (bar by bar equals the whole series); blank before defined; tagged so a pane discloses the bar count and comparing consumers refuse them; the door says all-time is never a window. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "R1",
+   "mutant": "JS: cummax keeps the lower value (the extreme's comparison inverted)",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (Number.isNaN(best) || (higher ? v > best : v < best)) best = v",
+   "to": "    if (Number.isNaN(best) || (higher ? v < best : v < best)) best = v",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "is the running extreme written out by hand"
+  },
+  {
+   "id": "R2",
+   "mutant": "JS: an na bar resets the extreme instead of holding it",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (!Number.isFinite(v)) continue      // out[i] stays NaN AND `best` is held",
+   "to": "    if (!Number.isFinite(v)) { best = NaN; continue }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "warm-up is honest: na before the first finite input"
+  },
+  {
+   "id": "R3",
+   "mutant": "JS: cumSince draws a number (a total from 0) before its first anchor",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (Number.isNaN(total)) continue      // before the first anchor: no total",
+   "to": "    if (Number.isNaN(total)) total = 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "blank until the condition has fired"
+  },
+  {
+   "id": "R4",
+   "mutant": "JS: cumSince starts on the first anchor and never restarts",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (Number.isFinite(c) && c !== 0) total = 0",
+   "to": "    if (Number.isFinite(c) && c !== 0 && Number.isNaN(total)) total = 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "restarts on every anchor bar"
+  },
+  {
+   "id": "R5",
+   "mutant": "JS: LOOK-AHEAD, every bar reads the whole history's highest",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  cummax: (series) => cumExtremeCol(series, true),",
+   "to": "  cummax: (series) => { const all = cumExtremeCol(series, true); const last = all[all.length - 1]; return all.map((v) => (Number.isNaN(v) ? v : last)) },",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "NO LOOK-AHEAD: bar by bar on its own history equals the whole series"
+  },
+  {
+   "id": "R6",
+   "mutant": "Python: cummax keeps the lower value",
+   "file": "api/services/ast_interpret.py",
+   "from": "        if math.isnan(best) or (v > best if higher else v < best):",
+   "to": "        if math.isnan(best) or (v < best if higher else v < best):",
+   "rail": "python -m pytest tests/test_running_extremes.py -q",
+   "expectRed": "test_cummax_and_cummin_are_the_running_extremes"
+  },
+  {
+   "id": "R7",
+   "mutant": "Python: cumSince draws a total before its first anchor",
+   "file": "api/services/ast_interpret.py",
+   "from": "            continue                       # before the first anchor: no total",
+   "to": "            total = 0.0",
+   "rail": "python -m pytest tests/test_running_extremes.py -q",
+   "expectRed": "test_cumsince_restarts_on_each_anchor_and_is_blank_before_the_first"
+  },
+  {
+   "id": "R8",
+   "mutant": "table: cumSince no longer an anchored sum (its before-the-first-anchor withholding and containment gone)",
+   "file": "app/src/components/chart/engine/ast/closedTable.json",
+   "from": "        \"cumSince\"",
+   "to": "        \"cumSinceX\"",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "cumSince is an anchored sum"
+  },
+  {
+   "id": "R9",
+   "mutant": "table: cummin dropped from its disclosure tag",
+   "file": "app/src/components/chart/engine/ast/closedTable.json",
+   "from": "        \"cummin\"",
+   "to": "        \"cumminX\"",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "cummax / cummin carry their own tag"
+  },
+  {
+   "id": "R10",
+   "mutant": "door: the model is not told that all-time is never a window",
+   "file": "api/services/definition_conversation.py",
+   "from": "        prompt = prompt[:-len(head)] + RUNNING_EXTREME_RULE + \"\\n\\n\" + head",
+   "to": "        prompt = prompt",
+   "rail": "python -m pytest tests/test_running_extremes.py -q",
+   "expectRed": "test_the_door_says_all_time_is_never_a_window"
+  },
+  {
+   "id": "R11",
+   "mutant": "JS: under Pine's meaning an extreme is served off the listing as if nothing before the chart could change it",
+   "file": "app/src/components/chart/engine/ast/barIndexShift.js",
+   "from": "    if (RUNNING_EXTREME_CALLS.includes(name)) unprovable()",
+   "to": "    if (false) unprovable()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/runningExtremes.test.js",
+   "expectRed": "an extreme is never a running total"
+  },
+  {
+   "id": "R12",
+   "mutant": "Python: the same, the twin's arm gone",
+   "file": "api/services/ast_bar_index_shift.py",
+   "from": "        if name in RUNNING_EXTREME_CALLS:          # E1: a running extreme never cancels off the listing",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_running_extremes.py -q",
+   "expectRed": "test_an_extreme_is_never_a_running_total_under_pines_meaning"
+  }
+ ]
+}

@@ -11,9 +11,12 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useWorkspace } from '../WorkspaceContext'
+import { useLinkedSym } from '../WorkspaceContext'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import usePreferences from '../../../hooks/usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import useNewsCatalysts from '../../../hooks/useNewsCatalysts'
@@ -89,8 +92,9 @@ export default function NewsWidget({
   // would drop callouts onto the user's real charts).
   frozenEvents = null, readOnly = false, journalDoor = true,
 }) {
-  const { groupSyms } = useWorkspace()
-  const sym = groupSyms?.[color] || null
+  // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
+  // re-renders and refetches behind the charts' frame, never inside the press's task
+  const sym = useLinkedSym(color) || null
   // A host that reads one feed per row it steps through (the screener) PEEKS: it shows what is
   // already written and never starts a generation (useNewsCatalysts). The door that generates is
   // the research page's Catalysts tab, linked from the empty state.
@@ -152,7 +156,7 @@ export default function NewsWidget({
   // another — or the same widget in a different layout. A widget with NO explicit look
   // uses the DEFAULTS FOR THE CURRENT APP THEME (light → white canvas + dark text), so
   // both the ⚙ swatches AND the rendered widget follow the site theme until edited.
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const placedTheme = usePlacedTheme()
   const settings = useMemo(
     () => newsCaptureSettings(opts?.settings, placedTheme),

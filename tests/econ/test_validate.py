@@ -127,20 +127,32 @@ def test_history_mutation_outside_window_none_series(s):
     store_obs(s, hist, "USCPINSA")
     mutated = list(hist)
     mutated[5] = RawObs("USCPINSA", hist[5].period_start, hist[5].period_end, hist[5].value + 0.1)
-    acc, reasons = va.validate_fetch(none, fr(mutated), s, now=NOW, mode="history")
-    assert acc == [] and reasons[0].startswith("mutation:")
+    # revision.type none: the agency says it never revises, so the change is HELD on its own -- never written,
+    # but it no longer refuses the other 35 periods (it used to block the whole payload)
+    a = va.assess_fetch(none, fr(mutated), s, now=NOW, mode="history")
+    assert a.reasons == [] and list(a.held) == [hist[5].period_start] and a.landed == []
+    assert len(a.accepted) == 35 and hist[5].period_start not in {o.period_start for o in a.accepted}
+    assert a.events(none)[0][0] == "quarantine" and a.events(none)[0][1][0].startswith("revision:")
     # even the newest period is outside a 0-period window
     last = list(hist)
     last[-1] = RawObs("USCPINSA", hist[-1].period_start, hist[-1].period_end, hist[-1].value + 0.1)
-    assert va.validate_fetch(none, fr(last), s, now=NOW)[1][0].startswith("mutation:")
-    # minor_routine: last 3 periods may move, the 4th may not
+    assert list(va.assess_fetch(none, fr(last), s, now=NOW).held) == [hist[-1].period_start]
+    # minor_routine: last 3 periods are inside the window, the 4th is not -- and a revision-sized change there
+    # LANDS (a vintage), flagged by a warn event, instead of refusing the payload
     mr = spec(sym="USCPINSA", rev="minor_routine")
     ok = list(hist)
     ok[-3] = RawObs("USCPINSA", hist[-3].period_start, hist[-3].period_end, hist[-3].value + 0.1)
-    assert va.validate_fetch(mr, fr(ok), s, now=NOW)[1] == []
+    a = va.assess_fetch(mr, fr(ok), s, now=NOW)
+    assert a.reasons == [] and a.landed == [] and a.held == {}
     bad = list(hist)
     bad[-4] = RawObs("USCPINSA", hist[-4].period_start, hist[-4].period_end, hist[-4].value + 0.1)
-    assert va.validate_fetch(mr, fr(bad), s, now=NOW)[1][0].startswith("mutation:")
+    a = va.assess_fetch(mr, fr(bad), s, now=NOW)
+    assert a.reasons == [] and a.landed == [hist[-4].period_start] and len(a.accepted) == 36
+    assert [e[0] for e in a.events(mr)] == ["warn"]
+    # a registry window override moves the boundary: 4 periods admits the 4th back as in-window
+    assert va.assess_fetch(spec(sym="USCPINSA", rev="minor_routine", revision={"type": "minor_routine",
+                                                                              "window_periods": 4}),
+                           fr(bad), s, now=NOW).landed == []
     # seasonal-factor revision reaches back 5 years; comprehensive is unlimited
     assert va.validate_fetch(spec(sym="USCPINSA"), fr(mutated), s, now=NOW)[1] == []
     assert va.validate_fetch(spec(sym="USCPINSA", rev="comprehensive"), fr(mutated), s, now=NOW)[1] == []

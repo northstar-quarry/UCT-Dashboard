@@ -32,7 +32,7 @@ import { nameOfTree } from './derivedName'
 import { PATCH_CONTRACT, PATCH_LIMITS } from './patchValidate'
 import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { MULTI_STATES } from '../../engine/ast/parse'
-import { libraryParts } from './checkedLibrary'
+import { libraryParts, ribbonContext } from './checkedLibrary'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const isOp = (n, name) => isObj(n) && n.type === 'op' && n.name === name
@@ -52,9 +52,45 @@ function structural(slot, node, parent) {
   // an arm of a choice that is a small whole number: a 1 / 0 count, or a colour state's index
   if (isOp(parent, '?:')) return parent.args.indexOf(node) > 0 && Number.isInteger(node.value) && node.value >= 0 && node.value <= 9
   if ((isOp(parent, '*') || isOp(parent, '/')) && node.value === 100) return true   // a percent
-  if (isOp(parent, '/') && parent.args.every((a) => isNum(a, 0))) return true       // 0 / 0: "no value"
   if ((isOp(parent, '-') || isOp(parent, '+')) && node.value === 1) return true     // ratio - 1
   return false
+}
+
+const COMPARISONS = new Set(['>', '>=', '<', '<=', '==', '!='])
+const LOGIC = new Set(['&&', '||', '!'])
+const isNoValue = (n) => isOp(n, '/') && Array.isArray(n.args) && n.args.length === 2 && n.args.every((a) => isNum(a, 0))
+
+/**
+ * ⭐ (2026-12-01) IS THE NUMBER AT `segs` A ZERO THAT SPELLS OR GUARDS "NO VALUE"? `'no-value'`, `'sign-guard'`, or null.
+ * (`segs`: the `args` indices from the formula's root.)
+ *  - `'no-value'`: either zero of `0 / 0`, which is how `na` is written.
+ *  - `'sign-guard'`: a zero compared (`>`, `>=`, `<`, `<=`, `==`, `!=`, either side) in the CONDITION of a choice one of
+ *    whose arms is "no value", directly or through `and` / `or` / `not`: `sym('EV-FED-QB4', close) > 0 ? growth : na`
+ *    (a year-ago figure of zero or a loss shows no value). Such a zero is a sign test, not a level a member tunes: moving
+ *    it would show a growth rate against a loss. Measured before this rule: EPS and Sales Growth (4Q) showed eight
+ *    "Close above 0" settings and nothing else.
+ * ⛔ ONLY A ZERO. `rsi(close, 14) > 50 ? close : na` keeps its 50: a level is a setting as ever.
+ * The door holds the same rule for what a reply may call adjustable (`definition_conversation.fixed_zero`);
+ * `tests/fixtures/authoring/fixed_zeros.json` holds the two equal, case by case.
+ */
+export function fixedZero(tree, segs) {
+  const chain = [tree]
+  let node = tree
+  for (const seg of segs) {
+    if (!isObj(node) || !Array.isArray(node.args) || !Number.isInteger(seg) || seg < 0 || seg >= node.args.length) return null
+    node = node.args[seg]
+    chain.push(node)
+  }
+  if (!isNum(node, 0) || chain.length < 2) return null
+  let i = chain.length - 2
+  if (isNoValue(chain[i])) return 'no-value'
+  if (!(isObj(chain[i]) && chain[i].type === 'op' && COMPARISONS.has(chain[i].name))) return null
+  let cond = chain[i]
+  i -= 1
+  while (i >= 0 && isObj(chain[i]) && chain[i].type === 'op' && LOGIC.has(chain[i].name)) { cond = chain[i]; i -= 1 }
+  const choice = i >= 0 ? chain[i] : null
+  return isOp(choice, '?:') && Array.isArray(choice.args) && choice.args[0] === cond && choice.args.slice(1).some(isNoValue)
+    ? 'sign-guard' : null
 }
 
 function roleWord(slot, parent) {
@@ -99,10 +135,10 @@ export function settingsOf(def) {
 const pathKey = (segs) => segs.join('.')
 
 /** `{slot path → {part, param}}` for every setting place, and the paths of the parts themselves. */
-function libraryPlaces(tree, inputs) {
+function libraryPlaces(tree, inputs, ctx) {
   const sites = new Map()
   const roots = []
-  for (const part of libraryParts(tree, inputs)) {
+  for (const part of libraryParts(tree, inputs, ctx)) {
     roots.push(pathKey(part.at))
     const params = new Map(part.entry.params.map((p) => [p.key, p]))
     for (const place of part.places) {
@@ -201,7 +237,10 @@ function libraryRefusal(setting, value) {
 export function settingsOfTrees(list, { inputs = [] } = {}) {
   const outputs = (Array.isArray(list) ? list : []).filter((o) => o && typeof o.key === 'string' && isObj(o.tree))
   const trees = new Map(outputs.map((o) => [o.key, collapseExpansions(o.tree)]))
-  const library = new Map([...trees].map(([key, tree]) => [key, libraryPlaces(tree, inputs)]))
+  // (lane L1 part 3) one context across the lines, in order: lines of one shape (Guppy's twelve EMAs) are read as
+  // the ribbon only when it is whole, and bound by their order (`ribbonContext`)
+  const ctx = ribbonContext([...trees.values()], inputs)
+  const library = new Map([...trees].map(([key, tree]) => [key, libraryPlaces(tree, inputs, ctx)]))
   const groups = new Map()
   for (const slot of outputs.flatMap((o) => slotsOfTree(o.key, o.tree))) {
     if (slot.kind !== 'number' || typeof slot.value !== 'number' || !Number.isFinite(slot.value)) continue
@@ -226,6 +265,7 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
     }
     if (lib.inside(segs.filter((x) => x !== 'n'))) continue                // the formula's own number, not a setting
     if (runningValueOwns(tree, segs)) continue                             // a running value's own number: checked with it
+    if (fixedZero(tree, segs)) continue                                    // a zero that spells or guards "no value"
     const offset = segs[segs.length - 1] === 'n'
     const at = offset ? segs.slice(0, -1) : segs
     const node = nodeAt(tree, at)

@@ -336,7 +336,7 @@ describe('⭐⭐ v2 reads at every depth the product reaches', () => {
 
 // ⭐⭐ Engine 52 (review M6) — A TREE THAT FAILS AT BIND HOLDS THE TABLE IT POSITIONS. The
 // reviewer's repro: a table whose position is a choice on a condition whose tree exceeds the
-// object reader's lookback budget (`ta.highest(volume[1], 2000)`). Without `readUnknown` the
+// object reader's lookback budget (`ta.highest(volume[1], 5000)`). Without `readUnknown` the
 // runtime read the failed condition as false and drew the table on its `else` arm.
 describe('engine 52 — a failed condition never positions a drawn table', () => {
   it('the table is held, never drawn in the else corner', () => {
@@ -344,7 +344,7 @@ describe('engine 52 — a failed condition never positions a drawn table', () =>
       '//@version=6',
       'indicator("r", overlay = false)',
       'plot(close)',
-      'big = volume > ta.highest(volume[1], 2000)',
+      'big = volume > ta.highest(volume[1], 5000)',
       'pos = big ? position.top_center : position.top_right',
       'if barstate.islast',
       '    var table t = table.new(pos, 1, 1)',

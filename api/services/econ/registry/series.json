@@ -2628,7 +2628,10 @@
       }
     },
     "revision": {
-      "type": "minor_routine"
+      "type": "minor_routine",
+      "window_periods": 5,
+      "evidence_url": "https://www.bls.gov/news.release/ppi.tn.htm",
+      "evidence": "BLS PPI technical note: 'All PPIs are subject to monthly revisions up to 4 months after original publication'; seasonal factor revisions apply only to SA series (this is NSA). The newest period plus the 4 before it = 5 periods."
     },
     "pit": {
       "backfill_class": "L",
@@ -2984,7 +2987,10 @@
       }
     },
     "revision": {
-      "type": "minor_routine"
+      "type": "minor_routine",
+      "window_periods": 4,
+      "evidence_url": "https://www.bls.gov/news.release/ximpim.tn.htm",
+      "evidence": "BLS MXP technical note: 'monthly data may be revised in each of the 3 months after original publication ... After 3 months, no further data revisions take place'; the indexes are not seasonally adjusted. The newest period plus the 3 before it = 4 periods (the default 3 was one short: prod 2026-11 refused the 2026-07 revision)."
     },
     "pit": {
       "backfill_class": "L",
@@ -11007,7 +11013,9 @@
       }
     },
     "revision": {
-      "type": "seasonal_factor_revision"
+      "type": "comprehensive",
+      "evidence_url": "https://www.census.gov/wholesale/",
+      "evidence": "Census notice of revision 2026-10-26 (Monthly Wholesale Trade, a component of MTIS): seasonally adjusted sales and inventories 'were revised for January 2015 through August 2026' after historical corrections and benchmarking to the 2024 AIES -- beyond any 10-year window. Prod 2026-11: 68 periods 2016-01..2021-09 revised, outside the old 5-year window."
     },
     "pit": {
       "backfill_class": "L",
@@ -11096,7 +11104,9 @@
       }
     },
     "revision": {
-      "type": "seasonal_factor_revision"
+      "type": "comprehensive",
+      "evidence_url": "https://www.census.gov/wholesale/",
+      "evidence": "Census notice of revision 2026-10-26 (Monthly Wholesale Trade, a component of MTIS): seasonally adjusted sales and inventories 'were revised for January 2015 through August 2026' after historical corrections and benchmarking to the 2024 AIES -- beyond any 10-year window. Prod 2026-11: 68 periods 2016-01..2021-09 revised, outside the old 5-year window."
     },
     "pit": {
       "backfill_class": "L",
@@ -11274,7 +11284,9 @@
       }
     },
     "revision": {
-      "type": "seasonal_factor_revision"
+      "type": "seasonal_factor_revision",
+      "evidence_url": "https://www.census.gov/foreign-trade/guide/revisions.html",
+      "evidence": "Census FT-900 revision policy: the seasonally adjusted current-dollar series is revised for 'the prior three years' and the first three months of the current year each June; the 2026 annual revision began with 2021. A 5-year window matches. The single 2016-09 change seen in prod 2026-11 is outside that practice: it lands as a vintage only if sized like a revision (validate.judge_out_of_window), else it is held on its own."
     },
     "pit": {
       "backfill_class": "L",
@@ -11364,7 +11376,9 @@
       }
     },
     "revision": {
-      "type": "seasonal_factor_revision"
+      "type": "seasonal_factor_revision",
+      "evidence_url": "https://www.census.gov/foreign-trade/guide/revisions.html",
+      "evidence": "Census FT-900 revision policy: the seasonally adjusted current-dollar series is revised for 'the prior three years' and the first three months of the current year each June; the 2026 annual revision began with 2021. A 5-year window matches. The single 2016-09 change seen in prod 2026-11 is outside that practice: it lands as a vintage only if sized like a revision (validate.judge_out_of_window), else it is held on its own."
     },
     "pit": {
       "backfill_class": "L",
@@ -14044,7 +14058,9 @@
       }
     },
     "revision": {
-      "type": "seasonal_factor_revision"
+      "type": "annual_benchmark",
+      "evidence_url": "https://www.federalreserve.gov/releases/h6/20260324/",
+      "evidence": "Fed H.6 annual revision 2026-03-24: monetary aggregates 'produced with revised seasonal factors, which were derived from data through December 2025' (X-13ARIMA-SEATS re-estimates the whole adjusted history) plus the deposit benchmark. Prod 2026-11: 7 periods 2021-04..10 revised, beyond the old 5-year window."
     },
     "pit": {
       "backfill_class": "L",
@@ -14135,7 +14151,9 @@
       }
     },
     "revision": {
-      "type": "seasonal_factor_revision"
+      "type": "annual_benchmark",
+      "evidence_url": "https://www.federalreserve.gov/releases/h6/20260324/",
+      "evidence": "Fed H.6 annual revision 2026-03-24: monetary aggregates 'produced with revised seasonal factors, which were derived from data through December 2025' (X-13ARIMA-SEATS re-estimates the whole adjusted history) plus the deposit benchmark. Prod 2026-11: 7 periods 2021-04..10 revised, beyond the old 5-year window."
     },
     "pit": {
       "backfill_class": "L",
@@ -14406,7 +14424,9 @@
       }
     },
     "revision": {
-      "type": "minor_routine"
+      "type": "annual_benchmark",
+      "evidence_url": "https://www.federalreserve.gov/releases/h8/about.htm",
+      "evidence": "Fed H.8: 'Seasonal factors are updated once per year'; the large-bank panel is reassessed at each benchmark and 'Past levels are adjusted proportionally' (about.htm); benchmarks are quarterly (https://www.federalreserve.gov/releases/h8/h8_technical_qa.htm). Prod 2026-11: 5 weekly periods 2026-09-24..10-22 revised, outside the old minor_routine 3-period window."
     },
     "pit": {
       "backfill_class": "L",
@@ -14495,7 +14515,9 @@
       }
     },
     "revision": {
-      "type": "minor_routine"
+      "type": "annual_benchmark",
+      "evidence_url": "https://www.federalreserve.gov/releases/h8/about.htm",
+      "evidence": "Fed H.8: 'Seasonal factors are updated once per year'; the large-bank panel is reassessed at each benchmark and 'Past levels are adjusted proportionally' (about.htm); benchmarks are quarterly (https://www.federalreserve.gov/releases/h8/h8_technical_qa.htm). Prod 2026-11: 5 weekly periods 2026-09-24..10-22 revised, outside the old minor_routine 3-period window."
     },
     "pit": {
       "backfill_class": "L",
@@ -14674,7 +14696,9 @@
       }
     },
     "revision": {
-      "type": "minor_routine"
+      "type": "comprehensive",
+      "evidence_url": "https://www.federalreserve.gov/releases/g19/revisions/",
+      "evidence": "Fed G.19: benchmark revisions 'extending back to January 2006' (revisions page); the seasonal factor series 'is benchmarked annually before the September G.19' (https://www.federalreserve.gov/releases/g19/about.htm). Prod 2026-11: 10 periods 2025-09..2026-06 revised, outside the old minor_routine window."
     },
     "pit": {
       "backfill_class": "L",
@@ -14926,10 +14950,16 @@
     "frequency": "M",
     "week_anchor": "",
     "units": {
-      "raw": "Index 2017=100",
+      "raw": "Index 2022=100",
       "display": "index",
       "fmt": "num1",
-      "scale": 1
+      "scale": 1,
+      "rebase": {
+        "from": "Index 2017=100",
+        "to": "Index 2022=100",
+        "since": "2026-11-24",
+        "evidence": "Fed G.17 annual revision 2026-11-24: FRB_g17_xml.zip (members dated 2026-11-24) IP_MARKET_GROUPS/IP.B50001.S UNIT 'Index:_2022_100', downloaded 2026-11-30 and parsed with the adapter's own parse_sdmx_zip; production refused every G.17 capture from 2026-11-24 17:00 UTC ('identity: unit Index:_2022_100 does not match registry Index 2017=100'). Values in the new base are a different series of numbers: the whole history is re-acquired in the new base by one full-history pull (validate.check_rebase / scheduler rebase plan), never mixed with the 2017-base history."
+      }
     },
     "seasonal_adjustment": "SA",
     "history_start": "1919-01",
@@ -15016,10 +15046,16 @@
     "frequency": "M",
     "week_anchor": "",
     "units": {
-      "raw": "Index 2017=100",
+      "raw": "Index 2022=100",
       "display": "index",
       "fmt": "num1",
-      "scale": 1
+      "scale": 1,
+      "rebase": {
+        "from": "Index 2017=100",
+        "to": "Index 2022=100",
+        "since": "2026-11-24",
+        "evidence": "Fed G.17 annual revision 2026-11-24: FRB_g17_xml.zip (members dated 2026-11-24) IP_MAJOR_INDUSTRY_GROUPS/IP.GMF.S UNIT 'Index:_2022_100', downloaded 2026-11-30 and parsed with the adapter's own parse_sdmx_zip; production refused every G.17 capture from 2026-11-24 17:00 UTC (the shared G.17 request failed on USINDPRO's unit). Values in the new base are a different series of numbers: the whole history is re-acquired in the new base by one full-history pull (validate.check_rebase / scheduler rebase plan), never mixed with the 2017-base history."
+      }
     },
     "seasonal_adjustment": "SA",
     "history_start": "1972-01",

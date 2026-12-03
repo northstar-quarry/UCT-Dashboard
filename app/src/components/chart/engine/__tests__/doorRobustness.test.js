@@ -17,7 +17,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 
 import { memberPaneDefinition, hostInstallRefusalOf, HOST_INSTALL_GUARD } from '../../builder/memberPane/memberPaneDefinition'
 import * as registry from '../nativeRegistry'
-import { DEFAULT_BUDGET } from '../ast/budget'
+import { LOOKBACK_CAP, LOOKBACK_CLASS } from '../ast/budget'
 import { translatePine, STRING_VAR_NA_SEED_WHY } from '../ast/pine'
 import { __permitRuntimePaneForTests, __resetRuntimePanePermission } from '../runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests, __resetRuntimeAllowList } from '../runtimeKill'
@@ -41,7 +41,7 @@ const runtimeOn = () => {
 }
 const door = (source) => memberPaneDefinition({ source, id: DEF_ID, name: 'door robustness' })
 
-const OVER_LOOKBACK = DEFAULT_BUDGET.maxLookback + 40
+const OVER_LOOKBACK = LOOKBACK_CAP[LOOKBACK_CLASS.REACH] + 40   // E1b: `ta.highest` is the REACH class
 const LOOKBACK_SOURCE = ['//@version=5', 'indicator("lookback")', `plot(ta.highest(high, ${OVER_LOOKBACK}), "Top")`].join(LF)
 const FITS_SOURCE = ['//@version=5', 'indicator("fits")', 'plot(ta.highest(high, 50), "Top")'].join(LF)
 
@@ -54,7 +54,7 @@ describe('⛔ a document the install door refuses is refused by the member door,
     expect(d.definition).toBe(null)
     expect(d.reason).toContain('`Top`')
     expect(d.reason).toContain(`needs ${OVER_LOOKBACK} bars of history`)
-    expect(d.reason).toContain(`at most ${DEFAULT_BUDGET.maxLookback}`)
+    expect(d.reason).toContain(`at most ${LOOKBACK_CAP[LOOKBACK_CLASS.REACH]}`)
     // a plain sentence: no field path, no JSON, no guard id in it
     expect(d.reason).not.toMatch(/compute\.|\{"|budget:/)
   })

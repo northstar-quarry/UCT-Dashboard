@@ -205,8 +205,10 @@ describe('AuthGuard maintenance answer: what does not count as an answer', () =>
     expect(screen.getByTestId('page').textContent).toBe('dashboard')
 
     await go('/charts')
-    expect(splash(), 'no answer was ever recorded, so the next mount asks again').toBeTruthy()
+    // (2026-11-30) the shell is no longer remounted by a navigation (lib/routePageKey.js): the gate this mount already
+    // opened stays open while the check is asked again in the background (no answer was recorded, so it asks)
     expect(m.fetchMock).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('page').textContent).toBe('charts')
     await m.answer({ maintenance: false })
     expect(screen.getByTestId('page').textContent).toBe('charts')
   })

@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "fix/door-followup-crash (2026-12-03): the never-together gate reads a side from orderings only; any other two-argument op beside a price (==, !=, +, ...) is no bound, never a KeyError out of the gate and an internal:error at the door. The door's ERROR line for an internal:error names the exception type and innermost frame, never its message. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "EQ1",
+   "mutant": "the side read with [op] again (the crash as it was: KeyError('==') out of the gate)",
+   "file": "api/services/door_shape_gates.py",
+   "from": "        side = _SIDES.get(op)",
+   "to": "        side = _SIDES[op] if op is not None else None",
+   "rail": "python -m pytest tests/test_door_shape_gate_equality_crash.py -q -p no:cacheprovider",
+   "expectRed": "test_AT_THE_DOOR_a_follow_up_adding_an_equality_conjunct_is_built"
+  },
+  {
+   "id": "EQ2",
+   "mutant": "an op name that is not text looked up in the mirror table (TypeError on an unhashable name)",
+   "file": "api/services/door_shape_gates.py",
+   "from": "    if not isinstance(name, str):\n        return []\n    out = []",
+   "to": "    if False:\n        return []\n    out = []",
+   "rail": "python -m pytest tests/test_door_shape_gate_equality_crash.py -q -p no:cacheprovider",
+   "expectRed": "test_a_malformed_op_name_is_no_bound[list]"
+  },
+  {
+   "id": "EQ3",
+   "mutant": "the fix that blinds: no conjunct is ever a bound, so the same-bar shape passes",
+   "file": "api/services/door_shape_gates.py",
+   "from": "        out.append((price.get(\"name\"), side, op in (\">\", \"<\"), level))",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_door_shape_gate_equality_crash.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FIX_SKIPS_NOT_BLINDS_the_same_bar_shape_is_still_refused_beside_an_equality"
+  },
+  {
+   "id": "EQ4",
+   "mutant": "the door's internal:error line without the crash site (as it was)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            logger.exception(\"[converse] unexpected failure checking the patch: %s\", dc.crash_site())",
+   "to": "            logger.exception(\"[converse] unexpected failure checking the patch\")",
+   "rail": "python -m pytest tests/test_door_shape_gate_equality_crash.py -q -p no:cacheprovider",
+   "expectRed": "test_AT_THE_DOOR_the_internal_error_line_carries_the_crash_site"
+  },
+  {
+   "id": "EQ5",
+   "mutant": "the crash site carries the exception's message (which can echo member text)",
+   "file": "api/services/definition_concierge.py",
+   "from": "    return f\"{type(exc).__name__} at {os.path.basename(last.filename)}:{last.lineno} in {last.name}\"",
+   "to": "    return f\"{type(exc).__name__} at {os.path.basename(last.filename)}:{last.lineno} in {last.name}: {exc}\"",
+   "rail": "python -m pytest tests/test_door_shape_gate_equality_crash.py -q -p no:cacheprovider",
+   "expectRed": "test_crash_site_names_type_and_innermost_frame_never_the_message"
+  }
+ ]
+}

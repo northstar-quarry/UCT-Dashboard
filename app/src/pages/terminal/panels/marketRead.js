@@ -7,20 +7,35 @@ import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
 
 /** The body plus the instant it arrived (shown as "read at", never as the data's own as-of). */
-export const stampedRead = (url) => jsonFetcher(url).then((body) => ({ body, receivedAt: new Date().toISOString() }))
+export const stampedRead = (url, asOfHeader = null) => {
+  if (!asOfHeader) return jsonFetcher(url).then((body) => ({ body, receivedAt: new Date().toISOString() }))
+  let asOf = null
+  return jsonFetcher(url, { onHeaders: (h) => { asOf = headerSeconds(h, asOfHeader) } })
+    .then((body) => ({ body, receivedAt: new Date().toISOString(), asOf }))
+}
+
+/** Pure: a unix-seconds response header (e.g. X-RS-As-Of, when the data itself was computed), or null. */
+export function headerSeconds(headers, name) {
+  const raw = headers && typeof headers.get === 'function' ? headers.get(name) : null
+  const n = Number(raw)
+  return raw != null && raw !== '' && Number.isFinite(n) && n > 0 ? n : null
+}
 
 /** The SWR key. ⛔ Never the bare URL: SWR's cache is app-wide, and the dashboard tiles and the
  *  UCT 20 page cache the RAW body under these same URLs. A stamped `{ body, receivedAt }` stored
  *  there would hand them the wrong shape (and them, us), so the stamped read has its own key. */
-export const stampedKey = (url) => (url ? [url, 'terminal-stamped'] : null)
-const stampedFetcher = ([url]) => stampedRead(url)
+export const stampedKey = (url, asOfHeader = null) => (
+  url ? (asOfHeader ? [url, 'terminal-stamped', asOfHeader] : [url, 'terminal-stamped']) : null)
+const stampedFetcher = ([url, , asOfHeader]) => stampedRead(url, asOfHeader || null)
 
 /** One SWR read: `{ body, receivedAt, error, loading, retry }`. */
-export function useMarketRead(url, { refreshInterval = 0 } = {}) {
-  const r = useSWR(stampedKey(url), stampedFetcher, { refreshInterval, keepPreviousData: true, revalidateOnFocus: false })
+export function useMarketRead(url, { refreshInterval = 0, asOfHeader = null } = {}) {
+  const r = useSWR(stampedKey(url, asOfHeader), stampedFetcher, { refreshInterval, keepPreviousData: true, revalidateOnFocus: false })
   return {
     body: r.data?.body,
     receivedAt: r.data?.receivedAt || null,
+    /** When the data itself was computed (unix seconds), from `asOfHeader`; null when not asked or not sent. */
+    asOf: r.data?.asOf ?? null,
     error: r.error || null,
     loading: !r.data && !r.error,
     retry: () => r.mutate(),

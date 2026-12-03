@@ -8,7 +8,8 @@ the financial door's dated points, POINT IN TIME, on hand-built fixtures (no sto
     observation period; only vintages captured as published or declared unrevised (``V`` / ``U``) are read, a value
     backfilled from the latest revised history (``L``) never, and a later revision of an older period never stands in
     for the newer period already out;
-  * FRED itself and the high-yield credit spread are refused by name, with what would unblock each.
+  * ⚰️ (until 2026-11-30) FRED itself and the high-yield credit spread were refused by name here; since the owner ruling
+    of that date they are read by series id on the bars path (`fred_series`, `tests/test_fred_series.py`).
 
 Each family has a point-in-time rail: a value never appears on a session before the one it became public.
 """
@@ -186,6 +187,51 @@ def test_a_release_with_no_value_is_a_gap_never_the_older_value():
     assert kv(r) == [("2026-10-15", 3.0), ("2026-11-13", None)]
 
 
+def test_a_gap_is_read_whatever_its_class_so_a_never_published_month_is_said_by_name():
+    """2026-11-30: Oct-2026 CPI YoY needs Oct-2025 CPI, which BLS never published (2025 lapse). A NULL carries no
+    value a revision could have baked in, so even an L gap is read: the field withholds that release by name
+    instead of silently carrying September until it goes stale. An L VALUE is still never read."""
+    rows = [["2026-09-01", "2026-09-30", et(2026, 10, 15, 8, 30), 3.0, "V", 1],
+            ["2026-10-01", "2026-10-31", et(2026, 11, 13, 8, 30), None, "L", 2],
+            ["2026-11-01", "2026-11-30", et(2026, 12, 10, 8, 30), 2.8, "L", 3]]
+    r = field("UCT_CPI_YOY:D", {"cpi_yoy": rows})
+    assert kv(r) == [("2026-10-15", 3.0), ("2026-11-13", None)]
+
+
+def test_a_class_correction_at_the_same_instant_is_the_vintage_in_force():
+    """A re-class (`econ.ingest.reclassify_backfill`, `econ.derive`) appends the same value at the same instant
+    under a HIGHER release with a corrected class: that row decides, in both directions."""
+    t = et(2026, 10, 24, 8, 30)
+    up = [["2026-09-01", "2026-09-30", t, 3.74, "L", 1], ["2026-09-01", "2026-09-30", t, 3.74, "U", 7]]
+    assert kv(field("UCT_CPI_YOY:D", {"cpi_yoy": up})) == [("2026-10-26", 3.74)]
+    down = [["2026-09-01", "2026-09-30", t, 3.74, "U", 1], ["2026-09-01", "2026-09-30", t, 3.74, "L", 7]]
+    assert field("UCT_CPI_YOY:D", {"cpi_yoy": down})["points"] == []
+
+
+def _yoy_rows_of(store):
+    return [[o.period_start, o.period_end, int(o.available_at), o.value, o.pit_class, int(o.release_id)]
+            for o in store.vintages("USCPIYOY")]
+
+
+def test_production_shaped_cpi_yoy_before_and_after_the_reclass(tmp_path):
+    """2026-11-30, end to end on production-shaped rows (tests/econ/test_reclass_and_rebase.py): before the fix the
+    formula's CPI YoY stops at Aug-2026 (Sep-2026 is L, the weakest of its inputs); after the append-only re-class
+    it reads Sep-2026 and withholds Oct-2026 BY NAME (Oct-2025 CPI was never published)."""
+    from api.services.econ import ingest, store as st
+    from tests.econ.test_reclass_and_rebase import NOW as RNOW, entries, seed_production_shape
+    s = st.connect(str(tmp_path / "econ.db"))
+    try:
+        seed_production_shape(s)
+        before = field("UCT_CPI_YOY:D", {"cpi_yoy": _yoy_rows_of(s)})["points"]
+        assert [p["periodEnd"] for p in before if p["v"] is not None][-1] == "2026-08-31"
+        ingest.reclassify_backfill(s, RNOW, entries=entries(), publish=False)
+        after = field("UCT_CPI_YOY:D", {"cpi_yoy": _yoy_rows_of(s)})["points"]
+        assert (after[-2]["periodEnd"], after[-2]["v"]) == ("2026-09-30", pytest.approx((336.94 / 313.0 - 1) * 100))
+        assert (after[-1]["periodEnd"], after[-1]["v"], after[-1]["method"]) == ("2026-10-31", None, "gap")
+    finally:
+        s.close()
+
+
 @pytest.mark.parametrize("key,series,rule", [
     ("UCT_FED_FUNDS_RATE:D", "fed_funds", df.RULE_DAILY),
     ("UCT_CPI_YOY:D", "cpi_yoy", df.RULE_RELEASE_MONTHLY),
@@ -246,6 +292,8 @@ def test_the_econ_door_serves_no_vintages_for_a_series_a_member_may_not_read(mon
 
 def test_read_all_rides_the_uct_stores(monkeypatch):
     monkeypatch.setattr(pe, "read_all", lambda: {"treasury": TSY})
+    from api.services import pine_financial_more as pm               # E108: no options log, store or vendor here
+    monkeypatch.setattr(pm, "read_all", lambda sym: {})
     for name in ("read_rs_rating", "read_estimates", "read_insider", "read_news"):
         monkeypatch.setattr(pu, name, lambda sym: None)
     for name in ("read_uct20", "read_exposure"):
@@ -261,15 +309,13 @@ def test_build_fields_serves_the_families_from_one_store_read():
     assert out["UCT_INITIAL_CLAIMS:D"]["state"] == "none"
 
 
-# ── refused by name, with what would unblock it ──────────────────────────────────────────────────────────────────
-def test_fred_and_the_high_yield_spread_are_refused_by_name():
+# ── ⭐ (2026-11-30) FRED and the high-yield spread: no longer refused here, read by id ───────────────────────────────
+def test_fred_and_the_high_yield_spread_are_no_longer_refused_fields_they_are_fred_reads():
     refused = json.loads(CATALOG.read_text(encoding="utf-8"))["families"]["financial"]["fieldsRefused"]
-    for name, needle in (("UCT_FRED_SERIES", "storing"), ("UCT_HY_CREDIT_SPREAD", "licen")):
-        spec = refused[name]
-        assert spec["formulaOnly"] is True and needle in spec["why"] and spec["unblock"] and spec["asked"], name
+    assert "UCT_FRED_SERIES" not in refused and "UCT_HY_CREDIT_SPREAD" not in refused
     from api.services import definition_conversation as dc
-    got = {n["what"] for n in dc.data_refused_notes("plot the high yield spread against SPY")}
-    assert got == {"UCT_HY_CREDIT_SPREAD"}
-    got = {n["what"] for n in dc.data_refused_notes("use the FRED series for the 10 year")}
-    assert got == {"UCT_FRED_SERIES"}
-    assert dc.data_refused_notes("show the 10 year yield") == []
+    assert dc.data_refused_notes("plot the high yield spread against SPY") == []
+    assert dc.data_refused_notes("use the FRED series for the 10 year") == []
+    notes = dc.data_turn_notes({"tf": "D"}, "plot the high yield credit spread")
+    assert "FRED:BAMLH0A0HYM2" in {r["ticker"] for r in notes["data_reads_fred"]}
+    assert "FRED:BAMLH0A0HYM2" in {r["ticker"] for r in notes.get("data_reads_inside") or []}

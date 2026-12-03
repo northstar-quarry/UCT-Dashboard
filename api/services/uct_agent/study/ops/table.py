@@ -16,7 +16,8 @@ import math
 from typing import Optional
 
 from api.services.uct_agent.study import where as W
-from api.services.uct_agent.study.ops import IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result, Table, register_op
+from api.services.uct_agent.study.ops import (IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result, Table,
+                                              reads_nothing, register_op)
 
 MAX_ROWS = 2000
 MAX_TOP = 1000
@@ -249,10 +250,12 @@ def _join(inputs: dict, a: dict, ctx: dict) -> Result:
                   notes=(["some rows had no match and are left empty"] if missing else []))
 
 
-register_op(OpSpec("rank", {"t": TABLES}, "table", _rank, _rank_args, columns_used=lambda a: (a.get("by"),)))
+register_op(OpSpec("rank", {"t": TABLES}, "table", _rank, _rank_args, columns_used=lambda a: (a.get("by"),),
+                   reads=reads_nothing))
 register_op(OpSpec("filter", {"t": TABLES}, "table", _filter, _where_args("drop"),
-                   columns_used=lambda a: W.columns_of(a.get("where"))))
+                   columns_used=lambda a: W.columns_of(a.get("where")), reads=reads_nothing))
 register_op(OpSpec("exclude", {"t": TABLES}, "table", _exclude, _where_args("keep"),
-                   columns_used=lambda a: W.columns_of(a.get("where"))))
-register_op(OpSpec("top", {"t": ("table",)}, "tickerList", _top, _top_args))
-register_op(OpSpec("join", {"*": TABLES}, "table", _join, _join_args, columns_used=lambda a: (a.get("on"),)))
+                   columns_used=lambda a: W.columns_of(a.get("where")), reads=reads_nothing))
+register_op(OpSpec("top", {"t": ("table",)}, "tickerList", _top, _top_args, reads=reads_nothing))
+register_op(OpSpec("join", {"*": TABLES}, "table", _join, _join_args, columns_used=lambda a: (a.get("on"),),
+                   reads=reads_nothing))

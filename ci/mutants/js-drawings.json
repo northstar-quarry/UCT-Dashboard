@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "GAP #2 (2026-11-30): the JavaScript lane draws (colour by bar, fills, backgrounds, levels, candles, and labels / boxes / lines / tables with the script's own ids). Every rule, broken once, must turn its rail red: no look-ahead and its latch, identity by id, the drawing and cell caps and the caps' one source, the packed colour word on the chart and on the server, the candle colour, the forming-bar mark, the binder's door, the column record, the stored document's columns, the colour and output refusals, the fill's hidden edge, the server's named refusals and its drawings note, and the contract's caps.",
+ "mutants": [
+  {
+   "id": "JD1",
+   "mutant": "a drawing may be placed after the bar being computed (look-ahead)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (x > __i) __refuse(\"script:object-future\",",
+   "to": "  if (false) __refuse(\"script:object-future\",",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "after the bar being computed"
+  },
+  {
+   "id": "JD2",
+   "mutant": "a refusal the script catches is forgotten",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (__refused) throw new Error(\"UCT-REFUSED[\" + __refused.guard + \"] \" + __refused.message);",
+   "to": "  if (false) throw new Error(\"UCT-REFUSED[\" + __refused.guard + \"] \" + __refused.message);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "stays refused when the script catches"
+  },
+  {
+   "id": "JD3",
+   "mutant": "an update by id makes a new drawing (identity lost)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (!was) __objs.set(id, o);",
+   "to": "  __objs.set(id + \"#\" + __i, o);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "one drawing"
+  },
+  {
+   "id": "JD4",
+   "mutant": "no cap on drawings alive at once",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (!was && __objs.size >= __caps.maxDrawings) __refuse(",
+   "to": "  if (false) __refuse(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "drawings alive at once"
+  },
+  {
+   "id": "JD5",
+   "mutant": "no cap on table cells",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (total > __caps.maxTableCells) __refuse(",
+   "to": "    if (false) __refuse(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "table cells and text length"
+  },
+  {
+   "id": "JD6",
+   "mutant": "the opacity byte is packed the wrong way round (chart)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  var tb = hex.length === 9 ? 255 - parseInt(hex.slice(7, 9), 16) : 0;",
+   "to": "  var tb = hex.length === 9 ? parseInt(hex.slice(7, 9), 16) : 0;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "opacity byte included"
+  },
+  {
+   "id": "JD7",
+   "mutant": "the opacity byte is packed the wrong way round (server)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  var tb = hex.length === 9 ? 255 - parseInt(hex.slice(7, 9), 16) : 0;",
+   "to": "  var tb = hex.length === 9 ? parseInt(hex.slice(7, 9), 16) : 0;",
+   "rail": "python -B -m pytest tests/test_script_drawings_server.py -q -p no:cacheprovider",
+   "expectRed": "reproduces_the_charts_columns"
+  },
+  {
+   "id": "JD8",
+   "mutant": "a candle's default colour reads the wrong side",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": ": __pack(given || (cc >= co ?",
+   "to": ": __pack(given || (cc <= co ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "Heikin Ashi formula"
+  },
+  {
+   "id": "JD9",
+   "mutant": "a drawing on the forming bar is not marked",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "    if (forming !== false && d.at === last) formingIds.push(String(d.id))",
+   "to": "    if (false) formingIds.push(String(d.id))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "still forming"
+  },
+  {
+   "id": "JD10",
+   "mutant": "the binder never draws a script's drawings",
+   "file": "app/src/components/chart/engine/runtime/runtimeObjects.js",
+   "from": "  if (def && def.compute && def.compute.kind === 'script') return !!runtimeObjectsOf(cols)",
+   "to": "  if (def && def.compute && def.compute.kind === 'script') return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "toRenderState"
+  },
+  {
+   "id": "JD11",
+   "mutant": "the run's drawings never reach the column record",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "      if (drawn) withRuntimeObjects(entry.columns, drawn)",
+   "to": "      if (false) withRuntimeObjects(entry.columns, drawn)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "across runs"
+  },
+  {
+   "id": "JD12",
+   "mutant": "a stored document's columns are read off def.outputs again (the hline guide expected as a column)",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "  return ((def && def.plots) || []).filter((p) => p && p.key && p.style !== 'hlines').map((p) => p.key)",
+   "to": "  return ((def && def.plots) || []).filter((p) => p && p.key).map((p) => p.key)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "computes every column"
+  },
+  {
+   "id": "JD13",
+   "mutant": "a colour that is not hex is accepted",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (!__HEX.test(s)) __refuse(\"script:colour\",",
+   "to": "  if (false) __refuse(\"script:colour\",",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "not hex"
+  },
+  {
+   "id": "JD14",
+   "mutant": "an object returned without barColor is accepted",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      if (od.barColor !== true) __refuse(\"script:output\",",
+   "to": "      if (false) __refuse(\"script:output\",",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "not hex"
+  },
+  {
+   "id": "JD15",
+   "mutant": "a fill hosts on its declared edge instead of the hidden edge column",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "      const withKey = Object.prototype.hasOwnProperty.call(meta.outputs, b) ? b : `${key}__with`",
+   "to": "      const withKey = b",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "reproduced exactly"
+  },
+  {
+   "id": "JD16",
+   "mutant": "the server reads a prelude refusal as a plain runtime error",
+   "file": "api/services/script_server_lane.py",
+   "from": "            if named is not None:",
+   "to": "            if False:",
+   "rail": "python -B -m pytest tests/test_script_drawings_server.py -q -p no:cacheprovider",
+   "expectRed": "by_its_name_on_the_server"
+  },
+  {
+   "id": "JD17",
+   "mutant": "an alert on a drawing script says nothing of its drawings",
+   "file": "api/services/script_server_lane.py",
+   "from": "                         \"note\": DRAWINGS_NOTE if drawings else None}}",
+   "to": "                         \"note\": None}}",
+   "rail": "python -B -m pytest tests/test_script_drawings_server.py -q -p no:cacheprovider",
+   "expectRed": "says_so"
+  },
+  {
+   "id": "JD18",
+   "mutant": "the contract states a cap the hosts do not apply",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            \"MAX_DRAWINGS\": str(caps[\"maxDrawings\"]),",
+   "to": "            \"MAX_DRAWINGS\": str(caps[\"maxDrawings\"] + 1),",
+   "rail": "python -B -m pytest tests/test_script_drawings_server.py -q -p no:cacheprovider",
+   "expectRed": "contract_carries_the_caps"
+  },
+  {
+   "id": "JD19",
+   "mutant": "the chart's caps are not the bounds file's",
+   "file": "app/src/components/chart/engine/jsLane/jsSandbox.js",
+   "from": "export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings,",
+   "to": "export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings + 1,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "drawings alive at once"
+  }
+ ]
+}

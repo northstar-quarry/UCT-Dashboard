@@ -76,10 +76,10 @@
   },
   {
    "id": "A2-9",
-   "mutant": "an ask is neither published nor refused (the partition is not total)",
+   "mutant": "an ask is neither published nor refused (the partition is not total): L20's entry answers an ask that does not exist",
    "file": "app/src/components/chart/house/houseIndicators.json",
-   "from": "\"id\": \"L20\",\n    \"why\": \"Not published.",
-   "to": "\"id\": \"L21\",\n    \"why\": \"Not published.",
+   "from": "\"starter\": \"L20\",",
+   "to": "\"starter\": \"L21\",",
    "rail": "python -m pytest tests/test_house_starter_library.py -q -x -p no:cacheprovider",
    "expectRed": "published_once_or_refused"
   },

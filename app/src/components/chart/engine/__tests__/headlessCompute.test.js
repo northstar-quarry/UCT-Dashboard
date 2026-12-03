@@ -99,14 +99,23 @@ const rtDoc = (id, source = RT_SOURCE, meta = {}) => stored({
   meta: { name: id, ...meta }, plots: [{ key: 'value' }, { key: 'm' }],
 })
 
+/** ⭐ (2026-11-30) The house entries this corpus leaves out, by name: a JavaScript document (starter L14) is the script
+ *  lane's, which has no work counter (refused here by name, rail 2), and a formula reading company filings (starter L20)
+ *  needs the symbol's filings document, which the reference series' symbol has none of. Both are computed on the
+ *  chart's own path on real bars by `IndicatorHouseTab.starters.test.jsx` (L20 through `computeHeadless` with
+ *  `opts.financial`). */
+const HOUSE_LEFT_OUT = new Set(HOUSE.indicators.filter((h) => computeLaneOf(h.definition) === COMPUTE_LANE.SCRIPT
+  || (h.definition.meta.formulaDataReads || []).length).map((h) => h.slug))
+
 let BARS, OPTS, RS, RS_RUN, CORPUS
 beforeAll(() => {
   BARS = referenceBars()
   OPTS = referenceOptions()
   RS = rsRatingDoc()
   RS_RUN = runHalfDoc(RS)
+  expect([...HOUSE_LEFT_OUT].sort()).toEqual(['eps_sales_growth_4q', 'flat_base_box'])
   CORPUS = [
-    ...HOUSE.indicators.map((h) => ({ name: h.name, def: h.definition })),
+    ...HOUSE.indicators.filter((h) => !HOUSE_LEFT_OUT.has(h.slug)).map((h) => ({ name: h.name, def: h.definition })),
     { name: 'RS Rating (member door)', def: RS },
     { name: 'RS Rating, its run half', def: RS_RUN },
     { name: 'a runtime document', def: rtDoc('u_headless_rt') },

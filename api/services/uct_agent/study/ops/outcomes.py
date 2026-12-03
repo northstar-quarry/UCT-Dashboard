@@ -36,7 +36,8 @@ from datetime import date, timedelta
 from typing import Optional
 
 from api.services.uct_agent.study import today as T
-from api.services.uct_agent.study.ops import SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table, register_op
+from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
+                                              reads_nothing, register_op)
 from api.services.uct_agent.study.ops import series_ops as SO
 
 MAX_IN_ROWS = 10000
@@ -506,8 +507,9 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
                         meta=meta), counts=counts, notes=notes)
 
 
-register_op(OpSpec("backward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _backward, _backward_args))
+register_op(OpSpec("backward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _backward, _backward_args,
+                   reads=reads_nothing))
 register_op(OpSpec("stats", {"t": ("table", "events", "series")}, "table", _stats, _stats_args,
-                   columns_used=lambda a: tuple(_of(a))))
+                   columns_used=lambda a: tuple(_of(a)), reads=reads_nothing))
 register_op(OpSpec("event_study", {"s": (SERIES_REF1, "series"), "at": ("events",)}, "events", _event_study,
-                   _es_args))
+                   _es_args, reads=reads_nothing))

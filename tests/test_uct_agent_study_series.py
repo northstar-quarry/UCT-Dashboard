@@ -29,6 +29,10 @@ from api.services.uct_agent.study import plan as P
 from api.services.uct_agent.study import policy, present, series as S, today as T
 from api.services.uct_agent.study.store import STORE
 
+#: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
 NOW = datetime(2026, 11, 25, 18, 0, tzinfo=T.ET)           # Wednesday, after the close
 DROPS = ["2008-10-15", "2011-08-08", "2015-08-24", "2018-02-05", "2020-03-09", "2020-03-12", "2020-03-16",
          "2022-06-13", "2025-04-03", "2025-04-04", "2026-10-21"]

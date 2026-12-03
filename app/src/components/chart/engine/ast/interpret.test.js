@@ -11,7 +11,7 @@ import {
   MAX_RECURRENCE_STEPS, DAILY_READ, INTRADAY_HTF_CODES,
 } from './interpret.js'
 import { computeVWAP, computeAVWAP, AVWAP_MIN_INSTANT } from '../../indicators.js'
-import { DEFAULT_BUDGET } from './budget.js'
+import { DEFAULT_BUDGET, LOOKBACK_CAP, LOOKBACK_CLASS } from './budget.js'
 
 /** The repo root, found by walking up — same helper `parse.test.js` uses, and it
  *  THROWS BY NAME rather than defaulting, because a helper that returned a
@@ -1448,7 +1448,7 @@ describe('the bounded backward offset, evaluated', () => {
     // is the identical defect the note below already records one boundary later.
     // Both halves are derived from the cap now, and each is asserted UNDER it so
     // the COMPOSITION is what refuses.
-    const capForDeep = DEFAULT_BUDGET.maxLookback
+    const capForDeep = LOOKBACK_CAP[LOOKBACK_CLASS.REACH]   // E1b: an offset and an sma are the REACH class
     const off = capForDeep - 100
     const win = 200
     expect(off + win).toBeGreaterThan(capForDeep)
@@ -1461,7 +1461,7 @@ describe('the bounded backward offset, evaluated', () => {
     // to 550 the "one over" case sat 49 bars INSIDE it and the test passed while
     // proving nothing. A boundary written as a literal stops being a boundary the
     // moment the thing it bounds moves.
-    const cap = DEFAULT_BUDGET.maxLookback
+    const cap = LOOKBACK_CAP[LOOKBACK_CLASS.REACH]   // E1b: the class of these trees
     expect(() => col(`close[${cap - 1}]`)).not.toThrow()
     let over = null
     try { col(`close[${cap + 1}]`) } catch (e) { over = e }

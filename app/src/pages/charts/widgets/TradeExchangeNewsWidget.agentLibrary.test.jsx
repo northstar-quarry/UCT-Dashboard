@@ -29,6 +29,7 @@ vi.mock('../../../lib/tradeExchangeNewsStreamManager', async () => {
 })
 const setGroupSym = vi.fn()
 vi.mock('../WorkspaceContext', () => ({
+  useLinkedSym: (c) => ({ A: 'NVDA' })?.[c] ?? null,
   useWorkspace: () => ({ groupSyms: { A: 'NVDA' }, setGroupSym, applyThemeToAllWidgets: vi.fn() }),
 }))
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: vi.fn() }), parsePref: (_v, d) => d }))
@@ -57,6 +58,9 @@ import { WORKSPACE_WIDGETS } from '../WidgetHost'
 import { _resetLibraryForTests } from '../../../lib/tradeExchangeNewsLibrary'
 import { _resetNotebookSendsForTests } from '../../../lib/tradeExchangeNewsNotebook'
 import { fakeLibraryServer } from '../../../testing/tradeExchangeNews/fakeLibraryServer'
+import { __resetFirstSliceForTests } from './tradeExchangeNewsFirstSlice'
+import { beforeEach as _beforeEachSlice } from 'vitest'
+_beforeEachSlice(() => { __resetFirstSliceForTests() })
 
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
 

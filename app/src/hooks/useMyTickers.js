@@ -17,6 +17,9 @@
 import { useMemo } from 'react'
 import useMobileSWR from './useMobileSWR'
 import usePreferences, { parsePref } from './usePreferences'
+// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
+// every save of any preference (the board saves its layout and linked tickers while the member works)
+const PREF_KEYS = ['calendar_mystocks_sources']
 import jsonFetcher from '../utils/jsonFetcher'
 
 export const MY_SETS_URL = '/api/calendar/my-sets'
@@ -56,7 +59,7 @@ export default function useMyTickers({ enabled = true } = {}) {
   const { data, error, isLoading } = useMobileSWR(enabled ? MY_SETS_URL : null, jsonFetcher, {
     refreshInterval: 5 * 60 * 1000, revalidateOnFocus: false,
   })
-  const { prefs } = usePreferences()
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const sources = parsePref(prefs?.calendar_mystocks_sources, MY_SOURCES_DEFAULT)
   const key = Array.isArray(sources) ? sources.join(',') : ''
   return useMemo(() => {

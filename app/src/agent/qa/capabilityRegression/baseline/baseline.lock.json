@@ -4565,6 +4565,26 @@
     }
    }
   },
+  "drawing.duplicateTo": {
+   "digest": "9ffc2ba148454915",
+   "phrasings": {
+    "copy this trendline to the AMD chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "copy the trendline onto the AMD chart too": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "put a copy of this trendline on the AMD chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "drawing.setPositionAlerts": {
    "digest": "e5b1a99d6dccea5a",
    "phrasings": {
@@ -7970,6 +7990,11 @@
   },
   "GW-35.drawing-add-arrow": {
    "digest": "936b8274f624215f",
+   "gap": false,
+   "mode": null
+  },
+  "GW-S4.study-catalog-then-run": {
+   "digest": "a4165ef50c27e376",
    "gap": false,
    "mode": null
   }

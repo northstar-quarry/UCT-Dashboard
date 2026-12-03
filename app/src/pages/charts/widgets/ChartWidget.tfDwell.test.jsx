@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { WidgetDoorContext } from '../widgetDoors'
+import { BoardVisibilityContext } from '../../../components/chart/boardVisibility'
 
 const captured = vi.hoisted(() => ({ props: null, warms: [], paintCbs: [], painted: false, keeps: [], seeds: [] }))
 vi.mock('../../../components/chart/barStoreSwitch', async (orig) => ({ ...(await orig()), BARSTORE: true }))
@@ -39,14 +40,14 @@ vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null, prefetchTi
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPremarket: false, isExtended: false }) }))
 vi.mock('../../../utils/barsWarm', async (orig) => ({
   ...(await orig()),
-  prefetchAllTimeframes: (sym, o) => { captured.warms.push({ sym, tfs: o && o.tfs, edge: o && o.edge, signal: o && o.signal }) },
+  prefetchAllTimeframes: (sym, o) => { captured.warms.push({ sym, tfs: o && o.tfs, edge: o && o.edge, signal: o && o.signal, ownSignal: o && o.ownSignal }) },
 }))
 vi.mock('../../../lib/firstChartPaint', async (orig) => ({
   ...(await orig()),
   whenFirstChartPainted: (fn) => { if (captured.painted) fn(); else captured.paintCbs.push(fn); return () => {} },
 }))
 
-import ChartWidget, { TF_DWELL_MS } from './ChartWidget'
+import ChartWidget, { TF_DWELL_MS, TAIL_WARM_SYMS_MAX, __resetTailWarmForTests, __fillTailWarmForTests } from './ChartWidget'
 import { __resetTfHabitForTests, habitualTfs } from '../../../components/chart/tfHabit'
 
 const BAR = ['1', '5', '15', '45', '60', '240', 'D', 'W']
@@ -74,6 +75,7 @@ const optsFor = (tf) => ({ tf, settings: { header: { timeframes: BAR } } })
 beforeEach(() => {
   vi.useFakeTimers()
   __resetTfHabitForTests()
+  __resetTailWarmForTests()
   captured.warms.length = 0; captured.paintCbs.length = 0; captured.painted = true; captured.props = null; captured.keeps.length = 0; captured.seeds.length = 0
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -100,6 +102,23 @@ test('(review of #2996, F1) device + edge only (edge: true), and leaving the sym
   expect(w.signal.aborted).toBe(false)
   act(() => { ctl.setOpts(optsFor('W')) })   // the member left (the timeframe moved on)
   expect(w.signal.aborted).toBe(true)
+})
+
+// ⛔⛔ (2026-12-02, cloud rig 46899862966) the dwell hands the SYMBOL's signal too (`ownSignal`): the shown symbol's D / W / M
+// histories ride it, so the timeframe press that needs one does not abort it; leaving the symbol does
+test("O1 (red first) the dwell passes the symbol's signal: a timeframe press does not abort it, the widget going does", () => {
+  const { unmount } = render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  const w = captured.warms[0]
+  expect(w.ownSignal, 'no symbol signal handed to the warm').toBeTruthy()
+  expect(w.ownSignal).not.toBe(w.signal)
+  act(() => { ctl.setOpts(optsFor('W')) })   // a timeframe press
+  expect(w.signal.aborted, "CONTROL: the dwell's own signal is aborted by the press").toBe(true)
+  expect(w.ownSignal.aborted).toBe(false)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true).at(-1).ownSignal, 'one controller per symbol').toBe(w.ownSignal)
+  unmount()
+  expect(w.ownSignal.aborted).toBe(true)
 })
 
 test('a timeframe press records the habit, and the next dwell warms that timeframe first', () => {
@@ -182,4 +201,75 @@ test('(P2) CONTROL: nothing kept in replay', () => {
   render(<Wrap initialOpts={optsFor('D')} replayCutoff="2020-03-16" />)
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS * 3) })
   expect(captured.keeps).toHaveLength(0)
+})
+
+// ⭐ (2026-12-01, the 40 ms scoreboard: a first 1m press from D waited 437 ms on the network) in idle time after the dwell,
+// the SHOWN symbol's intraday timeframes on its bar get their TAIL (edge: 'tail'), once per symbol a page load, capped
+const tailWarms = () => captured.warms.filter((w) => w.edge === 'tail')
+test('T1 (red first) after the dwell, in idle time: the intraday bases tail-warmed, the date ones not', () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(tailWarms(), 'NON-VACUITY: not before the idle moment').toHaveLength(0)
+  act(() => { vi.advanceTimersByTime(3500) })
+  expect(tailWarms()).toHaveLength(1)
+  const w = tailWarms()[0]
+  expect(w.sym).toBe('NVDA')
+  expect([...w.tfs].sort()).toEqual(['1', '15', '5', '60'].sort())
+})
+test('T2 each symbol once a page load; leaving before the idle moment warms nothing', () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  act(() => { ctl.setOpts(optsFor('W')) })           // left before idle time
+  act(() => { vi.advanceTimersByTime(3500) })
+  const n = tailWarms().length
+  expect(n, 'the W dwell (same symbol) tail-warms once').toBe(1)
+  act(() => { ctl.setOpts(optsFor('D')) })
+  act(() => { vi.advanceTimersByTime(4000) })
+  expect(tailWarms().length, 'the same symbol was tail-warmed twice').toBe(1)
+})
+// ⚡ (2026-12-01, the owner board's scoreboard 46714318726: the first 1m press of every walk 385-556 ms, the second 74-91)
+test('T2b a timeframe press does not abort the tails warm; leaving the symbol or the widget does', () => {
+  const r = render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 3500) })
+  expect(tailWarms()).toHaveLength(1)
+  const sig = tailWarms()[0].signal
+  expect(sig, 'NON-VACUITY: the warm carries a signal').toBeTruthy()
+  act(() => { ctl.setOpts(optsFor('W')) })          // a press on the same symbol: the walk's next timeframe
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 3500) })
+  act(() => { ctl.setOpts(optsFor('5')) })
+  expect(sig.aborted, 'a timeframe press dropped the tails warm').toBe(false)
+  r.unmount()
+  expect(sig.aborted, 'the widget went and its warm kept running').toBe(true)
+})
+test('T3 the cap: past TAIL_WARM_SYMS_MAX symbols a page load, no tail warm', () => {
+  __fillTailWarmForTests(TAIL_WARM_SYMS_MAX)
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 4000) })
+  expect(captured.warms.length, 'NON-VACUITY: the dwell warm still ran').toBeGreaterThan(0)
+  expect(tailWarms()).toHaveLength(0)
+})
+
+// (review of #3709) nothing aborts the symbol's signal when a kept board hides: a hidden board's chart asks nothing
+function layerVis(state) {
+  const subs = new Set()
+  const vis = { layer: true, state, subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn) }, set: (s) => { vis.state = s; for (const fn of [...subs]) fn() } }
+  return vis
+}
+test('O2 (red first) a chart on a HIDDEN board warms nothing at its dwell; shown, it dwells and warms once', () => {
+  const vis = layerVis('hidden')
+  render(<BoardVisibilityContext.Provider value={vis}><Wrap initialOpts={optsFor('D')} /></BoardVisibilityContext.Provider>)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS * 4) })
+  expect(captured.warms, 'a hidden board asked its timeframes').toHaveLength(0)
+  act(() => { vis.set('visible') })
+  expect(captured.warms).toHaveLength(0)            // a dwell, not at once
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true)).toHaveLength(1)
+  act(() => { vis.set('hidden') }); act(() => { vis.set('visible') })
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true), 'asked again at every show').toHaveLength(1)
+})
+test('O3 CONTROL: a shown layer board dwells as a board with no layer does', () => {
+  render(<BoardVisibilityContext.Provider value={layerVis('visible')}><Wrap initialOpts={optsFor('D')} /></BoardVisibilityContext.Provider>)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  expect(captured.warms.filter((x) => x.edge === true)).toHaveLength(1)
 })

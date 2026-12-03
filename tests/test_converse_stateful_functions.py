@@ -165,7 +165,9 @@ def test_the_instructions_name_the_two_as_functions_with_each_directions_own_sig
     assert "A window is always a literal whole number" in text
     # (2026-11-18) a stop that only moves one way is a running value; only one that FLIPS sides is
     # declined. This line used to hold the sentence that said any ratchet "cannot be written".
-    assert "A stop that FLIPS to the other side when price crosses it" in text and "set disposition unsupported" in text
+    # ⭐⭐ (2026-12-01, capability sweep S060) and a stop that FLIPS is no longer declined: it is UCT's checked ATR
+    # Trailing Stop, written with its flip (a ratchet that never resets is refused, `check_stop_resets`)
+    assert "FLIPS to the other side of price when a close" in text and "UCT's ATR Trailing Stop" in text
     assert "only ever moves ONE way" in text and "is a RUNNING VALUE" in text
 
 
@@ -198,7 +200,8 @@ def test_the_instructions_say_a_period_in_weeks_is_time_and_yesterday_is_daily()
     assert "52 bars INSIDE a `tf` W read" in text
     assert "a 52-week high is the highest of 252 daily bars" in text
     assert "Do not build it in the chart's own bars and ask the member to switch charts" in text
-    assert "DAILY values: set_calculation_timeframe D" in text
+    assert "DAILY values: tf(x, D), the last finished day with no offset inside" in text   # (review of #3764, H5)
+    assert "set_calculation_timeframe D is for a WHOLE indicator on daily bars" in text
     assert "`high[1]` alone is only the previous BAR" in text
 
 

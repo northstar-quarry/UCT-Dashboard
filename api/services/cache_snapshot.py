@@ -83,58 +83,171 @@ MAX_TOTAL_BYTES = 24 * 1024 * 1024
 # expire during the boot it was meant to accelerate.
 MIN_REMAINING_SECONDS = 5.0
 
+# ⭐ MEMBER-FACING BODIES FIRST (2026-11-30). Measured on a web pod 3 minutes after a deploy: the Breadth Monitor's
+# 90-day window, its pre-serialised bodies, the deep series and the RS rankings all started COLD (12-30 s answers),
+# because the 90-day rows are ~357 KB (over the per-value cap), the bodies are `(bytes, nrows)` (not JSON), the deep
+# series is MB-scale, and the RS rankings live in their own cache this module never saw. Meanwhile ~3.3 MB of the
+# budget went to `bars_*` payloads that have their own disk cache. Keys under these prefixes are saved FIRST, with
+# their own per-value cap; bytes and tuples round-trip exactly (tagged); registered extra caches ride along.
+PRIORITY_PREFIXES = ("breadth_", "rs_rankings")
+PRIORITY_MAX_VALUE_BYTES = 6 * 1024 * 1024
+
+#: Extra caches (name -> object with items_with_expiry() and set()) saved and restored beside the shared one.
+_EXTRA: dict = {}
+#: Restored entries for an extra cache that has not registered yet: applied when it does (import order is free).
+_PENDING: dict = {}
+_TAG = "__snap__"
+
+
+def register_extra(name: str, cache) -> None:
+    """Carry `cache` through the snapshot under `name` (e.g. rs_ranking's own TTLCache). Entries restored before the
+    registration are applied now, each with what is left of its life."""
+    _EXTRA[name] = cache
+    now = time.time()
+    for key, (value, expires_at) in list(_PENDING.pop(name, {}).items()):
+        remaining = float(expires_at) - now
+        if remaining > 0:
+            try:
+                cache.set(key, value, ttl=remaining)
+            except Exception:
+                continue
+
+
+def _enc(v):
+    if isinstance(v, (bytes, bytearray)):
+        import base64
+        return {_TAG: "b64", "v": base64.b64encode(bytes(v)).decode("ascii")}
+    if isinstance(v, tuple):
+        return {_TAG: "tuple", "v": [_enc(x) for x in v]}
+    if isinstance(v, list):
+        return [_enc(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _enc(x) for k, x in v.items()}
+    return v
+
+
+def _dec(v):
+    if isinstance(v, dict):
+        tag = v.get(_TAG)
+        if tag == "b64" and len(v) == 2:
+            import base64
+            return base64.b64decode(v["v"])
+        if tag == "tuple" and len(v) == 2:
+            return tuple(_dec(x) for x in v["v"])
+        return {k: _dec(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_dec(x) for x in v]
+    return v
+
+
+def _is_priority(key: str) -> bool:
+    return key.startswith(PRIORITY_PREFIXES) or key.startswith("@")
+
+
+#: ⭐ (review of #3476, F1) one encode per CHANGED entry. The save runs on web's leader every 3 minutes; a full
+#: dumps -> loads -> dumps over up to 24 MB (plus a pure-Python walk) held the interpreter lock for a second or more.
+#: An entry's blob is re-encoded only when its value object or its deadline changed since the last save; the file is
+#: assembled by joining the per-entry blobs, never parsed back and dumped again.
+_BLOBS: dict = {}           # key -> (value object, expires_at, blob str)
+
+#: (review of #3476, hardening) a cached value under one of these prefixes is only as current as the store it was
+#: built from. The snapshot is stamped with each store's file state at save; a restore whose store has moved since
+#: (a write between the last save and the crash) drops every key under that prefix instead of serving pre-write data.
+STORE_STAMPS = {"breadth_": ("api.services.breadth_monitor:_db_path", "api.services.breadth_daily_ohlc:_db_path")}
+#: Never restored: rebuilt by the first read after the boot (a restored generation could vouch for a pre-write body).
+NEVER_RESTORE = frozenset({"breadth_history_generation"})
+
+
+def _store_stamp(prefix: str):
+    """The file state of the stores behind `prefix`: (path, size, mtime_ns) of each db and its -wal. None = unknown."""
+    import importlib
+    out = []
+    try:
+        for ref in STORE_STAMPS.get(prefix, ()):
+            mod, fn = ref.split(":", 1)
+            path = getattr(importlib.import_module(mod), fn)()
+            for f in (path, path + "-wal"):
+                try:
+                    st = os.stat(f)
+                    out.append([f, st.st_size, st.st_mtime_ns])
+                except FileNotFoundError:
+                    out.append([f, None, None])
+    except Exception:  # noqa: BLE001 - an unknown stamp never matches: the restore drops the prefix
+        return None
+    return out
+
+
+def _blob_for(key, value, expires_at):
+    """The entry's JSON text (cached across saves while the value object and deadline are unchanged), and whether it
+    was encoded now. Plain JSON first; the tagged encoding only for a value plain JSON cannot carry (bytes)."""
+    hit = _BLOBS.get(key)
+    if hit is not None and hit[0] is value and hit[1] == expires_at:
+        return hit[2], False
+    try:
+        blob = json.dumps(value, separators=(",", ":"))
+    except (TypeError, ValueError):
+        blob = json.dumps(_enc(value), separators=(",", ":"))
+    _BLOBS[key] = (value, expires_at, blob)
+    return blob, True
+
 
 def save(cache, path: str | None = None) -> dict:
-    """Write live, serializable, small cache entries to the volume. Never raises."""
+    """Write live, serializable cache entries to the volume. Never raises."""
     path = path or snapshot_path()
     stats = {"considered": 0, "written": 0, "skipped_big": 0,
-             "skipped_unserializable": 0, "skipped_expiring": 0, "bytes": 0}
+             "skipped_unserializable": 0, "skipped_expiring": 0, "bytes": 0, "encoded": 0}
     try:
-        entries = cache.items_with_expiry()
+        entries = list(cache.items_with_expiry())
     except Exception:
         log.exception("[cache-snapshot] could not read cache")
         return stats
+    for name, extra in list(_EXTRA.items()):
+        try:
+            entries += [(f"@{name}/{k}", v, e) for k, v, e in extra.items_with_expiry()]
+        except Exception:
+            log.exception("[cache-snapshot] could not read extra cache %s", name)
+    # Member-facing bodies first, so the whole-file budget is spent on them before anything else.
+    entries.sort(key=lambda kve: 0 if _is_priority(kve[0]) else 1)
 
     now = time.time()
-    out: dict[str, list] = {}
+    parts: list[str] = []
     total = 0
+    seen = set()
     for key, value, expires_at in entries:
         stats["considered"] += 1
         if expires_at - now < MIN_REMAINING_SECONDS:
             stats["skipped_expiring"] += 1
             continue
         try:
-            blob = json.dumps(value, separators=(",", ":"), default=None)
+            blob, encoded = _blob_for(key, value, expires_at)
         except (TypeError, ValueError, RecursionError):
             stats["skipped_unserializable"] += 1
             continue
-        # `default=None` turns an unserializable LEAF into null rather than
-        # raising, so a value that is mostly-JSON does not silently lose its
-        # whole entry. A value that becomes all-null is worthless though —
-        # round-trip and drop it if nothing survived.
+        seen.add(key)
+        stats["encoded"] += int(encoded)
         if blob in ("null", "{}", "[]"):
             stats["skipped_unserializable"] += 1
             continue
         size = len(blob)
-        if size > MAX_VALUE_BYTES:
+        if size > (PRIORITY_MAX_VALUE_BYTES if _is_priority(key) else MAX_VALUE_BYTES):
             stats["skipped_big"] += 1
             continue
         if total + size > MAX_TOTAL_BYTES:
-            break
-        out[key] = [json.loads(blob), expires_at]
+            stats.setdefault("skipped_budget", 0)
+            stats["skipped_budget"] += 1
+            continue
+        parts.append(f"{json.dumps(key)}:[{blob},{float(expires_at)!r}]")
         total += size
         stats["written"] += 1
+    for gone in [k for k in _BLOBS if k not in seen]:
+        _BLOBS.pop(gone, None)      # never hold a dropped entry's value alive
 
-    payload = {
-        "version": 1,
-        "saved_at": now,
-        "entries": out,
-    }
+    stamps = {prefix: _store_stamp(prefix) for prefix in STORE_STAMPS}
     try:
-        # ⛔ encode → tmp → os.replace. `open(path, "w")` truncates BEFORE the
-        # write can fail, so a crash mid-dump would leave a zero-byte snapshot
-        # and the next boot would come up cold with no way to tell why.
-        data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        # ⛔ encode -> tmp -> os.replace. `open(path, "w")` truncates BEFORE the write can fail, so a crash mid-dump
+        # would leave a zero-byte snapshot and the next boot would come up cold with no way to tell why.
+        head = json.dumps({"version": 1, "saved_at": now, "stamps": stamps}, separators=(",", ":"))
+        data = (head[:-1] + ',"entries":{' + ",".join(parts) + "}}").encode("utf-8")
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
@@ -144,7 +257,6 @@ def save(cache, path: str | None = None) -> dict:
                 f.write(data)
             os.replace(tmp, path)
         except BaseException:
-            # Leave no half-written temp file behind on the volume.
             try:
                 os.unlink(tmp)
             except OSError:
@@ -155,13 +267,16 @@ def save(cache, path: str | None = None) -> dict:
         log.exception("[cache-snapshot] save failed")
         return stats
 
-    log.info("[cache-snapshot] saved %d/%d entries (%.1f KB)",
-             stats["written"], stats["considered"], stats["bytes"] / 1024)
+    log.info("[cache-snapshot] saved %d/%d entries (%.1f KB, %d re-encoded)",
+             stats["written"], stats["considered"], stats["bytes"] / 1024, stats["encoded"])
     return stats
 
 
-def restore(cache, path: str | None = None) -> dict:
+def restore(cache, path: str | None = None, priority: bool = True) -> dict:
     """Load a snapshot into the cache, preserving each entry's absolute expiry.
+
+    `priority=False` (a web FOLLOWER, review of #3476 F2): skip the member-facing bodies and the extra caches. A
+    follower never serves them, and decoding up to 24 MB of them cost ~100 MB transient per process at boot.
 
     Never raises: a missing, truncated, or unreadable snapshot must degrade to
     exactly today's behaviour (a cold pod), never to a failed boot.
@@ -190,8 +305,22 @@ def restore(cache, path: str | None = None) -> dict:
     if isinstance(saved_at, (int, float)):
         stats["age_seconds"] = int(now - saved_at)
 
+    saved_stamps = payload.get("stamps") or {}
+    stale_prefixes = tuple(p for p in STORE_STAMPS
+                           if saved_stamps.get(p) is None or saved_stamps.get(p) != _store_stamp(p))
     for key, pair in entries.items():
         stats["found"] += 1
+        if key in NEVER_RESTORE:
+            continue
+        if not priority and _is_priority(key):
+            stats.setdefault("skipped_priority", 0)
+            stats["skipped_priority"] += 1
+            continue
+        if stale_prefixes and key.startswith(stale_prefixes):
+            # The store moved since this was saved: a pre-write value must not come back as current.
+            stats.setdefault("dropped_stale_store", 0)
+            stats["dropped_stale_store"] += 1
+            continue
         try:
             value, expires_at = pair
             remaining = float(expires_at) - now
@@ -203,7 +332,16 @@ def restore(cache, path: str | None = None) -> dict:
             stats["expired"] += 1
             continue
         try:
-            cache.set(key, value, ttl=remaining)
+            value = _dec(value)
+            if key.startswith("@"):
+                name, _, inner = key[1:].partition("/")
+                extra = _EXTRA.get(name)
+                if extra is None:
+                    _PENDING.setdefault(name, {})[inner] = (value, float(expires_at))
+                else:
+                    extra.set(inner, value, ttl=remaining)
+            else:
+                cache.set(key, value, ttl=remaining)
             stats["restored"] += 1
         except Exception:
             continue

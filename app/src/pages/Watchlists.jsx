@@ -29,7 +29,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
-import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub } from './charts/uctHeaderSlot'
+import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
@@ -224,12 +224,12 @@ import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
-import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily } from '../utils/barsWarm'
+import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -557,7 +557,7 @@ const WatchRow = React.memo(function WatchRow({
   thesisChip = null,  // wave 13 lane 13G-2 (ruling P2) -- null while the flag/mount is held
   notable = false, intelStatus = null, intelFacts = null,
   isOwner, wlId,
-  onSelect, onToggleFlag, onIntent, onCtx, onAttention,
+  onSelect, onToggleFlag, onIntent, onPress = null, onCtx, onAttention,
   // Custom-Period Sort GROUP rows (theme/sector/industry): a group row has no logo/flag,
   // an expand caret + ellipsized name, a stock-count cell, and toggles instead of selecting.
   // Member rows (a group's stocks, shown when expanded) render as normal stock rows, indented.
@@ -783,7 +783,12 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
+      // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
+      // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
+      onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
       onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
+      onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
+      onPointerLeave={() => (isGroup ? undefined : onIntent(null))}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
       // Watchlists' own primary per-symbol rows, on one of the most-
@@ -825,7 +830,7 @@ export function rowPlacement(virt, idx, { scrollTop, padStart = 0 } = {}) {
   return m.end > top - size && m.start < bottom + size ? 'near' : 'far'
 }
 
-export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null }) {
+export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null, follow = true }) {
   // the row sizes this list measured on its last mount (see `rowSizesFor`), as this mount's view of them
   // (`measureRememberedRow`); none: measured as they mount, as before
   const [, commitCorrection] = useState(0)
@@ -1007,6 +1012,11 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   useEffect(() => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
+    // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
+    // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
+    // moved its live-price streams, every press. It keeps its place; the member's own list keeps the row in view.
+    if (!follow) { scrolledForRef.current = scrollToSym; return }
     // A CLICK-selection (not a search): don't move the list — just mark it handled so a later
     // search of a different ticker still snaps. Only an external search scrolls the list.
     if (noScrollRef?.current === scrollToSym) { scrolledForRef.current = scrollToSym; noScrollRef.current = null; return }
@@ -1274,6 +1284,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const scale = px > 0 ? px / WATCHLIST_BASE_FONT_PX : 1
     return Math.round(16 * scale)
   }, [wlSettings.fontSize])
+  // The board header follows the watchlist's Text size too (owner 12-01).
+  useUctHeaderScale(headerScaleFor(wlSettings.fontSize, WATCHLIST_BASE_FONT_PX))
 
   const [activeTab, setActiveTab] = useState('mine')
   const [selectedSym, setSelectedSym] = useState(null)
@@ -1291,9 +1303,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // (review of #3064) unmounted: this list's families give up their urgent rows (its own only)
   useEffect(() => () => { releaseUrgent(_urgentRef.current, URGENT_WARM) }, [])
   hubGroupRef.current = hubGroup
+  // ⚡ (2026-11-30, the 40 ms flip program) A HUB SYMBOL SET FROM OUTSIDE (a chart's search, another list) SELECTS ITS ROW IN
+  // THE RENDER THAT SHOWS IT, not in an effect after it: an effect's setState was a second render and commit of this
+  // whole page. Adjusting state during render re-runs only this body before the commit. Same rule as before: a new hub symbol is selected,
+  // whatever `selectedSym` is now (it is not a dependency, so a row picked here is never undone by an old hub symbol).
+  const [seenHubSym, setSeenHubSym] = useState(hubSym)
+  if (hubSym !== seenHubSym) {
+    setSeenHubSym(hubSym)
+    if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
+  }
+  // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
+  // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {
     if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
-  }, [hubSym]) // intentionally do NOT depend on selectedSym (avoid feedback loop)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- the mount's symbol only; later ones are adjusted in render
 
   // Group mode: member sym → its group name (UPPERCASE, matching scanGroups keys + row syms).
   const memberToGroup = useMemo(() => {
@@ -2231,6 +2254,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // there from drawing every row is the handoff's settle rule (useSymbolHandoff), and the board's
         // setGroupSym decides the switch in this press (hooks/handoffGroups.js): one render, one frame.
         navPendingRef.current = { sym: nextSym, base: selectedSym }
+        // ⛔ (2026-11-30, measured) BOTH STAY IN THE TRANSITION. The row set outside it (so the list would render once
+        // with the board's symbol) rendered the list, and every effect its selection keys, INSIDE the key task: the
+        // board's store write is decided by the handoff (hooks/handoffGroups.js), not in this press, and two flips in
+        // eight A/B runs took 223 ms in the keydown alone (run 46510973886).
         startTransition(() => {
           if (nextSym !== selectedSym) setSelectedSym(nextSym)
           setHubSym(nextSym)   // always re-assert so this widget wins the color group
@@ -2321,9 +2348,29 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // the member is about to look at" meant in the first place. `allTickers` is
   // already exactly that: the visible window for a virtualized list, the whole list
   // for a short one.
+  // ⚡ (2026-12-02, the timeframe press) A TIMEFRAME CHANGE WARMS ONLY THE TIMEFRAME THAT IS NEW. A press on a linked
+  // chart changes `warmTfs` (every linked chart's timeframe), and this effect re-walked the visible list for EVERY
+  // timeframe in it, the unchanged ones included: 23 ms a press at 4x CPU on the owner's board (cloud rig 46967344880),
+  // after the frame, in front of the next input. Now a run for the same rows warms only the timeframes the previous run
+  // did not have (a timeframe left and come back to is new again, so it is re-warmed as before); a new row set (a list,
+  // scroll or tag change) warms every timeframe, as before.
+  // ⛔ (review of #3765) "WARMED" MEANS A WARMER RAN, AND WHICH ONE. A warm asked for while the kill switch was on warmed
+  // nothing, and a warm made before the chart chunk registered the store's warmers went to the LEGACY module, whose caches
+  // the flip refuses (barsWarm.js: first candles 118-229 ms on such rows). Before this cut the next press re-warmed and
+  // healed both; now neither is recorded as warmed: the set is kept only for the warmer module that ran it, and nothing
+  // is recorded while the switch is on.
+  const _listWarmedRef = useRef({ tickers: null, src: null, tfs: new Set() })
   useEffect(() => {
     if (!allTickers.length) return
-    for (const tf of warmTfs) prewarmVisibleList(allTickers, { chartTf: tf })
+    const w = _listWarmedRef.current
+    const src = warmers()
+    // the rows by CONTENT: a render that rebuilds the same rows (a hook answering a new array) is the same row set
+    const rowsKey = allTickers.join(',')
+    const had = w.tickers === rowsKey && w.src === src ? w.tfs : new Set()
+    for (const tf of warmTfs) if (!had.has(tf)) prewarmVisibleList(allTickers, { chartTf: tf })
+    w.tickers = rowsKey
+    w.src = src
+    w.tfs = listPrewarmDisabled() ? new Set() : new Set(warmTfs)
   }, [allTickers, warmTfs])
 
   // Same-frame scan paint: promote the ±6 arrow-nav neighbors' cached bars from
@@ -2367,6 +2414,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const hurried = _warmWaitingRef.current
     _warmWaitingRef.current = false
     if (!selectedSym) return
+    // ⚡ (2026-12-03, the owner's board) ...AND ONLY THE ACTIVE LIST WARMS AROUND IT: a list that follows the symbol another
+    // list is walking warmed (and held, and published) ITS neighbours on every press; the member is not walking it
+    if (!isActiveWidget()) return
     let flat = []
     const root = pageRef.current
     const nav = navOrderRef.current
@@ -2401,7 +2451,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const around = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 6 })
     // ⭐⭐ NEIGHBOR FRAMES (`uct.neighborframes`): the charts on this list's colour prepare the next rows
     // (±1, then ±2, the way the member is moving first) in idle time. A no-op with the switch off.
-    publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
+    // ⛔ (2026-12-03, the owner's board: Sunday Scans AND an S&P 500 list on one colour) ONLY THE ACTIVE LIST NAMES THE ROWS.
+    // Every list holding the symbol follows it and ran this effect; the last to publish named ITS next row for the centre,
+    // so the charts prepared the S&P list's neighbour while the member arrowed down Sunday Scans: 10 of 10 arrows on his PC
+    // refused 'shadow-other-row' (66-693 ms). The active list is the one the arrows walk (isActiveWidget, as handleKeyDown).
+    if (isActiveWidget()) publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
       scanNeighbors(flat, idx, -dir, { ahead: 2, behind: 0 }))
     const next = scanNeighbors(flat, idx, dir, { ahead: SCAN_URGENT_NEXT, behind: 0 })
     const ahead = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 2 })
@@ -2440,7 +2494,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // registry's LRU took them first, and each came back a local copy asked for in full (2026-11-24 replay)
         // `live` (2026-11-25): the next rows the way the member is moving ride the bars stream as `ahead` pairs, so the
         // first press after a minute roll finds that row as current as the chart on screen (createNeighborHold `live`)
-        holds.get(id).set(around, tf, { deep: next, tail: [...next, ...scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
+        // (review of #3710, F2) the two rows the hidden layers prepare, the first ahead and the first behind, deepen FIRST and
+        // their lake load is waited on (createNeighborHold `deepAwaited`); the row after stays a background join
+        const behind1 = scanNeighbors(flat, idx, dir, { ahead: 0, behind: 1 })
+        const prepared = [...new Set([next[0], ...behind1].filter(Boolean))]
+        const deepRows = [...new Set([...prepared, ...next])]
+        holds.get(id).set(around, tf, { deep: deepRows, deepAwaited: prepared, tail: [...next, ...behind1], live: next, selected: selectedSym, keep, ...(viewWindow ? { viewWindow } : {}) })
       }
       warmMemFromIDB(around, tfs)
       // (2026-11-28, plan 1.7) the rows around: device + edge only (data/barStore/prefetch `edge`), never /api/bars
@@ -3415,7 +3474,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
+  rowStateRef.current = { hubSym, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3439,7 +3498,18 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     } catch { /* a review is a convenience; the chart is not */ }
   }, [])
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
-  const onRowIntent = useCallback((sym) => { for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf) }, [])
+  // (the pointer MOVING over a row, `x` given, names nothing: only the row's intent warms its bars)
+  const onRowIntent = useCallback((sym, x) => {
+    if (!sym || x !== undefined) return
+    for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
+  }, [])
+  // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
+  // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
+  // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
+  const onRowPress = useCallback((sym) => {
+    const cur = rowStateRef.current.hubSym
+    if (sym && cur && sym !== cur) publishTypedNext(cur, sym)
+  }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
     // Community lists aren't yours — no add/remove/notes, so no row menu at all.
@@ -3480,7 +3550,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={selectedSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onCtx={onRowCtx}
         />
       )
     }
@@ -3563,6 +3633,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onSelect={onRowSelect}
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
+        onPress={onRowPress}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
       />
@@ -3741,6 +3812,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   emptyText={items.length === 0 ? 'No symbols yet.' : 'No matches.'}
                   onVisibleChange={handleListVisible(wl.id)}
                   scrollToSym={selectedSym}
+                  follow={isActiveWidget()}
                   noScrollRef={clickSelectRef}
                   measureOffset
                   sizeCacheKey={rowSizeCacheKey({ kind: 'wl', id: wl.id, ...rowGeometry })}
@@ -4151,6 +4223,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               emptyText={scanWl.items.length === 0 ? (scanEmptyText || 'No matches yet.') : 'No matches.'}
               onVisibleChange={handleScanVisible}
               scrollToSym={selectedSym}
+              follow={isActiveWidget()}
               noScrollRef={clickSelectRef}
               sizeCacheKey={rowSizeCacheKey({ kind: 'scan', id: colStorageKey, ...rowGeometry })}
             />

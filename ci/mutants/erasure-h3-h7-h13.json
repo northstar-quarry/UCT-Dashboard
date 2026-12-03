@@ -76,12 +76,12 @@
   },
   {
    "id": "H3-3",
-   "mutant": "CPI is no longer read as a request for economic data",
+   "mutant": "headlines are no longer read as a request for news text (lane D2 2026-12-01: economic data left the gap table, a formula reads it; the rail now pins the news row)",
    "file": "api/services/definition_conversation.py",
-   "from": "     \"asked\": (\"cpi\", \"ppi\",",
-   "to": "     \"asked\": (\"ppi\",",
+   "from": "     \"asked\": (\"headlines\", \"tweets\",",
+   "to": "     \"asked\": (\"tweets\",",
    "rail": "python -m pytest tests/test_ask_for_missing_data.py -q -p no:cacheprovider",
-   "expectRed": "economic_data"
+   "expectRed": "news_text"
   },
   {
    "id": "H3-4",

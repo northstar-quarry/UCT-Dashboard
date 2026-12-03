@@ -12,14 +12,82 @@
 // gets a different number; UCT's runtime refuses that form as `runtime:conditional-history`; here it is simply right).
 // ⛔ A value that cannot be computed is `null` (never 0, never carried): a window not yet full, a missing input, a
 // division by zero. The host draws nothing there.
+// ⭐⭐ (2026-11-30, gap #1) OTHER SYMBOLS AND HIGHER TIMEFRAMES: `bar.symbol(key, src, tf?)` and `bar.tf(code, src)`, each
+// declared up front (`symbols: [...]`, `timeframes: [...]`). Their values are the FORMULA LANE'S (`scriptReads.js`):
+// the host computes one read when the script first asks for it (`__uctHostRead`, captured here and removed from the
+// global scope before the member's code runs) and hands back its whole column; a refusal comes back by name and stops
+// the run. A run with no host reader (the builder's check) reads `null` for every one.
 export const PRELUDE = String.raw`
 "use strict";
 var __def = null;
+var __hostRead = typeof __uctHostRead === "function" ? __uctHostRead : null;
+try { delete globalThis.__uctHostRead; } catch (e) { /* a host that defined it unconfigurable keeps it; it counts its calls */ }
+// ⭐⭐ (2026-11-30, gap #2) A REFUSAL BY NAME: latched before it is thrown, so a script that catches the error still stops
+// ('__run' throws the latched one again at its end). The host reads 'UCT-REFUSED[<guard>] <sentence>' off the message.
+var __refused = null;
+function __refuse(guard, msg) {
+  if (!__refused) __refused = { guard: guard, message: msg };
+  throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
+}
+// a colour is '#RGB', '#RRGGBB' or '#RRGGBBAA' (AA the OPACITY: 00 clear, FF solid), normalised to upper-case '#RRGGBB[AA]'
+var __HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+function __colour(c, who) {
+  if (c === undefined || c === null) return null;
+  var s = typeof c === "string" ? c.trim() : "";
+  if (!__HEX.test(s)) __refuse("script:colour", who + ": " + JSON.stringify(c) + " is not a colour; write '#RRGGBB', or '#RRGGBBAA' where AA is the opacity (00 clear, FF solid)");
+  s = s.slice(1).toUpperCase();
+  if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+  return "#" + s;
+}
+// the engine's packed colour word 0xTTBBGGRR (TT = 255 - opacity), byte for byte 'runtime/colours.js::objectHexToPacked':
+// a colour output's column holds THIS number, so the chart paints it and an alert reads the same number
+function __pack(hex) {
+  if (hex === null) return null;
+  var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+  var tb = hex.length === 9 ? 255 - parseInt(hex.slice(7, 9), 16) : 0;
+  return tb * 16777216 + b * 65536 + g * 256 + r;
+}
+var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
+var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline"];
+// ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
+function __checkOutputs(outs) {
+  var keys = Object.keys(outs);
+  for (var q = 0; q < keys.length; q++) {
+    var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
+    if (k.indexOf("__") >= 0) __refuse("script:output", who + ": an output's name may not contain '__' (UCT names its own columns with it)");
+    // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
+    if (od.barColor === true || t === "fill" || t === "background") __colour(od.color, who + ".color");
+    __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
+    if (od.barColor !== undefined && od.barColor !== false && !(od.barColor === true && (t === "line" || t === "histogram"))) {
+      __refuse("script:output", who + ": barColor: true colours a line or a histogram bar by bar; this output is a " + t);
+    }
+    if (t === "hline" && !(typeof od.price === "number" && isFinite(od.price))) __refuse("script:output", who + ": an hline needs price: <a number>");
+    if (t === "fill") {
+      var bt = od.between;
+      if (!Array.isArray(bt) || bt.length !== 2 || bt[0] === bt[1]) __refuse("script:output", who + ": a fill needs between: [<edge>, <edge>], two different outputs or built-in series");
+      for (var e = 0; e < 2; e++) {
+        var edge = bt[e], eo = outs[edge];
+        var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
+        if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram or value output nor one of " + __BUILTIN.join(", "));
+      }
+    }
+  }
+}
+function __declList(v, what) {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || !v.every(function (x) { return typeof x === "string" && x.trim(); })) throw new Error("indicator()'s " + what + " must be a list of names");
+  var out = [];
+  for (var q = 0; q < v.length; q++) { var u = v[q].trim().toUpperCase(); if (out.indexOf(u) < 0) out.push(u); }
+  return out;
+}
+var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
   if (!def || typeof def !== "object") throw new Error("indicator() takes one object");
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
+  __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
+  __checkOutputs(def.outputs);
   __def = def;
 }
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
@@ -149,15 +217,174 @@ function __sessionOf(ms, daily) {
   return { day: d.getUTCFullYear() + "-" + __pad2(d.getUTCMonth() + 1) + "-" + __pad2(d.getUTCDate()), minute: minute,
            weekday: wd, regular: daily ? true : (wd >= 1 && wd <= 5 && minute >= 570 && minute < 960) };
 }
+// ⭐⭐ (2026-11-30, gap #1) one read's column, asked of the host once and kept: "<SYMBOL>|<TF>|<field>"
+var __readCols = Object.create(null);
+var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
+function __readCol(sym, tf, field) {
+  var key = sym + "|" + tf + "|" + field;
+  if (key in __readCols) return __readCols[key];
+  var r = JSON.parse(__hostRead(key));
+  if (!r || !Array.isArray(r.v)) throw new Error("UCT-READ-REFUSED: " + (sym || "the chart") + (tf ? " at " + tf : "") + " was not computed");
+  __readCols[key] = r.v;
+  return r.v;
+}
+var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
+function __readAt(sym, tf, src) {
+  if (__readsSupplied === null) return null;
+  src = src === undefined ? "close" : src;
+  if (__READ_FIELDS.indexOf(src) >= 0) return __num(__readCol(sym, tf, src)[__i]);
+  if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error("bar.symbol / bar.tf read open, high, low, close, volume, hl2, hlc3 or ohlc4, not '" + src + "'");
+  var hi = __num(__readCol(sym, tf, "high")[__i]), lo = __num(__readCol(sym, tf, "low")[__i]), cl = __num(__readCol(sym, tf, "close")[__i]);
+  if (hi === null || lo === null || cl === null) return null;
+  if (src === "hl2") return (hi + lo) / 2;
+  if (src === "hlc3") return (hi + lo + cl) / 3;
+  var op = __num(__readCol(sym, tf, "open")[__i]);
+  return op === null ? null : (op + hi + lo + cl) / 4;
+}
+function __tfOf(tf, who) {
+  if (tf === undefined || tf === null || tf === "") return "";
+  var f = String(tf).trim().toUpperCase();
+  if (__tfs.indexOf(f) < 0) throw new Error(who + " reads the timeframe '" + f + "', which is not declared in the indicator's timeframes list");
+  return f;
+}
+// ⭐⭐ (2026-11-30, gap #2) DRAWINGS: labels, boxes, lines and tables, each keyed by an id THE SCRIPT gives. A call with an
+// id already drawn UPDATES that drawing (one drawing, however many bars and runs touch it); 'bar.remove(id)' deletes it.
+// ⛔ NO LOOK-AHEAD: every x is a bar index on or before the bar being computed; a later one is refused by name. ⛔ Caps
+// per run ('drawingBounds.json', handed in as IN.caps): drawings alive at once, table cells, text length.
+var __caps = null;
+var __objs = new Map();             // id -> {kind, born, at, props, cells?, nCells?}
+var __nCells = 0;
+var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", right: "label_right", none: "none" };
+var __LINE_STYLES = ["solid", "dashed", "dotted"];
+var __EXTENDS = ["none", "left", "right", "both"];
+var __SIZES = ["tiny", "small", "normal", "large", "huge"];
+var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
+  "bottom_left", "bottom_center", "bottom_right"];
+function __oid(id, who) {
+  if (typeof id === "number" && isFinite(id)) id = String(id);
+  if (typeof id !== "string" || !id || id.length > 64) __refuse("script:object", who + " needs an id first: a name (up to 64 characters) the script gives this drawing, so a later bar updates it instead of drawing another");
+  return id;
+}
+function __ox(x, who) {
+  if (typeof x !== "number" || !isFinite(x) || Math.floor(x) !== x || x < 0) __refuse("script:object", who + ": x must be a bar index, a whole number from 0 (bar.index is this bar's), got " + JSON.stringify(x));
+  if (x > __i) __refuse("script:object-future", who + " is placed on bar " + x + ", after the bar being computed (" + __i + "): a drawing may only be placed on this bar or an earlier one (no look-ahead)");
+  return x;
+}
+function __oy(y) { return typeof y === "number" && isFinite(y) ? y : null; }
+function __oopts(o, who) {
+  if (o === undefined || o === null) return {};
+  if (typeof o !== "object" || Array.isArray(o)) __refuse("script:object", who + ": its options are one object");
+  return o;
+}
+function __oone(v, list, who) {
+  if (v === undefined || v === null) return undefined;
+  if (list.indexOf(v) < 0) __refuse("script:object", who + " is one of " + list.join(", ") + ", not " + JSON.stringify(v));
+  return v;
+}
+function __owidth(v, who) {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "number" || !(v >= 1 && v <= 10)) __refuse("script:object", who + " is a number of pixels from 1 to 10");
+  return Math.round(v);
+}
+function __otext(v, who) {
+  if (v === undefined || v === null) return "";
+  var s = typeof v === "number" ? (isFinite(v) ? String(Math.round(v * 100) / 100) : "") : String(v);
+  if (s.length > __caps.maxTextChars) __refuse("script:object", who + " is longer than " + __caps.maxTextChars + " characters");
+  return s;
+}
+function __oput(id, kind, props, who, cells) {
+  var was = __objs.get(id);
+  if (was && was.kind !== kind) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
+  if (!was && __objs.size >= __caps.maxDrawings) __refuse("script:object-cap", who + ": more than " + __caps.maxDrawings + " drawings at once; delete old ones with bar.remove(id), or reuse an id");
+  var o = was || { kind: kind, born: __i };
+  if (cells !== undefined) {
+    var total = __nCells - (was && was.nCells ? was.nCells : 0) + cells.length;
+    if (total > __caps.maxTableCells) __refuse("script:table-cells-cap", who + ": more than " + __caps.maxTableCells + " table cells in one indicator");
+    __nCells = total; o.cells = cells; o.nCells = cells.length;
+  }
+  o.props = props; o.at = __i;
+  if (!was) __objs.set(id, o);
+  return id;
+}
+function __drop(obj) { var out = {}; for (var k in obj) if (obj[k] !== undefined) out[k] = obj[k]; return out; }
+var __draw = {
+  label: function (id, x, y, text, opts) {
+    var who = "bar.label(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    return __oput(id, "label", __drop({ x: __ox(x, who), y: __oy(y), text: __otext(text, who + "'s text"),
+      style: o.style === undefined ? undefined : __LABEL_STYLES[__oone(o.style, Object.keys(__LABEL_STYLES), who + "'s style")],
+      color: __colour(o.color, who + ".color") || undefined, textcolor: __colour(o.textColor, who + ".textColor") || undefined,
+      size: __oone(o.size, __SIZES, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip") }), who);
+  },
+  box: function (id, x1, y1, x2, y2, opts) {
+    var who = "bar.box(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    var text = o.text === undefined ? undefined : __otext(o.text, who + "'s text");
+    return __oput(id, "box", __drop({ left: __ox(x1, who), top: __oy(y1), right: __ox(x2, who), bottom: __oy(y2),
+      border_color: __colour(o.border, who + ".border") || undefined, bgcolor: __colour(o.bg, who + ".bg") || undefined,
+      border_width: __owidth(o.width, who + "'s width"), border_style: __oone(o.style, __LINE_STYLES, who + "'s style"),
+      extend: __oone(o.extend, __EXTENDS, who + "'s extend"), text: text || undefined,
+      text_color: text ? (__colour(o.textColor, who + ".textColor") || undefined) : undefined,
+      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined }), who);
+  },
+  line: function (id, x1, y1, x2, y2, opts) {
+    var who = "bar.line(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    return __oput(id, "line", __drop({ x1: __ox(x1, who), y1: __oy(y1), x2: __ox(x2, who), y2: __oy(y2),
+      color: __colour(o.color, who + ".color") || undefined, width: __owidth(o.width, who + "'s width"),
+      style: __oone(o.style, __LINE_STYLES, who + "'s style"), extend: __oone(o.extend, __EXTENDS, who + "'s extend") }), who);
+  },
+  table: function (id, position, rows, opts) {
+    var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    var pos = __oone(position, __POSITIONS, who + "'s position");
+    if (pos === undefined) __refuse("script:object", who + " needs a position: one of " + __POSITIONS.join(", "));
+    if (!Array.isArray(rows) || !rows.every(Array.isArray)) __refuse("script:object", who + "'s cells are rows: an array of arrays, one entry per cell");
+    var cells = [];
+    for (var r = 0; r < rows.length; r++) {
+      for (var c = 0; c < rows[r].length; c++) {
+        var v = rows[r][c], cw = who + " cell [" + r + "][" + c + "]";
+        if (v === undefined || v === null) continue;
+        var spec = typeof v === "object" ? v : { text: v };
+        cells.push({ row: r, col: c, props: __drop({ text: __otext(spec.text, cw), text_color: __colour(spec.color, cw + ".color") || undefined,
+          bgcolor: __colour(spec.bg, cw + ".bg") || undefined, text_size: __oone(spec.size, __SIZES, cw + "'s size") }) });
+      }
+    }
+    return __oput(id, "table", __drop({ position: pos, bgcolor: __colour(o.bg, who + ".bg") || undefined,
+      border_color: __colour(o.border, who + ".border") || undefined, border_width: o.border === undefined ? undefined : 1 }), who, cells);
+  },
+  remove: function (id) {
+    id = __oid(id, "bar.remove");
+    var was = __objs.get(id);
+    if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
+    return !!was;
+  }
+};
 var __state = Object.create(null);
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
+  // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
+  __caps = IN.caps && typeof IN.caps === "object" ? IN.caps : { maxDrawings: 0, maxTableCells: 0, maxTextChars: 0 };
+  // ⛔ the declaration in the source is what the host supplied (the stored document's), or the run stops by name
+  __readsSupplied = IN.reads && __hostRead ? IN.reads : null;
+  if (__readsSupplied) {
+    var miss = __syms.filter(function (x) { return (__readsSupplied.symbols || []).indexOf(x) < 0; })
+      .concat(__tfs.filter(function (x) { return (__readsSupplied.timeframes || []).indexOf(x) < 0; }));
+    if (miss.length) throw new Error("UCT-READS-UNDECLARED: the script declares " + miss.join(", ") + ", which this indicator was not saved with");
+  }
   var bars = IN.bars, n = bars.length; __n = n;
   var o = [], h = [], l = [], c = [], v = [], t = [], hl2 = [], hlc3 = [], ohlc4 = [];
   for (var j = 0; j < n; j++) { var b = bars[j]; o[j] = b[0]; h[j] = b[1]; l[j] = b[2]; c[j] = b[3]; v[j] = b[4]; t[j] = b[5]; hl2[j] = (b[1] + b[2]) / 2; hlc3[j] = (b[1] + b[2] + b[3]) / 3; ohlc4[j] = (b[0] + b[1] + b[2] + b[3]) / 4; }
   __S.open = o; __S.high = h; __S.low = l; __S.close = c; __S.volume = v; __S.time = t; __S.hl2 = hl2; __S.hlc3 = hlc3; __S.ohlc4 = ohlc4;
   var keys = Object.keys(__def.outputs);
-  var out = {}; for (var k = 0; k < keys.length; k++) out[keys[k]] = new Array(n);
+  // ⭐⭐ (gap #2) the columns each output fills: its own (none for an hline), and the colour / edge / OHLC columns beside it
+  var out = {};
+  var typeOf = {};
+  for (var k = 0; k < keys.length; k++) {
+    var kk = keys[k], odk = __def.outputs[kk] || {}, tk = String(odk.type || "line");
+    typeOf[kk] = tk;
+    if (tk === "hline") continue;
+    out[kk] = new Array(n);
+    if (odk.barColor === true || tk === "candles" || tk === "fill") out[kk + "__color"] = new Array(n);
+    if (tk === "candles") { out[kk + "__open"] = new Array(n); out[kk + "__high"] = new Array(n); out[kk + "__low"] = new Array(n); }
+    if (tk === "fill" && __BUILTIN.indexOf(odk.between[1]) >= 0) out[kk + "__with"] = new Array(n);
+  }
   var inputs = Object.create(null);
   var decl = __def.inputs || {};
   for (var name in decl) inputs[name] = Object.prototype.hasOwnProperty.call(IN.inputs || {}, name) ? IN.inputs[name] : decl[name].default;
@@ -183,7 +410,14 @@ function __run(IN) {
     get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
-    past: function (src, k) { return __at(src, __i - (k === undefined ? 1 : k)); },
+    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
+    // ⭐⭐ (2026-12-02 variety set, class 4) A COUNT BACK IS NEVER BELOW ZERO: bar.past(close, -3) read the bar three
+    // AHEAD (the columns hold every bar), a look-ahead under a reply saying "3 bars ago". Refused by name.
+    past: function (src, k) {
+      var n = k === undefined ? 1 : k;
+      if (typeof n === "number" && n < 0) __refuse("script:past-ahead", "bar.past(" + JSON.stringify(src) + ", " + n + ") counts " + (-n) + " bars AHEAD: a count is bars BACK, 0 for this bar and 1 for the bar before, never negative (no look-ahead); " + (-n) + " bars ago is bar.past(" + JSON.stringify(src) + ", " + (-n) + ")");
+      return __at(src, __i - n);
+    },
     set: function (name, value) {
       if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("bar.set needs a plain name");
       if (__S[name] && !userSet[name]) throw new Error("'" + name + "' is a built-in series and cannot be set");
@@ -193,18 +427,78 @@ function __run(IN) {
     data: function (id) {
       if (declaredData.indexOf(id) < 0) throw new Error("bar.data('" + id + "') is not declared in the indicator's data list");
       var col = data[id]; return col ? __num(col[__i]) : null;
+    },
+    symbol: function (key, src, tf) {
+      var k = String(key).trim().toUpperCase();
+      if (__syms.indexOf(k) < 0) throw new Error("bar.symbol('" + k + "') is not declared in the indicator's symbols list");
+      return __readAt(k, __tfOf(tf, "bar.symbol('" + k + "')"), src);
+    },
+    tf: function (code, src) {
+      var f = __tfOf(code, "bar.tf");
+      if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
+      return __readAt("", f, src);
     }
   };
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
-    for (var k2 = 0; k2 < keys.length; k2++) {
-      var val = r ? r[keys[k2]] : undefined;
-      out[keys[k2]][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
-    }
+    for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
+    for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
   }
-  var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData };
-  for (var k3 = 0; k3 < keys.length; k3++) { var od = __def.outputs[keys[k3]] || {}; meta.outputs[keys[k3]] = { type: String(od.type || "line"), label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) }; }
-  return JSON.stringify({ meta: meta, columns: out });
+  // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
+  function __put(key, val, late) {
+    var od = __def.outputs[key] || {}, t = typeOf[key], who = "outputs." + key;
+    if (t === "hline" || (t === "fill") !== late) return;
+    if (t === "candles") {
+      var cs = val && typeof val === "object" ? val : null;
+      var co = cs ? __num(cs.open) : null, ch = cs ? __num(cs.high) : null, cl = cs ? __num(cs.low) : null, cc = cs ? __num(cs.close) : null;
+      if (val !== null && val !== undefined && !cs) __refuse("script:output", who + " is candles: return { open, high, low, close } (and color, if you like), or null");
+      out[key][__i] = cc; out[key + "__open"][__i] = co; out[key + "__high"][__i] = ch; out[key + "__low"][__i] = cl;
+      var given = cs ? __colour(cs.color, who + ".color") : null;
+      out[key + "__color"][__i] = co === null || cc === null ? null
+        : __pack(given || (cc >= co ? (__colour(od.colorUp, who) || "#26A69A") : (__colour(od.colorDown, who) || "#EF5350")));
+      return;
+    }
+    if (t === "background" || t === "fill") {
+      // a colour, null / false (nothing on this bar), or undefined / true (the declared colour)
+      var paint = val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
+      if (t === "background") { out[key][__i] = __pack(paint); return; }
+      var a = od.between[0], b = od.between[1];
+      out[key][__i] = __BUILTIN.indexOf(a) >= 0 ? __num(__S[a][__i]) : out[a][__i];
+      if (out[key + "__with"]) out[key + "__with"][__i] = __num(__S[b][__i]);
+      out[key + "__color"][__i] = __pack(paint);
+      return;
+    }
+    if (val !== null && typeof val === "object") {
+      if (od.barColor !== true) __refuse("script:output", who + " returned an object; return a number, or declare barColor: true on a line or histogram and return { value, color }");
+      out[key][__i] = typeof val.value === "boolean" ? (val.value ? 1 : 0) : __num(val.value);
+      out[key + "__color"][__i] = __pack(__colour(val.color, who + ".color") || __colour(od.color, who + ".color"));
+      return;
+    }
+    out[key][__i] = typeof val === "boolean" ? (val ? 1 : 0) : __num(val);
+    if (od.barColor === true) out[key + "__color"][__i] = __pack(__colour(od.color, who + ".color"));
+  }
+  if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
+  var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
+    symbols: __syms, timeframes: __tfs };
+  for (var k3 = 0; k3 < keys.length; k3++) {
+    var od = __def.outputs[keys[k3]] || {}, t3 = typeOf[keys[k3]];
+    var m3 = { type: t3, label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) };
+    // ⭐⭐ (gap #2) what the stored definition needs to draw it ('jsLane/scriptPlots.js'), present only where it applies
+    if (od.barColor === true) m3.barColor = true;
+    if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
+    if (t3 === "hline") m3.price = od.price;
+    if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");
+    meta.outputs[keys[k3]] = m3;
+  }
+  // ⭐⭐ (gap #2) the drawings alive after the last bar, in creation order, each with the bar it was born on and the bar
+  // that last wrote it ('at': the host marks one written on a bar still forming)
+  var drawings = [];
+  __objs.forEach(function (o, id) {
+    var d = { id: id, kind: o.kind, born: o.born, at: o.at, props: o.props };
+    if (o.cells) d.cells = o.cells;
+    drawings.push(d);
+  });
+  return JSON.stringify({ meta: meta, columns: out, drawings: drawings });
 }
 `

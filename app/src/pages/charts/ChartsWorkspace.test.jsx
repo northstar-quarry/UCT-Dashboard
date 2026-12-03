@@ -711,6 +711,44 @@ test('renders MobileChartsApp (chart-first phone shell) when useMediaQuery indic
   expect(screen.queryByTestId('rgl-responsive')).not.toBeInTheDocument()
 })
 
+// ⛔ (2026-12-02, key-task census: the layout save's timer started a 57 ms task inside a press) the layout save waits
+// until SAVE_INPUT_QUIET_MS after the last input (groupSymSavePace.js armQuietSave)
+test('(red first) the layout save never starts inside a press: a key before it is due holds it 300 ms', () => {
+  const layoutSaves = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').length
+  renderWS()
+  act(() => { vi.advanceTimersByTime(1000) })
+  const before = layoutSaves()
+  act(() => { screen.getByTestId('rgl-fire-change').click() })
+  act(() => { vi.advanceTimersByTime(450) })
+  act(() => { window.dispatchEvent(new Event('keydown')) })
+  act(() => { vi.advanceTimersByTime(100) })                 // 550 ms: past its 500, the key 100 ms old
+  expect(layoutSaves(), 'saved 100 ms after a key').toBe(before)
+  act(() => { vi.advanceTimersByTime(199) })
+  expect(layoutSaves()).toBe(before)
+  act(() => { vi.advanceTimersByTime(2) })
+  expect(layoutSaves(), 'NON-VACUITY: the save lands once the key is 300 ms old').toBe(before + 1)
+})
+
+test('a layout save held by a press is flushed at once by leaving the board, and by the page being hidden', () => {
+  const layoutSaves = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').length
+  for (const leave of ['unmount', 'hide']) {
+    const view = renderWS()
+    act(() => { vi.advanceTimersByTime(1000) })
+    act(() => { screen.getByTestId('rgl-fire-change').click() })
+    act(() => { vi.advanceTimersByTime(450) })
+    act(() => { window.dispatchEvent(new Event('keydown')) })
+    act(() => { vi.advanceTimersByTime(100) })
+    const before = layoutSaves()                               // past its 500 ms, held
+    if (leave === 'unmount') view.unmount()
+    else act(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(layoutSaves(), `${leave}: the held save was not written at once`).toBe(before + 1)
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(layoutSaves(), `${leave}: written twice`).toBe(before + 1)
+    if (leave !== 'unmount') view.unmount()
+    act(() => { vi.advanceTimersByTime(5000) })
+  }
+})
+
 test('debounced save fires setPref after layout change', () => {
   renderWS()
   act(() => { screen.getByTestId('rgl-fire-change').click() })
@@ -1400,6 +1438,28 @@ test('the layout tabs and the left cluster are hidden, not moved, until the layo
   mockLayouts.isLoading = false
   renderWS()
   expect(document.querySelector('header')).not.toHaveAttribute('data-layouts-pending')
+})
+
+// (2026-12-02) "the tabs and the left cluster" = the header's children BEFORE the free space, by a negation
+// (`> :not(.tbSpacer, .tbSpacer ~ *)`), never `> :has(~ .tbSpacer)`: an untyped :has() subject is tested against every
+// element of the document (styles/hasOverBoardSubtree.test.js). The negation equals "before the spacer" only while the
+// spacer is a direct, unconditional child: this holds the rendered header and the rule to exactly that.
+test('the pending rule hides exactly the header children before the free space, and the spacer is a direct child', () => {
+  tabsSetup()
+  mockLayouts.isLoading = true
+  renderWS()
+  const header = document.querySelector('header')
+  expect(header).toHaveAttribute('data-layouts-pending')
+  const kids = [...header.children]
+  const spacer = kids.find((el) => /tbSpacer/.test(el.className))
+  expect(spacer, 'the free space is a direct child of the header').toBeTruthy()
+  const before = kids.slice(0, kids.indexOf(spacer))
+  expect(before.length).toBeGreaterThan(0)
+  const css = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'src/pages/charts/ChartsWorkspace.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const m = css.match(/\.workspaceHeader\[data-layouts-pending\] > (:not\(\.tbSpacer, \.tbSpacer ~ \*\))\s*\{\s*visibility:\s*hidden;/)
+  expect(m, 'the pending rule is the negation').not.toBeNull()
+  const sel = ':scope > ' + m[1].replace(/\.tbSpacer/g, '[class*="tbSpacer"]')
+  expect([...header.querySelectorAll(sel)]).toEqual(before)
 })
 
 // ⛔ (review of #3309) a HUNG layout list (never answers) cannot keep the toolbar hidden: the pending state is capped

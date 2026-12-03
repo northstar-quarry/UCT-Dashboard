@@ -23,11 +23,11 @@ import { parseFormula, astHash } from '../engine/ast/parse'
 //: `maxLookback + 2` is the first window that is over the cap on any reading of
 //: the off-by-one -- and the assertions below prove it refuses rather than
 //: assuming it.
-const OVER_CAP = DEFAULT_BUDGET.maxLookback + 2
+const OVER_CAP = LOOKBACK_CAP[LOOKBACK_CLASS.REACH] + 2   // E1b: `sma` is the REACH class
 const OVER_CAP_SRC = `sma(close, ${OVER_CAP})`
 import { sentenceFor } from '../engine/ast/sentence'
 import { lintRepaint, REPAINT_MODES } from '../engine/ast/lint'
-import { checkBudget, DEFAULT_BUDGET } from '../engine/ast/budget'
+import { checkBudget, LOOKBACK_CAP, LOOKBACK_CLASS } from '../engine/ast/budget'
 import { validateUserDefinitions, getDefinition, clearUserDefinitions } from '../engine/nativeRegistry'
 // ⚠️ THE NAMESPACE, because `normalizeInstances` takes a REGISTRY and the
 // namespace import is the shape `StockChart.jsx` hands it.

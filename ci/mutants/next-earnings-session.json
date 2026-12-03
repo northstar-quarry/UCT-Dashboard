@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "UCT_NEXT_EARNINGS_SESSION (after E107 #3494 + E108 #3500): the next scheduled report's session (1 before the open, 2 after the close, 3 during) served as a CURRENT value only, from E107's scheduled date and E108's held Finnhub calendar hour for THAT date. One point in force for the session it was computed in, never back-filled; refused by name when the calendar's read is missing or more than a day old, holds no report on the scheduled date, or gives it no session. Its field code is unique. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "NS1",
+   "mutant": "the session is read off any report the calendar holds, not the scheduled date's (a missing date is no longer named)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if day not in hours:",
+   "to": "    if False:",
+   "rail": "python -B -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py -k unknown_next_report_session",
+   "expectRed": "holds no report on 2026-01-29"
+  },
+  {
+   "id": "NS2",
+   "mutant": "a calendar read more than a day old is served as today's session",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if seen is None or now - seen > SCHEDULE_MAX_AGE_S:",
+   "to": "    if seen is None:",
+   "rail": "python -B -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py -k unknown_next_report_session",
+   "expectRed": "more than a day old"
+  },
+  {
+   "id": "NS3",
+   "mutant": "the current session is carried onto later sessions (never stale: back-filled forward like a dated read)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    return [{**pts[0], \"v\": v}], None",
+   "to": "    return [{**pts[0], \"v\": v, \"staleFrom\": None}], None",
+   "rail": "python -B -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py -k one_point_in_force_today_only_for_the_scheduled_date",
+   "expectRed": "assert"
+  },
+  {
+   "id": "NS4",
+   "mutant": "the current fields ask the date's schedule for the session (the field is never served)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "                pts, why = next_session_point(held.get(\"earn\"), held.get(\"hours\"), now)",
+   "to": "                pts, why = schedule_point(spec[\"series\"], held.get(\"earn\"), now)",
+   "rail": "python -B -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py -k lay_the_session_over",
+   "expectRed": "assert"
+  },
+  {
+   "id": "NS5",
+   "mutant": "the held levels never read the calendar's held session (every chart is refused)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        out[\"hours\"] = _more().held_hours(s)",
+   "to": "        out[\"hours\"] = None",
+   "rail": "python -B -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py -k lay_the_session_over",
+   "expectRed": "assert"
+  },
+  {
+   "id": "NS6",
+   "mutant": "the session's field code collides with the next report's days (`EV-FNE-*` names two fields)",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "          \"code\": \"NS\",",
+   "to": "          \"code\": \"NE\",",
+   "rail": "python -B -m pytest -q -p no:cacheprovider tests/test_financial_codes_unique.py",
+   "expectRed": "shared by more than one field"
+  }
+ ]
+}

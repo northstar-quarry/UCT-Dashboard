@@ -80,7 +80,7 @@ def test_the_spellings(spelling, want):
 
 
 def test_volume_and_unknown_spellings_are_refused_by_name():
-    assert "no up or down volume" in pb.resolve("USI:UVOL")["refusal"]
+    assert "no exchange's up or down volume" in pb.resolve("USI:UVOL")["refusal"]
     assert "not a breadth spelling" in pb.resolve("USI:TICK")["refusal"]
     assert pb.read("USI:TICK")["state"] == "refused"
 

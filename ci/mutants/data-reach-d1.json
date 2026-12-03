@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Lane D1 (2026-12-01, the data-reach audit): plain trader words reach their read first; UCT's exchange breadth is in the vocabulary whatever its stored status and refused by name wherever it is read while its universe is not verified (door, bars doors, server lanes); a recorded feed that is not being updated (UCTPC) is never offered or 'corrected' into a claim UCT holds it; ADD is a read; the member's own P&L and win rate count each trade from the session it closed. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "D1-1",
+   "mutant": "the generator filters the exchange breadth rows on their STORED status (dormant), dropping every one",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "        if s.status != \"published\" and s.id not in mi.EXCHANGE_SERIES_IDS:",
+   "to": "        if s.status != \"published\":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_formula_data_reads_uct.py -k committed_file",
+   "expectRed": "committed_file"
+  },
+  {
+   "id": "D1-2",
+   "mutant": "an exchange series is served whatever its runtime status",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "        live = s is not None and s.status == \"published\"",
+   "to": "        live = s is not None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k exactly_while",
+   "expectRed": "exactly_while"
+  },
+  {
+   "id": "D1-3",
+   "mutant": "a turn is handed an exchange read whose universe is not verified",
+   "file": "api/services/definition_conversation.py",
+   "from": "             and (where is None or not r.get(\"current\")) and unserved_now(t) is None",
+   "to": "             and (where is None or not r.get(\"current\"))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k exactly_while",
+   "expectRed": "exactly_while"
+  },
+  {
+   "id": "D1-4",
+   "mutant": "the door builds on a read that is not served right now",
+   "file": "api/services/definition_conversation.py",
+   "from": "                why = unserved_now(node.get(\"value\")) or stale_feed(node.get(\"value\"))",
+   "to": "                why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k \"refuses_an_unverified or true_absence\"",
+   "expectRed": "refuses_an_unverified"
+  },
+  {
+   "id": "D1-5",
+   "mutant": "the bars doors serve an unverified exchange series down the stock path",
+   "file": "api/routers/bars.py",
+   "from": "        why = unserved_now(ticker)",
+   "to": "        why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k \"server_lanes or every_bars_door\"",
+   "expectRed": "every_bars_door"
+  },
+  {
+   "id": "D1-6",
+   "mutant": "get_bars does not ask the refusal",
+   "file": "api/routers/bars.py",
+   "from": "    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) by name, before proxy or provider",
+   "to": "    _unserved = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k every_bars_door",
+   "expectRed": "every_bars_door"
+  },
+  {
+   "id": "D1-7",
+   "mutant": "serve_bars (the tier's door) does not ask the refusal",
+   "file": "api/routers/bars.py",
+   "from": "    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the tier enters here too",
+   "to": "    _unserved = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k every_bars_door",
+   "expectRed": "every_bars_door"
+  },
+  {
+   "id": "D1-8",
+   "mutant": "the sealed history door does not ask the refusal",
+   "file": "api/routers/bars.py",
+   "from": "    _unserved = _unserved_read_refusal(ticker)   # (2026-12-01, lane D1) the sealed history: by name too",
+   "to": "    _unserved = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k every_bars_door",
+   "expectRed": "every_bars_door"
+  },
+  {
+   "id": "D1-9",
+   "mutant": "alerts, scans and backtests read an unverified exchange series",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    unserved = unserved_now(t)",
+   "to": "    unserved = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k server_lanes",
+   "expectRed": "server_lanes"
+  },
+  {
+   "id": "D1-10",
+   "mutant": "a recorded feed is live whatever the day its next value was due",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "    if str(day)[:10] >= due[\"lateFrom\"]:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k \"uctpc_is_offered or true_absence\"",
+   "expectRed": "uctpc_is_offered"
+  },
+  {
+   "id": "D1-11",
+   "mutant": "a dead feed's true absence is 'corrected' to say UCT holds it",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return [(what, re.compile(rx, re.I), None if stale_feed(ticker) else ticker) for what, rx, ticker in CLAIMS",
+   "to": "    return [(what, re.compile(rx, re.I), ticker) for what, rx, ticker in CLAIMS",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k true_absence",
+   "expectRed": "true_absence"
+  },
+  {
+   "id": "D1-12",
+   "mutant": "a claim with no proving read still counts as a claim (and a later one cuts the true sentence)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return hit if hit is None or hit[1] is not None else None",
+   "to": "    return hit",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k true_absence",
+   "expectRed": "true_absence"
+  },
+  {
+   "id": "D1-13",
+   "mutant": "the constant catalogue lists the recorded feed ('never say UCT does not have it')",
+   "file": "api/services/data_catalogue.py",
+   "from": "        if ticker in RECORDED_FEEDS:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_catalogue_dec1.py -k index_names_every",
+   "expectRed": "index_names_every"
+  },
+  {
+   "id": "D1-14",
+   "mutant": "a recipe over a dead feed is still handed",
+   "file": "api/services/definition_conversation.py",
+   "from": "            why = unserved_now(t) or stale_feed(t)",
+   "to": "            why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k true_absence",
+   "expectRed": "true_absence"
+  },
+  {
+   "id": "D1-15",
+   "mutant": "ADD is reported as an index no formula reads (only colon spellings taken out)",
+   "file": "api/services/data_catalogue.py",
+   "from": "        held = {(t.split(\":\", 1)[1] if \":\" in t else t).upper() for t in reads()}",
+   "to": "        held = {t.split(\":\", 1)[1].upper() for t in reads() if \":\" in t}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k add_is_a_read",
+   "expectRed": "add_is_a_read"
+  },
+  {
+   "id": "D1-16",
+   "mutant": "the plain-word reads are not handed first",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if pinned:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k top_three",
+   "expectRed": "top_three"
+  },
+  {
+   "id": "D1-17",
+   "mutant": "the real 10-year yield's order is lost (FRED first, the Treasury's own daily par yield second)",
+   "file": "api/services/definition_conversation.py",
+   "from": "         r\"\\b(?:10y|us10y|tnx)\\b|\\b10[\\s-]*year\\s+treasury\\b\", (\"EV-FTY-D0\", \"FRED:DGS10\")),",
+   "to": "         r\"\\b(?:10y|us10y|tnx)\\b|\\b10[\\s-]*year\\s+treasury\\b\", (\"FRED:DGS10\", \"EV-FTY-D0\")),",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k nominal_10_year",
+   "expectRed": "nominal_10_year"
+  },
+  {
+   "id": "D1-18",
+   "mutant": "new highs mean the all-time highs first",
+   "file": "api/services/definition_conversation.py",
+   "from": "(\"UCTNH\", \"UCTATH\")",
+   "to": "(\"UCTATH\", \"UCTNH\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k 52_week_highs",
+   "expectRed": "52_week_highs"
+  },
+  {
+   "id": "D1-19",
+   "mutant": "a trade's P&L is counted from its entry, before it was known",
+   "file": "api/services/member_own_data.py",
+   "from": "        on = _placed(t.get(\"exitDate\"), today, skipped)",
+   "to": "        on = _placed(t.get(\"entryDate\"), today, skipped)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k placed_on_the_session",
+   "expectRed": "placed_on_the_session"
+  },
+  {
+   "id": "D1-20",
+   "mutant": "a breakeven trade counts in the win rate",
+   "file": "api/services/member_own_data.py",
+   "from": "        result = t.get(\"result\") if t.get(\"result\") in (\"Win\", \"Loss\") else None",
+   "to": "        result = t.get(\"result\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k win_rate_counts",
+   "expectRed": "win_rate_counts"
+  },
+  {
+   "id": "D1-21",
+   "mutant": "a trade the journal excludes from its statistics counts in the P&L",
+   "file": "api/services/member_own_data.py",
+   "from": "        if t.get(\"analyticsExcluded\"):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k placed_on_the_session",
+   "expectRed": "placed_on_the_session"
+  },
+  {
+   "id": "D1-22",
+   "mutant": "the own P&L names are not known to the series parser",
+   "file": "api/services/member_own_data.py",
+   "from": "    known = name in CHART_SCOPED or name == AVG_R or name in JOURNAL_WIDE or (",
+   "to": "    known = name in CHART_SCOPED or name == AVG_R or (",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_data_reach_d1.py -k members_own_and_named",
+   "expectRed": "members_own_and_named"
+  }
+ ]
+}

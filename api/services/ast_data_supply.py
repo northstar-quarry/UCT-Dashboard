@@ -24,24 +24,58 @@ HELD EQUAL BY GENERATED FIXTURES: ``tests/fixtures/ast/unit8_server_families_par
 engine itself (``app/src/components/chart/engine/serverFamiliesParity.test.js``, ``WRITE_UNIT8_PARITY=1``) and read
 back by ``tests/test_ast_data_supply.py``: one case per family, the chart's column and this lane's, exact.
 
-WHAT STAYS REFUSED, BY NAME (``lane_refusal``): every vocabulary read outside ``SERVER_BARS_FAMILIES`` and
-``server_financial_fields()`` (company filings, earnings, dividends, splits, the USI breadth spellings, and the families
-other lanes are adding); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
-unit); and in a universe sweep (scans, screen backtests) every financial-door read, whose documents a sweep would read
-once per symbol of the universe (``is_sweepable``).
+  ⭐⭐ COMPANY FILINGS (2026-11-30): the financial door's filing fields (``EV-F<code>-Q0`` / ``T0`` / ``Y0`` and the lag
+    forms ``QB1..QB8`` / ``TB1..TB8`` / ``YB1..YB3``: revenue, diluted EPS, net income, ...) are read from the SAME
+    document and placed by the SAME function: each figure lands on the first session whose close is at or after its
+    FILING's public instant (``knownFrom``), never its period end. A lag form is ``lag_financial_field`` first, the port
+    of ``pineFinancial.js::lagFinancialField``: a point reads the figure ``k`` periods before ITS OWN period, matched by
+    period end, among points published no later than itself (a later restatement never rewrites a drawn bar). Held
+    equal to the chart's lane on the real-filings fixtures: ``tests/test_ast_data_supply_filings.py`` writes the
+    server's columns (``app/src/components/chart/engine/serverFilingsParity.json``) and
+    ``serverFilingsParity.test.js`` holds the chart's ``financialDecision`` to them, bar for bar.
+
+  ⭐⭐ THE SWEEPS READ THEM TOO (2026-11-30): UCT's evening record (``universe_pit``) is served to every lane, its
+    volume breadth (``VOL:*``) as one market series and its sector / industry / theme reads (``SECTOR:ETF`` ...) on the
+    chart's own symbol (``SECTOR:ETF@<symbol>``, the route's own ``build_bars``). A universe sweep (scans, screen
+    backtests) places the per-symbol ones on each symbol's own bars (``SweepSupply``): a company's filings from the copy
+    UCT ALREADY HOLDS (``pine_financial.held``: never gathered for the sweep, a symbol without one is that row's named
+    refusal ``NOT_HELD``, counted), cut at the first session the copy cannot speak for (``held_through``); the record's
+    reads through one ``universe_pit.SweepReader`` per sweep. Held equal to the alert lane and to the chart's parity
+    fixture on the #3491 filings by ``tests/test_sweep_reads_everything.py``.
+
+WHAT STAYS REFUSED, BY NAME (``lane_refusal`` / ``sweep_refusal``): every vocabulary read outside the families above and
+``server_financial_fields()`` (earnings, dividends, splits, the USI breadth spellings, and the families other lanes are
+adding); any read on a timeframe other than the daily one (the chart serves weekly for some, a later unit); and in a
+universe sweep a symbol's daily options / short / market-tide document fields (a held copy proves nothing about the
+sessions after it was gathered), a member's private series (``PRIVATE``), and a UCT series mixed with a financial
+document in one formula (``data-read:mixed-venues``, as the alert lane).
 """
 from __future__ import annotations
 
+import calendar
 import re
 import threading
 import time
+from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 #: The vocabulary families of the ``bars`` venue the server supplies (``formula_data_reads_uct.derive``'s families).
 SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatility", "mi_sentiment", "mi_breadth",
                                   "mi_mcclellan"))
+#: ⭐⭐ (2026-11-30) UCT's evening record (``universe_pit.READS``): its volume breadth (``VOL:*``, one series for the
+#: whole market) and its sector / industry / theme reads (``SECTOR:ETF`` ..., read on the chart's OWN symbol, which the
+#: chart asks as ``SECTOR:ETF@<symbol>``). The route's own builder (``universe_pit.build_bars``) answers both lanes.
+UNIVERSE_SYMBOL_FAMILY = "uct_universe_symbol"
+#: ⭐⭐ (2026-12-01, D3-A) the screener's per-stock columns (``screener_series.READS``: ``SCR:IV_RANK`` ...), read on the
+#: chart's OWN symbol as ``SCR:IV_RANK@<symbol>``, answered by the route's own builder (``screener_series.build_bars``).
+SCREENER_SYMBOL_FAMILY = "uct_screener_symbol"
+CHART_SCOPED_FAMILIES = frozenset((UNIVERSE_SYMBOL_FAMILY, SCREENER_SYMBOL_FAMILY))
+SERVER_UNIVERSE_FAMILIES = frozenset(("uct_volume_breadth", UNIVERSE_SYMBOL_FAMILY, SCREENER_SYMBOL_FAMILY))
 #: The financial door's stores whose fields the server supplies (``pineDataCatalog.json``, ``financial.fields[*].store``).
-SERVER_FINANCIAL_STORES = frozenset(("iv_history", "options_straddle", "market_tide", "short_data"))
+#: ``FILINGS_STORE`` names the company filing fields: a catalog field with no ``store`` of its own, read from the
+#: point-in-time fundamentals store (``pine_financial.build_fields``).
+FILINGS_STORE = "company_filings"
+SERVER_FINANCIAL_STORES = frozenset(("iv_history", "options_straddle", "market_tide", "short_data", FILINGS_STORE))
 #: The chart timeframes this lane supplies a read on.
 SERVER_TIMEFRAMES = ("D",)
 #: Rows asked of a ``bars`` venue builder (the chart's own secondary window is the same order).
@@ -52,9 +86,18 @@ NOT_ON_SERVER = "data-read:not-on-server"
 TIMEFRAME = "data-read:timeframe"
 UNAVAILABLE = "data-read:unavailable"
 SWEEP = "data-read:per-symbol-in-sweep"
+#: ⭐⭐ (2026-11-30) a sweep row whose per-symbol figures UCT does not hold in hand (``SweepSupply``): that ROW is not
+#: computed, by name, and counted; a sweep never gathers a document for every symbol of the universe
+NOT_HELD = "data-read:not-held"
 
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[14])$")
+_EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
+_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3])$")
+#: ``pineFinancial.js::LAG_FORM`` / ``LAG_MONTHS``: the lag form's period letter and depth, and the months between periods.
+_LAG_FORM = re.compile(r"^([QT])B([1-8])$|^(Y)B([1-3])$")
+_LAG_MONTHS = {"Q": 3, "T": 3, "Y": 12}
+#: ``pineFinancial.js::MATCH_DAYS``: fiscal periods end on varying days (52/53-week years).
+MATCH_DAYS = 20
 
 
 class DataSeries(list):
@@ -89,26 +132,41 @@ def server_financial_fields() -> Dict[str, str]:
     if _FIN_FIELDS is None:
         from api.services import pine_data_catalog as cat
         fields = cat.families(None)["financial"].get("fields") or {}
-        _FIN_FIELDS = {fid: spec.get("store") for fid, spec in fields.items()
-                       if not fid.startswith("_") and isinstance(spec, dict)
-                       and spec.get("store") in SERVER_FINANCIAL_STORES}
+        out = {}
+        for fid, spec in fields.items():
+            if fid.startswith("_") or not isinstance(spec, dict):
+                continue
+            # a field with no store of its own is a company filing figure (``pine_financial.build_fields``)
+            store = spec.get("store") or (FILINGS_STORE if not spec.get("formulaOnly") else None)
+            if store in SERVER_FINANCIAL_STORES:
+                out[fid] = store
+        _FIN_FIELDS = out
     return _FIN_FIELDS
 
 
 def financial_read_of(ticker: Any) -> Optional[dict]:
-    """``{field, period, gaps, store}`` for a financial-door read the server supplies, or None.
-    The ticker shape is ``pineFinancial.js::FINANCIAL_TICKER``'s; ``gaps`` is its ``m[2][1] === '1'``."""
+    """``{field, period, gaps, store, lag, lagMonths}`` for a financial-door read the server supplies, or None.
+    The ticker shape is ``pineFinancial.js::FINANCIAL_TICKER``'s; ``gaps`` is its ``m[2][1] === '1'``; ``lag`` and
+    ``lagMonths`` its ``LAG_FORM`` (None for a period's own read). A UCT store's field is read on its daily period
+    (``-D0``); a company filing figure on the period the vocabulary names (``FQ``, ``TTM``, ``FY``), lag forms included."""
     r = read_of(ticker)
     if not r or r.get("family") != "financial":
         return None
     m = _FIN_TICKER.match(str(ticker).strip().upper())
-    if not m or m.group(2)[0] != "D":
+    if not m or m.group(2).startswith("X"):
         return None
     field = r.get("field")
     store = server_financial_fields().get(field)
     if not store:
         return None
-    return {"field": field, "period": r.get("period") or "D", "gaps": m.group(2)[1] == "1", "store": store}
+    form = m.group(2)
+    if (form[0] == "D") != (store != FILINGS_STORE):
+        return None
+    lag_m = _LAG_FORM.match(form)
+    lag = int(lag_m.group(2) or lag_m.group(4)) if lag_m else None
+    lag_months = _LAG_MONTHS[lag_m.group(1) or lag_m.group(3)] if lag_m else None
+    return {"field": field, "period": r.get("period") or "D", "gaps": (not lag_m) and form[1] == "1", "store": store,
+            "lag": lag, "lagMonths": lag_months}
 
 
 def is_server_read(ticker: Any) -> bool:
@@ -117,16 +175,38 @@ def is_server_read(ticker: Any) -> bool:
     if not r:
         return False
     if r.get("venue") == "bars":
-        return r.get("family") in SERVER_BARS_FAMILIES
+        return r.get("family") in SERVER_BARS_FAMILIES or r.get("family") in SERVER_UNIVERSE_FAMILIES
     return financial_read_of(ticker) is not None
 
 
-def is_sweepable(ticker: Any) -> bool:
-    """Can a universe sweep (a scan, a screen backtest) read this server read? Only UCT's own ``bars`` venue series: one
-    series for the whole market, loaded once per sweep. A financial-door read is placed from one document per symbol
-    (the market tide too: it rides each symbol's document), which a sweep would read for every symbol of the universe."""
+def is_market_series(ticker: Any) -> bool:
+    """Is this server read ONE series for the whole market (UCT breadth, the Market Indicators library, UCT's volume
+    breadth), loaded once per sweep and aligned on every symbol's bars?"""
     r = read_of(ticker)
-    return bool(r and r.get("venue") == "bars" and r.get("family") in SERVER_BARS_FAMILIES)
+    return bool(r and r.get("venue") == "bars" and (r.get("family") in SERVER_BARS_FAMILIES
+                                                    or r.get("family") == "uct_volume_breadth"))
+
+
+def per_symbol_sweep_kind(ticker: Any) -> Optional[str]:
+    """⭐⭐ (2026-11-30) ``"filings"`` / ``"universe"`` for a per-symbol read a sweep places on each symbol's OWN bars
+    (``SweepSupply``), else None: a company's filing figures (``EV-F..-Q0`` ..., from the financial document UCT already
+    holds for that symbol, never gathered for the sweep) and the sector / industry / theme reads (``SECTOR:ETF`` ...,
+    from the evening record). A symbol's daily options and short figures are NOT one: a held copy proves nothing about
+    the sessions after it was gathered (their figures arrive after the close), so a sweep still refuses them."""
+    r = read_of(ticker)
+    if not r:
+        return None
+    if r.get("venue") == "bars":
+        return "universe" if r.get("family") in CHART_SCOPED_FAMILIES else None
+    fin = financial_read_of(ticker)
+    return "filings" if fin is not None and fin["store"] == FILINGS_STORE else None
+
+
+def is_sweepable(ticker: Any) -> bool:
+    """Can a universe sweep (a scan, a screen backtest) read this server read? UCT's market-wide series (loaded once per
+    sweep), and the per-symbol reads ``per_symbol_sweep_kind`` names (each placed on its symbol's own bars from what UCT
+    already holds). A symbol's daily options / short / market-tide document fields are not."""
+    return is_market_series(ticker) or per_symbol_sweep_kind(ticker) is not None
 
 
 def data_reads_in(tickers: Sequence[str]) -> Tuple[str, ...]:
@@ -143,6 +223,11 @@ def lane_refusal(ticker: Any, tf: Any = None, *, sweep: bool = False) -> Optiona
     if not r:
         return None
     what = "`sym('%s', close)` is %s" % (t, r.get("words") or "UCT data")
+    # ⭐⭐ (2026-12-01, lane D1) an exchange breadth series whose universe is not verified right now: by name, never stale
+    from api.services.formula_data_reads_uct import unserved_now
+    unserved = unserved_now(t)
+    if unserved:
+        return (UNAVAILABLE, "`sym('%s', close)`: %s" % (t, unserved))
     if not is_server_read(t):
         return (NOT_ON_SERVER, "%s, which the chart computes from UCT's own data; alerts, scans and backtests do not "
                                "read it yet, so this answers nothing rather than a value nobody measured" % what)
@@ -150,8 +235,43 @@ def lane_refusal(ticker: Any, tf: Any = None, *, sweep: bool = False) -> Optiona
         return (TIMEFRAME, "%s; alerts, scans and backtests read it on a daily chart only (asked on `%s`), so this "
                            "answers nothing there rather than a value placed on bars nobody checked" % (what, tf))
     if sweep and not is_sweepable(t):
-        return (SWEEP, "%s, placed from one document per symbol; a scan or a screen backtest would read it for every "
-                       "symbol of the universe, so a sweep does not read it yet (an alert on one symbol does)" % what)
+        return (SWEEP, "%s, a symbol's own daily figure from its options or short document; a scan or a screen backtest "
+                       "reads a symbol's company filings and its sector, industry and theme record, but a held copy of "
+                       "a daily document proves nothing about the sessions after it was gathered, so a sweep does not "
+                       "read it yet (an alert on one symbol does)" % what)
+    return None
+
+
+#: ⭐⭐ (2026-11-30) a member's own data (``MY:<NAME>``, ``MY:OWN_*``) named by a universe sweep: a saved scan or a screen
+#: backtest is computed for the whole universe and its results are shared by every member who saved the same formula,
+#: so it never reads one member's private series
+PRIVATE = "data-read:private-in-sweep"
+
+
+def sweep_refusal(tickers: Sequence[str]) -> Optional[Tuple[str, str]]:
+    """⭐⭐ (2026-11-30) ``(code, sentence)`` for the first read of ``tickers`` (a tree's ``sym`` values) a universe sweep
+    cannot read, or None: a member's private series (``PRIVATE``), a vocabulary read ``lane_refusal`` refuses in a sweep,
+    or a UCT series and a symbol's financial document in ONE formula (``data-read:mixed-venues``: the chart does not
+    draw that combination, and the alert lane refuses it by the same code)."""
+    data = []
+    for raw in tickers:
+        t = str(raw or "").strip().upper()
+        if t.startswith("MY:"):
+            return (PRIVATE, "`sym('%s', close)` is a member's own data series, which only that member's chart and "
+                             "alerts read; a saved scan or a screen backtest is computed for the whole universe and "
+                             "shared by every member who saved the same formula, so it never reads one member's "
+                             "private data" % t)
+        if read_of(t):
+            why = lane_refusal(t, "D", sweep=True)
+            if why:
+                return why
+            data.append(t)
+    venues = {(read_of(t) or {}).get("venue") for t in data}
+    if "bars" in venues and len(venues) > 1:
+        from api.services import alert_user_series as aus
+        return (aus.MIXED_DATA_VENUES,
+                "it reads %s together: a UCT series and a symbol's own financial document in one formula, which the "
+                "chart does not draw yet" % ", ".join("`sym('%s', …)`" % t for t in sorted(set(data))))
     return None
 
 
@@ -182,9 +302,32 @@ def clear_cache() -> None:
         _CACHE.clear()
 
 
-def bars_payload(ticker: str) -> dict:
-    """The ``/api/bars/<ticker>`` answer (daily) for a ``bars`` venue read, from the route's own builders."""
+def universe_wire_ticker(ticker: str, symbol: Optional[str]) -> Optional[str]:
+    """The ticker the chart asks the bars route for (``memberSeries.js::ownDataFetchSymbol``): ``SECTOR:ETF@AAPL`` for a
+    read on the chart's own symbol, the ticker itself for a market-wide one; None when a chart-scoped read has no
+    symbol to be read on."""
     t = str(ticker).strip().upper()
+    if (read_of(t) or {}).get("family") not in CHART_SCOPED_FAMILIES:
+        return t
+    s = str(symbol or "").strip().upper()
+    return "%s@%s" % (t, s) if re.match(r"^[A-Z][A-Z0-9.\-]{0,9}$", s) else None
+
+
+def bars_payload(ticker: str, symbol: Optional[str] = None) -> dict:
+    """The ``/api/bars/<ticker>`` answer (daily) for a ``bars`` venue read, from the route's own builders. ``symbol``:
+    the chart's symbol, for a read on it (``SECTOR:ETF@<symbol>``); without one such a read has no rows."""
+    t = str(ticker).strip().upper()
+    if (read_of(t) or {}).get("family") in SERVER_UNIVERSE_FAMILIES:
+        wire = universe_wire_ticker(t, symbol)
+        if wire is None:
+            return {}
+
+        def build_universe() -> dict:
+            from api.services import screener_series, universe_pit
+            if screener_series.is_ticker(wire):
+                return screener_series.build_bars(wire, "D", BARS_WANT) or {}
+            return universe_pit.build_bars(wire, "D", BARS_WANT) or {}
+        return _cached(("bars", wire), build_universe)
 
     def build() -> dict:
         from api.services import breadth_symbols
@@ -228,15 +371,22 @@ def _key_like(iso: str, sample: Any) -> Any:
     return None
 
 
-def bars_series(ticker: str, bars: Sequence[Mapping[str, Any]], payload: Optional[Mapping[str, Any]] = None):
-    """A ``bars`` venue read's series keyed as ``bars`` key a day, marked with its freshness, or ``(code, sentence)``."""
+def bars_series(ticker: str, bars: Sequence[Mapping[str, Any]], payload: Optional[Mapping[str, Any]] = None,
+                symbol: Optional[str] = None):
+    """A ``bars`` venue read's series keyed as ``bars`` key a day, marked with its freshness, or ``(code, sentence)``.
+    ``symbol``: the chart's symbol, for a read on it (``SECTOR:ETF`` ...)."""
     from api.services.ast_interpret import _iso_day
     t = str(ticker).strip().upper()
-    payload = bars_payload(t) if payload is None else payload
+    if payload is None and universe_wire_ticker(t, symbol) is None:
+        return (UNAVAILABLE, "`sym('%s', close)` reads %s for the chart's own symbol, and this run names no symbol, so "
+                             "it answers nothing" % (t, (read_of(t) or {}).get("words")))
+    payload = bars_payload(t, symbol) if payload is None else payload
     rows = payload.get("bars") if isinstance(payload, Mapping) else None
     if not isinstance(rows, list) or not rows:
-        return (UNAVAILABLE, "`sym('%s', close)` reads %s, and UCT holds no rows for it just now, so this answers "
-                             "nothing rather than a value nobody measured" % (t, (read_of(t) or {}).get("words")))
+        said = payload.get("note") or payload.get("history") if isinstance(payload, Mapping) else None
+        return (UNAVAILABLE, "`sym('%s', close)` reads %s, and UCT holds no rows for it just now%s, so this answers "
+                             "nothing rather than a value nobody measured"
+                % (t, (read_of(t) or {}).get("words"), " (%s)" % str(said).rstrip(".") if said else ""))
     sample = next((b.get("t") for b in bars if isinstance(b, Mapping)), None)
     out = DataSeries()
     for row in rows:
@@ -270,18 +420,68 @@ def _finite(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v not in (float("inf"), float("-inf"))
 
 
-def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], gaps: bool = False) -> dict:
-    """⭐⭐ THE PORT OF ``pineFinancial.js::placeFinancial`` on a DAILY chart (each bar's session opens and closes on its
-    own day): ``{series, from, unknown}`` (rows keyed by the chart bars' own ``t``, from the bar after the chart's last
-    UNKNOWN bar on), or ``{why}`` when a bar's day cannot be read. A bar is UNKNOWN before the first figure lands, when
-    the figure in force is a GAP (``v`` null), or when its session is on or after the figure's ``staleFrom``."""
+def _day_num(iso: str) -> int:
+    """``pineFinancial.js::dayNum``: days since 1970-01-01 of an ISO day."""
+    return date.fromisoformat(str(iso)[:10]).toordinal() - _EPOCH_ORDINAL
+
+
+def _months_before(iso: str, months: int) -> str:
+    """``pineFinancial.js::monthsBefore``: the same day of the month ``months`` earlier, clamped to that month's end."""
+    d = date.fromisoformat(str(iso)[:10])
+    y, mo = divmod(d.year * 12 + (d.month - 1) - months, 12)
+    return date(y, mo + 1, min(d.day, calendar.monthrange(y, mo + 1)[1])).isoformat()
+
+
+def lag_financial_field(field: Mapping[str, Any], lag: int, months: int = 3) -> dict:
+    """⭐⭐ THE PORT OF ``pineFinancial.js::lagFinancialField``, line for line: each point of the field (one per filing,
+    in publication order) carries the figure for the fiscal period ``months * lag`` months before ITS OWN period, as
+    UCT held it AT THAT POINT'S publication: the newest point published no later (``publicAt``), holding a number, whose
+    period ends within ``MATCH_DAYS`` of that date. Matched by PERIOD END, never by counting points (an amended filing
+    is one more point for the same period). A period UCT did not hold is a gap (``v`` None, ``staleFrom`` None)."""
+    raw = field.get("points") if isinstance(field.get("points"), list) else []
+    pts = [p for p in raw if isinstance(p, Mapping) and isinstance(p.get("periodEnd"), str) and _ISO.match(p["periodEnd"])]
+    out = []
+    for p in pts:
+        target = _day_num(_months_before(p["periodEnd"], months * lag))
+        best = None
+        for q in pts:
+            if not _finite(q.get("v")):
+                continue
+            if not (_finite(q.get("publicAt")) and _finite(p.get("publicAt")) and q["publicAt"] <= p["publicAt"]):
+                continue
+            if abs(_day_num(q["periodEnd"]) - target) > MATCH_DAYS:
+                continue
+            if best is None or q["publicAt"] >= best["publicAt"]:
+                best = q
+        v = best["v"] if best is not None else None
+        out.append({**p, "v": v, "method": "gap" if v is None else p.get("method"),
+                    "staleFrom": None if v is None else p.get("staleFrom"),
+                    "lagPeriodEnd": best["periodEnd"] if best is not None else None})
+    return {**field, "points": out}
+
+
+def bar_days(bars: Sequence[Mapping[str, Any]]) -> Optional[List[str]]:
+    """Each bar's ISO day, or None when one cannot be read. A sweep reads them once per symbol, for all its reads."""
     from api.services.ast_interpret import _iso_day
     days: List[str] = []
     for b in bars:
-        d = _iso_day(b.get("t")) if isinstance(b, Mapping) else None
+        d = _iso_day(b.get("t")) if isinstance(b, dict) or isinstance(b, Mapping) else None
         if not d:
-            return {"why": "a chart bar's date cannot be read"}
+            return None
         days.append(d)
+    return days
+
+
+def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], gaps: bool = False,
+                    days: Optional[List[str]] = None) -> dict:
+    """⭐⭐ THE PORT OF ``pineFinancial.js::placeFinancial`` on a DAILY chart (each bar's session opens and closes on its
+    own day): ``{series, from, unknown}`` (rows keyed by the chart bars' own ``t``, from the bar after the chart's last
+    UNKNOWN bar on), or ``{why}`` when a bar's day cannot be read. A bar is UNKNOWN before the first figure lands, when
+    the figure in force is a GAP (``v`` null), or when its session is on or after the figure's ``staleFrom``.
+    ``days``: ``bar_days(bars)``, when the caller already read them (a sweep, once per symbol)."""
+    days = bar_days(bars) if days is None else days
+    if days is None or len(days) != len(bars):
+        return {"why": "a chart bar's date cannot be read"}
     n = len(days)
     pts = [p for p in (field.get("points") if isinstance(field.get("points"), list) else [])
            if isinstance(p, Mapping) and isinstance(p.get("knownFrom"), str) and _ISO.match(p["knownFrom"])]
@@ -290,6 +490,10 @@ def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
         i = _first_where(n, lambda j, kf=p["knownFrom"]: days[j] >= kf)
         if i < n:
             landed[i] = k
+    # each point's two facts, read once (a property of the point, not of the bar)
+    finite = [_finite(p.get("v")) for p in pts]
+    stale_from = [p["staleFrom"] if isinstance(p.get("staleFrom"), str) and _ISO.match(p["staleFrom"]) else None
+                  for p in pts]
     vals: List[Any] = [None] * n
     cur = -1
     last = -1
@@ -299,14 +503,13 @@ def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
         if landed[i] >= 0:
             cur = landed[i]
         p = pts[cur] if cur >= 0 else None
-        known = p is not None and _finite(p.get("v"))
+        known = p is not None and finite[cur]
         why = None
         if p is None:
             why = "before"
         elif (stepped and not known) if gaps else (not known):
             why = "gap"
-        elif (not gaps and isinstance(p.get("staleFrom"), str) and _ISO.match(p["staleFrom"])
-              and days[i] >= p["staleFrom"]):
+        elif not gaps and stale_from[cur] is not None and days[i] >= stale_from[cur]:
             why = "stale"
         if why:
             last = i
@@ -329,7 +532,7 @@ def financial_document(symbol: str) -> Optional[dict]:
 
 
 def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Optional[str],
-                     doc: Optional[Mapping[str, Any]] = None):
+                     doc: Optional[Mapping[str, Any]] = None, days: Optional[List[str]] = None):
     """The port of ``otherSymbols.js::financialDecision`` for a server financial read: the placed, marked series, or
     ``(code, sentence)`` (a document not in hand, a field the store does not yield, a bar that cannot be placed)."""
     t = str(ticker).strip().upper()
@@ -347,15 +550,27 @@ def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Opt
                              "nothing rather than a value nobody measured" % (symbol or "this symbol", t))
     if doc.get("familyState") == "refused":
         return (UNAVAILABLE, "%s is not available on this server (the family is refused), so this answers nothing" % t)
+    if read["store"] == FILINGS_STORE and doc.get("familyState") == "none":
+        # the chart's words (``otherSymbols.js::financialDecision``, ``FINANCIAL_NONE``)
+        return (UNAVAILABLE, "UCT holds no figures from company filings for %s (it reads US company filings; a fund or "
+                             "a company filing in another format has none there), so `sym('%s', close)` answers "
+                             "nothing" % (symbol or "this symbol", t))
     if symbol and isinstance(doc.get("symbol"), str) and doc["symbol"].strip().upper() != str(symbol).strip().upper():
         return (UNAVAILABLE, "the figures in hand are another symbol's, so `sym('%s', close)` answers nothing" % t)
     fields = doc.get("fields") if isinstance(doc.get("fields"), Mapping) else {}
     field = fields.get("%s:%s" % (read["field"], read["period"]))
+    if isinstance(field, Mapping) and field.get("state") == "withheld":
+        # the chart's words (``otherSymbols.js::financialDecision``, ``FINANCIAL_WITHHELD``)
+        return (UNAVAILABLE, "%s's split history could not be verified, so UCT withholds its per-share figures and "
+                             "share counts, and `sym('%s', close)` answers nothing" % (symbol or "this symbol", t))
     if not isinstance(field, Mapping) or field.get("state") != "ok" or not isinstance(field.get("points"), list):
         state = field.get("state") if isinstance(field, Mapping) else "unread"
         return (UNAVAILABLE, "UCT holds no `%s` for %s just now (%s), so `sym('%s', close)` answers nothing"
                 % (read["field"], symbol or "this symbol", state, t))
-    placed = place_financial(field, bars, read["gaps"])
+    if read.get("lag"):
+        # ⭐⭐ a lag form reads the figure k periods before the latest one, point in time (``lag_financial_field``)
+        field = lag_financial_field(field, read["lag"], read["lagMonths"])
+    placed = place_financial(field, bars, read["gaps"], days)
     if "why" in placed:
         return (UNAVAILABLE, "`sym('%s', close)` cannot be placed: %s" % (t, placed["why"]))
     series = placed["series"]
@@ -380,12 +595,155 @@ def supply(tickers: Sequence[str], bars: Sequence[Mapping[str, Any]], *, tf: Any
             refused[t] = why
             continue
         r = read_of(t) or {}
-        got = bars_series(t, bars) if r.get("venue") == "bars" else financial_series(t, bars, symbol)
+        got = (bars_series(t, bars, symbol=symbol) if r.get("venue") == "bars"
+               else financial_series(t, bars, symbol))
         if isinstance(got, tuple):
             refused[t] = got
         else:
             symbols[t] = got
     return symbols, refused
+
+
+# ─── the sweeps: per-symbol reads, from what UCT holds ───────────────────────────────────────────────────────────────
+
+def held_through(doc: Mapping[str, Any]) -> Optional[str]:
+    """⭐⭐ The first session a held financial copy CANNOT speak for, or None when it names no instant. A copy gathered at
+    instant R holds every filing public before R, so a session whose close is before R reads it point in time; the
+    session whose close is at or after R (``pine_financial.known_from(R)``) could have taken a filing published between
+    R and its close, which the copy never saw. A copy kept over a failed refresh speaks for its ``staleSince``, never for
+    the later ``refreshedAt`` the failure stamped on it."""
+    from api.services import pine_financial
+    instant = doc.get("staleSince") if doc.get("familyState") == "unavailable" else doc.get("refreshedAt")
+    if doc.get("familyState") == "unavailable" and not _finite(instant):
+        instant = doc.get("refreshedAt")
+    if not _finite(instant) or instant <= 0:
+        return None
+    return pine_financial.known_from(float(instant))
+
+
+def _held_document(symbol: str) -> Optional[dict]:
+    """The financial copy UCT holds for ``symbol`` (``pine_financial.held``: never a store read, never a refresh queued,
+    and the members' in-process copies left where they are), or None."""
+    from api.services import pine_financial, pine_financial_warm
+    held = pine_financial.held(str(symbol).strip().upper(), remember=False)
+    # ⭐⭐ (2026-11-30) the scan universe's filings copy, warmed by the worker (dark: `PINE_FINANCIAL_SWEEP_WARM_ENABLED`): the
+    # copy gathered later wins; with the flag off this is the held copy alone, exactly as before
+    if not pine_financial_warm.enabled():
+        return held
+    return pine_financial_warm.freshest(held, pine_financial_warm.sweep_copy(symbol))
+
+
+def _cut_from(series: "DataSeries", day: str, days: List[str], n: int) -> "DataSeries":
+    """``series`` (``place_financial``'s: one row per bar of the LAST ``len(series)`` of ``n`` bars, whose ISO days are
+    ``days``) without its rows on or after ``day``, its marks kept: a bar past the series' last row is withheld by the
+    alignment (``ast_interpret.sym_alignment_mask``), never carried."""
+    start = n - len(series)
+    out = DataSeries(r for k, r in enumerate(series) if days[start + k] < day)
+    out.freshness = series.freshness
+    out.unknown_before_first = series.unknown_before_first
+    out.record = dict(series.record or {}, heldThrough=day)
+    return out
+
+
+class SweepSupply:
+    """⭐⭐ (2026-11-30) THE PER-SYMBOL READS OF A UNIVERSE SWEEP (a scan, a screen backtest), placed on each symbol's own
+    bars by the SAME functions the alert lane uses, from what UCT ALREADY HOLDS:
+
+      * a company's filing figures (``EV-F..-Q0`` / ``QB4`` / ``Y0`` ...): the financial copy held for that symbol
+        (``pine_financial.held``), placed by ``place_financial`` / ``lag_financial_field`` (``financial_series``), and
+        CUT at the first session the copy cannot speak for (``held_through``). ⛔ No copy is gathered for the sweep:
+        a symbol with none is that row's named refusal (``NOT_HELD``), counted, never a value and never a silent drop.
+      * the sector / industry / theme reads (``SECTOR:ETF`` ...): the bars route's own answer for ``<read>@<symbol>``
+        (``universe_pit.SweepReader``: the whole-market inputs read once per sweep), keyed on the bars as the chart keys
+        them, a bar before the symbol's record begins UNKNOWN (never a comparison's confident 0 in a backtest).
+
+    ``for_symbol`` answers ``(series, None)`` or ``(None, (code, sentence))``: ONE read not in hand and the symbol is
+    not computed, as the alert lane answers nothing when one read is missing. ``summary`` is the sweep's account."""
+
+    def __init__(self, tickers: Sequence[str], *, held_doc=None, universe_reader=None):
+        self.tickers = tuple(sorted({str(t).strip().upper() for t in tickers if per_symbol_sweep_kind(t)}))
+        self._held_doc = held_doc or _held_document
+        self._reader = universe_reader
+        self._own_reader = universe_reader is None
+        self.supplied = 0
+        self.refused: Dict[str, int] = {}
+        self.first: Dict[str, str] = {}
+        self.seconds = 0.0
+
+    def __bool__(self) -> bool:
+        return bool(self.tickers)
+
+    def _screener(self):
+        if getattr(self, "_scr_reader", None) is None:
+            from api.services import screener_series
+            self._scr_reader = screener_series.SweepReader()
+        return self._scr_reader
+
+    def _universe(self):
+        if self._reader is None:
+            from api.services import universe_pit
+            self._reader = universe_pit.SweepReader()
+        return self._reader
+
+    def _one(self, t: str, symbol: str, bars: Sequence[Mapping[str, Any]], docs: dict):
+        if per_symbol_sweep_kind(t) == "universe":
+            wire = universe_wire_ticker(t, symbol)
+            if wire is None:
+                return bars_series(t, bars, symbol=None)
+            from api.services import screener_series
+            reader = self._screener() if screener_series.is_ticker(wire) else self._universe()
+            got = bars_series(t, bars, reader.build_bars(wire, "D", BARS_WANT))
+            if not isinstance(got, tuple):
+                got.unknown_before_first = True
+            return got
+        from api.services import pine_financial
+        if pine_financial.stage() == "off":
+            return (UNAVAILABLE, "company filing figures are switched off on this server, so `sym('%s', close)` "
+                                 "answers nothing" % t)
+        if "doc" not in docs:
+            docs["doc"] = self._held_doc(symbol)
+        doc = docs["doc"]
+        if not isinstance(doc, Mapping):
+            return (NOT_HELD, "UCT holds no copy of %s's company filings on this server just now, and a scan or a "
+                              "screen backtest reads only the figures UCT already holds (it never gathers them for "
+                              "every symbol it sweeps), so `sym('%s', close)` is not computed for it; opening its "
+                              "chart gathers them" % (symbol, t))
+        cut = held_through(doc)
+        if cut is None:
+            return (NOT_HELD, "the copy of %s's company filings UCT holds names no time it was gathered, so no session "
+                              "can be read from it and `sym('%s', close)` is not computed for it" % (symbol, t))
+        if "days" not in docs:
+            docs["days"] = bar_days(bars)
+        got = financial_series(t, bars, symbol, doc={**doc, "state": "ready"}, days=docs["days"])
+        return got if isinstance(got, tuple) else _cut_from(got, cut, docs["days"], len(bars))
+
+    def for_symbol(self, symbol: str, bars: Sequence[Mapping[str, Any]]):
+        started = time.perf_counter()
+        try:
+            out: Dict[str, DataSeries] = {}
+            docs: dict = {}
+            sym = str(symbol).strip().upper()
+            for t in self.tickers:
+                got = self._one(t, sym, bars, docs)
+                if isinstance(got, tuple):
+                    self.refused[got[0]] = self.refused.get(got[0], 0) + 1
+                    self.first.setdefault(got[0], got[1])
+                    return None, got
+                out[t] = got
+            self.supplied += 1
+            return out, None
+        finally:
+            self.seconds += time.perf_counter() - started
+
+    def summary(self) -> dict:
+        """``{reads, supplied, refused: {code: n}, first: {code: sentence}, seconds}``: the sweep's account of them."""
+        return {"reads": list(self.tickers), "supplied": self.supplied, "refused": dict(sorted(self.refused.items())),
+                "first": dict(sorted(self.first.items())), "seconds": round(self.seconds, 4)}
+
+    def close(self) -> None:
+        if self._own_reader and self._reader is not None:
+            self._reader.close()
+            self._reader = None
 
 
 def late_sentence(series: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[str]:

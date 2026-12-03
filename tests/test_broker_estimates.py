@@ -1,8 +1,9 @@
-"""FT-071 estimates by contributor: periods built from a RECORDED FMP
-`/stable/analyst-estimates?period=quarter` answer for AAPL (recorded by lane
-cov-05-07-09 at 303c83ea8, copied with provenance to tests/fixtures/
-broker_estimates), the contributor refusal, the cache-only request path and the
-dark route. No network: the vendor read is replaced by the recording."""
+"""FT-071 estimates by contributor: periods built from a SYNTHETIC
+`/stable/analyst-estimates?period=quarter`-shaped answer (FMP field names, invented
+values; written by tests/fixtures/research_cov/_generate_fmp.py -- it replaced a live
+recording that a public repo cannot redistribute), the contributor refusal, the
+cache-only request path and the dark route. No network: the vendor read is replaced by
+the fixture."""
 from __future__ import annotations
 
 import inspect
@@ -38,9 +39,9 @@ class TestPeriods:
         ps = be.periods(ROWS, today="2026-06-01", last_report=LAST_REPORT)
         assert [p["period_end"] for p in ps][:3] == ["2026-06-27", "2026-09-27", "2026-12-27"]
         first = ps[0]
-        assert first["eps"]["mean"] == pytest.approx(1.89188) and first["eps"]["n"] == 20
+        assert first["eps"]["mean"] == pytest.approx(1.3) and first["eps"]["n"] == 20
         assert first["revenue"]["n"] == 17
-        assert first["eps"]["dispersion_pct"] == pytest.approx(round((1.9422 - 1.85163) / 1.89188 * 100, 1))
+        assert first["eps"]["dispersion_pct"] == pytest.approx(round((1.55 - 1.05) / 1.3 * 100, 1))
 
     def test_reported_quarters_are_dropped_and_the_cap_holds(self):
         ps = be.periods(ROWS, today="2026-06-01", limit=3, last_report=LAST_REPORT)

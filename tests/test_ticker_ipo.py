@@ -112,7 +112,8 @@ def test_spy_resolves_to_its_first_session_and_is_cached_final(ipo_mod, monkeypa
     ipo_mod._submitted.pop()()                      # run the background resolve here
     again = ipo_mod.get_ipo_date("SPY")
     assert again == {"symbol": "SPY", "list_date": "1993-01-22",
-                     "first_trade_date": "1993-01-29", "first_trade_final": True}
+                     "first_trade_date": "1993-01-29", "first_trade_final": True,
+                     "history_from_first_trade": True}
     assert ipo_mod._disk_get("SPY") == again        # durable
     assert ipo_mod._submitted == []                 # a final answer kicks nothing
 
@@ -177,3 +178,37 @@ def test_a_legacy_cache_entry_without_the_final_flag_is_re_resolved(ipo_mod, mon
     out = ipo_mod.get_ipo_date("SPY")
     assert out["list_date"] == "1993-01-22" and out["first_trade_final"] is False
     assert len(ipo_mod._submitted) == 1
+
+
+# ── (2026-12-02, review of #3665) `first_trade_final` is not "the history starts here" ──────────────────
+@pytest.mark.parametrize("why, ftd, earliest, served, want", [
+    ("the deep history, exhausted, starts on the first trade", "2016-08-04", "2016-08-04", 2300, True),
+    ("an ETF: first session after inception, accepted", "1993-01-29", "1993-01-29", 8477, True),
+    ("the list_date fallback with OLDER bars (a reused ticker, a relisting)", "2021-05-20", "2020-12-01", 1300, False),
+    ("the list_date fallback, history starting years later (QQQ)", "1999-03-10", "2006-08-07", 5071, False),
+    ("the deep read was NOT exhausted: older bars may exist", "2016-08-04", "2016-08-04", DEEP, False),
+    ("no decision", None, None, None, False),
+])
+def test_history_from_first_trade(ipo_mod, why, ftd, earliest, served, want):
+    assert ipo_mod.history_from_first_trade(ftd, earliest, served, DEEP) is want, why
+
+
+def test_a_reused_ticker_is_final_and_not_whole(ipo_mod, monkeypatch):
+    _patch_details(monkeypatch, ipo_mod, {"list_date": "2021-05-20"})
+    monkeypatch.setattr(ipo_mod, "_deep_daily_earliest", lambda s: ("2020-12-01", 1300))
+    ipo_mod.get_ipo_date("OWL")
+    ipo_mod._submitted.pop()()
+    out = ipo_mod.get_ipo_date("OWL")
+    assert out["first_trade_final"] is True and out["first_trade_date"] == "2021-05-20"
+    assert out["history_from_first_trade"] is False
+
+
+def test_a_final_answer_cached_before_the_fact_existed_is_served_and_resolved_once_more(ipo_mod, monkeypatch):
+    old = {"symbol": "FHB", "list_date": "2016-08-04", "first_trade_date": "2016-08-04", "first_trade_final": True}
+    ipo_mod._disk_put("FHB", old)
+    monkeypatch.setattr(ipo_mod, "_deep_daily_earliest", lambda s: ("2016-08-04", 2300))
+    assert ipo_mod.get_ipo_date("FHB") == old               # served as it is, at once
+    assert len(ipo_mod._submitted) == 1
+    ipo_mod._submitted.pop()()
+    assert ipo_mod.get_ipo_date("FHB")["history_from_first_trade"] is True
+    assert ipo_mod._submitted == []                         # and never again

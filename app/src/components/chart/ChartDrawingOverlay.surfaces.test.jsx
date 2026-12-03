@@ -279,7 +279,8 @@ describe('the seven Model Book / surface override props still reach their decisi
     // ⚰️ `barCount` was frozen at creation and printed forever: resize the box
     // and it stayed put; switch daily→weekly and it went on claiming 25 bars
     // while spanning five. Nothing writes it and nothing reads it now.
-    expect(SRC).toContain('measurementFor(d.points, pts, { bars, indexOf: nearestIndex, barSeconds })')
+    // (2026-12-02) the bars through the render box (StockChart.closureChains: no closure captures them)
+    expect(SRC).toContain('measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds })')
     expect(SRC).not.toContain('drawingData.barCount =')
     expect(SRC).not.toContain('drawing.barCount')
   })

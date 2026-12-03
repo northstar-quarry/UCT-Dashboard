@@ -128,11 +128,36 @@ def start_boot_preload() -> int:
     with _lock:
         _preload_started = True
         names = tuple(_loaders)
+    from api.services import boot_pace
+    if boot_pace.in_window():
+        # ⭐ (2026-11-30; review of #3478, F1/F2) in the boot window the SUBMISSIONS are paced, never the loads: ONE
+        # thread submits the names one at a time and waits for each (bounded), so the preload never runs beside the
+        # other boot warmers. A request for a name not submitted yet submits its own UNPACED load at once, and no
+        # executor thread ever waits for the pacing slot.
+        threading.Thread(target=_paced_preload, args=(names,), daemon=True, name="cold-preload-pacer").start()
+        return len(names)
     started = 0
     for name in names:
         if _ensure_submitted(name) is not None:
             started += 1
     return started
+
+
+#: The longest the pacer waits for one boot load before submitting the next (a hung loader never stalls the rest).
+PACED_LOAD_WAIT_S = 30.0
+
+
+def _paced_preload(names) -> None:
+    from api.services import boot_pace
+    for name in names:
+        with boot_pace.pace(f"cold-preload {name}"):
+            fut = _ensure_submitted(name)
+            if fut is None:
+                continue
+            try:
+                fut.result(timeout=PACED_LOAD_WAIT_S)
+            except Exception:  # noqa: BLE001 - a failed or slow load is logged by _run_one; the next goes on
+                pass
 
 
 def is_warm(name: str) -> bool:

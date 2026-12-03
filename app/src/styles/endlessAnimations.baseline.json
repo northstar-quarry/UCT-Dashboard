@@ -1,6 +1,5 @@
 [
   "App.css::a:nth-of-type(2) .logo",
-  "agent/AgentPanel.module.css::.online",
   "agent/AgentPanel.module.css::.typing i",
   "agent/AgentPanel.module.css::.typingDots i",
   "agent/AgentPanel.module.css::.typingNow i",
@@ -19,7 +18,7 @@
   "components/StockChart.module.css::.spinner",
   "components/brand/UTMark.module.css::.ring",
   "components/chart/ChartSkeleton.module.css::.shimmer",
-  "components/chart/builder/studio/CreateIndicatorPanel.module.css::.working::after",
+  "components/chart/builder/studio/IndicatorStudio.module.css::.micOn",
   "components/fundamentals/AnalystPanel.module.css::.skelLine, .skelBar, .skelTrack, .skelRow",
   "components/intro/IntroAnimation.module.css::.playing .journeyPath .anchor",
   "components/intro/IntroAnimation.module.css::.welcomeName",
@@ -92,7 +91,6 @@
   "pages/charts/widgets/AiSearchWidget.module.css::.spinner",
   "pages/charts/widgets/BreadthWidget.module.css::.footerRefreshSpin",
   "pages/charts/widgets/CalendarWidget.module.css::.spinner",
-  "pages/charts/widgets/NewHighsLowsWidget.module.css::.liveOn .dot",
   "pages/charts/widgets/NewsWidget.module.css::.spinner",
   "pages/charts/widgets/ProfileWidget.module.css::.spinner",
   "pages/charts/widgets/ScannerResults.module.css::.scanRefreshSpin",

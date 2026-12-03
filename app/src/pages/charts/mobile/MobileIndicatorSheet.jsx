@@ -374,7 +374,7 @@ import { safeCssColour } from '../../../components/chart/engine/objectColour'
 
 const QUICK_STUDY_IDS = ['rsi', 'macd', 'bb', 'vwap', 'atr', 'stoch']
 
-export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBrowseLibrary, onOpenSettings, onCreateIndicator = null, className = '', initialEditing = null, historyKey = null, historyUserId = null }) {
+export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBrowseLibrary, onOpenSettings, onCreateIndicator = null, onOpenSearch = null, className = '', initialEditing = null, historyKey = null, historyUserId = null }) {
   const uid = useId()
   const chartIqAllowed = useChartIqAllowed()
   const overlays = averageSlotView(cs)
@@ -649,6 +649,15 @@ export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBro
           >
             <span className={styles.rowIcon}><UIcon name="sparkle" size={17} /></span>
             <span className={styles.rowLabel}>Create indicator</span>
+            <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
+          </button>
+        )}
+        {/* ⭐ 2026-12-02 — the search palette (Ctrl/Cmd+K on a keyboard): everything this chart can take, one box */}
+        {onOpenSearch && (
+          <button type="button" className={styles.row} data-testid="mobile-open-search"
+            onClick={() => { haptics.tap(); onClose(); onOpenSearch() }}>
+            <span className={styles.rowIcon}><UIcon name="search" size={17} /></span>
+            <span className={styles.rowLabel}>Search indicators, drawings and actions</span>
             <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
           </button>
         )}

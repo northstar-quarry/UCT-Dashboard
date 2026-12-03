@@ -18,7 +18,9 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 DECLARED = {
-    "api/services/alert_user_series.py": ("pine", 2),
+    # (2026-12-01) +1: a script's intraday read (`tf(close, '60')`) asked of the evaluator for its own refusal, a bare read
+    # tree on one bar, never a Pine document (`_script_read_fns`)
+    "api/services/alert_user_series.py": ("pine", 3),
     "api/services/definition_record.py": ("pine", 2),
     "api/services/screener/scan_evaluator.py": ("pine", 2),
     "api/routers/screener_backtest.py": ("pine", 1),
@@ -29,6 +31,9 @@ DECLARED = {
     "api/services/definition_concierge.py": ("native", 1),
     # SETH (#2491): the fixed LIBRARY's hand-built screen trees (the persisted native shape), never a Pine document
     "api/services/setup_history_calc.py": ("native", 1),
+    # (2026-12-02 variety set) the door's shape probe (`holds_on_two_bars_in_a_row`): the model's member-typed condition
+    # on seeded probe bars, to tell an event from a state, never a Pine document
+    "api/services/definition_conversation.py": ("native", 1),
 }
 LANE_NAMES = {"ast_interpret", "_lane", "_ai", "A"}
 

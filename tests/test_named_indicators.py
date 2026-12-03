@@ -158,6 +158,22 @@ def test_the_evidence_says_what_was_read_and_where():
                                          and all(ev["capture"].values()))
 
 
+#: ⭐ LANE L1 (2026-12-01): the entries the 2026-12-02 capability sweep's failures (and the classics beside them) added.
+L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_price_confirmation_indicator",
+               "elder_safezone_stop", "demarker", "qstick", "williams_vix_fix", "inverse_fisher_rsi", "chaikin_volatility",
+               "accelerator_oscillator", "zero_lag_exponential_moving_average", "relative_vigor_index", "relative_volatility_index",
+               "linear_regression_r_squared", "floor_pivot_points", "woodie_pivot_points", "camarilla_pivot_points",
+               "fibonacci_pivot_points", "demark_pivot_points", "williams_fractals",
+               # (lane L1 part 2)
+               "hikkake_pattern", "linear_regression_slope",
+               # (lane L1 part 3)
+               "guppy_multiple_moving_average",
+               # (sweep lane "patterns", 2026-12-02: T104, T106, T107, T109, T257)
+               "heikin_ashi_trend", "smash_day_reversal", "holy_grail_setup", "darvas_box", "kalman_filter",
+               # (2026-12-03 regression re-check, T046)
+               "twiggs_money_flow")
+
+
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     """Thirty-one entries are TradingView built-ins and were graded against them in four batches
     (2026-11-18; the method and grades are in docs/indicators/evidence/2026-11-18-named-library/).
@@ -214,7 +230,29 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
                 "least_squares_moving_average", "center_of_gravity", "intraday_intensity_index")
     for graded in BUILTIN4:
         assert ni.tiers(ENTRIES[graded])[2] and "equal to TradingView" in ni.member_sentence(ENTRIES[graded], ni.defaults(ENTRIES[graded])), graded
-    assert sum(1 for g in grade.values() if g is None) == 7 and len(grade) == 38 + len(BUILTIN4)
+    # (2026-11-30) the Schaff Trend Cycle: not a TradingView built-in, no capture; it claims nothing about TradingView
+    assert grade["schaff_trend_cycle"] is None and "TradingView" not in ni.member_sentence(
+        ENTRIES["schaff_trend_cycle"], ni.defaults(ENTRIES["schaff_trend_cycle"]))
+    # (2026-12-01) Tillson T3 and the ATR Trailing Stop: not TradingView built-ins, no capture; they claim nothing about it
+    for none in ("tillson_t3", "atr_trailing_stop"):
+        assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none]))
+    # (2026-12-01 re-sweep, S086) Intraday Intensity %: Bollinger's normalised form, not a TradingView built-in, no capture
+    assert grade["intraday_intensity_percent"] is None and "TradingView" not in ni.member_sentence(
+        ENTRIES["intraday_intensity_percent"], ni.defaults(ENTRIES["intraday_intensity_percent"]))
+    # (2026-12-02, sweep T015) the Stochastic Momentum Index: read from TradingView's help page, not yet captured
+    # against its built-in, so it claims no equality with TradingView's
+    assert grade["stochastic_momentum_index"] is None and "equal to TradingView" not in ni.member_sentence(
+        ENTRIES["stochastic_momentum_index"], ni.defaults(ENTRIES["stochastic_momentum_index"]))
+    # ⭐ LANE L1 (2026-12-01): the classics the 2026-12-02 sweep built from memory. None has a TradingView capture, so
+    # each claims nothing about TradingView (graded against a capture, one may join the lists above)
+    for none in L1_UNGRADED:
+        assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
+    # (2026-12-02 sweep, T028) the Cyber Cycle: TradingView has no built-in of it, no capture; it claims nothing about it
+    SWEEP_UNGRADED = ("ehlers_cyber_cycle",)
+    for none in SWEEP_UNGRADED:
+        assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
+    assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
+    assert len(grade) == 43 + len(BUILTIN4) + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 
@@ -390,7 +428,21 @@ def test_a_members_own_setting_may_drive_a_parameter_and_only_a_declared_one():
 #: averages, written whole in their own formulas. `output_in` finds an entry ANYWHERE inside a tree (so a member may wrap
 #: a named indicator), so each of the three holds it; no other nesting is allowed.
 BUILT_ON = frozenset({("true_range", "vortex_indicator"), ("true_range", "choppiness_index"),
-                      ("true_range", "squeeze_momentum")})
+                      ("true_range", "squeeze_momentum"),
+                      ("intraday_intensity_index", "intraday_intensity_percent"),    # (2026-12-01) per-bar II inside II%
+                      # (lane L1, 2026-12-01) the Fibonacci levels are drawn around the floor pivot, (H + L + C) / 3 of
+                      # the bar before: each holds the floor's P, and only that
+                      ("floor_pivot_points", "fibonacci_pivot_points"),
+                      # (lane L1) the Chande Kroll stop's first stops ARE the Chandelier Exit's lines at one length
+                      ("chandelier_exit", "chande_kroll_stop"),
+                      # (lane L1) Williams' Accelerator Oscillator is his Awesome Oscillator minus its own average
+                      ("awesome_oscillator", "accelerator_oscillator"),
+                      # (lane L1 part 2) the slope is the LSMA line minus itself one bar back
+                      ("least_squares_moving_average", "linear_regression_slope"),
+                      # (sweep lane "patterns", 2026-12-02) Raschke's Holy Grail reads Wilder's ADX
+                      ("directional_movement_index", "holy_grail_setup")})
+# (lane L1 part 3) a line of Guppy's ribbon is an EMA of the close, which Elder Ray, DEMA, TEMA, the PPO and the Schaff
+# Trend Cycle each hold; but one EMA is not the ribbon (`named_indicators.ribbon_whole`), so none of them holds Guppy's.
 
 
 def test_every_entry_holds_itself_and_no_other_entry():
@@ -626,7 +678,13 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
     floats = {}
     for e in ni.entries():
         for p in e["params"]:
-            if p["integer"] and p["key"] != "divisor":
+            if (e["id"], p["key"]) == ("zero_lag_exponential_moving_average", "length"):
+                # (lane L1) its lag, (n - 1) / 2 bars, is read with barsAgo below the length (E1b, v2), so the formula
+                # reaches 2 x length bars: the largest length is half the REACH class's lookback cap (it holds no
+                # running value), read from the budget, never typed
+                from api.services import ast_budget
+                assert (p["min"], p["max"]) == (1, ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_REACH] // 2)
+            elif p["integer"] and p["key"] != "divisor":
                 assert p["max"] == HISTORY_WINDOW_BARS and 1 <= p["min"] <= 3, (e["id"], p["key"])
             elif p["integer"]:
                 assert (e["id"], p["key"], p["min"]) == ("ease_of_movement", "divisor", 1)
@@ -636,7 +694,14 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
     # gamma whose filter settles within the bars a chart formula may reach)
     assert floats == {("squeeze_momentum", "bb_mult"): (0.001, 50), ("squeeze_momentum", "kc_mult"): (0.001, 1000),
                       ("chandelier_exit", "multiplier"): (0.001, 1000),
-                      ("laguerre_filter", "gamma"): (0.01, 0.95), ("laguerre_rsi", "gamma"): (0.01, 0.95)}
+                      ("atr_trailing_stop", "multiplier"): (0.001, 1000), ("tillson_t3", "vfactor"): (0.01, 1),
+                      ("laguerre_filter", "gamma"): (0.01, 0.95), ("laguerre_rsi", "gamma"): (0.01, 0.95),
+                      # lane L1: two multipliers
+                      ("chande_kroll_stop", "multiplier"): (0.001, 1000), ("elder_safezone_stop", "multiplier"): (0.001, 1000),
+                      # (sweep lane "patterns") an ADX level lives on 0..100; the Kalman filter's Q / R is kept where its
+                      # slowest gain still forgets its start within the 300-bar restart (the Laguerre gammas' rule)
+                      ("holy_grail_setup", "level"): (0.001, 100),
+                      ("kalman_filter", "q"): (0.005, 1000), ("kalman_filter", "r"): (0.001, 1)}
     # so a long length is still the checked indicator (it was refused over 400)
     kama = ENTRIES["kaufman_adaptive_moving_average"]
     tree = create("kaufman_adaptive_moving_average", {"slow": 1200})["outputs"][0]["tree"]

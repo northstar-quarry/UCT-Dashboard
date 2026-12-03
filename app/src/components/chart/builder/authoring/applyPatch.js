@@ -50,8 +50,9 @@ import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { NEW_LINE_FLAG } from '../../engine/lineIdentity'
 import { MARKER_SIZE_RANGE } from '../../engine/defSchema'
 import { reconcileParams, ATTACHED } from '../paramEdit'
-import { symTickersOf, storeTickerOf, FORMULA_DATA_READS_META } from '../../engine/otherSymbols'
-import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
+import { symTickersOf, storeTickerOf, FORMULA_DATA_READS_META, staticallyUnservable } from '../../engine/otherSymbols'
+import { formulaDataReadOf, isFormulaDataRead, FORMULA_DATA_READ_OTHER_SYMBOL } from '../../engine/ast/parse.js'
+import { isOwnDataReadTicker } from '../../engine/memberSeries'
 import { calcTimeframeCapability } from '../../engine/calcTimeframeCapability'
 import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
@@ -139,6 +140,9 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       + `so its past values cannot be read (${pastRead.how}). Compare the current level with this bar's values instead.`,
     { output: key })
   }
+  // ⭐⭐ E107 (2026-11-30) — the nodes inside a daily read (`tf` of D) on a chart below a day: a DATA READ there is computed
+  // on the symbol's DAILY bars and placed as the last finished day (`dailyReadSupply.js`), so it is read as on a daily chart
+  const inDaily = belowADay ? nodesInDailyReads(tree) : null
   const stack = [tree]
   while (stack.length) {
     const n = stack.pop()
@@ -146,18 +150,49 @@ export function gateTree(tree, scope, key, gateCtx = null) {
       throw err('tree:unsupported-node', `${key}: a "${n.type}" node cannot be authored by conversation yet.`, { output: key })
     }
     // ⭐ PHASE 5 — THE SCOPE WRAPPERS' BOUNDS (the server's `_check_scopes`, same file).
-    if (n.type === 'sym' && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, String(n.value))) {
+    if (n.type === 'sym' && isFormulaDataRead(String(n.value))) {
       // ⭐⭐ E106 — A DATA READ of the formula data vocabulary (`ast/formulaDataReads.json`): its value (`close`), on a
       // chart timeframe it is served on; the host evaluator places it point in time (`otherSymbols.js::formulaDataReadsOf`)
-      const data = FORMULA_DATA_READS[String(n.value)]
+      // ⭐⭐ (2026-11-30) — or one read for another symbol (`EV-FRA-D0@NVDA`, `formulaDataReadOf`), by the same rules
+      const data = formulaDataReadOf(String(n.value))
       const child = Array.isArray(n.args) ? n.args[0] : null
       if (!child || child.type !== 'series' || child.name !== 'close' || n.args.length !== 1) {
         throw err('tree:data-read', `${key}: ${data.words} is read as its value (close), nothing else.`, { output: key })
       }
-      const tfCode = dataReadTimeframe(gateCtx && gateCtx.tf)
+      // ⭐⭐ E107 — U-DAILY: inside a daily read on a chart below a day, the read is on the daily bars it is computed on
+      // ⭐⭐ E1 (2026-12-02) — and a `bars`-venue read too (VIX and the Market Indicators, UCT breadth, FRED): inside a
+      // daily read it is fetched as the daily series it is, its freshness marked (`dailyReadSupply.js`), and shown as the
+      // last FINISHED day, never today's before it is final
+      const daily = !!inDaily && inDaily.has(n)
+      const tfCode = daily ? 'D' : dataReadTimeframe(gateCtx && gateCtx.tf)
       if (!tfCode || !data.charts.includes(tfCode)) {
         throw err('tree:data-read', `${key}: ${data.words} is served on a ${data.charts.map(chartWord).join(', ')} chart`
-          + `${tfCode ? `, not this ${chartWord(tfCode)} one` : (gateCtx && gateCtx.tf ? ', not one below a day' : ', and this chart is not said')}.`, { output: key })
+          + `${daily ? ', and inside the last finished day it is read on daily bars' : tfCode ? `, not this ${chartWord(tfCode)} one`
+            : (gateCtx && gateCtx.tf ? `, not one below a day (there, read it inside the last finished day: tf(<the read>, 'D'))`
+              : ', and this chart is not said')}.`, { output: key })
+      }
+      continue
+    }
+    // ⭐⭐ (2026-11-30) — a vocabulary read spelled for ANOTHER symbol that is not served that way (`EV-FRG-D0@NVDA`):
+    // refused by name with why (`pineFinancial.js::financialStaticRefusal`); the server's `_check_scopes` the same
+    const other = n.type === 'sym' ? FORMULA_DATA_READ_OTHER_SYMBOL.exec(String(n.value)) : null
+    if (other && formulaDataReadOf(other[1]) && !isFormulaDataRead(String(n.value))) {
+      const why = staticallyUnservable(String(n.value), formulaDataReadOf(other[1]).venue)
+      throw err('tree:data-read', `${key}: ${why && why.reason ? why.reason
+        : `${formulaDataReadOf(other[1]).words} is served for the chart's own symbol only, not ${other[2]}'s.`}`, { output: key })
+    }
+    if (n.type === 'sym' && isOwnDataReadTicker(n.value)) {
+      // ⭐⭐ (2026-11-30) THE MEMBER'S OWN JOURNAL SERIES (G14): its value (close), on a daily chart. The server's
+      // `_check_scopes` / `check_data_reads` hold the same rule; `/api/bars` answers it for this member only.
+      const child = Array.isArray(n.args) ? n.args[0] : null
+      if (!child || child.type !== 'series' || child.name !== 'close' || n.args.length !== 1) {
+        throw err('tree:data-read', `${key}: your own series ${n.value} is read as its value (close), nothing else.`, { output: key })
+      }
+      // ⭐⭐ E1 (2026-12-02) — inside a daily read on a chart below a day it is read on daily bars as the last finished day
+      const ownDaily = !!inDaily && inDaily.has(n)
+      if (!ownDaily && dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {
+        throw err('tree:data-read', `${key}: your own series ${n.value} is served on a daily chart, not this one`
+          + `${belowADay ? ` (there, read it inside the last finished day: tf(sym('${n.value}', close), 'D'))` : ''}.`, { output: key })
       }
       continue
     }
@@ -1178,9 +1213,8 @@ export function currentReadPastUse(tree) {
   while (stack.length) {
     const [n, how] = stack.pop()
     if (!n || typeof n !== 'object') continue
-    if (n.type === 'sym' && how && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, String(n.value))
-        && FORMULA_DATA_READS[String(n.value)].current) {
-      return { words: FORMULA_DATA_READS[String(n.value)].words, how }
+    if (n.type === 'sym' && how && isFormulaDataRead(String(n.value)) && formulaDataReadOf(String(n.value)).current) {
+      return { words: formulaDataReadOf(String(n.value)).words, how }
     }
     let next = how
     if (!next && n.type === 'offset') next = `it is read ${n.value} bar${n.value === 1 ? '' : 's'} back`
@@ -1193,6 +1227,19 @@ export function currentReadPastUse(tree) {
   return null
 }
 
+/** ⭐⭐ E107 — every node strictly inside a daily read (`tf` of D) of this tree (by identity). */
+export function nodesInDailyReads(tree) {
+  const out = new Set()
+  const stack = [[tree, false]]
+  while (stack.length) {
+    const [n, under] = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (under) out.add(n)
+    const inside = under || (n.type === 'tf' && String(n.value) === 'D')
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push([a, inside])
+  }
+  return out
+}
 function dataReadTimeframe(tf) {
   const s = String(tf == null ? '' : tf).trim().toUpperCase()
   if (s === 'D' || s === '1D') return 'D'
@@ -1205,7 +1252,7 @@ const chartWord = (c) => ({ D: 'daily', W: 'weekly', M: 'monthly' }[c] || c)
  *  so a removed read takes its record with it). The host bind reads only these (`otherSymbols.js::formulaDataReadsOf`). */
 export function stampFormulaDataReads(def) {
   if (!def || typeof def !== 'object') return def
-  const reads = [...new Set(symTickersOf(def).filter((t) => Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t)))].sort()
+  const reads = [...new Set(symTickersOf(def).filter((t) => isFormulaDataRead(t)))].sort()
   // ⛔ a document with no data read is left EXACTLY as it was (byte-identical: no `meta` created, nothing rewritten)
   const had = !!(def.meta && Object.prototype.hasOwnProperty.call(def.meta, FORMULA_DATA_READS_META))
   if (!reads.length && !had) return def
@@ -1282,8 +1329,10 @@ function finalChecks(st, input, gateCtx) {
   // left alone; a patch that ADDS one more is refused.
   // ⭐⭐ E106 — a data read is no other symbol: it is stamped on the definition, never counted against the bound
   stampFormulaDataReads(def)
-  const named = new Set(symTickersOf(def).filter((t) => !Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, t))
-    .map(storeTickerOf))
+  // ⭐⭐ (2026-11-30) ...but a data read of ANOTHER symbol (`EV-FRA-D0@NVDA`) reads that symbol, and counts as it (the
+  // server's `scope_tickers` the same way)
+  const named = new Set(symTickersOf(def).map((t) => (isFormulaDataRead(t) ? formulaDataReadOf(t).symbol || null : t))
+    .filter(Boolean).map(storeTickerOf))
   if (named.size > CROSS_CONTEXT.maxOtherSymbols) {
     const had = new Set((input ? symTickersOf(input) : []).map(storeTickerOf))
     if ([...named].some((t) => !had.has(t))) {
@@ -1453,7 +1502,7 @@ function dataReadAssumptions(trees) {
     const walk = (n) => {
       if (!n || typeof n !== 'object') return
       if (Array.isArray(n)) { n.forEach(walk); return }
-      if (n.type === 'sym' && typeof n.value === 'string' && Object.prototype.hasOwnProperty.call(FORMULA_DATA_READS, n.value)) {
+      if (n.type === 'sym' && typeof n.value === 'string' && isFormulaDataRead(n.value)) {
         seen.add(n.value)
       }
       for (const v of Object.values(n)) if (v && typeof v === 'object') walk(v)
@@ -1461,7 +1510,7 @@ function dataReadAssumptions(trees) {
     walk(tree)
     for (const t of [...seen].sort()) {
       out.push({ output: key, source: 'engine',
-        text: `reads ${FORMULA_DATA_READS[t].words}; each value is used from the day it was public, never on an earlier bar` })
+        text: `reads ${formulaDataReadOf(t).words}; each value is used from the day it was public, never on an earlier bar` })
     }
   }
   return out

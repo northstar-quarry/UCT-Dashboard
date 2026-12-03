@@ -45,7 +45,8 @@ export const EVENTS_KEY = '@events'
 const EVENT_ONLY_TICKER = /^EV-([EDS][A-Z])-([01][01]|X[SCA])$/
 /** ⭐ T4 F1b — and a financial read's (`pineFinancial.js::FINANCIAL_TICKER`, `EV-F<id>-<period><gaps>`): every name the
  *  engine gives a data read, so a script that spells one is refused by name and none is ever fetched as a symbol. */
-export const EVENT_TICKER = /^EV-(?:[EDS][A-Z]-(?:[01][01]|X[SCA])|F[A-Z]{2}-(?:[QTYHD][01]|X[SCAP]))$/
+//  ⭐⭐ (2026-11-30) every form `FINANCIAL_TICKER` reads, a formula's read of another symbol (`EV-FRA-D0@NVDA`) included
+export const EVENT_TICKER = /^EV-(?:[EDS][A-Z]-(?:[01][01]|X[SCA])|F[A-Z]{2}-(?:[QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])(?:@[A-Z]{1,5}(?:\.[A-Z])?)?)$/
 /** The non-enumerable record on a placed event series (`interpret.js` owns the key: its per-bar mask reads it). */
 export { SERIES_EVENT_RECORD, EVENT_BEFORE_RECORD_CODE }
 

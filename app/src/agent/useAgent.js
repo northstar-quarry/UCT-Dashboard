@@ -52,7 +52,7 @@ import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
-// `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/offIdentity.test.jsx).
+// `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
 import { ledgerFor, ledgerEntry as ledgerEntryOf } from './ledger/ledger'
 import { STEP_TAG } from './ledger/types'
@@ -61,12 +61,14 @@ import { compoundSeeds, stepPlanSeeds, followUpSeeds, notDoneSeeds, wholeSeeds }
 import './ledger/targetCheck'
 import './ledger/items'
 import { inheritStep } from './ledger/inherit'
+import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
-import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, withStepParents } from './ledger/accountingRun.js'
-import { buildContext, refreshContext, manifestFor, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
+import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
+import { studyArmed } from './capabilities/study'   // Research S4-3 option B: the armed-admin gate for v1's outside-budget study.*
 // the Terminal data waves, in their own chunk, after the config (builtins.js no longer imports them: the Notebook byte budget)
 import { loadTerminalWaves } from './terminalWavesLoader'
 import { routingEnabled, routingNames, GROUPS as ROUTE_GROUPS, wordsSelect } from './routing'
@@ -806,6 +808,31 @@ const chartsWrittenOn = (host, ops) => {
   return out
 }
 
+// (M1 T1) what "Apply as I read it" is bound to, taken when it is asked: the open layout, the rest of the board (every chart the
+// reading does NOT write), and each chart it writes with the ticker it shows. stepChoiceStale: has any of it changed since?
+const upSym = (s) => String(s || '').trim().toUpperCase()
+const readChart = (host, ref) => { try { return host?.charts?.read?.(ref) || null } catch { return null } }
+const otherCharts = (host, written) => { try { return (host?.charts?.list?.() || []).map(c => String(c.ref)).filter(r => !written.has(r)).sort().join('|') } catch { return null } }
+// (fail closed, by target KIND) the reading's ops aimed at a chart: each must be bound to a chart it resolves to (other kinds —
+// a watchlist, a widget — need none, and still meet the rails on Apply)
+const chartKindOps = (ops) => (ops || []).filter(o => { const cap = getCapability(o?.action); return !!cap && !cap.query && cap.target === 'chart' })
+const unboundChartOp = (host, ops) => chartKindOps(ops).some(o => chartsWrittenOn(host, [o]).size === 0)
+export function stepChoiceSnapshot(host, ops) {
+  const written = chartsWrittenOn(host, ops)
+  return { layout: epochOf(host), rest: otherCharts(host, written), charts: [...written].map(chartRef => ({ chartRef, fp: upSym(readChart(host, chartRef)?.symbol) })) }
+}
+export function stepChoiceStale(sc, host) {
+  const charts = sc?.charts || []
+  if ((sc?.ops?.length || 0) > 0 && !charts.length) return true                                // fail closed: a reading bound to no chart
+  if (chartKindOps(sc?.ops).some(o => !charts.some(c => String(c.chartRef) === String(o.target)))) return true   // … or a chart op to none
+  if (sc?.layout !== epochOf(host)) return true                                                // another layout open
+  // the rest of the board: a list that could not be read — when asked (rest null) or now — is never "unchanged" (fail closed)
+  const restNow = otherCharts(host, new Set(charts.map(c => c.chartRef)))
+  if (sc?.rest == null || restNow == null) return true                                         // unreadable then or now
+  if (sc.rest !== restNow) return true                                                         // a chart added (or another removed)
+  if (charts.some(c => !readChart(host, c.chartRef))) return true                              // a chart the reading writes is gone
+  return charts.some(c => { const now = readChart(host, c.chartRef); return !!now && upSym(now.symbol) !== c.fp })   // … or shows another ticker
+}
 
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
   // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
@@ -1218,7 +1245,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1651,7 +1678,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     if (!plan.changed) {
       const text = plan.noops.length ? `Nothing to change — ${plan.noops.join(' · ')}.` : 'Nothing to change.'
-      push({ role: 'outcome', text })
+      // (criterion F) held by runCompound, whose ONE run-level decision (heldNotesSaid) says it unless the reading ran to its end
+      // and changed the board — whichever step (or this call's own deferred follow-ups) made that change
+      if (Array.isArray(holdNoop)) holdNoop.push(text)
+      else push({ role: 'outcome', text })
       record({ member, outcome: text, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', actions, voice } })
       if (deferred.length) return { followUps: landDeferred(deferred, {}, {}, suggested === 'approved') }
       return
@@ -1776,7 +1806,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
-  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false }) => {
+  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null }) => {
     L().tag(opsIn, null)
     L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
@@ -1808,13 +1838,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       if (g.dropped) {
         if (!g.ops.length) {
-          const text = 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.'
+          // (AUDIT-1, 12-02) the words exclude every chart there is: said plainly (spatialCheck.nothingLeftText), never "which chart"
+          const text = g.nothingLeft ? nothingLeftText({ why: { kind: 'charts' } }, (host?.charts?.list?.() || []).length)
+            : 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.'
           push({ role: 'agent', text })
           record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return undefined
         }
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
+        // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card
+        push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
       }
     }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —
@@ -1979,7 +2013,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part
@@ -2383,6 +2417,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (!p || p.kind !== 'target') return
     pendingRef.current = null
     push({ role: 'member', text: label })
+    // ⛔ (M1 T1) "Apply as I read it" is bound to the board as it was when asked (stepChoiceStale: the layout, the rest of the
+    // board, and each chart the reading writes — still there, still showing its ticker): anything changed → refused, recorded
+    // as a stale pick (as a rail pick is), nothing written. The layout check below stays the backstop.
+    if (p.stepChoice && ref === p.stepChoice.ref && stepChoiceStale(p.stepChoice, host)) {
+      const text = 'Your board changed since I asked, so I didn’t change anything — ask again and pick from the charts as they are now.'
+      push({ role: 'refusal', text })
+      record({ member: label, outcome: text, outcomeData: { kind: 'refused-stale-pick' }, telemetry: { path: p.path, refused: true } })
+      return
+    }
     if (!p.draft && p.epoch !== epochOf(host)) {
       push({ role: 'refusal', text: "A different layout is open now, so I didn't change anything. Ask again." })
       return
@@ -2419,6 +2462,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const copies = ref === 'copy:second' ? (p.copyChoice.symbols || []).map(S0 => `another ${S0} chart`).join(', ') : null
       railWordsRef.current = [railWordsRef.current, label, copies].filter(Boolean).join(' . ')
       return await execute(p.ops, { path: p.path, mode: p.mode === 'propose' ? 'propose' : 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice, onTarget: p.copyChoice.onTarget || null, copyResolved: true })
+    }
+    if (p.stepChoice) {
+      // (M1 T1) "Apply as I read it": exactly the re-aimed ops of the one reading that fits every step — nothing else
+      if (ref !== p.stepChoice.ref) return
+      lastActionsRef.current = p.stepChoice.ops.map(o => o.action)
+      return await execute(p.stepChoice.ops, { path: p.path, mode: 'apply', member: `${p.member || ''} → ${label}`, voice: p.voice })
     }
     if (p.gridChoice) {
       // live train 4: the member's pick — replace the charts (a card: it removes charts) or add these beside them
@@ -2549,7 +2598,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
       },
       // ⭐ M1 PR2a: the PER-STEP target check (ledger/stepTargets.js), run AFTER every rail above (T0 first). Shadow: it fills
-      // step.targets and counts T1 / T2 / T3 — and returns null (the verdict is returned only under `on`, unreachable: S9)
+      // step.targets and counts T1 / T2 / T3 — and returns null (the verdict only under `on`: the listed admin with env on, ON-2)
       steps: (ops, extra = {}) => {
         const verdict = L().checkTargets(ops, { host, typed: text, pickedRefs, subjectAt: subject(), ...extra })
         return verdict
@@ -2566,7 +2615,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const instantGateRef = useRef(null)
   // (`ticker: false`: one step of a whole reading at run time — the target-ticker check ran over EVERY part's ops before it began;
   // a single step never writes every ticker the message names)
-  instantGateRef.current = async (ops, typed, { landed = null, subjectAt, ticker = true, tickerOps = null } = {}) => {
+  instantGateRef.current = async (ops, typed, { landed = null, subjectAt, ticker = true, tickerOps = null, items = null, itemStep = null } = {}) => {
     try {
       // (`tickerOps`: the ops the target-ticker check reads — every part of a whole reading, a chart it creates included)
       const tops = tickerOps || ops
@@ -2617,7 +2666,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       // M1 PR2a: the per-step check on an instant path would DECLINE (never ask); shadow: counted only
       // (AUDIT F2) under `on`, a step-target decline declines the instant reading (the message goes to the model, as v1 sends it)
-      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply' })?.decline) return 'step-target'
+      // (fix A) `items`: the reader's own per-clause items of this reading (readerItems, built before anything runs); `itemStep`:
+      // the one clause about to run (runCompound's gate) — never items made from what was written
+      if (rails.steps(ops, { instant: true, path: 'fast', disposition: 'apply', ...(items ? { readerItems: items, readerStep: itemStep } : {}) })?.decline) return 'step-target'
       return null
     } catch { return 'failed' }                                          // ⛔ fail closed: an unread gate never writes instantly
   }
@@ -2660,7 +2711,23 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const referentsAtStart = whole ? memoryRef.current.snapshotReferents() : null
     let working = working0
     let done = 0
+    // (criterion F, owner 11-30; EVERY ledger mode, owner 12-01) in an NLM-1 reading of ONE typed clause a step that changes
+    // nothing is an implied part ("put NVDA" of "put NVDA on the weekly" while NVDA is showing): its "Nothing to change" note is
+    // held. At the end of the run (accountingRun.heldNotesSaid) it is dropped ONLY when the reading ran to its end and changed the
+    // board (this request's Undo entries); a run that stopped or waits, or changed nothing, says it, as on master (a stop says
+    // it before its "stopped at" sentence, a wait before its "When you approve…" sentence, in master's order). A reading taken
+    // back (fallBack) is handed to the planner whole: under `on` it says none; off / shadow say the held notes as master did,
+    // before the take-back and the planner. A reading of TWO or more typed clauses says every note (AUDIT R3: the member asked
+    // for that clause explicitly, and the block's "Done:" line never says a clause was already so).
+    const holdNoops = whole && oneClauseWords(saidRef.current)
+    const heldNoopNotes = []
+    const sayHeld = () => { for (const t of heldNoopNotes.splice(0)) push({ role: 'outcome', text: t }) }
+    let ranToEnd = false
+    let fellBack = false
+    const changedBoard = () => { const ids = undoRef.current.map(e => e.id); return ids.length !== idsAtStart.length || ids.some((id, k) => id !== idsAtStart[k]) }
     const fallBack = async () => {
+      fellBack = true
+      if (aggregateSaid(ledgerOwner.current)) sayHeld()                     // off / shadow: as master (said before the planner)
       mark('nlm1:whole-fallback', String(done))
       const fresh = undoRef.current.map(e => e.id).filter(id => !idsAtStart.includes(id))
       if (!fresh.length) {
@@ -2692,6 +2759,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       return { done: true, takebackFailed: true }
     }
     const stop = (i, why) => {
+      sayHeld()                       // (criterion F) a stopped run says its held notes BEFORE its "stopped at" sentence, as master
       L().assign(stepIds?.[i] ?? null, 'step-refused')                                                  // M1 PR3: the step it stopped AT
       reasonStep(ledgerOwner.current, stepIds?.[i] ?? null, why)
       const rest = steps.slice(i).map(s => `“${s.text}”`)
@@ -2702,8 +2770,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       record({ member, outcome: text, outcomeData: { kind: 'compound-stopped', step: i, of: steps.length }, telemetry: { path: 'fast', refused: true, voice } })
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
+    let prevFrom = null                       // (criterion F) the step those entries came from — what an Undo step takes back
     const stepIds = L().seed(compoundSeeds(steps, { whole }))
     if (whole) labelSteps(ledgerOwner.current, stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
+    try {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
       L().enter(stepIds?.[i] ?? null)
@@ -2719,33 +2789,39 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         else for (const id of [...prevIds].reverse()) { ok = await doUndo(id, { member: null, voice, about }); if (!ok) break }
         if (!ok) { stop(i, lastUndoRef.current === 'unsaved' ? 'that Undo put things back but couldn’t be saved (see above)' : 'that Undo didn’t go through (see above)'); return }
         done += 1
+        if (prevIds) undoTarget(ledgerOwner.current, stepIds?.[i] ?? null, prevFrom)            // (criterion F) the step it took back
         prevIds = []
+        prevFrom = stepIds?.[i] ?? null
         continue
       }
       const idsBefore = undoRef.current.map(e => e.id)
       const chartRefsBefore = (() => { try { return (host?.charts?.list?.() || []).map(c => c.ref) } catch { return [] } })()
       const r = readStepRef.current(step, working)
       if (whole && stepUnread(r)) return await fallBack()
-      if (r.noop) { if (r.note) push({ role: 'outcome', text: r.note }); L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; continue }
+      if (r.noop) { if (r.note) { if (holdNoops) heldNoopNotes.push(r.note); else push({ role: 'outcome', text: r.note }) } L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; prevFrom = stepIds?.[i] ?? null; continue }
       if (r.note) push({ role: 'outcome', text: r.note })
       if (r.say || !r.ops?.length) { stop(i, String(r.say || 'there was nothing to do there').replace(/[.]+$/, '')); return }
       if (r.ops.length > MAX_STEP_OPS) { stop(i, `that step would make ${r.ops.length} changes, and UCT makes at most ${MAX_STEP_OPS} in one step`); return }
       if (whole && gate) {
         for (const c of chartsWrittenOn(host, r.ops)) wroteCharts.add(c)
-        const why = await gate(r.ops, wroteCharts)
+        const why = await gate(r.ops, wroteCharts, i)
         if (why) { mark('nlm1:target-gate', `step${i}:${why}`); return await fallBack() }
       }
       if (r.pick) memoryRef.current.notePick(r.pick)
       lastActionsRef.current = r.ops.map(o => o.action)
       const kinds = []
       tapRef.current = kinds
-      try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true }) } finally { tapRef.current = null }
+      // (criterion F) the step's OWN execute holds its "Nothing to change" note (never a split part's or a follow-up's: holdNoop is not passed on)
+      try { await execute(r.ops, { path: 'fast', mode: 'apply', member, voice, noDuplicates: true, holdNoop: holdNoops ? heldNoopNotes : null }) } finally { tapRef.current = null }
       const landed = kinds.includes('applied') || kinds.includes('noop')
       const off = kinds.filter(k => k !== 'applied' && k !== 'noop')
       if (!landed || off.length) {
         // ⭐ PHASE 3 acceptance: a step of the whole workspace the member chose that needs their approval (replacing the
         // board, creating the layout) — the rest waits on THAT card and runs when they approve it (approve())
         if (step.resume && off.length && off.every(k => k === 'proposed') && pendingRef.current?.kind === 'proposal') {
+          // (criterion F, AUDIT-2 order NIT) a run that WAITS says its held notes (heldNotesSaid: it did not run to its end) — here,
+          // BEFORE its "When you approve…" sentence, in master's order (the finally then has nothing left to say)
+          sayHeld()
           const rest = steps.slice(i + 1)
           if (rest.length) {
             pendingRef.current = { ...pendingRef.current, then: { steps: rest, grid: r.grid || null, working, member, voice } }
@@ -2763,6 +2839,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       done += 1
       prevIds = undoRef.current.map(e => e.id).filter(id => !idsBefore.includes(id))
+      prevFrom = stepIds?.[i] ?? null
       // review t4 M5: a grid that ADDED the charts beside others showing the same tickers ("Add 4 more") — the rest goes on the
       // NEW charts only (the charts that were already there are never the target)
       if (r.grid) {
@@ -2771,12 +2848,22 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         working = step.fresh && added.length ? added : showing
       }
     }
+    ranToEnd = true
     // one step ("put rsi underneath"): its own receipt says it all
-    if (steps.length > 1 && aggregateSaid(ledgerOwner.current)) push({ role: 'agent', text: `All ${steps.length} steps done.` })
+    // (criterion F, off / shadow, AUDIT-2 NIT 12-01) an NLM-1 reading of ONE typed clause is one request to the member: when every
+    // step was done and the board changed — the SAME decision that drops its held notes (heldNotesSaid) — its receipts say it all,
+    // and "All N steps done." is not said (under `on` the block is not shown for it: requestParts). A reading of 2+ typed
+    // clauses, a step not done (dependency-stopped), or a reading that changed nothing keeps the sentence. (A stop / wait / a
+    // part not done never reaches here: it returns above.)
+    const oneRequest = holdNoops && done === steps.length && !heldNotesSaid({ ranToEnd, changed: changedBoard(), fellBack })
+    if (steps.length > 1 && aggregateSaid(ledgerOwner.current) && !oneRequest) push({ role: 'agent', text: `All ${steps.length} steps done.` })
     // ⭐ NLM-1 D2 (dark): every step of ONE request is ONE Undo group — "undo" takes the whole request back, newest first
     // (doUndo's group path: each entry's own exact Undo and checks). Off: each step keeps its own entry, as before.
     if (routingV2Active()) groupFresh(idsAtStart)
     return { done: true }
+    } finally {
+      if (heldNoopNotes.length && heldNotesSaid({ ranToEnd, changed: changedBoard(), fellBack })) sayHeld()
+    }
   }, [host, execute, push, record, doUndo, doUndoOne, undoIds])
   runCompoundRef.current = runCompound
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)
@@ -2906,6 +2993,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // ⛔ G1/G2: …and only when the gate takes it — every part of it read now (the same reader the run uses), their ops gated on
           // the TYPED words together; a reading of steps also never lands on a chart those words (or their click) do not name
           const subjectAt = chartSubjectOf(memoryRef.current, host)
+          let itemSpans = null                     // fix A: the reader's clause spans in the typed words (the run-time gate reuses them)
           if (rw) {
             const parts = rw.steps?.length > 1 ? rw.steps : [rw.text]
             // (AUDIT sweep 11-24) a LATER part is judged now only when it reads the same now as when it runs: it names its own chart
@@ -2916,8 +3004,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             const readsNow = (x, i) => i === 0 || !!sel0 || wordsNameASet(x) || chartsNamedBy(changeWordsOf(x), live0, sel0).size > 0
             const read = parts.map((x) => { try { return readStepRef.current({ kind: 'fast', text: x }, null)?.ops || [] } catch { return [] } })
             const ops = read.flatMap((o, i) => (readsNow(parts[i], i) ? o : []))
+            // ⭐ fix A (AUDIT-1 conditions, 11-30): the reader's OWN per-clause items — each clause's span in the typed words and the
+            // ops the reader decided for THAT clause (`read[i]`, above: nothing has run yet). The step check judges each clause's writes
+            // against its own grounded charts (a crossed reading is caught); a reading of 2+ clauses writing 2+ charts is no longer one
+            // unplaceable whole step (T3). Never made from what was written. A part judged at run time carries no ops here.
+            const items = parts.length > 1 ? readerItems(typedWords, parts, read.map((o, i) => (readsNow(parts[i], i) ? o : [])), { live: live0, sel: sel0 }) : null
+            itemSpans = items ? items.map(it => it.span) : null
             // (the target-ticker check reads EVERY part: a ticker the words name may be what a later part creates or sets)
-            const why = await instantGateRef.current(ops, typedWords, { landed: parts.length > 1 ? chartsWrittenOn(host, ops) : null, subjectAt, tickerOps: read.flat() })
+            const why = await instantGateRef.current(ops, typedWords, { landed: parts.length > 1 ? chartsWrittenOn(host, ops) : null, subjectAt, tickerOps: read.flat(), items })
             // (AUDIT R1) a reading the gate declines is declined WHOLE: no other NLM-1 reading of the same words runs instead (a
             // follow-up over a part of them would drop the rest silently) — the message goes on as v1 sends it
             if (why) { mark('nlm1:rewrite-declined', `${rw.rule}:gate:${why}`); rw = null; nlm1FellBack = true }
@@ -2930,7 +3024,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             referentsRef.current.noteState(memoryRef.current.currentTurn(), snapshotOf(host))
             referentsRef.current.note(memoryRef.current.currentTurn(), rw.steps[rw.steps.length - 1])
             const ran = await runCompoundRef.current?.(rw.steps.map(x => ({ kind: 'fast', text: x })), { member: text, voice, whole: true,
-              gate: (ops, landed) => instantGateRef.current(ops, typedWords, { landed, subjectAt, ticker: false }) })
+              // (fix A) step i's own item: its clause span + the ops the reader read for it right before it runs (its siblings: spans only)
+              gate: (ops, landed, i) => instantGateRef.current(ops, typedWords, { landed, subjectAt, ticker: false,
+                ...(itemSpans && Number.isInteger(i) && itemSpans.length === rw.steps.length ? { items: itemSpans.map((span, k) => ({ span, ops: k === i ? ops : [] })), itemStep: i } : {}) }) })
             if (!ran?.fallback) return ran
             // a step did not go through after all (anything run was taken back): the member's ORIGINAL message, as v1 sends
             // it — never through the NLM-1 mechanisms again (#806 LOW-2); the taken-back request is no referent
@@ -3472,7 +3568,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         }
       }
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
-      const full = manifestFor({ ...capCtx, manageIndicators })
+      // ⭐ option B (11-30): `full` = v1's budgeted pool (never an outside-budget domain); `outside` (study.*, an armed admin
+      // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3484,7 +3582,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const askedGroups = carryAsked && askedGroupsRef.current ? askedGroupsRef.current : []
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
-      const route = pickRouter()
+      const router = pickRouter()
+      const route = (m, t, o, x) => withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities)
       let routed = route(full, text, routeOpts)
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')
@@ -3935,8 +4034,23 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // M1 PR2a: the model seam — each step's ops on its own step's chart (T1–T3); shadow: counted, nothing asked or carded
       // (read: each clause's own action + args, as the instant reader reads it — never its aiming: the target is what T1 judges)
       const stepVerdict = rails.steps(ops, { disposition, path: 'model', read: (t) => { try { return fastParse(t, { host })?.ops || [] } catch { return [] } } })
-      // (AUDIT F2) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a step-target
-      // card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps write the wrong / unplaceable charts
+      // (M1 T1, design §1.3) under `on` (the only mode the ledger returns a verdict in — off / shadow: null, nothing changes) a
+      // CROSSED plan with exactly one reading that fits every step is ASKED: "Apply as I read it" (each step's words → its chart)
+      // runs exactly the re-aimed ops; Cancel writes nothing. A card button, never words (no reader). Propose: the card, as before.
+      const stepApply0 = disposition === 'apply' ? stepVerdict?.ask?.choices?.find(c => c.ref === 'steps:apply' && c.ops?.length) : null
+      // (fail closed) a reading whose charts cannot be resolved — none at all, or any op aimed at a chart — cannot be bound to what
+      // they show: never offered — its card instead
+      const stepApply = stepApply0 && chartsWrittenOn(host, stepApply0.ops).size > 0 && !unboundChartOp(host, stepApply0.ops) ? stepApply0 : null
+      if (stepApply) {
+        pendingRef.current = { kind: 'target', ops: [], path: 'model', member: text, voice, epoch: epochOf(host), stepChoice: { ref: stepApply.ref, ops: stepApply.ops, ...stepChoiceSnapshot(host, stepApply.ops) } }
+        const lines = (stepVerdict.ask.lines || []).map(l => l.label).filter(Boolean)
+        const q = lines.length ? `${stepVerdict.ask.text} ${lines.join(' · ')}` : stepVerdict.ask.text
+        push({ role: 'question', text: q, choices: [{ ref: stepApply.ref, label: stepApply.label }, { label: 'Cancel', cancel: true }], local: true })
+        record({ member: null, outcome: q, outcomeData: { kind: 'clarify-step-target' }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+        return
+      }
+      // (AUDIT F2) any other step-target card or ask puts the plan on its approval CARD — never a silent apply of a plan whose steps
+      // write the wrong / unplaceable charts
       if ((stepVerdict?.card || stepVerdict?.ask) && disposition === 'apply') disposition = 'propose'
       // ⭐ NL-1 CORRECTION ("no, I meant 15"): the Agent's previous change is reversed FIRST, through the
       // existing Undo — which refuses when the change is protected, on another board, or was modified since

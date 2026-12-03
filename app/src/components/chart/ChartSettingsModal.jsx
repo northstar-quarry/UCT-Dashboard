@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
@@ -53,8 +53,11 @@ import { APPEARANCE_SECTION_KEYS } from './chartAppearance'
 import Switch from '../ui/Switch'
 import { PANE_LOOK } from './pane/paneLook'
 import { headerColors } from './pane/headerDefaultColors'
+import { marginInkFor, hex6Of } from './marginArrowInk'
+import { canvasSampleFor } from './canvasSample'
 import {
   candlePartsOf, priceLineOf, gridLinesOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
+  topMarginOf, bottomMarginOf, marginHandleColorOf, VERT_MARGIN_MIN, VERT_MARGIN_MAX,
   sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf, extendedHoursOf, priceAlertLinesOf,
   myTradeMarkersOf,
   PRICE_LINE_STYLES, GRID_LINES, TIME_FORMATS, TIME_ZONES, PRICE_DECIMALS, RIGHT_MARGIN_MIN, RIGHT_MARGIN_MAX,
@@ -273,7 +276,15 @@ const CROSSHAIR_MODE_LABELS = {
   off: { label: 'Off', hint: 'Never shown' },
 }
 
-export default function ChartSettingsModal({
+// ⚡ (2026-11-30, the 40 ms flip program) A CLOSED CHART SETTINGS MODAL DOES NOT RE-RENDER. Its host re-renders on every flip
+// (ChartPane: 13 renders a flip, profiled by the React profile build: lib/reactProfHook.js) and handed it new callbacks and
+// objects each time, while a closed one renders nothing (`if (!open) return null`). Props are compared only while it is
+// open or opening: closed -> closed skips the render; any render with `open` true on either side runs as before, so the
+// open render always reads the newest props, and every effect here that acts while closed is keyed on `open`.
+const renderOnlyIfOpen = (prev, next) => !prev.open && !next.open
+export default memo(ChartSettingsModal, renderOnlyIfOpen)
+
+function ChartSettingsModal({
   open, onClose, settings, onChange, savedColors = [], onSaveColor, onDeleteColor, themeVars = null,
   // The window's title. A host whose modal edits SHARED settings (the multi-chart
   // grid) names that here so the scope of the edit is visible before it is made.
@@ -729,6 +740,16 @@ export default function ChartSettingsModal({
     dpLabelColor: ['darkPool', 'labelColor'],
   }
   const setColorTarget = (target, hex) => {
+    // The margin arrows' color (owner 12-02) lives in `scaleTime`, whose sanitizer keeps only `#rrggbb`: a picker's alpha
+    // or rgb() form is normalized here, never silently dropped back to Auto.
+    if (target === 'marginArrow') {
+      const next = hex6Of(hex)
+      // On Auto the swatch shows the fitted ink; the panel re-emitting that same color (a blur, an opacity nudge) is not
+      // a choice, and saving it would freeze the arrows on one color while the canvas changes.
+      if (marginHandleColorOf(settings) == null && next === targetValue('marginArrow')) return
+      setScaleTime('handleColor', next)
+      return
+    }
     // ⭐⭐ THE SIGNED-HISTOGRAM PAIR, THROUGH ITS OWN WRITER. `setInstanceCandleColor`
     // stores the colour ONLY when it differs from the chart's own — pick the
     // chart's green and the key is deleted, so the series goes back to following
@@ -867,6 +888,13 @@ export default function ChartSettingsModal({
       case 'wickDown': return candles.downWick || candles.downColor || '#c41f2d'
       case 'one': return candles.oneColor || candles.upColor || '#1ae51a'
       case 'bg': return settings.background || '#0e0f0d'
+      // Auto shows the ink the arrows actually wear at the top of this canvas (marginArrowInk.js), read through the
+      // chart's own canvas rule (canvasSample.js: the light theme paints white, a gradient's top end)
+      case 'marginArrow': return marginHandleColorOf(settings) || hex6Of(marginInkFor(canvasSampleFor({
+        canvasTheme: null, userCanvas: true, boldCandles: false,
+        cs: bgMode === 'gradient' ? { ...settings, bgGradient: { top: '#16233b', bottom: '#0e0f0d', ...settings.bgGradient } } : settings,
+        fallback: '#0e0f0d',
+      }).top).ink)
       case 'bgTop': return settings.bgGradient?.top || '#16233b'
       case 'bgBottom': return settings.bgGradient?.bottom || '#0e0f0d'
       case 'grid': return grid.color || 'rgba(46,49,39,0.25)'
@@ -907,6 +935,8 @@ export default function ChartSettingsModal({
   const priceLine = priceLineOf(settings, !PANE_LOOK.hidePriceLine)
   const gridLines = gridLinesOf(settings)
   const rightMargin = rightMarginOf(settings)
+  const topMargin = topMarginOf(settings)
+  const bottomMargin = bottomMarginOf(settings)
   const priceDecimals = priceDecimalsOf(settings)
   const timeFormat = timeFormatOf(settings)
   const timeZone = timeZoneOf(settings)
@@ -1424,6 +1454,39 @@ export default function ChartSettingsModal({
                   {rightMargin != null && (
                     <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
                       onClick={() => setScaleTime('rightMargin', null)}>Auto</button>
+                  )}
+                </div>
+              </div>
+              {/* Top / bottom margin (TC2000 parity, owner 12-01): percent of the price pane above the highest and below
+                  the lowest candle. Also set by dragging the ◀ handles on the price axis; kept on every symbol switch. */}
+              {[['topMargin', 'Top margin', 'space above the highest candle', topMargin],
+                ['bottomMargin', 'Bottom margin', 'space below the lowest candle', bottomMargin]].map(([field, label, hint, v]) => (
+                <div className={styles.field} key={field}>
+                  <span className={styles.fieldLabel}>{label} <span className={styles.fieldHint}>{hint}</span></span>
+                  <div className={styles.hdrRowCtl}>
+                    <input type="range" min={VERT_MARGIN_MIN} max={VERT_MARGIN_MAX} step={1}
+                      value={v ?? 10} aria-label={label}
+                      aria-valuetext={v == null ? 'Auto' : `${v}%`}
+                      className={styles.marginRange}
+                      onChange={(e) => setScaleTime(field, Number(e.target.value))} />
+                    <span className={styles.marginValue}>{v == null ? 'Auto' : `${v}%`}</span>
+                    {v != null && (
+                      <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
+                        onClick={() => setScaleTime(field, null)}>Auto</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {/* Arrow color (owner 12-02): the margin arrows' ink. Auto = fitted to this canvas at each arrow's height
+                  (marginArrowInk.js); also set by right-clicking an arrow on the chart. */}
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>Arrow color <span className={styles.fieldHint}>the margin arrows on the chart</span></span>
+                <div className={styles.hdrRowCtl}>
+                  {colorSwatch('marginArrow', 'Arrow color')}
+                  <span className={styles.marginValue} data-testid="margin-arrow-color-value">{marginHandleColorOf(settings) == null ? 'Auto' : marginHandleColorOf(settings)}</span>
+                  {marginHandleColorOf(settings) != null && (
+                    <button type="button" className={styles.marginAuto} aria-label="Arrow color: back to Auto"
+                      title="Back to the color that fits the canvas" onClick={() => setScaleTime('handleColor', null)}>Auto</button>
                   )}
                 </div>
               </div>

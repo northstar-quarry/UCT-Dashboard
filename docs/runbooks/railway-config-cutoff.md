@@ -63,6 +63,15 @@ the services really run on, so that `--apply --service stream-ingest --service s
   neither compares nor writes one. `nixpacks.toml` stays in stream-edge's watch paths for the same
   reason: it shapes the image.
 
+### `econ-ingest`: the file follows the service (2026-11-30)
+
+`econ-ingest` reads no config file either (deployment of 2026-11-22: no config file, `fileServiceManifest` empty;
+Railway stores builder `RAILPACK`, no build command, start `python -m api.econ_main`, restart `ON_FAILURE`, no
+health timeout, no draining). `railway.econ.json` used to copy the shared NIXPACKS + `npm run build`, which
+this Python service never ran: `--apply` would have changed how it builds. The file now names **no build** and
+only the deploy settings (start, health path + 600 s timeout, restart `ALWAYS`, draining 30 s), and the service
+is in `SERVICES`, so `--apply --service econ-ingest` stores exactly those.
+
 ## The tool
 
 ```sh

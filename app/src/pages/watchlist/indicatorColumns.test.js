@@ -46,6 +46,16 @@ describe('the columns', () => {
     expect(out['ind:h:rsi'].cells).toEqual({ AAPL: { v: null, t: 'Off', title: 'switched off' }, MSFT: { v: null, t: 'Off', title: 'switched off' } })
     expect(out['ind:h:rsi'].label).toBe('RSI')
   })
+
+  test("the header's short label is the server's (cut at a word), never cut here mid-word", () => {
+    const k = 'ind:u_0123456789ab.ext'
+    const out = toScanColumns({ [k]: { label: 'ATR Extension: Extension %', short: 'ATR Extension…', cells: {} } }, [k], ['AAPL'])
+    expect(out[k].short).toBe('ATR Extension…')
+    expect(out[k].label).toBe('ATR Extension: Extension %')
+    // an answer without one shows the whole label (it was `slice(0, 13)`: "ATR Extensio…")
+    const old = toScanColumns({ [k]: { label: 'ATR Extension: Extension %', cells: {} } }, [k], ['AAPL'])
+    expect(old[k].short).toBe('ATR Extension: Extension %')
+  })
 })
 
 describe('the request', () => {

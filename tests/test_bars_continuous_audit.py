@@ -44,7 +44,7 @@ def test_run_5min_check_invokes_audit():
 def test_run_priority_sweep_invokes_audit_universe():
     """Priority sweep resolves tickers and calls audit_universe."""
     with patch("api.services.bars_continuous_audit.bars_audit.audit_universe") as mock_audit, \
-         patch("api.main._resolve_priority_tickers", return_value=["QQQ", "SPY"]):
+         patch("api.services.priority_tickers.resolve", return_value=["QQQ", "SPY"]):
         bca._run_priority_sweep()
     mock_audit.assert_called_once()
     args, kwargs = mock_audit.call_args
@@ -53,7 +53,7 @@ def test_run_priority_sweep_invokes_audit_universe():
 
 def test_run_priority_sweep_skips_when_no_tickers():
     with patch("api.services.bars_continuous_audit.bars_audit.audit_universe") as mock_audit, \
-         patch("api.main._resolve_priority_tickers", return_value=[]):
+         patch("api.services.priority_tickers.resolve", return_value=[]):
         bca._run_priority_sweep()
     mock_audit.assert_not_called()
 

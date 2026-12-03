@@ -75,7 +75,18 @@ export function registerCapability(cap) {
   const undo = cap.undo ?? (cap.query || cap.reversible === false ? 'none' : 'exact')
   if (!UNDO.has(undo)) throw new Error(`${cap.name}: undo must be exact|none`)
   checkTolerance(cap)
-  CAPS.set(cap.name, { risk: 'local', reversible: true, domain: cap.name.split('.')[0], ...cap, undo })
+  if (cap.yields != null) {
+    // a yielding limitation names text the capability really says (else lifting it would silently lift nothing)
+    const y = cap.yields
+    if (typeof y.to !== 'string' || !y.to) throw new Error(`${cap.name}: yields.to must name a domain`)
+    if (y.summary != null && !(typeof y.summary === 'string' && String(cap.summary).includes(y.summary))) throw new Error(`${cap.name}: yields.summary must be part of its summary`)
+    if (y.hints != null && !(typeof y.hints === 'string' && String(cap.hints).includes(y.hints))) throw new Error(`${cap.name}: yields.hints must be part of its hints`)
+  }
+  // a yielding capability's fixed `__say` words are not used while its domain is armed (YIELDING LIMITATIONS below)
+  const fast = cap.yields && typeof cap.fast === 'function'
+    ? (q) => { const r = cap.fast(q); return r && typeof r.__say === 'string' && domainArmed(cap.yields.to) ? null : r }
+    : cap.fast
+  CAPS.set(cap.name, { risk: 'local', reversible: true, domain: cap.name.split('.')[0], ...cap, ...(fast ? { fast } : {}), undo })
   return () => CAPS.delete(cap.name)
 }
 
@@ -382,6 +393,65 @@ export function availableCapabilities(ctx = {}) {
     if (!KINDS.has(c.target)) return false
     if (!onSurface(c, ctx.surface)) return false
     try { return c.available ? !!c.available(ctx) : true } catch { return false }
+  })
+}
+
+// ⭐ OUTSIDE-BUDGET DOMAINS (Research S4-3; owner decision 11-30 "research option B on planner v1"). Planner v1 packs its
+// routed request under a per-request budget (routing.js routeManifest, MANIFEST_CONTRACT.routingThreshold); an ungrouped
+// capability INSIDE that budget takes a slot on every request (measured: study.catalog + study.run inside it cut a group
+// on 88 of 1344 corpus turns). So these domains are NEVER in v1's budgeted pool: v1 routes the pool first, then APPENDS
+// them after the selection (withOutsideBudget), and only while their armed-admin gate is on (study: /config `study`, a
+// listed admin, capabilities/study.js studyArmed). Gate off: v1's manifest and request are exactly the pool's routing,
+// byte for byte. Keyed on the capability's DOMAIN, never a name list, so a future study.* is outside the budget by
+// construction. Planner v2 sends the whole manifest (steps.js) and lists them under its `history` domain tool.
+// Rail: qa/capabilityRegression/plannerV1StudyOutsideBudget.test.jsx.
+export const OUTSIDE_BUDGET_DOMAINS = Object.freeze(['study'])
+export const isOutsideBudget = (c) => OUTSIDE_BUDGET_DOMAINS.includes(c?.domain)
+/**
+ * Planner v1's manifest, split: `pool` — what v1's routing packs under its budget (never an outside-budget domain) — and
+ * `extras` — the outside-budget capabilities, appended after the routing; [] unless `armed` is exactly true.
+ */
+export function plannerV1Manifest(manifest, { armed = false } = {}) {
+  const all = manifest || []
+  return { pool: all.filter(c => !isOutsideBudget(c)), extras: armed === true ? all.filter(isOutsideBudget) : [] }
+}
+/**
+ * After v1's budgeted selection: `extras` go at the END of the routed manifest (the routing object is unchanged: they
+ * belong to no group). They never take a slot: when appending them would take the request past the server's per-request
+ * `limit`, they are left out of THIS request whole (nothing else is ever dropped for them).
+ */
+export function withOutsideBudget(routed, extras, limit = MANIFEST_CONTRACT.limits.maxCapabilities) {
+  if (!extras?.length || !Array.isArray(routed?.manifest)) return routed
+  if (routed.manifest.length + extras.length > limit) return routed
+  return { ...routed, manifest: liftYielded([...routed.manifest, ...extras]) }
+}
+
+// ⭐ YIELDING LIMITATIONS (live 2026-12-02: an armed admin's research question was declined as "not available / planned"
+// while study.run was in the same request). A capability whose text or fixed words state a LIMITATION that an armed
+// outside-budget domain lifts declares it: `yields: { to: <domain>, summary?: <exact substring of its summary>,
+// hints?: <exact substring of its hints> }`.
+//   • a REQUEST that carries an action of that domain (withOutsideBudget appended it) leaves those substrings out
+//     (liftYielded) — so the model never reads "NOT available" beside the action that does it;
+//   • the fast path never answers in the capability's fixed `__say` words while the domain's gate (registerDomainGate)
+//     reads armed (the wrap in registerCapability) — the model, offered the armed domain's actions, decides.
+// Gate off / domain not in the request: every byte is what it was. Keyed on the DOMAIN, never a capability name.
+// Rail: qa/capabilityRegression/studyLiveRouting.test.jsx.
+const DOMAIN_GATES = new Map()
+/** An outside-budget domain's armed gate (capabilities/study.js registers `study` → studyArmed). Returns unregister. */
+export function registerDomainGate(domain, fn) { DOMAIN_GATES.set(domain, fn); return () => DOMAIN_GATES.delete(domain) }
+/** True only when the domain's registered gate says exactly true; false with no gate or on any error. */
+export function domainArmed(domain) {
+  const fn = DOMAIN_GATES.get(domain)
+  try { return typeof fn === 'function' && fn() === true } catch { return false }
+}
+const without = (text, cut) => (typeof text === 'string' && typeof cut === 'string' && cut ? text.replace(cut, '') : text)
+/** A request manifest with every declared limitation whose domain the SAME request carries left out. */
+export function liftYielded(manifest) {
+  const domains = new Set((manifest || []).map(c => c?.domain))
+  return (manifest || []).map(c => {
+    const y = CAPS.get(c?.name)?.yields
+    if (!y || !domains.has(y.to)) return c
+    return { ...c, summary: without(c.summary, y.summary), hints: without(c.hints, y.hints) || null }
   })
 }
 

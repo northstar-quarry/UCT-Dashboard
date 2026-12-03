@@ -1,6 +1,7 @@
 // app/src/components/chart/ChartToolbar.jsx — TradingView-style horizontal drawing toolbar + settings panel
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useContext, forwardRef, useImperativeHandle, lazy, Suspense, Fragment } from 'react'
 import { createPortal } from 'react-dom'
+import { BoardVisibilityContext, whileBoardShown, boardHiddenNow } from './boardVisibility'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from './chartDefaults'
 import { keepIndicatorState } from './indicatorPreservation'
 import { legendModeOf, nextLegendMode } from './legendMode'
@@ -29,6 +30,7 @@ import UIcon from '../ui/UIcon'
 export const CHART_TOOLBAR_FOOTPRINT_PX = 30
 import IndicatorAlertPopover from './IndicatorAlertPopover'
 import IndicatorLibraryDialog from './IndicatorLibraryDialog'
+import IndicatorPalette from './IndicatorPalette'
 // ⛔⛔ LAZY, AND THE BUNDLE IS WHY. `BuilderSheet` pulls `PineBox`, which pulls
 // the Pine AND thinkScript translators — ~540KB of source between them, plus the
 // closed table. Imported statically here they landed in `ChartPane` (788KB / 250KB
@@ -49,7 +51,8 @@ import IndicatorLibraryDialog from './IndicatorLibraryDialog'
 // close-and-reopen exactly as before.
 const BuilderSheet = lazy(() => import('./builder/BuilderSheet'))
 // ⭐ P2 Track B — lazy for the same reason: it pulls the authoring engine.
-const CreateIndicatorPanel = lazy(() => import('./builder/studio/CreateIndicatorPanel'))
+// ⭐ (2026-12-01, ruling C+B+A) the rebuilt studio. ⚰️ The old panel (`builder/studio/CreateIndicatorPanel.jsx`) was deleted 2026-12-02.
+const CreateIndicatorPanel = lazy(() => import('./builder/studio/IndicatorStudio'))
 const SaveReceipt = lazy(() => import('./builder/studio/SaveReceipt'))
 import { mintScope, chartScope, createKey, editKey, draftWillRestore } from './builder/authoring/conversationSessions'
 import { seedFrom, sendSeedFrom } from './builder/agentSeams'
@@ -84,6 +87,7 @@ import Select from '../ui/Select'
 import Checkbox from '../ui/Checkbox'
 import { routeIndicatorAuthoring } from '../../agent/indicatorEntry'
 import { onFavoriteToolsChange, readFavoriteTools, toggledFavorites, writeFavoriteTools } from './drawToolFavorites'
+import { scriptOpenTarget, formulaEditorOpensStudio } from './builder/scriptDoors'
 
 // ─── SVG icon factory ────────────────────────────────────────────────────────
 const I = (children) => (
@@ -910,6 +914,7 @@ function FavoriteDrawingsMenu({ tools, hidden, favorites, onToggleHidden, onTogg
 function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos, onMove, colors, boundsRef }) {
   const favTools = favorites.map(id => tools.find(t => t.id === id)).filter(Boolean)
   const elRef = useRef(null)
+  const boardVis = useContext(BoardVisibilityContext)
   // Final fixed-screen coords (computed from the container rect in a layout effect
   // — never by reading refs during render, which isn't reactive). Null until first
   // measured, so we render the bar invisibly for one frame instead of at (0,0).
@@ -948,9 +953,39 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
       setBox({ left: cr.left + relX, top: cr.top + relY, relX, relY, maxX, maxY })
     }
     measure()
-    const bump = () => measure()
-    window.addEventListener('scroll', bump, true)
+    // ⚡ (2026-12-01, the owner's session: many panes, 1-2 s of lag while flipping) the bar re-measures ONLY when its chart
+    // can have moved, once per frame, and never while its layer is hidden. It listened to EVERY scroll in the page
+    // (capture) and read the container's rect at each one: a flip scrolls the list to its row, and every chart pane on the
+    // board, the double buffer's hidden ones included, forced a layout (and rendered its bar) for a scroll that moved
+    // none of them. A scroll counts when its target holds the chart (the page, an ancestor scroller); a hidden layer
+    // re-measures when it is shown.
+    let raf = 0
+    let owed = false
+    const hidden = () => boardHiddenNow(boardVis)
+    const schedule = () => {
+      if (hidden()) { owed = true; return }
+      if (raf) return
+      raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => { raf = 0; if (hidden()) { owed = true; return } measure() }) : 0
+      if (!raf) measure()
+    }
+    const onScroll = (e) => {
+      const t = e && e.target
+      const c = boundsRef?.current
+      if (c && t && t.nodeType === 1 && t !== document.documentElement && t !== document.body && typeof t.contains === 'function' && !t.contains(c)) return
+      schedule()
+    }
+    const bump = () => schedule()
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', bump)
+    // ⛔ (2026-12-01, owner: the bar "duplicated over and over" on one chart) the bar PORTALS to <body>, so the hidden
+    // layer's `visibility: hidden` / inert never reaches it: every kept board and every double-buffer shadow slot painted
+    // its own bar over the shown chart. The bar follows its layer itself, in the change's own task (a flip shows the
+    // shown slot's bar and hides the other's in the same frame).
+    const applyVis = () => { const el = elRef.current; if (el) el.style.visibility = hidden() ? 'hidden' : '' }
+    applyVis()
+    const unShown = boardVis && typeof boardVis.subscribe === 'function'
+      ? boardVis.subscribe(() => { applyVis(); if (owed && !hidden()) { owed = false; schedule() } })
+      : null
     let ro = null
     const cont = boundsRef?.current
     if (cont && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(bump); ro.observe(cont) }
@@ -975,12 +1010,14 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
       mo.observe(gridItem, { attributes: true, attributeFilter: ['style'] })
     }
     return () => {
-      window.removeEventListener('scroll', bump, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', bump)
+      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
+      if (unShown) unShown()
       if (ro) ro.disconnect()
       if (mo) mo.disconnect()
     }
-  }, [boundsRef, pos, favTools.length])
+  }, [boundsRef, pos, favTools.length, boardVis])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!favTools.length) return null
 
@@ -1085,16 +1122,27 @@ function barCloseText(periodSec, nowMs = Date.now()) {
   const rem = periodSec - (nowSec % periodSec)
   return `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`
 }
-function BarCloseCountdown({ periodSec }) {
+export function BarCloseCountdown({ periodSec }) {
   // (2026-11-29, zero shifts) the first value is in the FIRST render: it used to appear after the paint (a passive
   // effect's first tick), the span growing from nothing and moving the buttons after it
   const [countdown, setCountdown] = useState(() => barCloseText(periodSec))
+  // ⚡ (2026-12-01, rig pageswitch-away 46559305653: a kept board behind another page still re-rendered this every second)
+  // A CLOCK OF A HIDDEN BOARD DOES NOT TICK (boardVisibility: intervals and clocks stand down while hidden). Shown again,
+  // the first tick runs in a task of its own (never inside the show's or a flip's task), then every second as before.
+  const vis = useContext(BoardVisibilityContext)
   useEffect(() => {
     const tick = () => setCountdown(barCloseText(periodSec))
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [periodSec])
+    // the effect's own start ticks at once, as before; a start told by a SHOW ticks in a task of its own
+    let mounting = true
+    const stop = whileBoardShown(vis, () => {
+      const t0 = mounting ? null : setTimeout(tick, 0)
+      if (mounting) tick()
+      const id = setInterval(tick, 1000)
+      return () => { if (t0 != null) clearTimeout(t0); clearInterval(id) }
+    })
+    mounting = false
+    return stop
+  }, [periodSec, vis])
   if (!countdown) return null
   return (
     <span className={styles.countdown} title="Time until bar closes">
@@ -1221,8 +1269,15 @@ function ChartToolbar({
   // `meta.tour` (the library's `onFirstAdd`). The library closes first, so the
   // host's tour never opens under a sheet. Absent ⇒ the library reads no tour state.
   onIndicatorFirstAdd = null,
+  // ⭐ (2026-12-02) the Ctrl/Cmd+K palette's Edit on a row that is on the chart: the host's own settings door for ONE
+  // instance (StockChart's `handleChipSettings`, the legend chip's). Absent ⇒ the palette offers Remove only.
+  onOpenInstanceSettings = null,
 }, ref) {
   const [showColors, setShowColors] = useState(false)
+  // ⭐ (2026-12-02) THE SEARCH PALETTE (Ctrl/Cmd+K): one box over everything this chart can take (`IndicatorPalette`)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  // what the palette asked the library to open on (a UCT or a members' row: that list, with its name typed)
+  const [libraryInit, setLibraryInit] = useState(null)
   const [colorPanelPos, setColorPanelPos] = useState({ left: 0, top: 0 })
   // Toolbar collapse toggle — when true, everything but the toggle button hides so
   // the chart underneath is unobstructed; the toggle stays to bring it back.
@@ -1269,10 +1324,14 @@ function ChartToolbar({
   // ⭐ A SCRIPT Create Indicator's assistant wrote (`builder/authoring/scriptAnswer.js`): opened on
   // the script tab with this text in it, where it is checked, previewed and saved like a pasted one.
   const [builderPine, setBuilderPine] = useState(null)
+  // ⭐ (2026-12-02) Create Indicator's UNSAVED draft, opened in the editor (`initialDraft`: the formula of its main line).
+  // Held in state: the builder's `initialDraft` must keep one identity while it is open.
+  const [builderDraft, setBuilderDraft] = useState(null)
   const openBuilder = useCallback((mode = null, opts = null) => {
     setBuilderMode(typeof mode === 'string' ? mode : null)
     setBuilderDescription(opts && typeof opts.description === 'string' && opts.description.trim() ? opts.description : null)
     setBuilderPine(opts && typeof opts.pine === 'string' && opts.pine.trim() ? opts.pine : null)
+    setBuilderDraft(opts && opts.draft && typeof opts.draft.source === 'string' && opts.draft.source.trim() ? { source: opts.draft.source } : null)
     setBuilderEverOpened(true)
     setBuilderOpen(true)
   }, [])
@@ -1403,6 +1462,17 @@ function ChartToolbar({
     return true
   }
 
+  // ⭐ (2026-12-02) the palette's Actions tab: the authoring doors this toolbar already owns, by name
+  const canStudio = canModifyWithIntelligence && typeof onStudioPreview === 'function'
+  const paletteActions = useMemo(() => [
+    ...(canStudio ? [{ id: 'create', label: 'Create an indicator by describing it', line: 'Create Indicator: talk, and it draws on this chart',
+      run: () => { setBuilderOpen(false); setCreateSeed(null); setCreateSendSeed(false); setCreateEditRow(null); setCreateOpen(true) } }] : []),
+    { id: 'library', label: 'Browse all indicators', line: 'The Indicators library', run: () => { setLibraryInit(null); setLibraryOpen(true) } },
+    { id: 'formula', label: 'Write a formula', line: 'The formula editor', run: () => openBuilder('formula') },
+    { id: 'pine', label: 'Import a TradingView script', line: 'Paste a Pine script and draw it here', run: () => openBuilder('pine') },
+    { id: 'image', label: 'Build from a screenshot', line: 'A picture of an indicator', run: () => openBuilder('image') },
+  ], [canStudio, openBuilder])
+
   useImperativeHandle(ref, () => ({
     openSettings: () => {
       setShowColors(false)
@@ -1411,7 +1481,15 @@ function ChartToolbar({
     },
     openIndicatorLibrary: () => {
       if (!canManageIndicators) return false
+      setLibraryInit(null)
       setLibraryOpen(true)
+      return true
+    },
+    // ⭐ (2026-12-02) Ctrl/Cmd+K — the search palette. Refused (false) on a read-only chart, like the library.
+    openIndicatorPalette: () => {
+      if (!canManageIndicators) return false
+      setLibraryOpen(false)
+      setPaletteOpen(true)
       return true
     },
     // ⭐ THE FORMULA BUILDER'S THIRD OPENER, AND ON `/charts` ITS ONLY ONE.
@@ -1518,6 +1596,17 @@ function ChartToolbar({
       // translation as the member's own; its door is the script (`openUpgradeDoor`), the
       // same one the legend's "Updated accuracy available" row opens.
       if (scriptUpgradeHeld(row)) return openUpgradeDoor(row)
+      // ⭐⭐ (2026-12-02) A JAVASCRIPT INDICATOR HAS NO FORMULA TO EDIT: it opens where it is changed, by asking (the
+      // studio, as the working script), when the member has that door; else the builder says so, as before
+      if (formulaEditorOpensStudio(row, { canModify: canModifyWithIntelligence, hasStudio: typeof onStudioPreview === 'function' })) {
+        setLibraryOpen(false)
+        setBuilderOpen(false)
+        setCreateSeed(null)
+        setCreateSendSeed(false)
+        setCreateEditRow(row)
+        setCreateOpen(true)
+        return true
+      }
       setLibraryOpen(false)
       setCreateOpen(false)
       setBuilderEditRow(row)
@@ -2041,9 +2130,29 @@ function ChartToolbar({
             click that opened it. It also has to outlive the panel: Task 8's
             launcher opens it FROM the panel. */}
         {canManageIndicators && (
+          <IndicatorPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            settings={cs}
+            onChange={onUpdateSettings}
+            registry={engineRegistry}
+            sheetClassName={sheetClassName}
+            onOpenInstanceSettings={typeof onOpenInstanceSettings === 'function' ? onOpenInstanceSettings : null}
+            onCreateIndicator={canModifyWithIntelligence && typeof onStudioPreview === 'function'
+              ? (text) => { setLibraryOpen(false); setBuilderOpen(false); setCreateSeed(libraryDescribeSeed({ seed: text })); setCreateSendSeed(false); setCreateEditRow(null); setCreateOpen(true) }
+              : null}
+            onOpenLibrary={({ shelf = null, query = null } = {}) => { setLibraryInit({ shelf, query }); setLibraryOpen(true) }}
+            drawingTools={setActiveTool ? DRAW_TOOL_LIST : null}
+            onPickDrawingTool={setActiveTool ? (id) => setActiveTool(id) : null}
+            actions={paletteActions}
+          />
+        )}
+        {canManageIndicators && (
           <IndicatorLibraryDialog
             open={libraryOpen}
-            onClose={() => setLibraryOpen(false)}
+            onClose={() => { setLibraryOpen(false); setLibraryInit(null) }}
+            initialShelf={libraryInit ? libraryInit.shelf : null}
+            initialQuery={libraryInit ? libraryInit.query : null}
             settings={cs}
             onChange={onUpdateSettings}
             registry={engineRegistry}
@@ -2100,7 +2209,7 @@ function ChartToolbar({
           <Suspense fallback={null}>
           <BuilderSheet
             open={builderOpen}
-            onClose={() => { setBuilderOpen(false); setBuilderEditRow(null) }}
+            onClose={() => { setBuilderOpen(false); setBuilderEditRow(null); setBuilderDraft(null) }}
             /* ⭐ PHASE D TASK 16 — the same pair `IndicatorLibraryDialog` takes,
                and for the same reason: adding a formula to the chart is the same
                act as ticking one in the library, so it goes through the same
@@ -2120,7 +2229,7 @@ function ChartToolbar({
                over the indicator it had just added. Closing IS the confirmation
                here: the formula is already on the chart with its legend row,
                exactly as if it had been ticked in the indicator library. */
-            onSaved={() => { setBuilderOpen(false); setBuilderEditRow(null) }}
+            onSaved={() => { setBuilderOpen(false); setBuilderEditRow(null); setBuilderDraft(null) }}
             /* ⭐ PHASE D TASK 13 — the concierge's compute stage runs on the
                window the user sees. See the `bars` prop's declaration. */
             bars={bars}
@@ -2132,6 +2241,7 @@ function ChartToolbar({
             initialMode={builderMode}
             initialDescription={builderDescription}
             initialPine={builderPine}
+            initialDraft={builderDraft}
             /* ⭐ PHASE 4 — "Edit formula" from the legend / inspector / Your indicators */
             editRow={builderEditRow}
           />
@@ -2151,12 +2261,25 @@ function ChartToolbar({
               key={createEditRow ? `edit:${createEditRow.def_id}` : 'create'}
               editRow={createEditRow}
               onEditFormula={createEditRow ? () => { const r = createEditRow; setCreateOpen(false); setCreateEditRow(null); setBuilderEditRow(r); setBuilderMode(null); setBuilderEverOpened(true); setBuilderOpen(true) } : null}
+              /* ⭐ (2026-12-02) "Open in editor" on an UNSAVED draft: its formula opens in the one builder; the studio's
+                 conversation is kept (closing it keeps the draft) */
+              onOpenDraftInEditor={({ source }) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); setBuilderEditRow(null); openBuilder(null, { draft: { source } }) }}
               onClose={(res) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); if (res && res.receipt) setSaveReceipt(res.receipt) }}
               seed={createSeed}
               sendSeed={!!createSeed && createSendSeed}
               /* ⭐ a script answer is RUN on this chart before the dock says it runs (`builder/runsHere.js`) */
               engineChart={engineChart}
-              onOpenScript={({ pine }) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); setBuilderEditRow(null); openBuilder('pine', { pine }) }}
+              onOpenScript={({ pine, editRow: scriptRow = null }) => {
+                setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false)
+                // ⭐⭐ (2026-12-02) a saved Pine script changed by asking opens on the Pine tab as THAT indicator's next
+                // version (`BuilderSheet.openForEdit`, `editedScript`: the changed script in the box, saved as a revision)
+                const target = scriptOpenTarget({ pine, editRow: scriptRow })
+                if (target.kind === 'edit') {
+                  setBuilderEditRow(target.row); setBuilderMode(null); setBuilderEverOpened(true); setBuilderOpen(true)
+                  return
+                }
+                setBuilderEditRow(null); openBuilder('pine', { pine })
+              }}
               settings={cs}
               onChange={onUpdateSettings}
               sym={currentSym}

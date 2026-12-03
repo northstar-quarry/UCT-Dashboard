@@ -311,6 +311,23 @@ def _split_basis_is_one(sym: str, bars: list) -> bool:
     return not bars_sanitize.unadjusted_splits(bars, splits)
 
 
+def _bar_day(t) -> _dt.date:
+    """The date of a daily bar's `t`, EXACTLY as `datetime.strptime(str(t)[:10], "%Y-%m-%d").date()` reads it, fast.
+
+    ⭐ (2026-11-30) Measured on web's leader: ~5 pool threads at once inside `_strptime` from `_own_frame` /
+    `_massive_frame`, one parse per daily bar per name per warm pass, holding the GIL that member requests wait on.
+    `date.fromisoformat` is the C parser, taken ONLY for the exact `YYYY-MM-DD` shape (it also accepts forms strptime
+    refuses, e.g. `YYYYMMDD`); every other string goes through strptime, so the result, and the ValueError on a bad
+    one, are unchanged."""
+    s = str(t)[:10]
+    if (len(s) == 10 and s[4] == "-" and s[7] == "-" and s.isascii()
+            and s[:4].isdigit() and s[5:7].isdigit() and s[8:].isdigit()):
+        # The exact ASCII-digit shape only: inside the 10-character shape strptime also reads fullwidth digits
+        # ("２０２６-11-30") and a space-padded field ("2026-11- 3"), which fromisoformat refuses (review of #3463).
+        return _dt.date.fromisoformat(s)
+    return _dt.datetime.strptime(s, "%Y-%m-%d").date()
+
+
 def _own_frame(sym: str, since_iso: str) -> Optional[_Frame]:
     """Our daily bars since `since_iso` as a `_Frame`, or None when they cannot
     answer (rules 1-4 in the note above). Never raises."""
@@ -320,7 +337,7 @@ def _own_frame(sym: str, since_iso: str) -> Optional[_Frame]:
             return None
         dates, opens, closes = [], [], []
         for b in bars:
-            day = _dt.datetime.strptime(str(b.get("t"))[:10], "%Y-%m-%d").date()
+            day = _bar_day(b.get("t"))
             o, c = _positive(b.get("o")), _positive(b.get("c"))
             if o is None or c is None:
                 return None
@@ -352,7 +369,7 @@ def _massive_frame(sym: str, since_iso: str) -> Optional[_Frame]:
             return None
         dates, opens, closes = [], [], []
         for b in bars:
-            day = _dt.datetime.strptime(str(b.get("t"))[:10], "%Y-%m-%d").date()
+            day = _bar_day(b.get("t"))
             o, c = _positive(b.get("o")), _positive(b.get("c"))
             if o is None or c is None:
                 return None

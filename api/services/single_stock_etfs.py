@@ -206,6 +206,47 @@ def _copy_family(fam: dict) -> dict:
     return {**fam, "long": [dict(r) for r in fam["long"]], "short": [dict(r) for r in fam["short"]]}
 
 
+def _family_from(c, sym: str) -> dict:
+    """The family answer for `sym` from an open connection (the one query `lookup` and `read_family` share)."""
+    row = c.execute("SELECT underlying FROM etfs WHERE etf_ticker=?", (sym,)).fetchone()
+    underlying = row["underlying"] if row else sym
+    try:
+        rows = c.execute(
+            "SELECT * FROM etfs WHERE underlying=? "
+            "ORDER BY avg_dollar_vol DESC NULLS LAST, etf_ticker",
+            (underlying,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        rows = c.execute(
+            "SELECT * FROM etfs WHERE underlying=? "
+            "ORDER BY avg_dollar_vol IS NULL, avg_dollar_vol DESC, etf_ticker",
+            (underlying,),
+        ).fetchall()
+    if not rows:
+        return dict(_EMPTY_FAMILY)
+    longs = [_row_out(r) for r in rows if r["direction"] == "long"]
+    shorts = [_row_out(r) for r in rows if r["direction"] == "short"]
+    return {"underlying": underlying, "long": longs, "short": shorts,
+            "best_long": longs[0]["ticker"] if longs else None,
+            "best_short": shorts[0]["ticker"] if shorts else None}
+
+
+def read_family(symbol: str):
+    """The family read STRAIGHT FROM SQLite (read-only connection, no memory cache, no init, no self-heal), or None
+    when the store cannot be read. A web FOLLOWER answers with this: no `_LOOKUP_CACHE` to lag a rebuild that only
+    the leader's cache clear hears about, and nothing that could start a rebuild thread in a follower."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return _copy_family(_EMPTY_FAMILY)
+    try:
+        conn = sqlite3.connect(f"file:{_db_path()}?mode=ro", uri=True, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        with contextlib.closing(conn) as c:
+            return _copy_family(_family_from(c, sym))
+    except Exception:
+        return None
+
+
 def lookup(symbol: str) -> dict:
     sym = (symbol or "").strip().upper()
     if not sym:
@@ -216,29 +257,7 @@ def lookup(symbol: str) -> dict:
         return _copy_family(hit[1])
     _ensure_init()
     with contextlib.closing(_connect()) as c:
-        row = c.execute("SELECT underlying FROM etfs WHERE etf_ticker=?", (sym,)).fetchone()
-        underlying = row["underlying"] if row else sym
-        try:
-            rows = c.execute(
-                "SELECT * FROM etfs WHERE underlying=? "
-                "ORDER BY avg_dollar_vol DESC NULLS LAST, etf_ticker",
-                (underlying,),
-            ).fetchall()
-        except sqlite3.OperationalError:
-            # Fallback for SQLite < 3.30 that doesn't support NULLS LAST
-            rows = c.execute(
-                "SELECT * FROM etfs WHERE underlying=? "
-                "ORDER BY avg_dollar_vol IS NULL, avg_dollar_vol DESC, etf_ticker",
-                (underlying,),
-            ).fetchall()
-    if not rows:
-        out = dict(_EMPTY_FAMILY)
-    else:
-        longs = [_row_out(r) for r in rows if r["direction"] == "long"]
-        shorts = [_row_out(r) for r in rows if r["direction"] == "short"]
-        out = {"underlying": underlying, "long": longs, "short": shorts,
-               "best_long": longs[0]["ticker"] if longs else None,
-               "best_short": shorts[0]["ticker"] if shorts else None}
+        out = _family_from(c, sym)
     if len(_LOOKUP_CACHE) >= _LOOKUP_CACHE_MAX:
         _LOOKUP_CACHE.clear()   # bounded worst case; re-warms from SQLite in ~1ms
     _LOOKUP_CACHE[sym] = (now, out)

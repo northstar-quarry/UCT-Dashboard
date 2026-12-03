@@ -2,7 +2,7 @@
 // outside every step / unresolved), T2 (a claimed target its quote does not ground), T3 (unmapped multi-chart), the S4 remap
 // rules, disposition (propose → card) and the instant decline. Pure: fixture boards, no panel.
 import { describe, it, expect } from 'vitest'
-import { groundSpan, checkSteps, deriveSteps, segmentSpans } from './stepTargets'
+import { groundSpan, checkSteps, deriveSteps, segmentSpans, readerItems } from './stepTargets'
 
 const TWO = [{ ref: 'c0', label: 'Chart (NVDA)', symbol: 'NVDA', position: 'left' }, { ref: 'c1', label: 'Chart (AMD)', symbol: 'AMD', position: 'right' }]
 const FOUR = [
@@ -109,9 +109,20 @@ describe('T1 — every write on its own step’s chart', () => {
     const s2 = two(m, A, B); s2[0].ops = [tf('c1', 'W')]; s2[1].ops = [tf('c0', 'M')]
     expect(run(s2, { message: m }, TWO, { recheck: () => 'protected' }).hits.T1).toBe('card')
   })
+  it('exactly ONE reading, else a card: a crossed step whose words ground to TWO charts has two re-aims — no "Apply as I read it"', () => {
+    const m2 = 'make the SPY and QQQ charts weekly and switch the NVDA chart to monthly'
+    const steps = two(m2, 'make the SPY and QQQ charts weekly', 'switch the NVDA chart to monthly')
+    steps[0].ops = [tf('c2', 'W')]; steps[1].ops = [tf('c0', 'M')]          // crossed: each op on a chart the OTHER step names
+    const r = run(steps, { message: m2 }, FOUR)
+    expect(r.grounded.get('s1').map(t => t.ref)).toEqual(['c0', 'c1'])     // s1's weekly could go to SPY or to QQQ: two readings
+    expect(r.hits.T1).toBe('card')
+    expect(r.verdict.ask).toBeUndefined()
+    expect(r.verdict.card).toBeTruthy()
+  })
   it('propose: the ask becomes the card with per-step lines; an instant path declines (never a new question)', () => {
     const steps = two(m, A, B); steps[0].ops = [tf('c1', 'W')]; steps[1].ops = [tf('c0', 'M')]
     const p = run(steps, { message: m, disposition: 'propose' })
+    expect(p.verdict.ask).toBeUndefined()                         // a propose verdict never offers steps:apply
     expect(p.verdict.card.note).toContain('“make the NVDA chart weekly” → Chart (NVDA)')
     expect(run(steps, { message: m, instant: true }).verdict).toEqual({ decline: 'step-target' })
   })
@@ -271,5 +282,31 @@ describe('instant coverage', () => {
     expect(run(whole(m, [{ action: 'chart.read', target: 'x', args: {} }]), { message: m, instant: true, sel: 'c2' }, FOUR).hits.T1).toBeNull()
     const m1 = 'switch this to 1M'
     expect(run(whole(m1, [tf('c3', '1')]), { message: m1, instant: true, sel: 'c2' }, FOUR).hits.T1).toBe('card')   // the existing T1 (one clause: judged), not this rule
+  })
+})
+
+// fix A (11-30): the v2 instant reader's own per-clause items — the reader's clauses matched one to one, in order, to the typed
+// clause spans; anything that does not line up is no items (the reading is checked whole, as before)
+describe('readerItems — the instant reader\'s per-clause items (pure)', () => {
+  const m = 'switch NVDA to bars and change AMD to 1h'
+  const a = { action: 'chart.setType', target: 'c0', args: { type: 'bars' } }
+  const b = tf('c1', '60')
+  it('each reader clause → its typed span + exactly the ops the reader decided for it (never what was written)', () => {
+    const items = readerItems(m, ['switch NVDA to bars', 'change AMD to 1h'], [[a], [b]], { live: TWO })
+    expect(items).toEqual([{ span: span(m, 'switch NVDA to bars'), ops: [a] }, { span: span(m, 'change AMD to 1h'), ops: [b] }])
+    expect(items[0].ops[0]).toBe(a)                                 // the reader's own op objects (identity: the check maps by it)
+  })
+  it('T1 then judges each clause on its own chart: a crossed reading is caught, the ideal one is not', () => {
+    const steps = (ops) => readerItems(m, ['switch NVDA to bars', 'change AMD to 1h'], ops, { live: TWO }).map((it, i) => ({ id: `r${i + 1}`, spanSource: 'reader', ...it }))
+    expect(run(steps([[a], [b]]), { message: m, instant: true }).verdict.ok).toBe(true)
+    const crossed = run(steps([[{ ...a, target: 'c1' }], [tf('c0', '60')]]), { message: m, instant: true })
+    expect(crossed.hits.T1).toBe('ask')
+    expect(crossed.verdict).toEqual({ decline: 'step-target' })
+    expect(crossed.hits.T3).toBeNull()
+  })
+  it('no items: one clause, a count that does not match the typed clauses, or a clause naming a ticker its span does not', () => {
+    expect(readerItems('switch NVDA to bars', ['switch NVDA to bars'], [[a]], { live: TWO })).toBeNull()
+    expect(readerItems(m, ['switch NVDA to bars', 'change AMD to 1h', 'add rsi'], [[a], [b], []], { live: TWO })).toBeNull()
+    expect(readerItems(m, ['switch AMD to bars', 'change NVDA to 1h'], [[a], [b]], { live: TWO })).toBeNull()
   })
 })

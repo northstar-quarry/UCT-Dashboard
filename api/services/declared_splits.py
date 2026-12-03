@@ -112,13 +112,16 @@ def _default_gate():
 
 
 def _clean(splits) -> Splits:
+    """Valid `(iso, ratio)` PRICE splits (`bars_sanitize.price_split`): a memo row stored before 2026-12-01 can still
+    carry a spin-off, and it must not adjust a price either."""
+    from api.services.bars_sanitize import price_split
     out = []
     for item in splits or ():
         try:
             d, r = item[0], float(item[1])
         except (TypeError, ValueError, IndexError):
             continue
-        if d and r > 0:
+        if d and r > 0 and price_split(r):
             out.append((str(d)[:10], r))
     return out
 

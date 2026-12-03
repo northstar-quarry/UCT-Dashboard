@@ -1,0 +1,186 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Own-data follow-ups (2026-11-30): the privacy audit of every path that copies an indicator, chart or layout to another member or a public page (refused by name, or resolved to the viewer); the Create Indicator door's vocabulary for the member's own journal series and the I2 macro series, derived from their sources; and 'one of UCT's own indicators' said only of a registry indicator that is (H34). Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "PRIV-1",
+   "mutant": "a layout naming an own series is shared",
+   "file": "api/services/charts_layout_service.py",
+   "from": "    why = own_data_refusal(row)",
+   "to": "    why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "refused_by_name"
+  },
+  {
+   "id": "PRIV-2",
+   "mutant": "a layout link minted before it named an own series still opens",
+   "file": "api/services/charts_layout_service.py",
+   "from": "    why = own_data_refusal(out)",
+   "to": "    why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "refused_when_opened"
+  },
+  {
+   "id": "PRIV-3",
+   "mutant": "the layout refusal reads only the layout, not its colour groups",
+   "file": "api/services/charts_layout_service.py",
+   "from": "    reads = member_own_data.own_reads({\"layout\": (row or {}).get(\"layout\"), \"groups\": (row or {}).get(\"groups\")})",
+   "to": "    reads = member_own_data.own_reads({\"layout\": (row or {}).get(\"layout\")})",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "whole_document"
+  },
+  {
+   "id": "PRIV-4",
+   "mutant": "an admin prebuilt template naming an own series is saved for everyone",
+   "file": "api/routers/charts_layouts.py",
+   "from": "        why = svc.own_data_refusal({\"layout\": body.layout, \"groups\": body.groups})",
+   "to": "        why = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "prebuilt_template"
+  },
+  {
+   "id": "PRIV-5",
+   "mutant": "a pre-G14 library listing reading own data is offered on the library page",
+   "file": "api/services/user_definitions.py",
+   "from": "            _refuse_own_data(pinned)",
+   "to": "            pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "listing_made_before"
+  },
+  {
+   "id": "PRIV-6",
+   "mutant": "a public chart embed drawing the member's own indicators or series rides the vendor verdict alone",
+   "file": "api/services/journal_two/public_note_payload.py",
+   "from": "        if widget_id == \"chart\" and _draws_member_data(attrs):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "chart_embed"
+  },
+  {
+   "id": "PRIV-7",
+   "mutant": "a member's own vendor-keyed series name is not read as the member's own on a public chart",
+   "file": "api/services/journal_two/public_note_payload.py",
+   "from": "_MEMBER_DRAWN = re.compile(r'\"defId\"\\s*:\\s*\"u_|\"MY:|MY:[A-Z]', re.IGNORECASE)",
+   "to": "_MEMBER_DRAWN = re.compile(r'\"defId\"\\s*:\\s*\"u_|MY:OWN_', re.IGNORECASE)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "chart_embed"
+  },
+  {
+   "id": "PRIV-8",
+   "mutant": "own data is read for a fixed member, not the one asking",
+   "file": "api/services/member_series.py",
+   "from": "        return member_own_data.build_bars(str(user_id), t, tf, bars, now=now)",
+   "to": "        return member_own_data.build_bars(\"member-a\", t, tf, bars, now=now)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_own_data_privacy_paths.py",
+   "expectRed": "resolves_to_the_viewer"
+  },
+  {
+   "id": "DOOR-1",
+   "mutant": "the turn is never handed the member's own series",
+   "file": "api/services/definition_conversation.py",
+   "from": "    notes = {**notes, **own_data_turn_notes()}                      # ⭐⭐ G14: the member's own journal series",
+   "to": "    notes = notes",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
+   "expectRed": "real_turn"
+  },
+  {
+   "id": "DOOR-2",
+   "mutant": "the own-data list is a hand-written subset, not the catalogue",
+   "file": "api/services/member_own_data.py",
+   "from": "        ticker = (f\"MY:{AVG_R}_<SETUP>\" if name == \"OWN_AVG_R_SETUP\" else \"MY:OWN_WL_A50_<LIST>\" if name == WL_LIST",
+   "to": "        ticker = (f\"MY:{AVG_R}_<SETUP>\" if name == \"OWN_AVG_R_SETUP\" else \"MY:OWN_WL_A50_<LIST>\" if name == WL_LIST else \"MY:OWN_ENTRIES\" if name not in CHART_SCOPED and name != AVG_R and not name.startswith(\"OWN_WL\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
+   "expectRed": "new_own_series"
+  },
+  {
+   "id": "DOOR-3",
+   "mutant": "the macro list is every financial field, not the economic stores'",
+   "file": "api/services/definition_conversation.py",
+   "from": "    macro = {name for name, spec in fields.items() if isinstance(spec, Mapping) and spec.get(\"store\") in ECON_STORES}",
+   "to": "    macro = {name for name, spec in fields.items() if isinstance(spec, Mapping)}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
+   "expectRed": "macro_series_are"
+  },
+  {
+   "id": "DOOR-4",
+   "mutant": "the macro series reach only a turn whose words name them",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if macro:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
+   "expectRed": "macro_series_are"
+  },
+  {
+   "id": "DOOR-5",
+   "mutant": "an own read is admitted below a day",
+   "file": "api/services/definition_conversation.py",
+   "from": "                entry = {\"words\": f\"your own series {node['value']}\", \"charts\": [\"D\"]}",
+   "to": "                entry = {\"words\": f\"your own series {node['value']}\", \"charts\": [\"D\", \"W\", \"M\", \"5\"]}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
+   "expectRed": "refused_by_name_below_it"
+  },
+  {
+   "id": "DOOR-6",
+   "mutant": "the Pine lane is not told the formula-only data",
+   "file": "api/services/script_conversation.py",
+   "from": "    return (f\"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()} \"",
+   "to": "    return (f\"<member_request>{dc.escape_json(message)}</member_request>{on} \"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
+   "expectRed": "new_own_series"
+  },
+  {
+   "id": "DOOR-7",
+   "mutant": "the JS gate admits an own read on any chart",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "      if (!ownDaily && dataReadTimeframe(gateCtx && gateCtx.tf) !== 'D') {",
+   "to": "      if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/ownDataGate.test.js",
+   "expectRed": "daily"
+  },
+  {
+   "id": "DOOR-8",
+   "mutant": "an own read is read back as an unsayable ticker",
+   "file": "app/src/components/chart/engine/ast/sentence.js",
+   "from": "  if (OWN_DATA_READ_TICKER.test(ticker) && child && child.type === 'series' && child.name === 'close') {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/ownDataGate.test.js",
+   "expectRed": "daily chart"
+  },
+  {
+   "id": "H34-1",
+   "mutant": "every built-in is called UCT's own again",
+   "file": "api/services/named_indicators.py",
+   "from": "    return OWN_WORDS if isinstance(b, Mapping) and uct_own(b.get(\"indicator\")) else STANDARD_WORDS",
+   "to": "    return OWN_WORDS",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_built_in_uct_own_claim.py",
+   "expectRed": "dollar_volume"
+  },
+  {
+   "id": "H34-2",
+   "mutant": "an unreadable registry calls every built-in UCT's own",
+   "file": "api/services/named_indicators.py",
+   "from": "    return bool(row and row.get(\"uctOwn\") is True)",
+   "to": "    return bool(row) or not registry_rows()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_built_in_uct_own_claim.py",
+   "expectRed": "unreadable"
+  },
+  {
+   "id": "H34-3",
+   "mutant": "the read-back note calls every built-in UCT's own",
+   "file": "api/services/definition_conversation.py",
+   "from": "    theirs = [b[\"name\"] for b in built if named_indicators.uct_own(b.get(\"indicator\"))]",
+   "to": "    theirs = [b[\"name\"] for b in built]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_built_in_uct_own_claim.py",
+   "expectRed": "own_version"
+  },
+  {
+   "id": "H34-4",
+   "mutant": "a publisher's number is answered 'UCT has its own' for a standard built-in",
+   "file": "api/services/named_indicators.py",
+   "from": "    has = (f\"UCT has its own, {b['name']}\" if uct_own(b.get(\"indicator\"))",
+   "to": "    has = (f\"UCT has its own, {b['name']}\" if True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_built_in_uct_own_claim.py",
+   "expectRed": "dollar_volume"
+  }
+ ]
+}

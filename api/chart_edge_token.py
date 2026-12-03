@@ -109,9 +109,19 @@ QUOTES_COOKIE_PATH = "/api/stream/quotes"
 #: member without it is still served by the origin from the session (uncached), never refused.
 BARS_HISTORY_COOKIE_PATH = "/api/bars-history"
 
+#: ⭐ THE PER-SYMBOL REFERENCE READS (2026-12-01, the 500-member load test). Ticker meta, ticker IPO, chart markers,
+#: and research snapshot are member-independent answers the Worker
+#: (edge/bars-edge-router/reference.js) serves from a shared cache to an ENTITLED read; none of the paths above reaches
+#: them. Exactly these four paths. `REFERENCE_ROUTES` prefixes in reference.js must stay these paths + "/"
+#: (`tests/test_edge_reference_reads.py` reads both). Until a route exists the origin ignores the extra cookie, and a
+#: member without it is served by the origin from the session (uncached), never refused.
+REFERENCE_COOKIE_PATHS = ("/api/ticker-meta", "/api/ticker-ipo", "/api/chart/markers", "/api/research/snapshot")
+#: ⛔ `/api/single-stock-etfs` is deliberately absent (review of #3549, N1): its origin gate refuses `comped`, which the
+#: edge entitlement admits. It joins when the two gates are one predicate.
+
 #: Every path the entitlement cookie is issued AND revoked on (auth.py `_set_chart_edge_cookie`).
 COOKIE_PATHS = (COOKIE_PATH, HIST_COOKIE_PATH, STREAM_COOKIE_PATH, SEED_COOKIE_PATH, QUOTES_COOKIE_PATH,
-                BARS_HISTORY_COOKIE_PATH)
+                BARS_HISTORY_COOKIE_PATH) + REFERENCE_COOKIE_PATHS
 
 #: Entitlement class — WHO the bearer is, not what they may read.
 #:

@@ -43,6 +43,7 @@ const S = {
   group: { margin: '6px 0 2px', fontSize: 11, opacity: 0.7, textTransform: 'uppercase', letterSpacing: 0.5 },
   item: { display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, fontSize: 12.5, cursor: 'pointer', overflowWrap: 'anywhere' },
   note: { margin: '4px 0', fontSize: 11.5, opacity: 0.8 },
+  sub: { margin: '4px 0 0', fontSize: 12, fontWeight: 600, opacity: 0.9, overflowWrap: 'anywhere' },
 }
 
 /**
@@ -83,14 +84,20 @@ export default function IndicatorColumnsPicker({ value, onChange, className }) {
           {groups.map(([label, items]) => (items.length ? (
             <div key={label}>
               <div style={S.group}>{label}</div>
-              {items.map((c) => {
+              {items.map((c, i) => {
                 const on = chosen.includes(c.key)
                 const full = !on && chosen.length >= MAX_INDICATOR_COLUMNS
+                // a many-output indicator's outputs sit under its name once (the catalog's `indicator` / `output`)
+                const sub = c.output && c.indicator
+                const head = sub && (i === 0 || items[i - 1].indicator !== c.indicator || !items[i - 1].output)
                 return (
-                  <label key={c.key} style={S.item} data-indicator-option={c.key}>
-                    <Checkbox checked={on} disabled={full} onChange={() => toggle(c.key)} />
-                    <span>{c.label}</span>
-                  </label>
+                  <div key={c.key}>
+                    {head && <div style={S.sub} data-indicator-group={c.indicator}>{c.indicator}</div>}
+                    <label style={sub ? { ...S.item, paddingLeft: 12 } : S.item} data-indicator-option={c.key} title={c.label}>
+                      <Checkbox checked={on} disabled={full} onChange={() => toggle(c.key)} />
+                      <span>{sub ? c.output : c.label}</span>
+                    </label>
+                  </div>
                 )
               })}
             </div>

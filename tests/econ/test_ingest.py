@@ -480,8 +480,8 @@ def test_store_validators_roundtrip(tmp_path):
 
 def test_fed_validation_failed_payload_stores_no_validator_and_next_poll_is_full(tmp_path, monkeypatch):
     """fed_ddp commits its own validators after its identity checks. The payload
-    below PASSES those checks but FAILS the pipeline's validation (a held period's
-    value changed on a revision.type=none series). The release system's
+    below PASSES those checks but the pipeline HOLDS one of its periods (a stored
+    period's value changed on a revision.type=none series). The release system's
     DeferringHttp must drop the adapter's commit, so the next poll is a full GET
     (no If-None-Match) -- a stored ETag would make every later poll a 304 and
     the series could never recover."""
@@ -513,15 +513,19 @@ def test_fed_validation_failed_payload_stores_no_validator_and_next_poll_is_full
                       default_interval=0, max_retries=0, validator_store=ingest.StoreValidators(s))
     fa = fed_ddp.FedDdpAdapter()
     out = ingest.run_fetch(s, E, "latest", now, http, fa, entries=E, publish=False)
-    assert out.series["UST10Y"].status == "rejected", out.series["UST10Y"].reasons
+    # (econ/revisions-vintage) a changed period no longer refuses the payload: on a revision.type=none series it
+    # is HELD on its own (quarantine event) and the rest lands -- but a held period, like a rejected payload,
+    # must never arm a conditional GET
+    assert out.series["UST10Y"].status != "rejected", out.series["UST10Y"].reasons
+    assert [e["severity"] for e in s.validation_events("UST10Y")] == ["quarantine"]
     assert out.validators_committed == 0
     assert s.conn.execute("SELECT COUNT(*) FROM http_validator").fetchone()[0] == 0
-    assert s.get_state("UST10Y")["state"] == "VALIDATION_FAILED"
+    assert [v.value for v in s.versions("UST10Y", "2026-09-23")] == [9.99]   # the held value is never written
     # the next poll is a FULL request, not a conditional one -> never 304-stuck
     out2 = ingest.run_fetch(s, E, "latest", now + 300, http, fa, entries=E, publish=False)
     assert seen == [None, None]
-    assert out2.series["UST10Y"].status == "rejected"          # still refused (the store disagrees), not "not_modified"
-    assert s.latest_point("UST10Y").value is not None                  # last good data kept
+    assert out2.series["UST10Y"].status != "not_modified"     # re-offered and held again, never a 304
+    assert len(s.validation_events("UST10Y")) == 2
 
 
 def test_empty_series_in_a_conditional_payload_holds_validators(tmp_path, keyed):

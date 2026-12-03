@@ -58,7 +58,10 @@ export function toScanColumns(columns, keys, syms) {
       const cell = col ? (col.refused || (col.cells && col.cells[s])) : null
       cells[s] = cellView(cell)
     }
-    out[key] = { label, short: label.length > 14 ? `${label.slice(0, 13)}…` : label, width: 88, cells }
+    // the header's short label is the SERVER's (`indicator_columns.shorten`: cut at a word, never mid-word); this
+    // never cuts a label itself (it was `slice(0, 13)`: "ATR Extensio…")
+    const short = (col && typeof col.short === 'string' && col.short) || label
+    out[key] = { label, short, width: 88, cells }
   }
   return out
 }

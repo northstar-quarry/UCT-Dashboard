@@ -780,8 +780,16 @@ def test_holding_is_off_unless_a_budget_is_set(monkeypatch):
     ("GET", "/api/live-prices", False, False),
     ("GET", "/api/live/massive/recent", False, False),
     ("GET", "/api/bars/NVDA", False, False),
-    ("GET", "/api/bars-history/NVDA", False, False),
+    ("GET", "/api/bars", False, False),
+    ("GET", "/api/live-prices/batch", False, False),
     ("GET", "/api/health", False, False),
+    # ⛔ a PATH-SEGMENT boundary, never a bare startswith (2026-11-30: 12 of 47 deploy 502s were these, failing fast):
+    ("GET", "/api/bars-history/NVDA", False, True),
+    ("GET", "/api/barspack/manifest", False, True),
+    ("GET", "/api/barspack/2026-11-30/hot", False, True),
+    ("GET", "/api/bars-today-pack", False, True),
+    ("GET", "/api/healthz-like", False, True),
+    ("GET", "/api/livestream-ish", False, True),
 ])
 def test_only_a_read_with_no_body_outside_the_exempt_paths_may_be_held(method, path, has_body, want):
     assert front_app.may_hold(method, path, has_body) is want
@@ -908,10 +916,18 @@ def test_the_service_config_starts_this_app_with_no_disk_and_two_copies():
     ("POST", "/api/x", front_app.REPLAY_BODY_MAX + 1, False),
     ("POST", "/api/x", None, False),                       # chunked / unknown length: sent once
     ("POST", "/api/bars/NVDA", 10, False),                  # the exempt paths stay exempt
+    ("POST", "/api/barspack/manifest", 10, True),           # ...on a path-segment boundary only
     ("GET", "/api/auth/me", 0, False),                      # reads go by may_hold
 ])
 def test_which_writes_may_be_replayed(method, path, length, want):
     assert front_app.may_replay_write(method, path, length) is want
+
+
+def test_every_exempt_prefix_matches_itself_and_its_subpaths_but_never_a_longer_word():
+    for p in front_app.HOLD_EXEMPT_PREFIXES:
+        base = p.rstrip("/")
+        assert front_app.hold_exempt(base) and front_app.hold_exempt(base + "/x")
+        assert not front_app.hold_exempt(base + "x") and not front_app.hold_exempt(base + "-x")
 
 
 def test_a_write_whose_connect_failed_is_replayed_once_and_succeeds(dist, http, monkeypatch):

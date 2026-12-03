@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "E107 (2026-11-30), UCT gaps #6 and #7: earnings as events (the next scheduled report as a CURRENT value only, past reports one report at a time, the days since a report and the move across it derived on daily bars) and UCT data on a chart below a day (U-DAILY: inside a daily read, the last finished day). Every rule, broken once, must turn its rail red. (DOOR-3, 'the member's own series is admitted through the last finished day below a day', was retired by E1 item 4 on 2026-12-02: that admission is now the rule, railed by ci/mutants/e1-intraday-data-reads.json.)",
+ "mutants": [
+  {
+   "id": "NEXT-1",
+   "mutant": "a schedule older than a day is still served as today's",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if seen is None or now - seen > SCHEDULE_MAX_AGE_S or earn.get(\"state\") == \"unavailable\":",
+   "to": "    if seen is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "more than a day old"
+  },
+  {
+   "id": "NEXT-2",
+   "mutant": "a scheduled date that has passed is served as the next report",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if day < k:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "has passed"
+  },
+  {
+   "id": "NEXT-3",
+   "mutant": "the next report is carried onto later sessions (no longer in force for its own session only)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "             \"staleFrom\": _next_session(kf)}], None",
+   "to": "             \"staleFrom\": None}], None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "staleFrom"
+  },
+  {
+   "id": "NEXT-4",
+   "mutant": "the schedule is stored with the figures (it would be drawn on later bars from a stale copy)",
+   "file": "api/services/pine_financial.py",
+   "from": "        if spec.get(\"store\") in _uct().CURRENT_STORES:",
+   "to": "        if spec.get(\"store\") == \"current_levels\":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "UCT_NEXT_EARNINGS"
+  },
+  {
+   "id": "NEXT-5",
+   "mutant": "a past, unreported schedule row is kept as the next report",
+   "file": "api/services/pine_events.py",
+   "from": "            if day >= today and _num(r.get(\"revenueActual\")) is None:",
+   "to": "            if _num(r.get(\"revenueActual\")) is None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "scheduled"
+  },
+  {
+   "id": "PAST-1",
+   "mutant": "a report is known on its own date's session (the time of day is not held)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        t = _after_day(d)",
+   "to": "        t = _close_instant(d)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "knownFrom"
+  },
+  {
+   "id": "DOOR-1",
+   "mutant": "the door never reads a data read inside the last finished day as on a daily chart",
+   "file": "api/services/definition_conversation.py",
+   "from": "            daily = id(node) in in_daily",
+   "to": "            daily = False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "admitted_below_a_day"
+  },
+  {
+   "id": "DOOR-2",
+   "mutant": "the door admits a bare data read on a chart below a day (today's value, not yet final)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (\"D\" if daily else code) in entry[\"charts\"]:",
+   "to": "            if (\"D\" if below else code) in entry[\"charts\"]:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_financial_earnings_events.py",
+   "expectRed": "DID NOT RAISE"
+  },
+  {
+   "id": "JS-1",
+   "mutant": "a report lag counts one report short",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "    const src = j - lag >= 0 ? pts[j - lag] : null",
+   "to": "    const src = j - lag + 1 >= 0 ? pts[j - lag + 1] : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "one report at a time"
+  },
+  {
+   "id": "JS-2",
+   "mutant": "the move across a report is measured across a missing session",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "          if (x !== d && isTradingDay(x) && !days.includes(x)) whole = false",
+   "to": "          if (false) whole = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "missing day"
+  },
+  {
+   "id": "JS-3",
+   "mutant": "the days since a report count one day too many",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "    const d = day && typeof v === 'number' && Number.isFinite(v) ? Math.round(dayNum(day) - v) : NaN",
+   "to": "    const d = day && typeof v === 'number' && Number.isFinite(v) ? Math.round(dayNum(day) - v) + 1 : NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "days since the latest report"
+  },
+  {
+   "id": "JS-4",
+   "mutant": "a field derived on daily bars is served on a weekly chart",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "  if (Array.isArray(read.charts) && !read.charts.includes(tfCode)) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "weekly chart"
+  },
+  {
+   "id": "JS-5",
+   "mutant": "a report lag of a field not read one report at a time is served",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "  if (!refused && lag !== null && period === 'D' && !(reportLag !== null && lag <= reportLag)) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "parses only as DB1"
+  },
+  {
+   "id": "UD-1",
+   "mutant": "a data read inside the last finished day is decided on the intraday chart (refused there)",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "  const outside = isBelowADay(ctx.tf) ? symTickersOutsideDailyReads(def) : null",
+   "to": "  const outside = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "chart-level bind"
+  },
+  {
+   "id": "UD-2",
+   "mutant": "the daily frame is handed no data series",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "    Object.assign(symbols, placed.symbols)",
+   "to": "    void placed",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "10:00 bar"
+  },
+  {
+   "id": "UD-3",
+   "mutant": "a data read is fetched as bars for the daily frame",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "    for (const s of dailyReadSymbols(t)) if (!out.includes(s) && !isPlacedDataRead(s)) out.push(s)",
+   "to": "    for (const s of dailyReadSymbols(t)) if (!out.includes(s)) out.push(s)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "never fetched as bars"
+  },
+  {
+   "id": "UD-4",
+   "mutant": "the daily frame's data reads are placed at the chart's own timeframe",
+   "file": "app/src/components/chart/engine/otherSymbols.js",
+   "from": "    framed: false, tf: 'D', chartBars: dailyBars })",
+   "to": "    framed: false, tf: ctx && ctx.tf, chartBars: dailyBars })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "10:00 bar"
+  },
+  {
+   "id": "UD-5",
+   "mutant": "the patch gate never reads a data read inside the last finished day as on a daily chart",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "      const daily = !!inDaily && inDaily.has(n)",
+   "to": "      const daily = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
+   "expectRed": "patch gate admits"
+  }
+ ]
+}

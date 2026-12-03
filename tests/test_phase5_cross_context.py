@@ -88,6 +88,17 @@ def test_P5_the_python_lane_no_longer_computes_THROUGH_a_missing_other_symbol_ba
 
 # ═══ 2. the alert lane supplies another symbol ═════════════════════════════════
 
+#: ⭐⭐ (2026-11-30, gap #1) thirteen distinct tickers: one past the fetch budget (`maxOtherSymbols` = 12)
+THIRTEEN = ["SPY", "QQQ", "IWM", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC"]
+
+
+def _sum_of(tickers):
+    tree = sym(tickers[0])
+    for t in tickers[1:]:
+        tree = op("+", tree, sym(t))
+    return tree
+
+
 def _defn(tree, key="value"):
     return {"id": "u_00000000p501", "name": "p5", "version": 1, "meta": {"semantics": 2},
             "plots": [{"key": key, "style": "line"}],
@@ -133,7 +144,7 @@ def test_P5_alert_lane_class_share_is_read_under_the_stores_key(monkeypatch):
 
 @pytest.mark.parametrize("tree,code", [
     (op("/", CLOSE, sym("VIX")), aus.OTHER_SYMBOL_AMBIGUOUS),
-    (op("+", op("+", sym("SPY"), sym("QQQ")), sym("IWM")), aus.OTHER_SYMBOL_FAN_OUT),
+    (_sum_of(THIRTEEN), aus.OTHER_SYMBOL_FAN_OUT),
     (op("/", CLOSE, sym("SPY;DROP")), aus.OTHER_SYMBOL_UNSERVABLE),
 ], ids=["ambiguous", "fan-out", "unservable"])
 def test_P5_alert_lane_refuses_what_it_cannot_supply_BY_NAME(tree, code):
@@ -198,7 +209,7 @@ def test_P5_the_models_schema_offers_the_scope_wrappers_with_their_bounds(conv):
 
 @pytest.mark.parametrize("tree,gate", [
     (op(">", CLOSE, sym("VIX")), "unsupported:symbol-ambiguous"),
-    (op(">", op("+", sym("SPY"), sym("QQQ")), sym("IWM")), "unsupported:symbol-count"),
+    (op(">", _sum_of(THIRTEEN), sym("IWM")), "unsupported:symbol-count"),
 ], ids=["ambiguous", "fan-out"])
 def test_P5_the_scope_bounds_refuse_terminally_and_by_name(conv, model, tree, gate):
     client = model([emits(env(1, [{"op": "set_output_tree", "output": "value", "tree": tree}]))])
@@ -290,7 +301,8 @@ def test_P5_SPY_to_QQQ_is_an_authored_change(conv, model):
 
 @pytest.mark.parametrize("message,chart,gate", [
     ("Only when SPY's RSI is above 50", {"sym": "AAPL", "tf": "D"}, None),
-    ("use VIX", {"sym": "AAPL", "tf": "D"}, "unsupported:symbol-ambiguous"),
+    ("use XSP", {"sym": "AAPL", "tf": "D"}, "unsupported:symbol-ambiguous"),
+    ("use VIX", {"sym": "AAPL", "tf": "D"}, None),          # (2026-12-02: the CBOE:VIX read)
     ("use weekly RSI", {"sym": "AAPL", "tf": "D"}, None),
     ("Show the daily EMA 20 on this chart", {"sym": "AAPL", "tf": "5m"}, None),
     ("use the 1 minute bars", {"sym": "AAPL", "tf": "5m"}, "unsupported:other-timeframe"),
@@ -326,7 +338,8 @@ def test_P5_security_bounds_are_ONE_file_shared_with_the_browser():
     assert cp.cross_context() == CROSS
     from api.services import definition_conversation as dconv
     assert dconv.cross_context() == CROSS
-    assert CROSS["maxOtherSymbols"] == 2
+    # ⭐⭐ (2026-11-30, gap #1) 12: one indicator's fetch budget, the formula and JavaScript lanes alike
+    assert CROSS["maxOtherSymbols"] == 12
     assert CROSS["tfCodes"] == ["W", "M"] and CROSS["tfLiveCodes"] == ["W", "M"]
     assert "1" not in CROSS["calculationTimeframes"]
 

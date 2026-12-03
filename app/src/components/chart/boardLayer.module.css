@@ -1,13 +1,34 @@
-/* The keep-alive's LAYER primitive (boardLayer.js): a hidden layer is laid out exactly where the shown one is (the
-   positioned parent's padding box, its own padding the parent's), never painted, never hit; its canvases keep their
-   size. One definition for a kept board's slot and a chart slot. */
+/* The keep-alive's LAYER primitive (boardLayer.js).
+   A KEPT BOARD's hidden slot is `.boardSlotLayer` + `.boardSlotBox`: never painted, never hit, laid out where the shown
+   one is, contained. */
 .boardSlotLayer {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* `.boardSlotBox` is where a kept board's hidden slot lies: exactly where the shown one is (the positioned parent's
+   padding box, its own padding the parent's), its canvases keeping their size, nothing inside affecting the layout or
+   paint of anything outside. A chart slot's layers have their box from doubleBuffer.module.css `.layer`, shown or not.
+   ⛔ Never on a SHOWN chart layer: `contain: strict` makes it the containing block of the `position: fixed` tags and
+   menus a chart renders in place (the IPO tag, the drawing text editor and menu, the keyboard help) and clips them. */
+.boardSlotBox {
   position: absolute;
   inset: 0;
   padding: inherit;
   box-sizing: border-box;
+  contain: strict;
+}
+
+/* A DOUBLE-BUFFERED CHART SLOT's hidden layer (boardLayerProps keepLayout): the one class a flip toggles, on both
+   layers, in the frame that shows every arrow press. NON-INHERITED properties only: a clip restyles the layer element,
+   an inherited property (visibility, pointer-events) restyles its whole subtree, 1,504-2,834 elements a press (cloud
+   rig run 46749700741). Clipped to nothing, the layer paints nothing and is hit by nothing; it keeps its box.
+   ⛔ Never add an inherited property here (railed: boardLayer.flipOnly.test.jsx). */
+.slotLayerHidden {
+  clip-path: inset(50%);
+}
+/* ...and THE REST (boardLayer.js useLayerRest): in idle time, never in a flip, the hidden layer also leaves find-in-page.
+   ⛔ Only ever compounded with the hidden class: a layer shown again must be visible whatever the attribute says. */
+.slotLayerHidden[data-layer-rest] {
   visibility: hidden;
   pointer-events: none;
-  /* nothing inside affects the layout or paint of anything outside */
-  contain: strict;
 }

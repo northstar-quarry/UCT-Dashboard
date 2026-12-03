@@ -129,6 +129,7 @@
   "drawing.setProps": "drawings",
   "drawing.setFibLevels": "drawings",
   "drawing.setAlert": "alerts",
+  "drawing.duplicateTo": "drawings",
   "drawing.duplicate": "drawingOps",
   "drawing.setPositionAlerts": "drawingOps",
   "drawing.setActiveBoard": "drawingBoards",
@@ -1123,7 +1124,8 @@
     "drawing.clear",
     "drawing.setAnchors",
     "drawing.setProps",
-    "drawing.setFibLevels"
+    "drawing.setFibLevels",
+    "drawing.duplicateTo"
    ],
    "routing": {
     "version": 1,
@@ -1681,6 +1683,7 @@
     "drawing.setProps",
     "drawing.setFibLevels",
     "drawing.setAlert",
+    "drawing.duplicateTo",
     "drawing.duplicate",
     "drawing.setPositionAlerts",
     "drawing.setActiveBoard",

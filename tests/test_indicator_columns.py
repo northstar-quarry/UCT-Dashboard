@@ -97,7 +97,7 @@ def test_a_members_sma_shows_the_mean_of_the_last_three_closed_closes(store):
     cell = out[key]["cells"]["AAPL"]
     # closes are 100 + i: the last three closed are 197, 198, 199
     assert cell == {"state": ic.STATE_VALUE, "value": pytest.approx(198.0, abs=1e-9), "t": DAYS[99].isoformat()}
-    assert out[key]["label"] == "CM"
+    assert out[key]["label"] == "Col me"
 
 
 def test_a_forming_bar_is_never_read(store):
@@ -235,7 +235,7 @@ def test_the_http_door_serves_the_catalog_and_the_cells(store, monkeypatch):
     client = TestClient(app)
     cat = client.get("/api/user-definitions/columns/catalog").json()["columns"]
     key = f"ind:{row['def_id']}.value"
-    assert {"key": key, "label": "CM", "group": "Your indicators"} in cat
+    assert any(c["key"] == key and c["label"] == "Col me" and c["group"] == "Your indicators" for c in cat)
     assert any(c["key"] == "ind:h:rsi" and c["group"] == "UCT indicators" for c in cat)
     got = client.post("/api/user-definitions/columns", json={"keys": [key], "syms": ["AAPL"]}).json()
     assert got["columns"][key]["cells"]["AAPL"]["value"] == pytest.approx(198.0)

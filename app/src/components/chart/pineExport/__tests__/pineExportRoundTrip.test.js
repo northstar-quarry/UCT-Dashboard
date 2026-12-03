@@ -116,6 +116,9 @@ const HOUSE_REFUSED = {
   highest_volume_day_52_weeks: 'the marker\'s value label',
   avwap_highest_volume_60: '`cum`',
   swing_anchored_vwaps: '`pivothigh`',
+  // ⭐ (2026-11-30) starter L20's table, and starter L14, a JavaScript document (no Pine form at all)
+  eps_sales_growth_4q: 'the drawing program (labels, tables, lines)',
+  flat_base_box: 'the indicator',
 }
 /** The house indicators a PARTIAL export draws (each left-out part listed in its header). */
 const HOUSE_PARTIAL = ['previous_week_high_low', 'highest_volume_day_52_weeks']

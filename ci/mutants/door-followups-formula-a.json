@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(review of #3800, 2026-12-03) the Create Indicator door's formula-lane follow-ups, part 1: the stop side read past words about the member, a supertrend / SAR / accum2 flip held (item 1), and an event said after its window or watched by the member (item 2). Every rule, broken once, must turn its rail red (tests/test_door_followups_formula_dec3.py).",
+ "mutants": [
+  {
+   "id": "FF-1",
+   "mutant": "a member who trades longs and shorts reads as a flip ask",
+   "file": "api/services/door_member_spec.py",
+   "from": "    r\"\\bI\\s+(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do)\\s+(?:both\\s+)?\"",
+   "to": "    r\"\\bNEVERMATCH\\s+(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do)\\s+(?:both\\s+)?\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
+   "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
+  },
+  {
+   "id": "FF-2",
+   "mutant": "the short side the member handles themselves still counts as a side",
+   "file": "api/services/door_member_spec.py",
+   "from": "    r\"|\\b(?:the\\s+|my\\s+)?(?:longs?|shorts?)(?:[\\s-]+side)?\\s+I\\s+",
+   "to": "    r\"|\\bNEVERMATCH(?:the\\s+|my\\s+)?(?:longs?|shorts?)(?:[\\s-]+side)?\\s+I\\s+",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
+   "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
+  },
+  {
+   "id": "FF-3",
+   "mutant": "\"I handle the long side myself\" still counts as a side",
+   "file": "api/services/door_member_spec.py",
+   "from": "    r\"|\\bI(?:['’]ll|\\s+will|\\s+can)?\\s+\" + _SELF_VERB",
+   "to": "    r\"|\\bNEVERMATCH(?:['’]ll|\\s+will|\\s+can)?\\s+\" + _SELF_VERB",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_the_short_mirror_for_my_short\"",
+   "expectRed": "test_ITEM1_the_short_mirror_for_my_short"
+  },
+  {
+   "id": "FF-4",
+   "mutant": "\"for my long\" is no side",
+   "file": "api/services/door_member_spec.py",
+   "from": "        r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|\"",
+   "to": "        r\"\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
+   "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
+  },
+  {
+   "id": "FF-5",
+   "mutant": "\"for my long-term ...\" reads as a side",
+   "file": "api/services/door_member_spec.py",
+   "from": "r\"\\bfor\\s+my\\s+long(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|\"",
+   "to": "r\"\\bfor\\s+my\\s+long(?![\\s\\S]*\\bshorts?\\b)|\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
+   "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
+  },
+  {
+   "id": "FF-6",
+   "mutant": "a restart on its own side does not answer \"reverses on a close\"",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):",
+   "to": "    if _WEAK_FLIP_ASK.search(text):",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_side_said_beside_words_about_the_member\"",
+   "expectRed": "test_ITEM1_a_side_said_beside_words_about_the_member"
+  },
+  {
+   "id": "FF-7",
+   "mutant": "a restart on the OTHER side answers \"reverses on a close\" too",
+   "file": "api/services/door_member_spec.py",
+   "from": "_OWN_SIDE_RESTART[sides[0]].search(text)",
+   "to": "any(rx.search(text) for rx in _OWN_SIDE_RESTART.values())",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
+   "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
+  },
+  {
+   "id": "FF-8",
+   "mutant": "an accum2..4 running value is never read for a flip",
+   "file": "api/services/door_member_spec.py",
+   "from": "        if k and len(args) == 2 + 2 * k:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_flip_written_as_an_accum2\"",
+   "expectRed": "test_ITEM1_a_flip_written_as_an_accum2"
+  },
+  {
+   "id": "FF-9",
+   "mutant": "an accum2..4 state is not read as the running value's own earlier value",
+   "file": "api/services/door_member_spec.py",
+   "from": "        return {**node, \"name\": \"self\"}",
+   "to": "        return node",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_flip_written_as_an_accum2\"",
+   "expectRed": "test_ITEM1_a_flip_written_as_an_accum2"
+  },
+  {
+   "id": "FF-10",
+   "mutant": "a supertrend / SAR flip is never held",
+   "file": "api/services/definition_conversation.py",
+   "from": "        why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)\n",
+   "to": "        why = door_member_spec.flip_reason(tree, side)\n",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_flip_written_as_a_supertrend\"",
+   "expectRed": "test_ITEM1_a_flip_written_as_a_supertrend"
+  },
+  {
+   "id": "FF-11",
+   "mutant": "a supertrend the member named is held",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _FLIP_CALL_NAMED.search(str(message or \"\")):\n        return None\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_a_named_gated_or_tested\"",
+   "expectRed": "test_ITEM1_CONTROL_a_named_gated_or_tested"
+  },
+  {
+   "id": "FF-12",
+   "mutant": "a supertrend shown on one side of its direction is held",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if gated:\n        return None\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_a_named_gated_or_tested\"",
+   "expectRed": "test_ITEM1_CONTROL_a_named_gated_or_tested"
+  },
+  {
+   "id": "FF-13",
+   "mutant": "a supertrend only compared with is read as the drawn level",
+   "file": "api/services/door_member_spec.py",
+   "from": "        elif (n.get(\"type\") == \"op\" and n.get(\"name\") in _LEVEL_OPS) or (",
+   "to": "        elif (n.get(\"type\") == \"op\") or (",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_a_named_gated_or_tested\"",
+   "expectRed": "test_ITEM1_CONTROL_a_named_gated_or_tested"
+  },
+  {
+   "id": "FF-14",
+   "mutant": "a supertrend inside arithmetic is not the drawn level",
+   "file": "api/services/door_member_spec.py",
+   "from": "_LEVEL_OPS = frozenset({\"+\", \"-\", \"*\", \"/\", \"u-\"})",
+   "to": "_LEVEL_OPS = frozenset()",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_a_flip_written_as_a_supertrend\"",
+   "expectRed": "test_ITEM1_a_flip_written_as_a_supertrend"
+  },
+  {
+   "id": "FF-15",
+   "mutant": "a window word BEFORE a past event is not read",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                               or _EVENT_WINDOW_BEFORE.search(clause[:m.start()])):",
+   "to": "                                               or False):",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_state_asked_for_after_an_event\"",
+   "expectRed": "test_ITEM2_a_state_asked_for_after_an_event"
+  },
+  {
+   "id": "FF-16",
+   "mutant": "\"the bar after it crossed\" reads as a window",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"(?<!\\bbar )(?<!\\bday )(?<!\\bcandle )\\b(?:after|since|once)",
+   "to": "    r\"\\b(?:after|since|once)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_an_event_asked_for\"",
+   "expectRed": "test_ITEM2_CONTROL_an_event_asked_for"
+  },
+  {
+   "id": "FF-17",
+   "mutant": "an event the member watches for themselves is read as an ask",
+   "file": "api/services/definition_conversation.py",
+   "from": "    text = _EVENT_SELF_WATCHED.sub(\" \", message) if isinstance(message, str) else \"\"",
+   "to": "    text = message if isinstance(message, str) else \"\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_an_event_the_member_watches\"",
+   "expectRed": "test_ITEM2_an_event_the_member_watches"
+  },
+  {
+   "id": "FF-18",
+   "mutant": "a negated self-watch (\"I can't watch it myself\") blanks the event",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"\\bI(?:['’]ll|\\s+will|\\s+can|['’]m\\s+going\\s+to|\\s+am\\s+going\\s+to)?\\s+(?:watch|track|spot|look|catch|\"",
+   "to": "    r\"\\bI\\b[^.;!?\\n]*?(?:watch|track|spot|look|catch|\"",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_an_event_the_build\"",
+   "expectRed": "test_ITEM2_CONTROL_an_event_the_build"
+  }
+ ]
+}

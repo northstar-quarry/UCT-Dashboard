@@ -47,6 +47,12 @@ MAX_WORKERS = 8
 #: so 2 GB is ~2-6x margin. In a 32 GB container: 1 + (32768 - 26624) // 2048 = 4 processes at most.
 LEADER_RESERVE_MB = int(os.environ.get("WEB_LEADER_RESERVE_MB", "26624") or 26624)
 FOLLOWER_BUDGET_MB = int(os.environ.get("WEB_FOLLOWER_BUDGET_MB", "2048") or 2048)
+#: The jobs process (api/jobs_main.py), charged only while WEB_JOBS_MOVED moves a task (jobs_split.moved()). Measured
+#: 2026-11-30 (Windows, the stage 2 modules): 48 MB working set after its imports, 86 MB peak through one conviction
+#: board over a 15,376-row day (the board's rows are the only part that scales: ~1.3 KB a row, so a 200,000-row day
+#: is ~270 MB) plus the OIC market scan (streams rows; holds per-underlying sums, a few MB). 1 GB is ~3x the largest
+#: day estimated. Its own `[mem] ... role=jobs` line (every 60 s) is the measurement to read once it is on.
+JOBS_BUDGET_MB = int(os.environ.get("WEB_JOBS_BUDGET_MB", "1024") or 1024)
 #: The leader's loopback-only port: the follower hand-off (the same app, lifespan off).
 LEADER_PORT = int(os.environ.get("WEB_LEADER_PORT", "18998") or 18998)
 
@@ -105,8 +111,14 @@ def memory_ceiling() -> int:
         return MAX_WORKERS
     if FOLLOWER_BUDGET_MB <= 0:
         return 1
-    spare_mb = (lim >> 20) - LEADER_RESERVE_MB
+    spare_mb = (lim >> 20) - LEADER_RESERVE_MB - jobs_budget_mb()
     return max(1, min(MAX_WORKERS, 1 + spare_mb // FOLLOWER_BUDGET_MB))
+
+
+def jobs_budget_mb() -> int:
+    """What the jobs process is charged against the container: JOBS_BUDGET_MB while it runs, else 0."""
+    from api.services import jobs_split
+    return JOBS_BUDGET_MB if jobs_split.moved() else 0
 
 
 #: ⛔⛔ THE HARD GATE (review of #3344, blocker). Several processes are safe only when ALL of it is in the tree: the
@@ -290,6 +302,9 @@ def maintenance_on(now: Optional[float] = None) -> bool:
 # the app sees it.
 
 TOKEN_HEADER = b"x-web-leader-token"
+#: The scope key `LoopbackTokenGate` sets on a request that arrived on the leader's loopback port WITH the current
+#: token, i.e. a follower's hand-off and never a member's own connection (members reach only the public socket).
+LOOPBACK_SCOPE_KEY = "uct.web_loopback"
 _token_cache: dict = {}
 
 
@@ -353,7 +368,7 @@ class LoopbackTokenGate:
                                     (b"content-length", str(len(body)).encode())]})
             await send({"type": "http.response.body", "body": body, "more_body": False})
             return
-        await self.app(dict(scope, headers=rest), receive, send)
+        await self.app(dict(scope, headers=rest, **{LOOPBACK_SCOPE_KEY: True}), receive, send)
 
 
 # ── the leader's loopback port ──────────────────────────────────────────────────────────────────────────────
@@ -574,4 +589,7 @@ def start_follower_memwatch(every_s: float = 60.0) -> None:
             except Exception:                              # noqa: BLE001
                 pass
             time.sleep(every_s)
-    threading.Thread(target=_loop, daemon=True, name="web-follower-memwatch").start()
+    # bars-api's import graph reaches this module (the spawn census, tests/test_bars_spawns_leave_serving_cpu.py):
+    # the callable leaves the serving CPU first, a no-op wherever the pin is off (every web process).
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="web-follower-memwatch").start()

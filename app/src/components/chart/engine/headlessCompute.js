@@ -79,7 +79,14 @@
 //                       keyed as the chart fetches them (`otherSymbols.js::fetchableOtherSymbols`), at the
 //                       timeframe the chart fetches them at: `tf`'s own, except a key `heldFetchOf` holds at
 //                       another (SP:SPX and the RS seed on a weekly chart: their DAILY rows, RS RATING L11)
+//   financial           ⭐ (2026-11-30, starter L20) the chart symbol's company-filings document, the answer of
+//                       `/api/pine/financial/<symbol>` (`pine_financial.read`), filed as the chart files it
+//                       (`ctx.secondary` under `FINANCIAL_KEY`, `financialSupply.js`), so a formula reading filing
+//                       figures (`EV-F…`) is computed on it, placed and lagged exactly as on the chart
+//                       (`otherSymbols.js::financialDecision`). Absent, such a read is refused by name, as the
+//                       chart refuses it while the document has not landed.
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
+import { FINANCIAL_KEY } from './pineFinancial.js'
 import {
   astLaneColumns, astPlotKey, columnErrors, otherSymbolReport, lowerTfReport, chartClockReport, withheldBarsReport,
   RUNTIME_ERROR_GUARD,
@@ -144,7 +151,9 @@ function contextOf(def, opts) {
     historyFromListing: opts.historyFromListing === true,
     newestBarIsForming: opts.newestBarIsForming === true,
   }
-  const secondary = supplyOf(def, opts.otherBars, isObj(opts.inputs) ? opts.inputs : {}, opts.tf)
+  let secondary = supplyOf(def, opts.otherBars, isObj(opts.inputs) ? opts.inputs : {}, opts.tf)
+  // (the decision reads the document's own `symbol` against the chart's, `otherSymbols.js::financialDecision`)
+  if (isObj(opts.financial)) (secondary = secondary || new Map()).set(FINANCIAL_KEY, { status: 'available', financial: opts.financial })
   if (secondary) ctx.secondary = secondary
   return ctx
 }

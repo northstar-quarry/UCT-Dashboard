@@ -42,6 +42,11 @@ export const TIME_ZONES = [
 const _TZ_IDS = new Set(TIME_ZONES.map((z) => z[0]))
 export const RIGHT_MARGIN_MIN = 0
 export const RIGHT_MARGIN_MAX = 30
+// Top / bottom margin (owner 12-01, TC2000 parity): the empty space above the highest visible candle and below the
+// lowest, in PERCENT of the price pane. Absent = auto (the host's own headroom). Stored, so it survives every symbol,
+// timeframe and layout switch: the drag handles on the price axis write it, a double-click on a handle clears it.
+export const VERT_MARGIN_MIN = 0
+export const VERT_MARGIN_MAX = 45
 
 const intIn = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null)
 
@@ -90,6 +95,21 @@ export function gridOptionsFor(cs, color) {
 /** The member's right margin in bars, or null = auto (the host's own padding). */
 export function rightMarginOf(cs) { return intIn(cs?.scaleTime?.rightMargin, RIGHT_MARGIN_MIN, RIGHT_MARGIN_MAX) }
 
+/** The member's top margin in percent of the price pane, or null = auto. */
+export function topMarginOf(cs) { return intIn(cs?.scaleTime?.topMargin, VERT_MARGIN_MIN, VERT_MARGIN_MAX) }
+
+/** The member's bottom margin in percent of the price pane, or null = auto. */
+export function bottomMarginOf(cs) { return intIn(cs?.scaleTime?.bottomMargin, VERT_MARGIN_MIN, VERT_MARGIN_MAX) }
+
+/** The member's margin-arrow color (owner 12-02), `#rrggbb` lower-case, or null = Auto (an ink derived from the canvas,
+ *  marginArrowInk.js). Anything else (a name, short hex, alpha hex, a number) reads Auto. */
+const HEX6 = /^#[0-9a-f]{6}$/i
+export function marginHandleColorOf(cs) { return handleColorIn(cs?.scaleTime?.handleColor) }
+function handleColorIn(v) { return typeof v === 'string' && HEX6.test(v) ? v.toLowerCase() : null }
+
+/** A percent margin as a lightweight-charts scaleMargins fraction, or null when auto. */
+export const marginFraction = (pct) => (pct == null ? null : pct / 100)
+
 /** The member's price decimals (0–4), or null = auto. */
 export function priceDecimalsOf(cs) { return intIn(cs?.scaleTime?.priceDecimals, 0, 4) }
 
@@ -118,6 +138,12 @@ export function sanitizeScaleTime(raw) {
   const out = {}
   const rm = intIn(raw.rightMargin, RIGHT_MARGIN_MIN, RIGHT_MARGIN_MAX)
   if (rm != null) out.rightMargin = rm
+  const tm = intIn(raw.topMargin, VERT_MARGIN_MIN, VERT_MARGIN_MAX)
+  if (tm != null) out.topMargin = tm
+  const bm = intIn(raw.bottomMargin, VERT_MARGIN_MIN, VERT_MARGIN_MAX)
+  if (bm != null) out.bottomMargin = bm
+  const hc = handleColorIn(raw.handleColor)
+  if (hc != null) out.handleColor = hc
   const pd = intIn(raw.priceDecimals, 0, 4)
   if (pd != null) out.priceDecimals = pd
   if (raw.timeFormat === '24') out.timeFormat = '24'

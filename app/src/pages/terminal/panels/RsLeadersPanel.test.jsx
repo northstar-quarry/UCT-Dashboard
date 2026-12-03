@@ -51,7 +51,7 @@ describe('RSL panel', () => {
     expect(run).toHaveBeenCalledWith('$NVDA')
     expect(publishRows).toHaveBeenLastCalledWith(['$NVDA', '$AMD', '$XYZ'])
     expect(screen.getByTestId('terminal-rsl-method').textContent).toContain('top 3 of 3 names')
-    expect(jsonFetcher).toHaveBeenCalledWith(RS_URL)
+    expect(jsonFetcher.mock.calls[0][0]).toBe(RS_URL)
   })
 
   it('sorts within the leaderboard and resets to rank order', async () => {
@@ -125,5 +125,33 @@ describe('RSL Columns menu (polish pass 3)', () => {
   it('the stock cannot be hidden; a hidden column leaves the header and every row and survives a remount', async () => {
     await proveColumnsMenu({ mount: async (saved) => { jsonFetcher.mockResolvedValue(RANKS); renderPanel({ saved }) }, prefix: 'terminal-rsl', tableId: 'terminal-rsl-table',
       required: 'sym', hide: 'score', hideLabel: 'Score', sortClick: 'terminal-rsl-sort-rank', expectView: { sort: { key: 'rank', dir: 'desc' }, cols: { hidden: ['score'] } } })
+  })
+})
+
+// ── 2026-11-30: the ranking says when it was computed (X-RS-As-Of) and the panel says so when it is old ──────────
+import { rsAsOfNote, RS_STALE_S } from './RsLeadersPanel'
+
+describe('RSL: as of', () => {
+  it('says nothing for a fresh or unknown ranking, and the time for an old one', () => {
+    const now = Date.UTC(2026, 11, 1, 15, 0, 0)
+    expect(rsAsOfNote(null, now)).toBeNull()
+    expect(rsAsOfNote(now / 1000 - RS_STALE_S + 5, now)).toBeNull()
+    const note = rsAsOfNote(now / 1000 - 3600, now)
+    expect(note).toMatch(/^Ranks as of .* ET: a newer ranking is being computed\.$/)
+  })
+
+  it('reads the header and shows the note only when the ranking is older than 15 minutes', async () => {
+    const serve = (ageS) => jsonFetcher.mockImplementation((url, init) => {
+      init?.onHeaders?.(new Headers({ 'X-RS-As-Of': String(Math.floor(Date.now() / 1000) - ageS) }))
+      return Promise.resolve(RANKS)
+    })
+    serve(3600)
+    renderPanel()
+    expect(await screen.findByTestId('terminal-rsl-as-of')).toHaveTextContent(/Ranks as of .* ET/)
+    cleanup()
+    serve(60)
+    renderPanel()
+    await screen.findByTestId('terminal-rsl-table')
+    expect(screen.queryByTestId('terminal-rsl-as-of')).toBeNull()
   })
 })

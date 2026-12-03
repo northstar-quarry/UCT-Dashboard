@@ -29,7 +29,11 @@ RULED = [
     ("VWAP's bands are the volume-weighted deviation of price around VWAP since its anchor", "VWAP bands"),
     ("a regression channel's bands are the deviation of price around the regression line", "regression channel"),
     ("say so (unsupported) and offer the line itself", "the decline"),
-    ("UCT's built-in Session VWAP in the Indicators list draws them (its Std dev bands setting)", "where the bands are"),
+    # 2026-12-02 (variety set dev V042): VWAP's bands ARE a formula since e95's vwapAnchorDev; the decline is the
+    # regression channel's alone
+    ("a formula here HOLDS them", "VWAP bands are built"),
+    ("vwapAnchorDev(p, a, volume)", "VWAP bands: the deviation since the same anchor"),
+    ("a is sessionfirst for a session VWAP", "VWAP bands: the session anchor"),
     ('"More than X" and "above X" are STRICT (>); "at least X" and "X or more" are >=', "the boundary"),
     ('"Volume above average" with no length named is volume above its 50-bar simple average', "the house average"),
     ("MARK EVERY BAR the condition is true on", "no unasked first-in-N"),
@@ -162,18 +166,17 @@ def test_the_tight_closes_default_is_the_screeners_own_number():
 
 # ═══ 3. a name whose published form only a script holds ═════════════════════════════
 
-def test_schaff_is_refused_by_name_with_the_way_forward(conv):
+def test_schaff_is_a_checked_formula_now_and_is_built_by_name(conv):
+    """(2026-11-30) The Schaff Trend Cycle was held for a script ("two stochastic stages"); both stages are written as
+    a formula now (each %D a 3-bar exponential average, no running value) and value-checked against the published
+    recursion (tests/test_named_indicators_values.py). Named, it is handed to the assistant as THAT formula."""
     from api.services import named_indicators as ni
     e = ni.entry("schaff_trend_cycle")
-    assert e is not None and ni.needs_script(e) == "its published form has two stochastic stages"
-    assert e not in ni.entries(), "a held name has no formula"
+    assert e is not None and ni.needs_script(e) is None and e in ni.entries() and ni.passes(e)
     for words in ("Add the Schaff Trend Cycle", "schaff trend cycle 23 50 10", "plot the schaff trend cycle indicator"):
         u = conv.understand_turn(words, CHART)
-        assert u["refusal"] is not None, words
-        assert u["refusal"]["gate"] == conv.NAMED_UNCHECKED_GATE, words
-        assert u["refusal"]["reason"].startswith(
-            "Schaff Trend Cycle needs the script builder: its published form has two stochastic stages."), words
-        assert u["held"] == ["schaff_trend_cycle"]
+        assert u["refusal"] is None, words
+        assert [n["id"] for n in u["named"]] == ["schaff_trend_cycle"], words
     # ⛔ the WHOLE name only: a bare "schaff" is part of other names and is not this entry
     assert set(e["aliases"]) == {"schaff trend cycle", "schaff trend cycle indicator"}
     assert (conv.understand_turn("plot schaff", CHART).get("held") or []) == []
@@ -211,7 +214,7 @@ def test_a_name_that_needs_the_script_builder_has_a_value_checked_recipe_behind_
                                            / "supportLoop" / "assistantRecipes.json").read_text(encoding="utf-8"))["recipes"]
               if r.get("served") is True}
     names = [e for e in ni.held_names() if ni.needs_script(e)]
-    assert {e["id"] for e in names} == {"schaff_trend_cycle", "heikin_ashi"}
+    assert {e["id"] for e in names} == {"heikin_ashi"}
     for e in names:
         firsts = set()
         for spelled in [e["name"]] + list(e["aliases"]):
@@ -244,8 +247,7 @@ def test_with_the_script_lane_open_the_name_goes_to_a_script_and_closed_it_does_
                                       authoring=None, snippets=None, chart=CHART, cap_usd=1.0, calls=[], trace=trace,
                                       admin=True, accepts=["script"], script_refusal=None, cancelled=None)
 
-    assert run(["schaff_trend_cycle"]) == scripted and len(made) == 1
     assert run(["heikin_ashi"]) == scripted and len(made) == 1
     assert run(["ttm_squeeze"]) == refused and made == []                  # held, and a formula's to describe
     assert run([]) == refused and made == []
-    assert run(["schaff_trend_cycle"], lane=False) == refused and made == []
+    assert run(["heikin_ashi"], lane=False) == refused and made == []

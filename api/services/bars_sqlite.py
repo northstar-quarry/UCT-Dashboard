@@ -21,6 +21,40 @@ from api.services import bg_lane as _bg_lane
 
 _logger = logging.getLogger(__name__)
 
+
+#: A store write longer than this logs its phases (`[bars-write-phases]`).
+WRITE_PHASES_LOG_MS = float(os.environ.get("BARS_WRITE_PHASES_LOG_MS", "1000") or 1000)
+
+
+class WritePhases:
+    """Times the phases of one store write and logs them when the whole took longer than WRITE_PHASES_LOG_MS.
+
+    ⭐ WHY (2026-12-01, fresh bars-api pod 17:41:45-17:42:09Z): `bars_live_store.save_checkpoint` held the write lock
+    24,086 ms for ONE row and a live push 25,695 ms, while the boot pre-read had already paused 39 s for the writer.
+    `begin`/`insert` long = SQLite waiting on its own lock or reading cold pages; `commit` long = the volume's fsync.
+    Observation only: nothing here changes what is written or when. Logged after the lock is released by the caller
+    when possible; a log line never blocks a writer for long (stdout)."""
+
+    def __init__(self, what: str, clock=time.perf_counter):
+        self._what, self._clock = what, clock
+        self._t0 = self._last = clock()
+        self._parts: list = []
+
+    def mark(self, name: str) -> None:
+        now = self._clock()
+        self._parts.append((name, now - self._last))
+        self._last = now
+
+    def done(self) -> None:
+        try:
+            total = (self._last - self._t0) * 1000.0
+            if total < WRITE_PHASES_LOG_MS:
+                return
+            _logger.warning("[bars-write-phases] %s total=%dms %s", self._what, total,
+                            " ".join(f"{n}={d * 1000.0:.0f}ms" for n, d in self._parts))
+        except Exception:  # noqa: BLE001 - observation only
+            pass
+
 _DB_PATH = os.path.join(os.environ.get("DATA_DIR", "/data"), "bars.db")
 _local = threading.local()
 
@@ -50,6 +84,8 @@ _RECOVERY_COOLDOWN_SECONDS = 60.0
 # by the leader. One process: a plain lock, exactly as before.
 from api.services import bars_api_roles as _roles  # noqa: E402 - stdlib-only module, no import cycle
 _WRITE_LOCK = _roles.LeaderOnlyLock("store write", watch_ms=float(os.environ.get("BARS_WRITE_LOCK_WATCH_MS", "500")))
+#: Bytes a WAL file is truncated back to after a checkpoint resets it (PRAGMA journal_size_limit).
+_JOURNAL_SIZE_LIMIT = int(os.environ.get("BARS_JOURNAL_SIZE_LIMIT", str(64 << 20)))
 
 #: Held by whoever REPLACES bars.db wholesale (snapshot install, clustered adoption)
 #: across the rename + `bump_db_epoch`, and by any long-lived connection that is not
@@ -241,6 +277,18 @@ def _conn() -> sqlite3.Connection:
         # than private RSS. 256 MB cap keeps the mapped window bounded on the pod.
         c.execute("PRAGMA mmap_size=268435456")
         c.execute("PRAGMA temp_store=MEMORY")
+        # The WAL FILE shrinks back to 64 MB after a burst (2026-11-30: 118-157 MB high-water files on bars-api, every
+        # frame long since checkpointed). Size only: when and how often SQLite checkpoints is unchanged.
+        c.execute(f"PRAGMA journal_size_limit={_JOURNAL_SIZE_LIMIT}")
+        # (2026-12-01, flag, default OFF) a writer's COMMIT stops running SQLite's automatic WAL checkpoint.
+        # #3610 measured commit=1,360-2,222 ms on every put_bars_many inside the store write lock (bars-api 19:09-19:11Z);
+        # in WAL + synchronous=NORMAL a commit does not fsync, but the commit that grows the WAL past
+        # wal_autocheckpoint (1000 pages) checkpoints it in place. bars_wal_checkpointer already does that work off the
+        # write path (PASSIVE / 20 s, TRUNCATE past its high-water mark), so with BARS_SQLITE_AUTOCHECKPOINT_OFF=1 the
+        # writers leave it there. Never while that checkpointer is disabled: the WAL must always have one.
+        if (os.environ.get("BARS_SQLITE_AUTOCHECKPOINT_OFF", "0") == "1"
+                and os.environ.get("BARS_WAL_CHECKPOINT_ENABLED", "1") == "1"):
+            c.execute("PRAGMA wal_autocheckpoint=0")
         if _multiprocess_tier():
             # ⛔ Several processes on one file (review of #2962, H1). A connection still on a REPLACED file shares
             # the -wal/-shm NAMES with the new one; closing it as "the last connection" of its (old) inode would
@@ -929,6 +977,53 @@ def _rollback_quietly(c) -> None:
             _rolled_back(c)
     except Exception:                                    # noqa: BLE001
         pass
+
+
+def _fold_history(acc: dict, hist: dict, kinds: dict) -> None:
+    """Fold one slice's history change into `acc` (put_bars' `history_acc`): the oldest changed key per series, and
+    the kind "rewrite" if any slice rewrote held history, else "additive"."""
+    acc["hist"] = _min_merge(acc.get("hist") or {}, hist or {})
+    k = acc.setdefault("kinds", {})
+    for key, kind in (kinds or {}).items():
+        k[key] = "rewrite" if "rewrite" in (k.get(key), kind) else kind
+
+
+def bump_history_once(acc: dict) -> int:
+    """The ONE history bump for a write that went in slices (put_bars' `history_acc`): every series whose slices
+    changed held history gets `history_rev` moved once, `history_changed_from` = the oldest key over all slices,
+    `history_changed_since` = what this store served before the FIRST slice's bump (none of the slices moved it),
+    and the slices' combined kind. Its own write transaction. Returns how many series it bumped."""
+    hist = acc.get("hist") or {}
+    if not hist:
+        _clear_bump_marker(acc)
+        return 0
+    keys = sorted(hist)
+    with _WRITE_LOCK:
+        c = _conn()
+        if c.in_transaction:
+            c.commit()
+            _committed(c)
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            bump_series_revs(c, keys, history=True, changed_from=hist, change_kind=acc.get("kinds") or {})
+            _stamp_txn(c, keys)
+            c.commit()
+            _committed(c)
+        except BaseException:
+            c.rollback()
+            _rolled_back(c)
+            raise
+    acc["hist"], acc["kinds"] = {}, {}
+    _clear_bump_marker(acc)
+    return len(keys)
+
+
+def _clear_bump_marker(acc: dict) -> None:
+    """The write's pending-bump marker (rth_write_budget, review of #3461 N1) goes only once its bump is committed."""
+    marker = acc.pop("marker", None)
+    if marker is not None:
+        from api.services import rth_write_budget
+        rth_write_budget.clear_pending_bump(*marker)
 
 
 def _min_merge(*ds) -> dict:
@@ -1875,6 +1970,56 @@ def prune_before(tickers, tf: str, before_ts: int, *, chunk: int = 100) -> int:
             _committed(c)
             total += cur.rowcount
     return total
+
+
+def retain_before(ticker: str, tf: str, before_ts: int, *, max_rows: int = 20000, lock_warn_ms: float = 250.0) -> dict:
+    """A RETENTION trim (bars-api's own 1m retention, `bars_live_store` RETAIN1; review of #3595, 2 and 6): delete
+    `ticker`'s `tf` rows older than `before_ts`, at most `max_rows` per write transaction (oldest first, so every
+    transaction is itself a prefix trim), each holding the write lock only for its own chunk (a hold over
+    `lock_warn_ms` is logged).
+
+    ⭐ SEALS ARE KEPT WHEN THE TRIM IS ENTIRELY BELOW THEM. `prune_before` bumps with `deleted=True`, which NULLs
+    `sealed_through` / `verified_through` and moves `proof_floor` (every proof of the series invalid), so a trimmed
+    series would have to be re-proven by a provider read before its tail is served as sealed again. A prefix trim
+    that leaves every row at or above `before_ts` untouched changes nothing those proofs vouch for when they reach
+    at or past `before_ts`: such a series gets a HISTORY bump only (rev and history_rev move, history_changed_from
+    NULL so a holder re-reads, proofs kept). A series whose seal or verified mark is BELOW `before_ts` (its proven
+    rows are among those deleted) is bumped as a delete, exactly as `prune_before`.
+    {rows, chunks, kept_seals, max_hold_ms}."""
+    import logging as _lg
+    tk, tfu, cut = str(ticker).upper(), str(tf), int(before_ts)
+    out = {"rows": 0, "chunks": 0, "kept_seals": None, "max_hold_ms": 0.0}
+    step = max(1, int(max_rows))
+    while True:
+        t0 = time.perf_counter()
+        with _WRITE_LOCK:
+            c = _conn()
+            nth = c.execute("SELECT ts FROM ohlcv WHERE ticker=? AND tf=? AND ts<? ORDER BY ts LIMIT 1 OFFSET ?",
+                            (tk, tfu, cut, step)).fetchone()
+            bound = cut if nth is None else int(nth[0])     # this chunk: rows below `bound` (at most `step` of them)
+            cur = c.execute("DELETE FROM ohlcv WHERE ticker=? AND tf=? AND ts<?", (tk, tfu, bound))
+            n = int(cur.rowcount or 0)
+            if n:
+                m = c.execute("SELECT sealed_through, verified_through FROM series_meta WHERE ticker=? AND tf=?",
+                              (tk, tfu)).fetchone()
+                proven = [x for x in (m or ()) if x is not None]
+                keep = all(float(x) >= cut for x in proven)
+                if keep:
+                    bump_series_revs(c, [(tk, tfu)], history=True, changed_from=None)
+                else:
+                    bump_series_revs(c, [(tk, tfu)], deleted=True, deleted_from=None)
+                out["kept_seals"] = keep if out["kept_seals"] is None else (out["kept_seals"] and keep)
+            c.commit()
+            _committed(c)
+        held = (time.perf_counter() - t0) * 1000.0
+        out["max_hold_ms"] = max(out["max_hold_ms"], round(held, 1))
+        if held > lock_warn_ms:
+            _lg.getLogger(__name__).warning("[bars] retain_before %s tf=%s: %d rows held the write lock %.0f ms",
+                                            tk, tfu, n, held)
+        out["rows"] += n
+        out["chunks"] += 1 if n else 0
+        if nth is None or not n:
+            return out
 
 
 def iter_tickers(conn: sqlite3.Connection):
@@ -3895,12 +4040,16 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     for attempt in range(3):
         c, began = None, False
         try:
+            _ph = WritePhases(f"put_bars_many tf={tf} rows={len(rows) + len(snapped_rows)}")
             with _WRITE_LOCK:
+                _ph.mark("lock")
                 c = _conn()
                 began = _begin_immediate(c)              # the judgement and the write: one transaction
+                _ph.mark("begin")
                 _kinds: dict = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
+                _ph.mark("hist")
                 c.executemany(
                     "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                     rows,
@@ -3910,10 +4059,14 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                         "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
                         snapped_rows,
                     )
+                _ph.mark("insert")
                 bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
                                  history=_hist, changed_from=_hist, change_kind=_kinds)
+                _ph.mark("bump")
                 c.commit()
                 _committed(c)
+                _ph.mark("commit")
+            _ph.done()
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
             return len(rows) + len(snapped_rows)
         except sqlite3.OperationalError as e:
@@ -4066,7 +4219,7 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
 
 
 def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
-             on_conflict: str = "replace", checked_at: float | None = None) -> int:
+             on_conflict: str = "replace", checked_at: float | None = None, history_acc: dict | None = None) -> int:
     """Upsert bars.  date_tf=True means bar["t"] is 'YYYY-MM-DD' → YYYYMMDD int.
 
     ``on_conflict``: "replace" (default — INSERT OR REPLACE, the authoritative
@@ -4086,15 +4239,20 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
 
     An ``AddOnlyBar`` in a replacing write is written ADD-ONLY (its own INSERT OR IGNORE
     write): it may fill a date the store lacks, never replace a row the store holds.
+
+    ``history_acc`` (2026-11-30, a write split into slices): this write bumps the series' ``rev`` only and folds what
+    its history bump WOULD have been into the dict; the caller makes ONE history bump for all its slices with
+    ``bump_history_once``. Per-slice bumps would each move ``history_changed_since``, so a client one fill behind
+    would lose its additive claim after the second slice and take a full re-read.
     """
     if not bars:
         return 0
     if on_conflict != "ignore" and any(isinstance(b, AddOnlyBar) for b in bars):
         plain = [b for b in bars if not isinstance(b, AddOnlyBar)]
         add = [b for b in bars if isinstance(b, AddOnlyBar)]
-        n = put_bars(ticker, tf, plain, date_tf, on_conflict, checked_at) if plain else 0
+        n = put_bars(ticker, tf, plain, date_tf, on_conflict, checked_at, history_acc) if plain else 0
         held = _held_keys(ticker, tf, add, date_tf)
-        n += put_bars(ticker, tf, add, date_tf, "ignore", checked_at)
+        n += put_bars(ticker, tf, add, date_tf, "ignore", checked_at, history_acc)
         _note_unjoined(ticker, tf, add, date_tf, held)
         return n
     ticker = ticker.upper()
@@ -4146,7 +4304,11 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                         snapped_rows,
                     )
                 if c.total_changes != _changes0:
-                    bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist, change_kind=_kinds)
+                    if history_acc is None:
+                        bump_series_revs(c, [(ticker, tf)], history=_hist, changed_from=_hist, change_kind=_kinds)
+                    else:
+                        bump_series_revs(c, [(ticker, tf)])        # rev only: the caller bumps history ONCE
+                        _fold_history(history_acc, _hist, _kinds)
                 c.commit()
                 _committed(c)
             _track(((ticker, tf),))

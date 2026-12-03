@@ -40,7 +40,7 @@ DEFAULT_HOT = ("SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "NVDA", "AMZN", "META
                "NFLX", "PLTR", "SMH", "XLK", "XLF", "COIN", "MSTR")
 
 STATE = {"done": not WARM_ENABLED, "skipped": None if WARM_ENABLED else "disabled", "tickers": 0, "pairs": 0,
-         "rows": 0, "served": 0, "seconds": None, "source": None}
+         "rows": 0, "served": 0, "seconds": None, "source": None, "writer_waits": 0, "writer_wait_s": 0.0}
 _lock = threading.Lock()
 
 
@@ -49,6 +49,23 @@ _lock = threading.Lock()
 #: threads (0.5 ms switch interval) and full speed would make a first paint in the first ~45 s up to ~2x slower.
 WARM_YIELD_S = 0.02
 WARM_YIELD_SOLO_S = 0.003
+
+
+#: ⭐ THE PRE-READ YIELDS TO THE STORE'S WRITER (2026-12-01, measured on production). At 15:44Z, on the fresh pod, the
+#: first live pushes held the store write lock 29-32 s (`slow push: 40220ms rows=4546 m1=14800`) while this pass read
+#: 1.54M rows in 51 s; same-size pushes on the old pod at 15:39-15:43 held it 1.5-4 s, and member reads' tail repairs
+#: waited up to 30.8 s behind it (`waited 30832ms for bars_fetch._local_tail_repair`). The pass and the writer share a
+#: volume capped at 3,000 IOPS. So before each ticker the pass waits, in WRITER_POLL_S steps, while the write lock is
+#: held (inside its budget: a writer that never lets go still ends it). `writer_waits`/`writer_wait_s` say how often.
+WRITER_POLL_S = 0.05
+
+
+def _writer_busy() -> bool:
+    try:
+        from api.services import bars_sqlite
+        return bool(bars_sqlite._WRITE_LOCK.locked())
+    except Exception:  # noqa: BLE001 - observation only: an unreadable lock never stops the pass
+        return False
 
 
 def _yield_s() -> float:
@@ -149,6 +166,11 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic,
                     STATE["skipped"] = "budget %.0f s reached in tfs %s after %d of %d tickers" % (
                         WARM_BUDGET_S, "/".join(tf for tf, _ in tfs), i, len(tickers))
                     return STATE
+                while _writer_busy() and clock() < deadline:
+                    w0 = clock()
+                    time.sleep(WRITER_POLL_S)
+                    STATE["writer_waits"] += 1
+                    STATE["writer_wait_s"] = round(STATE["writer_wait_s"] + (clock() - w0), 2)
                 for tf, n in tfs:
                     try:
                         rows = read_newest(t, tf, n)
@@ -168,8 +190,10 @@ def run(install_thread: Optional[threading.Thread] = None, clock=time.monotonic,
     finally:
         STATE["seconds"] = round(clock() - t0, 2)
         STATE["done"] = True
-        _log.info("[bars-api] boot warm-up done in %.1f s: %d tickers (%s), %d pairs, %d rows, %d served%s",
+        _log.info("[bars-api] boot warm-up done in %.1f s: %d tickers (%s), %d pairs, %d rows, %d served, "
+                  "%d writer waits %.1f s%s",
                   STATE["seconds"], STATE["tickers"], STATE["source"], STATE["pairs"], STATE["rows"], STATE["served"],
+                  STATE["writer_waits"], STATE["writer_wait_s"],
                   (" (%s)" % STATE["skipped"]) if STATE["skipped"] else "")
 
 
@@ -200,4 +224,4 @@ def start_hotset_persist(every_s: float = 300.0) -> None:
 def _reset_for_tests(enabled: bool = True) -> None:
     STATE.clear()
     STATE.update({"done": not enabled, "skipped": None, "tickers": 0, "pairs": 0, "rows": 0, "served": 0,
-                  "seconds": None, "source": None})
+                  "seconds": None, "source": None, "writer_waits": 0, "writer_wait_s": 0.0})

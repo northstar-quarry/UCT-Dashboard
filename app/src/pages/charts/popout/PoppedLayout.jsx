@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PopoutWindow from './PopoutWindow'
 import PopoutShell from './PopoutShell'
+import { WorkspaceContext, useWorkspace } from '../WorkspaceContext'
 
 /**
  * A whole workspace board living in its own window.
@@ -18,6 +19,17 @@ import PopoutShell from './PopoutShell'
  */
 export default function PoppedLayout({ theme, title, windowName = '', initialWidgets, onClose, onBlocked, onWidgetsChange, renderGrid, computeRowHeight, initialRowHeight, merged = false }) {
   const [widgets, setWidgets] = useState(initialWidgets)
+  // ⛔ (review of #3669, N1) this board's widgets are ITS OWN state, not the main board's layout: the main board's
+  // queue of timeframe presses (tfPressQueue.js) patches the main layout by chart id, so a press made here would never
+  // be stored here, and could land in a main-board chart of the same id. No queue in here: a press writes at once
+  // through this board's own `onOptsChange`, as every press did before the queue.
+  const ws = useWorkspace()
+  const ownWs = useMemo(() => {
+    const out = {}
+    Object.defineProperties(out, Object.getOwnPropertyDescriptors(ws || {}))
+    Object.defineProperty(out, 'pressChartTf', { value: null, enumerable: true, configurable: true, writable: true })
+    return out
+  }, [ws])
 
   // This board is viewport-locked to ITS window, not the one it came from, so it
   // measures its own body. Without this a board dragged onto a taller monitor
@@ -127,7 +139,9 @@ export default function PoppedLayout({ theme, title, windowName = '', initialWid
       onBlocked={handleBlocked}
     >
       <PopoutShell theme={theme} bodyRef={setBodyEl} merged={merged}>
-        {renderGrid(widgets, handlers, rowHeight, gridWidth)}
+        <WorkspaceContext.Provider value={ownWs}>
+          {renderGrid(widgets, handlers, rowHeight, gridWidth)}
+        </WorkspaceContext.Provider>
       </PopoutShell>
     </PopoutWindow>
   )

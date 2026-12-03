@@ -15,7 +15,7 @@ import CATALOG from './pineDataCatalog.json'
 import COMMITTED from './ast/formulaDataReads.json'
 import COMMITTED_UCT from './ast/formulaDataReadsUct.json'
 import { EVENT_FIELDS } from './pineEvents.js'
-import { FINANCIAL_TIMEFRAMES, financialReadOf } from './pineFinancial.js'
+import { FINANCIAL_TIMEFRAMES, financialReadOf, financialOtherSymbolServed } from './pineFinancial.js'
 import { BREADTH_SPELLINGS, BREADTH_DAILY_WITNESS } from './pineBreadth.js'
 import { eventRowOf, eventRowServes } from './otherSymbols.js'
 import { FORMULA_DATA_READS } from './ast/parse.js'
@@ -24,6 +24,10 @@ const FILE = path.resolve(process.cwd(), 'src/components/chart/engine/ast/formul
 const FIN_WORDS = {
   TOTAL_REVENUE: 'revenue', EARNINGS_PER_SHARE_DILUTED: 'diluted earnings per share', TOTAL_EQUITY: "shareholders' equity",
   TOTAL_SHARES_OUTSTANDING: 'shares outstanding', FREE_CASH_FLOW: 'free cash flow',
+  // ⭐ fundamentals depth (2026-11-30)
+  NET_INCOME: 'net income', TOTAL_ASSETS: 'total assets', TOTAL_LIABILITIES: 'total liabilities',
+  GROSS_MARGIN: 'gross margin (percent)', OPERATING_MARGIN: 'operating margin (percent)', NET_MARGIN: 'net margin (percent)',
+  RETURN_ON_EQUITY: 'return on equity (percent, net income over average equity)',
   UCT_ATM_IV: 'at-the-money implied volatility', UCT_ATM_STRADDLE_PCT: 'front at-the-money straddle (percent of price)', UCT_SHORT_INTEREST: 'short interest (shares)',
   UCT_MARKET_TIDE_NET: "market tide's net options premium (calls less puts)",
   UCT_MARKET_TIDE_CALLS: "market tide's net call premium", UCT_MARKET_TIDE_PUTS: "market tide's net put premium",
@@ -43,8 +47,41 @@ const FIN_WORDS = {
   UCT_US10Y2Y_SPREAD: '10-year less 2-year Treasury yield spread (percentage points)',
   UCT_FED_FUNDS_RATE: 'effective federal funds rate (percent)', UCT_CPI_YOY: 'CPI year over year (percent)',
   UCT_UNEMPLOYMENT_RATE: 'unemployment rate (percent)', UCT_INITIAL_CLAIMS: 'initial jobless claims',
+  // ⭐⭐ E107 (2026-11-30): earnings as events
+  UCT_NEXT_EARNINGS_DAYS: 'days until the next scheduled earnings report', UCT_NEXT_EARNINGS_DATE: 'next scheduled earnings report date',
+  UCT_NEXT_EARNINGS_SESSION: 'session of the next scheduled earnings report (1 before the open, 2 after the close)',
+  UCT_EARNINGS_EPS_ACTUAL: 'reported earnings per share (actual)', UCT_EARNINGS_EPS_ESTIMATE: 'earnings per share estimate',
+  UCT_EARNINGS_DAYS_SINCE: 'calendar days since the report', UCT_EARNINGS_GAP_PCT: 'earnings gap (percent)',
+  // ⭐⭐ E108 (2026-11-30): open interest, analyst ratings, 13F ownership, news sentiment (`pine_financial_more`)
+  UCT_CALL_OI: 'call open interest (contracts)', UCT_PUT_OI: 'put open interest (contracts)',
+  UCT_PUT_CALL_OI_RATIO: 'put/call open interest ratio',
+  UCT_ANALYST_UPGRADES: 'analyst upgrades (that session)', UCT_ANALYST_DOWNGRADES: 'analyst downgrades (that session)',
+  UCT_ANALYST_RATING: 'analyst consensus rating (5 strong buy to 1 strong sell)',
+  UCT_PRICE_TARGET: 'analyst consensus price target',
+  UCT_13F_HOLDERS: 'institutional holders (13F)', UCT_13F_SHARES: 'shares held by institutions (13F)',
+  UCT_13F_SHARES_CHANGE: 'quarter-over-quarter change in institutional shares (percent, 13F)',
+  UCT_NEWS_SENTIMENT: 'news sentiment (bullish less bearish news items that session)',
+  UCT_LAST_EARNINGS_SESSION: 'earnings report session (1 before the open, 2 after the close)',
+  // ⭐⭐ D3-B (2026-12-01): a symbol's dark-pool block prints per session (`pine_financial_more.dp_points`)
+  UCT_DP_NOTIONAL: 'dark-pool block notional (dollars of $4M-plus off-exchange prints that session)',
+  UCT_DP_PRINTS: 'dark-pool block prints (count of $4M-plus off-exchange prints that session)',
+  // ⭐⭐ D3-C (2026-12-01): the current levels as UCT recorded them after each close (`level_history`)
+  UCT_GEX_CALL_WALL_RECORDED: 'GEX call wall, as recorded', UCT_GEX_PUT_WALL_RECORDED: 'GEX put wall, as recorded',
+  UCT_GEX_ZERO_GAMMA_RECORDED: 'GEX zero gamma level, as recorded',
+  UCT_DARK_POOL_LEVEL_RECORDED: 'dark-pool zone price, as recorded',
+  UCT_DARK_POOL_ZONE_LOW_RECORDED: 'dark-pool zone low, as recorded',
+  UCT_DARK_POOL_ZONE_HIGH_RECORDED: 'dark-pool zone high, as recorded',
+  UCT_MAX_PAIN_RECORDED: 'max pain strike, as recorded',
 }
-const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', D: 'daily' }
+const REPORT_BACK = (k) => `the earnings report ${k} before the latest one, as UCT knew it on each bar`
+const PERIOD_WORDS = { FQ: 'quarterly', TTM: 'trailing twelve months', FY: 'fiscal year', D: 'daily' }
+// ⭐ fundamentals depth (2026-11-30): how far back each lag form reads, in a member's words
+const QUARTERS_BACK = ['', 'one quarter before the latest one', 'two quarters before the latest one',
+  'three quarters before the latest one', 'a year earlier (four quarters before the latest one)',
+  'five quarters before the latest one', 'six quarters before the latest one', 'seven quarters before the latest one',
+  'two years earlier (eight quarters before the latest one)']
+const YEARS_BACK = ['', 'one fiscal year before the latest one reported', 'two fiscal years before the latest one reported',
+  'three fiscal years before the latest one reported']
 const EVENT_WORDS = {
   EA: 'the latest reported earnings per share (actual)', EE: 'the latest earnings per share estimate',
   DG: 'the latest cash dividend per share (gross, on its ex-date)', SN: "the latest split's numerator",
@@ -61,15 +98,33 @@ export function deriveFormulaDataReads() {
       const ticker = `EV-F${spec.code}-${letter}0`
       const read = financialReadOf(ticker)
       if (!read || read.refused) continue
+      const said = spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')
+      // ⭐⭐ E107: a field read one earnings report at a time is served on the charts its catalog row names (a derived one
+      // on daily charts only), as the latest report and as each of `reportLag` reports before it
+      const charts = Array.isArray(spec.charts) ? [...spec.charts] : [...FINANCIAL_TIMEFRAMES]
+      if (spec.reportLag) {
+        // ⭐⭐ (2026-11-30) and readable for ANOTHER symbol (`EV-FRA-D0@NVDA`) where `financialOtherSymbolServed` says so
+        const other = financialOtherSymbolServed(spec) ? { otherSymbol: true } : {}
+        reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
+          words: `${FIN_WORDS[id] || id}, for the latest earnings report (${said})`, charts, ...other })
+        for (let k = 1; k <= spec.reportLag; k += 1) {
+          const back = `EV-F${spec.code}-DB${k}`
+          if (!financialReadOf(back) || financialReadOf(back).refused) continue
+          reads.push({ ticker: back, family: 'financial', field: id, period, venue: '@event',
+            words: `${FIN_WORDS[id] || id}, for ${REPORT_BACK(k)} (${said})`, charts, ...other })
+        }
+        continue
+      }
       reads.push({ ticker, family: 'financial', field: id, period, venue: '@event',
         // ⭐ Unit 3: a field from another UCT store carries its own disclosure (the options log)
         // ⭐⭐ Unit 7: a CURRENT level says so in its words and carries `current` (both gates refuse its past values)
-        words: `${spec.current ? 'the current' : `the latest ${PERIOD_WORDS[period] || period}`} ${FIN_WORDS[id] || id} (${spec.disclosure || fin.disclosure.replace(/ not TradingView's\.$/, '').replace(/,$/, '')})`,
-        charts: [...FINANCIAL_TIMEFRAMES], ...(spec.current ? { current: true } : {}) })
-      // ⭐⭐ E106 (2026-11-29) — the lag form (`lagFinancialField`): the previous quarter, and the same quarter a year
-      // earlier, for a quarterly or trailing figure of a filing (never a daily store's field)
-      if (letter !== 'Q' && letter !== 'T') continue
-      for (const [k, when] of [[1, 'one quarter before the latest one'], [4, 'a year earlier (four quarters before the latest one)']]) {
+        words: `${spec.current ? 'the current' : `the latest ${PERIOD_WORDS[period] || period}`} ${FIN_WORDS[id] || id} (${said})`,
+        charts, ...(spec.current ? { current: true } : {}) })
+      // ⭐⭐ E106 (2026-11-29) — the lag form (`lagFinancialField`): an earlier quarter (1 to 8 back) of a quarterly or
+      // trailing figure of a filing, or an earlier fiscal year (1 to 3 back) of a fiscal-year figure (never a daily
+      // store's field)
+      const backs = letter === 'Q' || letter === 'T' ? QUARTERS_BACK : letter === 'Y' ? YEARS_BACK : []
+      for (const [k, when] of backs.map((w, i) => [i, w]).slice(1)) {
         const lagged = `EV-F${spec.code}-${letter}B${k}`
         if (!financialReadOf(lagged) || financialReadOf(lagged).refused) continue
         reads.push({ ticker: lagged, family: 'financial', field: id, period, venue: '@event',

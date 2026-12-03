@@ -254,8 +254,23 @@ def test_the_COOKIE_PATH_does_not_reach_the_historical_cache_surfaces():
     for other in ("/api/bars-historyX/AAPL", "/api/bars/AAPL", "/api/bars-today-pack", "/api/barspack/manifest",
                   "/api/bars", "/api/hist/v1/index/s-AAPL.json", "/api/auth/me"):
         assert not rfc6265_sends(bh, other), other
+    # The reference reads' cookie paths (2026-12-01, edge/bars-edge-router/reference.js) reach their own route each and
+    # nothing beside them: not the batch POST, not the snapshot batch, not a sibling route.
+    for rp, ok, refused in (
+            ("/api/ticker-meta", "/api/ticker-meta/NVDA", ("/api/ticker-metax/NVDA", "/api/ticker-ipo/NVDA",
+                                                           "/api/bars/AAPL", "/api/auth/me")),
+            ("/api/ticker-ipo", "/api/ticker-ipo/NVDA", ("/api/ticker-ipos", "/api/ticker-meta/NVDA")),
+            ("/api/chart/markers", "/api/chart/markers/NVDA", ("/api/chart/markersx", "/api/chart-markers/NVDA",
+                                                               "/api/chart/settings")),
+            ("/api/research/snapshot", "/api/research/snapshot/NVDA", ("/api/research/snapshot-batch",
+                                                                       "/api/research/ratings/NVDA"))):
+        assert rp in cet.REFERENCE_COOKIE_PATHS
+        assert rfc6265_sends(rp, ok)
+        for other in refused:
+            assert not rfc6265_sends(rp, other), (rp, other)
+    assert not any(p.startswith("/api/single-stock-etfs") for p in cet.COOKIE_PATHS)   # #3549 N1: gates differ
     assert cet.COOKIE_PATHS == (cet.COOKIE_PATH, cet.HIST_COOKIE_PATH, cet.STREAM_COOKIE_PATH, cet.SEED_COOKIE_PATH,
-                                cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH)
+                                cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH) + cet.REFERENCE_COOKIE_PATHS
 
 
 def test_the_HISTORY_cookie_path_IS_the_worker_route_prefix():

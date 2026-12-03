@@ -77,11 +77,14 @@ describe('other symbol — questions pass, possessive / adjacent authoring is ca
     expect(preflight(m, AAPL)).toBeNull()
     expect(otherSymbolNamed(m, AAPL)).toBe(t)
   })
-  it('an ambiguous spelling (VIX) is still answered in the browser by name (REFUSAL, zero calls)', () => {
-    const r = preflight('use VIX', AAPL)
+  // (2026-12-02, owner ruling: VIX is the CBOE:VIX read now, so the ambiguous spelling here is XSP: SPX is INDEX:SPX since lane D1)
+  it('an ambiguous spelling (XSP) is still answered in the browser by name (REFUSAL, zero calls)', () => {
+    const r = preflight('use XSP', AAPL)
     expect(r.gate).toBe('unsupported:symbol-ambiguous')
-    expect(r.detail).toBe('VIX')
-    expect(r.reason).toMatch(/VIX/)
+    expect(r.detail).toBe('XSP')
+    expect(r.reason).toMatch(/XSP/)
+    // VIX is the formula read CBOE:VIX (spot, the VIX chart's own bars): it reaches the assistant
+    expect(preflight('mark when VIX closes above 30', AAPL)).toBeNull()
     expect(r.reason).not.toMatch(/sym|node|unsupported:/)
   })
   it('a QUESTION naming another symbol is NOT intercepted, but the detector still sees it (the server backstop)', () => {

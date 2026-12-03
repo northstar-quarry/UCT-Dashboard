@@ -2184,7 +2184,8 @@ def _admit_new_maths(definition: dict, verdict: Mapping[str, str],
     knobs = _inputs_for(definition, None)
     for key, tree in _lanes(definition):
         try:
-            result = ast_budget.budget_result(prune_knob_arms(tree, knobs), compute.get("budget"))
+            # E1b: under the DOCUMENT's budget (a running value anywhere keeps the recurrence cap on every plot)
+            result = ast_budget.budget_result(prune_knob_arms(tree, knobs), ast_budget.document_budget(compute))
         except TableRefusal as exc:
             raise SaveRefused(
                 "tree",
@@ -5390,6 +5391,12 @@ def public_library(limit: int = 24, after: Optional[int] = None) -> dict:
             continue
         pinned = get(row["user_id"], row["def_id"], version=live["version"], with_source=True)
         if pinned is None:
+            continue
+        try:
+            _refuse_own_data(pinned)
+        except ShareRefused:
+            # ⛔ G14 (audit 2026-11-30): a listing made before the share door refused own data is never offered (its
+            # link would be refused at open: `resolve_share`), and its name and words never reach the library page
             continue
         definition = pinned["definition"]
         meta = definition.get("meta") or {}

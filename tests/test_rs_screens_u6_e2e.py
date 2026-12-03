@@ -39,6 +39,15 @@ import re
 from contextlib import closing
 from pathlib import Path
 
+# Imported BEFORE the first test: the application here is built ONCE, with module-scoped patches on these modules'
+# sources that stand until the module's last test. When this file ran first in a process, these modules were first
+# imported INSIDE the first test, and conftest's leak guard (which reads the modules new to sys.modules at each test's
+# teardown) saw the still-standing module-scoped patches as a leak (2026-12-01).
+import api.routers.screener  # noqa: E402,F401
+import api.services.screener.context_joins  # noqa: E402,F401
+import api.services.screener.snapshot_builder  # noqa: E402,F401
+import api.services.screener.saved_screens  # noqa: E402,F401
+
 import pytest
 
 from api.services.screener import filters, rs_columns, rs_leaders_list, rs_post_pass, rs_setup, snapshot_db

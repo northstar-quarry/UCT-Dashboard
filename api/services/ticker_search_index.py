@@ -178,6 +178,7 @@ def refresh_liquidity() -> int:
         with _LOCK:
             _LIQ = {str(k).upper(): float(v) for k, v in dv.items()}
             _LIQ_AT = time.time()
+        _persist_liquidity(_LIQ, _LIQ_AT)
     logger.info("[ticker_search_index] liquidity map: %d symbols", len(dv))
     return len(dv)
 
@@ -187,6 +188,73 @@ def refresh_liquidity() -> int:
 #: at boot finds nothing; an empty answer is retried soon, a good one refreshed rarely.
 _LIQ_RETRY_EMPTY_S = 300
 _LIQ_REFRESH_S = 6 * 3600
+
+
+# ⭐ THE FOLLOWERS SEARCH TOO (2026-12-01, measured on production): /api/ticker-search ran only on web's GIL-bound
+# leader, p50 1,000 ms / p95 10,000 ms there (14:00-17:40Z settled minutes) for a ~15K-row scan that takes under 10 ms
+# alone. A follower answers it from the same index: the leader's disk snapshot (written on every build) and this ranking
+# map, which the leader now also keeps on the volume. `follower_sync` re-reads either file when it changes, at most every
+# FOLLOWER_SYNC_S. Only the leader computes or writes them.
+LIQ_FILE = "ticker_search_liquidity.json"
+FOLLOWER_SYNC_S = 5.0
+_FOLLOWER_SEEN: dict = {}
+
+
+def _liq_path():
+    base = os.environ.get("DATA_DIR")
+    if not base:
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return None              # this PC has a real C:/data: a test names its own DATA_DIR
+        base = "/data"
+    return os.path.join(base, LIQ_FILE)
+
+
+def _persist_liquidity(liq: dict, at: float) -> None:
+    p = _liq_path()
+    if not p:
+        return
+    try:
+        tmp = f"{p}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"at": at, "liq": liq}, fh, separators=(",", ":"))
+        os.replace(tmp, p)
+    except Exception as e:  # noqa: BLE001 - a ranking aid never breaks search
+        logger.warning("[ticker_search_index] liquidity snapshot write failed: %s", e)
+
+
+def _mtime(p) -> float:
+    try:
+        return os.path.getmtime(p) if p else 0.0
+    except OSError:
+        return 0.0
+
+
+def follower_sync(force: bool = False) -> None:
+    """A follower's index: the leader's snapshot and ranking map from the volume, re-read when they change. Never
+    raises; nothing is computed, fetched or written here."""
+    global _LIQ, _LIQ_AT
+    try:
+        now = time.monotonic()
+        if not force and now - _FOLLOWER_SEEN.get("checked", -1e9) < FOLLOWER_SYNC_S:
+            return
+        _FOLLOWER_SEEN["checked"] = now
+        m = _mtime(_SNAP_PATH)
+        if m and m != _FOLLOWER_SEEN.get("snap"):
+            if _load_snapshot():
+                _FOLLOWER_SEEN["snap"] = m
+        lp = _liq_path()
+        lm = _mtime(lp)
+        if lm and lm != _FOLLOWER_SEEN.get("liq"):
+            with open(lp, encoding="utf-8") as fh:
+                doc = json.load(fh)
+            liq = doc.get("liq") if isinstance(doc, dict) else None
+            if isinstance(liq, dict):
+                with _LOCK:
+                    _LIQ = {str(k).upper(): float(v) for k, v in liq.items()}
+                    _LIQ_AT = float(doc.get("at") or 0.0)
+                _FOLLOWER_SEEN["liq"] = lm
+    except Exception as e:  # noqa: BLE001
+        logger.debug("[ticker_search_index] follower sync failed: %s", e)
 
 
 def _liquidity_loop(sleep=time.sleep) -> None:

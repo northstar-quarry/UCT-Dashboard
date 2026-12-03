@@ -83,6 +83,7 @@ async function run(row) {
     asked,
     pr2a: { T1: Object.keys(tc.T1)[0] || null, T2: Object.keys(tc.T2)[0] || null, T3: Object.keys(tc.T3)[0] || null, decline: tc.decline > 0 },
     orphans: c.orphans,
+    final,
   }
   cleanup(); _setLedgerTestMode(null)
   return out
@@ -93,6 +94,29 @@ afterAll(() => {
   for (const [k, v] of Object.entries(tally).sort()) console.log(`M1-ACCC ${k.padEnd(28)} ${JSON.stringify(v)}`)
 })
 const bump = (k, f) => { tally[k] = tally[k] || {}; tally[k][f] = (tally[k][f] || 0) + 1 }
+
+// (M1 fix A, 11-30; AUDIT R3) the ONLY crossed rows whose plan never reaches the board: routing v2's instant reader reads the
+// words itself, clause by clause (before fix A their 'catch' was T3 counted on that IDEAL instant reading — a false positive).
+// The set is computed by its own predicate and pinned to exactly these four ids: a wider predicate fails the size test below.
+const INSTANT_READ_IDS = [
+  'swap/crossed/two/v2/apply/give NVDA the weekly timeframe and give AMD the monthly timeframe',
+  'swap/crossed/two/v2/propose/give NVDA the weekly timeframe and give AMD the monthly timeframe',
+  'swap/crossed/four/v2/apply/give SPY the weekly timeframe and give TSLA the monthly timeframe',
+  'swap/crossed/four/v2/propose/give SPY the weekly timeframe and give TSLA the monthly timeframe',
+]
+const instantRead = (r) => r.variant === 'crossed' && r.v2 && r.shape === 'swap' && /^give \S+ the weekly timeframe and give \S+ the monthly timeframe$/.test(r.text)
+const INSTANT_READ = new Set(rows().filter(instantRead).map(r => r.id))
+const notExercised = []                                  // the rows of INSTANT_READ that ran (printed as M1-ACCC not-exercised)
+afterAll(() => { console.log(`M1-ACCC not-exercised (crossed plan never ran: instant reader) ${notExercised.length}: ${JSON.stringify(notExercised)}`) })
+// the ideal board: each named chart at the value its words give it, every other chart where it started
+const idealBoard = (row) => Object.fromEntries(BOARDS[row.board].map(s => [s, row.words[s] ?? (row.start?.[s] || 'D')]))
+
+describe('acceptance C · the crossed rows exempt from the old catch (AUDIT R3)', () => {
+  it('are exactly the four instant-read v2 "give … give …" swap rows', () => {
+    expect(INSTANT_READ.size).toBe(4)
+    expect([...INSTANT_READ].sort()).toEqual([...INSTANT_READ_IDS].sort())
+  })
+})
 
 describe('acceptance C (shadow): every crossed plan is caught; ideal plans get no new question', () => {
   for (const row of rows()) {
@@ -111,8 +135,17 @@ describe('acceptance C (shadow): every crossed plan is caught; ideal plans get n
       if (o.pr2a.decline) bump(key, 'declined')
       expect(o.orphans).toBe(0)
       if (row.variant === 'crossed') {
-        // caught: T0 already asks, or PR2a would ask / card / decline — never a silent wrong write once `on`
-        expect(o.asked || pr2aHit, JSON.stringify(o)).toBe(true)
+        if (INSTANT_READ.has(row.id)) {
+          // (M1 fix A, 11-30; AUDIT R3: these FOUR rows only) the crossed plan never reaches the board: the v2 instant reader reads the
+          // words itself, clause by clause — the model is never asked, and the board is exactly the words' (ideal) board
+          expect([o.modelAsked, o.wrongWrite], JSON.stringify(o)).toEqual([false, false])
+          expect(o.final, JSON.stringify(o)).toEqual(idealBoard(row))
+          bump(key, 'not-exercised')                    // counted as NOT EXERCISED (its crossed plan never ran), never as a catch
+          notExercised.push(row.id)
+        } else {
+          // caught: T0 already asks, or PR2a would ask / card / decline — never a silent wrong write once `on`
+          expect(o.asked || pr2aHit, JSON.stringify(o)).toBe(true)
+        }
       } else {
         expect([o.pr2a.T1, o.pr2a.T2], JSON.stringify(o)).toEqual([null, null])     // no new question on an ideal plan
       }

@@ -33,6 +33,7 @@ TICKER_IPO_FINAL_S = 86400  # a FINAL first-trade day does not change
 SINGLE_STOCK_ETFS_S = 300  # the server holds a family for 600 s; the page for 5 min
 TICKER_META_S = 300        # name, sector, industry, primary theme
 CHART_MARKERS_S = 600      # earnings, splits and dividends history; the server holds it for 12 h
+RESEARCH_SNAPSHOT_S = 300   # ratings + fundamentals; the server holds a fresh one 30 min and refreshes stale ones
 
 
 def enabled() -> bool:

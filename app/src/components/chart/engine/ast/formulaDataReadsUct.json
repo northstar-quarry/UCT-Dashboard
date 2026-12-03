@@ -1,5 +1,5 @@
 {
-  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS) and api/services/market_indicators/registry.py (SERIES) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed.",
+  "_": "E106 Units 2-4 (2026-11-28): UCT's own breadth, regime and sentiment series, and the Market Indicators library's published series (COT, Cboe volatility, AAII / NAAIM, exchange breadth, McClellan), and UCT's FRED list (2026-11-30, FRED:<ID>, each value from the session after ALFRED shows it published), a FORMULA may read as sym(<symbol>, close), each served by /api/bars/<symbol> from the day its value was public (UCT's own series as UCT published them, ?pit=1). GENERATED from api/services/breadth_symbols.py (SYMBOLS), api/services/market_indicators/registry.py (SERIES) and api/services/econ/fred.py (SERIES), and UCT's sector / industry / theme and volume breadth reads recorded each evening from the day the record began (api/services/universe_pit.py READS), and the screener's per-stock columns read on the chart's symbol from the screener history archive (api/services/screener_series.py READS) by api/services/formula_data_reads_uct.py (--write / --check); never hand-typed. (Lane D2, 2026-12-01) and UCT's economic series members see under Economic (ECON:<SYMBOL>, PIT class V or U only, api/services/econ/registry/series.json), served by /api/econ/bars/ECON:<SYMBOL>, never the stock bars route; and the Breadth Library's US: / NYSE: / NASDAQ: identities (api/services/breadth_symbols.py library_rows), each read over that session's own members (?pit=1), refused by name where not point in time or not published.",
   "reads": [
     {
       "ticker": "AAII:BEARS",
@@ -58,6 +58,19 @@
       "charts": [
         "D"
       ]
+    },
+    {
+      "ticker": "CBOE:VIX",
+      "family": "mi_volatility",
+      "field": "CBOE:VIX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Volatility Index (VIX) spot, the members' VIX or ^VIX (the same bars as UCT's VIX chart, Cboe's index level)",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
     },
     {
       "ticker": "CBOE:VIX3M",
@@ -2203,6 +2216,3372 @@
       ]
     },
     {
+      "ticker": "CRYPTO:BTCUSD",
+      "family": "crypto",
+      "field": "CRYPTO:BTCUSD",
+      "period": null,
+      "venue": "bars",
+      "pair": "BTCUSD",
+      "words": "Bitcoin in US dollars (BTCUSD, the same daily bars as UCT's BTCUSD chart, from FMP; a day is a UTC day, so on a stock chart each session reads the newest day that closed before it)",
+      "charts": [
+        "D"
+      ],
+      "placement": "next-session"
+    },
+    {
+      "ticker": "ECON:USCORECPINSA",
+      "family": "econ",
+      "field": "ECON:USCORECPINSA",
+      "period": null,
+      "venue": "bars",
+      "words": "Core CPI (NSA), Index 1982-84=100 (each month's release, held until the next; UCT's economic series as members see it under Economic, from U.S. Bureau of Labor Statistics; also called core cpi nsa: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USCORECPIYOY",
+      "family": "econ",
+      "field": "ECON:USCORECPIYOY",
+      "period": null,
+      "venue": "bars",
+      "words": "Core CPI YoY %, Percent (each month's release, held until the next; UCT's economic series as members see it under Economic, from UCT (derived from BLS); also called core cpi yoy, core inflation rate, core cpi year over year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USCPINSA",
+      "family": "econ",
+      "field": "ECON:USCPINSA",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI-U All Items (NSA), Index 1982-84=100 (each month's release, held until the next; UCT's economic series as members see it under Economic, from U.S. Bureau of Labor Statistics; also called cpi nsa, cpi unadjusted, cpi-u nsa: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USCPIYOY",
+      "family": "econ",
+      "field": "ECON:USCPIYOY",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI YoY % (headline), Percent (each month's release, held until the next; UCT's economic series as members see it under Economic, from UCT (derived from BLS); also called cpi yoy, inflation rate, headline inflation, cpi year over year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "ECON:USDEBT",
+      "family": "econ",
+      "field": "ECON:USDEBT",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Public Debt Outstanding (Debt to the Penny), USD (each business day's value; UCT's economic series as members see it under Economic, from U.S. Treasury, Bureau of the Fiscal Service; also called national debt, federal debt, us debt, debt to the penny: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USDEBTPUB",
+      "family": "econ",
+      "field": "ECON:USDEBTPUB",
+      "period": null,
+      "venue": "bars",
+      "words": "Debt Held by the Public, USD (each business day's value; UCT's economic series as members see it under Economic, from U.S. Treasury, Bureau of the Fiscal Service; also called debt held by public, marketable debt: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USDISCRATE",
+      "family": "econ",
+      "field": "ECON:USDISCRATE",
+      "period": null,
+      "venue": "bars",
+      "words": "Primary Credit (Discount) Rate, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called discount rate, primary credit rate, discount window: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USDOLLARIDX",
+      "family": "econ",
+      "field": "ECON:USDOLLARIDX",
+      "period": null,
+      "venue": "bars",
+      "words": "Nominal Broad U.S. Dollar Index, Index Jan 2006=100 (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called dollar index, trade weighted dollar, broad dollar, usd index: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDBAL",
+      "family": "econ",
+      "field": "ECON:USFEDBAL",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Total Assets (Balance Sheet), Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called fed balance sheet, fed total assets, qt, qe: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDFUNDSL",
+      "family": "econ",
+      "field": "ECON:USFEDFUNDSL",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds Target Range - Lower Limit, Percent (each business day's value; UCT's economic series as members see it under Economic, from Federal Reserve Bank of New York; also called fed funds lower bound, target range lower: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDFUNDSU",
+      "family": "econ",
+      "field": "ECON:USFEDFUNDSU",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Funds Target Range - Upper Limit, Percent (each business day's value; UCT's economic series as members see it under Economic, from Federal Reserve Bank of New York; also called fed funds target, target range upper, fomc rate, fed rate: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USFEDUST",
+      "family": "econ",
+      "field": "ECON:USFEDUST",
+      "period": null,
+      "venue": "bars",
+      "words": "Fed Holdings: U.S. Treasury Securities, Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called fed treasury holdings, soma treasuries: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "ECON:USPRIME",
+      "family": "econ",
+      "field": "ECON:USPRIME",
+      "period": null,
+      "venue": "bars",
+      "words": "Bank Prime Loan Rate, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called prime rate, bank prime loan rate, wsj prime: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USRESBAL",
+      "family": "econ",
+      "field": "ECON:USRESBAL",
+      "period": null,
+      "venue": "bars",
+      "words": "Reserve Balances with Federal Reserve Banks, Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called bank reserves, reserve balances, reserves: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "ECON:USRRP",
+      "family": "econ",
+      "field": "ECON:USRRP",
+      "period": null,
+      "venue": "bars",
+      "words": "ON RRP Facility Take-up, USD (each business day's value; UCT's economic series as members see it under Economic, from Federal Reserve Bank of New York; also called reverse repo, on rrp, rrp, overnight reverse repo: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10Y",
+      "family": "econ",
+      "field": "ECON:UST10Y",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 10 year treasury, 10y yield, ten year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10Y2Y",
+      "family": "econ",
+      "field": "ECON:UST10Y2Y",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y-2Y Treasury Spread, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called 2s10s, yield curve, 10s2s, curve inversion: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10Y3M",
+      "family": "econ",
+      "field": "ECON:UST10Y3M",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y-3M Treasury Spread, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called 3m10y, yield curve 3 month, recession indicator curve: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10YBE",
+      "family": "econ",
+      "field": "ECON:UST10YBE",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y Breakeven Inflation, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called breakeven, 10y breakeven, inflation expectations market, tips breakeven: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST10YTIPS",
+      "family": "econ",
+      "field": "ECON:UST10YTIPS",
+      "period": null,
+      "venue": "bars",
+      "words": "10Y TIPS Real Yield (constant maturity), Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called tips yield, real yield, real rates, inflation indexed 10y: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST1Y",
+      "family": "econ",
+      "field": "ECON:UST1Y",
+      "period": null,
+      "venue": "bars",
+      "words": "1Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 1 year treasury: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST2Y",
+      "family": "econ",
+      "field": "ECON:UST2Y",
+      "period": null,
+      "venue": "bars",
+      "words": "2Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 2 year treasury, 2y yield, two year: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST30Y",
+      "family": "econ",
+      "field": "ECON:UST30Y",
+      "period": null,
+      "venue": "bars",
+      "words": "30Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 30 year treasury, long bond, 30y yield: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST3M",
+      "family": "econ",
+      "field": "ECON:UST3M",
+      "period": null,
+      "venue": "bars",
+      "words": "3M Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 3 month treasury, 3m bill, t-bill: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST5Y",
+      "family": "econ",
+      "field": "ECON:UST5Y",
+      "period": null,
+      "venue": "bars",
+      "words": "5Y Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 5 year treasury, 5y yield: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST5YBE",
+      "family": "econ",
+      "field": "ECON:UST5YBE",
+      "period": null,
+      "venue": "bars",
+      "words": "5Y Breakeven Inflation, Percentage points (each business day's value; UCT's economic series as members see it under Economic, from UCT (derived from Treasury/H.15); also called 5y breakeven: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST5YTIPS",
+      "family": "econ",
+      "field": "ECON:UST5YTIPS",
+      "period": null,
+      "venue": "bars",
+      "words": "5Y TIPS Real Yield (constant maturity), Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called tips yield, real yield, real rates, inflation indexed 5y: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:UST6M",
+      "family": "econ",
+      "field": "ECON:UST6M",
+      "period": null,
+      "venue": "bars",
+      "words": "6M Treasury Constant Maturity Yield, Percent (each business day's value; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called treasury yield, 6 month treasury: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USTGA",
+      "family": "econ",
+      "field": "ECON:USTGA",
+      "period": null,
+      "venue": "bars",
+      "words": "Treasury General Account Closing Balance (DTS), Millions USD (each business day's value; UCT's economic series as members see it under Economic, from U.S. Treasury, Bureau of the Fiscal Service; also called tga, treasury general account, treasury cash balance, treasury cash: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "ECON:USTGAFED",
+      "family": "econ",
+      "field": "ECON:USTGAFED",
+      "period": null,
+      "venue": "bars",
+      "words": "Treasury General Account (H.4.1, Wed level), Millions USD (each week's release, held until the next; UCT's economic series as members see it under Economic, from Board of Governors of the Federal Reserve System; also called tga fed, treasury general account weekly: each value from the session after it became public, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:A191RL1Q225SBEA",
+      "family": "econ_fred",
+      "field": "FRED:A191RL1Q225SBEA",
+      "period": null,
+      "venue": "bars",
+      "words": "Real GDP % chg q/q SAAR (BEA-published), Percent, annualized (each quarter's release, held until the next; the economic series members see under Economic as USRGDPQA, read from FRED series A191RL1Q225SBEA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:AMTMNO",
+      "family": "econ_fred",
+      "field": "FRED:AMTMNO",
+      "period": null,
+      "venue": "bars",
+      "words": "Factory Orders (Total Manufacturing New Orders), Millions USD (each month's release, held until the next; the economic series members see under Economic as USFACTORD, read from FRED series AMTMNO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:AWHAETP",
+      "family": "econ_fred",
+      "field": "FRED:AWHAETP",
+      "period": null,
+      "venue": "bars",
+      "words": "Average Weekly Hours, All Private, Hours (each month's release, held until the next; the economic series members see under Economic as USAWH, read from FRED series AWHAETP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BAMLC0A0CM",
+      "family": "fred",
+      "field": "FRED:BAMLC0A0CM",
+      "period": null,
+      "venue": "bars",
+      "words": "the ICE BofA US Corporate Index option-adjusted spread (the investment-grade credit spread), percent (FRED series BAMLC0A0CM, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:BAMLH0A0HYM2",
+      "family": "fred",
+      "field": "FRED:BAMLH0A0HYM2",
+      "period": null,
+      "venue": "bars",
+      "words": "the ICE BofA US High Yield Index option-adjusted spread (the high-yield credit spread), percent (FRED series BAMLH0A0HYM2, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:BAMLH0A3HYC",
+      "family": "fred",
+      "field": "FRED:BAMLH0A3HYC",
+      "period": null,
+      "venue": "bars",
+      "words": "the ICE BofA CCC and lower US High Yield Index option-adjusted spread, percent (FRED series BAMLH0A3HYC, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:BOGMBASE",
+      "family": "econ_fred",
+      "field": "FRED:BOGMBASE",
+      "period": null,
+      "venue": "bars",
+      "words": "Monetary Base (NSA), Billions USD (each month's release, held until the next; the economic series members see under Economic as USMONBASE, read from FRED series BOGMBASE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BOPGSTB",
+      "family": "econ_fred",
+      "field": "FRED:BOPGSTB",
+      "period": null,
+      "venue": "bars",
+      "words": "Trade Balance: Goods & Services (BOP basis), Millions USD (each month's release, held until the next; the economic series members see under Economic as USTRADEBAL, read from FRED series BOPGSTB in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BOPTEXP",
+      "family": "econ_fred",
+      "field": "FRED:BOPTEXP",
+      "period": null,
+      "venue": "bars",
+      "words": "Exports of Goods & Services, Millions USD (each month's release, held until the next; the economic series members see under Economic as USEXPORTS, read from FRED series BOPTEXP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BOPTIMP",
+      "family": "econ_fred",
+      "field": "FRED:BOPTIMP",
+      "period": null,
+      "venue": "bars",
+      "words": "Imports of Goods & Services, Millions USD (each month's release, held until the next; the economic series members see under Economic as USIMPORTS, read from FRED series BOPTIMP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:BUSINV",
+      "family": "econ_fred",
+      "field": "FRED:BUSINV",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Business Inventories, Millions USD (each month's release, held until the next; the economic series members see under Economic as USBUSINV, read from FRED series BUSINV in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CES0500000003",
+      "family": "econ_fred",
+      "field": "FRED:CES0500000003",
+      "period": null,
+      "venue": "bars",
+      "words": "Average Hourly Earnings, All Private, USD per hour (each month's release, held until the next; the economic series members see under Economic as USAHE, read from FRED series CES0500000003 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CIVPART",
+      "family": "econ_fred",
+      "field": "FRED:CIVPART",
+      "period": null,
+      "venue": "bars",
+      "words": "Labor Force Participation Rate, Percent (each month's release, held until the next; the economic series members see under Economic as USLFPR, read from FRED series CIVPART in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPIAUCSL",
+      "family": "econ_fred",
+      "field": "FRED:CPIAUCSL",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI-U All Items (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPI, read from FRED series CPIAUCSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPIENGSL",
+      "family": "econ_fred",
+      "field": "FRED:CPIENGSL",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Energy (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPIENERGY, read from FRED series CPIENGSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPILFESL",
+      "family": "econ_fred",
+      "field": "FRED:CPILFESL",
+      "period": null,
+      "venue": "bars",
+      "words": "Core CPI: All Items Less Food & Energy (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCORECPI, read from FRED series CPILFESL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CPIUFDSL",
+      "family": "econ_fred",
+      "field": "FRED:CPIUFDSL",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Food (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPIFOOD, read from FRED series CPIUFDSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SACL1E",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SACL1E",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Commodities Less Food & Energy (Core Goods) (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPICOREGDS, read from FRED series CUSR0000SACL1E in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SAH1",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SAH1",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Shelter (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPISHELTER, read from FRED series CUSR0000SAH1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SASL2RS",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SASL2RS",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Services Less Rent of Shelter (SA), Index Dec 1982=100 (each month's release, held until the next; the economic series members see under Economic as USCPISVCXSH, read from FRED series CUSR0000SASL2RS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SASLE",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SASLE",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Services Less Energy Services (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPISVCXEN, read from FRED series CUSR0000SASLE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SEHC",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SEHC",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Owners' Equivalent Rent (SA), Index Dec 1982=100 (each month's release, held until the next; the economic series members see under Economic as USCPIOER, read from FRED series CUSR0000SEHC in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:CUSR0000SETA02",
+      "family": "econ_fred",
+      "field": "FRED:CUSR0000SETA02",
+      "period": null,
+      "venue": "bars",
+      "words": "CPI Used Cars & Trucks (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPIUSEDCAR, read from FRED series CUSR0000SETA02 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:DFF",
+      "family": "fred",
+      "field": "FRED:DFF",
+      "period": null,
+      "venue": "bars",
+      "words": "the effective federal funds rate (daily), percent (FRED series DFF, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DFII10",
+      "family": "fred",
+      "field": "FRED:DFII10",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury inflation-indexed (real) yield, percent (FRED series DFII10, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGORDER",
+      "family": "econ_fred",
+      "field": "FRED:DGORDER",
+      "period": null,
+      "venue": "bars",
+      "words": "Durable Goods New Orders (advance), Millions USD (each month's release, held until the next; the economic series members see under Economic as USDURGOODS, read from FRED series DGORDER in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:DGS10",
+      "family": "fred",
+      "field": "FRED:DGS10",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury constant-maturity yield, percent (FRED series DGS10, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGS2",
+      "family": "fred",
+      "field": "FRED:DGS2",
+      "period": null,
+      "venue": "bars",
+      "words": "the 2-year Treasury constant-maturity yield, percent (FRED series DGS2, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DGS3MO",
+      "family": "fred",
+      "field": "FRED:DGS3MO",
+      "period": null,
+      "venue": "bars",
+      "words": "the 3-month Treasury constant-maturity yield, percent (FRED series DGS3MO, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:DSPI",
+      "family": "econ_fred",
+      "field": "FRED:DSPI",
+      "period": null,
+      "venue": "bars",
+      "words": "Disposable Personal Income, Millions USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USDPI, read from FRED series DSPI in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:DSPIC96",
+      "family": "econ_fred",
+      "field": "FRED:DSPIC96",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Disposable Personal Income, Millions chained 2017 USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USRDPI, read from FRED series DSPIC96 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:DTWEXBGS",
+      "family": "fred",
+      "field": "FRED:DTWEXBGS",
+      "period": null,
+      "venue": "bars",
+      "words": "the nominal broad US dollar index (FRED series DTWEXBGS, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:EFFR",
+      "family": "econ_fred",
+      "field": "FRED:EFFR",
+      "period": null,
+      "venue": "bars",
+      "words": "Effective Federal Funds Rate, Percent (each business day's value; the economic series members see under Economic as USEFFR, read from FRED series EFFR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:EMRATIO",
+      "family": "econ_fred",
+      "field": "FRED:EMRATIO",
+      "period": null,
+      "venue": "bars",
+      "words": "Employment-Population Ratio, Percent (each month's release, held until the next; the economic series members see under Economic as USEPOP, read from FRED series EMRATIO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GACDISA066MSFRBNY",
+      "family": "fred",
+      "field": "FRED:GACDISA066MSFRBNY",
+      "period": null,
+      "venue": "bars",
+      "words": "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed) (FRED series GACDISA066MSFRBNY, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GASDESW",
+      "family": "econ_fred",
+      "field": "FRED:GASDESW",
+      "period": null,
+      "venue": "bars",
+      "words": "Retail Diesel Price (U.S. average), USD per gallon (each week's release, held until the next; the economic series members see under Economic as USDIESELPRICE, read from FRED series GASDESW in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:GASREGW",
+      "family": "econ_fred",
+      "field": "FRED:GASREGW",
+      "period": null,
+      "venue": "bars",
+      "words": "Retail Gasoline Price, Regular (U.S. average), USD per gallon (each week's release, held until the next; the economic series members see under Economic as USGASPRICE, read from FRED series GASREGW in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:GDP",
+      "family": "fred",
+      "field": "FRED:GDP",
+      "period": null,
+      "venue": "bars",
+      "words": "nominal GDP (gross domestic product), billions of dollars, annual rate (FRED series GDP, each quarter's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GDPC1",
+      "family": "fred",
+      "field": "FRED:GDPC1",
+      "period": null,
+      "venue": "bars",
+      "words": "real GDP, billions of chained dollars, annual rate (FRED series GDPC1, each quarter's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:GFDEGDQ188S",
+      "family": "econ_fred",
+      "field": "FRED:GFDEGDQ188S",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Public Debt as % of GDP (UCT-computed), Percent of GDP (each quarter's release, held until the next; the economic series members see under Economic as USDEBTGDP, read from FRED series GFDEGDQ188S in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:HOUST",
+      "family": "econ_fred",
+      "field": "FRED:HOUST",
+      "period": null,
+      "venue": "bars",
+      "words": "Housing Starts, Total (SAAR), Thousands of units, SAAR (each month's release, held until the next; the economic series members see under Economic as USHOUST, read from FRED series HOUST in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:HPIPONM226S",
+      "family": "econ_fred",
+      "field": "FRED:HPIPONM226S",
+      "period": null,
+      "venue": "bars",
+      "words": "FHFA House Price Index, Purchase-Only (U.S., SA), Index Jan 1991=100 (each month's release, held until the next; the economic series members see under Economic as USFHFAHPI, read from FRED series HPIPONM226S in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:HSN1F",
+      "family": "econ_fred",
+      "field": "FRED:HSN1F",
+      "period": null,
+      "venue": "bars",
+      "words": "New Home Sales (SAAR), Thousands of units, SAAR (each month's release, held until the next; the economic series members see under Economic as USNEWHOME, read from FRED series HSN1F in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IA001260M",
+      "family": "econ_fred",
+      "field": "FRED:IA001260M",
+      "period": null,
+      "venue": "bars",
+      "words": "PCE Price: Services ex Energy & Housing, Index 2017=100 (each month's release, held until the next; the economic series members see under Economic as USPCESVCXHE, read from FRED series IA001260M in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IC4WSA",
+      "family": "econ_fred",
+      "field": "FRED:IC4WSA",
+      "period": null,
+      "venue": "bars",
+      "words": "Initial Claims 4-Week Average, Number of claims (each week's release, held until the next; the economic series members see under Economic as USICSA4W, read from FRED series IC4WSA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:ICSA",
+      "family": "econ_fred",
+      "field": "FRED:ICSA",
+      "period": null,
+      "venue": "bars",
+      "words": "Initial Jobless Claims (SA), Number of claims (each week's release, held until the next; the economic series members see under Economic as USICSA, read from FRED series ICSA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:INDPRO",
+      "family": "econ_fred",
+      "field": "FRED:INDPRO",
+      "period": null,
+      "venue": "bars",
+      "words": "Industrial Production Index, Total, Index 2022=100 (each month's release, held until the next; the economic series members see under Economic as USINDPRO, read from FRED series INDPRO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IPMAN",
+      "family": "econ_fred",
+      "field": "FRED:IPMAN",
+      "period": null,
+      "venue": "bars",
+      "words": "Manufacturing Production (NAICS), Index 2022=100 (each month's release, held until the next; the economic series members see under Economic as USMFGPROD, read from FRED series IPMAN in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:IR",
+      "family": "econ_fred",
+      "field": "FRED:IR",
+      "period": null,
+      "venue": "bars",
+      "words": "Import Price Index: All Commodities (NSA), Index 2000=100 (each month's release, held until the next; the economic series members see under Economic as USIMPPRICE, read from FRED series IR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:ISRATIO",
+      "family": "econ_fred",
+      "field": "FRED:ISRATIO",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Business Inventories/Sales Ratio, Ratio (each month's release, held until the next; the economic series members see under Economic as USBUSISR, read from FRED series ISRATIO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSHIL",
+      "family": "econ_fred",
+      "field": "FRED:JTSHIL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Hires (level), Thousands (each month's release, held until the next; the economic series members see under Economic as USJOLTSH, read from FRED series JTSHIL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSJOL",
+      "family": "fred",
+      "field": "FRED:JTSJOL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS job openings, thousands (FRED series JTSJOL, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSLDL",
+      "family": "econ_fred",
+      "field": "FRED:JTSLDL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Layoffs & Discharges (level), Thousands (each month's release, held until the next; the economic series members see under Economic as USJOLTSL, read from FRED series JTSLDL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSQUL",
+      "family": "econ_fred",
+      "field": "FRED:JTSQUL",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Quits (level), Thousands (each month's release, held until the next; the economic series members see under Economic as USJOLTSQ, read from FRED series JTSQUL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:JTSQUR",
+      "family": "econ_fred",
+      "field": "FRED:JTSQUR",
+      "period": null,
+      "venue": "bars",
+      "words": "JOLTS Quits Rate, Percent (each month's release, held until the next; the economic series members see under Economic as USJOLTSQR, read from FRED series JTSQUR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:LB0000031Q020SBEA",
+      "family": "econ_fred",
+      "field": "FRED:LB0000031Q020SBEA",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Final Sales to Private Domestic Purchasers, Millions chained 2017 USD, SAAR (each quarter's release, held until the next; the economic series members see under Economic as USFSPDP, read from FRED series LB0000031Q020SBEA in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:LNS12300060",
+      "family": "econ_fred",
+      "field": "FRED:LNS12300060",
+      "period": null,
+      "venue": "bars",
+      "words": "Prime-Age (25-54) Employment-Population Ratio, Percent (each month's release, held until the next; the economic series members see under Economic as USEPOP2554, read from FRED series LNS12300060 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:M1SL",
+      "family": "econ_fred",
+      "field": "FRED:M1SL",
+      "period": null,
+      "venue": "bars",
+      "words": "M1 Money Stock (SA), Billions USD (each month's release, held until the next; the economic series members see under Economic as USM1, read from FRED series M1SL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:M2SL",
+      "family": "fred",
+      "field": "FRED:M2SL",
+      "period": null,
+      "venue": "bars",
+      "words": "the M2 money stock, billions of dollars (FRED series M2SL, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MANEMP",
+      "family": "econ_fred",
+      "field": "FRED:MANEMP",
+      "period": null,
+      "venue": "bars",
+      "words": "Manufacturing Payrolls, Thousands of jobs (each month's release, held until the next; the economic series members see under Economic as USMFGNFP, read from FRED series MANEMP in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MORTGAGE30US",
+      "family": "fred",
+      "field": "FRED:MORTGAGE30US",
+      "period": null,
+      "venue": "bars",
+      "words": "the 30-year fixed mortgage rate average, percent (FRED series MORTGAGE30US, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:MSACSR",
+      "family": "econ_fred",
+      "field": "FRED:MSACSR",
+      "period": null,
+      "venue": "bars",
+      "words": "New Home Months' Supply, Months (each month's release, held until the next; the economic series members see under Economic as USNHMSUPPLY, read from FRED series MSACSR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MTSDS133FMS",
+      "family": "econ_fred",
+      "field": "FRED:MTSDS133FMS",
+      "period": null,
+      "venue": "bars",
+      "words": "Monthly Federal Deficit/Surplus (MTS), USD (each month's release, held until the next; the economic series members see under Economic as USMTSDEF, read from FRED series MTSDS133FMS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MTSO133FMS",
+      "family": "econ_fred",
+      "field": "FRED:MTSO133FMS",
+      "period": null,
+      "venue": "bars",
+      "words": "Monthly Federal Outlays (MTS), USD (each month's release, held until the next; the economic series members see under Economic as USMTSOUT, read from FRED series MTSO133FMS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:MTSR133FMS",
+      "family": "econ_fred",
+      "field": "FRED:MTSR133FMS",
+      "period": null,
+      "venue": "bars",
+      "words": "Monthly Federal Receipts (MTS), USD (each month's release, held until the next; the economic series members see under Economic as USMTSREC, read from FRED series MTSR133FMS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:NEWORDER",
+      "family": "econ_fred",
+      "field": "FRED:NEWORDER",
+      "period": null,
+      "venue": "bars",
+      "words": "Core Capital Goods Orders (Nondefense ex Aircraft), Millions USD (each month's release, held until the next; the economic series members see under Economic as USCORECAPEX, read from FRED series NEWORDER in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:NFCI",
+      "family": "fred",
+      "field": "FRED:NFCI",
+      "period": null,
+      "venue": "bars",
+      "words": "the Chicago Fed National Financial Conditions Index (FRED series NFCI, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:PAYEMS",
+      "family": "fred",
+      "field": "FRED:PAYEMS",
+      "period": null,
+      "venue": "bars",
+      "words": "nonfarm payrolls (NFP), thousands (FRED series PAYEMS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCE",
+      "family": "fred",
+      "field": "FRED:PCE",
+      "period": null,
+      "venue": "bars",
+      "words": "personal consumption expenditures (consumer spending), billions (FRED series PCE, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCEC96",
+      "family": "econ_fred",
+      "field": "FRED:PCEC96",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Personal Consumption Expenditures, Millions chained 2017 USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USRPCE, read from FRED series PCEC96 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCEPI",
+      "family": "fred",
+      "field": "FRED:PCEPI",
+      "period": null,
+      "venue": "bars",
+      "words": "the PCE price index (inflation) (FRED series PCEPI, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PCEPILFE",
+      "family": "fred",
+      "field": "FRED:PCEPILFE",
+      "period": null,
+      "venue": "bars",
+      "words": "the core PCE price index (FRED series PCEPILFE, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PERMIT",
+      "family": "econ_fred",
+      "field": "FRED:PERMIT",
+      "period": null,
+      "venue": "bars",
+      "words": "Building Permits, Total (SAAR), Thousands of units, SAAR (each month's release, held until the next; the economic series members see under Economic as USPERMIT, read from FRED series PERMIT in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PI",
+      "family": "econ_fred",
+      "field": "FRED:PI",
+      "period": null,
+      "venue": "bars",
+      "words": "Personal Income, Millions USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USPERSINC, read from FRED series PI in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PNFIC1",
+      "family": "econ_fred",
+      "field": "FRED:PNFIC1",
+      "period": null,
+      "venue": "bars",
+      "words": "Real Nonresidential Fixed Investment, Millions chained 2017 USD, SAAR (each quarter's release, held until the next; the economic series members see under Economic as USRNRFI, read from FRED series PNFIC1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PPIFIS",
+      "family": "fred",
+      "field": "FRED:PPIFIS",
+      "period": null,
+      "venue": "bars",
+      "words": "the producer price index (PPI), final demand (FRED series PPIFIS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:PSAVERT",
+      "family": "econ_fred",
+      "field": "FRED:PSAVERT",
+      "period": null,
+      "venue": "bars",
+      "words": "Personal Saving Rate, Percent of DPI (each month's release, held until the next; the economic series members see under Economic as USSAVRATE, read from FRED series PSAVERT in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:RRPONTSYD",
+      "family": "fred",
+      "field": "FRED:RRPONTSYD",
+      "period": null,
+      "venue": "bars",
+      "words": "overnight reverse repurchase agreements at the Fed, billions of dollars (FRED series RRPONTSYD, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:RSAFS",
+      "family": "fred",
+      "field": "FRED:RSAFS",
+      "period": null,
+      "venue": "bars",
+      "words": "retail sales (retail trade and food services), millions of dollars (FRED series RSAFS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:SOFR",
+      "family": "fred",
+      "field": "FRED:SOFR",
+      "period": null,
+      "venue": "bars",
+      "words": "the Secured Overnight Financing Rate, percent (FRED series SOFR, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:STLFSI4",
+      "family": "fred",
+      "field": "FRED:STLFSI4",
+      "period": null,
+      "venue": "bars",
+      "words": "the St. Louis Fed Financial Stress Index (FRED series STLFSI4, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:T10Y2Y",
+      "family": "fred",
+      "field": "FRED:T10Y2Y",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury constant-maturity yield less the 2-year, percentage points (FRED series T10Y2Y, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:T10Y3M",
+      "family": "fred",
+      "field": "FRED:T10Y3M",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year Treasury constant-maturity yield less the 3-month, percentage points (FRED series T10Y3M, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:T10YIE",
+      "family": "fred",
+      "field": "FRED:T10YIE",
+      "period": null,
+      "venue": "bars",
+      "words": "the 10-year breakeven inflation rate, percent (FRED series T10YIE, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "FRED:TCU",
+      "family": "econ_fred",
+      "field": "FRED:TCU",
+      "period": null,
+      "venue": "bars",
+      "words": "Capacity Utilization, Total Industry, Percent of capacity (each month's release, held until the next; the economic series members see under Economic as USCAPUTIL, read from FRED series TCU in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:TOTALSL",
+      "family": "econ_fred",
+      "field": "FRED:TOTALSL",
+      "period": null,
+      "venue": "bars",
+      "words": "Consumer Credit Outstanding, Total (SA), Millions USD (each month's release, held until the next; the economic series members see under Economic as USCONSCRED, read from FRED series TOTALSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:TOTBKCR",
+      "family": "econ_fred",
+      "field": "FRED:TOTBKCR",
+      "period": null,
+      "venue": "bars",
+      "words": "Bank Credit, All Commercial Banks (weekly SA), Millions USD (each week's release, held until the next; the economic series members see under Economic as USBANKCRED, read from FRED series TOTBKCR in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:TOTCI",
+      "family": "econ_fred",
+      "field": "FRED:TOTCI",
+      "period": null,
+      "venue": "bars",
+      "words": "Commercial & Industrial Loans, All Commercial Banks (weekly SA), Millions USD (each week's release, held until the next; the economic series members see under Economic as USCILOANS, read from FRED series TOTCI in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:TTLCONS",
+      "family": "econ_fred",
+      "field": "FRED:TTLCONS",
+      "period": null,
+      "venue": "bars",
+      "words": "Construction Spending, Total (SAAR), Millions USD, SAAR (each month's release, held until the next; the economic series members see under Economic as USCONSTSPD, read from FRED series TTLCONS in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:U6RATE",
+      "family": "econ_fred",
+      "field": "FRED:U6RATE",
+      "period": null,
+      "venue": "bars",
+      "words": "U-6 Underemployment Rate, Percent (each month's release, held until the next; the economic series members see under Economic as USU6, read from FRED series U6RATE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:UNRATE",
+      "family": "econ_fred",
+      "field": "FRED:UNRATE",
+      "period": null,
+      "venue": "bars",
+      "words": "Unemployment Rate (U-3), Percent (each month's release, held until the next; the economic series members see under Economic as USUNRATE, read from FRED series UNRATE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:USGOVT",
+      "family": "econ_fred",
+      "field": "FRED:USGOVT",
+      "period": null,
+      "venue": "bars",
+      "words": "Government Payrolls, Thousands of jobs (each month's release, held until the next; the economic series members see under Economic as USGOVNFP, read from FRED series USGOVT in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:USPRIV",
+      "family": "econ_fred",
+      "field": "FRED:USPRIV",
+      "period": null,
+      "venue": "bars",
+      "words": "Private Nonfarm Payrolls, Thousands of jobs (each month's release, held until the next; the economic series members see under Economic as USPRIVNFP, read from FRED series USPRIV in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:WALCL",
+      "family": "fred",
+      "field": "FRED:WALCL",
+      "period": null,
+      "venue": "bars",
+      "words": "the Federal Reserve's total assets, millions of dollars (FRED series WALCL, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WCESTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WCESTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Crude Oil Inventories ex SPR, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USCRUDEINV, read from FRED series WCESTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WCRFPUS2",
+      "family": "econ_fred",
+      "field": "FRED:WCRFPUS2",
+      "period": null,
+      "venue": "bars",
+      "words": "U.S. Crude Oil Field Production (weekly), Thousand barrels/day (each week's release, held until the next; the economic series members see under Economic as USCRUDEPROD, read from FRED series WCRFPUS2 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WCSSTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WCSSTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Strategic Petroleum Reserve Stocks, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USSPR, read from FRED series WCSSTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WDISTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WDISTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Distillate Fuel Oil Inventories, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USDISTINV, read from FRED series WDISTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WGTSTUS1",
+      "family": "econ_fred",
+      "field": "FRED:WGTSTUS1",
+      "period": null,
+      "venue": "bars",
+      "words": "Total Motor Gasoline Inventories, Thousand barrels (each week's release, held until the next; the economic series members see under Economic as USGASINV, read from FRED series WGTSTUS1 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WPULEUS3",
+      "family": "econ_fred",
+      "field": "FRED:WPULEUS3",
+      "period": null,
+      "venue": "bars",
+      "words": "Refinery Utilization (% of operable capacity), Percent (each week's release, held until the next; the economic series members see under Economic as USREFUTIL, read from FRED series WPULEUS3 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "INDEX:DJX",
+      "family": "index",
+      "field": "INDEX:DJX",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe's Dow Jones index (DJX, the Dow Jones Industrial Average divided by 100), the same daily bars as UCT's DJX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:NDX",
+      "family": "index",
+      "field": "INDEX:NDX",
+      "period": null,
+      "venue": "bars",
+      "words": "the Nasdaq-100 index (NDX), the same daily bars as UCT's NDX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:RUT",
+      "family": "index",
+      "field": "INDEX:RUT",
+      "period": null,
+      "venue": "bars",
+      "words": "the Russell 2000 index (RUT), the same daily bars as UCT's RUT chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDEX:SPX",
+      "family": "index",
+      "field": "INDEX:SPX",
+      "period": null,
+      "venue": "bars",
+      "words": "the S&P 500 index (SPX), the same daily bars as UCT's SPX chart, each session's close on that session's bar",
+      "charts": [
+        "D",
+        "M"
+      ],
+      "placement": "session-date"
+    },
+    {
+      "ticker": "INDUSTRY:A20",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own industry group's stocks above their 20-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "INDUSTRY:A200",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own industry group's stocks above their 200-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "INDUSTRY:A50",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own industry group's stocks above their 50-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "INDUSTRY:RANK",
+      "family": "uct_universe_symbol",
+      "field": "INDUSTRY:RANK",
+      "period": null,
+      "venue": "bars",
+      "words": "the industry group relative strength rank of the chart symbol's own industry group among all industry groups by its members' median 6-month change (1 = strongest), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A10",
+      "family": "breadth_library",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A100",
+      "family": "breadth_library",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A150",
+      "family": "breadth_library",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A20",
+      "family": "breadth_library",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A200",
+      "family": "breadth_library",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A20E",
+      "family": "breadth_library",
+      "field": "pct_above_20ema",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day EMA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A40",
+      "family": "breadth_library",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A5",
+      "family": "breadth_library",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:A50",
+      "family": "breadth_library",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:AD",
+      "family": "mi_breadth",
+      "field": "NASDAQ:AD",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Advance/Decline Line (NAAD) (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:ADP",
+      "family": "mi_breadth",
+      "field": "NASDAQ:ADP",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Advance/Decline Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:ADR",
+      "family": "mi_breadth",
+      "field": "NASDAQ:ADR",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Advance/Decline Ratio (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:ADV",
+      "family": "breadth_library",
+      "field": "advancing",
+      "period": null,
+      "venue": "bars",
+      "words": "Advancing Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D20W",
+      "family": "breadth_library",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D25M",
+      "family": "breadth_library",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D25Q",
+      "family": "breadth_library",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D4",
+      "family": "breadth_library",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:D50M",
+      "family": "breadth_library",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:DEC",
+      "family": "breadth_library",
+      "field": "declining",
+      "period": null,
+      "venue": "bars",
+      "words": "Declining Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:DNV",
+      "family": "breadth_library",
+      "field": "down_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Down-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:HLI",
+      "family": "mi_breadth",
+      "field": "NASDAQ:HLI",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:HVC",
+      "family": "breadth_library",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MCO",
+      "family": "mi_mcclellan",
+      "field": "NASDAQ:MCO",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · McClellan Oscillator (NAMO) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MCS",
+      "family": "mi_mcclellan",
+      "field": "NASDAQ:MCS",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · McClellan Summation Index (NASI) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MD",
+      "family": "breadth_library",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:MU",
+      "family": "breadth_library",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NA",
+      "family": "breadth_library",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NETHL",
+      "family": "breadth_library",
+      "field": "net_new_high_low",
+      "period": null,
+      "venue": "bars",
+      "words": "Net New 52-Week Highs-Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NH",
+      "family": "breadth_library",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NH20",
+      "family": "breadth_library",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NL",
+      "family": "breadth_library",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NL20",
+      "family": "breadth_library",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:NRH",
+      "family": "breadth_library",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:PH",
+      "family": "breadth_library",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:PL",
+      "family": "breadth_library",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:R10",
+      "family": "breadth_library",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:R5",
+      "family": "breadth_library",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:RHP",
+      "family": "mi_breadth",
+      "field": "NASDAQ:RHP",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:S2",
+      "family": "breadth_library",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:S4",
+      "family": "breadth_library",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U20W",
+      "family": "breadth_library",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U25M",
+      "family": "breadth_library",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U25Q",
+      "family": "breadth_library",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U4",
+      "family": "breadth_library",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:U50M",
+      "family": "breadth_library",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UNCH",
+      "family": "mi_breadth",
+      "field": "NASDAQ:UNCH",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Unchanged Issues (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UNI",
+      "family": "breadth_library",
+      "field": "universe_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Universe Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UPV",
+      "family": "breadth_library",
+      "field": "up_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Up-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UV",
+      "family": "breadth_library",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A10",
+      "family": "breadth_library",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A100",
+      "family": "breadth_library",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A150",
+      "family": "breadth_library",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A20",
+      "family": "breadth_library",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A200",
+      "family": "breadth_library",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A20E",
+      "family": "breadth_library",
+      "field": "pct_above_20ema",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day EMA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A40",
+      "family": "breadth_library",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A5",
+      "family": "breadth_library",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:A50",
+      "family": "breadth_library",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:AD",
+      "family": "mi_breadth",
+      "field": "NYSE:AD",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Advance/Decline Line (NYAD) (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:ADP",
+      "family": "mi_breadth",
+      "field": "NYSE:ADP",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Advance/Decline Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:ADR",
+      "family": "mi_breadth",
+      "field": "NYSE:ADR",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Advance/Decline Ratio (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:ADV",
+      "family": "breadth_library",
+      "field": "advancing",
+      "period": null,
+      "venue": "bars",
+      "words": "Advancing Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D20W",
+      "family": "breadth_library",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D25M",
+      "family": "breadth_library",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D25Q",
+      "family": "breadth_library",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D4",
+      "family": "breadth_library",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:D50M",
+      "family": "breadth_library",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:DEC",
+      "family": "breadth_library",
+      "field": "declining",
+      "period": null,
+      "venue": "bars",
+      "words": "Declining Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:DNV",
+      "family": "breadth_library",
+      "field": "down_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Down-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:HLI",
+      "family": "mi_breadth",
+      "field": "NYSE:HLI",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:HVC",
+      "family": "breadth_library",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MCO",
+      "family": "mi_mcclellan",
+      "field": "NYSE:MCO",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · McClellan Oscillator (NYMO) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MCS",
+      "family": "mi_mcclellan",
+      "field": "NYSE:MCS",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · McClellan Summation Index (NYSI) (UCT's own McClellan calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MD",
+      "family": "breadth_library",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:MU",
+      "family": "breadth_library",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NA",
+      "family": "breadth_library",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NETHL",
+      "family": "breadth_library",
+      "field": "net_new_high_low",
+      "period": null,
+      "venue": "bars",
+      "words": "Net New 52-Week Highs-Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NH",
+      "family": "breadth_library",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NH20",
+      "family": "breadth_library",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NL",
+      "family": "breadth_library",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NL20",
+      "family": "breadth_library",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:NRH",
+      "family": "breadth_library",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:PH",
+      "family": "breadth_library",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:PL",
+      "family": "breadth_library",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:R10",
+      "family": "breadth_library",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:R5",
+      "family": "breadth_library",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:RHP",
+      "family": "mi_breadth",
+      "field": "NYSE:RHP",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Record High Percent (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:S2",
+      "family": "breadth_library",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:S4",
+      "family": "breadth_library",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U20W",
+      "family": "breadth_library",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U25M",
+      "family": "breadth_library",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U25Q",
+      "family": "breadth_library",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U4",
+      "family": "breadth_library",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:U50M",
+      "family": "breadth_library",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UNCH",
+      "family": "mi_breadth",
+      "field": "NYSE:UNCH",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Unchanged Issues (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UNI",
+      "family": "breadth_library",
+      "field": "universe_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Universe Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UPV",
+      "family": "breadth_library",
+      "field": "up_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Up-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UV",
+      "family": "breadth_library",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:ACCDIS",
+      "family": "uct_screener_symbol",
+      "field": "accdis",
+      "period": null,
+      "venue": "bars",
+      "words": "the accumulation/distribution grade (A/D rating: up-day over down-day volume, 65 sessions), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:BASE_PIVOT_PX",
+      "family": "uct_screener_symbol",
+      "field": "base_pivot_px",
+      "period": null,
+      "venue": "bars",
+      "words": "the base pivot price of the stock's current base structure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:BASE_RELATION_COUNT",
+      "family": "uct_screener_symbol",
+      "field": "base_relation_count",
+      "period": null,
+      "venue": "bars",
+      "words": "the base count of named structures (Darvas box, green line breakout, pocket pivot, power play) that fired beyond the base shape, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:BETA",
+      "family": "uct_screener_symbol",
+      "field": "beta",
+      "period": null,
+      "venue": "bars",
+      "words": "the beta: sensitivity to the broad market (1.0 moves with it), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:DAYS_TO_LOCKUP",
+      "family": "uct_screener_symbol",
+      "field": "days_to_lockup",
+      "period": null,
+      "venue": "bars",
+      "words": "the days to the IPO lockup expiry, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EARNINGS_SETUP_GRADE",
+      "family": "uct_screener_symbol",
+      "field": "earnings_setup_grade",
+      "period": null,
+      "venue": "bars",
+      "words": "the earnings setup grade (ER grade), A+=12, A=11, A-=10, B+=9, B=8, B-=7, C+=6, C=5, C-=4, D+=3, D=2, D-=1, F=0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_BEAT_STREAK",
+      "family": "uct_screener_symbol",
+      "field": "eps_beat_streak",
+      "period": null,
+      "venue": "bars",
+      "words": "the earnings beat streak: reported quarters in a row that beat the EPS consensus, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_NEXT_5Y_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "eps_next_5y_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the analysts' long-term EPS growth estimate (EPS next 5Y, per annum), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_NEXT_Y_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "eps_next_y_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the analysts' EPS growth estimate for the coming fiscal period (EPS next Y), in percent (an estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_SURPRISE_LAST",
+      "family": "uct_screener_symbol",
+      "field": "eps_surprise_last",
+      "period": null,
+      "venue": "bars",
+      "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "factor_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on the growth factor (growth stocks over value stocks), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_MKT",
+      "family": "uct_screener_symbol",
+      "field": "factor_mkt",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on the market (SPY), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_MOM",
+      "family": "uct_screener_symbol",
+      "field": "factor_mom",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on momentum, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_R2",
+      "family": "uct_screener_symbol",
+      "field": "factor_r2",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor R squared: the share of the stock's moves the factors explain, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FACTOR_SIZE",
+      "family": "uct_screener_symbol",
+      "field": "factor_size",
+      "period": null,
+      "venue": "bars",
+      "words": "the factor loading on size, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:FUND_NET_ADDS",
+      "family": "uct_screener_symbol",
+      "field": "fund_net_adds",
+      "period": null,
+      "venue": "bars",
+      "words": "fund adds: funds adding to or opening a stake less funds cutting or selling out, from 13F filings (the fund adds count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:IMPLIED_MOVE_PCT",
+      "family": "uct_screener_symbol",
+      "field": "implied_move_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the options-implied earnings move, in percent, of an upcoming report, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INDEX_NDX",
+      "family": "uct_screener_symbol",
+      "field": "index_ndx",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 membership, 1 a member of the Nasdaq-100 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INDEX_SP500",
+      "family": "uct_screener_symbol",
+      "field": "index_sp500",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 membership, 1 a member of the S&P 500 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_BUYS_30D",
+      "family": "uct_screener_symbol",
+      "field": "insider_buys_30d",
+      "period": null,
+      "venue": "bars",
+      "words": "insider buying: Form 4 open-market purchases filed in the last 30 days (a count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_BUY_VALUE_30D",
+      "family": "uct_screener_symbol",
+      "field": "insider_buy_value_30d",
+      "period": null,
+      "venue": "bars",
+      "words": "insider buying in dollars: the value of Form 4 open-market purchases filed in the last 30 days, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_CLUSTER_DAYS",
+      "family": "uct_screener_symbol",
+      "field": "insider_cluster_days",
+      "period": null,
+      "venue": "bars",
+      "words": "the insider buying cluster: days in the window on which insiders bought (an insider cluster buy), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INSIDER_OWN_PCT",
+      "family": "uct_screener_symbol",
+      "field": "insider_own_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "insider ownership, percent of the company held by insiders, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INST_PCT",
+      "family": "uct_screener_symbol",
+      "field": "inst_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "institutional ownership, percent of the company held by institutions, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:IV_PERCENTILE",
+      "family": "uct_screener_symbol",
+      "field": "iv_percentile",
+      "period": null,
+      "venue": "bars",
+      "words": "the IV percentile, 0-100 (the share of the past year's sessions with lower implied volatility), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:IV_RANK",
+      "family": "uct_screener_symbol",
+      "field": "iv_rank",
+      "period": null,
+      "venue": "bars",
+      "words": "the IV rank, 0-100 (where the latest implied volatility sits between its 52-week low and high), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:OPT_BULL_PCT_1D",
+      "family": "uct_screener_symbol",
+      "field": "opt_bull_pct_1d",
+      "period": null,
+      "venue": "bars",
+      "words": "the options flow bullish percent of the stock's newest session (bullish premium as a percent of its classified premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:OPT_NET_PREMIUM_1D",
+      "family": "uct_screener_symbol",
+      "field": "opt_net_premium_1d",
+      "period": null,
+      "venue": "bars",
+      "words": "the options flow net premium of the stock's newest session in dollars (bullish less bearish premium of the session's classified flow), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:OPT_NET_PREMIUM_5D",
+      "family": "uct_screener_symbol",
+      "field": "opt_net_premium_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "the options flow net premium of the stock's five newest sessions in dollars (bullish less bearish premium), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_CONF",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_conf",
+      "period": null,
+      "venue": "bars",
+      "words": "the pattern engine's confidence, 0-100, of its best active detection (a raw detector score), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_DIR",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_dir",
+      "period": null,
+      "venue": "bars",
+      "words": "the direction of the pattern engine's best active detection: 1 bullish, -1 bearish, 0 neutral, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_FLAT_BASE",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_flat_base",
+      "period": null,
+      "venue": "bars",
+      "words": "the pattern engine's flat base flag, 1 with an active flat-base detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PATTERN_ENGINE_VCP",
+      "family": "uct_screener_symbol",
+      "field": "pattern_engine_vcp",
+      "period": null,
+      "venue": "bars",
+      "words": "the pattern engine's VCP flag, 1 with an active VCP detection, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PEG",
+      "family": "uct_screener_symbol",
+      "field": "peg",
+      "period": null,
+      "venue": "bars",
+      "words": "the PEG ratio (P/E divided by the earnings growth rate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:PE_FWD",
+      "family": "uct_screener_symbol",
+      "field": "pe_fwd",
+      "period": null,
+      "venue": "bars",
+      "words": "the forward PE (forward P/E: price over the consensus forward earnings estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_EPS",
+      "family": "uct_screener_symbol",
+      "field": "rating_eps",
+      "period": null,
+      "venue": "bars",
+      "words": "the EPS rating, 1-99 (earnings growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "rating_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the growth rating, 1-99 (the blend of earnings and sales growth ranked against every rated company), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_SMR",
+      "family": "uct_screener_symbol",
+      "field": "rating_smr",
+      "period": null,
+      "venue": "bars",
+      "words": "the SMR rating, 1-99 (sales growth, margins and return on equity), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RATING_VALUE",
+      "family": "uct_screener_symbol",
+      "field": "rating_value",
+      "period": null,
+      "venue": "bars",
+      "words": "the value rating, 1-99, higher is cheaper, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RRG_QUADRANT",
+      "family": "uct_screener_symbol",
+      "field": "rrg_quadrant",
+      "period": null,
+      "venue": "bars",
+      "words": "the RRG rotation quadrant against SPY: 1 Leading, 2 Weakening, 3 Lagging, 4 Improving, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SEAS_MONTH_AVG",
+      "family": "uct_screener_symbol",
+      "field": "seas_month_avg",
+      "period": null,
+      "venue": "bars",
+      "words": "the seasonality average: the stock's average return in this calendar month over past years, in percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SEAS_MONTH_UP_PCT",
+      "family": "uct_screener_symbol",
+      "field": "seas_month_up_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the seasonality up percent: the share of past years the stock rose in this calendar month, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SEAS_MONTH_YEARS",
+      "family": "uct_screener_symbol",
+      "field": "seas_month_years",
+      "period": null,
+      "venue": "bars",
+      "words": "the seasonality years: how many past years the seasonality figures rest on, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SECTOR_RS_PCT",
+      "family": "uct_screener_symbol",
+      "field": "sector_rs_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the sector RS rank, 1-99 (relative strength ranked within the stock's own sector), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SPONSORSHIP",
+      "family": "uct_screener_symbol",
+      "field": "sponsorship",
+      "period": null,
+      "venue": "bars",
+      "words": "the sponsorship grade (institutional ownership graded in fifths), A=5, B=4, C=3, D=2, E=1, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:STAGE2",
+      "family": "uct_screener_symbol",
+      "field": "stage2",
+      "period": null,
+      "venue": "bars",
+      "words": "the Weinstein stage 2 flag, 1 in stage 2 (close above the 50, 150 and 200-day averages in order, the 200-day rising), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:STAGE4",
+      "family": "uct_screener_symbol",
+      "field": "stage4",
+      "period": null,
+      "venue": "bars",
+      "words": "the Weinstein stage 4 flag, 1 in stage 4 (the mirror of stage 2), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:UCT_COMPOSITE",
+      "family": "uct_screener_symbol",
+      "field": "uct_composite",
+      "period": null,
+      "venue": "bars",
+      "words": "the UCT Composite rating, 1-99 (the house composite of the EPS, RS, growth, SMR, accumulation/distribution and value ratings; a rebuilt past session has no value leg, so it renormalises over the rest), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:A20",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own sector's stocks above their 20-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:A200",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own sector's stocks above their 200-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:A50",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own sector's stocks above their 50-day average, as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:ETF",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:ETF",
+      "period": null,
+      "venue": "bars",
+      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the sector as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back); a stock that changed sector reads its old sector's fund before the change",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:RANK",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:RANK",
+      "period": null,
+      "venue": "bars",
+      "words": "the rank of the chart symbol's own sector among all sectors by its members' median 6-month change (1 = strongest), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SENT:NAAIM",
       "family": "mi_sentiment",
       "field": "SENT:NAAIM",
@@ -2212,6 +5591,39 @@
       "charts": [
         "D",
         "W"
+      ]
+    },
+    {
+      "ticker": "THEME:A20",
+      "family": "uct_universe_symbol",
+      "field": "THEME:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own UCT theme's stocks above their 20-day average (its strongest theme: core before relevant before peripheral, then the most members), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "THEME:A200",
+      "family": "uct_universe_symbol",
+      "field": "THEME:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own UCT theme's stocks above their 200-day average (its strongest theme: core before relevant before peripheral, then the most members), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "THEME:A50",
+      "family": "uct_universe_symbol",
+      "field": "THEME:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent of the chart symbol's own UCT theme's stocks above their 50-day average (its strongest theme: core before relevant before peripheral, then the most members), as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back)",
+      "charts": [
+        "D"
       ]
     },
     {
@@ -2710,6 +6122,105 @@
       ]
     },
     {
+      "ticker": "US:A10",
+      "family": "breadth_library",
+      "field": "pct_above_10sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 10-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A100",
+      "family": "breadth_library",
+      "field": "pct_above_100sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 100-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A150",
+      "family": "breadth_library",
+      "field": "pct_above_150sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 150-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A20",
+      "family": "breadth_library",
+      "field": "pct_above_20sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A200",
+      "family": "breadth_library",
+      "field": "pct_above_200sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 200-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A20E",
+      "family": "breadth_library",
+      "field": "pct_above_20ema",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 20-Day EMA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A40",
+      "family": "breadth_library",
+      "field": "pct_above_40sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 40-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A5",
+      "family": "breadth_library",
+      "field": "pct_above_5sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 5-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:A50",
+      "family": "breadth_library",
+      "field": "pct_above_50sma",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks Above 50-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:AD",
       "family": "mi_breadth",
       "field": "US:AD",
@@ -2743,12 +6254,111 @@
       ]
     },
     {
+      "ticker": "US:ADV",
+      "family": "breadth_library",
+      "field": "advancing",
+      "period": null,
+      "venue": "bars",
+      "words": "Advancing Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D20W",
+      "family": "breadth_library",
+      "field": "down_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D25M",
+      "family": "breadth_library",
+      "field": "down_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D25Q",
+      "family": "breadth_library",
+      "field": "down_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D4",
+      "family": "breadth_library",
+      "field": "down_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:D50M",
+      "family": "breadth_library",
+      "field": "down_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Down 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:DEC",
+      "family": "breadth_library",
+      "field": "declining",
+      "period": null,
+      "venue": "bars",
+      "words": "Declining Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:DNV",
+      "family": "breadth_library",
+      "field": "down_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Down-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:HLI",
       "family": "mi_breadth",
       "field": "US:HLI",
       "period": null,
       "venue": "bars",
       "words": "US · High-Low Index (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:HVC",
+      "family": "breadth_library",
+      "field": "hvc_52w",
+      "period": null,
+      "venue": "bars",
+      "words": "High-Volume Closes (52W Vol Hi) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
       "charts": [
         "D"
       ]
@@ -2776,6 +6386,149 @@
       ]
     },
     {
+      "ticker": "US:MD",
+      "family": "breadth_library",
+      "field": "magna_down",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Down (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:MU",
+      "family": "breadth_library",
+      "field": "magna_up",
+      "period": null,
+      "venue": "bars",
+      "words": "Momentum Up (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NA",
+      "family": "breadth_library",
+      "field": "adv_decline",
+      "period": null,
+      "venue": "bars",
+      "words": "Net Advancers (Daily) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NETHL",
+      "family": "breadth_library",
+      "field": "net_new_high_low",
+      "period": null,
+      "venue": "bars",
+      "words": "Net New 52-Week Highs-Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NH",
+      "family": "breadth_library",
+      "field": "new_52w_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NH20",
+      "family": "breadth_library",
+      "field": "new_20d_highs",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NL",
+      "family": "breadth_library",
+      "field": "new_52w_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NL20",
+      "family": "breadth_library",
+      "field": "new_20d_lows",
+      "period": null,
+      "venue": "bars",
+      "words": "New 20-Day Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:NRH",
+      "family": "breadth_library",
+      "field": "near_52w_high",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Within 5% of 52W High over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:PH",
+      "family": "breadth_library",
+      "field": "hi_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:PL",
+      "family": "breadth_library",
+      "field": "lo_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "% of Stocks at 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:R10",
+      "family": "breadth_library",
+      "field": "ratio_10day",
+      "period": null,
+      "venue": "bars",
+      "words": "10-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:R5",
+      "family": "breadth_library",
+      "field": "ratio_5day",
+      "period": null,
+      "venue": "bars",
+      "words": "5-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:RHP",
       "family": "mi_breadth",
       "field": "US:RHP",
@@ -2787,12 +6540,166 @@
       ]
     },
     {
+      "ticker": "US:S2",
+      "family": "breadth_library",
+      "field": "stage2_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 2 Uptrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:S4",
+      "family": "breadth_library",
+      "field": "stage4_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Stage 4 Downtrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U20W",
+      "family": "breadth_library",
+      "field": "up_20pct_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U25M",
+      "family": "breadth_library",
+      "field": "up_25pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U25Q",
+      "family": "breadth_library",
+      "field": "up_25pct_quarter",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U4",
+      "family": "breadth_library",
+      "field": "up_4pct_today",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:U50M",
+      "family": "breadth_library",
+      "field": "up_50pct_month",
+      "period": null,
+      "venue": "bars",
+      "words": "Stocks Up 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UNI",
+      "family": "breadth_library",
+      "field": "universe_count",
+      "period": null,
+      "venue": "bars",
+      "words": "Universe Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UPV",
+      "family": "breadth_library",
+      "field": "up_on_volume",
+      "period": null,
+      "venue": "bars",
+      "words": "Up-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UV",
+      "family": "breadth_library",
+      "field": "up_vol_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "Up/Down Volume Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:ZBT",
       "family": "mi_breadth",
       "field": "US:ZBT",
       "period": null,
       "venue": "bars",
       "words": "US · Zweig Breadth Thrust (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:DVOL",
+      "family": "uct_volume_breadth",
+      "field": "VOL:DVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's down volume: the session's total volume of the stocks in UCT's breadth universe that closed down (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:TRIN",
+      "family": "uct_volume_breadth",
+      "field": "VOL:TRIN",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's TRIN (Arms index): advancing over declining stocks, divided by up volume over down volume, of the same session (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:UDR",
+      "family": "uct_volume_breadth",
+      "field": "VOL:UDR",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's up/down volume ratio: up volume divided by down volume of the same session (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "VOL:UVOL",
+      "family": "uct_volume_breadth",
+      "field": "VOL:UVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT's up volume: the session's total volume of the stocks in UCT's breadth universe that closed up (UCT's count from its all-symbol daily bars, not the exchange's official figure)",
       "charts": [
         "D"
       ]
