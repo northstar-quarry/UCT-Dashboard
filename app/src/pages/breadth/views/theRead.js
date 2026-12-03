@@ -93,6 +93,7 @@ function regimeClause(win, options) {
     : `${mom > 0 ? 'up' : 'down'} ${one(Math.abs(mom))} points over ${plural(roc, 'session')}`
   return {
     key: 'regime', source: 'quadrantOf (RegimeClockView)',
+    data: { quadrant: quadrantOf(now, mom), label, levelKey, now, mom, roc },
     text: `${quadrantOf(now, mom)} — ${label} at ${one(now)}, ${move}.`,
   }
 }
@@ -126,7 +127,10 @@ function divergenceClause(asc, options) {
         ? `Price has led breadth for ${plural(active.end - active.start + 1, 'session')}.`
         : `Breadth has led price for ${plural(active.end - active.start + 1, 'session')}.`)
     : `Price and breadth are in step across the last ${plural(asc.length, 'session')}.`
-  return { key: 'divergence', source: 'divergenceRuns (divergence.js)', text }
+  const data = active
+    ? { state: active.dir, sessions: active.end - active.start + 1 }
+    : { state: 'in-step', sessions: asc.length }
+  return { key: 'divergence', source: 'divergenceRuns (divergence.js)', text, data }
 }
 
 /**
@@ -148,6 +152,7 @@ function eventsClause(win, options) {
   if (fired.length) {
     return {
       key: 'events', source: 'scanEvents (breadthEvents.js)',
+      data: { fired: fired.map(e => e.label), past: null },
       text: `${plural(fired.length, 'named event')} today: ${fired.map(e => e.label).join(', ')}.`,
     }
   }
@@ -156,6 +161,7 @@ function eventsClause(win, options) {
     .reduce((a, b) => (a == null || b.lastIdx < a.lastIdx ? b : a), null)
   return {
     key: 'events', source: 'scanEvents (breadthEvents.js)',
+    data: { fired: [], past: past ? { label: past.label, sessionsAgo: past.sessionsAgo } : null, window: win.length },
     text: past
       ? `No named event today; the last was ${past.label}, ${plural(past.sessionsAgo, 'session')} ago.`
       : `No named event in the last ${plural(win.length, 'session')}.`,
@@ -181,6 +187,7 @@ function rotationClause(win, options) {
     if (!r) continue
     return {
       key: 'rotation', source: 'rotationReading (rotation.js)',
+      data: { label: r.label, delta: r.delta, measured: r.measured, verdict: r.verdict, word: rotationWord(r.verdict) },
       text: `${r.label} ${signedThree(r.delta)} over ${plural(r.measured, 'session')}`
         + ` — ${rotationWord(r.verdict)}.`,
     }
@@ -213,12 +220,13 @@ function percentileClause(win, ladderMetrics) {
     const pct = percentileRank([...vals].sort((a, b) => a - b), today)
     if (pct == null) continue
     if (best == null || Math.abs(pct - 50) > Math.abs(best.pct - 50)) {
-      best = { label: m.label, pct, n: vals.length }
+      best = { key: m.key, label: m.label, pct, n: vals.length }
     }
   }
   if (!best) return null
   return {
     key: 'percentile', source: 'percentileRank (breadthViewShared.js)',
+    data: best,
     text: `Furthest from its own median on the ladder: ${best.label}, `
       + `${ordinal(best.pct)} percentile of ${plural(best.n, 'reading')}.`,
   }
@@ -292,6 +300,7 @@ function analoguesClause(data, options) {
   if (median == null) return null
   return {
     key: 'analogues', source: '/api/breadth-monitor/analogues (SWR cache)',
+    data: { higher, n: withReturn.length, median, horizon: optionLabel('analogues', 'horizon', horizon), referenceDate: data.reference_date },
     text: `Analogues to ${data.reference_date}: ${higher} of ${withReturn.length} were higher `
       + `${optionLabel('analogues', 'horizon', horizon)} later, median ${signedOne(median)}%.`,
   }

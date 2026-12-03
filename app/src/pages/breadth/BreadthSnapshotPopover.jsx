@@ -13,7 +13,13 @@ import s from '../charts/WorkspaceShotButton.module.css'
 
 const loadShot = () => import('./breadthSnapshot')
 
-export default function BreadthSnapshotPopover({ getSheet, universe, universeLabel, topDate, onClose, returnFocusTo }) {
+/**
+ * `capture` (optional, owner 2026-12-02): any other capture — `async () => ({ blob, width, height, filename })` — in
+ * this same panel (the Today cards and Today's moves); `label` names the dialog. Without it, the Monitor sheet.
+ */
+export default function BreadthSnapshotPopover({
+  getSheet, universe, universeLabel, topDate, onClose, returnFocusTo, capture = null, label = 'Breadth snapshot',
+}) {
   // status: 'busy' | 'ready' | 'error'
   const [status, setStatus] = useState('busy')
   const [shot, setShot] = useState(null)           // { blob, url, filename, width, height }
@@ -47,8 +53,9 @@ export default function BreadthSnapshotPopover({ getSheet, universe, universeLab
       try {
         // Let the closing ⋯ menu leave the DOM before the sheet is read.
         await new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 0)))
-        const mod = await loadShot()
-        const res = await mod.captureBreadthSheet(getSheet?.(), { universe, universeLabel, topDate })
+        const res = capture
+          ? await capture()
+          : await (await loadShot()).captureBreadthSheet(getSheet?.(), { universe, universeLabel, topDate })
         if (!live) return
         let url = null
         try { url = URL.createObjectURL(res.blob) } catch { /* no object URLs: no thumbnail */ }
@@ -82,7 +89,7 @@ export default function BreadthSnapshotPopover({ getSheet, universe, universeLab
       ref={panelRef}
       className={s.menu}
       role="dialog"
-      aria-label="Breadth snapshot"
+      aria-label={label}
       aria-busy={status === 'busy'}
       tabIndex={-1}
       style={{ outline: 'none' }}
@@ -91,7 +98,7 @@ export default function BreadthSnapshotPopover({ getSheet, universe, universeLab
       {status === 'busy' && <div className={s.status} role="status">Capturing…</div>}
       {status === 'error' && <div className={s.status} role="alert">Couldn’t capture — try again</div>}
       {status === 'ready' && shot && (<>
-        {shot.url && <img className={s.thumb} src={shot.url} alt="Breadth snapshot preview" />}
+        {shot.url && <img className={s.thumb} src={shot.url} alt={`${label} preview`} />}
         <div className={s.meta} data-testid="breadth-snapshot-size">{shot.width} × {shot.height}</div>
         <button type="button" className={s.item} onClick={onCopy} aria-label="Copy image">
           <span className={s.glyph} aria-hidden="true"><UIcon name="copy" size={15} gold={false} /></span>Copy image

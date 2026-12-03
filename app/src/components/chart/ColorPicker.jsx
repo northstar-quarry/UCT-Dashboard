@@ -25,6 +25,7 @@ import { createPortal } from 'react-dom'
 import styles from './ColorPicker.module.css'
 import { safeCssColour } from './engine/objectColour'
 import { withAlphaByte, opaqueOf } from './designTokens'
+import { CHART_SWATCHES } from './chartSwatches'
 
 /** ⭐⭐ The OPACITY (0-1) a colour carries — `#RRGGBBAA`'s last byte, `rgba()`'s
  *  fourth number — or 1 when it carries none. */
@@ -54,12 +55,8 @@ function colourAtOpacity(value, opacity) {
  *  indirection away. */
 export const PORTAL_POPUP_ATTR = 'data-chart-portal-popup'
 
-const SWATCHES = [
-  '#c9a84c', '#4ade80', '#ef4444', '#60a5fa',
-  '#f472b6', '#fb923c', '#a78bfa', '#e2e8f0',
-  '#3cb868', '#e74c3c', '#2196f3', '#ff9800',
-  '#26a69a', '#00c853', '#ff1744', '#131722',
-]
+// the UCT chart palette, shared (chartSwatches.js) so every color picker offers the same 16
+const SWATCHES = CHART_SWATCHES
 
 const POPUP_W = 160
 const POPUP_H = 132

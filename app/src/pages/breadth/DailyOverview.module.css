@@ -1,33 +1,24 @@
-/* Daily tab — today's tape, readable in ten seconds.
-   UCT Signature: quiet cards on the theme's panel colour, sentence-case grey
-   labels, no gold; the one loud element is the session line. Every colour is a
-   theme token (or a --br-* page role built from one). Tone is carried on data attributes so the JSX
-   never juggles color classes. */
+/* Today's header, session hero and tape — UCT Signature (docs/uct-signature-style.md).
+   Cards come from signature/sig.module.css; this sheet only lays out their insides.
+   Values are white; green/red only on signed changes (data-tone, at the end). No gold here:
+   the metric switch's underline comes from the kit. Min text 11px, sentence case. */
 
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 4px 0 8px;
-}
+.wrap { padding: 0 0 8px; }
 
-/* Tone colors live at the END of this file: they must outrank the base color
-   on .delta/.tileValue/.heroValue, which sit at the same specificity. */
-
-/* ── Masthead ── */
+/* ── Header card ── */
 .masthead {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 16px 32px;
   flex-wrap: wrap;
 }
+.mastLeft { min-width: 0; }
 
 .dateLine {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--br-rest, var(--text-muted));
-  margin-bottom: 6px;
+  margin: 0 0 6px;
+  font: 700 15px/1.25 var(--font-sans);
+  color: var(--text-bright);
 }
 
 .stateRow {
@@ -36,147 +27,75 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-
-.stateBadge {
+.stateText {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-bright);
+  font: 500 12px/1.3 var(--font-sans);
+  color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
 }
-.stateBadge[data-kind='live'] { color: var(--br-bright, var(--text-bright)); }
-.stateBadge[data-kind='provisional'],
-.stateBadge[data-kind='final'] { color: var(--text-muted); }
+.stateText[data-kind='live'] { color: var(--text); }
 
 .pulse {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--gain);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--gain) 55%, transparent);
+  background: var(--br-up);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--br-up) 55%, transparent);
   animation: dailyBeat 2.4s ease-out infinite;
   flex: none;
 }
 @keyframes dailyBeat {
-  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gain) 50%, transparent); }
-  70%  { box-shadow: 0 0 0 6px color-mix(in srgb, var(--gain) 0%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gain) 0%, transparent); }
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--br-up) 50%, transparent); }
+  70%  { box-shadow: 0 0 0 6px color-mix(in srgb, var(--br-up) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--br-up) 0%, transparent); }
 }
 
-.phaseChip {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: 0;
-  background: var(--br-soft, color-mix(in srgb, var(--text-bright) 6%, transparent));
-  color: var(--text);
-  text-transform: capitalize;
-}
-.phaseGreen { color: var(--success-ink); background: color-mix(in srgb, var(--gain) 12%, transparent); }
-.phaseAmber { color: var(--text); }
-.phaseRed   { color: var(--danger-ink); background: color-mix(in srgb, var(--loss) 12%, transparent); }
+.scores { display: flex; gap: 32px; }
+.readout { display: flex; flex-direction: column; gap: 4px; }
+.readoutLabel { font: 500 12px/1.2 var(--font-sans); color: var(--ink-faint); }
+.readoutLine { display: flex; align-items: baseline; gap: 8px; }
+.readoutValue { color: var(--text-bright); }
 
-.scores {
-  display: flex;
-  gap: 22px;
-}
-.scoreMini {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-}
-.scoreLabel {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--br-rest, var(--text-muted));
-}
-.scoreValue {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-3xl);
-  font-weight: 700;
-  color: var(--text-bright);
+/* Slim header (the Today tab): one row. */
+.slimCard { padding: 8px 16px; }
+.slimRow { display: flex; align-items: center; gap: 10px 16px; min-width: 0; flex-wrap: wrap; }
+.slimDate { margin: 0; font: 700 14px/1.3 var(--font-sans); color: var(--text-bright); white-space: nowrap; }
+.slimRead { flex: 1 1 320px; min-width: 0; }
+.slimScores { display: flex; align-items: baseline; gap: 22px; margin-left: auto; }
+.slimScore { display: inline-flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.slimValue { font: 700 16px/1.1 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+
+.mastBody {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .delta {
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font: 600 13px/1.2 var(--font-sans);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-
-.eyebrow {
-  font-size: 11.5px;
-  font-weight: 600;
   color: var(--br-rest, var(--text-muted));
+  white-space: nowrap;
 }
 
-/* ── The session (hero) ── */
-.hero {
-  background: var(--br-panel, var(--bg-surface));
-  border: 1px solid var(--br-line, var(--border));
-  border-radius: 12px;
-  padding: 14px 16px 10px;
-}
-
-.heroHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.chipRail {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.chip {
-  height: 26px;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 0;
-  background: transparent;
-  color: var(--br-rest, var(--text-muted));
-  cursor: pointer;
-}
-.chip:hover { color: var(--text-bright); background: var(--br-soft, color-mix(in srgb, var(--text-bright) 6%, transparent)); }
-/* The chosen reading: the Signature soft selected tone, no gold. */
-.chipActive {
-  color: var(--br-bright, var(--text-bright));
-  background: var(--br-soft-hi, color-mix(in srgb, var(--text-bright) 11%, transparent));
-}
+/* ── The session ── */
+.heroHead { align-items: center; flex-wrap: wrap; row-gap: 4px; }
+.metricSwitch { margin: -8px 0; flex-wrap: wrap; }
 
 .heroReadout {
   display: flex;
   align-items: baseline;
-  gap: 14px;
-  margin: 10px 0 6px;
+  gap: 12px;
+  margin: 2px 0 10px;
   flex-wrap: wrap;
 }
-.heroValue {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: clamp(38px, 5vw, 58px);
-  font-weight: 700;
-  letter-spacing: -1px;
-  line-height: 1;
-  color: var(--text-bright);
-}
+.heroValue { color: var(--text-bright); }
 .sinceOpen {
-  font-size: var(--text-md);
-  font-weight: 600;
+  font: 600 13px/1.2 var(--font-sans);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--br-rest, var(--text-muted));
 }
 
 .canvas {
@@ -193,14 +112,14 @@
 }
 
 .hourLine {
-  stroke: color-mix(in srgb, var(--text-heading) 5%, transparent);
+  stroke: var(--sig-grid, var(--border));
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
 .openLine {
-  stroke: color-mix(in srgb, var(--text-heading) 25%, transparent);
+  stroke: color-mix(in srgb, var(--text-bright) 22%, transparent);
   stroke-width: 1;
-  stroke-dasharray: 5 5;
+  stroke-dasharray: 4 4;
   vector-effect: non-scaling-stroke;
 }
 .heroArea {
@@ -208,6 +127,11 @@
   opacity: 0.1;
   stroke: none;
 }
+/* ⛔ NO stroke-dasharray / pathLength on this line. With a non-scaling stroke
+   the dash is laid out in screen pixels against a user-space pathLength, so on
+   any canvas wider than the 1000-unit viewBox the line ended short of the tip
+   while the fill (undashed) ran on to it. The draw-in is the reveal below,
+   which clips line and fill together. */
 .heroLine {
   fill: none;
   stroke: var(--hero-hue);
@@ -215,13 +139,17 @@
   stroke-linejoin: round;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  animation: heroDraw 0.7s ease-out;
 }
-@keyframes heroDraw {
-  from { stroke-dashoffset: 1; }
-  to   { stroke-dashoffset: 0; }
+.heroSvg { animation: heroReveal 0.7s ease-out; }
+@keyframes heroReveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+.canvasSkeleton {
+  height: 200px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text-bright) 4%, transparent);
 }
 
 .tipDot {
@@ -233,7 +161,7 @@
   transform: translate(-50%, -50%);
 }
 .tipLive {
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--gain) 55%, transparent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--br-up) 55%, transparent);
   animation: dailyBeat 2.4s ease-out infinite;
 }
 
@@ -241,9 +169,9 @@
 .hiLabel,
 .loLabel {
   position: absolute;
-  font-size: var(--text-xs);
+  font: 500 11px/1.2 var(--font-sans);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--sig-axis, var(--ink-faint));
   white-space: nowrap;
   pointer-events: none;
 }
@@ -258,85 +186,85 @@
 .hourRow {
   position: relative;
   height: 16px;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .hourRow span {
   position: absolute;
   transform: translateX(-50%);
-  font-size: var(--text-xs);
+  font: 500 11px/1.2 var(--font-sans);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--sig-axis, var(--ink-faint));
 }
 
-/* ── Today's tape ── */
+/* ── Today's tape: ten cells in one card, 5 × 2 on desktop, hairline between the rows ── */
 .tapeGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-  margin-top: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 8px;
 }
-
 .tile {
-  background: var(--br-panel, var(--bg-surface));
-  border: 1px solid var(--br-line, var(--border));
-  border-radius: 9px;
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 10px;
+  margin: 0 -2px;
+  border-radius: 7px;
 }
+.tapeGrid > .tile:nth-child(n + 6) { border-top: 1px solid var(--border); border-radius: 0 0 7px 7px; }
 .tileDrill { cursor: pointer; }
-.tileDrill:hover {
-  background: color-mix(in srgb, var(--text-bright) 4%, var(--br-panel, var(--bg-surface)));
-}
+.tileDrill:hover { background: var(--br-hover); }
 .tileDrill:focus-visible {
   outline: 2px solid var(--br-ring, var(--text-muted));
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .tileLabel {
-  font-size: 11.5px;
-  font-weight: 600;
+  font: 500 12px/1.3 var(--font-sans);
   color: var(--br-rest, var(--text-muted));
   margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.tileValue {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  color: var(--text-bright);
-  line-height: 1.1;
-}
-.tileFoot {
+.tileMain {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 6px;
+  min-height: 26px;
+}
+.tileValue {
+  font: 700 20px/1.1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-bright);
+}
+.tileFoot {
+  margin-top: 4px;
   min-height: 16px;
 }
+.tileFoot .delta { font-size: 12px; }
 
 .empty {
-  font-size: var(--text-md);
+  font: 500 13px/1.4 var(--font-sans);
   color: var(--text);
   padding: 24px 0;
 }
 
-/* Tone — kept last, and compounded with .wrap so these outrank the base
-   colors above at 0-1-1 vs 0-1-0. Bare [data-tone] selectors lost that fight
-   silently: every value rendered white on day one. */
-.wrap [data-tone='gain'] { color: var(--success-ink); }
-.wrap [data-tone='loss'] { color: var(--danger-ink); }
-.wrap [data-tone='gold'] { color: var(--text); }
+/* Tone — kept last, compounded with .toned so it outranks the base colors. */
+.toned [data-tone='gain'] { color: var(--br-up); }
+.toned [data-tone='loss'] { color: var(--br-down); }
 
 @media (prefers-reduced-motion: reduce) {
   .pulse, .tipLive { animation: none; }
-  .heroLine { animation: none; stroke-dashoffset: 0; }
+  .heroSvg { animation: none; }
+}
+
+@media (max-width: 900px) {
+  .tapeGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tapeGrid > .tile:nth-child(n + 6) { border-top: 0; border-radius: 7px; }
+  .tapeGrid > .tile:nth-child(n + 3) { border-top: 1px solid var(--border); border-radius: 0 0 7px 7px; }
 }
 
 /* PHONE */
 @media (max-width: 640px) {
-  .canvas { height: 150px; }
-  .heroValue { font-size: 34px; }
-  .scores { gap: 14px; }
-  .scoreValue { font-size: var(--text-2xl); }
-  .tapeGrid { grid-template-columns: repeat(2, 1fr); }
+  .canvas, .canvasSkeleton { height: 150px; }
+  .scores { gap: 20px; }
 }

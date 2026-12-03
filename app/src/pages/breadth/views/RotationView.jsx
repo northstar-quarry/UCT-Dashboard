@@ -44,6 +44,7 @@ import { ROTATION_PANELS as PANELS, rotationMeasured, traceDomain } from './rota
 // at the top of that file.
 import styles from './RotationView.module.css'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
+import { SERIES } from '../signature/sigFormat'
 
 const pointIndex = (e) => {
   const el = e.target?.closest?.('[data-seek-idx]')
@@ -113,15 +114,15 @@ export default function RotationView({
          style={{ height: '100%', minHeight: 0, overflow: 'auto',
                   display: 'flex', flexDirection: 'column' }}>
       <div data-testid="rotation-basis"
-           style={{ fontWeight: 600, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)',
-                    letterSpacing: '.4px', flex: '0 0 auto' }}>
+           style={{ fontWeight: 400, fontSize: 12, fontFamily: 'var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))',
+                    flex: '0 0 auto' }}>
         {win.length} session{win.length === 1 ? '' : 's'} · since {win[win.length - 1].date}
         {measured < lookback
           ? ` · shorter than the ${lookback}-day setting, so changes are measured over ${measured}`
           : ` · changes measured over ${measured} sessions`}
       </div>
 
-      {PANELS.map(p => {
+      {PANELS.map((p, pi) => {
         const series = win.map(p.read)
         const vals = series.filter(v => v != null && !isNaN(Number(v))).map(Number)
         const now = series[0]
@@ -137,6 +138,8 @@ export default function RotationView({
         // …and the colour reads the SAME declaration the sentence does.
         const rising = usable && delta >= 0
         const deltaColor = rising === p.risingIsBull ? colors.bull : colors.bear
+        // UCT Signature: the LINE is a neutral series color; only the signed change is green/red.
+        const lineColor = SERIES[pi % SERIES.length]
 
         // The axis. Pinned to the two numbers the panel prints so the headline
         // is never off its own scale — see `traceDomain`.
@@ -160,8 +163,8 @@ export default function RotationView({
 
         return (
           <div key={p.key} data-testid={`rotation-panel-${p.key}`} className={styles.panel}
-               style={{ background: 'var(--bg-elevated)', borderRadius: 10,
-                        border: '1px solid color-mix(in srgb, var(--text-heading) 5%, transparent)',
+               style={{ // One card holds the three panels: hairlines between, no inner boxes.
+                        borderTop: pi > 0 ? '1px solid var(--border)' : 'none',
                         // Longhands, never the `flex` shorthand: jsdom's CSSOM
                         // drops the shorthand silently, so the rail that pins
                         // this would pass on a panel declaring nothing at all.
@@ -173,11 +176,11 @@ export default function RotationView({
                 One line, so it costs the trace nothing it does not have to. */}
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flex: '0 0 auto',
                           minWidth: 0 }}>
-              <span style={{ fontWeight: 700, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-sans)', letterSpacing: '.5px',
-                             textTransform: 'uppercase', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                {p.label}
+              <span style={{ fontWeight: 600, fontSize: 13, fontFamily: 'var(--font-sans)',
+                             color: 'var(--text-bright)', whiteSpace: 'nowrap' }}>
+                {p.label.charAt(0) + p.label.slice(1).toLowerCase()}
               </span>
-              <span style={{ font: '600 var(--text-xs) var(--font-sans)', color: 'var(--text-muted)',
+              <span style={{ font: '500 12px var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))',
                              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {p.sub}
               </span>
@@ -214,7 +217,7 @@ export default function RotationView({
               {vals.length > 0 && (
                 <div data-testid={`rotation-range-${p.key}`}
                      style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-                              font: '600 var(--text-xs) var(--font-sans)', color: 'var(--text-muted)',
+                              font: '500 11px var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))',
                               textAlign: 'right', flex: `0 0 ${AXIS_W}px`, width: AXIS_W,
                               fontVariantNumeric: 'tabular-nums' }}>
                   <span>{fmt(hi)}</span>
@@ -254,7 +257,7 @@ export default function RotationView({
                     <polyline data-testid={`rotation-spark-${p.key}`} points={pts} fill="none"
                               strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"
                               vectorEffect="non-scaling-stroke" opacity={colors.fillOpacity}
-                              stroke={deltaColor} />
+                              stroke={lineColor} />
                     {/* The head, as a round-capped hairline rather than a
                         `<circle>`: the box is stretched non-uniformly, so a
                         circle drawn in viewBox units renders as a flat ellipse
@@ -262,7 +265,7 @@ export default function RotationView({
                         pixels whatever the box does. */}
                     {head && (
                       <line x1={X(head.i)} y1={Y(head.v)} x2={X(head.i)} y2={Y(head.v) + 0.01}
-                            stroke={deltaColor} strokeWidth="3.4" strokeLinecap="round"
+                            stroke={lineColor} strokeWidth="3.4" strokeLinecap="round"
                             vectorEffect="non-scaling-stroke" opacity={colors.fillOpacity} />
                     )}
                   </>
@@ -288,7 +291,7 @@ export default function RotationView({
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flex: '0 0 auto',
                           flexWrap: 'wrap', minWidth: 0 }}>
               <span data-testid={`rotation-verdict-${p.key}`}
-                    style={{ fontWeight: 600, fontSize: 'var(--text-sm)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)',
+                    style={{ fontWeight: 500, fontSize: 12.5, fontFamily: 'var(--font-sans)', color: 'var(--text-muted)',
                              flex: '1 1 auto', minWidth: 0, lineHeight: 1.35 }}>
                 {verdict}
               </span>
@@ -299,7 +302,7 @@ export default function RotationView({
                   own tooltip either way. */}
               {clipped > 0 && (
                 <span data-testid={`rotation-clip-${p.key}`}
-                      style={{ font: '600 var(--text-xs) var(--font-sans)', color: 'var(--text-muted)',
+                      style={{ font: '500 11.5px var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))',
                                whiteSpace: 'nowrap' }}>
                   {clipped} session{clipped === 1 ? '' : 's'} outside the drawn range
                   {' · full span '}{fmt(min)}–{fmt(max)}
@@ -307,7 +310,7 @@ export default function RotationView({
               )}
               {usable && (
                 <span data-testid={`rotation-reference-${p.key}`}
-                      style={{ font: '600 var(--text-xs) var(--font-sans)', color: 'var(--text-muted)',
+                      style={{ font: '500 11.5px var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))',
                                whiteSpace: 'nowrap' }}>
                   measured from {fmt(prior)} on {win[measured].date}
                 </span>

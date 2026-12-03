@@ -10,6 +10,7 @@
 // three-pane layout — over the product row production returned, so these cases convert
 // exactly what members could have saved, not a hand-written approximation of it.
 
+import { SERIES_COLORS as COT_SERIES_COLORS } from '../../../pages/cot/cotPalette'
 import { describe, it, expect } from 'vitest'
 import legacy from '../__fixtures__/legacyCotThreePane.f288540c4.json'
 import { migrateLegacyCotGroups, PANE_TARGET_PREFIX } from '../legacyCotGroups'
@@ -60,7 +61,9 @@ describe('the old three-pane save', () => {
     const after = cot(load(legacy.one))
     const def = registry.getDefinition('dataSeries')
     expect(after.map((p) => p.presentation.bar)).toEqual(sideBySideBars(3))
-    expect(after.map((p) => p.inputs.color)).toEqual(['#2d8c4e', '#b18c33', '#4a90c2'])
+    // (2026-12-03) the stored OLD defaults land as the CURRENT palette; a member's own recolour survives (6–7)
+    expect(after.map((p) => p.inputs.color)).toEqual(
+      [COT_SERIES_COLORS.commercials, COT_SERIES_COLORS.largeSpecs, COT_SERIES_COLORS.smallSpecs])
     for (const p of after) expect(poolKey(presentedPlot(def.plots[0], p))).toBe('columns')
     expect(after[0].presentation.paneHeight).toBe(GROUP_PANE_HEIGHT)
   })

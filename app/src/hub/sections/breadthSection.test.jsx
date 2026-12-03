@@ -11,8 +11,9 @@
  * is read off the REAL tab strip's DOM — never off state (CLAUDE.md, "Assert user-facing
  * feedback by RENDERED TEXT, never by state").
  *
- * The load-bearing test is `the scrub sweeps exactly the resolved list`: it is the one that
- * fails if anything walks `BREADTH_TAB_ITEMS` instead of `resolveBreadthTabs(isAdmin)`.
+ * The load-bearing tests are the scrub sweeps: they fail if anything walks a list other than
+ * `resolveBreadthTabs(isAdmin)` (the admin append is empty since 2026-11-30, but the resolver
+ * stays the single authority).
  */
 import { describe, it as vitestIt, expect, beforeEach, afterAll, vi } from 'vitest'
 import { render, screen, within, act, cleanup } from '@testing-library/react'
@@ -39,11 +40,10 @@ afterAll(() => {
 // The tab strip and the hub registration are the things under test; the tab CONTENTS are not.
 const role = vi.hoisted(() => ({ current: 'user' }))
 vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="echart" /> }))
-vi.mock('../../pages/CotData', () => ({ default: () => <div data-testid="tab-cot" /> }))
+vi.mock('../../pages/positioning/PositioningTab', () => ({ default: () => <div data-testid="tab-cot" /> }))
 vi.mock('../../pages/BreadthCharts', () => ({ default: () => <div data-testid="tab-charts" /> }))
-vi.mock('../../pages/breadth/DailyOverview', () => ({ default: () => <div data-testid="tab-daily" /> }))
-vi.mock('../../pages/breadth/BreadthViews', () => ({ default: () => <div data-testid="tab-views" /> }))
-vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
+vi.mock('../../pages/breadth/today/TodayTab', () => ({ default: () => <div data-testid="tab-today" /> }))
+vi.mock('../../pages/breadth/analogues/AnaloguesTab', () => ({ default: () => <div data-testid="tab-analogues" /> }))
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { role: role.current } }) }))
 vi.mock('../../hooks/useFlagged', () => ({
   useFlagged: () => ({
@@ -77,7 +77,7 @@ import { HubProvider, useHub } from '../HubContext'
 import { validateSectionConfig } from '../contracts'
 import { fanFor, modesById } from '../registry'
 import {
-  BREADTH_TAB_ITEMS, resolveBreadthTabs, createBreadthSection,
+  BREADTH_TAB_ITEMS, BREADTH_ADMIN_TAB_ITEMS, resolveBreadthTabs, createBreadthSection,
 } from './breadthSection'
 
 // ⛔ CONTEXT FIRST. `HubRoot.jsx` calls `onScrub(ctx, scrub)` — `contractArity.test.js` derives
@@ -118,6 +118,8 @@ const activeTabLabel = () => strip()
   .find((b) => /tabActive/.test(b.className))
   ?.textContent
 
+// Analogues folded into Charts (owner 2026-12-02): four tabs.
+const LABELS = ['Monitor', 'Today', 'Charts', 'Positioning']
 const tabLabels = () => strip().getAllByRole('button').map((b) => b.textContent)
 
 // ⚠️ ONE `act()` PER GESTURE, never a loop inside one. React batches inside an `act` block, so
@@ -130,27 +132,36 @@ const doubleTap = (n = 1) => { for (let i = 0; i < n; i += 1) act(() => { cfg().
 beforeEach(() => { registered = null; role.current = 'user'; localStorage.clear() })
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe('the resolved list — the admin tab is the whole reason this module exists', () => {
-  it('⛔ the admin-only tab is PRESENT for an admin and ABSENT for a member, on the real strip', () => {
-    // Rendered DOM, not the constant: the member's strip must not carry an Analogues button at
-    // all, and the admin's must — otherwise "resolved" is a word rather than a behaviour.
+describe('the resolved list — one authority for the strip and the gesture', () => {
+  // Redesign 2026-11-30: Analogues is open to every member, so the admin append is EMPTY today.
+  // The resolver stays the one authority (both the strip and the gestures read it), so a future
+  // admin-only tab is still a one-list change — and these tests read the rendered strip, not the
+  // constant, so a page that hard-coded its own list would still be caught.
+  it('⛔ the real strip renders the resolved list — the same four tabs for a member and an admin', () => {
     openBreadth({ admin: false })
-    expect(tabLabels()).toEqual(['Monitor', 'Views', 'Daily', 'COT data', 'Data charts'])
-    expect(strip().queryByRole('button', { name: 'Analogues' })).toBeNull()
+    expect(tabLabels()).toEqual(LABELS)
+    expect(tabLabels()).toEqual(resolveBreadthTabs(false).map((t) => t.label))
 
     cleanup()
     openBreadth({ admin: true })
-    expect(tabLabels()).toEqual(['Monitor', 'Views', 'Daily', 'COT data', 'Data charts', 'Analogues'])
-    expect(strip().getByRole('button', { name: 'Analogues' })).toBeTruthy()
+    expect(tabLabels()).toEqual(LABELS)
+    expect(tabLabels()).toEqual(resolveBreadthTabs(true).map((t) => t.label))
   })
 
-  it('resolveBreadthTabs is the one authority — the constant is the BASE, never the list', () => {
+  it('the retired Views tab is gone from both lists', () => {
+    for (const isAdmin of [false, true]) {
+      expect(resolveBreadthTabs(isAdmin).map((t) => t.key)).not.toContain('heatmap')
+    }
+  })
+
+  it('resolveBreadthTabs is the one authority — the constant is the BASE, the admin append is empty', () => {
     expect(resolveBreadthTabs(false)).toBe(BREADTH_TAB_ITEMS)
-    expect(resolveBreadthTabs(true)).toHaveLength(BREADTH_TAB_ITEMS.length + 1)
-    expect(resolveBreadthTabs(true).at(-1)).toEqual({ key: 'analogues', label: 'Analogues' })
-    // CONTROL: the two lengths actually differ, so every "matches the resolved list" assertion
-    // below is capable of failing.
-    expect(resolveBreadthTabs(true).length).not.toBe(resolveBreadthTabs(false).length)
+    expect(BREADTH_ADMIN_TAB_ITEMS).toEqual([])
+    expect(Object.isFrozen(BREADTH_ADMIN_TAB_ITEMS)).toBe(true)
+    expect(resolveBreadthTabs(true)).toEqual(BREADTH_TAB_ITEMS)
+    // Analogues folded into Charts (owner 2026-12-02): Positioning is last, and no Analogues tab remains.
+    expect(resolveBreadthTabs(false).at(-1)).toEqual({ key: 'cot', label: 'Positioning' })
+    expect(resolveBreadthTabs(true).map((t) => t.key)).not.toContain('analogues')
   })
 })
 
@@ -159,10 +170,9 @@ describe('tap and double-tap walk the strip and CLAMP', () => {
   it('tap advances one tab at a time, in strip order', () => {
     openBreadth()
     expect(activeTabLabel()).toBe('Monitor')
-    tap(); expect(activeTabLabel()).toBe('Views')
-    tap(); expect(activeTabLabel()).toBe('Daily')
-    tap(); expect(activeTabLabel()).toBe('COT data')
-    tap(); expect(activeTabLabel()).toBe('Data charts')
+    tap(); expect(activeTabLabel()).toBe('Today')
+    tap(); expect(activeTabLabel()).toBe('Charts')
+    tap(); expect(activeTabLabel()).toBe('Positioning')
   })
 
   it('⛔ tap CLAMPS at the last tab and never wraps back to the first', () => {
@@ -170,38 +180,39 @@ describe('tap and double-tap walk the strip and CLAMP', () => {
     // walking away from — indistinguishable, on a phone, from the gesture having done nothing.
     openBreadth()
     tap(10)
-    expect(activeTabLabel()).toBe('Data charts')
+    expect(activeTabLabel()).toBe('Positioning')
   })
 
   it('⛔ double-tap retreats and CLAMPS at the first tab, never wrapping to the last', () => {
     openBreadth()
     tap(3)
-    expect(activeTabLabel()).toBe('COT data')
-    doubleTap(); expect(activeTabLabel()).toBe('Daily')
+    expect(activeTabLabel()).toBe('Positioning')
+    doubleTap(); expect(activeTabLabel()).toBe('Charts')
     doubleTap(10)
     expect(activeTabLabel()).toBe('Monitor')
   })
 
-  it('⛔ an admin can tap ONTO the admin-only tab; a member stops one short of it', () => {
-    // The same ten taps, the same code, two lists. This is the asymmetry the resolved list
-    // exists to produce — and the one a `BREADTH_TAB_ITEMS` reading would erase.
+  it('⛔ a member and an admin both tap onto the same last tab', () => {
+    // The same ten taps, the same code, the same list for both since 2026-11-30.
     openBreadth({ admin: true })
     tap(10)
-    expect(activeTabLabel()).toBe('Analogues')
+    expect(activeTabLabel()).toBe('Positioning')
 
     cleanup()
     openBreadth({ admin: false })
     tap(10)
-    expect(activeTabLabel()).toBe('Data charts')
+    expect(activeTabLabel()).toBe('Positioning')
   })
 
   it('the tab CONTENT follows, not just the highlight', () => {
     // The strip's class is a hint; what the member came for is the panel underneath it.
     openBreadth()
-    tap(3)
-    expect(screen.getByTestId('tab-cot')).toBeTruthy()
+    tap()
+    expect(screen.getByTestId('tab-today')).toBeTruthy()
     tap()
     expect(screen.getByTestId('tab-charts')).toBeTruthy()
+    tap()
+    expect(screen.getByTestId('tab-cot')).toBeTruthy()
   })
 })
 
@@ -217,26 +228,24 @@ describe('the scrub — the range IS the resolved list', () => {
     return seen.filter((label, i) => i === 0 || label !== seen[i - 1])
   }
 
-  it('⛔ a full-travel drag sweeps EXACTLY the member’s five tabs, in order', () => {
+  it('⛔ a full-travel drag sweeps EXACTLY the member’s four tabs, in order', () => {
     openBreadth({ admin: false })
     expect(sweepLabels()).toEqual(resolveBreadthTabs(false).map((t) => t.label))
   })
 
-  it('⛔ the same drag sweeps the admin’s SIX, ending on the admin-only tab', () => {
-    // Same gesture, same code path, one more tab — because the divisor is `resolved.length - 1`.
-    // Read the range off `BREADTH_TAB_ITEMS` instead and this drag stops on Data Charts and the
-    // last fifth of the pad's travel does nothing at all.
+  it('⛔ the same drag sweeps the admin’s resolved list, ending on Positioning', () => {
+    // Same gesture, same code path — the divisor is `resolved.length - 1` of the RESOLVED list.
     openBreadth({ admin: true })
     const labels = sweepLabels()
     expect(labels).toEqual(resolveBreadthTabs(true).map((t) => t.label))
-    expect(labels.at(-1)).toBe('Analogues')
+    expect(labels.at(-1)).toBe('Positioning')
   })
 
   it('releasing commits the swept tab — asserted on the rendered strip', () => {
     openBreadth({ admin: true })
     sweepLabels()
     act(() => { cfg().onScrubCommit() })
-    expect(activeTabLabel()).toBe('Analogues')
+    expect(activeTabLabel()).toBe('Positioning')
   })
 
   it('a drag PAST the end clamps instead of wrapping', () => {
@@ -245,13 +254,13 @@ describe('the scrub — the range IS the resolved list', () => {
       cfg().onScrub(CTX, { delta: 5, axis: 'x' })   // five pad-travels to the right
       cfg().onScrubCommit()
     })
-    expect(activeTabLabel()).toBe('Data charts')
+    expect(activeTabLabel()).toBe('Positioning')
   })
 
   it('a drag back past the start clamps on the first tab', () => {
     openBreadth({ admin: false })
-    tap(4)
-    expect(activeTabLabel()).toBe('Data charts')
+    tap(3)
+    expect(activeTabLabel()).toBe('Positioning')
     act(() => {
       cfg().onScrub(CTX, { delta: -5, axis: 'x' })
       cfg().onScrubCommit()
@@ -276,7 +285,7 @@ describe('the scrub — the range IS the resolved list', () => {
     openBreadth({ admin: false })
     tap(2)
     act(() => { cfg().onScrubCommit() })
-    expect(activeTabLabel()).toBe('Daily')
+    expect(activeTabLabel()).toBe('Charts')
   })
 })
 
@@ -286,15 +295,15 @@ describe('readout — the chip narrates the resolved tab, by label', () => {
     openBreadth()
     expect(cfg().readout()).toBe('Monitor')
     tap(2)
-    expect(cfg().readout()).toBe('Daily')
+    expect(cfg().readout()).toBe('Charts')
   })
 
-  it('⛔ narrates the LABEL, never the key — `overview` is displayed as "Daily"', () => {
-    // The key leaks the schema at the member; the strip says Daily and so must the chip.
+  it('⛔ narrates the LABEL, never the key — `overview` is displayed as "Today"', () => {
+    // The key leaks the schema at the member; the strip says Today and so must the chip.
     openBreadth()
-    tap(2)
-    expect(activeTabLabel()).toBe('Daily')
-    expect(cfg().readout()).toBe('Daily')
+    tap()
+    expect(activeTabLabel()).toBe('Today')
+    expect(cfg().readout()).toBe('Today')
     expect(cfg().readout()).not.toBe('overview')
   })
 
@@ -356,7 +365,7 @@ describe('the contract', () => {
       setActiveTab: (k) => { key = k },
       scrubRef: { current: null },
     })
-    // With the shim, this moved the cursor a full travel and committed 'charts'.
+    // With the shim, this moved the cursor a full travel and committed the last tab.
     config.onScrub({ delta: 1, axis: 'x' })
     config.onScrubCommit()
     expect(key, 'a one-argument onScrub still moved the tab — the payload-sniffing shim is back, '
@@ -375,7 +384,7 @@ describe('the contract', () => {
     config.onScrub(CTX, { delta: 1, axis: 'x' })
     config.onScrubCommit()
     expect(key, 'the mounted call shape does not move the tab either — the scrub is dead, not '
-      + 'merely strict').toBe('charts')
+      + 'merely strict').toBe('cot')
   })
 
   it('⛔ a NON-FINITE delta is refused, and does not poison the held position', () => {
@@ -401,6 +410,6 @@ describe('the contract', () => {
     // A real move afterwards must still work — the refusal rejects the input, not the gesture.
     config.onScrub(CTX, { delta: 1, axis: 'x' })
     config.onScrubCommit()
-    expect(key, 'the section stopped responding after refusing one bad delta').toBe('charts')
+    expect(key, 'the section stopped responding after refusing one bad delta').toBe('cot')
   })
 })

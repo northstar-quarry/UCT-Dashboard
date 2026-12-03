@@ -1,0 +1,59 @@
+import { useCallback, useMemo } from 'react'
+import { useUniverseFeeds } from './useIntradaySession'
+import { PANEL_CATALOG, sessionOpenEpoch, priorCloseOf, feedUniverse, universeShort } from './intradayPanels'
+
+/**
+ * What every panel reads, resolved once for the whole Today tab — the cards AND the "Your charts"
+ * meter card read the same feeds, so a swapped metric, a new universe or a live tick moves both.
+ *
+ *   sessionFor(p)  the session a panel draws: UCT's (`session`, live-polled), or its universe's feed
+ *   priorsFor(p)   {metric: prior close}: UCT's from the stored daily `rows`, else the universe's own
+ *   emptyNoteFor(u) the quiet line for a universe with no samples yet
+ *   nowT           the newest sample of a live session (the faint "now" line), else null
+ */
+export default function usePanelFeeds(panels, session, rows, marketOpen) {
+  const openEpoch = useMemo(() => sessionOpenEpoch(session.date), [session.date])
+  const priorCloses = useMemo(() => {
+    const out = {}
+    for (const p of PANEL_CATALOG) for (const s of p.series) out[s.key] = priorCloseOf(rows, session.date, s.key)
+    return out
+  }, [rows, session.date])
+
+  // US / NYSE / Nasdaq: one feed per universe in use, shared by its panels.
+  const inUse = useMemo(() => new Set(panels.map(feedUniverse).filter(u => u !== 'uct')), [panels])
+  const poll = !!session.live && marketOpen
+  const feeds = useUniverseFeeds(session.date, inUse, poll)
+  const feedSessions = useMemo(() => Object.fromEntries(Object.entries(feeds).map(([u, f]) => [u, {
+    date: session.date, path: f.path, live: session.live, previous: session.previous,
+  }])), [feeds, session.date, session.live, session.previous])
+
+  const emptyNoteFor = useCallback(u => {
+    const f = feeds[u]
+    if (!f) return null
+    if (!f.loaded) return `Loading ${universeShort(u)}…`
+    if (f.ok) return null
+    return poll ? `Recording starts at the next minute for ${universeShort(u)}`
+      : `No ${universeShort(u)} samples recorded for this session`
+  }, [feeds, poll])
+
+  const nowT = useMemo(() => {
+    if (!poll) return null
+    let t = null
+    for (const pts of Object.values(session.path ?? {})) {
+      const last = pts?.[pts.length - 1]?.[0]
+      if (Number.isFinite(last) && (t == null || last > t)) t = last
+    }
+    return t
+  }, [poll, session.path])
+
+  const sessionFor = useCallback(p => {
+    const u = feedUniverse(p)
+    return u === 'uct' ? session : feedSessions[u]
+  }, [session, feedSessions])
+  const priorsFor = useCallback(p => {
+    const u = feedUniverse(p)
+    return u === 'uct' ? priorCloses : feeds[u]?.prior ?? {}
+  }, [priorCloses, feeds])
+
+  return { openEpoch, poll, nowT, sessionFor, priorsFor, emptyNoteFor }
+}

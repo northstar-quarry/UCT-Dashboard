@@ -19,6 +19,10 @@ import { AuthContext } from '../../../context/AuthContext'
 import BreadthChartsV2 from './BreadthChartsV2'
 import { THRESHOLD_POINTS } from './lttb'
 
+// Research Lab (2026-12-01): the chart's own series requests — the signal detectors' (role 'signals') ride alongside
+const chartCalls = () => mockUseBreadthSeries.mock.calls.filter(c => !c[3]?.role)
+
+
 vi.mock('echarts-for-react', () => ({
   default: ({ option }) => <div data-testid="echart" data-option={JSON.stringify(option)} />,
 }))
@@ -68,9 +72,11 @@ describe('⛔⛔ LTTB wiring: BreadthChartsV2 actually calls downsampleForChart'
       { breadthDcV22Enabled: true, breadthDcV23Enabled: true },
       longFixture(THRESHOLD_POINTS + 500),
     )
+    // A short hint in the chart's meta line; the full sentence is its hover title.
     const note = screen.getByTestId('v2-sampled')
-    expect(note.textContent).toContain('combined for readability')
-    expect(note.textContent).toContain('real reading')
+    expect(note.textContent).toContain('points combined')
+    expect(note.getAttribute('title')).toContain('combined for readability')
+    expect(note.getAttribute('title')).toContain('real reading')
     const opt = JSON.parse(screen.getByTestId('echart').getAttribute('data-option'))
     expect(opt.series.some(s => s.sampling === 'lttb')).toBe(true)
   })
@@ -118,7 +124,7 @@ describe('the extended-days picker actually changes the request', () => {
 
     fireEvent.click(screen.getByTestId('v2-days-1y'))
     await waitFor(() => expect(mockUseBreadthSeries.mock.calls.length).toBeGreaterThan(callsBefore))
-    const lastCall = mockUseBreadthSeries.mock.calls[mockUseBreadthSeries.mock.calls.length - 1]
+    const lastCall = chartCalls().at(-1)
     const [, fromArgAfter] = lastCall
     expect(fromArgAfter).not.toBe(fromArgBefore)
   })
@@ -144,7 +150,7 @@ describe('the extended-days picker actually changes the request', () => {
 
 describe('⛔⛔ A-11 era note wiring: universe_count rides the REQUEST only (Q3/DC5, L-A/L-B)', () => {
   function lastRequestedKeys() {
-    const [keys] = mockUseBreadthSeries.mock.calls[mockUseBreadthSeries.mock.calls.length - 1]
+    const [keys] = chartCalls().at(-1)
     return keys
   }
 
@@ -210,7 +216,7 @@ describe('⛔⛔ A-11 era note wiring: universe_count rides the REQUEST only (Q3
 
 describe('⛔⛔ the metric picker — the live V2 mount shipped with NO way to change the default 3', () => {
   function lastRequestedKeys() {
-    const [keys] = mockUseBreadthSeries.mock.calls[mockUseBreadthSeries.mock.calls.length - 1]
+    const [keys] = chartCalls().at(-1)
     return keys
   }
 
@@ -396,7 +402,7 @@ describe('⛔⛔ A-11 era note "Use %" swap actually fires (was rendered with no
     fireEvent.click(swapBtn)
 
     await waitFor(() => {
-      const lastCall = mockUseBreadthSeries.mock.calls[mockUseBreadthSeries.mock.calls.length - 1]
+      const lastCall = chartCalls().at(-1)
       expect(lastCall[0]).toContain('hi_ratio')
       expect(lastCall[0]).not.toContain('new_52w_highs')
     })

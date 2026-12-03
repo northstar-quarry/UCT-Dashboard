@@ -27,8 +27,11 @@ const format = v => (v == null ? '—' : v % 1 === 0 ? String(v) : formatNumber(
  * `colors` lets a caller that owns its own colour map (V2's sticky colours) hand it
  * in, so the swatch is always the colour of the line on the chart. Without it the
  * readout resolves V1's colours from the selection, exactly as before.
+ *
+ * `showBasis={false}` (V2, UCT Signature) drops the visible "8th of 62 shown" text; the
+ * percentile stays in the accessible name and the hover title.
  */
-export default function MetricReadout({ rows, selected, hidden, onToggle, colors: colorsProp }) {
+export default function MetricReadout({ rows, selected, hidden, onToggle, colors: colorsProp, showBasis = true, className = '' }) {
   const resolved = useMemo(() => resolveColors(selected), [selected])
   const colors = colorsProp ?? resolved
 
@@ -56,13 +59,14 @@ export default function MetricReadout({ rows, selected, hidden, onToggle, colors
   }, [rows, selected])
 
   return (
-    <div className={styles.strip}>
+    <div className={className ? `${styles.strip} ${className}` : styles.strip}>
       {items.map(item => (
         <button
           key={item.key}
           type="button"
           aria-label={item.aria}
           aria-pressed={!hidden.has(item.key)}
+          title={showBasis || item.pct == null ? undefined : `${ORDINAL(item.pct)} percentile of ${item.basis} readings shown`}
           className={`${styles.item} ${hidden.has(item.key) ? styles.hidden : ''}`}
           onClick={() => onToggle(item.key)}
         >
@@ -78,7 +82,9 @@ export default function MetricReadout({ rows, selected, hidden, onToggle, colors
               <UIcon name="clock" size={11} gold={false} />last {item.lastReported}
             </span>
           )}
-          <span className={styles.pct}>{item.pct == null ? '—' : `${ORDINAL(item.pct)} of ${item.basis} shown`}</span>
+          {showBasis && (
+            <span className={styles.pct}>{item.pct == null ? '—' : `${ORDINAL(item.pct)} of ${item.basis} shown`}</span>
+          )}
         </button>
       ))}
     </div>

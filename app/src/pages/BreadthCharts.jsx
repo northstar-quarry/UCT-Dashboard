@@ -21,7 +21,7 @@ import { spanDays, tickBoundary, formatSessionTick, formatTooltipDate } from './
 import { zoomWindowFrom, zoomValues } from './breadth/chartZoom'
 import { magnitudeGaps, describeGap } from './breadth/chartMagnitude'
 import { useV2Enabled } from './breadth/v2/flag'
-import BreadthChartsV2 from './breadth/v2/BreadthChartsV2'
+import BreadthLab from './breadth/lab/BreadthLab'
 import { useThemeInk, CHROME_INK, SEMANTIC_INK, SIZE_INK, withAlpha, ensureContrast } from '../lib/theme'
 import styles from './BreadthCharts.module.css'
 
@@ -81,9 +81,10 @@ function LoadProblem({ error, onRetry, inline = false }) {
  * it back into an early return inside V1 — under a runtime flag that is not a style
  * preference, it is a conditional hook list and React will throw on the settle.
  */
-export default function BreadthCharts() {
+export default function BreadthCharts({ live = null, headerSlot = null }) {
   const v2 = useV2Enabled()
-  return v2 ? <BreadthChartsV2 /> : <BreadthChartsV1 />
+  // V2 is the Breadth Lab (chart + precedents + regimes + compare; owner 2026-12-02).
+  return v2 ? <BreadthLab live={live} headerSlot={headerSlot} /> : <BreadthChartsV1 />
 }
 
 function BreadthChartsV1() {

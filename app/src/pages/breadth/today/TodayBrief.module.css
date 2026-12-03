@@ -1,0 +1,45 @@
+/* The Today brief (owner 2026-12-01): one header button named for the phase, opening a short structured brief.
+   Signature popover look; one bold figure per line; labels in a fixed left column. No gold. */
+.wrap { position: relative; display: inline-flex; }
+.button {
+  /* the Signature dropdown button (§3): height 28, radius 7, fill .06 → .11, 12px/600, a quiet grey chevron */
+  display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 7px; height: 28px; padding: 0 9px 0 10px;
+  cursor: pointer; background: color-mix(in srgb, var(--text-bright) 6%, transparent); color: var(--text); font: 600 12px/1 var(--font-sans);
+}
+.button:hover, .button[aria-expanded='true'] { background: color-mix(in srgb, var(--text-bright) 11%, transparent); color: var(--text-bright); }
+.button:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.caret { color: var(--ink-faint); transition: transform .15s ease; }
+.button[aria-expanded='true'] .caret { transform: rotate(180deg); }
+
+.pop {
+  /* it opens leftward from the button: the button sits in the tab bar's right side (owner 2026-12-01) */
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; box-sizing: border-box;
+  width: min(520px, 92vw); padding: 16px 18px 14px;
+  /* UCT Signature floating menu (§3): graphite panel, 1px outline, radius 10, the menu shadow; no gold (read-only) */
+  background: var(--bg); border: 1px solid var(--border-accent);
+  border-radius: 10px; box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+  animation: popIn .12s ease-out;
+}
+:global([data-theme='light']) .pop { background: var(--bg-elevated); }
+@keyframes popIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pop { animation: none; } .caret { transition: none; } }
+
+.kicker { font: 600 11px/1.3 var(--font-sans); color: var(--ink-faint); }
+.title { margin-top: 2px; font: 700 15px/1.3 var(--font-sans); color: var(--text-bright); }
+.lead { margin: 6px 0 0; font: 400 13.5px/1.5 var(--font-sans); color: var(--text); }
+.lead b, .row dd b { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+
+.rows { margin: 12px 0 0; padding: 0; }
+.row {
+  display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; align-items: baseline;
+  padding: 8px 0; border-top: 1px solid var(--border, var(--border));
+}
+.row dt { font: 500 12.5px/1.45 var(--font-sans); color: var(--ink-faint); }
+.row dd { margin: 0; font: 400 13px/1.45 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.note { color: var(--ink-faint); }
+.link {
+  all: unset; cursor: pointer; margin-left: 10px; font: 600 12.5px/1 var(--font-sans); color: var(--text-muted);
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text-bright) 25%, transparent); text-underline-offset: 3px;
+}
+.link:hover { color: var(--text-bright); }
+.link:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; border-radius: 3px; }

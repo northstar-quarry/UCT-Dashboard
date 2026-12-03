@@ -833,3 +833,36 @@ def test_the_universe_moves_on_after_the_server_switch(env, monkeypatch):
     assert frm == env.last and tickers == sorted(env.tickers[:140])
     tickers, frm = bl.universe()
     assert frm == env.last and len(tickers) == 140
+
+
+# ── the membership collapse guard (2026-12-03: the 12-01 push carried 2,172 names against ~2,570) ──
+
+def _items(n, prefix="T"):
+    return [{"t": f"{prefix}{i}"} for i in range(n)]
+
+
+def test_membership_collapse_is_a_drop_past_8pct_not_turnover(monkeypatch):
+    monkeypatch.setattr(eod, "_collector_universe_before", lambda d: ([f"T{i}" for i in range(2571)], "2026-11-30"))
+    assert eod.membership_collapse("2026-12-01", _items(2172)) == {"collector": 2172, "prior": 2571}
+    assert eod.membership_collapse("2026-12-01", _items(2480)) is None          # −3.5%: ordinary turnover
+    assert eod.membership_collapse("2026-12-01", _items(2632)) is None          # growth is never a collapse
+    monkeypatch.setattr(eod, "_collector_universe_before", lambda d: ([], None))
+    assert eod.membership_collapse("2026-12-01", _items(10)) is None             # nothing to compare against
+
+
+def test_a_collapsed_push_never_becomes_the_membership(env, monkeypatch):
+    res = eod.compute(env.last)
+    sent = []
+    monkeypatch.setattr(eod, "_alert_collapse", lambda d, g, used: sent.append((d, g, used)))
+    monkeypatch.setattr(eod, "membership_collapse", lambda d, items: {"collector": len(items), "prior": 5000})
+    collector = {"universe_list": _items(1200, "C"), "universe_count": 1200}
+    row = eod.build_server_row(res, collector)
+    assert row["_pit_collapse_guard"] == {"collector": 1200, "prior": 5000}
+    assert row["_pit_universe_from"] in ("server_collapse_guard", "prior_session_collapse_guard")
+    assert {x.get("t") for x in row["pit_universe_list"]}.isdisjoint({f"C{i}" for i in range(1200)}), \
+        "the collapsed collector list is not the membership"
+    assert sent and sent[0][0] == env.last
+    # an ordinary push is kept as before
+    monkeypatch.setattr(eod, "membership_collapse", lambda d, items: None)
+    ok = eod.build_server_row(res, {"universe_list": _items(1200, "C"), "universe_count": 1200})
+    assert ok["_pit_universe_from"] == "collector" and len(ok["pit_universe_list"]) == 1200

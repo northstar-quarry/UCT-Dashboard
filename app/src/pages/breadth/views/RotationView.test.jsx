@@ -50,8 +50,9 @@ describe('RotationView', () => {
     expect(getByTestId('rotation-delta-vol_spread').textContent).toMatch(/^\+/)      // it rose
     expect(getByTestId('rotation-verdict-vol_spread').textContent).toMatch(/narrowing/i)
     expect(getByTestId('rotation-delta-vol_spread').style.color).toBe(BEAR)
+    // UCT Signature: the trace is a neutral series line; only the signed change is red/green.
     expect(container.querySelector('[data-testid="rotation-spark-vol_spread"]').getAttribute('stroke'))
-      .toBe(PALETTES.classic.bear)
+      .not.toBe(PALETTES.classic.bear)
   })
 
   it('still draws a rising equal-weight ratio bullish — the flag is per panel', () => {

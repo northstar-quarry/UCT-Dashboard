@@ -1,0 +1,253 @@
+/* Positioning tab — UCT Signature, built on the Breadth kit (breadth/signature/sig.module.css):
+   cards on the page, hairline rows, gold ONLY on the toolbar's underline. Every sub-view fills
+   the tab's height: .view flexes under the toolbar and each view's last row takes what is left. */
+
+/* The toolbar's right side: each sub-view portals its own controls in here. */
+.toolbarSlot { display: flex; align-items: center; gap: 12px; align-self: stretch; }
+.toolbarSlot:empty { display: none; }
+
+/* The tabpanel: the space under the toolbar, handed down to the view. */
+.view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.view > * { flex: 1 1 auto; min-height: 0; }
+
+/* ── Sentiment / Volatility ─────────────────────────────────────────────────── */
+.seriesView { display: flex; flex-direction: column; min-height: 0; }
+
+/* A 6-column grid, each card spans --span (5 cards → 3 + 2); rows share the height. */
+.panels {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(300px, 1fr);
+  gap: 12px;
+}
+.panel { grid-column: span var(--span, 2); }
+@media (max-width: 1100px) {
+  .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel { grid-column: span 1; }
+  .panel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .panels { grid-template-columns: minmax(0, 1fr); }
+  .panel, .panel:last-child:nth-child(odd) { grid-column: auto; }
+}
+
+.panelHint { margin: -6px 0 8px; }
+
+.legend { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 0 0 6px; }
+.legendItem { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.legendSwatch { width: 10px; height: 2px; border-radius: 1px; display: inline-block; }
+.legendBand { width: 10px; height: 8px; border-radius: 2px; display: inline-block; background: color-mix(in srgb, var(--text-bright) 12%, transparent); }
+.legendVal { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.legendRank { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.legendHint { color: var(--ink-faint); margin-left: auto; }
+
+.chartMain { position: relative; flex: 1 1 auto; min-height: 140px; }
+.chartPrice { position: relative; flex: 0 0 92px; height: 92px; margin-top: 6px; border-top: 1px solid var(--border); padding-top: 16px; box-sizing: border-box; }
+.priceLabel {
+  position: absolute; top: 3px; left: 52px; z-index: 1;
+  font-size: 11px; line-height: 1.2; color: var(--ink-faint); pointer-events: none;
+}
+
+.loading, .empty { padding: 18px 4px; font-size: 13px; color: var(--text-muted); }
+.error { padding: 18px 4px; font-size: 13px; color: var(--br-down, var(--danger-ink)); }
+
+.cardFoot { margin-top: 10px; }
+.alignEnd { text-align: right; }
+
+/* ── Overview layout ────────────────────────────────────────────────────────── */
+.overview { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.ovMid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.ovLow {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
+  gap: 12px;
+  min-height: 330px;
+}
+@media (max-width: 1100px) {
+  .ovMid, .ovLow { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── 1. Summary strip ───────────────────────────────────────────────────────── */
+.summary {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0;
+  padding: 12px 0;
+}
+.sumBlock {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 20px;
+}
+.sumBlock + .sumBlock { border-left: 1px solid var(--border); }
+.sumGauge { flex: 1.5 1 300px; }
+.sumHeadline { font-size: 20px; }
+.sumSub { font-size: 12px; color: var(--text-muted); }
+.sumOf { font-size: 12.5px; font-weight: 500; color: var(--text-muted); margin-left: 4px; }
+.sumGaugeRow { display: flex; align-items: center; gap: 14px; }
+.sumGaugeRow > span:first-child { min-width: 34px; }
+.sumTrack { flex: 1 1 auto; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sumLink {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0;
+  border: 0; background: none; padding: 1px 0; cursor: pointer; text-align: left;
+  font: 500 12.5px/1.35 var(--font-sans); color: var(--text);
+}
+.sumLink:hover .sumLinkName { color: var(--text-bright); text-decoration: underline; text-decoration-color: var(--br-ring); }
+.sumLink:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; border-radius: 4px; }
+.sumLinkSide { flex: 0 0 40px; font-size: 11.5px; color: var(--ink-faint); }
+.sumLinkName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sumLinkVal { flex: none; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  .sumBlock { flex-basis: 45%; padding: 8px 16px; }
+  .sumBlock + .sumBlock { border-left: 0; }
+}
+
+.toneFearText { color: var(--br-down); }
+.toneGreedText { color: var(--br-up); }
+
+/* ── Fear ↔ greed track (gauge rows + the composite) ────────────────────────── */
+.trackWrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--br-down, var(--loss)) 32%, transparent),
+    color-mix(in srgb, var(--text-bright) 8%, transparent) 50%,
+    color-mix(in srgb, var(--br-up, var(--gain)) 32%, transparent));
+}
+.trackZoneLo, .trackZoneHi { position: absolute; top: 0; bottom: 0; width: 10%; }
+.trackZoneLo { left: 0; border-right: 1px solid color-mix(in srgb, var(--text-bright) 18%, transparent); }
+.trackZoneHi { right: 0; border-left: 1px solid color-mix(in srgb, var(--text-bright) 18%, transparent); }
+.trackMid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: color-mix(in srgb, var(--text-bright) 22%, transparent); }
+.trackMarker {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--text-bright);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+.trackEnds { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-faint); }
+.trackLean { color: var(--text); font-weight: 600; }
+
+/* ── 2. Who is crowded ──────────────────────────────────────────────────────── */
+.gaugeCard { min-width: 0; }
+.gaugeList { display: flex; flex-direction: column; flex: 1 1 auto; justify-content: space-between; }
+.gaugeRow {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.15fr) minmax(130px, 1.35fr) minmax(90px, 1fr) minmax(96px, 0.8fr) 64px;
+  align-items: center;
+  gap: 14px;
+  min-height: 50px;
+  padding: 5px 6px;
+  margin: 0 -6px;
+  border-top: 1px solid var(--border);
+}
+.gaugeList .gaugeRow:first-child { border-top-color: transparent; }
+.gaugeRowLink { cursor: pointer; }
+.gaugeRowLink:hover { background: var(--br-hover); }
+.gaugeRowLink:focus-visible { outline: 2px solid var(--br-ring); outline-offset: -2px; }
+.gaugeHeadRow {
+  min-height: 0; padding-top: 0; padding-bottom: 6px; border-top: 0;
+  font: 600 11px/1.2 var(--font-sans); color: var(--ink-faint);
+}
+.gaugeName { display: flex; flex-direction: column; min-width: 0; }
+.gaugeLabel { font-size: 13px; font-weight: 600; color: var(--text-bright); }
+.gaugeNote { font-size: 11.5px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.gaugeSpark { min-width: 0; height: 28px; display: flex; align-items: center; }
+.sparkWrap { position: relative; display: block; width: 100%; height: 28px; }
+.spark { display: block; width: 100%; height: 28px; overflow: visible; }
+.sparkBand { fill: color-mix(in srgb, var(--text-bright) 8%, transparent); }
+.sparkLine { fill: none; stroke: color-mix(in srgb, var(--text) 70%, transparent); stroke-width: 1.3; stroke-linejoin: round; }
+.sparkDot {
+  position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: var(--text-bright); box-shadow: 0 0 0 2px var(--bg-surface);
+}
+.sparkDot.toneFear { background: var(--br-down); }
+.sparkDot.toneGreed { background: var(--br-up); }
+.sparkEmpty {
+  display: block; width: 100%; height: 1px;
+  background: color-mix(in srgb, var(--text-bright) 6%, transparent);
+}
+
+.gaugeValue { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.gaugeNum { font-size: 13px; font-weight: 600; color: var(--text-bright); }
+.gaugeRank { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+.gaugeDate { text-align: right; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.gaugeDateStale { color: var(--ink-faint); font-style: italic; }
+
+@media (max-width: 720px) {
+  .gaugeRow { grid-template-columns: 1fr auto; grid-template-areas: 'name value' 'track track' 'date date'; gap: 6px 10px; }
+  .gaugeHeadRow, .gaugeSpark { display: none; }
+  .gaugeName { grid-area: name; }
+  .gaugeValue { grid-area: value; }
+  .trackWrap { grid-area: track; }
+  .gaugeDate { grid-area: date; text-align: left; }
+}
+
+/* ── COT heatmap: markets × trader groups ───────────────────────────────────── */
+.hmCard { min-width: 0; }
+.hmFlow { column-width: 244px; column-gap: 22px; flex: 1 1 auto; }
+.hmFlowList { column-width: 300px; }
+.hmBlock { break-inside: avoid; margin: 0 0 10px; }
+.hmFlowList .hmBlock { break-inside: auto; }
+.hmHead, .hmRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 38px);
+  align-items: center;
+  column-gap: 4px;
+}
+.hmFlow:has(.hmMove) .hmHead, .hmFlow:has(.hmMove) .hmRow { grid-template-columns: minmax(0, 1fr) 62px repeat(3, 38px); }
+.hmHead { padding: 0 0 3px; break-after: avoid; }
+.hmSector { font: 600 11.5px/1.3 var(--font-sans); color: var(--br-rest, var(--text-muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hmColHead, .hmMoveHead { font: 500 11px/1.2 var(--font-sans); color: var(--ink-faint); text-align: center; }
+.hmMoveHead { text-align: right; }
+.hmRow { min-height: 22px; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; break-inside: avoid; }
+.hmRowLink { cursor: pointer; }
+.hmRowLink:hover { background: var(--br-hover); }
+.hmRowLink:hover .hmName { color: var(--text-bright); }
+.hmRowLink:focus-visible { outline: 2px solid var(--br-ring); outline-offset: -1px; }
+.hmName { font: 500 12px/1.2 var(--font-sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hmSym { margin-left: 6px; font-size: 11px; color: var(--ink-faint); }
+.hmMove { font: 600 11px/1 var(--font-sans); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hmCell {
+  height: 18px; border-radius: 4px; display: grid; place-items: center;
+  font: 600 11px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text);
+}
+.hmNone { color: var(--ink-faint); }
+.hm_u3 { background: color-mix(in srgb, var(--br-up) 62%, var(--bg-surface)); color: var(--text-bright); }
+.hm_u2 { background: color-mix(in srgb, var(--br-up) 38%, var(--bg-surface)); color: var(--text-bright); }
+.hm_u1 { background: color-mix(in srgb, var(--br-up) 18%, var(--bg-surface)); }
+.hm_mid { background: color-mix(in srgb, var(--text-bright) 6%, var(--bg-surface)); color: var(--text-muted); }
+.hm_d1 { background: color-mix(in srgb, var(--br-down) 18%, var(--bg-surface)); }
+.hm_d2 { background: color-mix(in srgb, var(--br-down) 38%, var(--bg-surface)); color: var(--text-bright); }
+.hm_d3 { background: color-mix(in srgb, var(--br-down) 62%, var(--bg-surface)); color: var(--text-bright); }
+.hmFoot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; }
+.hmScale { display: inline-flex; gap: 2px; }
+.hmScale > span { width: 14px; height: 8px; border-radius: 2px; }
+.hmCount { margin-left: auto; }
+
+/* ── 3. Composite chart + what followed ─────────────────────────────────────── */
+.compCard { min-width: 0; }
+.compChart { position: relative; flex: 1 1 auto; min-height: 220px; }
+.followCard { min-width: 0; }
+.followTable td:first-child { white-space: nowrap; }
+.followNow td { color: var(--text-bright); font-weight: 600; }
+.followAll td { color: var(--text-muted); }
+.nowChip { height: 18px; margin-left: 8px; padding: 0 6px; font-size: 11px; vertical-align: 1px; }

@@ -1,20 +1,19 @@
 /**
  * `?tab=charts` (and any other resolved tab key) used to be silently ignored on
- * load — reloading a link to Data Charts always reset to Monitor. This is a
- * one-shot initial read, separate from the Views tab's own shareable-URL
- * contract (spec §5, `useBreadthUrlState.js`): it must never fight that
- * contract's `view`/`compare` → Views inference, and it must never open a tab
- * the visitor cannot actually reach (an admin-only `?tab=analogues` link
- * opened by a non-admin).
+ * load — reloading a link to Charts always reset to Monitor. This is a one-shot
+ * initial read. It must never open a tab the visitor cannot reach (e.g. the
+ * retired Views key `?tab=heatmap`), and an explicit `?tab=` beats the retired
+ * Views link redirect (`legacyViewsLink.js`) for the initial tab.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="echart" /> }))
-vi.mock('../CotData', () => ({ default: () => <div data-testid="cot-data" /> }))
+vi.mock('../positioning/PositioningTab', () => ({ default: () => <div data-testid="cot-data" /> }))
 vi.mock('../BreadthCharts', () => ({ default: () => <div data-testid="v1-charts" /> }))
-vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
+vi.mock('./today/TodayTab', () => ({ default: () => <div data-testid="today-tab" /> }))
+vi.mock('./analogues/AnaloguesTab', () => ({ default: () => <div data-testid="analogues-tab" /> }))
 vi.mock('../../hooks/useFlagged', () => ({
   useFlagged: () => ({ flagged: [], toggle: () => {}, remove: () => {}, isFlagged: () => false,
                        isShared: false, toggleShare: () => {}, flaggedName: 'Flagged',
@@ -52,17 +51,17 @@ describe('?tab= opens the requested Breadth sub-tab on load', () => {
     expect(tab('Monitor').className).toMatch(/tabActive/)
   })
 
-  it('?tab=charts opens Data Charts on the very first render', () => {
+  it('?tab=charts opens Charts on the very first render', () => {
     isAdminRef.current = false
     mount('/breadth?tab=charts')
-    expect(tab('Data charts').className).toMatch(/tabActive/)
+    expect(tab('Charts').className).toMatch(/tabActive/)
     expect(screen.getByTestId('v1-charts')).toBeInTheDocument()
   })
 
-  it('?tab=cot opens COT Data', () => {
+  it('?tab=cot opens Positioning', () => {
     isAdminRef.current = false
     mount('/breadth?tab=cot')
-    expect(tab('COT data').className).toMatch(/tabActive/)
+    expect(tab('Positioning').className).toMatch(/tabActive/)
     expect(screen.getByTestId('cot-data')).toBeInTheDocument()
   })
 
@@ -72,24 +71,39 @@ describe('?tab= opens the requested Breadth sub-tab on load', () => {
     expect(tab('Monitor').className).toMatch(/tabActive/)
   })
 
-  it('⛔ an admin-only ?tab=analogues opened by a NON-admin falls through, never opens', () => {
+  it('?tab=overview opens Today', () => {
+    isAdminRef.current = false
+    mount('/breadth?tab=overview')
+    expect(tab('Today').className).toMatch(/tabActive/)
+    expect(screen.getByTestId('today-tab')).toBeInTheDocument()
+  })
+
+  it('⭐ ?tab=analogues opens Charts (Analogues folded into it, 2026-12-02) for a member', () => {
     isAdminRef.current = false
     mount('/breadth?tab=analogues')
+    expect(tab('Charts').className).toMatch(/tabActive/)
+    expect(screen.getByTestId('v1-charts')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Analogues' })).toBeNull()
+  })
+
+  it('…and for an admin, the same', () => {
+    isAdminRef.current = true
+    mount('/breadth?tab=analogues')
+    expect(tab('Charts').className).toMatch(/tabActive/)
+  })
+
+  it('⛔ the retired ?tab=heatmap (Views) falls through to the default — no Views tab exists', () => {
+    isAdminRef.current = false
+    mount('/breadth?tab=heatmap')
+    expect(screen.queryByRole('button', { name: 'Views' })).toBeNull()
     expect(tab('Monitor').className).toMatch(/tabActive/)
   })
 
-  it('⭐ CONTROL — the same link opened by an admin DOES reach Analogues', () => {
-    isAdminRef.current = true
-    mount('/breadth?tab=analogues')
-    expect(tab('Analogues').className).toMatch(/tabActive/)
-  })
-
-  it("⛔ ?tab= never overrides the Views URL contract's own inference — the two must not fight", () => {
-    // ?view=clock already opens Views on its own (spec §5); an explicit
-    // ?tab=heatmap alongside it must agree, not race it.
+  it('an explicit ?tab= wins over a retired Views link for the initial tab', () => {
+    // ?view=clock alone redirects to Charts (breadthUrlRoute.test.jsx); a direct tab request
+    // is more specific than "this link happens to carry old Views state".
     isAdminRef.current = false
-    mount('/breadth?tab=heatmap&view=clock')
-    expect(tab('Views').className).toMatch(/tabActive/)
+    mount('/breadth?tab=cot&view=clock')
+    expect(tab('Positioning').className).toMatch(/tabActive/)
   })
 })
