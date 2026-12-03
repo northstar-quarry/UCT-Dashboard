@@ -128,6 +128,8 @@ const createMacd = (labels = ['MACD', 'Signal', 'Histogram', 'Fast average']) =>
   { key: 'fast', label: labels[3], tree: call('ema', s('close'), num(12)) },
 ] }]
 const labelsOf = (out) => Object.fromEntries(out.state.working.plots.map((p) => [p.key, p.label]))
+// the Levels box lands in the definition as its guide plot (style 'hlines'), not as `working.levels` (V149)
+const guidesOf = (out) => out.state.working.plots.filter((p) => p.style === 'hlines').map((p) => p.levels)
 async function labelTurn(state, words, ops, { name = keepAssistantName, label = keepAssistantLabel } = {}) {
   return modelTurn(state, () => state, words, { converse: async () => reply(state, ops), keepCreateName: name, keepCreateLabel: label })
 }
@@ -221,13 +223,13 @@ describe('a line\'s label, through the turn', () => {
     expect(named.length).toBe(12)
     const one = await turn(st, 'count distribution days', named)
     expect(one.changed).toBe(true)                                         // was refused: "patch.ops: at most 12"
-    expect(one.state.working.levels).toEqual([10])
+    expect(guidesOf(one)).toEqual([[10]])                                 // the last set_levels landed
     expect(nameOf(one)).not.toBe('Distribution Day Count')                 // no room: the name is not added
     // LABELS the dock would keep, on the same full patch
     const labelled = [...createMacd(), ...levels(11)]
     const two = await labelTurn(st, 'macd with levels', labelled)
     expect(two.changed).toBe(true)
-    expect(two.state.working.levels).toEqual([10])
+    expect(guidesOf(two)).toEqual([[10]])
   })
 
   it('⛔ CONTROL (V149) with room for one the kept name is still added', async () => {

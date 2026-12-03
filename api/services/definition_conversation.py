@@ -665,7 +665,7 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "to apply"),
     # ⭐⭐ (2026-12-02, review of #3764, H1) `check_no_data_builds`: data nobody holds, with no stand-in, builds nothing
     "envelope:no-data-build": (
-        "the assistant built something for data UCT does not hold, which has no stand-in here, so nothing was offered "
+        "the assistant named a line for data UCT does not hold, which has no stand-in here, so nothing was offered "
         "to apply"),
 }
 
@@ -3879,7 +3879,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns"))
+                                               "reply-disowns", "no-data-build"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -4030,7 +4030,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
-              (check_event_windows, message), (check_price_over_company_total,)]
+              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]
     out = dict(envelope)
     for _pass in range(3 if final else 1):
         before = out
@@ -5118,21 +5118,59 @@ def _offset_one(node: Any) -> bool:
             and isinstance(node.get("args"), list) and len(node["args"]) == 1)
 
 
-def check_no_data_builds(envelope: Mapping[str, Any], message: Any) -> None:
-    """⭐⭐ (2026-12-02, review of #3764, H1) A REQUEST FOR DATA NOBODY HOLDS, WITH NO STAND-IN, BUILDS NOTHING. The
-    family with no stand-in (the order book: `data_catalogue.IMPOSSIBLE_FAMILIES`) is refused by name in every lane
-    (`STAND_IN_RULE`); a change built for it ("an order-book imbalance with its 10 period average") is a fake part,
-    whatever else it holds. Refused here so the model gets its repair: answer `unsupported` and say UCT does not hold
-    it. A family WITH a stand-in is not judged here (its stand-in is the build)."""
+#: a sentence that says the data is NOT there ("UCT does not hold the order book", "This does not: ...")
+_NO_DATA_DENIED = re.compile(r"\b(?:not|no|never|cannot|without|unavailable)\b|n't\b", re.I)
+
+
+def _names_and_labels(envelope: Mapping[str, Any]) -> List[str]:
+    """Every indicator name and line label a change gives (create, add_output, the renames)."""
+    out: List[str] = []
+    for o in envelope.get("ops") or []:
+        if not isinstance(o, Mapping):
+            continue
+        if o.get("op") in ("create", "rename_definition"):
+            out.append(_said_label(o.get("name")))
+        if o.get("op") in ("add_output", "rename_output"):
+            out.append(_said_label(o.get("label")))
+        for r in o.get("outputs") or [] if o.get("op") == "create" else []:
+            if isinstance(r, Mapping):
+                out.append(_said_label(r.get("label")))
+    return [x for x in out if x]
+
+
+def check_no_data_builds(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-02, review of #3764, H1; re-review N4) A BUILD NEVER PRESENTS DATA NOBODY HOLDS AS WHAT IT DRAWS.
+    The family with no stand-in (the order book: `data_catalogue.IMPOSSIBLE_FAMILIES`) is refused by name in every lane
+    (`STAND_IN_RULE`); a line NAMED for it ("Order book imbalance" over a volume formula) is a fake. Judged on the BUILD,
+    never on the member's words: "plot the 20 EMA and the order book depth" builds the EMA (and `with_stand_in_said`
+    says the book is not held). Refused when an indicator name or a line label names that data, or a sentence of the
+    reply presents it without saying it is not there. A named fake is refused outright; a reply that only says it is a
+    WORDING gate: on the last attempt those sentences go and the honest line is said (`fail_soft`), so a valid
+    price-and-volume build is never killed."""
     if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
         return
     from api.services import data_catalogue
-    bare = [f for f in data_catalogue.impossible_asked(message) if not f.get("stand_in")]
-    if bare:
-        raise _Refused(
+    families = [(rx, real) for _fid, rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]
+    reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    sentences = [m.group(0).strip() for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", reply) if m.group(0).strip()]
+    for rx, real in families:
+        named = [x for x in _names_and_labels(envelope) if re.search(rx, x, re.I)]
+        said = [s for s in sentences if re.search(rx, s, re.I) and not _NO_DATA_DENIED.search(s)]
+        if not (named or said):
+            continue
+        what = f"the name or label {named[0]!r}" if named else f"the reply sentence {said[0]!r}"
+        refused = _Refused(
             "envelope:no-data-build",
-            f"the request asks for {bare[0]['real']}, which UCT does not hold and which has no stand-in here, so build "
-            "nothing for it: answer `unsupported` (ops: []) and say in `reply`, by name, that UCT does not hold it.")
+            f"{what} presents {real} as what is drawn, and UCT does not hold it (it has no stand-in here). Name every "
+            "line for what its formula reads (price and volume), build nothing in place of that data, and say in "
+            "`reply`, by name, that UCT does not hold it.",
+            # a NAMED fake is never soft (shipping it would ship the fake); a reply that only SAYS it is cut on the
+            # last attempt and the honest line is said instead, so the price-and-volume build still lands
+            soft=None if named else {
+                "cut": said, "note": f"UCT does not hold {real}: what is drawn is built from price and volume only."})
+        if _soft_refusal(refused):
+            return
+        raise refused
 
 
 def mend_prior_day_offset(candidate: Any, message: Any, chart: Any) -> Tuple[Any, bool]:
@@ -11662,7 +11700,6 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
-            check_no_data_builds(envelope, message)            # data nobody holds, with no stand-in, builds nothing (H1)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
                                             final=attempts >= MAX_MODEL_CALLS, softened=softened)

@@ -472,7 +472,11 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
     ("order_book",
-     r"\blevel\s*(?:2|ii|two)\b|\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
+     # ⭐⭐ (2026-12-02, re-review of #3764, N4) "level 2" is the order book only BESIDE data, quotes, the book, depth,
+     # bid or ask: never "support level 2", "mark level 2" on a fib, or "RSI level two"
+     r"\blevel[\s-]*(?:2|ii|two)\s+(?:data|quotes?|order\s*book|book|depth|bids?|asks?)\b|"
+     r"\b(?:data|quotes?|book|depth|bids?|asks?)\s+(?:on\s+|from\s+|at\s+|of\s+)?level[\s-]*(?:2|ii|two)\b|"
+     r"\border\s*book\b|\bmarket\s+depth\b|\bdepth\s+of\s+market\b|\bresting\s+orders\b",
      "the order book (Level 2 depth)", None),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"

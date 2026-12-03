@@ -242,11 +242,22 @@ def test_REVIEW_H1_a_decline_of_a_request_with_a_part_a_script_needs_still_reach
 
 
 ORDER_BOOK = "plot the order book imbalance with its 10 period average"
-FAKE = created(call("sma", op("-", call("sma", VOLUME, num(10)), VOLUME), num(10)), placement="pane")
+SPREAD = call("sma", op("-", call("sma", VOLUME, num(10)), VOLUME), num(10))
 
 
-def test_REVIEW_H1_a_no_data_family_builds_nothing_a_fake_part_is_sent_back_and_the_decline_is_the_answer(
-        conv, clean_env, model):
+def labelled(tree, label, name="x", reply=None, placement="pane"):
+    e = env(0, [{"op": "create", "name": name, "placement": placement,
+                 "outputs": [{"key": "o0", "label": label, "tree": tree}]}])
+    if reply is not None:
+        e["reply"] = reply
+    return e
+
+
+# ⭐⭐ (re-review N4) a REAL fake: a line LABELLED as the order book over a volume formula
+FAKE = labelled(SPREAD, "Order book imbalance", reply="Plotted the imbalance and its 10 period average.")
+
+
+def test_REVIEW_H1_a_line_named_for_the_order_book_is_sent_back_and_the_decline_is_the_answer(conv, clean_env, model):
     said = env(0, [], disposition="unsupported", reply="UCT does not hold the order book (Level 2 depth), so "
                                                        "nothing was built.")
     client = model([emits(FAKE), emits(said)])
@@ -255,19 +266,104 @@ def test_REVIEW_H1_a_no_data_family_builds_nothing_a_fake_part_is_sent_back_and_
     assert "envelope:no-data-build" in json.dumps(r.get("refused_attempts"))
 
 
-def test_REVIEW_H1_a_fake_part_twice_ships_nothing(conv, clean_env, model):
+def test_REVIEW_H1_a_line_named_for_the_order_book_twice_ships_nothing(conv, clean_env, model):
     model([emits(FAKE), emits(FAKE)])
     r = conv.converse(ORDER_BOOK, user_id="u1", view=empty_view(0), chart=DAILY)
     assert r["ok"] is False and r["gate"] == "envelope:no-data-build"
 
 
-@pytest.mark.parametrize("words, answer", [
-    ("cumulative delta from tick data", FAKE),            # order flow HAS a stand-in: its build is not judged here
-    ("plot the 10 period average of volume", FAKE),       # no family asked
-    (ORDER_BOOK, env(0, [], disposition="unsupported", reply="UCT does not hold it.")),   # nothing built
+# ── N4: the gate judges the BUILD, never the member's words ─────────────────────────────────────────────────────────
+
+EMA20 = labelled(call("ema", CLOSE, num(20)), "EMA 20", name="20 EMA", placement="price", reply="Plotted the 20 EMA.")
+GAPS = labelled(op(">", OPEN, back(HIGH)), "Gap up", name="Gap ups", placement="price", reply="Marked every gap up.")
+PROBES = [   # paraphrased: an OHLCV build beside a mention of the book, or a "level 2" that is a price level
+    ("plot the 20 EMA and the depth of the order book", EMA20),
+    ("plot the 20 EMA; I read Level 2 on my own", EMA20),
+    ("a 20 EMA, I have no need for level 2 data", EMA20),
+    ("a 20 EMA line, since UCT holds no order book", EMA20),
+    ("mark the gap ups, I confirm them on the order book", GAPS),
+    ("pivot points with support level 2 and resistance level 2", EMA20),
+    ("draw the fib and mark level 2", EMA20),
+    ("RSI level two crossing", EMA20),
+]
+
+
+@pytest.mark.parametrize("words, answer", PROBES)
+def test_CONTROL_a_price_and_volume_build_beside_a_mention_of_the_book_lands_first_time(
+        conv, clean_env, model, words, answer):
+    client = model([emits(answer)])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=DAILY)
+    assert len(client.calls) == 1 and r["ok"] is True and r["envelope"]["ops"], r.get("gate")
+    assert "envelope:no-data-build" not in json.dumps(r.get("refused_attempts"))
+
+
+def test_CONTROL_the_member_is_told_plainly_the_book_is_not_held_when_the_ema_lands(conv, clean_env, model):
+    model([emits(EMA20)])
+    r = conv.converse(PROBES[0][0], user_id="u1", view=empty_view(0), chart=DAILY)
+    assert r["ok"] is True and "order book" in r["envelope"]["reply"].lower(), r["envelope"]["reply"]
+
+
+@pytest.mark.parametrize("words", [
+    "pivot points with support level 2 and resistance level 2", "draw the fib and mark level 2",
+    "RSI level two crossing", "plot the 20 EMA; I read Level 2 on my own"])
+def test_REVIEW_N4_a_level_two_that_is_a_price_level_is_not_the_order_book(words):
+    from api.services import data_catalogue
+    assert "order_book" not in [f["id"] for f in data_catalogue.impossible_asked(words)]
+
+
+@pytest.mark.parametrize("words", [
+    "a level 2 order book heatmap", "show level II quotes", "the bids on level 2", "level-two depth", "market depth"])
+def test_CONTROL_level_two_beside_data_quotes_book_depth_bid_or_ask_is_still_the_order_book(words):
+    from api.services import data_catalogue
+    assert "order_book" in [f["id"] for f in data_catalogue.impossible_asked(words)]
+
+
+SAYS = labelled(call("ema", CLOSE, num(20)), "EMA 20", name="20 EMA", placement="price",
+                reply="Plotted the 20 EMA. It is weighted by the order book depth.")
+
+
+def test_REVIEW_N4_a_reply_that_presents_the_book_is_sent_back(conv, clean_env, model):
+    honest = labelled(call("ema", CLOSE, num(20)), "EMA 20", name="20 EMA", placement="price",
+                      reply="Plotted the 20 EMA. UCT does not hold the order book.")
+    client = model([emits(SAYS), emits(honest)])
+    r = conv.converse("the 20 EMA", user_id="u1", view=empty_view(0), chart=DAILY)
+    assert len(client.calls) == 2 and r["ok"] is True and r["envelope"]["ops"]
+    assert "envelope:no-data-build" in json.dumps(r.get("refused_attempts"))
+
+
+def test_REVIEW_N4_on_the_last_attempt_the_valid_build_lands_and_the_claim_is_cut_for_the_honest_line(
+        conv, clean_env, model):
+    model([emits(SAYS), emits(SAYS)])
+    r = conv.converse("the 20 EMA", user_id="u1", view=empty_view(0), chart=DAILY)
+    assert r["ok"] is True and r["envelope"]["ops"], r.get("gate")
+    assert "envelope:no-data-build" in (r.get("softened") or [])
+    reply = r["envelope"]["reply"]
+    assert "weighted by" not in reply and "UCT does not hold the order book" in reply, reply
+
+
+@pytest.mark.parametrize("answer", [
+    labelled(SPREAD, "Cumulative delta estimate", reply="An estimate from price and volume."),  # order flow HAS a stand-in
+    labelled(SPREAD, "Volume spread average", reply="Plotted the 10 period average of volume."),
+    env(0, [], disposition="unsupported", reply="UCT does not hold the order book."),             # nothing built
+    labelled(SPREAD, "Volume spread average", reply="Built from volume. UCT does not hold the order book."),
+    EMA20,
 ])
-def test_CONTROL_what_the_no_data_gate_leaves_alone(words, answer):
-    dc.check_no_data_builds(answer, words)
+def test_CONTROL_what_the_no_data_gate_leaves_alone(answer):
+    dc.check_no_data_builds(answer)
+
+
+@pytest.mark.parametrize("answer", [
+    FAKE,
+    labelled(SPREAD, "Volume avg", name="Level 2 depth", reply="Built."),                          # the NAME
+    env(0, [{"op": "create", "name": "x", "placement": "pane", "outputs": [{"key": "o0", "tree": SPREAD}]},
+            {"op": "add_output", "key": "o1", "label": "Market depth", "tree": SPREAD}], reply="Built."),
+])
+def test_REVIEW_N4_a_name_or_label_that_presents_the_book_is_refused_even_on_the_last_attempt(answer):
+    with pytest.raises(dc._Refused) as raised:
+        dc.check_no_data_builds(answer)
+    assert raised.value.gate == "envelope:no-data-build"
+    with pytest.raises(dc._Refused):
+        dc.fail_soft(answer, dc.check_no_data_builds, final=True, softened=[])
 
 
 # ── 3. a denial of "only the first" is no first-only claim ──────────────────────────────────────────────────────────
