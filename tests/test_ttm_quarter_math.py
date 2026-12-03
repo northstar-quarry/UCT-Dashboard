@@ -167,3 +167,51 @@ def test_the_rule_and_the_note_no_longer_say_the_false_condition():
     for text in (dc.TTM_QUARTER_RULE, dc.TTM_QUARTER_NOTE):
         assert "exact only when quarterly revenue is level" not in text
         assert "exact when every quarter's revenue is the same" in text
+
+
+# ── (review of #3788, F3 / F5 / F6) the sentences T211 exists for, held to the quarters ──────────────────────────────
+
+def _lane_text():
+    from api.services import definition_conversation as conv
+    return conv.system_prompt()
+
+
+def _pair(text, pattern):
+    import re as _re
+    found = _re.search(pattern, text)
+    assert found, pattern
+    return found.groups()
+
+
+def test_F5_the_rules_sentence_names_the_reading_one_quarter_back_for_a_figure_that_adds_up():
+    now, then = _pair(dc.TTM_QUARTER_RULE, r"\(`(T\w+)` - `(T\w+)`\) is exactly the newest quarter MINUS the same quarter")
+    r = reads(LEVEL_GP, LEVEL_REV)
+    assert r[f"EV-FFC-{now}"] - r[f"EV-FFC-{then}"] == FCF[0] - FCF[4] == 18.0           # 30 - 12
+
+
+def test_F5_the_formula_lanes_sentence_names_it_too():
+    now, then = _pair(_lane_text(), r"the same quarter a year earlier is (T\w+) - (T\w+), exactly")
+    r = reads(LEVEL_GP, LEVEL_REV)
+    assert r[f"EV-FFC-{now}"] - r[f"EV-FFC-{then}"] == FCF[0] - FCF[4]
+
+
+def test_F3_for_a_margin_the_difference_is_a_quarter_of_the_change_in_both_sentences():
+    r = reads(LEVEL_GP, LEVEL_REV)
+    one_quarter = r["EV-FGM-T0"] - r["EV-FGM-TB1"]
+    assert one_quarter == 1.0 and LEVEL_GP[0] - LEVEL_GP[4] == 4.0       # 46.5 - 45.5 = 1, while 48 - 44 = 4 points
+    for text, pattern in ((dc.TTM_QUARTER_RULE, r"For a MARGIN, `T0` - `TB1` is only a QUARTER of the newest quarter's "
+                                                r"change in points: (\d+) \* \(`T0` - `TB1`\)"),
+                          (_lane_text(), r"for a margin it is a quarter of the change in points: (\d+) \* \(T0 - TB1\)")):
+        (factor,) = _pair(text, pattern)
+        assert int(factor) * one_quarter == LEVEL_GP[0] - LEVEL_GP[4]
+    # and the figure that adds up is scoped as such, return on equity gets the ladder only
+    assert "for a figure that ADDS UP over quarters" in dc.TTM_QUARTER_RULE
+    assert "For return on equity (net income over average equity) no quarter's change is estimated" in dc.TTM_QUARTER_RULE
+    assert "for return on equity draw the TTM readings only" in _lane_text()
+
+
+def test_F6_four_times_only_on_a_steady_trend():
+    """Year-on-year changes of 10, 0, 0, 0: TTM now - TTM a year ago is 10, once the newest quarter's change."""
+    q = [20.0, 5.0, 5.0, 5.0, 10.0, 5.0, 5.0, 5.0]
+    assert ttm(q, 0) - ttm(q, 4) == 10.0 == q[0] - q[4]
+    assert "about four times the newest quarter's on a steady trend" in dc.TTM_QUARTER_RULE

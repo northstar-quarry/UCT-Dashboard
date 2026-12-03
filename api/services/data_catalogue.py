@@ -559,18 +559,22 @@ TTM_QUARTER_RULE = (
     "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross and operating margin, return on equity "
     "and free cash flow only as trailing twelve months (TTM), never a single quarter of them (it holds a quarter's "
     "revenue and net income, never a quarter's cost of goods, gross profit, operating income or free cash flow). Two "
-    "consecutive TTM readings share three quarters, so TTM now - TTM a quarter ago (`T0` - `TB1`) is the newest "
-    "quarter MINUS the same quarter a year earlier, and nothing more: the newest quarter's own level is that difference "
-    "plus the year-ago quarter, which no TTM reading holds, so it is never derived. Never present "
+    "consecutive TTM readings share three quarters, so for a figure that ADDS UP over quarters (free cash flow; gross or "
+    "operating profit in dollars) TTM now - TTM a quarter ago (`T0` - `TB1`) is exactly the newest quarter MINUS the "
+    "same quarter a year earlier, and nothing more: the newest quarter's own level is that difference plus the "
+    "year-ago quarter, which no TTM reading holds, so it is never derived. For a MARGIN, `T0` - `TB1` is only a "
+    "QUARTER of the newest quarter's change in points: 4 * (`T0` - `TB1`) is the estimate, exact when every quarter's "
+    "revenue is the same. For return on equity (net income over average equity) no quarter's change is estimated: "
+    "offer the TTM ladder only. Never present "
     "4 * TTM now - 3 * TTM a quarter ago, or any other combination of TTM readings, as a quarter's value, and never "
     "call a line, table or indicator built on them quarterly or single-quarter. The same quarter a year earlier is "
     "reached from the reading ONE quarter back (`TB1`), never from the reading a year back: TTM now - TTM a year ago "
-    "(`T0` - `TB4`) is the sum of the last FOUR quarters' changes, about four times the newest quarter's. From "
+    "(`T0` - `TB4`) is the sum of the last FOUR quarters' changes, about four times the newest quarter's on a steady "
+    "trend. From "
     "consecutive readings (each name is a read of that figure: sym(<ticker>, close) in a formula, bar.data(<ticker>) "
     "in a script): "
     + "; ".join(f"{what}: {formula}" for what, formula in TTM_QUARTER_FORMULAS)
-    + ". Operating margin is the same with EV-FOM- in place of EV-FGM-. Return on equity: the TTM ladder and its "
-    "changes only. The honest build is the TTM ladder (TTM now and the TTM readings before it) and the newest quarter "
+    + ". Operating margin and operating profit are the same with EV-FOM- in place of EV-FGM-. The honest build is the TTM ladder (TTM now and the TTM readings before it) and the newest quarter "
     "against the same quarter a year earlier, labelled 'quarter vs same quarter a year ago (pts, est.)' for a margin "
     "in points (in $ for a dollar figure, exact). End the reply with 'This does not: show a single quarter's "
     "<what was asked>; UCT holds it only as trailing twelve months.'")
@@ -579,8 +583,8 @@ TTM_QUARTER_RULE = (
 TTM_QUARTER_NOTE = (
     "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and a quarter's own "
     "level needs a starting quarter that no TTM reading holds. TTM readings give only the newest quarter against the "
-    "same quarter a year earlier: TTM now minus TTM a quarter ago (for a margin, four times that in points, exact when "
-    "every quarter's revenue is the same).")
+    "same quarter a year earlier: TTM now minus TTM a quarter ago for a figure that adds up over quarters; for a "
+    "margin, four times that in points, an estimate, exact when every quarter's revenue is the same.")
 
 #: A quarter's value named: quarterly / single-quarter / a quarter's ... of a field held only as TTM ...
 _TTM_FIELD = (r"(?:(?:gross|operating|net|profit|ebit|ebitda)[\s-]+)?margins?|free[\s-]+cash[\s-]+flow|\bfcf\b|"
