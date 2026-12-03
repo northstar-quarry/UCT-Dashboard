@@ -173,7 +173,7 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
         notes += [x for x in fnotes + list(raw.get("notes") or []) if x not in notes]
         fd = by_key[f]
         # the catalog's own label (member display only: the model's handle keeps key / type / unit), with a period's N
-        lab = re.sub(r"N", str(n), fd.label) if fd.params and isinstance(n, int) else fd.label
+        lab = re.sub(r"\bN\b", str(n), fd.label) if fd.params and isinstance(n, int) else fd.label
         columns.append({"key": f, "type": fd.type, "unit": fd.unit, "source": tuple(fd.source or spec.source),
                         "label": lab})
         align[f] = (raw.get("alignment") or "session", raw.get("max_staleness_days"))
