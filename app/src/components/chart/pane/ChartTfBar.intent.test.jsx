@@ -35,3 +35,18 @@ describe('ChartTfBar: a press on a timeframe button', () => {
     expect(onTfIntent).not.toHaveBeenCalled()
   })
 })
+
+describe('ChartTfBar: a press on a timeframe in the More timeframes menu', () => {
+  it('B3 a left mouse press on a menu timeframe names it; the shown one names nothing', () => {
+    const onTfIntent = vi.fn()
+    const { container } = render(<ChartTfBar tf="D" visibleTfs={TFS} onTf={() => {}} onTfIntent={onTfIntent} showMenu styles={styles} />)
+    fireEvent.click(container.querySelector('button[aria-label="More timeframes"]'))
+    const target = [...document.querySelectorAll('[aria-label="Timeframes"] button')].find((b) => b.getAttribute('aria-current') !== 'true' && /\d|W|M/.test(b.textContent) && b.textContent.trim() !== '')
+    expect(target).toBeTruthy()
+    pd(target, { pointerType: 'mouse', button: 0 })
+    expect(onTfIntent).toHaveBeenCalledTimes(1)
+    const shown = [...document.querySelectorAll('[aria-label="Timeframes"] button[aria-current="true"]')][0]
+    if (shown) pd(shown, { pointerType: 'mouse', button: 0 })
+    expect(onTfIntent).toHaveBeenCalledTimes(1)
+  })
+})
