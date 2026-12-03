@@ -34040,6 +34040,76 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/47171055680-1/ACT-score-owner-realfast-ab",
+   "at": "2026-12-03T18:16:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
+  },
+  {
+   "id": "cloud/47171055680-1/ACT-score-owner-realfast2-ab",
+   "at": "2026-12-03T18:16:25+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
   }
  ]
 }
