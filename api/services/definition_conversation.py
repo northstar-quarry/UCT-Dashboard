@@ -648,6 +648,11 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:release-average": (
         "the assistant averaged a figure that is only released now and then over the chart's daily bars, so the "
         "average counted the same release many times instead of averaging releases, and nothing was offered to apply"),
+    # ⭐⭐ (live re-check of 2026-12-02, T199) -- `check_release_changes`
+    "envelope:release-changes": (
+        "the assistant counted a figure released once a month or week only on the days it changed, so a release "
+        "that repeated the figure before was skipped and its latest releases reached back further than it said, and "
+        "nothing was offered to apply"),
     "envelope:never-true": (
         "the assistant compared a bar's price with its own high or low in a way that can never be true, so the "
         "signal would never fire, and nothing was offered to apply"),
@@ -1239,6 +1244,12 @@ DAY_LENGTH_CHOICE_RULE = (
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
     "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐⭐ (live re-check of 2026-12-02, T211) a TTM ticker's `TB4` is the TTM a year earlier, never a quarter
+    "On a trailing-twelve-months ticker (`T0`, `TB1`, `TB4`) each is the TTM figure as of that quarter, never a quarter "
+    "of it. For a figure that adds up over quarters (free cash flow) the newest quarter against the same quarter a "
+    "year earlier is T0 - TB1, exactly; for a margin it is a quarter of the change in points: 4 * (T0 - TB1), an "
+    "estimate, exact when every quarter's revenue is the same; for return on equity draw the TTM readings only. "
+    "T0 - TB4 is the TTM's change over a year, four quarters' changes added up (data_catalogue's TTM rule). "
     # ⭐ fundamentals depth (2026-11-30) -- deeper offsets, fiscal years, and the measures a member names
     "`B1` to `B8` reach one to eight quarters back (`QB2` two quarters before the latest, `QB8` two years); a ticker "
     "ending `Y0` is the latest FISCAL YEAR as its 10-K reported it and `YB1` to `YB3` the fiscal years before it, never "
@@ -3259,6 +3270,248 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
             raise _Refused("envelope:release-average", detail)
 
 
+#: ⭐⭐ (live re-check of 2026-12-02, T199) The calls that read a value at the k-th latest bar a condition held.
+_VALUE_AT_OCCURRENCE = frozenset({"valuewhen", "valuewhenOccurrence"})
+#: Words in the build that say its reads are RELEASES, or an average over months (weeks): never only the figure's changes.
+#: (review of #3788, F4) never "prints" or "the past 12 months" alone: "it prints a label" and "changed 5 times in the
+#: past 12 months" describe a count of changes
+_SAYS_RELEASES = re.compile(
+    r"\breleases?\b|\b(?:\d+|one|two|three|four|five|six|twelve)[\s-]*(?:months?|weeks?)['’]?[\s-]+"
+    r"(?:moving\s+)?(?:average|avg|mean)\b", re.I)
+#: (review of #3788, F1) A member's request a count of RELEASES answers (the Sahm rule, an average, a span of months or
+#: weeks): it never lets a count of changes through, whatever the build says.
+#: (re-review of #3788, N1) never a bare "average" or "3 month": "average of the last 3 changes", "on the 3 month chart"
+#: and "I averaged it by hand" are requests for changes
+_N_WORD = r"(?:\d+|one|two|three|four|five|six|twelve)"
+_ASKS_RELEASES = re.compile(
+    r"\bsahm\b|\breleases?\b|\b" + _N_WORD + r"[\s-]*(?:months?|weeks?)[\s-]+(?:moving\s+)?(?:average|avg|mean)\b|"
+    r"\b(?:average|avg|mean)\s+of\s+(?:the\s+)?(?:last|latest|past|previous|prior)\s+" + _N_WORD
+    + r"\s+(?:releases?|months?|weeks?|readings?|prints?)\b", re.I)
+#: A member's request for the figure's CHANGES.
+_ASKS_CHANGES = re.compile(r"\bchang(?:e|es|ed)\b|\bmov(?:e|es|ed)\b|\bdifferent\s+values?\b", re.I)
+_CHANGE_WORD = r"(?:chang(?:e|es|ed)|mov(?:e|es|ed)|different\s+values?)"
+#: "the last 3 changes", "the latest five moves": a count of changes
+_COUNTED_CHANGES = re.compile(
+    r"\b(?:last|latest|previous|prior|recent)\s+(?:\w+\s+)?(?:changes|moves|different\s+values)\b", re.I)
+
+
+#: (re-review of #3788, N2) what leads a read's meaning without naming the figure
+_FIGURE_LEAD = re.compile(r"^(?:the\s+)?(?:latest\s+)?(?:daily\s+|weekly\s+|monthly\s+)?", re.I)
+
+
+def _figure_words(read: str) -> str:
+    """The words that name a read's figure, from the catalogue's own meaning up to its first "," or "(" ("the latest
+    daily unemployment rate (percent) ...": 'unemployment rate'; "nonfarm payrolls (NFP), thousands ...": 'nonfarm
+    payrolls'; "CPI YoY % (headline), ...": 'cpi yoy'), or ''. (re-review of #3788, N2) never the catalogue `field`,
+    which for a FRED or ECON read is its ticker."""
+    from api.services import data_catalogue                       # noqa: PLC0415
+    r = data_catalogue.reads().get(read)
+    words = str(r.get("words") or "") if isinstance(r, Mapping) else ""
+    head = re.split(r"[,(]", words, maxsplit=1)[0]
+    head = _FIGURE_LEAD.sub("", head.strip())
+    return " ".join(re.findall(r"[a-z0-9]+", head.lower()))
+
+
+def _names_its_changes(text: str, figure: str) -> bool:
+    """(review of #3788, F1 / F4) Does a sentence call the reads the FIGURE's changes? A count of changes ("the last 3
+    changes"), "changes in / of the <figure>", "the times the <figure> changed / moved", "the different values of the
+    <figure>". A change-word anywhere else ("no changes to your other indicators", "it updates whenever the rate
+    changes") is not one."""
+    if _COUNTED_CHANGES.search(text):
+        return True
+    if not figure:
+        return False
+    f = r"\s+".join(re.escape(w) for w in figure.split())
+    return bool(re.search(
+        rf"\b{_CHANGE_WORD}\s+(?:in|of)\s+(?:the\s+)?(?:\w+\s+){{0,2}}{f}\b|"
+        rf"\btimes?\s+(?:that\s+)?(?:the\s+)?{f}\s+(?:has\s+|had\s+)?(?:changed|moved)\b", text, re.I))
+
+
+def _bare(x: Any) -> Any:
+    """x with any nz(...) taken off."""
+    while (isinstance(x, Mapping) and x.get("type") == "call" and x.get("name") == "nz"
+           and len(x.get("args") or []) == 1):
+        x = x["args"][0]
+    return x
+
+
+def _a_read(x: Any) -> Optional[Mapping[str, Any]]:
+    x = _bare(x)
+    return x if isinstance(x, Mapping) and x.get("type") == "sym" else None
+
+
+def _prev_of(x: Any) -> Optional[Mapping[str, Any]]:
+    """The read x is one bar back of (r[1], nz(r[1]), nz(r)[1]), or None."""
+    x = _bare(x)
+    if isinstance(x, Mapping) and x.get("type") == "offset" and x.get("value") == 1:
+        return _a_read((x.get("args") or [None])[0])
+    return None
+
+
+def _step(x: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, sign) when x is the read's one-bar step: r - r[1] or change(r) (+1), r[1] - r (-1)."""
+    x = _bare(x)
+    if not isinstance(x, Mapping):
+        return None
+    args = x.get("args") or []
+    if x.get("type") == "call" and x.get("name") == "change" and args and _a_read(args[0]) is not None:
+        one = len(args) == 1 or (len(args) == 2 and isinstance(args[1], Mapping) and args[1].get("value") == 1)
+        return (_a_read(args[0]), 1) if one else None
+    if x.get("type") == "op" and x.get("name") == "-" and len(args) == 2:
+        a, b = _a_read(args[0]), _a_read(args[1])
+        if a is not None and _prev_of(args[1]) == a:
+            return a, 1
+        if b is not None and _prev_of(args[0]) == b:
+            return b, -1
+    return None
+
+
+def _is_bare_zero(x: Any) -> bool:
+    x = _bare(x)
+    return isinstance(x, Mapping) and x.get("type") == "num" and x.get("value") == 0
+
+
+def _unequal(a: Any, b: Any) -> Optional[Mapping[str, Any]]:
+    """The read when `a != b` says it differs from the bar before: r != r[1] (either way round), step != 0."""
+    for x, y in ((a, b), (b, a)):
+        r = _a_read(x)
+        if r is not None and _prev_of(y) == r:
+            return r
+        st = _step(x) or _size_of_step(x)
+        if st and _is_bare_zero(y):
+            return st[0]
+    return None
+
+
+def _size_of_step(x: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, 1) when x is abs(r - r[1]) or abs(change(r)): how far the read moved from the bar before."""
+    x = _bare(x)
+    if isinstance(x, Mapping) and x.get("type") == "call" and x.get("name") == "abs" and len(x.get("args") or []) == 1:
+        st = _step(x["args"][0])
+        return (st[0], 1) if st else None
+    return None
+
+
+def _direction(c: Any) -> Optional[Tuple[Mapping[str, Any], int]]:
+    """(read, +1 / -1) when c says the read went up (+1) or down (-1) from the bar before."""
+    c = _bare(c)
+    if not (isinstance(c, Mapping) and c.get("type") == "op" and c.get("name") in (">", "<")
+            and len(c.get("args") or []) == 2):
+        return None
+    a, b = c["args"]
+    up = 1 if c["name"] == ">" else -1
+    ra, rb = _a_read(a), _a_read(b)
+    if ra is not None and _prev_of(b) == ra:
+        return ra, up
+    if rb is not None and _prev_of(a) == rb:
+        return rb, -up
+    sa, sb = _step(a), _step(b)
+    if sa and _is_bare_zero(b):
+        return sa[0], up * sa[1]
+    if sb and _is_bare_zero(a):
+        return sb[0], -up * sb[1]
+    return None
+
+
+def _change_only_read(cond: Any) -> Optional[str]:
+    """(review of #3788, F2) The read a condition holds ONLY on the bars its value changes, or None: r != r[1] (either
+    way round, nz on either side), r - r[1] != 0, change(r) != 0, change(r) or r - r[1] alone (true when not 0),
+    !(r == r[1]), r > r[1] || r < r[1], and any of these AND-ed with more conditions."""
+    c = _bare(cond)
+    if not isinstance(c, Mapping):
+        return None
+    st = _step(c) or _size_of_step(c)
+    if st:
+        return str(st[0].get("value"))
+    if c.get("type") != "op":
+        return None
+    name, args = c.get("name"), c.get("args") or []
+    if name in (">", "<") and len(args) == 2:                      # abs(r - r[1]) > 0, 0 < abs(change(r))
+        size, zero = (args[0], args[1]) if name == ">" else (args[1], args[0])
+        sized = _size_of_step(size)
+        return str(sized[0].get("value")) if sized and _is_bare_zero(zero) else None
+    found: Optional[Mapping[str, Any]] = None
+    if name == "&&":
+        return next((r for r in (_change_only_read(a) for a in args) if r), None)
+    if name == "!=" and len(args) == 2:
+        found = _unequal(args[0], args[1])
+    elif name == "!" and len(args) == 1:
+        inner = _bare(args[0])
+        if isinstance(inner, Mapping) and inner.get("type") == "op" and inner.get("name") == "==" \
+                and len(inner.get("args") or []) == 2:
+            found = _unequal(inner["args"][0], inner["args"][1])
+    elif name == "||" and len(args) == 2:
+        d1, d2 = _direction(args[0]), _direction(args[1])
+        if d1 and d2 and d1[0] == d2[0] and d1[1] == -d2[1]:
+            found = d1[0]
+    return str(found.get("value")) if found is not None else None
+
+
+def _built_texts(envelope: Mapping[str, Any]) -> Tuple[List[str], List[str]]:
+    """(the sentences the turn shows: reply, assumptions, questions; its outputs' labels)."""
+    said = [str(t) for t in _said_texts(envelope) if isinstance(t, str)]
+    labels: List[str] = []
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        for o in (op.get("outputs") or []) if op.get("op") == "create" else [op]:
+            if isinstance(o, Mapping):
+                labels.append(_said_label(o.get("label")))
+    return said, labels
+
+
+def check_release_changes(envelope: Mapping[str, Any], chart: Any, message: Any = None) -> None:
+    """⭐⭐ (live re-check of 2026-12-02, T199) A MONTH'S (A WEEK'S) RELEASE IS COUNTED EVEN WHEN IT REPEATS THE FIGURE.
+    The Sahm rule was built as valuewhenOccurrence(r != r[1], r, k): it finds a release only on the bar the rate
+    CHANGES, so a month whose release repeated the rate (common) is skipped, the "3-month average" spans three distinct
+    values over four months or more, and the reply called them "the latest release and the two before it". No read
+    marks a release day, so a release is counted the way `release_event` writes it (on the bar the value changes, and
+    once for a month that passed with no change). (review of #3788, F1) A build that means the figure's last CHANGES
+    passes only when the member did not ask for releases, an average or a span of months (the Sahm rule never), and the
+    build calls its reads the figure's changes (`_names_its_changes`, or a label that says change) and never releases."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    cadences = _release_cadences()
+    tf = str((chart or {}).get("tf") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    tf = {"1D": "D", "1W": "W", "1M": "M"}.get(tf, tf)
+    asked = _words_of(message) if message is not None else ""
+    may_mean_changes = not _ASKS_RELEASES.search(asked)
+    said, labels = _built_texts(envelope)
+    says_releases = bool(_SAYS_RELEASES.search(" ".join(said + labels)))
+    labelled_changes = any(re.search(rf"\b{_CHANGE_WORD}", label, re.I) for label in labels)
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            args = node.get("args") or []
+            if not (node.get("type") == "call" and node.get("name") in _VALUE_AT_OCCURRENCE and args):
+                continue
+            read = _change_only_read(args[0])
+            code, word = cadences.get(read, (None, "")) if read else (None, "")
+            if code not in RELEASE_PERIOD_STARTS or tf == code:
+                continue                           # not a month's (week's) release, or one bar of this chart is one
+            figure = _figure_words(read)
+            if may_mean_changes and not says_releases and (
+                    labelled_changes or any(_names_its_changes(t, figure) for t in said)):
+                continue                           # the build says it reads the figure's changes, and it does
+            reach_cap = LOOKBACK_CAP[lookback_class(tree)]
+            if _release_reach(code, tf, reach_cap) is None:
+                continue                           # too fast a chart to count releases on at all
+            parts = release_event(read, code, tf, reach_cap)
+            # (review of #3788, F1) offered only when the member asked for changes: never an invitation to relabel
+            changes = (f" The member asked for the figure's changes: if that is what this reads, call them the last "
+                       f"changes of the {figure or 'figure'} in `reply` and the labels, never releases or {word}s."
+                       if may_mean_changes and _ASKS_CHANGES.search(asked) else "")
+            raise _Refused(
+                "envelope:release-changes",
+                f"{where}: {node['name']}(...) finds {read} only on the bars its value CHANGES, and it is released "
+                f"once a {word}: a {word} whose release repeated the figure before (common) is skipped, so its "
+                f"'latest releases' reach back more {word}s than they say. Count RELEASES: with C = {parts['C']} (the "
+                f"bar a release is out), Q = {parts['Q']} (the first bar after a {word} that passed with no change, "
+                f"whose release repeated the figure before), E = {parts['E']} and V = {parts['V']} (written out in "
+                f"full where each appears), the k-th latest release is valuewhenOccurrence(E, V, k) (k = 0 for the "
+                f"newest, taken on the bar it is out). Say in `assumptions` that a {word} with no release at all is "
+                f"counted as a repeat of the one before." + changes)
+
+
 #: ⭐⭐ (2026-12-02 sweep, T149, lane L1) Words that say only the FIRST bar is marked.
 _FIRST_ONLY = re.compile(
     r"\bonly\s+(?:the\s+|its\s+|each\s+)?first\b|\bjust\s+the\s+first\b|\bthe\s+first\s+(?:\w+\s+){0,3}only\b|"
@@ -4515,7 +4768,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     wording gate's refusal has degraded it (`fail_soft`), and the gates degraded are in ``softened``. ⭐⭐ (round 3, B3)
     a degraded patch runs every check again, hard ones included, until it stands still."""
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
-              (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
+              (check_release_averages, chart), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),
