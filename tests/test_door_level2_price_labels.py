@@ -163,7 +163,8 @@ def test_REVIEW_3784_an_l2_variable_or_norm_is_not_the_book(words):
 
 
 @pytest.mark.parametrize("words", ["show level 2.", "level 2 quotes, with support marked", "market depth with support",
-                                   "plot the 20 EMA and the order book depth", "show level 2 at 0.5 opacity"])
+                                   "plot the 20 EMA and the order book depth", "show level 2 at 0.5 opacity",
+                                   "I want L1 and L2 quotes", "L1/L2 market data on the chart"])
 def test_REVIEW_3784_CONTROL_the_book_still_keeps_its_note(words):
     assert book_asked(words)
 

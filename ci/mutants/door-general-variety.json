@@ -319,18 +319,18 @@
     },
     {
       "id": "GV-33",
-      "mutant": "a level 2 after support, resistance, a pivot, a fib or RSI is the order book again (re-review N4b)",
+      "mutant": "a level 2 after support, resistance, a pivot, a fib or RSI is the order book again (re-review N4b) (#3784: requests now pass through book_asked, so the clause rule is railed on a reply sentence)",
       "file": "api/services/data_catalogue.py",
-      "from": "_CLAUSE_FREE = r\"(?:(?!\\b(?:\" + _PRICE_LEVEL_WORDS + r\")\\b)[^,;.!?\\n])\"\n",
-      "to": "_CLAUSE_FREE = r\"(?:[^,;.!?\\n])\"\n",
-      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_level_two",
-      "expectRed": "test_REVIEW_N4_a_level_two"
+      "from": "_CLAUSE_FREE = r\"(?:(?!\\b(?:\" + _PRICE_LEVEL_WORDS + r\")\\b)(?:[^,;.!?\\n]|(?<=\\d)\\.(?=\\d)))\"\n",
+      "to": "_CLAUSE_FREE = r\"(?:(?:[^,;.!?\\n]|(?<=\\d)\\.(?=\\d)))\"\n",
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_3784_a_decimal_point_does_not_split",
+      "expectRed": "test_REVIEW_3784_a_decimal_point_does_not_split"
     },
     {
       "id": "GV-37",
       "mutant": "a bare level 2 is no longer the order book: the master note is lost (re-review N4b)",
       "file": "api/services/data_catalogue.py",
-      "from": "ORDER_BOOK_BARE = (r\"(?:\\A|(?<=[,;.!?\\n]))\" + _CLAUSE_FREE + r\"*?\"\n",
+      "from": "ORDER_BOOK_BARE = (_CLAUSE_START + _CLAUSE_FREE + r\"*?\"\n",
       "to": "ORDER_BOOK_BARE = (r\"(?!)\" + _CLAUSE_FREE + r\"*?\"\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4b_a_bare_level_two",
       "expectRed": "test_REVIEW_N4b_a_bare_level_two"

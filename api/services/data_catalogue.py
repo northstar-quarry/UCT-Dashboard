@@ -488,8 +488,8 @@ ORDER_BOOK_STRONG = (
 #: the book only beside one of these (or when the turn asked for the book). "Level 2" on a pivot line is a price level.
 _BOOK_WORD = r"\b(?:imbalance|pressure|flow|heat\w*|depth|book|quotes?|bids?|asks?|proxy)\b"
 #: (#3784 review, 3) an "l2" that is a VARIABLE or a NORM, never the book: a Laguerre stage beside its siblings ("l0 l1
-#: l2 l3", or anywhere a Laguerre filter is named), an assignment or an index ("l2 := ...", "l2[1]"), or the L2 norm of a fit ("L2 regularization").
-_L2_SIBLING = re.compile(r"\bl[013]\b|\blaguerre\b", re.I)
+#: l2 l3": l0 or l3 beside it, or anywhere a Laguerre filter is named), an assignment or an index ("l2 := ...", "l2[1]"), or the L2 norm of a fit ("L2 regularization").
+_L2_SIBLING = re.compile(r"\bl[03]\b|\blaguerre\b", re.I)   # not l1: "L1 and L2 quotes" is the book
 _L2_VARIABLE = re.compile(
     r"\bl2\b(?=\s*(?::?=(?!=)|\[)|\s+(?:regulari[sz]\w*|norm|penalty|loss|distance)\b)", re.I)
 

@@ -40,12 +40,12 @@
     },
     {
       "id": "LP-5",
-      "mutant": "a price word AFTER level 2 in its clause no longer makes it a price level",
+      "mutant": "a price word AFTER level 2 in its clause no longer makes it a price level (#3784: requests now pass through book_asked, so the clause rule is railed on a reply sentence)",
       "file": "api/services/data_catalogue.py",
-      "from": "                   + _CLAUSE_FREE + r\"*(?=[,;.!?\\n]|\\Z)\")\n",
+      "from": "                   + _CLAUSE_FREE + r\"*(?=\" + _CLAUSE_BREAK + r\"|\\Z)\")\n",
       "to": "                   )\n",
-      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_THE_FINDING_a_level_two_named_as_a_price_level",
-      "expectRed": "test_THE_FINDING_a_level_two_named_as_a_price_level"
+      "rail": "python -m pytest tests/test_door_level2_price_labels.py -q -p no:cacheprovider -k test_REVIEW_3784_a_decimal_point_does_not_split",
+      "expectRed": "test_REVIEW_3784_a_decimal_point_does_not_split"
     },
     {
       "id": "LP-6",
