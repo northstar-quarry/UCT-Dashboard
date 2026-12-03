@@ -313,3 +313,16 @@ def test_skipped_overlapping_is_in_meta_coverage(world, monkeypatch):
     out, tables, _s = _ask(monkeypatch, {**OWNER, "nodes": [OWNER["nodes"][0], n2, OWNER["nodes"][2]]}, "t-rp-sk")
     skipped = next(n for n in out["data"]["nodes"] if n["id"] == "n2")["counts"]["skipped_overlapping"]
     assert tables["n2"].meta["coverage"]["skipped_overlapping"] == skipped >= 1
+
+
+def test_a_period_field_label_names_its_period(monkeypatch):
+    """A catalog label with the period written as N ("% from its N-day SMA") is shown with the plan's period."""
+    from api.services.uct_agent.study import series as S
+    from api.services.uct_agent.study import today as T
+    days = [d for d in T.calendar_through("2026-11-25") if d >= "2026-10-01"]
+    monkeypatch.setattr(S, "_raw", lambda ds, key, field, n: {"status": "ok", "rows": [(d, 1.0) for d in days],
+                                                                "alignment": "session", "max_staleness_days": None})
+    t, err = S.load({"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "pct_from_sma", "params": {"n": 50}})
+    assert err is None, err
+    lab = t.column("pct_from_sma")["label"]
+    assert "50-day" in lab and "N-day" not in lab, lab
