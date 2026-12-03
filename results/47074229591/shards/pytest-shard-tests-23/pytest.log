@@ -1,0 +1,1255 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.........................................................F.............. [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 20%]
+....................................................[warm] snapshot warm failed (non-fatal): Failed to initialize Massive client: MASSIVE_API_KEY not set in environment
+[warm] dashboard cache warmed: movers
+[warm] dashboard cache warmed: news
+[warm] dashboard cache warmed: theme-performance
+[warm] dashboard cache warmed: leadership
+[warm] dashboard cache warmed: breadth
+[warm] dashboard cache warmed: earnings
+[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+[dormant] self-heal rebuilt active set (0 active)
+.................... [ 27%]
+........................................................................ [ 34%]
+....................................................................[darkpool_agg] prewarm: cold windows [1, 5, 20, 60, 90, None] — building in background
+[mem] rss_mb=900.0 threads=62
+[darkpool_agg] days=90 all=False rows=4516 tickers=1250 dates=3 took=864ms
+.[darkpool_agg] days=60 all=False rows=4516 tickers=1250 dates=3 took=5576ms
+[study] hard pool warmed: {'swept': 0, 'eligible': 0, 'seconds': 0.0}
+[startup] COT initial seed complete -- 31705 records inserted
+[darkpool_agg] days=20 all=False rows=4516 tickers=1250 dates=3 took=1914ms
+[darkpool_agg] days=5 all=False rows=4516 tickers=1250 dates=3 took=127ms
+.[darkpool_agg] days=1 all=False rows=1674 tickers=727 dates=1 took=1608ms
+[darkpool_agg] days=None all=True rows=4516 tickers=1250 dates=3 took=170ms
+[darkpool_agg] prewarm complete
+.. [ 40%]
+........................................................................ [ 47%]
+........................................................................ [ 54%]
+........................................................................ [ 61%]
+........................................................................ [ 68%]
+........................................................................ [ 74%]
+........................................................................ [ 81%]
+........................................................................ [ 88%]
+........................................................................ [ 95%]
+.................................................                        [100%]
+=================================== FAILURES ===================================
+____ test_the_committed_whitelist_is_exactly_what_the_route_table_generates ____
+
+data = {'entries': [{'limit': '600/minute', 'method': 'GET', 'params': '{sym}', 'path': '/api/about/{sym}', ...}, {'limit': '...book:notes:append'}, {'method': 'POST', 'path': '/api/j2/personal/series/{name}/points', 'scope': 'uct:series:write'}]}
+
+    def test_the_committed_whitelist_is_exactly_what_the_route_table_generates(data):
+        want_json, want_md = sw.to_json(data), sw.to_skill_md(data)
+        if os.environ.get("UPDATE_SKILL_WHITELIST") == "1":
+            JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
+            JSON_PATH.write_bytes(want_json.encode("utf-8"))
+            MD_PATH.write_bytes(want_md.encode("utf-8"))
+        have_json = JSON_PATH.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        have_md = MD_PATH.read_bytes().decode("utf-8").replace("\r\n", "\n")
+>       assert have_json == want_json, "whitelist drifted from the route table - regenerate (see module docstring)"
+E       AssertionError: whitelist drifted from the route table - regenerate (see module docstring)
+E       assert '{\n  "entrie...  }\n  ]\n}\n' == '{\n  "entrie...  }\n  ]\n}\n'
+E         
+E         Skipping 159131 identical leading characters in diff, use -v to show
+E         - params": "",
+E         -       "path": "/api/user-definitions/script-lane",
+E         -       "rate_limit_family": "screener",
+E         -       "tier": "paid"
+E         -     },
+E         -     {
+E         -       "limit": "600/minute",
+E         -       "method": "GET",
+E         -       "params": "{def_id}, version, graph=False, source=False",
+E         ? -------
+E         + params": "{def_id}, version, graph=False, source=False",
+E                 "path": "/api/user-definitions/{def_id}",
+E                 "rate_limit_family": "screener",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{def_id}, bar",
+E                 "path": "/api/user-definitions/{def_id}/comments",
+E                 "rate_limit_family": "screener",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{def_id}",
+E                 "path": "/api/user-definitions/{def_id}/find-more",
+E                 "rate_limit_family": "screener",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{def_id}, graph=False",
+E                 "path": "/api/user-definitions/{def_id}/history",
+E                 "rate_limit_family": "screener",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{def_id}",
+E                 "path": "/api/user-definitions/{def_id}/list",
+E                 "rate_limit_family": "screener",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{def_id}",
+E                 "path": "/api/user-definitions/{def_id}/share",
+E                 "rate_limit_family": "screener",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/agents",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "days=30",
+E                 "path": "/api/voice/agents/stats",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/cost",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/documents",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "q, doc_id, k=5",
+E                 "path": "/api/voice/documents/search",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "q, kind, k=5",
+E                 "path": "/api/voice/embeddings/search",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/failure-patterns",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/feedback",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/feedback/corrections",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "limit=50",
+E                 "path": "/api/voice/hallucinations",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/insights",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/insights/pending",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/insights/unspoken",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "q, k=3",
+E                 "path": "/api/voice/kb/search",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/learning/gaps",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/learning/ticker-obsessions",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/memory/facts",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/memory/summaries",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "days=30",
+E                 "path": "/api/voice/reward/scoreboard",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "context=global",
+E                 "path": "/api/voice/reward/variants",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "limit=50",
+E                 "path": "/api/voice/sessions",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{session_id}",
+E                 "path": "/api/voice/sessions/{session_id}/trace",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/settings",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/tool-call-stats",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "context=global",
+E                 "path": "/api/voice/tools",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "format=txt, limit=100",
+E                 "path": "/api/voice/transcripts/export",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "token (required)",
+E                 "path": "/api/voice/tts/stream",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/voice/usage",
+E                 "rate_limit_family": "voice",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "limit=100, min_price=1.0, max_price=20000.0, min_liq=100000.0, min_rvol=2.0, min_move=0.25, min_dollar, min_burst=3.0, syms, show_all=False",
+E                 "path": "/api/volume-scan/live",
+E                 "rate_limit_family": "market-analytics",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/volume-scan/status",
+E                 "rate_limit_family": "market-analytics",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "active_only=True",
+E                 "path": "/api/watchlist-alerts",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/watchlist/dates",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{day}",
+E                 "path": "/api/watchlist/load/{day}",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "include_items=True, include_prebuilt=True",
+E                 "path": "/api/watchlists",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/watchlists/digest-settings",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/watchlists/flagged",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "include_items=True",
+E                 "path": "/api/watchlists/prebuilt",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/watchlists/public",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{wl_id}, slim=False",
+E                 "path": "/api/watchlists/{wl_id}",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "date (required)",
+E                 "path": "/api/wire-feedback/mine",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/wire/archive",
+E                 "rate_limit_family": "market-analytics",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{ymd}",
+E                 "path": "/api/wire/archive/{ymd}",
+E                 "rate_limit_family": "market-analytics",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "ticker (required), setup",
+E                 "path": "/api/wisdom/archive/check",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "2400/minute",
+E                 "method": "GET",
+E                 "params": "{image_id}",
+E                 "path": "/api/wisdom/archive/image/{image_id}",
+E                 "rate_limit_family": "archive-images",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{pattern_id}, ticker",
+E                 "path": "/api/wisdom/archive/pattern/{pattern_id}",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{setup}",
+E                 "path": "/api/wisdom/archive/playbook/{setup}",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/wisdom/archive/playbooks",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "limit=60",
+E                 "path": "/api/wisdom/archive/rhymes",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "q, limit=50",
+E                 "path": "/api/wisdom/archive/search",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{setup}, limit=25",
+E                 "path": "/api/wisdom/archive/setup/{setup}",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/wisdom/archive/stats",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{sym}, limit=500",
+E                 "path": "/api/wisdom/archive/ticker/{sym}",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{sym}, days=365",
+E                 "path": "/api/wisdom/archive/ticker/{sym}/daily",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{sym}",
+E                 "path": "/api/wisdom/archive/ticker/{sym}/team-history",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{author}, limit=100",
+E                 "path": "/api/wisdom/archive/trader/{author}",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "tickers",
+E                 "path": "/api/wisdom/team-calls",
+E                 "rate_limit_family": "research",
+E                 "tier": "paid"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "board=charts",
+E                 "path": "/api/workspace/doc",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "",
+E                 "path": "/api/workspace/doc/health",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "board=charts, limit=50",
+E                 "path": "/api/workspace/doc/versions",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               },
+E               {
+E                 "limit": "600/minute",
+E                 "method": "GET",
+E                 "params": "{version}, board=charts",
+E                 "path": "/api/workspace/doc/versions/{version}",
+E                 "rate_limit_family": "member-workspace",
+E                 "tier": "member"
+E               }
+E             ],
+E             "excluded_no_rate_family": [],
+E             "personal_token": [
+E               {
+E                 "method": "POST",
+E                 "path": "/api/j2/personal/daily/append",
+E                 "scope": "notebook:notes:append"
+E               },
+E               {
+E                 "method": "POST",
+E                 "path": "/api/j2/personal/notes",
+E                 "scope": "notebook:notes:create"
+E               },
+E               {
+E                 "method": "POST",
+E                 "path": "/api/j2/personal/notes/{note_id}/append",
+E                 "scope": "notebook:notes:append"
+E               },
+E               {
+E                 "method": "POST",
+E                 "path": "/api/j2/personal/series/{name}/points",
+E                 "scope": "uct:series:write"
+E               }
+E             ]
+E           }
+
+tests/test_skill_whitelist.py:38: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_single_authority_rails.py::test_no_rolling_subtract_moving_average_survives_in_the_backend
+tests/test_single_authority_rails.py::test_every_rolling_shape_exemption_is_live_and_one_sentence
+tests/test_single_authority_rails.py::test_the_former_setup_history_exemption_is_gone_and_baseline_does_not_match
+tests/test_single_authority_rails.py::test_the_zero_movement_rsi_decision_is_made_in_exactly_one_function
+tests/test_single_authority_rails.py::test_no_module_carries_atr_pct_as_a_second_name_for_adr_pct
+tests/test_single_authority_rails.py::test_every_rs_exemption_still_needs_it
+tests/test_single_authority_rails.py::test_the_rs_lookbacks_and_weights_live_in_exactly_one_module
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:486: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_sr_levels_member_path.py: 56 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4672: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_sr_levels_member_path.py: 56 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4675: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_sr_levels_member_path.py::test_the_serving_adapter_reproduces_the_lab_on_every_case_in_frame
+tests/test_sr_levels_member_path.py::test_the_serving_adapter_reproduces_the_lab_on_every_case_in_frame
+tests/test_sr_levels_member_path.py::test_the_member_payload_carries_exactly_the_judged_fields
+tests/test_sr_levels_member_path.py::test_the_member_payload_carries_exactly_the_judged_fields
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:681: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_sr_levels_member_path.py::test_the_serving_adapter_reproduces_the_lab_on_every_case_in_frame
+tests/test_sr_levels_member_path.py::test_the_member_payload_carries_exactly_the_judged_fields
+tests/test_sr_levels_member_path.py::test_the_member_payload_carries_exactly_the_judged_fields
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4033: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_sr_levels_member_path.py::test_the_serving_adapter_reproduces_the_lab_on_every_case_in_frame
+tests/test_sr_levels_member_path.py::test_the_member_payload_carries_exactly_the_judged_fields
+tests/test_sr_levels_member_path.py::test_the_member_payload_carries_exactly_the_judged_fields
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4034: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_sr_levels_parity.py::test_control_moving_one_parameter_goes_red[VIS_GAP-0.1]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_skill_whitelist.py::test_the_committed_whitelist_is_exactly_what_the_route_table_generates - AssertionError: whitelist drifted from the route table - regenerate (see module docstring)
+assert '{\n  "entrie...  }\n  ]\n}\n' == '{\n  "entrie...  }\n  ]\n}\n'
+  
+  Skipping 159131 identical leading characters in diff, use -v to show
+  - params": "",
+  -       "path": "/api/user-definitions/script-lane",
+  -       "rate_limit_family": "screener",
+  -       "tier": "paid"
+  -     },
+  -     {
+  -       "limit": "600/minute",
+  -       "method": "GET",
+  -       "params": "{def_id}, version, graph=False, source=False",
+  ? -------
+  + params": "{def_id}, version, graph=False, source=False",
+          "path": "/api/user-definitions/{def_id}",
+          "rate_limit_family": "screener",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{def_id}, bar",
+          "path": "/api/user-definitions/{def_id}/comments",
+          "rate_limit_family": "screener",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{def_id}",
+          "path": "/api/user-definitions/{def_id}/find-more",
+          "rate_limit_family": "screener",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{def_id}, graph=False",
+          "path": "/api/user-definitions/{def_id}/history",
+          "rate_limit_family": "screener",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{def_id}",
+          "path": "/api/user-definitions/{def_id}/list",
+          "rate_limit_family": "screener",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{def_id}",
+          "path": "/api/user-definitions/{def_id}/share",
+          "rate_limit_family": "screener",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/agents",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "days=30",
+          "path": "/api/voice/agents/stats",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/cost",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/documents",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "q, doc_id, k=5",
+          "path": "/api/voice/documents/search",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "q, kind, k=5",
+          "path": "/api/voice/embeddings/search",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/failure-patterns",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/feedback",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/feedback/corrections",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "limit=50",
+          "path": "/api/voice/hallucinations",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/insights",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/insights/pending",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/insights/unspoken",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "q, k=3",
+          "path": "/api/voice/kb/search",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/learning/gaps",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/learning/ticker-obsessions",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/memory/facts",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/memory/summaries",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "days=30",
+          "path": "/api/voice/reward/scoreboard",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "context=global",
+          "path": "/api/voice/reward/variants",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "limit=50",
+          "path": "/api/voice/sessions",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{session_id}",
+          "path": "/api/voice/sessions/{session_id}/trace",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/settings",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/tool-call-stats",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "context=global",
+          "path": "/api/voice/tools",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "format=txt, limit=100",
+          "path": "/api/voice/transcripts/export",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "token (required)",
+          "path": "/api/voice/tts/stream",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/voice/usage",
+          "rate_limit_family": "voice",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "limit=100, min_price=1.0, max_price=20000.0, min_liq=100000.0, min_rvol=2.0, min_move=0.25, min_dollar, min_burst=3.0, syms, show_all=False",
+          "path": "/api/volume-scan/live",
+          "rate_limit_family": "market-analytics",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/volume-scan/status",
+          "rate_limit_family": "market-analytics",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "active_only=True",
+          "path": "/api/watchlist-alerts",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/watchlist/dates",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{day}",
+          "path": "/api/watchlist/load/{day}",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "include_items=True, include_prebuilt=True",
+          "path": "/api/watchlists",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/watchlists/digest-settings",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/watchlists/flagged",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "include_items=True",
+          "path": "/api/watchlists/prebuilt",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/watchlists/public",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{wl_id}, slim=False",
+          "path": "/api/watchlists/{wl_id}",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "date (required)",
+          "path": "/api/wire-feedback/mine",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/wire/archive",
+          "rate_limit_family": "market-analytics",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{ymd}",
+          "path": "/api/wire/archive/{ymd}",
+          "rate_limit_family": "market-analytics",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "ticker (required), setup",
+          "path": "/api/wisdom/archive/check",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "2400/minute",
+          "method": "GET",
+          "params": "{image_id}",
+          "path": "/api/wisdom/archive/image/{image_id}",
+          "rate_limit_family": "archive-images",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{pattern_id}, ticker",
+          "path": "/api/wisdom/archive/pattern/{pattern_id}",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{setup}",
+          "path": "/api/wisdom/archive/playbook/{setup}",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/wisdom/archive/playbooks",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "limit=60",
+          "path": "/api/wisdom/archive/rhymes",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "q, limit=50",
+          "path": "/api/wisdom/archive/search",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{setup}, limit=25",
+          "path": "/api/wisdom/archive/setup/{setup}",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/wisdom/archive/stats",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{sym}, limit=500",
+          "path": "/api/wisdom/archive/ticker/{sym}",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{sym}, days=365",
+          "path": "/api/wisdom/archive/ticker/{sym}/daily",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{sym}",
+          "path": "/api/wisdom/archive/ticker/{sym}/team-history",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{author}, limit=100",
+          "path": "/api/wisdom/archive/trader/{author}",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "tickers",
+          "path": "/api/wisdom/team-calls",
+          "rate_limit_family": "research",
+          "tier": "paid"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "board=charts",
+          "path": "/api/workspace/doc",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "",
+          "path": "/api/workspace/doc/health",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "board=charts, limit=50",
+          "path": "/api/workspace/doc/versions",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        },
+        {
+          "limit": "600/minute",
+          "method": "GET",
+          "params": "{version}, board=charts",
+          "path": "/api/workspace/doc/versions/{version}",
+          "rate_limit_family": "member-workspace",
+          "tier": "member"
+        }
+      ],
+      "excluded_no_rate_family": [],
+      "personal_token": [
+        {
+          "method": "POST",
+          "path": "/api/j2/personal/daily/append",
+          "scope": "notebook:notes:append"
+        },
+        {
+          "method": "POST",
+          "path": "/api/j2/personal/notes",
+          "scope": "notebook:notes:create"
+        },
+        {
+          "method": "POST",
+          "path": "/api/j2/personal/notes/{note_id}/append",
+          "scope": "notebook:notes:append"
+        },
+        {
+          "method": "POST",
+          "path": "/api/j2/personal/series/{name}/points",
+          "scope": "uct:series:write"
+        }
+      ]
+    }
+1 failed, 1056 passed, 7437 warnings in 625.96s (0:10:25)

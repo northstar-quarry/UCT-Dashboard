@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2910,
+  "passed": 2905,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 640.04,
+  "failed_files": [
+    "api/services/journal_two/test_note_convert_d3.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2905 passed, 4 skipped, 7 warnings in 640.04s (0:10:40)",
+  "ok": true
+}

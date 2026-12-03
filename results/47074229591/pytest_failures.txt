@@ -1,0 +1,65 @@
+api.services.bars_sqlite_test | test_put_bars_triggers_recovery_on_malformed | AttributeError: '_PoisonedConn' object has no attribute 'in_transaction'
+api.services.bars_sqlite_test | test_put_bars_retries_on_locked_then_succeeds | AttributeError: '_FlakyConn' object has no attribute 'in_transaction'
+api.services.journal_two.test_note_convert_d3 | test_inline_raw_tags_scale_linearly[<lambda>1] | AssertionError: (0.012187206000021433, 0.13072049700002708)
+tests.test_a8_taxonomy | test_no_new_cashtag_grammar_and_the_baseline_only_shrinks | AssertionError: api/services/indicator_demand.py:385 introduces a cashtag grammar '\\$[A-Za-z]{1,6}\\b' - read a8_taxonomy.CASHTAG_RE
+tests.test_boot_pace | test_f1_in_the_window_the_preload_submits_one_name_at_a_time | assert (0 == 4)
+tests.test_boot_pace | test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_outside_the_window_the_preload_submits_everything_at_once | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_f1_the_preload_waits_its_turn_behind_another_boot_warmer | AssertionError: assert [] == ['x']
+tests.test_breadth_preserialised | test_the_render_arguments_are_the_ones_starlette_actually_uses | AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+tests.test_breadth_preserialised | test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs | AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+tests.test_cadence_heartbeat | test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop | AssertionError: assert 0 == 1
+tests.test_chart_edge_worker_interop | test_the_WORKER_test_suite_passes | AssertionError: TAP version 13
+tests.test_chart_edge_worker_interop | test_a_PYTHON_minted_token_is_VALID_in_the_WORKER | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_NEGATIVE_CONTROL_a_wrong_secret_is_INVALID_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_an_EXPIRED_python_token_reads_EXPIRED_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_MISSING_token_reads_MISSING_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_TAMPERED_python_token_reads_INVALID_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_two_implementations_agree_on_the_WHOLE_MATRIX | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_PYTHON_minted_SERVICE_token_is_VALID_in_the_WORKER | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_ENTITLEMENTS_DO_NOT_CROSS_in_the_worker_either | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_the_NEGATIVE_CONTROL_for_service_tokens | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_an_EXPIRED_service_token_reads_EXPIRED_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_edge_worker_interop | test_a_TAMPERED_service_token_reads_INVALID_in_the_worker | AssertionError: node failed: node:internal/modules/esm/resolve:283
+tests.test_chart_health_severity_vocabulary | test_the_swept_population_is_PINNED_not_floored | AssertionError: 29 literal-severity chart_health_alerts.emit() sites under api/, pinned at 28.
+tests.test_contract_stamp | test_GEN_every_commit_and_rollback_of_the_store_names_its_connection | AssertionError: commits that touch series_meta/store_meta outside a store writer: ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'junction_repair.apply_series', 'junction_repair.undo']
+tests.test_daily_basis_rewrite | test_the_regular_session_refuses | AssertionError: assert ('refused' in {'failed': 0, 'refused': [], 'written': ['SPN:D:87:1796291337237']} and 'in-session' in [])
+tests.test_door_a_publishers_number_uct_has_no_name_for | test_the_door_says_it_is_theirs_with_no_model_call[case1-Composite Rating-IBD] | assert 'UCT has noth...tor reads it.' == '"Composite R...exactly that.'
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/house/starter_real_bars.json: 1300 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_flow_read_gate_manifest | test_every_read_path_test_file_is_classified | AssertionError: these test files reach a flow read-path module and NOTHING RUNS THEM:
+tests.test_fmp_guard_census | test_real_repo_has_zero_unquarantined_violations | AssertionError: unquarantined URL-literal hits: [UrlLiteralHit(path='api/services/member_series.py', line=622, col=37, snippet='raise MemberSeriesError(400, "Name the vendor\'s web address the key is for, for example "')]
+tests.test_gitattributes_eol | test_every_derived_path_is_declared_text_unset | AssertionError: these blobs are stored with CR and nothing protects them:
+tests.test_gitattributes_eol | test_the_declared_list_is_still_the_derived_list | AssertionError: newly qualifying, undeclared: ['app/src/agent/agentTerminalDataWave14.test.js']
+tests.test_history_prewarm | test_a_pass_warms_every_symbol_and_timeframe_on_the_browser_s_url | AssertionError: assert 'https://uctintelligence.com/api/bars-history/AAA?tf=D&bars=12500&d=2026-11-17' in ['https://uctintelligence.com/api/bars-history/AAA?tf=D&bars=12500&d=2026-11-17&r=4', 'https://uctintelligence.com/api...A?tf=M&bars=1200&d=2026-11-17&r=4', 'https://uctintelligence.com/api/bars-history/BBB?tf=M&bars=1200&d=2026-11-17&r=4']
+tests.test_history_rev_content_base | test_a_merged_history_change_takes_the_shipped_number_when_it_rises | AttributeError: 'bool' object has no attribute 'values'
+tests.test_market_indicators_edge_routing | test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker | ValueError: substring not found
+tests.test_measurement_window | test_the_promotion_workflow_has_no_window_catch_up_cron | assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+tests.test_member_keys | test_no_module_but_the_store_reads_the_keys_table | AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_notebook_route_security_census | test_every_notebook_route_on_the_real_app_is_classified_and_agrees | AssertionError: the Notebook route census disagrees with the app:
+tests.test_ocr_build_isolation.TestStartupSemanticsAreNotForked | test_the_image_runs_the_shared_web_start_command | AssertionError: the image's CMD is not the web branch of the shared start command:
+tests.test_pattern_scan_depth_and_sym | test_the_pullback_detector_declares_its_history_and_nothing_else_does | AssertionError: {'death_cross', 'golden_cross', 'pullback_to_200sma', 'pullback_to_50sma', 'uct_flag_htf', 'uct_flat_top_breakout', ...}
+tests.test_pattern_scan_depth_and_sym | test_undeclared_detectors_receive_byte_identical_bars_and_context | AssertionError: [('DEPTHX', 'D', 270)]
+tests.test_rate_limit_policy | test_vi_every_route_of_the_REAL_app_is_declared_or_exempt | AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+tests.test_rate_limit_policy | test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME | AssertionError: unclassified=['/api/indicator-demand/report', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy | AssertionError: unclassified=['/api/indicator-demand/report'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt | AssertionError: unclassified=['/api/indicator-demand/report'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one | assert False is True
+tests.test_rollout_telemetry | test_a_PREFLIGHT_refusal_is_its_own_class_and_names_its_category[Plot SPX's RSI 14-other_symbol] | AssertionError: assert (False is False and None is True)
+tests.test_rollout_telemetry | test_a_refusal_before_the_model_is_stamped_too | AssertionError: assert ('platform' == 'preflight_refused'
+tests.test_runtime_server_stage | test_T12_A_the_ledger_row_is_the_code_vocabulary_both_ways | AssertionError: assert ('armed' == 'dark'
+tests.test_scan_script_lane | test_the_door_refuses_by_gate[doc1-cadence] | Failed: DID NOT RAISE <class 'api.services.scan_definition.ScanRefused'>
+tests.test_serve_label_budget | test_server_timing_literals_are_declared | AssertionError: assert ['history-unvouched'] == []
+tests.test_skill_whitelist | test_the_committed_whitelist_is_exactly_what_the_route_table_generates | AssertionError: whitelist drifted from the route table - regenerate (see module docstring)
+tests.test_synthetic_session_signout | test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally | AssertionError: a tool can leave a live synthetic session behind:
+tests.test_terminal_seen | test_route_answers_and_is_gated | assert (404 == 200)
+tests.test_terminal_speed_pass3 | test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded | assert (b'{"status":"...,"c":-0.0}]}}' == b'{"status":"...,"c":-0.0}]}}'
+tests.test_ticker_resolver | test_no_second_resolver_and_the_baseline_only_shrinks | AssertionError: api/services/member_own_data.py:550 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+tests.test_ticker_resolver | test_no_restated_stop_vocabulary_and_the_baseline_only_shrinks | AssertionError: api/services/uct_agent/knowledge/frame.py:89 restates the 'query' stop vocabulary - read ticker_resolver
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | failed on setup with "Failed: Timeout (>120.0s) from pytest-timeout."
+tests.test_vendor_callsite_census | test_the_real_tree_matches_the_ratchet_exactly | AssertionError: a NEW file reaches a vendor outside its adapter -- route it through the adapter (api/services/massive_adapter.py for Massive): [('fmp', 'api/services/member_series.py', 0, 1), ('massive', 'api/services/reseal_cleanup.py', 0, 3), ('massive', 'api/services/ticker_logos.py', 0, 2), ('polygon_direct', 'api/services/ticker_logos.py', 0, 1)]
+tests.test_web_roles | test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal | AssertionError: assert <socket.socket fd=18, family=2, type=1, proto=0, laddr=('127.0.0.1', 39761)> is None
+tests.test_worker_bars_history_auth | test_the_WEB_PROXY_presents_the_service_credential | AttributeError: '_Client' object has no attribute 'stream'

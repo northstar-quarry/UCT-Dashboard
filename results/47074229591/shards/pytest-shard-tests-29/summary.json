@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 1864,
+  "passed": 1862,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 635.08,
+  "failed_files": [
+    "tests/test_vendor_callsite_census.py",
+    "tests/test_web_roles.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 1862 passed, 292 warnings in 635.08s (0:10:35)",
+  "ok": true
+}

@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 4334,
+  "passed": 4327,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 629.81,
+  "failed_files": [
+    "tests/test_scan_script_lane.py",
+    "tests/test_serve_label_budget.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 4327 passed, 5 skipped, 1 xfailed, 7292 warnings in 629.81s (0:10:29)",
+  "ok": true
+}

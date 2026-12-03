@@ -1,0 +1,2831 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+...........................................................FFFFFFFFFFFF. [ 17%]
+........................................................F............... [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+.......................................................................F [ 97%]
+........................................................................ [ 98%]
+..............................................                           [100%]
+=================================== FAILURES ===================================
+______________________ test_the_WORKER_test_suite_passes _______________________
+
+    def test_the_WORKER_test_suite_passes():
+        """⭐ RUN HERE SO IT CANNOT BE FORGOTTEN. A second test command that lives
+        only in a README is a suite that stops being run."""
+        out = subprocess.run([node, "--test"], cwd=str(WORKER_DIR),
+                             capture_output=True, text=True, timeout=300)
+>       assert out.returncode == 0, (out.stdout or "") + (out.stderr or "")
+E       AssertionError: TAP version 13
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/bars_history.test.mjs
+E         not ok 1 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/bars_history.test.mjs
+E           ---
+E           duration_ms: 49.093666
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/bars_history.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # Subtest: fold: whole equals the Python reference
+E         ok 2 - fold: whole equals the Python reference
+E           ---
+E           duration_ms: 1.942877
+E           ...
+E         # Subtest: fold: gap equals the Python reference
+E         ok 3 - fold: gap equals the Python reference
+E           ---
+E           duration_ms: 0.130379
+E           ...
+E         # Subtest: fold: foreign-version equals the Python reference
+E         ok 4 - fold: foreign-version equals the Python reference
+E           ---
+E           duration_ms: 0.074067
+E           ...
+E         # Subtest: the fixture holds a real stamp and an unknown one
+E         ok 5 - the fixture holds a real stamp and an unknown one
+E           ---
+E           duration_ms: 0.139566
+E           ...
+E         # Subtest: contractOf answers the folded values for a stamped series, null for an unknown one
+E         ok 6 - contractOf answers the folded values for a stamped series, null for an unknown one
+E           ---
+E           duration_ms: 0.460292
+E           ...
+E         # Subtest: ⛔ a GAP answers null for EVERY series (never the last good value)
+E         ok 7 - ⛔ a GAP answers null for EVERY series (never the last good value)
+E           ---
+E           duration_ms: 0.17989
+E           ...
+E         # Subtest: the head is re-read at most every TTL, and a new delta is applied incrementally
+E         ok 8 - the head is re-read at most every TTL, and a new delta is applied incrementally
+E           ---
+E           duration_ms: 0.422011
+E           ...
+E         # Subtest: ⛔ a later gap during incremental reading turns the stamp UNKNOWN, then recovers at a full
+E         ok 9 - ⛔ a later gap during incremental reading turns the stamp UNKNOWN, then recovers at a full
+E           ---
+E           duration_ms: 0.393769
+E           ...
+E         # Subtest: ⛔ a NEWER full that cannot be read makes the stamp UNKNOWN (the old state is never kept)
+E         ok 10 - ⛔ a NEWER full that cannot be read makes the stamp UNKNOWN (the old state is never kept)
+E           ---
+E           duration_ms: 0.291444
+E           ...
+E         # Subtest: ⛔ a head OLDER than 5 s is unknown, in the fold and in the reader (a stopped publisher)
+E         ok 11 - ⛔ a head OLDER than 5 s is unknown, in the fold and in the reader (a stopped publisher)
+E           ---
+E           duration_ms: 0.374988
+E           ...
+E         # Subtest: the stamp carries the changed-from pair; a row from an older publisher reads it as unknown (null)
+E         ok 12 - the stamp carries the changed-from pair; a row from an older publisher reads it as unknown (null)
+E           ---
+E           duration_ms: 0.900408
+E           ...
+E         # node:internal/modules/run_main:123
+E         #     triggerUncaughtException(
+E         #     ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at nextResolve (node:internal/modules/esm/hooks:864:28)
+E         #     at resolve (data:text/javascript,export%20async%20function%20resolve(s%2C%20c%2C%20n)%20%7B%0A%20%20%20%20if%20(s%20%3D%3D%3D%20%22cloudflare%3Aworkers%22)%20return%20%7B%20url%3A%20%22data%3Atext%2Fjavascript%2C%22%20%2B%20encodeURIComponent(%22export%20class%20WorkerEntrypoint%20%7B%20constructor(ctx%2C%20env)%20%7B%20this.ctx%20%3D%20ctx%3B%20this.env%20%3D%20env%3B%20%7D%20%7D%22)%2C%20shortCircuit%3A%20true%20%7D%3B%0A%20%20%20%20return%20n(s%2C%20c)%3B%0A%20%20%7D:3:12)
+E         #     at nextResolve (node:internal/modules/esm/hooks:864:28)
+E         #     at Hooks.resolve (node:internal/modules/esm/hooks:306:30)
+E         #     at MessagePort.handleMessage (node:internal/modules/esm/worker:196:24)
+E         #     at [nodejs.internal.kHybridDispatch] (node:internal/event_target:831:20)
+E         #     at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/entry.test.mjs
+E         not ok 3 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/entry.test.mjs
+E           ---
+E           duration_ms: 77.336631
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/entry.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/history.test.mjs
+E         not ok 4 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/history.test.mjs
+E           ---
+E           duration_ms: 46.008533
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/history.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/lake_tier.test.mjs
+E         not ok 5 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/lake_tier.test.mjs
+E           ---
+E           duration_ms: 39.728058
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/lake_tier.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/live1m.test.mjs
+E         not ok 6 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/live1m.test.mjs
+E           ---
+E           duration_ms: 48.899816
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/live1m.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # Subtest: routes: the four reads, one symbol segment; never the batch, status or rebuild routes
+E         ok 17 - routes: the four reads, one symbol segment; never the batch, status or rebuild routes
+E           ---
+E           duration_ms: 1.343383
+E           ...
+E         # Subtest: origin max-age: only an explicit positive max-age is keepable
+E         ok 18 - origin max-age: only an explicit positive max-age is keepable
+E           ---
+E           duration_ms: 1.429039
+E           ...
+E         # Subtest: an entitled miss fills the cache; the next entitled read is a hit and never reaches the origin
+E         ok 19 - an entitled miss fills the cache; the next entitled read is a hit and never reaches the origin
+E           ---
+E           duration_ms: 25.977889
+E           ...
+E         # Subtest: the stored copy lives min(origin max-age, the route's cap)
+E         ok 20 - the stored copy lives min(origin max-age, the route's cap)
+E           ---
+E           duration_ms: 1.412514
+E           ...
+E         # Subtest: never stored: an error
+E         ok 21 - never stored: an error
+E           ---
+E           duration_ms: 0.68093
+E           ...
+E         # Subtest: never stored: an answer the origin did not mark keepable (empty / still resolving)
+E         ok 22 - never stored: an answer the origin did not mark keepable (empty / still resolving)
+E           ---
+E           duration_ms: 0.464091
+E           ...
+E         # Subtest: never stored: a no-store answer
+E         ok 23 - never stored: a no-store answer
+E           ---
+E           duration_ms: 0.487886
+E           ...
+E         # Subtest: never stored: an answer that sets a cookie
+E         ok 24 - never stored: an answer that sets a cookie
+E           ---
+E           duration_ms: 0.484779
+E           ...
+E         # Subtest: not entitled: the origin answers, the cache is neither read nor written
+E         ok 25 - not entitled: the origin answers, the cache is neither read nor written
+E           ---
+E           duration_ms: 1.674199
+E           ...
+E         # Subtest: only GET meets the cache
+E         ok 26 - only GET meets the cache
+E           ---
+E           duration_ms: 0.601729
+E           ...
+E         # Subtest: another hostname is answered 404
+E         ok 27 - another hostname is answered 404
+E           ---
+E           duration_ms: 0.41277
+E           ...
+E         # Subtest: through the routed Worker: the edge cookie is verified and stripped; a forged one is not entitled
+E         ok 28 - through the routed Worker: the edge cookie is verified and stripped; a forged one is not entitled # SKIP worker.js does not load under plain node here (ERR_MODULE_NOT_FOUND)
+E           ---
+E           duration_ms: 0.343585
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed.test.mjs
+E         not ok 8 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed.test.mjs
+E           ---
+E           duration_ms: 31.591554
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed_piece.test.mjs
+E         not ok 9 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed_piece.test.mjs
+E           ---
+E           duration_ms: 44.130864
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed_piece.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # {"evt":"stream_edge_fallback","status":401}
+E         # {"evt":"stream_edge_fallback","status":503}
+E         # {"evt":"stream_edge_fallback","status":0}
+E         # {"evt":"stream_edge_fallback","status":503}
+E         # Subtest: no canary cookie and no global flag: untouched to web
+E         ok 31 - no canary cookie and no global flag: untouched to web
+E           ---
+E           duration_ms: 6.425954
+E           ...
+E         # Subtest: no origin configured: nobody goes to stream-edge, even with the cookie
+E         ok 32 - no origin configured: nobody goes to stream-edge, even with the cookie
+E           ---
+E           duration_ms: 0.273864
+E           ...
+E         # Subtest: the canary goes to stream-edge with ONLY the edge cookie
+E         ok 33 - the canary goes to stream-edge with ONLY the edge cookie
+E           ---
+E           duration_ms: 1.220995
+E           ...
+E         # Subtest: STREAM_EDGE_ALL sends everyone
+E         ok 34 - STREAM_EDGE_ALL sends everyone
+E           ---
+E           duration_ms: 0.71257
+E           ...
+E         # Subtest: a 401 (expired edge cookie) from stream-edge falls back to web
+E         ok 35 - a 401 (expired edge cookie) from stream-edge falls back to web
+E           ---
+E           duration_ms: 2.869829
+E           ...
+E         # Subtest: a 503 from stream-edge falls back to web
+E         ok 36 - a 503 from stream-edge falls back to web
+E           ---
+E           duration_ms: 0.595894
+E           ...
+E         # Subtest: a network error from stream-edge falls back to web
+E         ok 37 - a network error from stream-edge falls back to web
+E           ---
+E           duration_ms: 1.384092
+E           ...
+E         # Subtest: other stream paths are never routed
+E         ok 38 - other stream paths are never routed
+E           ---
+E           duration_ms: 0.647951
+E           ...
+E         # Subtest: Last-Event-ID survives the hop (resume declarations)
+E         ok 39 - Last-Event-ID survives the hop (resume declarations)
+E           ---
+E           duration_ms: 0.543022
+E           ...
+E         # Subtest: the quotes stream is a stream path, and prices is not
+E         ok 40 - the quotes stream is a stream path, and prices is not
+E           ---
+E           duration_ms: 0.221207
+E           ...
+E         # Subtest: the canary's quotes stream goes to stream-edge with ONLY the edge cookie
+E         ok 41 - the canary's quotes stream goes to stream-edge with ONLY the edge cookie
+E           ---
+E           duration_ms: 0.589045
+E           ...
+E         # Subtest: a quotes stream without the canary is untouched to web
+E         ok 42 - a quotes stream without the canary is untouched to web
+E           ---
+E           duration_ms: 0.33923
+E           ...
+E         # Subtest: a 503 (quote stream switched off on stream-edge) falls back to web
+E         ok 43 - a 503 (quote stream switched off on stream-edge) falls back to web
+E           ---
+E           duration_ms: 0.609484
+E           ...
+E         # Subtest: the Worker dispatches every stream path (not only bars) to handleStream
+E         ok 44 - the Worker dispatches every stream path (not only bars) to handleStream
+E           ---
+E           duration_ms: 3.356279
+E           ...
+E         # Subtest: quotes may have their OWN origin (a quote-edge), and bars stay on stream-edge
+E         ok 45 - quotes may have their OWN origin (a quote-edge), and bars stay on stream-edge
+E           ---
+E           duration_ms: 1.783859
+E           ...
+E         # Subtest: a quote-edge origin alone routes quotes (bars untouched to web)
+E         ok 46 - a quote-edge origin alone routes quotes (bars untouched to web)
+E           ---
+E           duration_ms: 2.794012
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail.test.mjs
+E         not ok 11 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail.test.mjs
+E           ---
+E           duration_ms: 56.32116
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # Subtest: the fixture holds stitches AND refusals (a one-sided file would prove nothing)
+E         ok 48 - the fixture holds stitches AND refusals (a one-sided file would prove nothing)
+E           ---
+E           duration_ms: 1.161513
+E           ...
+E         # Subtest: stitch: 5m-random-0
+E         ok 49 - stitch: 5m-random-0
+E           ---
+E           duration_ms: 1.185263
+E           ...
+E         # Subtest: stitch: 5m-random-1
+E         ok 50 - stitch: 5m-random-1
+E           ---
+E           duration_ms: 0.451213
+E           ...
+E         # Subtest: stitch: 5m-random-2
+E         ok 51 - stitch: 5m-random-2
+E           ---
+E           duration_ms: 0.258812
+E           ...
+E         # Subtest: stitch: 5m-random-3
+E         ok 52 - stitch: 5m-random-3
+E           ---
+E           duration_ms: 1.222223
+E           ...
+E         # Subtest: stitch: 5m-random-4
+E         ok 53 - stitch: 5m-random-4
+E           ---
+E           duration_ms: 0.237608
+E           ...
+E         # Subtest: stitch: 5m-random-5
+E         ok 54 - stitch: 5m-random-5
+E           ---
+E           duration_ms: 0.28708
+E           ...
+E         # Subtest: stitch: 5m-random-6
+E         ok 55 - stitch: 5m-random-6
+E           ---
+E           duration_ms: 0.218418
+E           ...
+E         # Subtest: stitch: 5m-random-7
+E         ok 56 - stitch: 5m-random-7
+E           ---
+E           duration_ms: 0.367529
+E           ...
+E         # Subtest: stitch: 5m-random-8
+E         ok 57 - stitch: 5m-random-8
+E           ---
+E           duration_ms: 0.308442
+E           ...
+E         # Subtest: stitch: 5m-random-9
+E         ok 58 - stitch: 5m-random-9
+E           ---
+E           duration_ms: 0.226183
+E           ...
+E         # Subtest: stitch: 5m-random-10
+E         ok 59 - stitch: 5m-random-10
+E           ---
+E           duration_ms: 0.234279
+E           ...
+E         # Subtest: stitch: 5m-random-11
+E         ok 60 - stitch: 5m-random-11
+E           ---
+E           duration_ms: 0.19676
+E           ...
+E         # Subtest: stitch: 5m-random-12
+E         ok 61 - stitch: 5m-random-12
+E           ---
+E           duration_ms: 0.261238
+E           ...
+E         # Subtest: stitch: 5m-random-13
+E         ok 62 - stitch: 5m-random-13
+E           ---
+E           duration_ms: 0.208775
+E           ...
+E         # Subtest: stitch: 5m-random-14
+E         ok 63 - stitch: 5m-random-14
+E           ---
+E           duration_ms: 0.340991
+E           ...
+E         # Subtest: stitch: 5m-random-15
+E         ok 64 - stitch: 5m-random-15
+E           ---
+E           duration_ms: 0.248811
+E           ...
+E         # Subtest: stitch: 5m-random-16
+E         ok 65 - stitch: 5m-random-16
+E           ---
+E           duration_ms: 0.315869
+E           ...
+E         # Subtest: stitch: 5m-random-17
+E         ok 66 - stitch: 5m-random-17
+E           ---
+E           duration_ms: 0.321321
+E           ...
+E         # Subtest: stitch: 5m-random-18
+E         ok 67 - stitch: 5m-random-18
+E           ---
+E           duration_ms: 0.294669
+E           ...
+E         # Subtest: stitch: 5m-random-19
+E         ok 68 - stitch: 5m-random-19
+E           ---
+E           duration_ms: 0.237852
+E           ...
+E         # Subtest: stitch: 5m-random-20
+E         ok 69 - stitch: 5m-random-20
+E           ---
+E           duration_ms: 0.243983
+E           ...
+E         # Subtest: stitch: 5m-random-21
+E         ok 70 - stitch: 5m-random-21
+E           ---
+E           duration_ms: 0.209337
+E           ...
+E         # Subtest: stitch: 5m-random-22
+E         ok 71 - stitch: 5m-random-22
+E           ---
+E           duration_ms: 0.193094
+E           ...
+E         # Subtest: stitch: 5m-random-23
+E         ok 72 - stitch: 5m-random-23
+E           ---
+E           duration_ms: 0.189774
+E           ...
+E         # Subtest: stitch: 5m-random-24
+E         ok 73 - stitch: 5m-random-24
+E           ---
+E           duration_ms: 2.452945
+E           ...
+E         # Subtest: stitch: 5m-random-25
+E         ok 74 - stitch: 5m-random-25
+E           ---
+E           duration_ms: 0.216779
+E           ...
+E         # Subtest: stitch: 5m-random-26
+E         ok 75 - stitch: 5m-random-26
+E           ---
+E           duration_ms: 0.189558
+E           ...
+E         # Subtest: stitch: 5m-random-27
+E         ok 76 - stitch: 5m-random-27
+E           ---
+E           duration_ms: 0.177385
+E           ...
+E         # Subtest: stitch: 5m-random-28
+E         ok 77 - stitch: 5m-random-28
+E           ---
+E           duration_ms: 0.863279
+E           ...
+E         # Subtest: stitch: 5m-random-29
+E         ok 78 - stitch: 5m-random-29
+E           ---
+E           duration_ms: 0.162355
+E           ...
+E         # Subtest: stitch: 5m-close-minus-1
+E         ok 79 - stitch: 5m-close-minus-1
+E           ---
+E           duration_ms: 0.26634
+E           ...
+E         # Subtest: stitch: 5m-close-exact
+E         ok 80 - stitch: 5m-close-exact
+E           ---
+E           duration_ms: 0.195908
+E           ...
+E         # Subtest: stitch: 5m-close-plus-1
+E         ok 81 - stitch: 5m-close-plus-1
+E           ---
+E           duration_ms: 0.152408
+E           ...
+E         # Subtest: stitch: 5m-over-close
+E         ok 82 - stitch: 5m-over-close
+E           ---
+E           duration_ms: 0.140668
+E           ...
+E         # Subtest: stitch: 5m-overnight
+E         ok 83 - stitch: 5m-overnight
+E           ---
+E           duration_ms: 0.147479
+E           ...
+E         # Subtest: stitch: D-random-0
+E         ok 84 - stitch: D-random-0
+E           ---
+E           duration_ms: 0.176747
+E           ...
+E         # Subtest: stitch: D-random-1
+E         ok 85 - stitch: D-random-1
+E           ---
+E           duration_ms: 0.108057
+E           ...
+E         # Subtest: stitch: D-random-2
+E         ok 86 - stitch: D-random-2
+E           ---
+E           duration_ms: 0.103204
+E           ...
+E         # Subtest: stitch: D-random-3
+E         ok 87 - stitch: D-random-3
+E           ---
+E           duration_ms: 0.098964
+E           ...
+E         # Subtest: stitch: D-random-4
+E         ok 88 - stitch: D-random-4
+E           ---
+E           duration_ms: 0.122225
+E           ...
+E         # Subtest: stitch: D-random-5
+E         ok 89 - stitch: D-random-5
+E           ---
+E           duration_ms: 0.115757
+E           ...
+E         # Subtest: stitch: D-random-6
+E         ok 90 - stitch: D-random-6
+E           ---
+E           duration_ms: 0.09742
+E           ...
+E         # Subtest: stitch: D-random-7
+E         ok 91 - stitch: D-random-7
+E           ---
+E           duration_ms: 0.122735
+E           ...
+E         # Subtest: stitch: D-random-8
+E         ok 92 - stitch: D-random-8
+E           ---
+E           duration_ms: 0.159346
+E           ...
+E         # Subtest: stitch: D-random-9
+E         ok 93 - stitch: D-random-9
+E           ---
+E           duration_ms: 0.119676
+E           ...
+E         # Subtest: stitch: refuse-history_rev
+E         ok 94 - stitch: refuse-history_rev
+E           ---
+E           duration_ms: 0.049591
+E           ...
+E         # Subtest: stitch: refuse-adj_basis
+E         ok 95 - stitch: refuse-adj_basis
+E           ---
+E           duration_ms: 0.049792
+E           ...
+E         # Subtest: stitch: refuse-ct-backwards
+E         ok 96 - stitch: refuse-ct-backwards
+E           ---
+E           duration_ms: 0.054339
+E           ...
+E         # Subtest: stitch: refuse-after
+E         ok 97 - stitch: refuse-after
+E           ---
+E           duration_ms: 0.045546
+E           ...
+E         # Subtest: stitch: refuse-window-len
+E         ok 98 - stitch: refuse-window-len
+E           ---
+E           duration_ms: 0.086423
+E           ...
+E         # Subtest: stitch: refuse-shifted-first-row
+E         ok 99 - stitch: refuse-shifted-first-row
+E           ---
+E           duration_ms: 0.078967
+E           ...
+E         # Subtest: closedHalf keeps only the final rows and the identity
+E         ok 100 - closedHalf keeps only the final rows and the identity
+E           ---
+E           duration_ms: 0.381775
+E           ...
+E         # Subtest: closedHalf refuses an answer whose complete_t is not one of its rows, or with nothing final
+E         ok 101 - closedHalf refuses an answer whose complete_t is not one of its rows, or with nothing final
+E           ---
+E           duration_ms: 0.123522
+E           ...
+E         # Subtest: withoutSplitFields restores the client's answer exactly (complete_t dropped, order kept)
+E         ok 102 - withoutSplitFields restores the client's answer exactly (complete_t dropped, order kept)
+E           ---
+E           duration_ms: 0.129198
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail_split_gateway.test.mjs
+E         not ok 13 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail_split_gateway.test.mjs
+E           ---
+E           duration_ms: 57.538784
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail_split_gateway.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tier_origin.test.mjs
+E         not ok 14 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tier_origin.test.mjs
+E           ---
+E           duration_ms: 70.034163
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tier_origin.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         # node:internal/modules/esm/resolve:283
+E         #     throw new ERR_MODULE_NOT_FOUND(
+E         #           ^
+E         # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E         #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E         #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E         #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E         #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E         #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E         #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E         #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E         #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E         #   code: 'ERR_MODULE_NOT_FOUND',
+E         #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         # }
+E         # Node.js v20.20.2
+E         # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/worker.test.mjs
+E         not ok 15 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/worker.test.mjs
+E           ---
+E           duration_ms: 44.189443
+E           location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/worker.test.mjs:1:1'
+E           failureType: 'testCodeFailure'
+E           exitCode: 1
+E           signal: ~
+E           error: 'test failed'
+E           code: 'ERR_TEST_FAILURE'
+E           ...
+E         1..105
+E         # tests 105
+E         # suites 0
+E         # pass 93
+E         # fail 11
+E         # cancelled 0
+E         # skipped 1
+E         # todo 0
+E         # duration_ms 338.198256
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--test'], returncode=1, stdout='TAP version ...ts 105\n# suites 0\n# pass 93\n# fail 11\n# cancelled 0\n# skipped 1\n# todo 0\n# duration_ms 338.198256\n', stderr='').returncode
+
+tests/test_chart_edge_worker_interop.py:88: AssertionError
+______________ test_a_PYTHON_minted_token_is_VALID_in_the_WORKER _______________
+
+    def test_a_PYTHON_minted_token_is_VALID_in_the_WORKER():
+        """⛔⛔ THE ONE THAT MATTERS. If this ever fails, every member's request
+        classifies INVALID at the edge."""
+        token = cet.mint()
+        assert cet.verify(token)[0] == "VALID"          # Python agrees...
+>       assert _classify_in_node(token) == "EDGE_ENTITLEMENT_VALID"   # ...and so does JS
+
+tests/test_chart_edge_worker_interop.py:98: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJiYXJzIiwiZXhwIjoxNzk2MjkxNTQyLCJpYXQiOjE3OTYyOTA2NDIsInYiOjF9.ghhMjsF5KK-cZCAjy6n-OzuOXj6HblhNJyI8K2Lj_5s'
+secret = 'interop-edge-secret', now = None, ent = 'bars'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+______ test_the_NEGATIVE_CONTROL_a_wrong_secret_is_INVALID_in_the_worker _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d8015401940>
+
+    def test_the_NEGATIVE_CONTROL_a_wrong_secret_is_INVALID_in_the_worker(monkeypatch):
+        """⭐ Without this, a verifier that always answered VALID would pass every
+        other case in this file."""
+        monkeypatch.setenv("CHART_EDGE_SECRET", "a-different-secret")
+        token = cet.mint()
+>       assert _classify_in_node(token, secret=SECRET) == "EDGE_ENTITLEMENT_INVALID"
+
+tests/test_chart_edge_worker_interop.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJiYXJzIiwiZXhwIjoxNzk2MjkxNTQyLCJpYXQiOjE3OTYyOTA2NDIsInYiOjF9.Wf9o1XpGmJIM51FSs5VXkU-pvBOl4eYPG5sZZcEgZhg'
+secret = 'interop-edge-secret', now = None, ent = 'bars'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+___________ test_an_EXPIRED_python_token_reads_EXPIRED_in_the_worker ___________
+
+    def test_an_EXPIRED_python_token_reads_EXPIRED_in_the_worker():
+        token = cet.mint(now=1_000_000)
+        later = 1_000_000 + cet.ttl_seconds() + 5
+        assert cet.verify(token, now=later)[0] == "EXPIRED"
+>       assert _classify_in_node(token, now=later) == "EDGE_ENTITLEMENT_EXPIRED"
+
+tests/test_chart_edge_worker_interop.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJiYXJzIiwiZXhwIjoxMDAwOTAwLCJpYXQiOjEwMDAwMDAsInYiOjF9.O8Fl5cf4wKrXjkGQLqGsJXeWR2uJv48SdYJjaP69Ja8'
+secret = 'interop-edge-secret', now = 1000905, ent = 'bars'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+_______________ test_a_MISSING_token_reads_MISSING_in_the_worker _______________
+
+    def test_a_MISSING_token_reads_MISSING_in_the_worker():
+>       assert _classify_in_node("__NONE__") == "EDGE_ENTITLEMENT_MISSING"
+
+tests/test_chart_edge_worker_interop.py:117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = '__NONE__', secret = 'interop-edge-secret', now = None, ent = 'bars'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+___________ test_a_TAMPERED_python_token_reads_INVALID_in_the_worker ___________
+
+    def test_a_TAMPERED_python_token_reads_INVALID_in_the_worker():
+        import base64
+        version, _body, sig = cet.mint().split(".")
+        forged = base64.urlsafe_b64encode(json.dumps(
+            {"v": 1, "iat": 0, "exp": 4102444800, "ent": "bars"},
+            separators=(",", ":"), sort_keys=True).encode()).decode().rstrip("=")
+>       assert _classify_in_node(f"{version}.{forged}.{sig}") == "EDGE_ENTITLEMENT_INVALID"
+
+tests/test_chart_edge_worker_interop.py:126: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJiYXJzIiwiZXhwIjo0MTAyNDQ0ODAwLCJpYXQiOjAsInYiOjF9.ghhMjsF5KK-cZCAjy6n-OzuOXj6HblhNJyI8K2Lj_5s'
+secret = 'interop-edge-secret', now = None, ent = 'bars'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+____________ test_the_two_implementations_agree_on_the_WHOLE_MATRIX ____________
+
+    def test_the_two_implementations_agree_on_the_WHOLE_MATRIX():
+        """One table, both runtimes, so a divergence names itself."""
+        import base64
+        now = 2_000_000
+        version, body, sig = cet.mint(now=now).split(".")
+        good = f"{version}.{body}.{sig}"
+        cases = {
+            "VALID": (good, now + 1),
+            "EXPIRED": (good, now + cet.ttl_seconds() + 1),
+            "INVALID": (f"v9.{body}.{sig}", now + 1),
+        }
+        for expected, (token, at) in cases.items():
+            py = cet.verify(token, now=at)[0]
+>           js = _classify_in_node(token, now=at)
+
+tests/test_chart_edge_worker_interop.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJiYXJzIiwiZXhwIjoyMDAwOTAwLCJpYXQiOjIwMDAwMDAsInYiOjF9.Ew9UkJS3R1crWER1OPwuBHrV5JODE4aZcshxGxBrncw'
+secret = 'interop-edge-secret', now = 2000001, ent = 'bars'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+__________ test_a_PYTHON_minted_SERVICE_token_is_VALID_in_the_WORKER ___________
+
+    def test_a_PYTHON_minted_SERVICE_token_is_VALID_in_the_WORKER():
+        """⛔⛔ THE PHASE 1.5 EQUIVALENT OF THE HEADLINE. Python mints the render
+        capability; the REAL worker.js verifier judges it. If these ever disagree,
+        every chart image silently loses its machine identity."""
+        tok = cet.mint_service()
+        assert cet.verify(tok, expect=cet.ENTITLEMENT_SERVICE)[0] == "VALID"
+>       assert _classify_in_node(tok, ent="service") == "EDGE_ENTITLEMENT_VALID"
+
+tests/test_chart_edge_worker_interop.py:155: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJzZXJ2aWNlIiwiZXhwIjoxNzk2MjkwNzYyLCJpYXQiOjE3OTYyOTA2NDIsInYiOjF9.mubbYT1LduVjeBRXDTElBXO3i0jWT0PVRuvf-IMz7dY'
+secret = 'interop-edge-secret', now = None, ent = 'service'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+___________ test_the_ENTITLEMENTS_DO_NOT_CROSS_in_the_worker_either ____________
+
+    def test_the_ENTITLEMENTS_DO_NOT_CROSS_in_the_worker_either():
+        """⭐ The Python rail `test_the_two_trust_paths_CANNOT_BE_CONFUSED` asserted
+        this on one side; this asserts the JS verifier enforces the same separation,
+        which is the half that actually runs in production."""
+        member, service = cet.mint(), cet.mint_service()
+        # a member token judged as a machine → rejected
+>       assert _classify_in_node(member, ent="service") == "EDGE_ENTITLEMENT_INVALID"
+
+tests/test_chart_edge_worker_interop.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJiYXJzIiwiZXhwIjoxNzk2MjkxNTQyLCJpYXQiOjE3OTYyOTA2NDIsInYiOjF9.ghhMjsF5KK-cZCAjy6n-OzuOXj6HblhNJyI8K2Lj_5s'
+secret = 'interop-edge-secret', now = None, ent = 'service'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+_________________ test_the_NEGATIVE_CONTROL_for_service_tokens _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d80148ae420>
+
+    def test_the_NEGATIVE_CONTROL_for_service_tokens(monkeypatch):
+        monkeypatch.setenv("CHART_EDGE_SECRET", "a-different-secret")
+        tok = cet.mint_service()
+>       assert _classify_in_node(tok, secret=SECRET, ent="service") == "EDGE_ENTITLEMENT_INVALID"
+
+tests/test_chart_edge_worker_interop.py:172: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJzZXJ2aWNlIiwiZXhwIjoxNzk2MjkwNzYyLCJpYXQiOjE3OTYyOTA2NDIsInYiOjF9.cniJugMyu-KQbelA_0e8Y80z1OWIM-WNN-eshVjP_Ww'
+secret = 'interop-edge-secret', now = None, ent = 'service'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+__________ test_an_EXPIRED_service_token_reads_EXPIRED_in_the_worker ___________
+
+    def test_an_EXPIRED_service_token_reads_EXPIRED_in_the_worker():
+        tok = cet.mint_service(now=1_000_000)
+        later = 1_000_000 + cet.render_ttl_seconds() + 5
+        assert cet.verify(tok, now=later, expect=cet.ENTITLEMENT_SERVICE)[0] == "EXPIRED"
+>       assert _classify_in_node(tok, now=later, ent="service") == "EDGE_ENTITLEMENT_EXPIRED"
+
+tests/test_chart_edge_worker_interop.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJzZXJ2aWNlIiwiZXhwIjoxMDAwMTIwLCJpYXQiOjEwMDAwMDAsInYiOjF9.bbuM8dPSi_rjzqdhSh-yuRxJ4-6eXPc49xyCGAo_M0g'
+secret = 'interop-edge-secret', now = 1000125, ent = 'service'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+__________ test_a_TAMPERED_service_token_reads_INVALID_in_the_worker ___________
+
+    def test_a_TAMPERED_service_token_reads_INVALID_in_the_worker():
+        import base64
+        version, _body, sig = cet.mint_service().split(".")
+        forged = base64.urlsafe_b64encode(json.dumps(
+            {"v": 1, "iat": 0, "exp": 4102444800, "ent": "service"},
+            separators=(",", ":"), sort_keys=True).encode()).decode().rstrip("=")
+>       assert _classify_in_node(f"{version}.{forged}.{sig}", ent="service") == "EDGE_ENTITLEMENT_INVALID"
+
+tests/test_chart_edge_worker_interop.py:188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+token = 'v1.eyJlbnQiOiJzZXJ2aWNlIiwiZXhwIjo0MTAyNDQ0ODAwLCJpYXQiOjAsInYiOjF9.mubbYT1LduVjeBRXDTElBXO3i0jWT0PVRuvf-IMz7dY'
+secret = 'interop-edge-secret', now = None, ent = 'service'
+
+    def _classify_in_node(token: str, secret: str = SECRET, now: int | None = None,
+                          ent: str = "bars") -> str:
+        """Ask the REAL Worker verifier what it thinks of this token.
+    
+        `ent` selects which trust path it is judged against — "bars" for a member
+        cookie, "service" for a render capability — mirroring the Python
+        `verify(expect=...)` argument.
+        """
+        # ⚠️ VALUES TRAVEL BY ENVIRONMENT, NOT ARGV, for two reasons. The first is
+        # correctness: `node -e` shifts `process.argv`, and the first version of this
+        # helper used `slice(2)`, dropped an argument, and classified EVERYTHING
+        # INVALID — including the MISSING case, which is what gave it away. The
+        # second is hygiene: argv is world-readable in a process list, and a secret
+        # does not belong there even in a test.
+        script = f"""
+        import {{ classifyToken }} from {json.dumps(WORKER_JS.as_uri())};
+        const tok = process.env.IT_TOKEN === "__NONE__" ? null : process.env.IT_TOKEN;
+        const sec = process.env.IT_SECRET === "__NONE__" ? null : process.env.IT_SECRET;
+        const now = process.env.IT_NOW === "__NONE__" ? undefined : Number(process.env.IT_NOW);
+        process.stdout.write(await classifyToken(tok, sec, now, process.env.IT_ENT));
+        """
+        env = dict(os.environ)
+        env["IT_TOKEN"] = token if token is not None else "__NONE__"
+        env["IT_SECRET"] = secret if secret else "__NONE__"
+        env["IT_NOW"] = "__NONE__" if now is None else str(now)
+        env["IT_ENT"] = ent
+        out = subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+>       assert out.returncode == 0, f"node failed: {out.stderr}"
+E       AssertionError: node failed: node:internal/modules/esm/resolve:283
+E             throw new ERR_MODULE_NOT_FOUND(
+E                   ^
+E         
+E         Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+E             at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+E             at moduleResolve (node:internal/modules/esm/resolve:952:10)
+E             at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+E             at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+E             at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+E             at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+E             at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+E             at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+E           code: 'ERR_MODULE_NOT_FOUND',
+E           url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+E         }
+E         
+E         Node.js v20.20.2
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+
+tests/test_chart_edge_worker_interop.py:77: AssertionError
+_______________ test_the_swept_population_is_PINNED_not_floored ________________
+
+    def test_the_swept_population_is_PINNED_not_floored():
+        """⛔⛔ THE CLAUSE THAT CAN NOTICE A 4-SITE DROP.
+    
+        The floor this replaces was `seen >= 10` against a population of 21: it
+        could not distinguish 17 from 21, so it sat green beside a matcher missing
+        a fifth of the tree. See `EXPECTED_LITERAL_SEVERITY_SITES` for why this is
+        an exact pin rather than a tighter floor.
+        """
+        sites = _SWEEP["resolved"]
+        lits = _literal_severity(sites)
+        fewer = (
+            "FEWER than pinned — sites have VANISHED, which is the regression this "
+            "pin exists to catch. Look for a deleted guard, or for a matcher that "
+            "stopped resolving an alias, BEFORE you touch the number."
+        )
+        more = (
+            "MORE than pinned — a new emit site was added. That is fine and expected: "
+            "update EXPECTED_LITERAL_SEVERITY_SITES (and EXPECTED_EMIT_SITES) in the "
+            "SAME commit that adds the site, so the number stays a measurement rather "
+            "than becoming a floor nobody trusts."
+        )
+>       assert len(lits) == EXPECTED_LITERAL_SEVERITY_SITES, (
+            f"{len(lits)} literal-severity chart_health_alerts.emit() sites under "
+            f"api/, pinned at {EXPECTED_LITERAL_SEVERITY_SITES}.\n"
+            f"{fewer if len(lits) < EXPECTED_LITERAL_SEVERITY_SITES else more}\n"
+            f"derived inventory:\n  {_inventory(lits)}"
+        )
+E       AssertionError: 29 literal-severity chart_health_alerts.emit() sites under api/, pinned at 28.
+E         MORE than pinned — a new emit site was added. That is fine and expected: update EXPECTED_LITERAL_SEVERITY_SITES (and EXPECTED_EMIT_SITES) in the SAME commit that adds the site, so the number stays a measurement rather than becoming a floor nobody trusts.
+E         derived inventory:
+E           api/cream_card.py:181::<computed>::critical
+E           api/main.py:2116::<computed>::warning
+E           api/main.py:2169::<computed>::warning
+E           api/main.py:2360::<computed>::warning
+E           api/main.py:2558::<computed>::warning
+E           api/oi_morning.py:661::<computed>::critical
+E           api/routers/push.py:101::taxonomy_version_mismatch::warning
+E           api/services/bars_continuous_audit.py:173::bars_store_unhealthy::critical
+E           api/services/bars_continuous_audit.py:198::bars_daily_store_stale::critical
+E           api/services/bars_continuous_audit.py:241::intraday_hotset_stale::critical
+E           api/services/bars_continuous_audit.py:251::intraday_hotset_stale::warning
+E           api/services/bars_rail_monitor.py:338::bars_stream_rail_silent::critical
+E           api/services/bars_reconciliation.py:390::daily_drift_detected::warning
+E           api/services/calendar_week_contract.py:98::<computed>::warning
+E           api/services/desk_session_insights.py:1127::<computed>::critical
+E           api/services/discord_buzz_digest.py:211::<computed>::critical
+E           api/services/discord_render/stall_record.py:199::<computed>::critical
+E           api/services/fundamentals_monitor.py:527::fundamentals_regression::critical
+E           api/services/journal_two/tweet_capture_sync.py:128::<computed>::critical
+E           api/services/perplexity_search.py:184::perplexity_auth_failure::critical
+E           api/services/provider_coverage_monitor.py:734::provider_coverage_regression::critical
+E           api/services/screener/asof_supervisor.py:343::<computed>::warning
+E           api/services/single_stock_etfs.py:368::ssetf_rebuild_refused::warning
+E           api/services/source_circuit_breaker.py:92::<computed>::warning
+E           api/services/wire/coverage_monitor.py:109::wire_coverage_unmeasured::warning
+E           api/services/wire/coverage_monitor.py:88::wire_coverage_incomplete::critical
+E           api/services/wisdom/capture/health.py:86::<computed>::critical
+E           api/services/wisdom/extract/batch.py:150::<computed>::critical
+E           api/services/wisdom/registry.py:465::<computed>::critical
+E       assert 29 == 28
+E        +  where 29 = len({'api/cream_card.py:181::<computed>::critical': {'key': None, 'lineno': 181, 'name': 'chart_health_alerts', 'rel': 'ap...60::<computed>::warning': {'key': None, 'lineno': 2360, 'name': 'chart_health_alerts', 'rel': 'api/main.py', ...}, ...})
+
+tests/test_chart_health_severity_vocabulary.py:841: AssertionError
+_____ test_GEN_every_commit_and_rollback_of_the_store_names_its_connection _____
+
+    def test_GEN_every_commit_and_rollback_of_the_store_names_its_connection():
+        """Every module under api/services: in a store writer each COMMIT is followed by `_committed(<that connection>)`
+        and each ROLLBACK by `_rolled_back(<that connection>)`; anywhere else a function that commits must not touch
+        series_meta / store_meta (or it becomes a store writer and is held to the first rule)."""
+        import pathlib
+        root = pathlib.Path(bs.__file__).parent
+        unpaired, touching, seen = [], [], set()
+        for f in sorted(root.glob("*.py")):
+            src = f.read_text(encoding="utf-8")
+            u, t = _commit_census(src, f.stem)
+            unpaired += u
+            touching += t
+            if f.stem not in {m for m, _ in META_FREE}:
+                continue
+            for node in ast.walk(ast.parse(src)):
+                if isinstance(node, ast.FunctionDef) and (f.stem, node.name) in META_FREE:
+                    seg = "\n".join(src.split("\n")[node.lineno - 1:node.end_lineno])
+                    assert any(COMMIT_LINE.match(l) for l in seg.split("\n")), f"{f.stem}.{node.name} no longer commits"
+                    assert not META_TOUCH.search(seg), f"{f.stem}.{node.name} now touches the contract: pair it"
+                    seen.add((f.stem, node.name))
+        assert seen == META_FREE, f"named meta-free committers not found: {META_FREE - seen}"
+        assert not unpaired, f"commits / rollbacks without their contract-stamp call: {unpaired}"
+>       assert not touching, f"commits that touch series_meta/store_meta outside a store writer: {touching}"
+E       AssertionError: commits that touch series_meta/store_meta outside a store writer: ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'junction_repair.apply_series', 'junction_repair.undo']
+E       assert not ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'junction_repair.apply_series', 'junction_repair.undo']
+
+tests/test_contract_stamp.py:595: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_chart_renderer_admin_recycle.py: 32 warnings
+tests/test_chart_renderer_pool.py: 17 warnings
+tests/test_chart_renderer_service.py: 6 warnings
+tests/test_chart_renderer_signed_out.py: 3 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:740: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_chart_renderer_admin_recycle.py: 64 warnings
+tests/test_chart_renderer_pool.py: 34 warnings
+tests/test_chart_renderer_service.py: 12 warnings
+tests/test_chart_renderer_signed_out.py: 6 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+tests/test_chart_renderer_admin_recycle.py: 32 warnings
+tests/test_chart_renderer_pool.py: 17 warnings
+tests/test_chart_renderer_service.py: 6 warnings
+tests/test_chart_renderer_signed_out.py: 3 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:847: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("shutdown")
+
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_shape_when_authenticated
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_degrades_safely_on_an_exception
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_chart_parity_harness.py:46: chart_parity imports playwright at module scope
+FAILED tests/test_chart_edge_worker_interop.py::test_the_WORKER_test_suite_passes - AssertionError: TAP version 13
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/bars_history.test.mjs
+  not ok 1 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/bars_history.test.mjs
+    ---
+    duration_ms: 49.093666
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/bars_history.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # Subtest: fold: whole equals the Python reference
+  ok 2 - fold: whole equals the Python reference
+    ---
+    duration_ms: 1.942877
+    ...
+  # Subtest: fold: gap equals the Python reference
+  ok 3 - fold: gap equals the Python reference
+    ---
+    duration_ms: 0.130379
+    ...
+  # Subtest: fold: foreign-version equals the Python reference
+  ok 4 - fold: foreign-version equals the Python reference
+    ---
+    duration_ms: 0.074067
+    ...
+  # Subtest: the fixture holds a real stamp and an unknown one
+  ok 5 - the fixture holds a real stamp and an unknown one
+    ---
+    duration_ms: 0.139566
+    ...
+  # Subtest: contractOf answers the folded values for a stamped series, null for an unknown one
+  ok 6 - contractOf answers the folded values for a stamped series, null for an unknown one
+    ---
+    duration_ms: 0.460292
+    ...
+  # Subtest: ⛔ a GAP answers null for EVERY series (never the last good value)
+  ok 7 - ⛔ a GAP answers null for EVERY series (never the last good value)
+    ---
+    duration_ms: 0.17989
+    ...
+  # Subtest: the head is re-read at most every TTL, and a new delta is applied incrementally
+  ok 8 - the head is re-read at most every TTL, and a new delta is applied incrementally
+    ---
+    duration_ms: 0.422011
+    ...
+  # Subtest: ⛔ a later gap during incremental reading turns the stamp UNKNOWN, then recovers at a full
+  ok 9 - ⛔ a later gap during incremental reading turns the stamp UNKNOWN, then recovers at a full
+    ---
+    duration_ms: 0.393769
+    ...
+  # Subtest: ⛔ a NEWER full that cannot be read makes the stamp UNKNOWN (the old state is never kept)
+  ok 10 - ⛔ a NEWER full that cannot be read makes the stamp UNKNOWN (the old state is never kept)
+    ---
+    duration_ms: 0.291444
+    ...
+  # Subtest: ⛔ a head OLDER than 5 s is unknown, in the fold and in the reader (a stopped publisher)
+  ok 11 - ⛔ a head OLDER than 5 s is unknown, in the fold and in the reader (a stopped publisher)
+    ---
+    duration_ms: 0.374988
+    ...
+  # Subtest: the stamp carries the changed-from pair; a row from an older publisher reads it as unknown (null)
+  ok 12 - the stamp carries the changed-from pair; a row from an older publisher reads it as unknown (null)
+    ---
+    duration_ms: 0.900408
+    ...
+  # node:internal/modules/run_main:123
+  #     triggerUncaughtException(
+  #     ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at nextResolve (node:internal/modules/esm/hooks:864:28)
+  #     at resolve (data:text/javascript,export%20async%20function%20resolve(s%2C%20c%2C%20n)%20%7B%0A%20%20%20%20if%20(s%20%3D%3D%3D%20%22cloudflare%3Aworkers%22)%20return%20%7B%20url%3A%20%22data%3Atext%2Fjavascript%2C%22%20%2B%20encodeURIComponent(%22export%20class%20WorkerEntrypoint%20%7B%20constructor(ctx%2C%20env)%20%7B%20this.ctx%20%3D%20ctx%3B%20this.env%20%3D%20env%3B%20%7D%20%7D%22)%2C%20shortCircuit%3A%20true%20%7D%3B%0A%20%20%20%20return%20n(s%2C%20c)%3B%0A%20%20%7D:3:12)
+  #     at nextResolve (node:internal/modules/esm/hooks:864:28)
+  #     at Hooks.resolve (node:internal/modules/esm/hooks:306:30)
+  #     at MessagePort.handleMessage (node:internal/modules/esm/worker:196:24)
+  #     at [nodejs.internal.kHybridDispatch] (node:internal/event_target:831:20)
+  #     at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/entry.test.mjs
+  not ok 3 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/entry.test.mjs
+    ---
+    duration_ms: 77.336631
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/entry.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/history.test.mjs
+  not ok 4 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/history.test.mjs
+    ---
+    duration_ms: 46.008533
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/history.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/lake_tier.test.mjs
+  not ok 5 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/lake_tier.test.mjs
+    ---
+    duration_ms: 39.728058
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/lake_tier.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/live1m.test.mjs
+  not ok 6 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/live1m.test.mjs
+    ---
+    duration_ms: 48.899816
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/live1m.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # Subtest: routes: the four reads, one symbol segment; never the batch, status or rebuild routes
+  ok 17 - routes: the four reads, one symbol segment; never the batch, status or rebuild routes
+    ---
+    duration_ms: 1.343383
+    ...
+  # Subtest: origin max-age: only an explicit positive max-age is keepable
+  ok 18 - origin max-age: only an explicit positive max-age is keepable
+    ---
+    duration_ms: 1.429039
+    ...
+  # Subtest: an entitled miss fills the cache; the next entitled read is a hit and never reaches the origin
+  ok 19 - an entitled miss fills the cache; the next entitled read is a hit and never reaches the origin
+    ---
+    duration_ms: 25.977889
+    ...
+  # Subtest: the stored copy lives min(origin max-age, the route's cap)
+  ok 20 - the stored copy lives min(origin max-age, the route's cap)
+    ---
+    duration_ms: 1.412514
+    ...
+  # Subtest: never stored: an error
+  ok 21 - never stored: an error
+    ---
+    duration_ms: 0.68093
+    ...
+  # Subtest: never stored: an answer the origin did not mark keepable (empty / still resolving)
+  ok 22 - never stored: an answer the origin did not mark keepable (empty / still resolving)
+    ---
+    duration_ms: 0.464091
+    ...
+  # Subtest: never stored: a no-store answer
+  ok 23 - never stored: a no-store answer
+    ---
+    duration_ms: 0.487886
+    ...
+  # Subtest: never stored: an answer that sets a cookie
+  ok 24 - never stored: an answer that sets a cookie
+    ---
+    duration_ms: 0.484779
+    ...
+  # Subtest: not entitled: the origin answers, the cache is neither read nor written
+  ok 25 - not entitled: the origin answers, the cache is neither read nor written
+    ---
+    duration_ms: 1.674199
+    ...
+  # Subtest: only GET meets the cache
+  ok 26 - only GET meets the cache
+    ---
+    duration_ms: 0.601729
+    ...
+  # Subtest: another hostname is answered 404
+  ok 27 - another hostname is answered 404
+    ---
+    duration_ms: 0.41277
+    ...
+  # Subtest: through the routed Worker: the edge cookie is verified and stripped; a forged one is not entitled
+  ok 28 - through the routed Worker: the edge cookie is verified and stripped; a forged one is not entitled # SKIP worker.js does not load under plain node here (ERR_MODULE_NOT_FOUND)
+    ---
+    duration_ms: 0.343585
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed.test.mjs
+  not ok 8 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed.test.mjs
+    ---
+    duration_ms: 31.591554
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed_piece.test.mjs
+  not ok 9 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed_piece.test.mjs
+    ---
+    duration_ms: 44.130864
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/seed_piece.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # {"evt":"stream_edge_fallback","status":401}
+  # {"evt":"stream_edge_fallback","status":503}
+  # {"evt":"stream_edge_fallback","status":0}
+  # {"evt":"stream_edge_fallback","status":503}
+  # Subtest: no canary cookie and no global flag: untouched to web
+  ok 31 - no canary cookie and no global flag: untouched to web
+    ---
+    duration_ms: 6.425954
+    ...
+  # Subtest: no origin configured: nobody goes to stream-edge, even with the cookie
+  ok 32 - no origin configured: nobody goes to stream-edge, even with the cookie
+    ---
+    duration_ms: 0.273864
+    ...
+  # Subtest: the canary goes to stream-edge with ONLY the edge cookie
+  ok 33 - the canary goes to stream-edge with ONLY the edge cookie
+    ---
+    duration_ms: 1.220995
+    ...
+  # Subtest: STREAM_EDGE_ALL sends everyone
+  ok 34 - STREAM_EDGE_ALL sends everyone
+    ---
+    duration_ms: 0.71257
+    ...
+  # Subtest: a 401 (expired edge cookie) from stream-edge falls back to web
+  ok 35 - a 401 (expired edge cookie) from stream-edge falls back to web
+    ---
+    duration_ms: 2.869829
+    ...
+  # Subtest: a 503 from stream-edge falls back to web
+  ok 36 - a 503 from stream-edge falls back to web
+    ---
+    duration_ms: 0.595894
+    ...
+  # Subtest: a network error from stream-edge falls back to web
+  ok 37 - a network error from stream-edge falls back to web
+    ---
+    duration_ms: 1.384092
+    ...
+  # Subtest: other stream paths are never routed
+  ok 38 - other stream paths are never routed
+    ---
+    duration_ms: 0.647951
+    ...
+  # Subtest: Last-Event-ID survives the hop (resume declarations)
+  ok 39 - Last-Event-ID survives the hop (resume declarations)
+    ---
+    duration_ms: 0.543022
+    ...
+  # Subtest: the quotes stream is a stream path, and prices is not
+  ok 40 - the quotes stream is a stream path, and prices is not
+    ---
+    duration_ms: 0.221207
+    ...
+  # Subtest: the canary's quotes stream goes to stream-edge with ONLY the edge cookie
+  ok 41 - the canary's quotes stream goes to stream-edge with ONLY the edge cookie
+    ---
+    duration_ms: 0.589045
+    ...
+  # Subtest: a quotes stream without the canary is untouched to web
+  ok 42 - a quotes stream without the canary is untouched to web
+    ---
+    duration_ms: 0.33923
+    ...
+  # Subtest: a 503 (quote stream switched off on stream-edge) falls back to web
+  ok 43 - a 503 (quote stream switched off on stream-edge) falls back to web
+    ---
+    duration_ms: 0.609484
+    ...
+  # Subtest: the Worker dispatches every stream path (not only bars) to handleStream
+  ok 44 - the Worker dispatches every stream path (not only bars) to handleStream
+    ---
+    duration_ms: 3.356279
+    ...
+  # Subtest: quotes may have their OWN origin (a quote-edge), and bars stay on stream-edge
+  ok 45 - quotes may have their OWN origin (a quote-edge), and bars stay on stream-edge
+    ---
+    duration_ms: 1.783859
+    ...
+  # Subtest: a quote-edge origin alone routes quotes (bars untouched to web)
+  ok 46 - a quote-edge origin alone routes quotes (bars untouched to web)
+    ---
+    duration_ms: 2.794012
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail.test.mjs
+  not ok 11 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail.test.mjs
+    ---
+    duration_ms: 56.32116
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # Subtest: the fixture holds stitches AND refusals (a one-sided file would prove nothing)
+  ok 48 - the fixture holds stitches AND refusals (a one-sided file would prove nothing)
+    ---
+    duration_ms: 1.161513
+    ...
+  # Subtest: stitch: 5m-random-0
+  ok 49 - stitch: 5m-random-0
+    ---
+    duration_ms: 1.185263
+    ...
+  # Subtest: stitch: 5m-random-1
+  ok 50 - stitch: 5m-random-1
+    ---
+    duration_ms: 0.451213
+    ...
+  # Subtest: stitch: 5m-random-2
+  ok 51 - stitch: 5m-random-2
+    ---
+    duration_ms: 0.258812
+    ...
+  # Subtest: stitch: 5m-random-3
+  ok 52 - stitch: 5m-random-3
+    ---
+    duration_ms: 1.222223
+    ...
+  # Subtest: stitch: 5m-random-4
+  ok 53 - stitch: 5m-random-4
+    ---
+    duration_ms: 0.237608
+    ...
+  # Subtest: stitch: 5m-random-5
+  ok 54 - stitch: 5m-random-5
+    ---
+    duration_ms: 0.28708
+    ...
+  # Subtest: stitch: 5m-random-6
+  ok 55 - stitch: 5m-random-6
+    ---
+    duration_ms: 0.218418
+    ...
+  # Subtest: stitch: 5m-random-7
+  ok 56 - stitch: 5m-random-7
+    ---
+    duration_ms: 0.367529
+    ...
+  # Subtest: stitch: 5m-random-8
+  ok 57 - stitch: 5m-random-8
+    ---
+    duration_ms: 0.308442
+    ...
+  # Subtest: stitch: 5m-random-9
+  ok 58 - stitch: 5m-random-9
+    ---
+    duration_ms: 0.226183
+    ...
+  # Subtest: stitch: 5m-random-10
+  ok 59 - stitch: 5m-random-10
+    ---
+    duration_ms: 0.234279
+    ...
+  # Subtest: stitch: 5m-random-11
+  ok 60 - stitch: 5m-random-11
+    ---
+    duration_ms: 0.19676
+    ...
+  # Subtest: stitch: 5m-random-12
+  ok 61 - stitch: 5m-random-12
+    ---
+    duration_ms: 0.261238
+    ...
+  # Subtest: stitch: 5m-random-13
+  ok 62 - stitch: 5m-random-13
+    ---
+    duration_ms: 0.208775
+    ...
+  # Subtest: stitch: 5m-random-14
+  ok 63 - stitch: 5m-random-14
+    ---
+    duration_ms: 0.340991
+    ...
+  # Subtest: stitch: 5m-random-15
+  ok 64 - stitch: 5m-random-15
+    ---
+    duration_ms: 0.248811
+    ...
+  # Subtest: stitch: 5m-random-16
+  ok 65 - stitch: 5m-random-16
+    ---
+    duration_ms: 0.315869
+    ...
+  # Subtest: stitch: 5m-random-17
+  ok 66 - stitch: 5m-random-17
+    ---
+    duration_ms: 0.321321
+    ...
+  # Subtest: stitch: 5m-random-18
+  ok 67 - stitch: 5m-random-18
+    ---
+    duration_ms: 0.294669
+    ...
+  # Subtest: stitch: 5m-random-19
+  ok 68 - stitch: 5m-random-19
+    ---
+    duration_ms: 0.237852
+    ...
+  # Subtest: stitch: 5m-random-20
+  ok 69 - stitch: 5m-random-20
+    ---
+    duration_ms: 0.243983
+    ...
+  # Subtest: stitch: 5m-random-21
+  ok 70 - stitch: 5m-random-21
+    ---
+    duration_ms: 0.209337
+    ...
+  # Subtest: stitch: 5m-random-22
+  ok 71 - stitch: 5m-random-22
+    ---
+    duration_ms: 0.193094
+    ...
+  # Subtest: stitch: 5m-random-23
+  ok 72 - stitch: 5m-random-23
+    ---
+    duration_ms: 0.189774
+    ...
+  # Subtest: stitch: 5m-random-24
+  ok 73 - stitch: 5m-random-24
+    ---
+    duration_ms: 2.452945
+    ...
+  # Subtest: stitch: 5m-random-25
+  ok 74 - stitch: 5m-random-25
+    ---
+    duration_ms: 0.216779
+    ...
+  # Subtest: stitch: 5m-random-26
+  ok 75 - stitch: 5m-random-26
+    ---
+    duration_ms: 0.189558
+    ...
+  # Subtest: stitch: 5m-random-27
+  ok 76 - stitch: 5m-random-27
+    ---
+    duration_ms: 0.177385
+    ...
+  # Subtest: stitch: 5m-random-28
+  ok 77 - stitch: 5m-random-28
+    ---
+    duration_ms: 0.863279
+    ...
+  # Subtest: stitch: 5m-random-29
+  ok 78 - stitch: 5m-random-29
+    ---
+    duration_ms: 0.162355
+    ...
+  # Subtest: stitch: 5m-close-minus-1
+  ok 79 - stitch: 5m-close-minus-1
+    ---
+    duration_ms: 0.26634
+    ...
+  # Subtest: stitch: 5m-close-exact
+  ok 80 - stitch: 5m-close-exact
+    ---
+    duration_ms: 0.195908
+    ...
+  # Subtest: stitch: 5m-close-plus-1
+  ok 81 - stitch: 5m-close-plus-1
+    ---
+    duration_ms: 0.152408
+    ...
+  # Subtest: stitch: 5m-over-close
+  ok 82 - stitch: 5m-over-close
+    ---
+    duration_ms: 0.140668
+    ...
+  # Subtest: stitch: 5m-overnight
+  ok 83 - stitch: 5m-overnight
+    ---
+    duration_ms: 0.147479
+    ...
+  # Subtest: stitch: D-random-0
+  ok 84 - stitch: D-random-0
+    ---
+    duration_ms: 0.176747
+    ...
+  # Subtest: stitch: D-random-1
+  ok 85 - stitch: D-random-1
+    ---
+    duration_ms: 0.108057
+    ...
+  # Subtest: stitch: D-random-2
+  ok 86 - stitch: D-random-2
+    ---
+    duration_ms: 0.103204
+    ...
+  # Subtest: stitch: D-random-3
+  ok 87 - stitch: D-random-3
+    ---
+    duration_ms: 0.098964
+    ...
+  # Subtest: stitch: D-random-4
+  ok 88 - stitch: D-random-4
+    ---
+    duration_ms: 0.122225
+    ...
+  # Subtest: stitch: D-random-5
+  ok 89 - stitch: D-random-5
+    ---
+    duration_ms: 0.115757
+    ...
+  # Subtest: stitch: D-random-6
+  ok 90 - stitch: D-random-6
+    ---
+    duration_ms: 0.09742
+    ...
+  # Subtest: stitch: D-random-7
+  ok 91 - stitch: D-random-7
+    ---
+    duration_ms: 0.122735
+    ...
+  # Subtest: stitch: D-random-8
+  ok 92 - stitch: D-random-8
+    ---
+    duration_ms: 0.159346
+    ...
+  # Subtest: stitch: D-random-9
+  ok 93 - stitch: D-random-9
+    ---
+    duration_ms: 0.119676
+    ...
+  # Subtest: stitch: refuse-history_rev
+  ok 94 - stitch: refuse-history_rev
+    ---
+    duration_ms: 0.049591
+    ...
+  # Subtest: stitch: refuse-adj_basis
+  ok 95 - stitch: refuse-adj_basis
+    ---
+    duration_ms: 0.049792
+    ...
+  # Subtest: stitch: refuse-ct-backwards
+  ok 96 - stitch: refuse-ct-backwards
+    ---
+    duration_ms: 0.054339
+    ...
+  # Subtest: stitch: refuse-after
+  ok 97 - stitch: refuse-after
+    ---
+    duration_ms: 0.045546
+    ...
+  # Subtest: stitch: refuse-window-len
+  ok 98 - stitch: refuse-window-len
+    ---
+    duration_ms: 0.086423
+    ...
+  # Subtest: stitch: refuse-shifted-first-row
+  ok 99 - stitch: refuse-shifted-first-row
+    ---
+    duration_ms: 0.078967
+    ...
+  # Subtest: closedHalf keeps only the final rows and the identity
+  ok 100 - closedHalf keeps only the final rows and the identity
+    ---
+    duration_ms: 0.381775
+    ...
+  # Subtest: closedHalf refuses an answer whose complete_t is not one of its rows, or with nothing final
+  ok 101 - closedHalf refuses an answer whose complete_t is not one of its rows, or with nothing final
+    ---
+    duration_ms: 0.123522
+    ...
+  # Subtest: withoutSplitFields restores the client's answer exactly (complete_t dropped, order kept)
+  ok 102 - withoutSplitFields restores the client's answer exactly (complete_t dropped, order kept)
+    ---
+    duration_ms: 0.129198
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail_split_gateway.test.mjs
+  not ok 13 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail_split_gateway.test.mjs
+    ---
+    duration_ms: 57.538784
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tail_split_gateway.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tier_origin.test.mjs
+  not ok 14 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tier_origin.test.mjs
+    ---
+    duration_ms: 70.034163
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/tier_origin.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  # node:internal/modules/esm/resolve:283
+  #     throw new ERR_MODULE_NOT_FOUND(
+  #           ^
+  # Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+  #     at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+  #     at moduleResolve (node:internal/modules/esm/resolve:952:10)
+  #     at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+  #     at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+  #     at \#cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+  #     at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+  #     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+  #     at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+  #   code: 'ERR_MODULE_NOT_FOUND',
+  #   url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  # }
+  # Node.js v20.20.2
+  # Subtest: /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/worker.test.mjs
+  not ok 15 - /home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/worker.test.mjs
+    ---
+    duration_ms: 44.189443
+    location: '/home/runner/work/UCT-Dashboard/UCT-Dashboard/edge/bars-edge-router/worker.test.mjs:1:1'
+    failureType: 'testCodeFailure'
+    exitCode: 1
+    signal: ~
+    error: 'test failed'
+    code: 'ERR_TEST_FAILURE'
+    ...
+  1..105
+  # tests 105
+  # suites 0
+  # pass 93
+  # fail 11
+  # cancelled 0
+  # skipped 1
+  # todo 0
+  # duration_ms 338.198256
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--test'], returncode=1, stdout='TAP version ...ts 105\n# suites 0\n# pass 93\n# fail 11\n# cancelled 0\n# skipped 1\n# todo 0\n# duration_ms 338.198256\n', stderr='').returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_a_PYTHON_minted_token_is_VALID_in_the_WORKER - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_the_NEGATIVE_CONTROL_a_wrong_secret_is_INVALID_in_the_worker - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_an_EXPIRED_python_token_reads_EXPIRED_in_the_worker - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_a_MISSING_token_reads_MISSING_in_the_worker - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_a_TAMPERED_python_token_reads_INVALID_in_the_worker - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_the_two_implementations_agree_on_the_WHOLE_MATRIX - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_a_PYTHON_minted_SERVICE_token_is_VALID_in_the_WORKER - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_the_ENTITLEMENTS_DO_NOT_CROSS_in_the_worker_either - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_the_NEGATIVE_CONTROL_for_service_tokens - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_an_EXPIRED_service_token_reads_EXPIRED_in_the_worker - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_edge_worker_interop.py::test_a_TAMPERED_service_token_reads_INVALID_in_the_worker - AssertionError: node failed: node:internal/modules/esm/resolve:283
+      throw new ERR_MODULE_NOT_FOUND(
+            ^
+  
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex' imported from /home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/piece.js
+      at finalizeResolution (node:internal/modules/esm/resolve:283:11)
+      at moduleResolve (node:internal/modules/esm/resolve:952:10)
+      at defaultResolve (node:internal/modules/esm/resolve:1188:11)
+      at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:708:12)
+      at #cachedDefaultResolve (node:internal/modules/esm/loader:657:25)
+      at ModuleLoader.resolve (node:internal/modules/esm/loader:640:38)
+      at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:264:38)
+      at ModuleJob._link (node:internal/modules/esm/module_job:168:49) {
+    code: 'ERR_MODULE_NOT_FOUND',
+    url: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'
+  }
+  
+  Node.js v20.20.2
+  
+assert 1 == 0
+ +  where 1 = CompletedProcess(args=['/opt/hostedtoolcache/node/20.20.2/x64/bin/node', '--input-type=module', '-e', '\n    import { ...l: 'file:///home/runner/work/UCT-Dashboard/UCT-Dashboard/app/src/data/historyLake/lakeIndex'\n}\n\nNode.js v20.20.2\n").returncode
+FAILED tests/test_chart_health_severity_vocabulary.py::test_the_swept_population_is_PINNED_not_floored - AssertionError: 29 literal-severity chart_health_alerts.emit() sites under api/, pinned at 28.
+  MORE than pinned — a new emit site was added. That is fine and expected: update EXPECTED_LITERAL_SEVERITY_SITES (and EXPECTED_EMIT_SITES) in the SAME commit that adds the site, so the number stays a measurement rather than becoming a floor nobody trusts.
+  derived inventory:
+    api/cream_card.py:181::<computed>::critical
+    api/main.py:2116::<computed>::warning
+    api/main.py:2169::<computed>::warning
+    api/main.py:2360::<computed>::warning
+    api/main.py:2558::<computed>::warning
+    api/oi_morning.py:661::<computed>::critical
+    api/routers/push.py:101::taxonomy_version_mismatch::warning
+    api/services/bars_continuous_audit.py:173::bars_store_unhealthy::critical
+    api/services/bars_continuous_audit.py:198::bars_daily_store_stale::critical
+    api/services/bars_continuous_audit.py:241::intraday_hotset_stale::critical
+    api/services/bars_continuous_audit.py:251::intraday_hotset_stale::warning
+    api/services/bars_rail_monitor.py:338::bars_stream_rail_silent::critical
+    api/services/bars_reconciliation.py:390::daily_drift_detected::warning
+    api/services/calendar_week_contract.py:98::<computed>::warning
+    api/services/desk_session_insights.py:1127::<computed>::critical
+    api/services/discord_buzz_digest.py:211::<computed>::critical
+    api/services/discord_render/stall_record.py:199::<computed>::critical
+    api/services/fundamentals_monitor.py:527::fundamentals_regression::critical
+    api/services/journal_two/tweet_capture_sync.py:128::<computed>::critical
+    api/services/perplexity_search.py:184::perplexity_auth_failure::critical
+    api/services/provider_coverage_monitor.py:734::provider_coverage_regression::critical
+    api/services/screener/asof_supervisor.py:343::<computed>::warning
+    api/services/single_stock_etfs.py:368::ssetf_rebuild_refused::warning
+    api/services/source_circuit_breaker.py:92::<computed>::warning
+    api/services/wire/coverage_monitor.py:109::wire_coverage_unmeasured::warning
+    api/services/wire/coverage_monitor.py:88::wire_coverage_incomplete::critical
+    api/services/wisdom/capture/health.py:86::<computed>::critical
+    api/services/wisdom/extract/batch.py:150::<computed>::critical
+    api/services/wisdom/registry.py:465::<computed>::critical
+assert 29 == 28
+ +  where 29 = len({'api/cream_card.py:181::<computed>::critical': {'key': None, 'lineno': 181, 'name': 'chart_health_alerts', 'rel': 'ap...60::<computed>::warning': {'key': None, 'lineno': 2360, 'name': 'chart_health_alerts', 'rel': 'api/main.py', ...}, ...})
+FAILED tests/test_contract_stamp.py::test_GEN_every_commit_and_rollback_of_the_store_names_its_connection - AssertionError: commits that touch series_meta/store_meta outside a store writer: ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'junction_repair.apply_series', 'junction_repair.undo']
+assert not ['bars_fetch._wm_write', 'bars_fetch.wm_undo', 'bars_split_repair.undo_repair', 'junction_repair.apply_series', 'junction_repair.undo']
+14 failed, 4208 passed, 1 skipped, 237 warnings in 590.71s (0:09:50)
