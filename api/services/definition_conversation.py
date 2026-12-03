@@ -671,6 +671,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
         "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02, variety set dev V042 / V012 / V048) a refusal of what this door builds (a WORDING gate: soft)
+    "envelope:false-refusal": (
+        "the assistant kept saying that something UCT builds could not be built, so nothing was offered to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -1296,6 +1299,51 @@ MARKER_SHAPE_RULE = (
     "triangle, a diamond, a flag, a cross, a star) is drawn as the nearest of these: say in `reply` which shape it is "
     "drawn as and that the shape asked for is not drawn on this chart. ")
 
+
+#: ⭐⭐ (2026-12-02, variety set dev V042) VWAP'S BANDS ARE A FORMULA. The instructions said "a formula here cannot hold"
+#: VWAP's standard-deviation bands, written before e95 added `vwapAnchorDev` (2026-11-22), so a follow-up "add 1 and 2
+#: standard deviation bands" to a session VWAP was refused while another build drew them from `vwapAnchorDev` and the
+#: script lane drew them too. The ruling against ANOTHER deviation under their name stands; the decline does not. A
+#: regression channel's bands are still not a formula (their deviation is around the line as it stands on the last bar).
+VWAP_BANDS_RULE = (
+    "A BAND WITH A PUBLISHED CONSTRUCTION IS NEVER REPLACED BY ANOTHER DEVIATION. VWAP's bands are the volume-weighted "
+    "deviation of price around VWAP since its anchor, and a formula here HOLDS them: the line is vwapAnchor(p, a, volume) "
+    "and each band is that line plus or minus the multiple times vwapAnchorDev(p, a, volume), with the SAME price p and "
+    "anchor a in every one (p is (high + low + close) / 3; a is sessionfirst for a session VWAP, weekfirst for a weekly "
+    "one, monthfirst for a monthly one). Bands added to a VWAP drawn as vwap() rebuild that line as "
+    "vwapAnchor((high + low + close) / 3, sessionfirst, volume), so the bands centre on it. Never call VWAP's bands "
+    "impossible here; a regression channel's bands are the deviation of price around the regression line, which is not "
+    "a deviation of the close over N bars, and a formula here cannot hold them: say so (unsupported) and offer the line "
+    "itself (the regression line). Never draw another deviation under either name. ")
+
+#: ⭐⭐ (2026-12-02, variety set dev V012) A LEVEL IN A STYLE OF ITS OWN IS A CONSTANT LINE. "Add dotted lines at 80 and
+#: 20" on a stochastic was answered "the Levels box draws one fixed style, so they can't be dotted": a constant output
+#: with set_style lineStyle dotted draws exactly that, and lineStyles list dotted.
+STYLED_LEVEL_RULE = (
+    "(set_levels draws every level in ONE style: a LEVEL IN A STYLE OF ITS OWN (dotted, dashed, its own colour or "
+    "width, as in \"dotted lines at 80 and 20\") is a CONSTANT LINE, one add_output per level with tree "
+    "{\"type\":\"num\",\"value\":80} and set_style lineStyle dotted (and its colour), with those values taken out "
+    "of set_levels so nothing is drawn twice; never call a styled level impossible) ")
+
+#: ⭐⭐ (2026-12-02, variety set dev V048) ANOTHER INDICATOR ADDED TO ONE ALREADY BUILT IS A CHANGE. "Add RSI 14 below it"
+#: on a MACD was refused as "an indicator draws in one place". An indicator in its own pane holds another pane reading.
+SAME_PANE_RULE = (
+    "  * ADDING ANOTHER INDICATOR TO ONE ALREADY BUILT (\"add RSI 14 below it\", \"add the MACD too\") is a CHANGE, "
+    "never a refusal. When it belongs in the SAME placement as the indicator in the view (two pane readings such as MACD "
+    "and RSI, or two lines on price), add its outputs here with add_output: they share that pane and its ONE scale, so "
+    "say in `reply` that it was added to this pane and, where their scales differ (MACD near zero, RSI 0 to 100), that "
+    "the smaller one reads flat beside the other and either can be its own indicator instead. Only when it belongs in "
+    "the OTHER placement (an oscillator beside lines of price) is it a second indicator: say so in `reply` and what to "
+    "ask for. Never refuse it as one placement per indicator.\n")
+
+#: ⭐⭐ (2026-12-02, variety set, a sealed run) AN INDICATOR IS BUILT FOR EVERY CHART. A reusable indicator was refused
+#: because of the CURRENT chart's symbol (a fund with no earnings), not because of its logic.
+CHART_SYMBOL_RULE = (
+    "  * AN INDICATOR IS FOR EVERY CHART, NEVER ONLY THIS ONE: never refuse a build because of the chart's CURRENT "
+    "symbol (an ETF, a fund or an index has no earnings, financials or short interest; a symbol may lack some data). "
+    "Build it from its logic as asked and say in `reply` that on this chart's symbol it draws nothing (or what that "
+    "symbol lacks) until it is opened on a symbol that has the data.\n")
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -1373,6 +1421,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "oscillator such as RSI together with moving averages of price), never put them in "
     "one placement: build the part named first, where it belongs, and say in `reply` "
     "that the rest is a second indicator the member can ask for next.\n"
+    + SAME_PANE_RULE +
     "  * Presentation: set_style (color, width, style, hidden, lineStyle "
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
     "design -- a level kept N bars after an event -- so it is not joined across them), "
@@ -1388,7 +1437,7 @@ CONVERSE_SYSTEM_PROMPT = (
     # ⭐⭐ (2026-11-29, hidden set H38) a marker can show a NUMBER on its bar
     "(set_marker `textFrom` names another output whose value is written on each marked bar, compactly: a volume label over the day it happened is a yes/no output with set_marker textFrom: \"vol\" and an output vol = volume hidden with set_style hidden; never move such a number into a table instead) "
     "remove_paint (markers, paints and alerts need a yes/no output, type \"condition\"), "
-    "set_levels (horizontal lines at fixed values; [] removes them), set_fill / "
+    "set_levels (horizontal lines at fixed values; [] removes them), " + STYLED_LEVEL_RULE + "set_fill / "
     "remove_fill (shade between two NUMBER outputs), "
     "set_placement. Per-bar color of a line or histogram: set_color_rule (rule "
     "sign = up color at or above zero, down below; rising = up when higher than the "
@@ -1688,7 +1737,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "argument and answers N when the condition was not true that recently. Never leave the "
     "\"first time\" part out: without it the mark repeats on every bar of a run.\n"
     "  READINGS UCT HAS RULED (2026-11-19: each was measured coming back two ways, or wrong): "
-    "A BAND WITH A PUBLISHED CONSTRUCTION IS NEVER REPLACED BY ANOTHER DEVIATION. VWAP's bands are the volume-weighted deviation of price around VWAP since its anchor; a regression channel's bands are the deviation of price around the regression line. Neither is a deviation of the close over N bars, and a formula here cannot hold either: say so (unsupported) and offer the line itself (the VWAP, the regression line). For VWAP's bands, also say that UCT's built-in Session VWAP in the Indicators list draws them (its Std dev bands setting). Never draw another deviation under that name. "
+    "" + VWAP_BANDS_RULE + ""
     "\"More than X\" and \"above X\" are STRICT (>); \"at least X\" and \"X or more\" are >=. "
     + STRICT_WORDS_RULE +
     "\"Volume above average\" with no length named is volume above its 50-bar simple average, UCT's usual: say so in `assumptions`. "
@@ -1717,7 +1766,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "  * If the request needs something not offered here, emit no ops, set "
     "disposition unsupported and say so plainly in `reply`. Never substitute "
     "something different.\n"
-    + DISCLOSED_STAND_IN_RULE +
+    + DISCLOSED_STAND_IN_RULE + CHART_SYMBOL_RULE +
     "  * A phrase listed under `not_in_vocabulary` in <uct_language_notes> is not "
     "one of UCT's functions or concepts: you may DISCUSS it in an answer, never "
     "author with it, and never build a look-alike under its name.\n"
@@ -3649,6 +3698,178 @@ def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
     raise ttm_refused
 
 
+# ⭐⭐ (2026-12-02, variety set dev V042 / V012 / V048, and a sealed run) A REFUSAL OF WHAT THIS DOOR BUILDS.
+# Graded false refusals, each of a capability the door has: VWAP's deviation bands called "not a formula" (vwapAnchorDev
+# draws them); dotted guide lines called impossible because the Levels box has one style (a constant line with
+# lineStyle dotted draws them); RSI refused on a MACD pane as "one placement per indicator" (a pane holds another pane
+# reading); and a reusable indicator refused because of the CURRENT chart's symbol. The instructions now say each
+# (`VWAP_BANDS_RULE`, `STYLED_LEVEL_RULE`, `SAME_PANE_RULE`, `CHART_SYMBOL_RULE`); this gate is the rail when the model
+# says it anyway. A WORDING gate (`SOFT_GATES`): attempts before the last get the repair (how to build it); on the last
+# the false sentences are cut and the door says what can be built, never nothing.
+#
+# ⛔ PER-WORD RULES OVER-REACH BOTH WAYS. Each rule reads ONE sentence, and only a sentence that names the capability AND
+# says it cannot be done: a word of impossibility elsewhere in the reply, an offer ("if you'd like dotted lines, ask"),
+# a denial ("it is not impossible"), a change that already built it, or another indicator's bands is never read as one.
+FALSE_REFUSAL_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":false-refusal"))
+#: words that say a thing cannot be done, read inside ONE sentence
+_CANNOT = re.compile(
+    r"\b(?:can(?:no|['’])t|can\s+not|cannot|couldn['’]t|impossible|unable\s+to|no\s+way\s+to"
+    r"|(?:is|are)n['’]t\s+(?:possible|available|supported|expressible|buildable)"
+    r"|(?:is|are)\s+not\s+(?:possible|available|supported|expressible|buildable|a\s+formula)"
+    r"|not\s+expressible|won['’]t\s+(?:draw|add|build|work|hold)"
+    r"|(?:there['’]?s|there\s+is|has|have)\s+no\s+(?:\w+\s+){0,2}(?:option|setting|style|way)"
+    r"|(?:only\s+)?(?:one|a\s+single)\s+fixed\s+style|only\s+(?:one|a\s+single)\s+style)", re.I)
+#: an offer, a condition or a denial right before the words about the capability: never a refusal of it
+_NOT_A_REFUSAL = re.compile(
+    r"\b(?:if\s+you|would\s+you|do\s+you|want|wish|say\s+the\s+word|just\s+ask|not\s+impossible|no\s+longer)\b", re.I)
+#: VWAP's bands, named as VWAP's: "VWAP's standard deviation bands", "the bands around the VWAP" (another indicator's
+#: bands in a sentence that also says VWAP are not VWAP's)
+_BAND = r"(?:bands?|deviations?|std\.?\s*devs?|stdevs?|sd|sigmas?|σ)"
+_VWAP_BANDS = re.compile(
+    r"\bvwaps?(?:['’]s)?\s+(?:[\w.+/-]+\s+){0,4}?" + _BAND + r"(?!\w)"
+    r"|\b" + _BAND + r"\s+(?:[\w.+/-]+\s+){0,3}?(?:around|of|on|for|from)\s+(?:the\s+|a\s+|its\s+|this\s+)?"
+    r"(?:session\s+|anchored\s+|weekly\s+)?vwaps?\b", re.I)
+_STYLE_WORD = re.compile(r"\b(?:dotted|dashed|dash(?:es)?|dots?)\b", re.I)
+_LEVEL_WORD = re.compile(r"\b(?:levels?|lines?|guides?)\b", re.I)
+_ONE_PLACE = re.compile(
+    r"\b(?:draws?\s+in\s+one\s+place|one\s+place(?:ment)?|(?:one|a\s+single)\s+pane|one\s+placement"
+    r"|separate\s+(?:sub-?chart|pane)|sub-?chart\s+below)\b", re.I)
+_PANE_FAMILY = re.compile(
+    r"\b(?:rsi|macd|stoch\w*|cci|mfi|adx|atr|obv|williams|roc|momentum|oscillators?|tsi|cmf|ppo|trix|aroon)\b", re.I)
+_PRICE_WORDS = re.compile(r"\b(?:price\s+(?:chart|pane)|candles?|moving\s+averages?|ema|sma|bollinger|vwap|overlay)\b",
+                          re.I)
+_SYMBOL_LACKS = (r"(?:is\s+an?\s+(?:etf|fund|index|exchange[- ]traded\s+fund)|(?:is|are)\s+not\s+an?\s+(?:stock|company)"
+                 r"|(?:is|are)n['’]t\s+an?\s+(?:stock|company)|(?:has|have)\s+no|(?:does|do)n['’]t\s+have"
+                 r"|(?:does|do)\s+not\s+have|lacks?|reports?\s+no|carries\s+no)")
+
+
+def _sentences(text: Any) -> List[str]:
+    raw = text.get("untrusted_text") if isinstance(text, Mapping) else text
+    return [s.strip() for s in re.findall(r"[^.!?]*[.!?]+|[^.!?]+$", raw or "") if s.strip()] if isinstance(raw, str) \
+        else []
+
+
+#: where a clause starts inside a sentence ("..., but there's no dotted option")
+_CLAUSE_START = re.compile(r"[,;:—–(]|\s-\s|\b(?:but|so|and|because|while)\b", re.I)
+
+
+def _refuses(sentence: str) -> bool:
+    """Does ``sentence`` say something cannot be done, in a clause of its own? Only the words of the clause that says
+    it are read: a word of impossibility with no offer, condition or denial between the clause's start and it ("if
+    you can't see the dotted lines" offers; "but there's no dotted option" refuses)."""
+    for cue in _CANNOT.finditer(sentence):
+        head = sentence[:cue.start()]
+        starts = [m.end() for m in _CLAUSE_START.finditer(head)]
+        clause = head[starts[-1]:] if starts else head
+        if not _NOT_A_REFUSAL.search(clause + sentence[cue.start():cue.end()]):
+            return True
+    return False
+
+
+def _view_placement(view: Any) -> Optional[str]:
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    p = d.get("placement") if isinstance(d, Mapping) else None
+    return p if isinstance(p, str) else None
+
+
+def _builds_call(envelope: Mapping[str, Any], name: str) -> bool:
+    return any(n.get("type") == "call" and n.get("name") == name for _w, t in _trees_of(envelope) for n in _walk(t))
+
+
+def _sets_line_style(envelope: Mapping[str, Any]) -> bool:
+    return any(isinstance(o, Mapping) and o.get("op") == "set_style" and o.get("lineStyle") not in (None, "solid")
+               for o in envelope.get("ops") or [])
+
+
+def false_refusals(envelope: Mapping[str, Any], view: Any = None, chart: Any = None) -> List[Dict[str, str]]:
+    """The sentences of an answer that refuse what this door builds, each ``{kind, sentence}``, or []. Read only off
+    an answer that builds nothing (``unsupported``, ``answer``, ``clarify``): a change is judged by what it builds."""
+    if not isinstance(envelope, Mapping) or envelope.get("disposition") in (None, "change"):
+        return []
+    sym = str(chart.get("sym") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    # (the chart's own ticker is read as written, in capitals: "IT" is a ticker, "it" is not)
+    subject = (r"(?:" + (r"(?-i:" + re.escape(sym) + r")|" if re.fullmatch(r"[A-Z][A-Z0-9.]{0,9}", sym) else "")
+               + r"this\s+(?:chart['’]s\s+)?(?:symbol|ticker)|an?\s+(?:etf|fund|index)(?:\s+like\s+[A-Z.]+)?"
+               r"|etfs|funds|indexes|indices)")
+    lacks = re.compile(r"(?<![\w.])" + subject + r"(?:['’]s?)?,?\s+(?:\w+\s+){0,2}" + _SYMBOL_LACKS + r"\b",
+                       re.I)
+    out: List[Dict[str, str]] = []
+    texts = [envelope.get("reply")] + [q.get("text") for q in envelope.get("questions") or [] if isinstance(q, Mapping)]
+    for sentence in (s for t in texts for s in _sentences(t)):
+        hit = None
+        if _VWAP_BANDS.search(sentence) and _refuses(sentence):
+            hit = "vwap-bands"
+        elif _STYLE_WORD.search(sentence) and _LEVEL_WORD.search(sentence) and _refuses(sentence):
+            hit = "styled-level"
+        elif (_ONE_PLACE.search(sentence) and _PANE_FAMILY.search(sentence) and not _PRICE_WORDS.search(sentence)
+              and _view_placement(view) == "pane" and _refuses(sentence)):
+            hit = "same-pane"
+        else:
+            # (the symbol named as the SUBJECT of what it lacks: "SPY is an ETF", "this symbol has no earnings")
+            owns = lacks.search(sentence)
+            if owns and envelope.get("disposition") == "unsupported" and not _NOT_A_REFUSAL.search(
+                    sentence[:owns.start()]):
+                hit = "chart-symbol"
+        if hit == "vwap-bands" and _builds_call(envelope, "vwapAnchorDev"):
+            hit = None
+        if hit == "styled-level" and _sets_line_style(envelope):
+            hit = None
+        if hit:
+            out.append({"kind": hit, "sentence": sentence})
+    return out
+
+
+#: what the model is told to do instead, by kind
+FALSE_REFUSAL_REPAIRS: Mapping[str, str] = {
+    "vwap-bands": (
+        "VWAP's standard-deviation bands ARE a formula here: the line vwapAnchor((high + low + close) / 3, sessionfirst, "
+        "volume) and each band that line plus or minus the multiple times vwapAnchorDev((high + low + close) / 3, "
+        "sessionfirst, volume) (weekfirst / monthfirst for a weekly / monthly anchor). Build them as a change, with "
+        "the VWAP line rebuilt on the same price and anchor, and say what was built."),
+    "styled-level": (
+        "A level in a style the Levels box lacks is a CONSTANT LINE: one add_output per level with tree "
+        "{\"type\":\"num\",\"value\":<the level>} and set_style lineStyle dotted (or dashed), with those values taken "
+        "out of set_levels. Build it as a change and say what was built."),
+    "same-pane": (
+        "This indicator draws in its own pane, and another pane reading can share it: add its outputs with add_output "
+        "(they share the pane's one scale: say so in `reply`, and that it can be its own indicator instead). Build it "
+        "as a change; never refuse it as one placement per indicator."),
+    "chart-symbol": (
+        "An indicator is built for every chart, not only this one: build it from its logic as asked, and say in "
+        "`reply` that on this chart's symbol it draws nothing (or what that symbol lacks) until it is opened on a "
+        "symbol that has the data. Never refuse it because of the chart's current symbol."),
+}
+#: what the member is told on the last attempt, by kind, after the false sentences are cut
+FALSE_REFUSAL_NOTES: Mapping[str, str] = {
+    "vwap-bands": ("VWAP's standard-deviation bands can be built here as a formula, from the VWAP's own "
+                   "volume-weighted deviation since its anchor: ask for them again and they will be added."),
+    "styled-level": ("Dotted or dashed guide lines can be built as constant lines of their own: ask for them again and "
+                     "they will be added."),
+    "same-pane": ("Another pane reading can be added to this indicator's pane, sharing its scale: ask for it again and "
+                  "it will be added."),
+    "chart-symbol": ("This indicator can be built for any chart: on this chart's symbol it would draw nothing where "
+                     "that data is missing. Ask for it again and it will be built."),
+}
+
+
+def check_false_refusals(envelope: Mapping[str, Any], view: Any = None, chart: Any = None) -> None:
+    """⭐⭐ (2026-12-02, variety set) An answer that refuses what this door builds (`false_refusals`) is refused with how
+    to build it. A WORDING gate (`SOFT_GATES`): on the LAST attempt the refusing sentences are cut (a refusal blamed
+    on the chart's symbol keeps its words: they are true of the symbol) and the door's line says what can be built."""
+    hits = false_refusals(envelope, view, chart)
+    if not hits:
+        return
+    kinds = list(dict.fromkeys(h["kind"] for h in hits))
+    detail = " ".join(f"The reply says \"{h['sentence'][:160]}\", but UCT builds that." for h in hits[:2])
+    refused = _Refused(
+        "envelope:false-refusal", detail + " " + " ".join(FALSE_REFUSAL_REPAIRS[k] for k in kinds),
+        soft={"cut": [h["sentence"] for h in hits if h["kind"] != "chart-symbol"],
+              "note": " ".join(FALSE_REFUSAL_NOTES[k] for k in kinds)})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
     """A change whose reply asks whether to build something else instead, or says what it built would all be one line,
     is refused: either build what the reply describes and say what was built, or ask with `questions` and no ops."""
@@ -3919,7 +4140,8 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns", "no-data-build", "ttm-quarter"))
+                                               "reply-disowns", "no-data-build", "ttm-quarter",
+                                               "false-refusal"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -12143,6 +12365,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=attempts >= MAX_MODEL_CALLS, softened=ttm_softened)   # with its note (#3751)
             if ttm_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
+            fr_softened: List[str] = []                         # never a refusal of what this door builds (variety
+            envelope = fail_soft(envelope, check_false_refusals, view, chart,   # set V042 / V012 / V048): soft
+                                 final=attempts >= MAX_MODEL_CALLS, softened=fr_softened)
+            if fr_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *fr_softened) if x)
             if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked

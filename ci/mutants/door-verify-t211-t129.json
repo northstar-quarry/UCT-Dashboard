@@ -348,8 +348,8 @@
       "id": "VT39",
       "mutant": "the TTM-quarter gate is not a wording gate: the formula lane's last attempt dead-ends",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))",
-      "to": "                                               \"reply-disowns\", \"no-data-build\"))",
+      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\",",
+      "to": "                                               \"reply-disowns\", \"no-data-build\",",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "last_formula_attempt"
     },

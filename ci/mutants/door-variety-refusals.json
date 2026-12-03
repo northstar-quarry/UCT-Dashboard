@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "False refusals and reply fidelity found by a fresh variety set (2026-12-02, dev split): VWAP's bands are a formula from vwapAnchorDev (V042); a styled level is a constant line (V012); a second family shares a pane indicator's pane (V048); an indicator is never refused for the chart's current symbol; the false-refusal gate is soft on the last attempt and reads one clause, with controls; the script lane's reply claims only the panes, lines and levels its program declares (V144). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "VR-1",
+      "mutant": "the instructions decline VWAP's bands again (V042)",
+      "file": "api/services/definition_conversation.py",
+      "from": "deviation of price around VWAP since its anchor, and a formula here HOLDS them: the line is vwapAnchor(p, a, volume) ",
+      "to": "deviation of price around VWAP since its anchor, and a formula here cannot hold them: the line is vwapAnchor(p, a, volume) ",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_the_instructions_build_vwap_bands",
+      "expectRed": "test_THE_FINDING_the_instructions_build_vwap_bands"
+    },
+    {
+      "id": "VR-2",
+      "mutant": "the instructions never say a styled level is a constant line (V012)",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"set_levels (horizontal lines at fixed values; [] removes them), \" + STYLED_LEVEL_RULE + \"set_fill / \"",
+      "to": "\"set_levels (horizontal lines at fixed values; [] removes them), \" + \"set_fill / \"",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_the_instructions_build_a_styled_level",
+      "expectRed": "test_the_instructions_build_a_styled_level"
+    },
+    {
+      "id": "VR-3",
+      "mutant": "the instructions never say a second family shares the pane (V048)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + SAME_PANE_RULE +\n",
+      "to": "    + \"\" +\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_the_instructions_add_a_second_family",
+      "expectRed": "test_the_instructions_add_a_second_family"
+    },
+    {
+      "id": "VR-4",
+      "mutant": "the instructions never say an indicator is for every chart",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + DISCLOSED_STAND_IN_RULE + CHART_SYMBOL_RULE +\n",
+      "to": "    + DISCLOSED_STAND_IN_RULE +\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_the_instructions_build_for_every_chart",
+      "expectRed": "test_the_instructions_build_for_every_chart"
+    },
+    {
+      "id": "VR-5",
+      "mutant": "the door never runs the false-refusal gate",
+      "file": "api/services/definition_conversation.py",
+      "from": "            envelope = fail_soft(envelope, check_false_refusals, view, chart,   # set V042 / V012 / V048): soft\n                                 final=attempts >= MAX_MODEL_CALLS, softened=fr_softened)\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_RAIL_a_vwap_band_refusal_is_sent_back",
+      "expectRed": "test_THE_RAIL_a_vwap_band_refusal_is_sent_back"
+    },
+    {
+      "id": "VR-6",
+      "mutant": "the false-refusal gate is hard on the last attempt (a dead end)",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"reply-disowns\", \"no-data-build\", \"ttm-quarter\",\n                                               \"false-refusal\"))",
+      "to": "\"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_false_sentence_is_cut",
+      "expectRed": "test_on_the_last_attempt_the_false_sentence_is_cut"
+    },
+    {
+      "id": "VR-7",
+      "mutant": "an offer or a condition before the cue is read as a refusal",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not _NOT_A_REFUSAL.search(clause + sentence[cue.start():cue.end()]):\n",
+      "to": "        if True:\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_false_refusal_reader_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_false_refusal_reader_leaves_alone"
+    },
+    {
+      "id": "VR-8",
+      "mutant": "a one-placement answer on a PRICE indicator is read as a false refusal",
+      "file": "api/services/definition_conversation.py",
+      "from": "              and _view_placement(view) == \"pane\" and _refuses(sentence)):\n",
+      "to": "              and _refuses(sentence)):\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_false_refusal_reader_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_false_refusal_reader_leaves_alone"
+    },
+    {
+      "id": "VR-9",
+      "mutant": "the chart's ticker is read in any case ('it' as the ticker IT)",
+      "file": "api/services/definition_conversation.py",
+      "from": "(r\"(?-i:\" + re.escape(sym) + r\")|\"",
+      "to": "(re.escape(sym) + r\"|\"",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_false_refusal_reader_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_false_refusal_reader_leaves_alone"
+    },
+    {
+      "id": "VR-10",
+      "mutant": "a change is judged by its words, not by what it builds",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if not isinstance(envelope, Mapping) or envelope.get(\"disposition\") in (None, \"change\"):\n        return []\n    sym = str(chart.get(\"sym\")",
+      "to": "    if not isinstance(envelope, Mapping):\n        return []\n    sym = str(chart.get(\"sym\")",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_false_refusal_reader_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_false_refusal_reader_leaves_alone"
+    },
+    {
+      "id": "VR-11",
+      "mutant": "the script lane never sends a faked reply back (V144)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                if unfaithful and extra_state[\"attempts\"] < MAX_CALLS:\n",
+      "to": "                if False:\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_RAIL_the_script_lane_sends_a_faked_reply_back",
+      "expectRed": "test_THE_RAIL_the_script_lane_sends_a_faked_reply_back"
+    },
+    {
+      "id": "VR-12",
+      "mutant": "the last attempt ships the faked sentence",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            said, cut = with_reply_fidelity(said, source)\n",
+      "to": "            cut = False\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_sentence_is_cut_and_the_door_says_what_it_draws",
+      "expectRed": "test_on_the_last_attempt_the_sentence_is_cut_and_the_door_says_what_it_draws"
+    },
+    {
+      "id": "VR-13",
+      "mutant": "a pane claim is judged without the declared pane",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if claim and pane == \"price\" and _claim_stands(sentence, claim.start()):\n",
+      "to": "        if claim and _claim_stands(sentence, claim.start()):\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
+    },
+    {
+      "id": "VR-14",
+      "mutant": "an offer or a denial is read as a claim",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    return not _NOT_A_CLAIM.search(head[starts[-1]:] if starts else head)\n",
+      "to": "    return True\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_fidelity_check_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_fidelity_check_leaves_alone"
+    },
+    {
+      "id": "VR-15",
+      "mutant": "a level the program never draws is never named",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            missing = [n for n in nums if n not in hlines and n not in literals]\n",
+      "to": "            missing = []\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_reply_that_claims",
+      "expectRed": "test_THE_FINDING_a_reply_that_claims"
+    },
+    {
+      "id": "VR-16",
+      "mutant": "a script decline blamed on the chart's symbol is never sent back",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if blamed and extra_state[\"attempts\"] < MAX_CALLS:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol",
+      "expectRed": "test_THE_RAIL_a_script_decline_blamed_on_the_charts_symbol"
+    }
+  ]
+}
