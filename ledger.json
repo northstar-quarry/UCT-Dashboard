@@ -33585,6 +33585,76 @@
     "ABNB",
     "EVEX"
    ]
+  },
+  {
+   "id": "cloud/47061506580-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T07:55:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GILD",
+    "FBNC",
+    "SRPT",
+    "GABC",
+    "BXC",
+    "OXY",
+    "CHA",
+    "KLC",
+    "DSP",
+    "AEO",
+    "ORGO",
+    "DC",
+    "KOP"
+   ],
+   "reused": [
+    "GILD",
+    "FBNC",
+    "SRPT",
+    "GABC",
+    "BXC",
+    "OXY",
+    "CHA",
+    "KLC",
+    "DSP",
+    "AEO",
+    "ORGO",
+    "DC",
+    "KOP"
+   ]
+  },
+  {
+   "id": "cloud/47061506580-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T07:55:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ALLO",
+    "HLT",
+    "TCOM",
+    "BOX",
+    "HURN",
+    "POOL",
+    "BEAM",
+    "TNGX",
+    "TWST",
+    "WOOF",
+    "BURL",
+    "CEPU",
+    "WDAY"
+   ],
+   "reused": [
+    "ALLO",
+    "HLT",
+    "TCOM",
+    "BOX",
+    "HURN",
+    "POOL",
+    "BEAM",
+    "TNGX",
+    "TWST",
+    "WOOF",
+    "BURL",
+    "CEPU",
+    "WDAY"
+   ]
   }
  ]
 }
