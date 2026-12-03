@@ -2889,3 +2889,7 @@ export const STORE_WARMERS = Object.freeze({
   abortUrgentFamily,    // store only: the legacy warm has no key families
 })
 if (BARSTORE && typeof globalThis !== 'undefined') globalThis.__uctStoreWarmers = STORE_WARMERS
+/** The warmers in force (utils/barsWarm `warmers()`, which this module stands in for): this module's own. A list keys
+ *  what it has warmed on this identity (Watchlists: a warm made through the legacy module before this one registered is
+ *  made again through it), so a drop-in import of this module answers it as the door does once registered. */
+export function warmers() { return STORE_WARMERS }
