@@ -46,6 +46,7 @@ import re
 from typing import Optional
 
 from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study.ops import SERIES_REF, OpRefused, OpSpec, Result, Table, register_op
 from api.services.uct_agent.study.ops import series_ops as SO
 
@@ -253,7 +254,7 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
                  sources=table.sources | fwd.sources, meta=meta)
 
 
-def _generic(inputs: dict, a: dict) -> Result:
+def _generic(inputs: dict, a: dict, bound: Optional[dict] = None) -> Result:
     feats = [(k, inputs[k]) for k in sorted(inputs) if k != FWD]
     pairs, cols_src = [], []
     for k, t in feats:
@@ -284,6 +285,9 @@ def _generic(inputs: dict, a: dict) -> Result:
     ri = cal.index(ref)
     lookback = a.get("lookback") or MAX_LOOKBACK
     lo = max(0, ri - lookback + 1)
+    if bound and bound.get("from"):         # the plan's dates: no candidate (or statistic) before them
+        while lo < ri and cal[lo] < bound["from"]:
+            lo += 1
     window = cal[lo: ri + 1]
     # aligned over the whole common calendar first (an as_of value published before the window still holds in it)
     aligned = [SO._aligned(inputs[k], f, cal)[0] for k, f in pairs]
@@ -343,8 +347,19 @@ def _similar(inputs: dict, a: dict, ctx: dict) -> Result:
         from api.services.uct_agent.study.datasets import analogs
         res = analogs.held_table(a.get("top_n", DEFAULT_TOP_N))
     else:
-        res = _generic(inputs, a)
+        res = _generic(inputs, a, ctx.get("bound"))
     table = _with_forward(res.table, inputs.get(FWD), a, res.counts, res.notes)
+    b = ctx.get("bound")
+    kept = [r for r in table.rows if B.inside(r.get("date"), b)]
+    if len(kept) != len(table.rows):        # the plan's dates: an analog outside them is never reported
+        import dataclasses
+        res.counts["outside_dates"] = len(table.rows) - len(kept)
+        table = dataclasses.replace(table, rows=kept)
+        res.counts["returned"] = len(kept)
+        if kept:
+            res.counts["dates"] = ", ".join(r["date"] for r in kept)
+        else:
+            res.counts.pop("dates", None)
     return Result(table, counts=res.counts, notes=res.notes)
 
 

@@ -264,7 +264,9 @@ def _check_event_study(mod=None):
     # an event before the price history, or after it
     late = _op("event_study", {"s": _series(first="2024-02-01"), "at": _events(["2024-01-10", "2024-05-01"])},
                {"horizons": [{"sessions": 1}]}, mod)
-    assert late.table.rows == [] and late.counts["no_entry_price"] == 1 and late.counts["entry_after_price_history"] == 1
+    # (2026-12-03: a date before the price history is `before_history`, no longer folded into `no_entry_price`)
+    assert late.table.rows == [] and late.counts["before_history"] == 1 and late.counts["no_entry_price"] == 0
+    assert late.counts["entry_after_price_history"] == 1
     # a STALE store (AUDIT S3): the price stops 5 sessions before its calendar ends; a window ending in that gap is
     # INCOMPLETE (counted, "too recent to measure"), never MISSING, and so is its baseline
     stale = _stale_series(stop="2024-04-23", today="2024-04-30")

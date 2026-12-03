@@ -22,8 +22,8 @@ import os
 
 #: worked plans, one per common shape. Placeholders only (a symbol key, thresholds); never a market value.
 EXAMPLES = (
-    ("what a series did in the N sessions after another series' event (an event study across datasets)",
-     {"v": 1, "nodes": [
+    ("what a series did in the N sessions after another series' event, since a year (an event study across datasets)",
+     {"v": 1, "dates": {"from": "2015"}, "nodes": [
          {"id": "n1", "op": "find", "in": {"x": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "day_pct"}},
           "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": ["pct_above_50sma"]},
@@ -48,6 +48,16 @@ EXAMPLES = (
          {"id": "n2", "op": "period_change", "in": {"t": "$n1"}, "args": {"fields": ["revenue", "net_margin"], "basis": "yoy", "last": 8}}],
       "show": {"tables": ["$n2"], "summary": "period_change.v1"}}),
 )
+
+#: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound
+DATES_RULE = (
+    "STUDY DATES: when the member limits the time, the plan MUST carry it as top-level \"dates\": {\"from\" or \"after\": D, "
+    "\"to\" or \"before\": D}, D = YYYY, YYYY-MM, YYYY-MM-DD, or -NY / -NM / -NW / -NS back from the latest session "
+    "(from / to include the year or month named; after / before exclude it). since 2015 = {\"from\": \"2015\"}; "
+    "from 2015 to 2020 = {\"from\": \"2015\", \"to\": \"2020\"}; after March 2020 = {\"after\": \"2020-03\"}; "
+    "before 2010 = {\"before\": \"2010\"}; during 2022 = {\"from\": \"2022\", \"to\": \"2022\"}; "
+    "in the last 5 years = {\"from\": \"-5Y\"}. UCT enforces it on every step's events and rows (earlier data is still "
+    "read as look-back) and states the dates it used; never drop or widen it.")
 
 RULE = (
     "STUDIES (study.run is listed: UCT studies are switched on for this member). A quantitative question about what "
@@ -114,11 +124,12 @@ def guide_lines() -> list:
     lines = [RULE,
              "STUDY DATASETS (exactly these; a plan reading any other dataset is refused):",
              *(ds or ["  (none armed: say studies have no data switched on right now)"]),
-             "STUDY PLAN FORMAT: plan = JSON text {\"v\": 1, \"nodes\": [{\"id\": \"n1\", \"op\": <operator>, \"in\": {<input>: "
+             "STUDY PLAN FORMAT: plan = JSON text {\"v\": 1, \"dates\": {...} (optional, below), \"nodes\": [{\"id\": \"n1\", \"op\": <operator>, \"in\": {<input>: "
              "<series ref> | \"$nK\"}, \"args\": {...}}], \"show\": {\"tables\": [\"$nK\", ...], \"summary\": <template>}}. "
              "Ids n1..n99, at most 12 steps, an input names only an EARLIER step. A series ref is {\"ds\": <dataset>, \"key\": "
              "{<key>: <value>}, \"field\": <field> | [<= 4 fields]} (a field listed as name(N) takes a period: add \"params\": {\"n\": N}). "
              "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
+             DATES_RULE,
              "STUDY OPERATORS (inputs -> output):",
              *operator_lines(),
              "STUDY EXAMPLES (valid plans; change datasets, keys, fields, thresholds and horizons to fit the question):"]
