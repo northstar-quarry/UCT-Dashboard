@@ -18,7 +18,6 @@
 // mounted and laid out under the board in front (absolute, inset 0, visibility hidden, inert), every effect of it alive
 // and its work paused through its visibility handle (components/chart/boardVisibility.js). A switch back flips its
 // visibility: no effect re-runs, no canvas is re-allocated. Disposing it is a plain unmount.
-import { isDesktopApp } from '../../lib/desktopBridge'
 
 export const BOARD_KEEPALIVE_KEY = 'uct.boardKeepAlive'
 /** A kept board is disposed once the page has been hidden this long (memory: nobody is coming back soon). */
@@ -46,22 +45,19 @@ export function deviceCanKeepBoard(nav = globalThis.navigator, matchMedia = glob
   try { return !matchMedia(KEEPALIVE_TOUCH_TIER_QUERY).matches } catch { return false }
 }
 
-/** ⭐ (2026-11-28, Lane G, plan PR 2.3) HOW MANY BOARDS THE LAYER MODE KEEPS behind the one in front, by device memory
- *  (navigator.deviceMemory, GB; Chromium reports at most 8): under 8 GB one, 8-15 GB two, 16 GB or more four; the
- *  desktop app (a desktop machine, its own process) four. No memory report (Safari, Firefox): one, as before. The owner
- *  spends client memory before quality (a kept board measured +KEPT_BOARD_HEAP_MB of JS heap, its canvases on top).
- *  `uct.boardKeepAlive.k` = 1..8 in storage overrides (a member's, or a measurement's, choice). */
+/** ⭐ HOW MANY BOARDS THE LAYER MODE KEEPS behind the one in front: ONE, on every tier, the desktop app included
+ *  (2026-12-03, owner ruling; flag A/B 47034949509: with one hidden chart layer it halved the canvases and the at-rest
+ *  load). It was 1 / 2 / 4 by device memory and 4 in the desktop app. `uct.boardKeepAlive.k` = 1..8 in storage overrides
+ *  (a member's, or a measurement's, choice). */
 export const BOARD_KEEP_K_KEY = 'uct.boardKeepAlive.k'
 export const KEPT_BOARDS_MAX = 8
-export function keptBoardLimit(nav = globalThis.navigator, desktopApp = isDesktopApp()) {
+export const KEPT_BOARDS_DEFAULT = 1
+export function keptBoardLimit() {
   try {
     const k = Number(globalThis.localStorage?.getItem(BOARD_KEEP_K_KEY))
     if (Number.isInteger(k) && k >= 1) return Math.min(k, KEPT_BOARDS_MAX)
   } catch { /* storage off */ }
-  if (desktopApp) return 4
-  const gb = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null
-  if (gb == null || gb < 8) return 1
-  return gb >= 16 ? 4 : 2
+  return KEPT_BOARDS_DEFAULT
 }
 
 /** 'off' | 'activity' ('1') | 'layer' ('2'): storage first, then the build's default, then the device's default. */

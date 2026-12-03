@@ -32,6 +32,9 @@ export const SIGNED_IN_HINT = 'uct.signedIn.v1'
 export const MAINTENANCE_URL = '/api/maintenance'
 export const MAINTENANCE_TIMEOUT_MS = 8_000
 
+/** (TERM-033) the body of a boot answer that failed, was refused or could not be read: "no early answer". The early chart
+ *  bars, layouts and quotes are then not started, and the hooks ask themselves (and report their own errors). */
+const NO_BOOT_BODY = null
 const entries = new Map()   // url -> { at, p }
 let bootUser                // undefined: boot /me not read yet; null: signed out; id: that member
 
@@ -70,7 +73,9 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
     // ...AND ONLY FOR THE MEMBER THE BOOT /me NAMES (its answer cloned the same way): the early answers are tagged with
     // that member and handed only while that member is the page's (bootChartBars). The same on the no-mark /charts path:
     // a signed-out visit's /me names no member, so nothing is asked.
-    const bodyOf = (entry) => entry.p.then((r) => (r?.response?.ok && typeof r.response.clone === 'function' ? r.response.clone().json() : null)).catch(() => null)
+    // (TERM-033) a boot answer that failed, refused or could not be read is NO_BOOT_BODY: nothing early is started from it,
+    // and the hooks make their own requests, which report their own errors. Never shown to a member as data.
+    const bodyOf = (entry) => entry.p.then((r) => (r?.response?.ok && typeof r.response.clone === 'function' ? r.response.clone().json() : NO_BOOT_BODY)).catch(() => NO_BOOT_BODY)
     const meBody = bodyOf(entries.get(ME_URL))
     // ⭐ (2026-11-29, the toolbar jump) on /charts, the member's layout list leaves when /me names them
     // (lib/bootChartLayouts.js): the Layout Dock's tabs are then known at the workspace's first render

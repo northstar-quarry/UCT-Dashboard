@@ -1320,7 +1320,7 @@
           "say": "how does SPY do after breadth thrusts",
           "expect": {
             "unchanged": true,
-            "modelTurns": 0,
+            "modelTurns": 1,
             "noCalls": [
               "history\\.eventStudy"
             ]

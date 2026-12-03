@@ -11,6 +11,7 @@ const RADIUS = 3       // px corner radius of the background box
 
 // Factory → { primitive, setPoints, setOptions }.
 // opts: { enabled, points:[{time,price,type}], color, tintByType, upColor, downColor, bg, fontPx }
+import { snapshotOf, sameSnapshot } from './optionsCovered'
 export function createSwingLabelsPrimitive(initial) {
   let opts = {
     enabled: false,
@@ -100,10 +101,26 @@ export function createSwingLabelsPrimitive(initial) {
   }
 
   function redraw() { if (requestUpdate) requestUpdate() }
+  const handed = {}
+  let handedPoints
 
   return {
     primitive,
-    setPoints(points) { opts.points = Array.isArray(points) ? points : []; redraw() },
-    setOptions(patch) { opts = { ...opts, ...patch }; redraw() },
+    setPoints(points) {
+      const next = Array.isArray(points) ? points : []
+      const snap = snapshotOf(next)
+      if (handedPoints !== undefined && sameSnapshot(handedPoints, snap)) return   // the same points: no frame (see setOptions)
+      handedPoints = snap
+      opts.points = next; redraw()
+    },
+    // ⚡ (2026-12-02, rig 46990435020) a patch that changes no option asks for no frame: the chart hands its options here
+    // on every pass, and `requestUpdate` invalidates the whole chart. Compared with a snapshot of what was last handed
+    // per key (chart/optionsCovered.js), so a caller that mutates its object in place is still seen.
+    setOptions(patch) {
+      const ks = Object.keys(patch || {})
+      if (ks.length && ks.every((k) => Object.prototype.hasOwnProperty.call(handed, k) && sameSnapshot(handed[k], snapshotOf(patch[k])))) return
+      for (const k of ks) handed[k] = snapshotOf(patch[k])
+      opts = { ...opts, ...patch }; redraw()
+    },
   }
 }

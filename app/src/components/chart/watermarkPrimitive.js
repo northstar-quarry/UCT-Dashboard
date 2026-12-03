@@ -5,6 +5,8 @@
 // Font size is a property of the line's ROLE, not its position. The ticker is the
 // big hero line; company/sector/industry/theme are the smaller supporting lines —
 // so deselecting the ticker must NOT promote the company name to the hero size.
+import { snapshotOf, sameSnapshot } from './optionsCovered'
+
 const ROLE_SIZE = { ticker: 54, company: 20, sector: 14, industry: 13, theme: 13 }
 // Rows each enabled ROLE reserves in the layout box, whether or not the current
 // ticker has that field. The company name gets two so a long one wraps instead of
@@ -193,6 +195,8 @@ export function wrapToRows(ctx, text, maxW, maxRows) {
 // opts: { lines:[{text,size,role}], fields, boxW, color, opacity, sizeScale, x, y }
 export function createWatermarkPrimitive(initial) {
   let opts = { lines: [], fields: null, boxW: DEFAULT_BOX_W, color: '#a8a290', opacity: 0.07, sizeScale: 1, weight: 700, x: 0.5, y: 0.5, padX: EDGE_PAD, padTop: 0, hardCenterXPx: null, align: 'center', custom: false, anchor: null, logoEnabled: false, logoImg: null, logoScale: 1, ...initial }
+  // the last value handed for each key, as a snapshot (see setOptions): a key never handed always applies
+  const handed = {}
   let lastRect = null            // {x,y,w,h} in pane media px from last draw
   let lastMediaSize = null       // {width,height} of pane 0 in CSS px from last draw
   // Pixel anchor for a hand-placed mark. `opts.anchor` (persisted with the position)
@@ -361,6 +365,11 @@ export function createWatermarkPrimitive(initial) {
   return {
     primitive,
     setOptions(patch) {
+      // ⚡ (2026-12-02, rig 46990435020) A PATCH THAT CHANGES NOTHING DRAWS NOTHING: every chart pass re-hands the whole
+      // option set, and each hand-over asked the library for a frame. Compared with snapshots of what was handed (plain
+      // data copied, so a caller that edits its array in place and hands it again still redraws), the rest by identity.
+      if (patch && Object.keys(patch).every((k) => Object.prototype.hasOwnProperty.call(handed, k) && sameSnapshot(handed[k], snapshotOf(patch[k])))) return
+      for (const k of Object.keys(patch || {})) handed[k] = snapshotOf(patch[k])
       // Only an actual MOVE re-anchors (see posDirty above).
       const moved = (patch.x != null && patch.x !== opts.x) || (patch.y != null && patch.y !== opts.y)
       const next = { ...opts, ...patch }

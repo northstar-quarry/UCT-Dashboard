@@ -159,18 +159,24 @@ export function sameTarget(a, b) {
   return !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf) && (a.ext ?? null) === (b.ext ?? null)
 }
 
-/** (lane C, plan 2.4; owner YES 2026-11-28) A THIRD LAYER per double-buffered widget (two hidden panes, +25-40 MB each at
- *  DPR 2) on a desktop of 8 GB or more (navigator.deviceMemory, which Chrome caps at 8; a browser that does not say keeps
- *  two layers; the touch tier never double-buffers at all). Off with localStorage `uct.thirdLayer` = '0'. Read once per
- *  page load. */
+/** (lane C, plan 2.4) A THIRD LAYER per double-buffered widget (two hidden panes, +25-40 MB each at DPR 2).
+ *  ⛔ (2026-12-03, owner ruling; flag A/B 47034949509 at 4x CPU: one hidden layer halved the canvases, 180 -> 90, 78 -> 31
+ *  MB, and the at-rest load, 121 -> 61 ms/s, and made timeframe presses faster) OFF BY DEFAULT on every device:
+ *  localStorage `uct.thirdLayer` = '1' turns it on for this browser (8 GB or more only, navigator.deviceMemory, as
+ *  before; the touch tier never double-buffers at all). Read once per page load. */
 export const THIRD_LAYER_KEY = 'uct.thirdLayer'
+export const THIRD_LAYER_DEFAULT = false
 let _third = null
 export function thirdLayerOn() {
   if (_third !== null) return _third
   if (!doubleBufferOn()) return (_third = false)
+  let opted = THIRD_LAYER_DEFAULT
   try {
-    if (typeof localStorage !== 'undefined' && localStorage.getItem(THIRD_LAYER_KEY) === '0') return (_third = false)
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(THIRD_LAYER_KEY) : null
+    if (v === '1') opted = true
+    else if (v === '0') opted = false
   } catch { /* storage refused: the default */ }
+  if (!opted) return (_third = false)
   let mem = null
   try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
   return (_third = Number.isFinite(mem) && mem >= 8)
