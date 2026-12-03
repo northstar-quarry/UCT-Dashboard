@@ -15,13 +15,14 @@
 //   S2 (red first, layer mode) back on the board that was left: its chart's layout holds the press
 //   S3 a hidden board's chart cannot reach the queue: a press there is refused (it writes through its gate, which is shut)
 //   S4 CONTROL: with no switch the press lands in the board it was made on, after the frame
-// (2026-12-03) the press's layout write is a TRANSITION, which a stream of urgent updates can keep from committing. With
-// React's startTransition held here (`knobs.holdTx`: the transition is queued and does not run):
+// (2026-12-03) the press's layout write is rendered in the press's IDLE SLOT (tfIdle.js), which can come up to 250 ms
+// later. With that slot held here (`knobs.holdIdle`: what waits in it does not run until the test says so):
 //   S20 (red first: a settle that does not render the written presses) a press written after its frame, a switch before
 //       its render: the arriving board's chart of the same id keeps its timeframe, the board that was left keeps the press
 //   S21 (red first: `layoutRef` taken from the render alone) an urgent write of the board between the press's write and
 //       its render, then the page goes away: what is saved holds the press
-//   S22 (red first: no backstop) a transition that never commits: the press is rendered and saved within the bound
+//   S22 (red first against a transition) the press, its write and its render start no transition (React renders every
+//       pending transition lane together: one would hold the double buffer's re-target commit)
 import { render, act, cleanup } from '@testing-library/react'
 import React from 'react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
@@ -29,11 +30,24 @@ import { MemoryRouter } from 'react-router-dom'
 
 const hosts = vi.hoisted(() => ({ ws: {}, renders: [] }))
 const namedSaves = vi.hoisted(() => [])
-const knobs = vi.hoisted(() => ({ refreshFails: false, paint: new Set(), docArmed: false, commitFails: false, holdTx: false, held: [] }))
-// (S20-S22) a transition that has not committed yet: held while `knobs.holdTx`, run by the test
+const knobs = vi.hoisted(() => ({ refreshFails: false, paint: new Set(), docArmed: false, commitFails: false, holdIdle: false, held: [], tx: 0 }))
+// (S20, S21) the press's idle slot, held while `knobs.holdIdle`, run by the test
+vi.mock('./tfIdle', async (importOriginal) => {
+  const orig = await importOriginal()
+  return {
+    ...orig,
+    afterIdle: (fn) => {
+      if (!knobs.holdIdle) return orig.afterIdle(fn)
+      const rec = { fn }
+      knobs.held.push(rec)
+      return () => { const i = knobs.held.indexOf(rec); if (i < 0) return false; knobs.held.splice(i, 1); return true }
+    },
+  }
+})
+// (S22) the transitions started
 vi.mock('react', async (importOriginal) => {
   const orig = await importOriginal()
-  const startTransition = (fn) => (knobs.holdTx ? void knobs.held.push(fn) : orig.startTransition(fn))
+  const startTransition = (fn) => { knobs.tx++; return orig.startTransition(fn) }
   return { ...orig, startTransition, default: { ...orig, startTransition } }
 })
 // (S14) the one-document board write, armed and failing on demand
@@ -154,8 +168,9 @@ beforeEach(() => {
   knobs.docArmed = false
   knobs.commitFails = false
   knobs.paint.clear()
-  knobs.holdTx = false
+  knobs.holdIdle = false
   knobs.held.length = 0
+  knobs.tx = 0
   try { localStorage.clear() } catch { /* */ }
   setPref.mockReset()
   setPref.mockImplementation((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
@@ -499,9 +514,10 @@ describe.each([['2', 'the layer keep-alive'], ['1', 'the activity keep-alive'], 
 })
 
 
-// (2026-12-03) the press's layout write is a transition: what may happen between that write and its render
-describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press whose transition has not committed (uct.boardKeepAlive=%s: %s)', (mode) => {
+// (2026-12-03) the press's layout write is rendered in an idle slot: what may happen between that write and its render
+describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press whose render waits for its idle slot (uct.boardKeepAlive=%s: %s)', (mode) => {
   const runPaint = async () => { await act(async () => { for (const rec of [...knobs.paint]) rec.run() }) }
+  const runIdle = async () => { await act(async () => { for (const rec of knobs.held.splice(0)) rec.fn() }) }
 
   test('S20 a switch before the press\'s render: the arriving board keeps its own timeframe, the board left keeps the press', async () => {
     mount(mode, { moved: true })
@@ -509,15 +525,15 @@ describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press
     await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
     setPref.mockClear()
     namedSaves.length = 0
-    knobs.holdTx = true
+    knobs.holdIdle = true
     await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
     await runPaint()
-    expect(knobs.held.length, 'SCENE: the press\'s write was not a held transition').toBeGreaterThan(0)
+    expect(knobs.held.length, 'SCENE: the press\'s render is not waiting for its idle slot').toBeGreaterThan(0)
     expect(shown('one')?.tf, 'SCENE: the press rendered before the switch').toBe('D')
     await go('Board Same')
-    // the transition commits after the switch (and any backstop has had its time)
-    knobs.holdTx = false
-    await act(async () => { for (const fn of knobs.held.splice(0)) fn() })
+    // the idle slot comes after the switch
+    knobs.holdIdle = false
+    await runIdle()
     await act(async () => { await new Promise((r) => setTimeout(r, 1300)) })
     expect(shown('same'), 'SCENE: the other board never came to the front').toBeTruthy()
     expect(shown('same').tf, 'a press written on one board landed in another board\'s chart of the same id').toBe('D')
@@ -535,10 +551,10 @@ describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press
     await settle()
     await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
     setPref.mockClear()
-    knobs.holdTx = true
+    knobs.holdIdle = true
     await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
     await runPaint()
-    expect(knobs.held.length, 'SCENE: the press\'s write was not a held transition').toBeGreaterThan(0)
+    expect(knobs.held.length, 'SCENE: the press\'s render is not waiting for its idle slot').toBeGreaterThan(0)
     // another option of the same chart, written from the options the board shows (still D)
     await act(async () => { hosts.write['chart-1']({ dock: 'x' }) })
     expect(shown('one')?.tf, 'SCENE: the urgent write rendered the press').toBe('D')
@@ -547,18 +563,15 @@ describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press
     expect(savedLayouts().at(-1), 'the page went away and what was saved lost the press').toMatchObject({ name: 'one', tf: 'W', dock: 'x' })
   })
 
-  test('S22 a transition that never commits: the press is rendered and saved within the bound', async () => {
+  test('S22 the press, its write and its render start no transition', async () => {
     mount(mode)
     await settle()
     await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
-    setPref.mockClear()
-    knobs.holdTx = true
+    const tx0 = knobs.tx
     await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
-    await runPaint()
-    expect(knobs.held.length, 'SCENE: the press\'s write was not a held transition').toBeGreaterThan(0)
-    await act(async () => { await new Promise((r) => setTimeout(r, 400)) })
-    expect(shown('one')?.tf, 'the press was never rendered while its transition was starved').toBe('W')
-    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
-    expect(savedLayouts().at(-1), 'and never saved').toMatchObject({ name: 'one', tf: 'W' })
+    await frames()
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    expect(shown('one')?.tf, 'NON-VACUITY: the press never rendered').toBe('W')
+    expect(knobs.tx - tx0, 'a timeframe press started a transition (it would join the double buffer\'s re-target)').toBe(0)
   })
 })

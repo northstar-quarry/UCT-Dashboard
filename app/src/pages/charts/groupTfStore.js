@@ -17,15 +17,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
 
-/**
- * ⭐ (2026-12-03, the timeframe press's after-paint task) THE LONGEST A TIMEFRAME READER WAITS FOR ITS TRANSITION. The
- * groups' timeframes reach the components whose render reads them as a TRANSITION (WorkspaceContext.useWorkspace): time-sliced,
- * and a key press pre-empts it. React expires a starved transition only after seconds, and during the session a stream
- * of updates (ticks, every frame) can keep pre-empting one whose render is longer than the gap between them. Past this
- * many ms the reader takes the value as an ordinary (default-lane) update: one render, never a key's task.
- */
-export const TF_READER_MAX_LAG_MS = 250
-
 const START_TFS = Object.freeze({ A: 'D', B: 'D', C: 'D', D: 'D' })
 
 export function createGroupTfStore({ defer = afterPaint } = {}) {

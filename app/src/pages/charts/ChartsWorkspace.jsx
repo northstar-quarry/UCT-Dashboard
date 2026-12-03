@@ -112,7 +112,8 @@ import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
 import { commitResizeBoxes } from './resizeCommit'
 import { createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
-import { createGroupTfStore, TF_READER_MAX_LAG_MS } from './groupTfStore'
+import { createGroupTfStore } from './groupTfStore'
+import { afterIdle } from './tfIdle'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
@@ -1229,10 +1230,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // Layout state — seed from prefs or default.
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
   const layoutRef = useRef(layout)
-  // ⛔ (2026-12-03) the timeframe presses written and not yet rendered stay in the ref through ANY render: their write is
-  // a transition, and a render of this board for anything else (an urgent update) shows the layout without them. The
+  // ⛔ (2026-12-03) the timeframe presses written and not yet rendered stay in the ref through ANY render: their render
+  // waits for an idle slot, and a render of this board for anything else meanwhile shows the layout without them. The
   // patch is idempotent, so once they are rendered this is `layout` itself.
-  const tfUnrenderedRef = useRef({ presses: [], timer: 0 })
+  const tfUnrenderedRef = useRef({ presses: [], cancel: null })
   layoutRef.current = tfUnrenderedRef.current.presses.length ? applyTfPresses(layout, tfUnrenderedRef.current.presses) : layout
   // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)
   const renderedLayoutRef = useRef(layout)
@@ -1277,8 +1278,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // what a layer hide resets that lives further down this component (set there: the active chart / watchlist refs)
   const onLayerHideRef = useRef(null)
   const tfPressQueueRef = useRef(null)   // tfPressQueue.js, made below (it needs scheduleSave)
-  // (tfUnrenderedRef, above: the presses written after their frame whose transition render has not committed yet, in
-  // order, and the backstop that renders them if a stream of updates keeps pre-empting it; tfPressWriteRef below)
+  // (tfUnrenderedRef, above: the presses written after their frame whose render has not committed yet, in order, and
+  // the idle slot that renders them; tfPressWriteRef below)
   // ⛔ (review of #3669, N1) only a chart that is IN this board's layout: the queue patches this layout by chart id, so
   // a press from anywhere else (a popped-out board owns its own widgets) is refused and written by its own host
   const pressChartTf = useCallback((chartId, key, base, tf) => {
@@ -1303,10 +1304,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const unrendered = layoutRef.current !== renderedLayoutRef.current
     if (!q?.pending() && !unrendered) return false
     let wrote = false
-    // (2026-12-03) a press written after its frame renders in a TRANSITION, which flushSync does not render: its presses
-    // are applied again in this synchronous render, BEFORE the waiting ones (each press stands on the one before it).
-    // The patch is idempotent (it applies only while the layout holds the press's base), so the transition, when it
-    // replays on top, changes nothing.
+    // (2026-12-03) a press written after its frame renders in an idle slot that has not come yet: its presses are
+    // applied in this synchronous render, BEFORE the waiting ones (each press stands on the one before it). The patch is
+    // idempotent (it applies only while the layout holds the press's base).
     const owed = tfUnrenderedRef.current.presses.slice()
     flushSync(() => {
       if (owed.length) setLayout(prev => applyTfPresses(prev, owed))
@@ -1315,7 +1315,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // ...rendered now: nothing is owed, and no backstop may write them later (into a board that replaced this one)
     const o = tfUnrenderedRef.current
     o.presses = []
-    if (o.timer) { clearTimeout(o.timer); o.timer = 0 }
+    if (o.cancel) { o.cancel(); o.cancel = null }
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
     return wrote || unrendered
   }, [])
@@ -2113,18 +2113,18 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       if (next !== prev && hydratedRef.current) scheduleSave(next)
       return next
     })
-    // ⭐⭐ (2026-12-03, the press's after-paint task: rig 47003790504) AS A TRANSITION. The chart already shows the
-    // press (usePressedTf); this render draws nothing new, so it is time-sliced and the next press pre-empts it, instead
-    // of the whole board rendering inside this timer. Until it commits `layoutRef` holds the press (above),
-    // settleTfPresses renders it synchronously before a board switch, a version or an apply, and usePressedTf keeps
-    // showing it. ⛔ A stream of updates can pre-empt a transition for seconds: past TF_READER_MAX_LAG_MS the presses
-    // still owed are written as an ordinary update (the transition, replayed on top, then changes nothing).
-    startTransition(() => { writeOwed(presses) })
-    if (owed.timer) clearTimeout(owed.timer)
-    owed.timer = setTimeout(() => {
-      owed.timer = 0
-      if (owed.presses.length) writeOwed(owed.presses.slice())
-    }, TF_READER_MAX_LAG_MS)
+    // ⭐⭐ (2026-12-03, the press's after-paint task: rig 47003790504) RENDERED IN THE PRESS'S IDLE SLOT (tfIdle.js),
+    // with the timeframe readers' updates, as one ordinary batch. The chart already shows the press (usePressedTf); this
+    // render draws nothing new, so it waits for the first idle period (250 ms at most) instead of rendering the whole
+    // board inside this timer. Until it commits `layoutRef` holds the press (above), settleTfPresses renders it
+    // synchronously before a board switch, a version or an apply, and usePressedTf keeps showing it.
+    // ⛔ Never a transition: it would join the double buffer's re-target and hold its commit (tfIdle.js).
+    if (!owed.cancel) {
+      owed.cancel = afterIdle(() => {
+        owed.cancel = null
+        if (owed.presses.length) writeOwed(owed.presses.slice())
+      })
+    }
     return true
   }
   // the layout that holds every written press has committed: nothing is owed
@@ -2132,10 +2132,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const owed = tfUnrenderedRef.current
     if (owed.presses.length && applyTfPresses(layout, owed.presses) === layout) {
       owed.presses = []
-      if (owed.timer) { clearTimeout(owed.timer); owed.timer = 0 }
+      if (owed.cancel) { owed.cancel(); owed.cancel = null }
     }
   }, [layout])
-  useEffect(() => () => { const owed = tfUnrenderedRef.current; if (owed.timer) clearTimeout(owed.timer) }, [])
+  useEffect(() => () => { const owed = tfUnrenderedRef.current; if (owed.cancel) { owed.cancel(); owed.cancel = null } }, [])
 
   // Flush any pending debounced save when leaving the page (SPA nav / unmount) so
   // the last arrangement is always what loads next time — no dependence on the
