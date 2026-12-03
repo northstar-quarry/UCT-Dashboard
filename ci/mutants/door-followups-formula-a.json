@@ -26,8 +26,8 @@
    "file": "api/services/door_member_spec.py",
    "from": "    r\"|\\bI(?:['’]ll|\\s+will|\\s+can)?\\s+\" + _SELF_VERB",
    "to": "    r\"|\\bNEVERMATCH(?:['’]ll|\\s+will|\\s+can)?\\s+\" + _SELF_VERB",
-   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_the_short_mirror_for_my_short\"",
-   "expectRed": "test_ITEM1_the_short_mirror_for_my_short"
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_other_side_watched\"",
+   "expectRed": "test_ITEM2_the_other_side_watched"
   },
   {
    "id": "FF-4",

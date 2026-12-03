@@ -134,6 +134,7 @@ def test_ITEM2_the_other_side_watched_by_the_member_himself_still_needs_myself()
     # only the older "... I <verb> myself" reading blanks a side watched (watch is no manage verb)
     assert spec.stop_side("a trailing stop for my longs, the short side I watch myself") == "long"
     assert spec.stop_side("a trailing stop for my longs, the short side I'll watch myself") == "long"
+    assert spec.stop_side("I watch the long side myself; a stop for my shorts") == "short"       # verb first
 
 
 @pytest.mark.parametrize("words", [
