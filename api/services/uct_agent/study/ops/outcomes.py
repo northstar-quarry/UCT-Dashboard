@@ -392,13 +392,16 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         return "ok", ex, _measure("return", price[e], p1)
 
     longest = max(hs, key=_span_years)
-    excluded = {"no_entry_price": 0, "entry_after_price_history": 0, "skipped_overlapping": 0}
+    excluded = {"no_entry_price": 0, "entry_after_price_history": 0, "skipped_overlapping": 0, "before_history": 0}
     used, overlapping, open_until = [], 0, None
     for r in at.rows:
         d = r.get("date")
         if not isinstance(d, str):
             continue
-        if d <= p_last and d not in idx:              # before the price history, or a day with no stored session
+        if cal and d < cal[0]:                        # before the price history (2026-12-03: counted apart)
+            excluded["before_history"] += 1
+            continue
+        if d <= p_last and d not in idx:              # a day with no stored session
             excluded["no_entry_price"] += 1
             continue
         e = entry_of(d) if d <= p_last else None
@@ -485,7 +488,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["incomplete_note"] = f"{h0['inc']} too recent to measure over {_words(hs[0])}"
     if h0["miss"]:
         counts["missing_note"] = f"{h0['miss']} have no stored close on the exit session"
-    ex_n = excluded["no_entry_price"] + excluded["entry_after_price_history"]
+    ex_n = excluded["no_entry_price"] + excluded["entry_after_price_history"] + excluded["before_history"]
     if ex_n:
         counts["excluded_note"] = f"{ex_n} qualifying day(s) have no entry close in the stored price history and are left out"
     if excluded["skipped_overlapping"]:
@@ -503,6 +506,10 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
             notes.append(counts[k])
     meta = SO._merge_meta(s, at)
     meta["baseline_values"] = baseline_values
+    # #3819's field: the coverage counts of the first horizon, integers (the wording is the presentation's)
+    meta["coverage"] = {"too_recent": h0["inc"] + excluded["entry_after_price_history"],
+                        "before_history": excluded["before_history"],
+                        "missing": h0["miss"] + excluded["no_entry_price"], "overlapping": overlapping}
     meta["horizons"] = [{"key": f"ret.{_code(h)}", "label": _words(h), "incomplete": p["inc"], "missing": p["miss"]}
                         for h, p in zip(hs, per_h)]
     return Result(Table(type="events", columns=cols, rows=rows, ordered=True, sources=s.sources | at.sources,
