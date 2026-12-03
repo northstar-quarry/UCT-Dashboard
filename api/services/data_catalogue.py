@@ -628,6 +628,10 @@ _NOT_A_THING = r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)(?<!
 #: keeps "where I should exit my position" out, so it carries no second guard.)
 _NOT_ADVICE = r"(?<!\bto\s)(?<!\bshould\s)(?<!\bwould\s)(?<!\bcould\s)(?<!\bI\s)"
 _FIRES = r"when\s+(?:it|the\s+alert|the\s+signal)\s+(?:fires|triggers)\b"
+#: (follow-up review of #3804, A1) a trade named as a thing DRAWN ("place the trade arrows on the chart"), not an order
+_NOT_A_MARK = r"(?!\s*(?:arrows?|markers?|labels?|signals?|zones?|lines?)\b)"
+#: (A3) Discord named as a LOOK ("in the discord colours", "a discord webhook style message"), not a destination
+_NOT_A_LOOK = r"(?!\s*[-\w]*\s*(?:style|theme|colou?rs?)\b)"
 #: (id, the words that ask for it, what the reply says is not done)
 IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
     ("text_or_call",
@@ -648,25 +652,39 @@ IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
      r"\bnumber\s+(?:in|on|from)\s+my\s+(?:\w+\s+)?(?:profile|account|settings)\b",
      "read your profile or contact details (nothing an indicator runs reads them, and your account holds no phone number)"),
     ("discord_post",
-     _NOT_A_THING + r"\b(?:send|post|push|ping|dm|message|forward|notify|alert|put|go)(?:s|ing)?"
+     _NOT_A_THING + r"\b(?:send|post|push|ping|dm|message|forward|notify|alert|put)(?:s|ing)?"
      r"(?:\s+(?:me|it|this|that|them|the\s+alerts?|an?\s+alerts?|alerts?))?\s+(?:to|in|on|into|via|through|over)\s+"
-     r"(?:my\s+|our\s+|the\s+)?discord\b|"
-     r"\b(?:my\s+|a\s+)?discord\s+(?:notifications?|pings?|dms?|webhooks?)\b",
+     r"(?:my\s+|our\s+|the\s+)?discord\b" + _NOT_A_LOOK + r"|"
+     # (A3) "go" only with the alert as its subject ("can it go to discord"): "go to the discord and copy the setup" and
+     # "when I go on discord" are the member going there
+     r"\b(?:it|this|that|they|alerts?|the\s+alerts?|the\s+signals?)\s+go(?:es)?\s+(?:to|in|on|into)\s+"
+     r"(?:my\s+|our\s+|the\s+)?discord\b" + _NOT_A_LOOK + r"|"
+     # (A3) the member's own notifications DESCRIBED ("my discord notifications are noisy") ask for nothing
+     r"\b(?:my\s+|a\s+)?discord\b" + _NOT_A_LOOK + r"\s+(?:notifications?|pings?|dms?|webhooks?)\b"
+     r"(?!\s+(?:are|is|were|was|keep|kept|get|gets|got|have|has|seem|seems|feel|feels)\b)",
      "post to Discord (a member's own alert sends no Discord message)"),
     ("place_order",
      r"\b(?:(?:place|submit|send|execute)(?:s|ing)?|put\s+in)\s+(?:an?\s+|the\s+|my\s+)?(?:real\s+|live\s+)?"
      r"(?:buy\s+|sell\s+|market\s+|limit\s+|stop\s+)?orders?\b(?!\s*(?:blocks?|flows?|books?|imbalances?|zones?|signals?|arrows?))|"
-     r"\bplac(?:e|es|ing)\s+(?:the|a|my)\s+trades?\b|"
+     r"\bplac(?:e|es|ing)\s+(?:the|a|my)\s+trades?\b" + _NOT_A_MARK + r"|"
      r"\b(?:buy|sell|short)\s+(?:it|them|shares|the\s+stock)\s+for\s+me\b|\bbuy\s+\d[\d,]*\s+shares\b|\bauto[\s-]?trad\w*|"
-     r"\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b|\bgo\s+(?:long|short)\s+automatically\b|"
-     r"\bautomatically\s+(?:buy|sell|short|go\s+long|go\s+short|exit|close)\b|"
-     r"(?<!\ba\s)(?<!\bthe\s)" + _NOT_ADVICE + r"\b(?:buy|sell|short)(?:\s+(?:it|them))?\s+" + _FIRES + r"|"
+     r"\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b" + _NOT_A_MARK + r"|\bgo\s+(?:long|short)\s+automatically\b|"
+     r"\bautomatically\s+(?:buy|sell|short|trade|go\s+long|go\s+short|exit|close)\b|"
+     # (A4) never the member describing themselves ("I trade it automatically")
+     r"(?<!\bI\s)(?<!\bwe\s)\btrad(?:e|es|ing)\s+(?:it|this|that|them)\s+automatically\b|"
+     r"(?<!\ba\s)(?<!\bthe\s)" + _NOT_ADVICE + r"\b(?:buy|sell|short)(?:\s+(?:it|them|shares|the\s+stock))?\s+"
+     + _FIRES + r"|"
      r"\b(?:exit|close|sell)\s+my\s+(?:position|shares|stock)\s+(?:for\s+me\b|automatically\b|in\s+my\s+"
-     r"account\b|" + _FIRES + r")",
+     r"account\b|" + _FIRES + r")|"
+     # (A2) "at the target" / "when it hits" say WHERE to exit, so this branch carries the advice guard: "where I should
+     # exit my position at the target" asks UCT for nothing
+     + _NOT_ADVICE + r"\b(?:exit|close|sell)\s+my\s+(?:position|shares|stock)\s+"
+     r"(?:at\s+(?:the\s+|my\s+|a\s+)?(?:target|stop|price)\b|when\s+it\s+hits\b)",
      "place an order or trade in a brokerage account (an indicator draws and alerts only)"),
     ("write_file",
      r"\b(?:write|save|log|dump|export|download)(?:s|ing)?\s+(?:the\s+|its\s+|each\s+|every\s+|all\s+)?(?:signals?|values?|"
-     r"alerts?|readings?|cross(?:es)?|crossovers?|levels|it|them|results?|data\s+points?)\s+(?:to|into|in|as)\s+"
+     r"alerts?(?:\s+history)?|history|"                                    # (A4) "save the alert history to a file"
+     r"readings?|cross(?:es)?|crossovers?|levels|it|them|results?|data\s+points?)\s+(?:to|into|in|as)\s+"
      r"(?:a\s+|an\s+|the\s+|my\s+)?(?:csv|excel|spreadsheet|text\s+file|json\s+file|txt\s+file|file)s?\b",
      "write indicator signals to a file (an indicator draws on the chart; a chart can be saved as a PNG from Share Chart)"),
 )

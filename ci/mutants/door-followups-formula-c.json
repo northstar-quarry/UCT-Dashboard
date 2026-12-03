@@ -1,12 +1,12 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(re-review of #3806, 2026-12-03) the Create Indicator door's formula-lane follow-ups, part 3: \"the previous one\" is a claim by default (H1), \"for my long\" with a short named after it is both sides (H2), only a count of changes asks for changes (M2), a chore the member hands over keeps its event (L1); and (delta check) \"the 3 most recent changes\" is a count of changes, a drawn box is no earlier value. Every rule, broken once, must turn its rail red (tests/test_door_followups_formula_dec3.py).",
+ "about": "(re-review of #3806, 2026-12-03) the Create Indicator door's formula-lane follow-ups, part 3: \"the previous one\" is a claim by default (H1), \"for my long\" with a short named after it is both sides (H2), only a count of changes asks for changes (M2), a chore the member hands over keeps its event (L1); and (delta check) \"the 3 most recent changes\" is a count of changes, a drawn box is no earlier value. Every rule, broken once, must turn its rail red (tests/test_door_followups_formula_dec3.py). (2026-12-03, coordinator's ruling on #3814: the per-side lookahead after \"for my long\" / \"for my short\" is replaced by one rule over the whole message; FF-40 now mutates that rule, FF-41 is retired.)",
  "mutants": [
   {
    "id": "FF-37",
    "mutant": "(H1) \"the previous one\" after words that name something is no claim",
    "file": "api/services/definition_conversation.py",
-   "from": "any(w not in _PRIOR_EMPTY_LEAD for w in words)",
+   "from": "any(w not in _PRIOR_NAMES_NOTHING for w in words)",
    "to": "False",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_the_previous_one\"",
    "expectRed": "test_ITEM3_CONTROL_the_previous_one"
@@ -31,19 +31,10 @@
   },
   {
    "id": "FF-40",
-   "mutant": "(H2) \"for my long\" fixes the side with a short named after it",
+   "mutant": "(H2) a side is fixed with the other side's word named after it (the one rule off)",
    "file": "api/services/door_member_spec.py",
-   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\bshorts?\\b)|",
-   "to": "(?=\\s*(?:[.,;:!?)]|$))|",
-   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
-   "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
-  },
-  {
-   "id": "FF-41",
-   "mutant": "(H2) \"for my short\" fixes the side with a long named after it",
-   "file": "api/services/door_member_spec.py",
-   "from": "(?=\\s*(?:[.,;:!?)]|$))(?![\\s\\S]*\\blongs?\\b)|",
-   "to": "(?=\\s*(?:[.,;:!?)]|$))|",
+   "from": "    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(\" \", text)):",
+   "to": "    if False:",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
    "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
   },

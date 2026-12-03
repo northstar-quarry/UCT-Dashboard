@@ -123,8 +123,8 @@
       "id": "AS-14",
       "mutant": "(M2) 'posted in the Discord' (the SOURCE) reads as a Discord post",
       "file": "api/services/data_catalogue.py",
-      "from": "forward|notify|alert|put|go)(?:s|ing)?\"",
-      "to": "forward|notify|alert|put|go)(?:s|ed|ing)?\"",
+      "from": "forward|notify|alert|put)(?:s|ing)?\"",
+      "to": "forward|notify|alert|put)(?:s|ed|ing)?\"",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_CONTROL_words\"",
       "expectRed": "test_CONTROL_words_that_ask_for_no_such_action"
     },
@@ -213,8 +213,8 @@
       "id": "AS-24",
       "mutant": "(re-review L) 'discord notifications' / 'a discord ping' are no longer read",
       "file": "api/services/data_catalogue.py",
-      "from": "r\"\\b(?:my\\s+|a\\s+)?discord\\s+(?:notifications?|pings?|dms?|webhooks?)\\b\",",
-      "to": "r\"(?!x)x\",",
+      "from": "     r\"\\b(?:my\\s+|a\\s+)?discord\\b\" + _NOT_A_LOOK + r\"\\s+(?:notifications?|pings?|dms?|webhooks?)\\b\"",
+      "to": "     r\"(?!x)x\"",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
       "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"
     },
@@ -231,7 +231,7 @@
       "id": "AS-26",
       "mutant": "(re-review L) 'put it in my discord' / 'can it go to discord' are no longer read",
       "file": "api/services/data_catalogue.py",
-      "from": "forward|notify|alert|put|go)",
+      "from": "forward|notify|alert|put)",
       "to": "forward|notify|alert)",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"THE_CLASS\"",
       "expectRed": "test_THE_CLASS_each_ask_names_its_one_action"

@@ -208,6 +208,10 @@ _LIST_ITEM_WORDS = 8
 #: a clause says the program draws something
 _DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
                         r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
+#: (follow-up review of #3799) where a PANE is, said by what the member sees: "You'll see RSI in a pane below", "it
+#: shows up in its own pane". For a pane claim only: "you'll see the histogram flip" reads no drawn histogram
+#: (re-review L2) never "to see": "To see it in its own pane, change pane to 'own'" is an instruction, no claim
+_PANE_SEEN = re.compile(r"(?<!\bto\s)\b(?:see|sees|seen|appears?|appearing|shows?\s+up|showing\s+up)\b", re.I)
 #: an offer, a condition or a denial in the clause before a claim
 _NOT_A_CLAIM = re.compile(
     r"\b(?:if|would|could|can|may|might|want|wish|like|ask|prefer|not|never|no|without|instead|rather|drag|move|"
@@ -307,11 +311,13 @@ def _list_head(sentence: str, at: int) -> Optional[int]:
     return None
 
 
-def _claimed(sentence: str, at: int, end: Optional[int] = None) -> bool:
-    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?"""
+def _claimed(sentence: str, at: int, end: Optional[int] = None, also: Optional[re.Pattern] = None) -> bool:
+    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?
+    ``also``: more verbs that say so for this keyword alone (`_PANE_SEEN` for a pane)."""
     before, whole = _clause(sentence, at)
     after = whole[len(before):]
-    drawn = bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))
+    drawn = (bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))
+             or (also is not None and bool(also.search(whole))))
     if not drawn:
         head = _list_head(sentence, at)                 # the verb of a comma list carries to each of its items
         if head is not None:
@@ -353,7 +359,7 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
     for start, end, sentence in sentences_of(reply):
         whys: List[str] = []
         own = _OWN_PANE_CLAIM.search(sentence)
-        if own and pane == "price" and _claimed(sentence, own.start()):
+        if own and pane == "price" and _claimed(sentence, own.start(), also=_PANE_SEEN):
             whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
         hist = _HISTOGRAM.search(sentence)
         if (hist and "histogram" not in types and "histogram" not in name
