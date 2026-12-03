@@ -273,6 +273,10 @@ export function registerHistoryCapability() {
     fastWhole: true,
     fastCorrect: false,
     // (a breadth-conditioned study is answered in fixed words — fastPath's `__say` — with no read and no model call)
+    // ⭐ 2026-12-02: those limits are THIS capability's, not UCT's. While UCT studies are armed (capabilities/study.js, the
+    // `study` domain gate) the manifest leaves these sentences out and the fixed words are never used: study.run can study
+    // breadth (and other datasets) around events, so the model decides (capabilities.js `yields`)
+    yields: { to: 'study', summary: ' Breadth / earnings-date studies: NOT available (hints).', hints: 'A study conditioned on MARKET BREADTH (thrusts, % above a moving average, NH/NL) or on EARNINGS DATES is NOT available: plan nothing and say so in one line, with no figure.' },
     fast: ({ raw }) => { const m = match(raw); return m ? (m.say ? { __say: m.say } : m.params) : null },
     answer: (_snap, args) => answerAfterEvent(args),
   })
