@@ -339,6 +339,9 @@ export function useBarSnapshotBars({
   // volume / indicators — runs on BASE changes only (closed rows, seal, identity, status). A
   // push frame / tick that moves only the developing bar (devRev) never re-renders the chart;
   // it is painted by the developing-bar channel below with series.update().
+  // ⛔ (#3753) A FIELD OF `snap` THIS HOOK RENDERS FROM MUST BE COMPARED by useBarSnapshot's sameNonBarFields
+  // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
+  // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
   const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
