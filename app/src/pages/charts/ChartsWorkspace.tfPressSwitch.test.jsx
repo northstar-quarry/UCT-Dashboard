@@ -19,6 +19,7 @@
 // later. With that slot held here (`knobs.holdIdle`: what waits in it does not run until the test says so):
 //   S20 (red first: a settle that does not render the written presses) a press written after its frame, a switch before
 //       its render: the arriving board's chart of the same id keeps its timeframe, the board that was left keeps the press
+//       (S20b, layer mode: and shows it again on the way back)
 //   S21 (red first: `layoutRef` taken from the render alone) an urgent write of the board between the press's write and
 //       its render, then the page goes away: what is saved holds the press
 //   S22 (red first against a transition) the press, its write and its render start no transition (React renders every
@@ -539,12 +540,29 @@ describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press
     expect(shown('same').tf, 'a press written on one board landed in another board\'s chart of the same id').toBe('D')
     expect(savedLayouts().filter((o) => o.name === 'same' && o.tf !== 'D'), 'and was saved there').toEqual([])
     expect(namedSaves.filter((r) => r.name === 'Board One').at(-1)?.layout.widgets[0].opts, 'the board that was left was saved without its press').toMatchObject({ name: 'one', tf: 'W' })
-    if (mode === '2') {
+  })
+
+  if (mode === '2') {
+    // (not `moved`: a moved board is not the saved arrangement, so its return mounts the template afresh, which this
+    // harness's layouts hook holds at D)
+    test('S20b a switch before the press's render, then back: the board that was left shows its press', async () => {
+      mount(mode)
+      await settle()
+      knobs.holdIdle = true
+      await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
+      await runPaint()
+      expect(knobs.held.length, 'SCENE: the press's render is not waiting for its idle slot').toBeGreaterThan(0)
+      expect(shown('one')?.tf, 'SCENE: the press rendered before the switch').toBe('D')
+      await go('Board Same')
+      knobs.holdIdle = false
+      await runIdle()
+      await frames()
+      expect(shown('same')?.tf, 'the press landed in the arriving board').toBe('D')
       await go('Board One')
       await frames()
       expect(shown('one')?.tf, 'back on the board that was left, its press is gone').toBe('W')
-    }
-  })
+    })
+  }
 
   test('S21 an urgent write of the board before the press\'s render, then the page goes away: the save holds the press', async () => {
     mount(mode)
