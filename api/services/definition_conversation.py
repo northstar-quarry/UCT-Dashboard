@@ -72,6 +72,7 @@ from api.services import named_indicators
 from api.services import trader_terms
 from api.services import house_terms
 from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
+from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -627,6 +628,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:stop-variant-dropped": (
         "the assistant built the standard trailing stop in place of the one you described, which starts or restarts "
         "on your event, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-02, hidden set H05) `check_stop_side`: a one-sided stop built as the flip stop
+    "envelope:stop-flips-side": (
+        "the assistant built a stop that flips to the other side of price, and you asked for a stop for one side "
+        "only, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02 final sweep, T218) `check_unit_scales`: economic reads in different units
     "envelope:unit-scale": (
         "the assistant added or subtracted economic figures kept in different units (millions and single dollars), "
@@ -635,6 +640,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:house-rule-dropped": (
         "the assistant changed a number of the published rule you named, which UCT builds as written, so nothing was "
         "offered to apply"),
+    # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
+    "envelope:house-rule-added": (
+        "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
     "envelope:rolling-base": (
         "the assistant measured each bar from a different starting bar instead of one common start, so nothing was "
         "offered to apply"),
@@ -1435,6 +1443,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "vwma, roc, mom, kcUpper / kcMiddle / kcLower, bbUpper / bbMiddle / bbLower may be called in any tree (their lengths are "
     "whole-number literals; `capabilities.formulaFunctions` lists them). "
     + SHORTHAND_RULE + DOABLE_PART_RULE +
+    door_member_spec.SPEC_WINS_RULE +
     "A number the "
     "MEMBER sets (account size, risk %, entry, stop): declare it as an input (create `inputs`, "
     "or set_input) and read it in a tree as a series named by its key. NEVER invent the member's "
@@ -1480,7 +1489,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "3: supertrend(3, 10). A window is always a literal whole number, never a computed one "
     "(\"since it was last hit\" is not a window). A stop or level that only ever moves ONE way, "
     "when the member asks for exactly that (a stop that \"only rises\" under price, or \"never "
-    "falls\"), is a RUNNING VALUE: write it with accum, below. Any other TRAILING STOP RESETS: it "
+    "falls\"), is a RUNNING VALUE: write it with accum, below. " + door_member_spec.ONE_SIDED_STOP_RULE +
+    "Any other TRAILING STOP RESETS: it "
     "tightens while the close stays on its side and FLIPS to the other side of price when a close "
     "crosses it, so it is never left above price after a breakdown. Write it as UCT's ATR "
     "Trailing Stop, {atr_trailing_stop} (the member's multiple and ATR length), or as SuperTrend "
@@ -2779,10 +2789,31 @@ def check_stop_resets(envelope: Mapping[str, Any], message: Any = None, chart: A
             if variant or not _resets_on_self(body):
                 raise _Refused("envelope:stop-no-reset",
                                _variant_stop_repair(where, event, own, chart) if variant else
-                               _standard_stop_repair(where))
+                               _standard_stop_repair(where, message))
 
 
-def _standard_stop_repair(where: str) -> str:
+def check_stop_side(envelope: Mapping[str, Any], message: Any = None) -> None:
+    """⭐⭐ (2026-12-02, hidden set H05) A STOP FOR ONE SIDE STAYS ON IT. A member who fixes the side ("for longs",
+    "never moves down"; the short mirror: `door_member_spec.stop_side`) gets a stop that never ratchets the other way
+    and is never put on the other side of price (`door_member_spec.flip_reason`); UCT's ATR Trailing Stop, built in
+    its place, does both after a close through it. A HARD gate: the shape of the tree breaks the member's stated
+    constraint, and the one-sided stop is always buildable. A member who asks for the flip is never held to a side."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    side = door_member_spec.stop_side(message)
+    if side is None:
+        return
+    for where, tree in _trees_of(envelope):
+        why = door_member_spec.flip_reason(tree, side)
+        if why:
+            raise _Refused("envelope:stop-flips-side", door_member_spec.one_sided_stop_repair(where, side, message, why))
+
+
+def _standard_stop_repair(where: str, message: Any = None) -> str:
+    side = door_member_spec.stop_side(message)
+    if side:                                       # (H05) a one-sided stop's repair is never the flip stop
+        return door_member_spec.one_sided_stop_repair(
+            where, side, message, "nothing in this stop restarts it after a close through it")
     stop = named_indicators.entry(ATR_STOP_ENTRY)
     text = named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop))
     return (f"{where}: the running value only ever ratchets (max or min of itself and a distance from price) and "
@@ -3895,6 +3926,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
             continue
         trees = _term_trees(envelope, hit, message, tf)
         dropped = trader_terms.dropped_numbers(t, trees, tf) if trees else []
+        dropped = door_member_spec.held_numbers(t, dropped, message, tf)   # (H40) the member's own list is theirs
         if dropped:
             said = ", ".join(named_indicators.number_text(v) for v in dropped)
             refused = _Refused(
@@ -3912,6 +3944,36 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
             raise refused
 
 
+def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = None) -> None:
+    """⭐⭐ (2026-12-02, hidden set H40) THE MEMBER'S LIST OF RULES IS BUILT AS LISTED. A member who LISTS the rules of a
+    published house term (`door_member_spec.own_list`) gets those rules: a && part of the build holding a number of the
+    house rule their words never write (`door_member_spec.house_extras`) is refused, and the repair is to drop it and
+    offer it in `reply`. A WORDING gate (it reads the member's words about their list): on the last attempt the extra
+    is taken out of the tree and offered in a note (`fail_soft`). "Use UCT's trend template", or "the full template",
+    is no list of the member's: the house rule is built whole (`check_house_rules`)."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    tf = _chart_tf(chart)
+    for term_hit in trader_terms.found(message):
+        hit, t = term_hit, term_hit["term"]
+        extras = door_member_spec.house_extras(t, _term_trees(envelope, hit, message, tf), message, tf)
+        if not extras:
+            continue
+        said = "; ".join(dc.formula_for(p) for p in extras)
+        refused = _Refused(
+            "envelope:house-rule-added",
+            f"the member listed {door_member_spec.listed_rules(message)} rules for {hit['wrote']!r} and this change adds "
+            f"{said}, a rule of UCT's published {hit['wrote']} that they did not list. Build exactly the rules they "
+            f"listed: drop it, and OFFER it in `reply` (\"UCT's {hit['wrote']} also uses {said}; say if you want it "
+            "added\"), never build it in.",
+            soft={"note": f"You listed your own rules, so only those are built. UCT's {hit['wrote']} also uses {said}; "
+                          "say if you want it added.",
+                  "mend": lambda answer, cut=extras: door_member_spec.without_parts(answer, cut)})
+        if _soft_refusal(refused):
+            continue
+        raise refused
+
+
 #: ⭐⭐ (re-review of 2026-12-02, coordinator's ruling) THE WORDING GATES FAIL SOFT. Each round of rules over the
 #: model's or the member's WORDING (the stop's event, the house rule a term names, a first-bar claim, a reply that
 #: disowns) refused something new. They may still refuse attempts 1..n-1 to get a repair; on the LAST attempt they never
@@ -3919,6 +3981,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
+                                               "house-rule-added",
                                                "reply-disowns", "no-data-build", "ttm-quarter"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
@@ -3940,11 +4003,15 @@ def _cut_said(text: Any, cut: List[str]) -> Any:
 
 def _degrade(envelope: Mapping[str, Any], soft: Mapping[str, Any]) -> Tuple[Dict[str, Any], bool]:
     """``(envelope, changed)``: the patch with ``soft['cut']`` taken out of its reply and its assumptions (an assumption
-    left empty is dropped). The ops are untouched."""
+    left empty is dropped). The ops are untouched, unless the gate hands a ``mend`` (H40: a house rule the member did
+    not list is taken out of the tree)."""
+    base = dict(envelope)
+    if callable(soft.get("mend")):
+        base = dict(soft["mend"](base))
     cut = [c for c in soft.get("cut") or [] if isinstance(c, str) and c.strip()]
     if not cut:
-        return dict(envelope), False
-    out = dict(envelope)
+        return base, base != dict(envelope)
+    out = base
     if isinstance(out.get("reply"), str):
         out["reply"] = _cut_said(out["reply"], cut)
         if not out["reply"].strip() and str(envelope.get("reply") or "").strip():
@@ -4069,6 +4136,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
               (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
+              (check_stop_side, message), (check_house_extras, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message)]
     out = dict(envelope)
@@ -10874,6 +10942,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     understanding, lengths_read = lengths_over_a_name(understanding, plain)
     # ⭐⭐ (2026-12-02, capability sweep T014) "inverse fisher transform" is not the Fisher Transform
     understanding, modified = modified_names(understanding, plain)
+    # ⭐⭐ (2026-12-02, H05) a named checked formula the member's own constraint breaks (a flip stop asked "for longs")
+    understanding, constrained = door_member_spec.constrained_names(understanding, plain)
     named, unchecked = named_in(understanding.get("terms"))
     # ⭐⭐ (2026-12-01, capability sweep S049) a held name UCT reads as one of its checked formulas (`checked_as`)
     # (a member who describes their own rule beside the name gets exactly that, as before: `own_words`)
@@ -10936,6 +11006,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
     if modified:
         notes["modified_names"] = [{"wrote": m["wrote"], "not": m["name"], "rule": MODIFIED_NAME_RULE} for m in modified]
+    if constrained:
+        notes["constrained_names"] = door_member_spec.constrained_notes(constrained)
     if typos:
         notes["misspelt_names"] = [{"wrote": t["wrote"], "read_as": (named_indicators.entry(t["id"]) or {}).get("name")}
                                    for t in typos]
