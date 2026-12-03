@@ -220,12 +220,12 @@
     },
     {
       "id": "OU-25",
-      "mutant": "F4: an unreadable drawn value on the price pane passes",
+      "mutant": "F4: an unreadable drawn value on the price pane passes (railed on values that stay unreadable after N2's helper read-through: an array element, destructuring, a computed id)",
       "file": "api/services/own_data_units.py",
       "from": "            if strict and kind[0] != OWN and not all(_resolved(t, env) for t in trees):\n",
       "to": "            if False:\n",
-      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"an_arrow_helper or an_array_element or destructuring or a_computed_id\"",
-      "expectRed": "an_arrow_helper"
+      "rail": "python -m pytest tests/test_own_data_units.py -q -p no:cacheprovider -k \"an_array_element or destructuring or a_computed_id\"",
+      "expectRed": "an_array_element"
     },
     {
       "id": "OU-26",
