@@ -1472,11 +1472,18 @@ export async function runActs(ctx) {
           if (from != null && (lab === from || lab === from + 'm')) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           const n0 = await run(dbN).catch(() => null)
           const pT0 = await run('performance.now()').catch(() => null)
+          // (2026-12-03, the lead: classify the tf tail) where the press's bars came from: the tf-edge counters (current = no hold,
+          // closed/live = released by proof, asked = held for the server's answer) and the hold-bound count, before and after
+          const edge0 = await run(`(()=>{const e=window.__uctTfEdge||{};const h=window.__uctTfHold||{};return {e:{...e},hb:h.bound||0}})()`).catch(() => null)
           const C = await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
           // (2026-12-03, the layer-flag A/B) the chart passes this press caused (lib paintLog: window.__uctPaints, one per updateChart)
           const paints = pT0 == null ? null : await run(`(()=>{const L=window.__uctPaints||[];return L.filter((p)=>p.at>=${Math.floor(pT0)}).map((p)=>[p.at-${Math.floor(pT0)},p.sym,p.tf,p.mode,p.bars])})()`).catch(() => null)
           const d = n0 == null ? null : await run(`(()=>{const s=window.__uctDoubleBuffer;if(!s)return null;const n=s.flips+s.switches-${n0};return n>0?JSON.parse(JSON.stringify(s.log.slice(-Math.min(n,s.log.length)))):[]})()`).catch(() => null)
-          scTfDb.push({ k: C && C.k, pin, lab, r, from, d, paints })
+          // the press's own requests (resource timing since the press): [start after press, duration, bytes on the wire, path]
+          const net = pT0 == null ? null : await run(`(()=>{const t0=${pT0};return performance.getEntriesByType('resource').filter((e)=>e.startTime>=t0&&e.name.includes('/api/')).map((e)=>{let u;try{u=new URL(e.name)}catch(x){u={pathname:e.name,search:''}}return [Math.round(e.startTime-t0),Math.round(e.duration),e.transferSize,(u.pathname+u.search).slice(0,120)]}).slice(0,40)})()`).catch(() => null)
+          const edge1 = edge0 == null ? null : await run(`(()=>{const e=window.__uctTfEdge||{};const h=window.__uctTfHold||{};return {e:{...e},hb:h.bound||0,last:(h.last||[]).slice(-2)}})()`).catch(() => null)
+          const edge = edge0 && edge1 ? { d: Object.fromEntries(Object.keys(edge1.e).map((x) => [x, (edge1.e[x] || 0) - (edge0.e[x] || 0)]).filter(([, v]) => v)), hold: edge1.hb - edge0.hb, last: edge1.hb > edge0.hb ? edge1.last : undefined } : null
+          scTfDb.push({ k: C && C.k, pin, lab, r, from, d, paints, net, edge })
         }
       }
       }
