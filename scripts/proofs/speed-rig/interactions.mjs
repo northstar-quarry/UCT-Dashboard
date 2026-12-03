@@ -1342,7 +1342,7 @@ export async function runActs(ctx) {
         if(a.kind==='text'){const inp=[...document.querySelectorAll('[role="dialog"] input')].find(vis);return !!inp&&String(inp.value||'').toUpperCase()===a.text}
         return false};
       const ch=new MessageChannel();ch.port1.onmessage=()=>{const C=S.cur;if(!C||C.hit!=null||C.t0==null||!C.want)return;let ok=false;try{ok=S.ok(C)}catch(e){}if(ok)C.hit=Math.round(performance.now()*10)/10};
-      let last=0;const loop=(t)=>{if(S.frames.length<120000&&last)S.frames.push([Math.round(t*10)/10,Math.round((t-last)*10)/10]);last=t;const C=S.cur;if(C&&C.hit==null&&C.t0!=null&&C.want)ch.port2.postMessage(0);requestAnimationFrame(loop)};requestAnimationFrame(loop);
+      let last=0;const loop=(t)=>{if(S.paused){last=0;S.looping=false;return}if(S.frames.length<120000&&last)S.frames.push([Math.round(t*10)/10,Math.round((t-last)*10)/10]);last=t;const C=S.cur;if(C&&C.hit==null&&C.t0!=null&&C.want)ch.port2.postMessage(0);requestAnimationFrame(loop)};S.loop=loop;S.looping=true;requestAnimationFrame(loop);
       S.arm=(k,cls,want,cont)=>{S.cur={k,cls,want:want||null,cont:!!cont,t0:null,hit:null,armed:Math.round(performance.now()*10)/10};if(want&&want.kind==='sym')S.cur.ids=S.chartIds();return true};
       S.close=()=>{const C=S.cur;if(C){C.end=Math.round(performance.now()*10)/10;S.rec.push(C)}S.cur=null;return C};
       return true})()`
@@ -1469,9 +1469,12 @@ export async function runActs(ctx) {
           if (!item) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           if (from != null && (lab === from || lab === from + 'm')) { await key('Escape', 'Escape', 27); await sleep(300); continue }
           const n0 = await run(dbN).catch(() => null)
+          const pT0 = await run('performance.now()').catch(() => null)
           const C = await one(`tf: ${lab}`, { kind: 'tf', from }, () => clickAt(item.x, item.y), 5000); await sleep(400)
+          // (2026-12-03, the layer-flag A/B) the chart passes this press caused (lib paintLog: window.__uctPaints, one per updateChart)
+          const paints = pT0 == null ? null : await run(`(()=>{const L=window.__uctPaints||[];return L.filter((p)=>p.at>=${Math.floor(pT0)}).map((p)=>[p.at-${Math.floor(pT0)},p.sym,p.tf,p.mode,p.bars])})()`).catch(() => null)
           const d = n0 == null ? null : await run(`(()=>{const s=window.__uctDoubleBuffer;if(!s)return null;const n=s.flips+s.switches-${n0};return n>0?JSON.parse(JSON.stringify(s.log.slice(-Math.min(n,s.log.length)))):[]})()`).catch(() => null)
-          scTfDb.push({ k: C && C.k, pin, lab, r, from, d })
+          scTfDb.push({ k: C && C.k, pin, lab, r, from, d, paints })
         }
       }
       }
@@ -1511,6 +1514,32 @@ export async function runActs(ctx) {
           ...(restInv ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])])
         await sleep(Number(REST_TRACE[0]))
         await traceStop('rest')
+      }
+      // --score-rest-plain=ms (2026-12-03, the lead: the layer-flag A/B's rest lane) the board AT REST with NO rig frame loop:
+      // the rest trace of run 47028119896 showed the sweep's own frame recorder (S.loop, a perpetual requestAnimationFrame)
+      // keeps a frame every vsync at rest, each committing ~24 canvases (Canvas2DResourceProvider::ProduceCanvasResource,
+      // 249 ms/s at 4x). Here the recorder is PAUSED, then the renderer's own task clocks (CDP Performance.getMetrics:
+      // TaskDuration, ScriptDuration, LayoutDuration, RecalcStyleDuration) are read across the window, then 10 s more with the
+      // recorder running (what the rig itself adds), with the canvas census and the measurement keys as this page holds them
+      const REST_PLAIN = Number(arg('score-rest-plain', '0'))
+      if (REST_PLAIN > 0) {
+        try {
+          await c.send('Performance.enable').catch(() => {})
+          const met = async () => { const m = await c.send('Performance.getMetrics').catch(() => ({ metrics: [] })); const o = {}; for (const x of m.metrics || []) o[x.name] = x.value; return o }
+          const win = async (ms) => {
+            const m0 = await met(); const t0 = Date.now(); await sleep(ms); const m1 = await met(); const s = (Date.now() - t0) / 1000
+            const d = (k) => m1[k] != null && m0[k] != null ? Math.round((m1[k] - m0[k]) * 1000 / s * 10) / 10 : null
+            return { s: Math.round(s * 10) / 10, taskMsPerS: d('TaskDuration'), scriptMsPerS: d('ScriptDuration'), layoutMsPerS: d('LayoutDuration'), styleMsPerS: d('RecalcStyleDuration'), layoutsPerS: m1.LayoutCount != null ? Math.round((m1.LayoutCount - m0.LayoutCount) / s * 10) / 10 : null, stylesPerS: m1.RecalcStyleCount != null ? Math.round((m1.RecalcStyleCount - m0.RecalcStyleCount) / s * 10) / 10 : null }
+          }
+          await sleep(2000)
+          await run(`(()=>{window.__sc.paused=true;return true})()`); await sleep(500)
+          const quiet = await win(REST_PLAIN)
+          await run(`(()=>{const S=window.__sc;S.paused=false;if(!S.looping){S.looping=true;requestAnimationFrame(S.loop)}return true})()`); await sleep(500)
+          const looped = await win(10000)
+          const canvas = await run(`(()=>{let n=0,hn=0,vis=0;for(const x of document.querySelectorAll('canvas')){n++;if(window.__inHidden&&__inHidden(x))hn++;else{const r=x.getBoundingClientRect();if(r.width>0&&r.height>0)vis++}}return {n,hidden:hn,visible:vis}})()`).catch(() => null)
+          const keys = await run(`(()=>{const o={};for(const k of ['uct.thirdLayer','uct.boardKeepAlive.k','uct.boardKeepAlive','uct.fourthLayer']){try{o[k]=localStorage.getItem(k)}catch(e){o[k]='unreadable'}}return o})()`).catch(() => null)
+          out.acts.restPlain = { ms: REST_PLAIN, quiet, looped, canvas, keys }
+        } catch (e) { out.acts.restPlain = { error: String(e && e.message || e).slice(0, 160) } }
       }
       // 5) CROSSHAIR hover (every pointermove: input -> next paint), both charts
       const sweep = async (p, ms) => { if (!p) return; const steps = Math.round(ms / 16); for (let q = 0; q <= steps; q++) { await mouse('mouseMoved', p.x + 10 + (p.w - 20) * (q / steps), p.y + p.h * (0.35 + 0.3 * Math.sin(q / 9))); await sleep(16) } }
