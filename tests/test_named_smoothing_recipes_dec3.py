@@ -205,8 +205,12 @@ def test_every_library_entry_built_whole_passes_the_yes_no_gate():
 
 #: each request names one checked entry AND changes one component of it: (words, entry, the component)
 VARIANTS = [
-    ("williams alligator using EMA instead of SMMA", "williams_alligator", {"kind": {"from": "rma", "to": "ema"}}),
-    ("gator oscillator using sma", "gator_oscillator", {"kind": {"from": "rma", "to": "sma"}}),
+    ("alligator but with EMAs", "williams_alligator",
+     {"kind": {"from": "rma", "to": "ema", "settings": ["jaw_length", "teeth_length", "lips_length"]}}),
+    ("williams alligator using EMA instead of SMMA", "williams_alligator",
+     {"kind": {"from": "rma", "to": "ema", "settings": ["jaw_length", "teeth_length", "lips_length"]}}),
+    ("gator oscillator using sma", "gator_oscillator",
+     {"kind": {"from": "rma", "to": "sma", "settings": ["jaw_length", "teeth_length", "lips_length"]}}),
     ("ehlers super smoother of hl2 period 10", "super_smoother", {"source": {"from": "close", "to": "hl2"}}),
     ("elder impulse system using sma 13", "elder_impulse_system", {"kind": {"from": "ema", "to": "sma", "length": 13}}),
     ("market facilitation index times 100000", "market_facilitation_index", {"scale": 100000}),
@@ -221,7 +225,7 @@ def _whole(e):
     return [{"key": o["key"], "label": o["label"], "tree": o["tree"]} for o in e["outputs"]]
 
 
-@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[f"{v[1]}-{i}" for i, v in enumerate(VARIANTS)])
 def test_VARIANT_the_words_reach_the_members_variant_of_the_entry(conv, words, entry_id, spec):
     r = conv.understand_turn(words, CHART)
     assert r["refusal"] is None and [e["id"] for e in r["named"]] == [entry_id], r
@@ -234,7 +238,7 @@ def test_VARIANT_the_words_reach_the_members_variant_of_the_entry(conv, words, e
     assert [o["tree"] for o in term["outputs"]] == [o["tree"] for o in v["outputs"]]
 
 
-@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[f"{v[1]}-{i}" for i, v in enumerate(VARIANTS)])
 def test_VARIANT_is_accepted_and_said_as_the_members_own_never_as_uct_checked(conv, words, entry_id, spec):
     r = conv.understand_turn(words, CHART)
     (v,) = r["named"]
@@ -246,14 +250,16 @@ def test_VARIANT_is_accepted_and_said_as_the_members_own_never_as_uct_checked(co
                for n in notes)
 
 
-@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
-def test_VARIANT_the_checked_formula_in_its_place_is_refused(conv, words, entry_id, spec):
-    """The member asked for their variant: UCT's checked formula built in its place is not what they asked."""
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[f"{v[1]}-{i}" for i, v in enumerate(VARIANTS)])
+def test_VARIANT_ALLOWS_never_demands_the_checked_formula_still_passes_and_is_said_as_checked(conv, words, entry_id, spec):
+    """(re-review of #3817) A variant read from the words ALLOWS the variant build; UCT's checked formula always passes
+    too, and is then said as UCT's checked formula (the variant's name and note only for a build that differs)."""
     r = conv.understand_turn(words, CHART)
     e = ni.entry(entry_id)
-    with pytest.raises(conv._Refused) as caught:
-        conv.check_named(patch(create(_whole(e), placement=_placement(e))), None, r["named"])
-    assert caught.value.gate == conv.NAMED_GATE
+    built = patch(create(_whole(e), placement=_placement(e)))
+    conv.check_named(built, None, r["named"])
+    notes = conv.named_notes(built, None, r["named"])
+    assert notes and all(n["text"].startswith("Built to UCT's checked formula") for n in notes), notes
 
 
 def test_VARIANT_a_change_the_member_did_not_ask_for_is_still_refused(conv):
@@ -265,18 +271,38 @@ def test_VARIANT_a_change_the_member_did_not_ask_for_is_still_refused(conv):
     with pytest.raises(conv._Refused) as caught:
         conv.check_named(patch(create(off)), None, r["named"])
     assert caught.value.gate == conv.NAMED_GATE and "ema((high + low) / 2" in caught.value.detail
+    assert "UCT's checked formula for Williams Alligator is accepted as well" in caught.value.detail
 
 
-@pytest.mark.parametrize("words", [
+#: (re-review of #3817, V1-V5) ordinary words that are NO variant: under each, the checked build passes
+NOT_VARIANTS = [
     "add the williams alligator",                        # no component named: UCT's checked formula, exactly
     "awesome oscillator with ema 9 signal",              # an average the member ADDS beside it is no variant
     "awesome oscillator with an ema signal line",
+    "williams alligator with an ema signal line",        # (one average role: without the signal rule, a variant)
     "elder impulse system using sma 50",                 # a length none of its averages has changes nothing
-])
-def test_CONTROL_words_that_change_no_component_leave_the_checked_entry(conv, words):
+    "chandelier exit 22 x 3",                            # V1: "A x B" is two settings, never a scale
+    "atr trailing stop 14 x 2",
+    "squeeze momentum 20 x 2",
+    "alligator 13 x 8, 8 x 5, 5 x 3",
+    "chandelier exit with atr 22 times 3",               # V1: "times" not beside the name (and a multiplier setting)
+    "williams alligator, alert me on close",             # V2: an alert on the close is no source
+    "alligator on the high timeframe",                   # V2: a timeframe word is no source
+    "add the alligator on the 4h chart from the open",
+    "stochastic rsi on the 1h from the open",
+    "elder impulse with simple settings",                # V3: "simple" names an average only before one
+    "add the alligator with weighted colors",
+    "alligator with an ema 13 on the chart",             # V4: an average added on the chart
+]
+
+
+@pytest.mark.parametrize("words", NOT_VARIANTS)
+def test_CONTROL_words_that_change_no_component_leave_the_checked_entry_and_it_passes(conv, words):
     r = conv.understand_turn(words, CHART)
     assert r["refusal"] is None and r["named"] and not any(e.get("variant") for e in r["named"]), r
     assert "variants" not in r
+    for e in r["named"]:
+        conv.check_named(patch(create(_whole(e), placement=_placement(e))), None, [e])
 
 
 def test_CONTROL_impulse_macd_is_not_the_elder_impulse_system(conv):
@@ -284,7 +310,7 @@ def test_CONTROL_impulse_macd_is_not_the_elder_impulse_system(conv):
     assert "elder_impulse_system" not in [e["id"] for e in r.get("named") or []]
 
 
-@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[v[1] for v in VARIANTS])
+@pytest.mark.parametrize("words,entry_id,spec", VARIANTS, ids=[f"{v[1]}-{i}" for i, v in enumerate(VARIANTS)])
 def test_AT_THE_DOOR_the_variant_is_built_in_one_call(conv, clean_env, model, words, entry_id, spec):
     v = door_member_spec.variant_entry(ni.entry(entry_id), spec)
     client = model([emits(env(0, [create(_whole(v), placement=_placement(v), name=v["name"])],

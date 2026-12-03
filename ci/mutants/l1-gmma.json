@@ -150,8 +150,8 @@
    "id": "GM-17",
    "mutant": "the door binds the ribbon by plain order again, ignoring which lines were chosen, so the note sits on an extra EMA before the twelve (re-review of #3677: the assertion that replaced the vacuous '200 not in the text')",
    "file": "api/services/definition_conversation.py",
-   "from": "        ribbons[e[\"id\"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs, names))",
-   "to": "        ribbons[e[\"id\"]] = (reads, [k for k in named_indicators.ribbon_lines(reads, e, inputs, names) if k] + [None] * len(reads))",
+   "from": "        ribbons[e[\"id\"] + (\"|variant\" if e.get(\"variant\") else \"\")] = (reads, named_indicators.ribbon_lines(reads, e, inputs, names))",
+   "to": "        ribbons[e[\"id\"] + (\"|variant\" if e.get(\"variant\") else \"\")] = (reads, [k for k in named_indicators.ribbon_lines(reads, e, inputs, names) if k] + [None] * len(reads))",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_gmma_l1.py",
    "expectRed": "'output': 'extra'"
   },

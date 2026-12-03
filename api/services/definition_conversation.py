@@ -8825,8 +8825,11 @@ def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
     inputs = sorted(declared_inputs(envelope, view))
     existing = _view_trees(view)
     for e in named:
-        if (named_indicators.held([r for t in trees for r in named_readings(t)], e, inputs)   # as written, or as house
-                or named_indicators.held([r for t in existing for r in named_readings(t)], e, inputs)):
+        # ⭐⭐ (re-review of #3817) A VARIANT ALLOWS ITS BUILD, NEVER DEMANDS IT: the checked formula always passes,
+        # whatever the words were read as, so a misread variant costs nothing (`named_alternatives`)
+        if any(named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)   # as written, or as house
+               or named_indicators.held([r for t in existing for r in named_readings(t)], x, inputs)
+               for x in named_alternatives(e)):
             continue
         at = named_indicators.defaults(e)
         formulas = "; ".join(f"{o['key']} = {named_indicators.formula_at(o['formula'], at)}" for o in e["outputs"])
@@ -8840,9 +8843,19 @@ def check_named(envelope: Mapping[str, Any], view: Any, named: Any) -> None:
             f"({formulas}). Only these numbers may differ, and only to the member's own: {numbers}. "
             "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or offset "
             "(the engine already leaves the warm-up blank). "
-            "If the member wants something this formula cannot be, emit no ops and say so in `note`.",
+            "If the member wants something this formula cannot be, emit no ops and say so in `note`."
+            + (f" UCT's checked formula for {e['variant']['of']} is accepted as well." if e.get("variant") else ""),
             member=e["name"])
     check_named_lines_exact(envelope, view, named, inputs)
+
+
+def named_alternatives(e: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    """The formulas a build of named entry `e` may hold: the checked entry, and the member's variant of it when their
+    words asked for one (`door_member_spec.variant_names`), the checked one FIRST (it is what is said when both hold)."""
+    if not e.get("variant"):
+        return [e]
+    base = named_indicators.entry(e.get("id"))
+    return [base, e] if base is not None else [e]
 
 
 #: ⭐⭐ E1 (2026-12-02) THE NAMED LINE IS THE CHECKED FORMULA ITSELF, NOT A LINE THAT HOLDS IT. `check_named` asks
@@ -8914,8 +8927,10 @@ def check_named_lines_exact(envelope: Mapping[str, Any], view: Any, named: Any, 
     inputs = list(inputs)
 
     def at_root(tree: Any, e: Mapping[str, Any], outs: Sequence[Mapping[str, Any]]) -> bool:
-        return any(named_indicators.output_at(r, e, o, inputs) is not None
-                   for r in named_readings(tree) for o in outs)
+        keys = {o["key"] for o in outs}
+        return any(named_indicators.output_at(r, x, o, inputs) is not None
+                   for x in named_alternatives(e) for r in named_readings(tree)
+                   for o in x["outputs"] if o["key"] in keys)
 
     for e in named:
         at = named_indicators.defaults(e)
@@ -8990,16 +9005,23 @@ def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[T
     # (review of #3817, F3) each line's key and label: a ribbon whose lines are keyed for its outputs binds by name
     labels = {k: lab for k, lab, _t in _patch_output_lines(envelope, view) if isinstance(k, str)}
     names = [(k, labels.get(k)) for k, _t in outputs]
-    for e in filter(named_indicators.twin_keys, named):
+    for e in filter(named_indicators.twin_keys, [x for n in named for x in named_alternatives(n)]):
         reads = [next((r for r in named_readings(t) if named_indicators.twins_of(r, e, inputs) > 1), None)
                  for _k, t in outputs]
-        ribbons[e["id"]] = (reads, named_indicators.ribbon_lines(reads, e, inputs, names))
+        # (re-review of #3817) the checked entry and the member's variant of it are bound apart
+        ribbons[e["id"] + ("|variant" if e.get("variant") else "")] = (reads, named_indicators.ribbon_lines(reads, e, inputs, names))
+    alternatives = [x for n in named for x in named_alternatives(n)]
     for i, (key, tree) in enumerate(outputs):
-        for e in named:
+        # (re-review of #3817) the checked formula first, unless the line IS the member's variant at its root (a scaled
+        # line holds the checked one inside it, and is the variant)
+        at_root = [x for x in alternatives if x.get("variant") and any(
+            named_indicators.output_at(r, x, o, inputs) is not None for r in named_readings(tree) for o in x["outputs"])]
+        for e in at_root + [x for x in alternatives if x not in at_root]:
             lines = named_indicators.twin_keys(e)
             twin = None
-            if e["id"] in ribbons and ribbons[e["id"]][1][i] is not None:
-                reads, bound = ribbons[e["id"]]
+            rid = e["id"] + ("|variant" if e.get("variant") else "")
+            if rid in ribbons and ribbons[rid][1][i] is not None:
+                reads, bound = ribbons[rid]
                 twin = named_indicators.output_at(
                     reads[i], e, next(o for o in e["outputs"] if o["key"] == bound[i]), inputs)
             got = twin if twin is not None else next(
@@ -9251,7 +9273,10 @@ def _matched_term(t: Mapping[str, Any]) -> Dict[str, Any]:
         if e is not None and t.get("variant") and named_indicators.passes(e):
             # (review of #3817, B1) the member's variant: the checked trees with only their component changed
             v = door_member_spec.variant_entry(e, t["variant"])
-            return {**out, **_named_term(v), "variant": v["variant"]["change"], "rule": door_member_spec.VARIANT_RULE}
+            checked = _named_term(e)
+            return {**out, **_named_term(v), "variant": v["variant"]["change"],
+                    "checked_named_indicator": checked.get("named_indicator"), "checked_outputs": checked.get("outputs"),
+                    "rule": door_member_spec.VARIANT_RULE}
         return {**out, **_named_term(e)}
     if t.get("section") == GENERIC_SECTION:
         return {**out, "rule": next(rule for key, rule in GENERIC_PHRASES.values() if key == t.get("name"))}

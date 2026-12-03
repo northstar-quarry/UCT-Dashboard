@@ -240,7 +240,7 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
   // (lane L1 part 3) one context across the lines, in order: lines of one shape (Guppy's twelve EMAs) are read as
   // the ribbon only when it is whole, and bound by their order (`ribbonContext`)
   // (review of #3817, F3) and lines keyed for an entry's lines of one shape (the Alligator's jaw, teeth, lips) by name
-  const ctx = ribbonContext([...trees.values()], inputs, [...trees.keys()])
+  const ctx = ribbonContext([...trees.values()], inputs, outputs.map((o) => ({ key: o.key, label: o.label })))
   const library = new Map([...trees].map(([key, tree]) => [key, libraryPlaces(tree, inputs, ctx)]))
   const groups = new Map()
   for (const slot of outputs.flatMap((o) => slotsOfTree(o.key, o.tree))) {

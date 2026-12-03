@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Checked smoothing recipes (2026-12-03): five catalogue-only names become checked library entries (the SuperSmoother, the Elder Impulse System, the Williams Alligator, the Gator Oscillator, the Market Facilitation Index), each held by check_named to its originator's formula: the checked tree passes and one lookalike (an EMA for Williams' SMMA, ...) is refused. Each entry, taken out of the library, must turn its own rail red. Review of #3817: a variant asked for by name (an average kind, a source, a scale) is built as the member's own and held to exactly that change (VR-1..3); Elder's blue is false on warm-up bars (VR-4); the bare names alligator and gator (VR-5); the Alligator's keyed lines bind by key, door and window (VR-6, VR-7); a shift of 0 (VR-8).",
+ "about": "Checked smoothing recipes (2026-12-03): five catalogue-only names become checked library entries (the SuperSmoother, the Elder Impulse System, the Williams Alligator, the Gator Oscillator, the Market Facilitation Index), each held by check_named to its originator's formula: the checked tree passes and one lookalike (an EMA for Williams' SMMA, ...) is refused. Each entry, taken out of the library, must turn its own rail red. Review of #3817: a variant asked for by name (an average kind, a source, a scale) is built as the member's own and held to exactly that change (VR-1..3); Elder's blue is false on warm-up bars (VR-4); the bare names alligator and gator (VR-5); the Alligator's keyed lines bind by key, door and window (VR-6, VR-7); a shift of 0 (VR-8). Re-review of #3817: a read variant ALLOWS its build and never demands it, the checked formula always passes (VR-9); an average added on the chart and a bare 'simple' are no variant (VR-10, VR-11).",
  "mutants": [
   {
    "id": "SR-1",
@@ -51,8 +51,8 @@
    "id": "VR-1",
    "mutant": "a variant the member asks for by name is never read (the checked formula is held instead)",
    "file": "api/services/door_member_spec.py",
-   "from": "        spec = variant_of(words, e)\n        if spec is None:\n",
-   "to": "        spec = variant_of(words, e)\n        if True:\n",
+   "from": "        spec = variant_of(words, e, named[0].get(\"matched_as\"))\n        if spec is None:\n",
+   "to": "        spec = variant_of(words, e, named[0].get(\"matched_as\"))\n        if True:\n",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"VARIANT_the_words_reach or VARIANT_is_accepted or AT_THE_DOOR_the_variant\"",
    "expectRed": "test_VARIANT_the_words_reach_the_members_variant_of_the_entry"
   },
@@ -62,17 +62,17 @@
    "file": "api/services/definition_conversation.py",
    "from": "    if not named:\n        return\n    trees = [tree for _key, tree in _patch_outputs(envelope)]\n    if not trees:\n        return                                       # no formula enters by this patch\n",
    "to": "    named = [x for x in named or [] if not x.get(\"variant\")]\n    if not named:\n        return\n    trees = [tree for _key, tree in _patch_outputs(envelope)]\n    if not trees:\n        return                                       # no formula enters by this patch\n",
-   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"un_asked or not_ask or checked_formula_in_its_place\"",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"un_asked or not_ask or did_not_ask\"",
    "expectRed": "test_VARIANT_a_change_the_member_did_not_ask_for_is_still_refused"
   },
   {
    "id": "VR-3",
    "mutant": "an average the member ADDS beside a named entry (an EMA signal line) makes it a variant",
    "file": "api/services/door_member_spec.py",
-   "from": "(?:signals?|lines?|cross\\w*|overlay|filter|trigger)",
-   "to": "(?:zzzz)",
+   "from": "(?:signals?|lines?|cross\\w*|overlay|filter|trigger|",
+   "to": "(?:zzzz|",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"words_that_change_no_component\"",
-   "expectRed": "awesome oscillator with an ema signal line"
+   "expectRed": "williams alligator with an ema signal line"
   },
   {
    "id": "VR-4",
@@ -114,10 +114,37 @@
    "id": "VR-8",
    "mutant": "an Alligator shift cannot be 0 (the member's 'no shift' is refused)",
    "file": "api/data/named_indicators.json",
-   "from": "    \"alligator lines\",\n    \"alligator\"\n   ],\n   \"placement\": \"overlay\",\n   \"params\": [\n    {\n     \"key\": \"jaw_length\",\n     \"label\": \"Jaw length\",\n     \"default\": 13,\n     \"min\": 1,\n     \"max\": 5000,\n     \"integer\": true\n    },\n    {\n     \"key\": \"jaw_shift\",\n     \"label\": \"Jaw shift\",\n     \"default\": 8,\n     \"min\": 0",
-   "to": "    \"alligator lines\",\n    \"alligator\"\n   ],\n   \"placement\": \"overlay\",\n   \"params\": [\n    {\n     \"key\": \"jaw_length\",\n     \"label\": \"Jaw length\",\n     \"default\": 13,\n     \"min\": 1,\n     \"max\": 5000,\n     \"integer\": true\n    },\n    {\n     \"key\": \"jaw_shift\",\n     \"label\": \"Jaw shift\",\n     \"default\": 8,\n     \"min\": 1",
+   "from": "    \"alligator lines\",\n    \"alligator\"\n   ],\n   \"placement\": \"overlay\",\n   \"trend_averages\": [\n    \"jaw_length\",\n    \"teeth_length\",\n    \"lips_length\"\n   ],\n   \"params\": [\n    {\n     \"key\": \"jaw_length\",\n     \"label\": \"Jaw length\",\n     \"default\": 13,\n     \"min\": 1,\n     \"max\": 5000,\n     \"integer\": true\n    },\n    {\n     \"key\": \"jaw_shift\",\n     \"label\": \"Jaw shift\",\n     \"default\": 8,\n     \"min\": 0",
+   "to": "    \"alligator lines\",\n    \"alligator\"\n   ],\n   \"placement\": \"overlay\",\n   \"trend_averages\": [\n    \"jaw_length\",\n    \"teeth_length\",\n    \"lips_length\"\n   ],\n   \"params\": [\n    {\n     \"key\": \"jaw_length\",\n     \"label\": \"Jaw length\",\n     \"default\": 13,\n     \"min\": 1,\n     \"max\": 5000,\n     \"integer\": true\n    },\n    {\n     \"key\": \"jaw_shift\",\n     \"label\": \"Jaw shift\",\n     \"default\": 8,\n     \"min\": 1",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"B2_no_shift\"",
    "expectRed": "test_B2_no_shift_is_a_shift_of_zero_and_is_the_checked_formula"
+  },
+  {
+   "id": "VR-9",
+   "mutant": "a read variant DEMANDS its build: UCT's checked formula is refused when variant words are read",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return [base, e] if base is not None else [e]\n",
+   "to": "    return [e]\n",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"VARIANT_ALLOWS\"",
+   "expectRed": "test_VARIANT_ALLOWS_never_demands_the_checked_formula_still_passes_and_is_said_as_checked"
+  },
+  {
+   "id": "VR-10",
+   "mutant": "an average ADDED on the chart ('with an ema 13 on the chart') is read as a variant",
+   "file": "api/services/door_member_spec.py",
+   "from": "on\\s+(?:the\\s+|this\\s+)?chart|as\\s+well|too|plus|also|beside)",
+   "to": "zzzz)",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"words_that_change_no_component\"",
+   "expectRed": "alligator with an ema 13 on the chart"
+  },
+  {
+   "id": "VR-11",
+   "mutant": "'simple', 'weighted' read as an average kind without an average after them",
+   "file": "api/services/door_member_spec.py",
+   "from": "_WORDY = r\"(simple|exponential|weighted|hull|wilder(?:'?s)?)\\s+(?:moving\\s+averages?|averages?|mas?|smoothing)\"",
+   "to": "_WORDY = r\"(simple|exponential|weighted|hull|wilder(?:'?s)?)\"",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"words_that_change_no_component\"",
+   "expectRed": "simple settings"
   }
  ]
 }

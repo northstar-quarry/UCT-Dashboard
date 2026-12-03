@@ -388,23 +388,42 @@ AVERAGE_KINDS = ("sma", "ema", "wma", "rma", "hma")
 _KIND_WORDS = {"sma": "sma", "simple": "sma", "ema": "ema", "exponential": "ema", "wma": "wma", "weighted": "wma",
                "rma": "rma", "smma": "rma", "wilder": "rma", "wilders": "rma", "wilder's": "rma", "hma": "hma",
                "hull": "hma"}
-_KIND = r"(sma|ema|wma|rma|smma|hma|simple|exponential|weighted|hull|wilder(?:'?s)?)"
-_KIND_USED = re.compile(r"\b(?:using|with|uses|use)\s+(?:an?\s+|the\s+)?" + _KIND +
-                        r"\b(?:\s+(?:moving\s+averages?|averages?|mas?|smoothing)\b)?(?:\s+(\d{1,4})(?![\w.]))?"
-                        # an average the member ADDS (a signal line, a cross, an average of the line) is no variant
-                        r"(?!\s*(?:[\w-]+\s+){0,2}?(?:signals?|lines?|cross\w*|overlay|filter|trigger)\b)", re.I)
-_KIND_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than|not)\s+(?:an?\s+|the\s+)?" + _KIND + r"\b", re.I)
+#: (re-review of #3817, V3) an abbreviation is a kind on its own (EMAs, SMAs too); a word ("simple", "weighted") is a kind
+#: only before "average(s)", "moving average(s)", "MA" or "smoothing": "simple settings", "weighted colors" are no kind
+_ABBR = r"(sma|ema|wma|rma|smma|hma)s?"
+_WORDY = r"(simple|exponential|weighted|hull|wilder(?:'?s)?)\s+(?:moving\s+averages?|averages?|mas?|smoothing)"
+_KIND_USED = re.compile(r"\b(?:using|with|uses|use)\s+(?:an?\s+|the\s+)?(?:" + _ABBR + "|" + _WORDY + r")\b"
+                        r"(?:\s+(?:moving\s+averages?|averages?|mas?|smoothing)\b)?(?:\s+(\d{1,4})(?![\w.]))?"
+                        # an average the member ADDS (a signal line, a cross, one on the chart as well) is no variant (V4)
+                        r"(?!\s*(?:[\w-]+\s+){0,2}?(?:signals?|lines?|cross\w*|overlay|filter|trigger|"
+                        r"on\s+(?:the\s+|this\s+)?chart|as\s+well|too|plus|also|beside)\b)", re.I)
+_KIND_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than)\s+(?:an?\s+|the\s+)?(?:" + _ABBR + "|" +
+                           r"(simple|exponential|weighted|hull|wilder(?:'?s)?))\b", re.I)
 _SOURCES = {"hl2": "hl2", "median price": "hl2", "midpoint": "hl2", "hlc3": "hlc3", "typical price": "hlc3",
-            "ohlc4": "ohlc4", "close": "close", "closes": "close", "open": "open", "high": "high", "low": "low"}
-_SOURCE_WORD = re.compile(r"\b(?:of|on|from|using)\s+(?:the\s+)?(hl2|hlc3|ohlc4|median\s+price|typical\s+price|midpoint|"
-                          r"closes?|open|high|low)\b(?!\s*(?:-|of|and|to)\b)", re.I)
-_SCALE_WORD = re.compile(r"(?:\b(?:times|scaled\s+by|multiplied\s+by)|(?<![\w.])(?:x|×))\s*(\d+(?:\.\d+)?)(?![\w.])", re.I)
+            "ohlc4": "ohlc4", "close": "close", "open": "open", "high": "high", "low": "low"}
+#: (re-review of #3817, V2) a composite price names a source wherever it is written ...
+_SOURCE_ANY = re.compile(r"\b(hl2|hlc3|ohlc4|typical\s+price|median\s+price|midpoint)\b", re.I)
+#: ... and close / open / high / low only right after the name ("of", "applied to") or after "applied to" / "source",
+#: never before a timeframe, a chart, a bar or a time word ("the high timeframe", "from the open")
+_PRICE_WORD = r"(close|open|high|low)s?\b(?!\s*(?:time\s*frames?|tf|charts?|bars?|candles?|sessions?|minutes?|hours?|days?)\b)"
+_SOURCE_LEAD = r"(?:\bapplied\s+to\s+(?:the\s+)?|\bsource\s*(?:=|:|is|of)?\s*(?:the\s+)?)"
+#: (re-review of #3817, V1) a scale is "times / multiplied by / scaled by N" right after the name or its line
+_SCALE_TAIL = r"\s+(?:times|multiplied\s+by|scaled\s+by)\s*(\d+(?:\.\d+)?)(?![\w.])"
+_LINE_WORDS = r"\b(?:the\s+)?(?:line|lines|value|values|result|it)"
+
+
+def _said(wrote: Any) -> Optional[str]:
+    """The member's spelling of the name, as a pattern (any spacing), or None."""
+    text = str(wrote or "").strip()
+    return re.escape(text).replace(r"\ ", r"\s+") if text else None
+
 
 VARIANT_RULE = (
     "the member named this indicator AND changed one part of it (`variant`): build THEIR variant. Copy each output's "
     "`tree` exactly: it is UCT's checked formula with only that part changed. The only numbers that may differ are the "
-    "ones in `numbers`. Name the indicator `named_indicator` (never the plain checked name), and say in `reply` which "
-    "part differs from UCT's checked formula. Never build the checked formula in its place, and change nothing else.")
+    "ones in `numbers`. Name the indicator `named_indicator`, and say in `reply` which part differs from UCT's checked "
+    "formula. If the member's words did not in fact ask to change it, build `checked_outputs` instead and name it "
+    "`checked_named_indicator`: both are accepted. Change nothing else.")
 
 
 def _s(name: str) -> Dict[str, Any]:
@@ -471,29 +490,77 @@ def _kinds_in(e: Mapping[str, Any]) -> List[str]:
                    if n.get("type") == "call" and n.get("name") in AVERAGE_KINDS})
 
 
-def variant_of(words: Any, e: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """The component(s) the member's words change in entry `e`: ``{kind?: {from, to, length?}, source?: {from, to},
-    scale?: N}``, or None when the words change nothing in it (or name a change its formula cannot take)."""
+def _average_calls(e: Mapping[str, Any]) -> List[Tuple[str, Optional[str], Any]]:
+    """(kind, the setting at its length or None, the length's number) for every average call of the entry."""
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+    out = []
+    for o in e.get("outputs") or []:
+        sites = {tuple(p): k for k, paths in (o.get("sites") or {}).items() for p in paths}
+
+        def walk(node: Any, path: Tuple[int, ...]) -> None:
+            if not isinstance(node, dict):
+                return
+            args = node.get("args") or []
+            if node.get("type") == "call" and node.get("name") in AVERAGE_KINDS and len(args) > 1:
+                key = sites.get(path + (1,))
+                out.append((node["name"], key, defaults.get(key) if key else (args[1] or {}).get("value")))
+            for i, a in enumerate(args):
+                walk(a, path + (i,))
+        walk(o["tree"], ())
+    return out
+
+
+def trend_settings(e: Mapping[str, Any]) -> Optional[List[str]]:
+    """(re-review of #3817, V5) The settings whose averages a kind word with no length changes: every one when the
+    entry's averages are all one role (a single length setting), else the ones it names as its trend
+    (``trend_averages``: Elder's 13-bar EMA, never its MACD's); None when it names none."""
+    keys = {k for _kind, k, _n in _average_calls(e)}
+    if len(keys) <= 1:
+        return sorted(k for k in keys if k)
+    named = e.get("trend_averages")
+    return list(named) if isinstance(named, list) and named else None
+
+
+def variant_of(words: Any, e: Mapping[str, Any], wrote: Any = None) -> Optional[Dict[str, Any]]:
+    """The component(s) the member's words change in entry `e` (written ``wrote``): ``{kind?: {from, to, length? |
+    settings?}, source?: {from, to}, scale?: N}``, or None when the words change nothing in it (or name a change its
+    formula cannot take). Read only from clear asks (V1-V5 of the re-review of #3817)."""
     text = str(words or "")
+    name = _said(wrote)
     spec: Dict[str, Any] = {}
+    calls = _average_calls(e)
+    kinds = sorted({k for k, _key, _n in calls})
     used = _KIND_USED.search(text)
-    kinds = _kinds_in(e)
     if used and kinds:
-        to = _KIND_WORDS[used.group(1).lower()]
+        to = _KIND_WORDS[(used.group(1) or used.group(2)).lower()]
+        length = int(used.group(3)) if used.group(3) else None
         instead = _KIND_INSTEAD.search(text)
-        frm = _KIND_WORDS[instead.group(1).lower()] if instead else (kinds[0] if len(kinds) == 1 else None)
-        if frm in kinds and to != frm:
-            spec["kind"] = {"from": frm, "to": to, **({"length": int(used.group(2))} if used.group(2) else {})}
-    said = _SOURCE_WORD.search(text)
+        frm = _KIND_WORDS[(instead.group(1) or instead.group(2)).lower()] if instead else None
+        if length is not None:
+            pick = [c for c in calls if c[2] == length and (frm is None or c[0] == frm)]
+            extra = {"length": length}
+        else:
+            keys = trend_settings(e)
+            pick = [c for c in calls if keys is not None and c[1] in keys and (frm is None or c[0] == frm)]
+            extra = {"settings": keys} if keys and len({c[1] for c in calls}) > 1 else {}
+        froms = sorted({c[0] for c in pick})
+        if len(froms) == 1 and froms[0] != to:
+            spec["kind"] = {"from": froms[0], "to": to, **extra}
     have = entry_source(e)
+    said = _SOURCE_ANY.search(text)
+    if not said:
+        lead = (r"\b" + name + r"\s+(?:of|applied\s+to)\s+(?:the\s+)?|" if name else "") + _SOURCE_LEAD
+        said = re.search(r"(?:" + lead + r")" + _PRICE_WORD, text, re.I)
     if said and have:
         to = _SOURCES[re.sub(r"\s+", " ", said.group(1).lower())]
         if to != have:
             spec["source"] = {"from": have, "to": to}
-    scale = _SCALE_WORD.search(text)
-    if scale and any(o.get("type") == "value" for o in e.get("outputs") or []):
+    scale = re.search(r"(?:\b" + name + "|" + _LINE_WORDS + ")" + _SCALE_TAIL, text, re.I) if name else \
+        re.search(_LINE_WORDS + _SCALE_TAIL, text, re.I)
+    multiplier = any(not p.get("integer") or "multipl" in str(p.get("label")).lower() for p in e["params"])
+    if scale and not multiplier and any(o.get("type") == "value" for o in e.get("outputs") or []):
         n = float(scale.group(1))
-        if n not in (0.0, 1.0):
+        if n not in (0.0, 1.0) and n not in {float(p["default"]) for p in e["params"]}:
             spec["scale"] = int(n) if n.is_integer() else n
     # a component that changes no tree of the entry (a length no average of it has) is no variant
     for part in list(spec):
@@ -503,18 +570,17 @@ def variant_of(words: Any, e: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     return spec or None
 
 
-def _renamed(node: Any, path: Tuple[int, ...], frm: str, to: str, length: Optional[int], sites: Mapping, defaults) -> Any:
+def _renamed(node: Any, path: Tuple[int, ...], kind: Mapping[str, Any], sites: Mapping, defaults) -> Any:
     if not isinstance(node, dict):
         return node
     out = dict(node)
-    if node.get("type") == "call" and node.get("name") == frm:
-        arg = (node.get("args") or [None, None])[1] if len(node.get("args") or []) > 1 else None
+    if node.get("type") == "call" and node.get("name") == kind["from"] and len(node.get("args") or []) > 1:
         key = sites.get(path + (1,))
-        n = defaults.get(key) if key else (arg or {}).get("value") if isinstance(arg, dict) else None
-        if length is None or n == length:
-            out["name"] = to
+        n = defaults.get(key) if key else (node["args"][1] or {}).get("value")
+        if ("length" not in kind or n == kind["length"]) and ("settings" not in kind or key in kind["settings"]):
+            out["name"] = kind["to"]
     if node.get("args"):
-        out["args"] = [_renamed(a, path + (i,), frm, to, length, sites, defaults) for i, a in enumerate(node["args"])]
+        out["args"] = [_renamed(a, path + (i,), kind, sites, defaults) for i, a in enumerate(node["args"])]
     return out
 
 
@@ -565,12 +631,14 @@ def _an(letters: str) -> str:
     return "an" if letters[:1].upper() in "AEFHILMNORSX" else "a"
 
 
-def variant_change(spec: Mapping[str, Any]) -> str:
+def variant_change(spec: Mapping[str, Any], e: Optional[Mapping[str, Any]] = None) -> str:
     """What differs from the checked formula, in the member's words."""
+    labels = {p["key"]: str(p.get("label") or p["key"]).lower() for p in (e or {}).get("params") or []}
     out = []
     if "kind" in spec:
         k = spec["kind"]
-        at = f" (the {k['length']}-bar one)" if k.get("length") else ""
+        at = f" (the {k['length']}-bar one)" if k.get("length") else (
+            f" ({', '.join(labels.get(x, x) for x in k['settings'])})" if k.get("settings") else "")
         to = k["to"].upper()
         out.append(f"its {k['from'].upper()} average{at} is {_an(to)} {to}")
     if "source" in spec:
@@ -590,8 +658,7 @@ def variant_entry(e: Mapping[str, Any], spec: Mapping[str, Any]) -> Dict[str, An
         tree = o["tree"]
         sites = {tuple(p): k for k, paths in (o.get("sites") or {}).items() for p in paths}
         if "kind" in spec:
-            k = spec["kind"]
-            tree = _renamed(tree, (), k["from"], k["to"], k.get("length"), sites, defaults)
+            tree = _renamed(tree, (), spec["kind"], sites, defaults)
         if "source" in spec:
             tree = _replace(tree, SOURCE_TREES[spec["source"]["from"]], SOURCE_TREES[spec["source"]["to"]])
         if "scale" in spec and o.get("type") == "value":
@@ -606,7 +673,7 @@ def variant_entry(e: Mapping[str, Any], spec: Mapping[str, Any]) -> Dict[str, An
             formula = o["formula"]
         outputs.append({**o, "tree": tree, "sites": new_sites, "formula": formula})
     return {**e, "name": f"{e['name']} ({variant_words(spec)} variant)", "outputs": outputs,
-            "variant": {"of": e["name"], "spec": dict(spec), "change": variant_change(spec)}}
+            "variant": {"of": e["name"], "spec": dict(spec), "change": variant_change(spec, e)}}
 
 
 def variant_names(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
@@ -622,7 +689,7 @@ def variant_names(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping
         e = named_indicators.entry(named[0].get("name"))
         if e is None or not named_indicators.passes(e):
             return understanding, []
-        spec = variant_of(words, e)
+        spec = variant_of(words, e, named[0].get("matched_as"))
         if spec is None:
             return understanding, []
         marked = [{**t, "variant": spec} if t in named else t for t in terms]

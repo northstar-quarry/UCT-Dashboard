@@ -25868,6 +25868,9 @@
     "elder impulse bars"
    ],
    "placement": "overlay",
+   "trend_averages": [
+    "ema_length"
+   ],
    "params": [
     {
      "key": "ema_length",
@@ -26533,6 +26536,11 @@
     "alligator"
    ],
    "placement": "overlay",
+   "trend_averages": [
+    "jaw_length",
+    "teeth_length",
+    "lips_length"
+   ],
    "params": [
     {
      "key": "jaw_length",
@@ -26802,6 +26810,11 @@
     "gator"
    ],
    "placement": "pane",
+   "trend_averages": [
+    "jaw_length",
+    "teeth_length",
+    "lips_length"
+   ],
    "params": [
     {
      "key": "jaw_length",
