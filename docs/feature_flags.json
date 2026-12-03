@@ -1370,6 +1370,12 @@
       ],
       "note": ""
     },
+    "FLOW_ALERT_LINK_ENABLED": {
+      "status": "pending",
+      "since": "2026-12-02",
+      "where": [],
+      "note": "Built and wired, but nothing arms it. Adds a signed deep link to the Discord flow cards so a member can open the prints behind one (api/flow_alert_link.py), read by both producers: the curated tiers in live_massive_router.py and the Notable Flow cards in notable_flow.py. Held pending because the receipt route /flow/alert does not exist yet, so arming this would post links to a 404. It also needs FLOW_ALERT_LINK_SECRET on whichever service mints the token."
+    },
     "FLOW_BACKUP_ENABLED": {
       "status": "armed",
       "where": [
