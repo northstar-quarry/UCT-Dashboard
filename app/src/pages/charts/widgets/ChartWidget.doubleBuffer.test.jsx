@@ -357,7 +357,6 @@ test('W3b stale, its re-render waiting: the press runs nothing, refuses, and the
   await settle(200)
   expect(dbm.doubleBufferStats().why.stale, 'the stale shadow was not refused').toBe(1)
   expect(dbm.doubleBufferStats().flips).toBe(0)
-  expect(dbm.doubleBufferStats().freshened || 0).toBe(0)
   expect(layer('front')).toBe(frontEl)
   expect(symIn(frontEl)).toBe('BBB')
   const lastBBB = [...renders.reports].reverse().find((r) => r.sym === 'BBB')

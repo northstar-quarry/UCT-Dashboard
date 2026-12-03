@@ -32,7 +32,6 @@ import { useLatestCallback } from '../../../components/chart/latestCallback'
 import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
-import { makeLayerSink } from './layerSinks'
 import { fetchTf } from '../../../components/chart/timeframes'
 import { getBarStore } from '../../../data/barStore/index'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
@@ -51,8 +50,7 @@ import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm } from '../../../components/chart/dateWarm'
 import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
-import { useDoubleBuffer, doubleBufferEligible, anchorOfKey } from '../../../components/chart/useDoubleBuffer'
-import { layerCount, dateLayerOn } from '../../../components/chart/doubleBuffer'
+import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
@@ -93,8 +91,8 @@ const ADD_WIDGET_TYPES = WORKSPACE_PICKER_TYPES
 const ADD_WIDGET_LABELS = labelMap('menu')
 /** (owner, 2026-11-27) a pan or zoom of the front chart at a date moves the date once it has rested this long. */
 const MEMBER_VIEW_REST_MS = 150
-// the double buffer's layer slots (doubleBuffer.layerCount: at most four); a widget with fewer leaves the rest unused
-const DB_SLOTS = [0, 1, 2, 3]
+// the double buffer's layer slots: the front and one hidden layer
+const DB_SLOTS = [0, 1]
 
 // The chart capture (symbol, tf, visible range, merged settings) is built by ONE
 // shared builder, also used by the touch shell's Tools sheet (MobileChartsApp).
@@ -321,21 +319,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   }, [dateWarm])
   const dateWarmCtx = useRef(null)
   dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
-  // ⭐ (2026-12-02, the date layer; measurement key `uct.dateLayer`) the date being typed, as the anchor Go WOULD set
-  // (dateNav.anchorFor: the function goToDate itself sets from, so the hidden chart is prepared at that very `date|width`).
-  // Gone when the edit ends (ChartDateNav's `onDraft('', null)`: Escape, the field left, a date that does not parse, the
-  // popover closed without a pick) and when the widget's symbol, timeframe or date moves (the draft was about that chart;
-  // Go itself ends it that way, so its blur does not abort the warm Go reads).
-  const [dateDraftKey, setDateDraftKey] = useState(null)
-  const dateNavRef = useRef(dateNav)
-  dateNavRef.current = dateNav
-  useEffect(() => { setDateDraftKey(null) }, [sym, tf, anchorKey])
   const onDateDraft = useCallback((text, ms) => {
-    if (dateLayerOn()) {
-      let a = null
-      try { a = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms) : null } catch { a = null }
-      setDateDraftKey(a && a.date && a.width > 0 ? `${a.date}|${a.width}` : null)
-    }
     const c = dateWarmCtx.current
     if (!c?.sym) return
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
@@ -1081,14 +1065,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // <Activity> keep-alive, the touch tier, the store off, or the board's shadows all taken -> one pane, as before.
   const boardVisAny = useContext(BoardVisibilityContext)   // any board handle (the <Activity> one too): it must be a layer
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
-  // (lane C, plan 2.4) a THIRD layer (two hidden panes) on a desktop of 8 GB or more; decided once (doubleBuffer.thirdLayerOn)
-  // (2026-12-02) FOUR only with the opt-in `uct.fourthLayer` = '1' (doubleBuffer.layerCount; rig bisect 46967272445: the
-  // fourth drew inside the press and bought no flips): the row ahead, the row behind and the habitual timeframe
-  const [dbLayers] = useState(() => (dbEligible ? layerCount() : 2))
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
   const db = useDoubleBuffer({
-    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, layers: dbLayers, settings: activeStoredSettings, ext: paneExt, canvas: canvasCs, cutoff: replayCutoff || null, anchor: anchorKey, dateDraft: dateDraftKey,
+    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayCutoff || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
   })
@@ -1136,60 +1116,32 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerSubscribeCrosshair = [
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[0], db.syms[0]),
     useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[1], db.syms[1]),
-    useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[2] || db.handles[1], db.syms[2] ?? null),   // (2.4) unused with two layers
-    useLayerCrosshair(crosshairBus, widgetIdRef, db.handles[3] || db.handles[1], db.syms[3] ?? null),   // (the fourth layer) unused below four
   ]
 
-  // ⭐ (E1) THE SESSION FLIP's settings per layer (useDoubleBuffer `stores`): the layer forced to the other session draws
-  // what the toggle would write; a hidden layer keeps the blob it drew with through a session flip. Off: every layer the
-  // widget's settings and its one sink, as before.
-  // A FORCED layer's own writes (a hidden chart's migration, never a member's: it is inert) go to the widget's settings
-  // with the widget's session and preset put back, so a hidden layer can never move the session the member sees.
-  // The FRONT's sink asks the double buffer first (`beforeSession`): a session press whose layer is stale only because a
-  // tick landed after it was prepared runs that layer's waiting pass now, in the click, before the write is decided.
-  const extNowRef = useRef(paneExt)
-  extNowRef.current = paneExt
-  const storedNowRef = useRef(activeStoredSettings)
-  storedNowRef.current = activeStoredSettings
-  const dbBeforeSessionRef = useRef(null)
-  dbBeforeSessionRef.current = db.extOn ? db.beforeSession : null
   const persistRef = useRef(persistActiveSettings)
   persistRef.current = persistActiveSettings
   // ⚡ (2026-11-30, the 40 ms flip program) ONE write sink per widget for the pane's life, calling the newest one: the pane is
   // memo'd on its props (ChartPane samePaneProps), and `persistActiveSettings` changes identity with the settings it
   // writes, which re-rendered every layer's pane (the React profile: `props:onStore` on a third of a flip's pane renders).
   // The pane only calls it on a write (useChartSurfaceSettings), so the newest one is always the one called.
+  // (every layer writes through this one sink: a flip hands no pane a new function)
   const [persistStable] = useState(() => (next) => persistRef.current(next))
-  // ⚡ (2026-11-30, run 46535445065: `props:onStore` still on 32 of a flip sweep's 89 pane renders) and ONE sink per
-  // LAYER: its role (forced, pinned, front, other) is read at the call from the role the last commit gave it
-  // (layerSinks.js), so a flip or a session press hands no pane a new function. Written in the commit, never in render: a
-  // render that never commits cannot change the role a write is made with.
-  const sinkRoleRef = useRef({ extOn: false, front: 0, exts: null, pins: null })
-  // (an INSERTION effect: it runs in the commit before any layout effect, the panes' own included, so a write made in a
-  // pane's layout effect of this commit already reads this commit's role)
-  useInsertionEffect(() => { sinkRoleRef.current = { extOn: !!db.extOn, front: db.front, exts: db.exts, pins: db.pins } })
-  const [layerSinks] = useState(() => {
-    const w = { persist: persistRef, stored: storedNowRef, ext: extNowRef, before: dbBeforeSessionRef, showsExtended: resolveShowExtended }
-    return DB_SLOTS.map((i) => makeLayerSink(i, sinkRoleRef, w))
-  })
-  const sinkFor = (i) => layerSinks[i]
 
   // ⭐ THE PANE, rendered once (one pane) or per layer (the double buffer, chart/useDoubleBuffer.js): every prop the
   // same for both layers except the symbol, the ref and the crosshair subscription (each layer's own handle gates it).
   // (lane C, PR 2.1) and the TIMEFRAME: each layer's own (the hidden one may hold the front's symbol at the member's
   // habitual next timeframe, so a timeframe press flips); the front's is always the widget's
-  // (review of #3722, F4) the date the member's own pan or zoom last set: a layer a date flip holds there keeps
-  // `anchorFromView` (dateBoxNav.anchorFromViewFor), so the press re-renders no chart
+  // (review of #3722, F4) the date the member's own pan or zoom last set (dateBoxNav.anchorFromViewFor)
   const viewKeyRef = useRef(null)
   if (anchorKey && viewDate?.fromView) viewKeyRef.current = anchorKey
-  const layerAnchorProps = (forced) => {
-    const a = forced == null ? (anchorKey ? viewDate : null) : anchorOfKey(forced)
+  const layerAnchorProps = () => {
+    const a = anchorKey ? viewDate : null
     return {
       anchorDate: a ? a.date : null,
       anchorWidth: a ? a.width : null,
       hideAnchorMarker: a ? true : undefined,
       onAnchorRelease: a ? clearViewDate : undefined,
-      anchorFromView: anchorFromViewFor(forced, anchorKey, viewDate, viewKeyRef.current),
+      anchorFromView: anchorFromViewFor(null, anchorKey, viewDate, viewKeyRef.current),
     }
   }
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null) => (
@@ -1203,8 +1155,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           onTfChange={setTf}
           allowEconomic
           chartFeatures={chartFeatures}
-          stored={layerIdx != null && db.stores ? db.stores[layerIdx] : activeStoredSettings}
-          onStore={layerIdx != null ? sinkFor(layerIdx) : persistStable}
+          stored={activeStoredSettings}
+          onStore={persistStable}
           chartId={paneChartId}
           chartsTheme={chartsTheme}
           onApplyThemeAll={applyThemeToAllCharts}
@@ -1263,9 +1215,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // the "Exit Replay Mode" pill centered in this chart's clear top area.
             replayCutoff: replayCutoff || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
-            // (2026-12-02, the date layer) a hidden layer FORCED to a date (db.anchs: the date being typed, or the date it
-            // drew at before a date flip, 'present' for none) gets ITS date, with the very props the front gets at it
-            ...layerAnchorProps(layerIdx != null && layerIdx !== db.front ? db.anchs?.[layerIdx] ?? null : null),
+            ...layerAnchorProps(),
             // FULLY freeze live in replay: replay is static historical data, so kill the SSE
             // subscription + the per-tick live-price re-render (was left on, which churned the
             // chart every ~100ms — candles flickering off/on + a laggy crosshair). Same as Model

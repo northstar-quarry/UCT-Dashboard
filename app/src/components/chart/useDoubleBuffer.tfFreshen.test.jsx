@@ -5,7 +5,7 @@
 //   F2 CONTROL: nothing waiting: the stale press takes the normal switch (never a flip onto older bars)
 //   F3 CONTROL: a layer that is current: the press flips as before, nothing flushed
 //   F5 the stats: presses, pending-at-press and stale-with-pending per press kind; pending is not stale
-//   H1 markHot / hotTarget: the layers holding the first two targets are hot, the front never
+//   H1 markHot / hotTarget: the hidden layer holding the target is hot, the front never
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -134,15 +134,14 @@ describe('useDoubleBuffer: a timeframe press onto a layer that is behind', () =>
 })
 
 describe('markHot / hotTarget', () => {
-  it('H1 the layers holding the first two targets are hot; the front and the others are not', () => {
-    const full = [{ sym: 'BBB', tf: 'D', ext: null }, { sym: 'AAA', tf: 'W', ext: null }, { sym: 'CCC', tf: 'D', ext: null }]
-    expect(hotTarget(full, { sym: 'AAA', tf: 'W' })).toBe(true)
-    expect(hotTarget(full, { sym: 'CCC', tf: 'D' })).toBe(false)
-    expect(hotTarget(full, { sym: 'AAA', tf: 'W', ext: true }), 'another session is another row').toBe(false)
-    const handles = [{}, {}, {}, {}]
-    markHot(handles, { front: 0, syms: ['BBB', 'AAA', 'CCC', null], tfs: ['D', 'W', 'D', 'D'], exts: [null, null, null, null] }, full)
-    expect(handles.map((x) => x.hot)).toEqual([false, true, false, false])
-    markHot(handles, { front: 1, syms: ['BBB', 'AAA', 'CCC', null], tfs: ['D', 'W', 'D', 'D'], exts: [null, null, null, null] }, full)
-    expect(handles.map((x) => x.hot)).toEqual([true, false, false, false])
+  it('H1 the hidden layer holding the target is hot; the front and a layer on another row are not', () => {
+    const full = [{ sym: 'BBB', tf: 'D' }]
+    expect(hotTarget(full, { sym: 'BBB', tf: 'D' })).toBe(true)
+    expect(hotTarget(full, { sym: 'BBB', tf: 'W' })).toBe(false)
+    const handles = [{}, {}]
+    markHot(handles, { front: 0, syms: ['AAA', 'BBB'], tfs: ['D', 'D'] }, full)
+    expect(handles.map((x) => x.hot)).toEqual([false, true])
+    markHot(handles, { front: 1, syms: ['BBB', 'CCC'], tfs: ['D', 'D'] }, full)
+    expect(handles.map((x) => x.hot)).toEqual([true, false])
   })
 })

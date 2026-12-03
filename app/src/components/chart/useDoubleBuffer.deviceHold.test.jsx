@@ -51,7 +51,7 @@ let panes
 let last = null
 const SCOPE = {}, MEMBER = {}
 function Widget(props) {
-  const v = useDoubleBuffer({ eligible: true, tf: '5', tfBar: ['5', '60', 'D'], layers: 4, settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
+  const v = useDoubleBuffer({ eligible: true, tf: '5', tfBar: ['5', '60', 'D'], settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
   React.useLayoutEffect(() => { last = v })
   return null
 }

@@ -102,85 +102,23 @@ export function nextShadowSym(sym) {
  * (`habitTf`, tfHabit.js), so a timeframe press flips. null: nothing to hold.
  */
 export function shadowTargetFor(frontSym, frontTf, habitTf) {
-  return shadowTargetsFor(frontSym, frontTf, habitTf ? [habitTf] : [], 1)[0] || null
+  return shadowTargetsFor(frontSym, frontTf, habitTf ? [habitTf] : [])[0] || null
 }
 
 /**
- * ⭐ (lane C, plan 2.4) WHAT `n` HIDDEN LAYERS HOLD, most likely press first: the first row a list (or a typed ticker)
- * names around the front (typed first, else the row ahead; neighborFrames.scanNeighborsFor) at the front's timeframe,
- * THEN the front's own symbol at its first habitual next timeframe, then the other rows, then the other timeframes. One
- * layer: exactly shadowTargetFor.
- * ⭐⭐ (P1, 2026-11-28: the cloud A/Bs 46139290381 / 46134916859, 0 of 480 timeframe presses flipped on a listed board,
- * every one 'shadow-other-row') INTERLEAVED, not every row first: with the rows first, the row ahead and the row behind
- * took both hidden panes of the third layer and a timeframe press never found its frame held.
+ * ⭐ (2026-12-03, owner ruling: one hidden layer) WHAT THE HIDDEN LAYER HOLDS, as a list of at most one target: the first
+ * row a list (or a typed ticker) names around the front (typed first, else the row ahead; neighborFrames.scanNeighborsFor)
+ * at the front's timeframe; with no list, the front's own symbol at its first habitual next timeframe (`habitTfs`).
  */
-export function shadowTargetsFor(frontSym, frontTf, habitTfs = [], n = 1, otherExt = null, hover = null, tfLeft = null) {
-  if (!frontSym || !(n > 0)) return []
-  // ⭐ (2026-12-02, typed top-2) with three hidden layers the search's SECOND candidate is a row too (neighborFrames
-  // publishTypedNext([top, second])): the two typed names lead, where the row ahead and the row behind lead on a list
-  // walk. With fewer hidden layers one typed name, as before.
-  const rows = scanNeighborsFor(frontSym, n >= 3 ? 2 : 1).filter((x) => x && x !== frontSym).map((x) => ({ sym: x, tf: frontTf }))
-  const tfs = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).filter((h) => h && frontTf && String(h) !== String(frontTf))
-    .map((h) => ({ sym: frontSym, tf: String(h) }))
-  // (E1) the front's own symbol and timeframe in the OTHER session (`otherExt`: that session; null: none), second: after
-  // the row ahead, before the habitual timeframes (with three layers: the row ahead and the session flip)
-  const sess = otherExt == null || !frontTf ? [] : [{ sym: frontSym, tf: frontTf, ext: !!otherExt }]
-  // ⭐ (2026-12-02, owner ruling: a list walk flips in BOTH directions) WITH THREE HIDDEN LAYERS (the fourth layer,
-  // `layerCount`) the row behind is held too, second: after a forward flip the layer that was the front already IS the
-  // row behind, fully drawn, so holding it costs no prepare, and a press back flips. The session layer and the habitual
-  // timeframe follow as before (P1 still holds: a timeframe pane is never crowded out by a THIRD row). With fewer hidden
-  // layers the order is unchanged.
-  const lead = n >= 3 ? rows.slice(0, 2) : rows.slice(0, 1)
-  // (2026-12-02) `hover`: the row the pointer rests on (neighborFrames.hoverNextFor), with three hidden layers only: it
-  // takes the THIRD (the session layer's or the habitual timeframe's, which returns when the name is withdrawn), never
-  // the row ahead's or the row behind's
-  const hov = n >= 3 && hover && hover !== frontSym ? [{ sym: hover, tf: frontTf }] : []
-  // ⭐ (2026-12-02, the timeframe walk: per rig pass 3-10 timeframe presses refused 'shadow-other-tf') THE LAYERS HOLD
-  // WHAT THE MEMBER IS DOING. `tfLeft`: the timeframe the LAST press left (a timeframe press; null after a symbol press
-  // or none). While it stands the member is walking timeframes on one symbol, and the hidden layers hold that symbol's
-  // timeframes before any row: the first habitual one, the one just left (after a flip the old front already IS that
-  // frame, drawn: a press back flips at no prepare), the second habitual one; then the row ahead, the pointer's row and
-  // the session layer (which no longer takes a timeframe's place). The next symbol press restores the list order.
-  // The order changes WHICH rows are prepared, never what a flip must prove (flipDecision is not touched).
-  // ⛔ Only with two or more hidden layers: a widget with ONE hidden layer (below 8 GB) holds exactly what it held.
-  const left = n >= 2 && tfLeft && frontTf && String(tfLeft) !== String(frontTf) ? [{ sym: frontSym, tf: String(tfLeft) }] : []
-  const order = left.length
-    ? [...tfs.slice(0, 1), ...left, ...tfs.slice(1), ...rows.slice(0, 1), ...hov, ...sess, ...rows.slice(1)]
-    : [...lead, ...hov, ...sess, ...tfs.slice(0, 1), ...rows.slice(lead.length), ...tfs.slice(1)]
-  const out = []
-  for (const tg of order) {
-    if (out.length >= n) break
-    if (!out.some((o) => sameTarget(o, tg))) out.push(tg)
-  }
-  return out
-}
-/** Two targets of the hidden layers alike: the symbol, the timeframe and the forced session (`ext`; absent: the widget's). */
-export function sameTarget(a, b) {
-  return !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf) && (a.ext ?? null) === (b.ext ?? null)
+export function shadowTargetsFor(frontSym, frontTf, habitTfs = []) {
+  if (!frontSym) return []
+  const row = scanNeighborsFor(frontSym).find((x) => x && x !== frontSym)
+  if (row) return [{ sym: row, tf: frontTf }]
+  const h = (Array.isArray(habitTfs) ? habitTfs : [habitTfs]).find((x) => x && frontTf && String(x) !== String(frontTf))
+  return h ? [{ sym: frontSym, tf: String(h) }] : []
 }
 
-/** (lane C, plan 2.4) A THIRD LAYER per double-buffered widget (two hidden panes, +25-40 MB each at DPR 2).
- *  ⛔ (2026-12-03, owner ruling; flag A/B 47034949509 at 4x CPU: one hidden layer halved the canvases, 180 -> 90, 78 -> 31
- *  MB, and the at-rest load, 121 -> 61 ms/s, and made timeframe presses faster) OFF BY DEFAULT on every device:
- *  localStorage `uct.thirdLayer` = '1' turns it on for this browser (8 GB or more only, navigator.deviceMemory, as
- *  before; the touch tier never double-buffers at all). Read once per page load. */
-export const THIRD_LAYER_KEY = 'uct.thirdLayer'
-export const THIRD_LAYER_DEFAULT = false
-let _third = null
-export function thirdLayerOn() {
-  if (_third !== null) return _third
-  if (!doubleBufferOn()) return (_third = false)
-  let opted = THIRD_LAYER_DEFAULT
-  try {
-    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(THIRD_LAYER_KEY) : null
-    if (v === '1') opted = true
-    else if (v === '0') opted = false
-  } catch { /* storage refused: the default */ }
-  if (!opted) return (_third = false)
-  let mem = null
-  try { mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : null } catch { mem = null }
-  return (_third = Number.isFinite(mem) && mem >= 8)
-}
+
 /** The most rows `barsContentEqual` compares. A full walk of a MATCHING pair was measured (review of #3707, node, warm) at
  *  0.13-0.27 ms for 30,000 rows and 1.7-3.9 ms for 150,000; a longer pair is not compared and stays 'stale'. */
 export const BARS_EQUAL_MAX = 60_000
@@ -219,124 +157,6 @@ export function barsContentEqual(a, b) {
   return eq
 }
 
-/** Tests: force it (null re-reads). */
-export function __setThirdLayerForTests(v) { _third = v === null || v === undefined ? null : !!v }
-
-/** ⭐ (2026-12-02, owner ruling) THE WIDGET'S LAYER COUNT, decided once per widget: 2 (one hidden pane: the row ahead, or
- *  the habitual timeframe without a list), or on a desktop of 8 GB or more (`thirdLayerOn`) 3: two hidden panes, the row
- *  ahead and one more (the row behind, the habitual timeframe or the other session).
- *  ⛔ (2026-12-02, rig bisect 46967272445, same build, 4x CPU: A four layers vs B three) THE FOURTH LAYER IS OPT-IN. Its
- *  hidden pane drew INSIDE the press (hidden-layer draws within key->content 18-29 ms, 2-10 ms without it), the flipped
- *  press was slower (p50 52->36 / 184->108 / 39->33 ms, p95 about 3x lower without it), and it bought no flips (hit rate
- *  equal or higher without it, retargets equal). localStorage `uct.fourthLayer` = '1' turns it on (the rig's A/B); any
- *  other value, or none, keeps three. Re-enable by default only after #3753 keeps hidden draws out of the press, proven by
- *  a rig A/B. Read once per page load. */
-export const FOURTH_LAYER_KEY = 'uct.fourthLayer'
-export const FOURTH_LAYER_DEFAULT = false
-let _fourth = null
-export function layerCount() {
-  if (!thirdLayerOn()) return 2
-  if (_fourth === null) {
-    _fourth = FOURTH_LAYER_DEFAULT
-    try { if (typeof localStorage !== 'undefined' && localStorage.getItem(FOURTH_LAYER_KEY) === '1') _fourth = true } catch { /* storage refused: the default */ }
-  }
-  return _fourth ? 4 : 3
-}
-/** Tests: force the fourth layer (null re-reads). */
-export function __setFourthLayerForTests(v) { _fourth = v === null || v === undefined ? null : !!v }
-
-// ─── (E1, 2026-11-29) the SESSION FLIP: the other session of the front, prepared on the spare layer ─────────────
-/** ⭐ (E1, run 46296465677: the intraday EXT toggle took 48-62 ms warm, all of it React's sync click render rebuilding
- *  every series and indicator from the other session's rows) THE SESSION PRESS FLIPS. With three layers and an intraday
- *  front, the spare hidden layer holds the FRONT's symbol and timeframe in the OTHER session (its own settings: what the
- *  toggle would write, utils/viewSession.sessionToggleWrite), already painted; a toggle of the session then shows it, by
- *  the same proof as every flip (flipDecision `press: 'ext'`). ON by default (EXT_FLIP_DEFAULT; phase 1 shipped it off);
- *  localStorage `uct.extFlip` = '0' turns it off, '1' on. Read once per page load; off whenever the double buffer is. */
-export const EXT_FLIP_KEY = 'uct.extFlip'
-export const EXT_FLIP_DEFAULT = true
-let _extFlip = null
-export function extFlipOn() {
-  if (_extFlip !== null) return _extFlip
-  if (!doubleBufferOn()) return (_extFlip = false)
-  try {
-    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(EXT_FLIP_KEY) : null
-    if (v === '0') return (_extFlip = false)
-    if (v === '1') return (_extFlip = true)
-  } catch { /* storage refused: the default */ }
-  return (_extFlip = EXT_FLIP_DEFAULT)
-}
-/** Tests: force it (null re-reads). */
-export function __setExtFlipForTests(v) { _extFlip = v === null || v === undefined ? null : !!v }
-// ⭐ (2026-12-02) THE DATE LAYER: while a member types a date in a chart's date box, a four-layer widget draws the front's
-// symbol and timeframe AT that date on a hidden layer (useDoubleBuffer `dateDraft`), and Go flips to it under the same
-// proof as every flip (flipDecision `press: 'date'`, dateViewParity).
-// ⛔ MEASUREMENT ONLY until a rig pass shows date presses flipping with no wrong chart (lead ruling 2026-12-02):
-// localStorage `uct.dateLayer` = '1' turns it on for THIS browser. Off for everyone else; off whenever the double buffer is.
-export const DATE_LAYER_KEY = 'uct.dateLayer'
-export const DATE_LAYER_DEFAULT = false
-let _dateLayer = null
-export function dateLayerOn() {
-  if (_dateLayer !== null) return _dateLayer
-  if (!doubleBufferOn()) return (_dateLayer = false)
-  try {
-    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(DATE_LAYER_KEY) : null
-    if (v === '0') return (_dateLayer = false)
-    if (v === '1') return (_dateLayer = true)
-  } catch { /* storage refused: the default */ }
-  return (_dateLayer = DATE_LAYER_DEFAULT)
-}
-/** Tests: force it (null re-reads). */
-export function __setDateLayerForTests(v) { _dateLayer = v === null || v === undefined ? null : !!v }
-/** A layer held at the PRESENT while the widget is at a date (the other hidden layers after a date flip: they keep what
- *  they drew until they are re-targeted). Never a date key (`YYYY-MM-DD|width`). */
-export const ANCHOR_PRESENT = 'present'
-// ⭐ (E1 review of #3295, F2) THE SESSION LAYER TAKES A PANE ONLY FOR A MEMBER WHO USES THE TOGGLE: once the session was
-// toggled in this visit (the page load), or while the pointer is over the session control. Otherwise the third layer
-// keeps the habitual timeframe's pane exactly as before (shadowTargetsFor's order unchanged).
-const _sessionUse = { used: false, hover: 0, subs: new Set() }
-const _tellSessionUse = () => { for (const fn of [..._sessionUse.subs]) { try { fn() } catch { /* one never stops the rest */ } } }
-/** The member toggled the session (ChartPane's EXT control). Once per visit is enough. */
-export function noteSessionUse() {
-  if (_sessionUse.used) return
-  _sessionUse.used = true
-  _tellSessionUse()
-}
-/** The pointer entered (true) or left (false) a session control. */
-export function noteSessionHover(on) {
-  const was = _sessionUse.hover > 0
-  _sessionUse.hover = Math.max(0, _sessionUse.hover + (on ? 1 : -1))
-  if ((_sessionUse.hover > 0) !== was) _tellSessionUse()
-}
-/** Should the session layer be prepared now? */
-export function sessionWanted() { return _sessionUse.used || _sessionUse.hover > 0 }
-/** Told when sessionWanted() may have changed. Returns the unsubscribe. */
-export function subscribeSessionUse(fn) { _sessionUse.subs.add(fn); return () => { _sessionUse.subs.delete(fn) } }
-/** Tests: a fresh visit (`used`: start as if toggled). */
-export function __resetSessionUseForTests(used = false) { _sessionUse.used = !!used; _sessionUse.hover = 0 }
-/** Is `tf` one whose session the toggle changes (intraday: not D / W / M)? */
-export function sessionTf(tf) {
-  const t = tf == null ? '' : String(tf)
-  return t !== '' && t !== 'D' && t !== 'W' && t !== 'M'
-}
-/** Two settings blobs that draw the same chart: the same object, or the same plain data (a deep comparison of plain
- *  objects, arrays and values; key order ignored; a key holding `undefined` is absent). A layer keeps the blob it drew
- *  with while a new one is equal to it, so a settings write that changes nothing it shows re-renders no chart
- *  (useDoubleBuffer `stores`). */
-export function settingsEqual(a, b) {
-  if (a === b) return true
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return Number.isNaN(a) && Number.isNaN(b)
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  if (Array.isArray(a)) {
-    if (a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) if (!settingsEqual(a[i], b[i])) return false
-    return true
-  }
-  const ka = Object.keys(a).filter((k) => a[k] !== undefined)
-  const kb = Object.keys(b).filter((k) => b[k] !== undefined)
-  if (ka.length !== kb.length) return false
-  for (const k of ka) if (!settingsEqual(a[k], b[k])) return false
-  return true
-}
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
  *  newest bar at the right margin (StockChart pendingTfReframeRef / settlingFrameOf), exactly the pin the hidden chart is
@@ -458,14 +278,6 @@ export function flipDecision(want, report, barsNow, view) {
   // refuses on 'tf' below). Not in change-date mode: an intraday replay reads a window per timeframe, its switch has its
   // own warm (prefetchReplayTimeframes), and a hidden chart is never proved against it here.
   if (want.press === 'tf' && want.cutoff) return { flip: false, why: 'tf-replay' }
-  // (E1) THE SESSION-PRESS FORM (`want.press === 'ext'`): the front's symbol and timeframe in the session pressed
-  // (`want.ext`). Never in change-date mode or at a date the member went to: an intraday chart there reads a WINDOW, and
-  // a session's window is not proved here.
-  if (want.press === 'ext' && (want.cutoff || want.anchor)) return { flip: false, why: 'ext-dated' }
-  // (2026-12-02) THE DATE-PRESS FORM (`want.press === 'date'`): the front's symbol, timeframe and session at the date the
-  // member went to (`want.anchor`, the widget's `date|width`). Never in change-date mode (a replay cutoff cuts the bars
-  // a date frames), and never to the present (`want.anchor` null: the frame a released date leaves is not proved here).
-  if (want.press === 'date' && (want.cutoff || !want.anchor)) return { flip: false, why: 'date-replay' }
   // (owner, 2026-11-27; it was F6's refusal of any replay) change-date mode: the hidden chart drew under the front's
   // cutoff, or it shows other bars than the switch would (StockChart cuts every bar after it; intraday reads its window)
   if ((want.cutoff || null) !== (report.cutoff || null)) return { flip: false, why: 'cutoff' }
@@ -474,9 +286,7 @@ export function flipDecision(want, report, barsNow, view) {
   if (report.sym !== want.sym) return { flip: false, why: 'sym' }
   if (want.tf == null || report.tf !== want.tf) return { flip: false, why: 'tf' }
   if (!!report.ext !== !!want.ext) return { flip: false, why: 'session' }
-  // (E1) `want.sameSettings`: how the layer's own settings compare (useDoubleBuffer `stores`: equal data draws the same
-  // chart); absent, identity, as before
-  if (typeof want.sameSettings === 'function' ? !want.sameSettings(report.settings, want.settings) : report.settings !== want.settings) return { flip: false, why: 'settings' }
+  if (report.settings !== want.settings) return { flip: false, why: 'settings' }
   let now = null
   try { now = barsNow ? barsNow(report) : null } catch { now = null }
   // ⭐ (2026-12-02, PR 4: 'stale' was 22 of 101 refusals on the rig with NO hidden re-render waiting) CURRENT BY CONTENT.
@@ -590,24 +400,6 @@ export function viewParity(front, shadow, ctx = {}) {
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
 }
-/**
- * (2026-12-02) A DATE press: is the hidden chart the view Go would give? `want` = { date, width }, the anchor the widget
- * now holds (dateBoxNav anchorFor: the function Go itself calls). The FRONT is not at that date yet, so nothing of its
- * frame is compared: an anchored chart frames ITS OWN rows at the date (StockChart anchorOwnsFrame, before any lock or
- * pin), and reads back the frame that gives (`anchorFrame`). Alike when the hidden chart holds that very anchor, sits at
- * that frame, found the date in its rows (not `anchorEarliest`) and its rows reach the frame's left edge. This is
- * viewParity's anchored branch with the anchor Go set in place of the front's.
- */
-export function dateViewParity(front, shadow, want) {
-  const b = viewBlocked(front) || viewBlocked(shadow)
-  if (b) return b
-  if (!want || !want.date || !(want.width > 0)) return 'view-anchor'
-  if (!sameAnchor(want, shadow.anchor)) return 'view-anchor'
-  const af = shadow.anchorFrame
-  if (!af || shadow.anchorEarliest) return 'view-short'
-  if (!near(shadow.frame.fromRight, af.fromRight) || !near(shadow.frame.toRight, af.toRight)) return 'view-frame'
-  return shortOf(shadow) ? 'view-short' : 'ok'
-}
 /** The right-margin fraction of a plot `plotWidthPx` wide (chart/rightMargin.js lastCandlePos), or null. */
 function gapFracOf(plotWidthPx) {
   if (!Number.isFinite(plotWidthPx) || plotWidthPx <= 0) return null
@@ -664,33 +456,6 @@ export function mirrorFrameFor(front, shadow, ctx = {}) {
   return locksAlike ? null : modeOf(shadow.frame)
 }
 /**
- * (E1) THE VIEW CHECK OF A SESSION PRESS. MEASURED on the real chart (extFlip.equality.test.jsx: a real StockChart on a
- * real lightweight-charts): today's toggle keeps the frame COUNTED FROM THE NEWEST BAR exactly, and the locks it holds
- * (at present, panned into history, under a view lock, under one past the newest bar alike: neither the symbol nor the
- * timeframe changes, so no switch frames it). So the hidden chart is alike when it holds the same locks and sits at that
- * same frame, its rows covering it, nothing overriding the frame on either; never at a date or in replay.
- */
-export function extViewParity(front, shadow) {
-  const b = viewBlocked(front) || viewBlocked(shadow)
-  if (b) return b
-  if (front.anchor || shadow.anchor) return 'view-anchor'
-  if (front.replayLock || shadow.replayLock) return 'view-lock'
-  if (!sameLocks(front, shadow)) return 'view-lock'
-  if (!near(shadow.frame.fromRight, front.frame.fromRight) || !near(shadow.frame.toRight, front.frame.toRight)) return 'view-frame'
-  if (shortOf(shadow)) return 'view-short'
-  return 'ok'
-}
-/** (E1) The frame that prepares the session layer in the front's view: the front's own frame (counted from the newest
- *  bar) and its locks, as the toggle keeps them (extViewParity). null when it is already there, or when nothing may be
- *  mirrored (a hand-set price scale, a running replay, a date, a replay view lock). */
-export function extMirrorFrameFor(front, shadow) {
-  if (viewBlocked(front) || viewBlocked(shadow)) return null
-  if (front.anchor || shadow.anchor || front.replayLock) return null
-  if (sameLocks(front, shadow) && near(shadow.frame.fromRight, front.frame.fromRight) && near(shadow.frame.toRight, front.frame.toRight)) return null
-  const l = lockOf(front)
-  return { fromRight: front.frame.fromRight, toRight: front.frame.toRight, activeRange: null, locked: !!l, lock: l ? { ...l } : null, replayLock: null }
-}
-/**
  * (2026-11-28, sweep 2 COV-zo-h4h2-arrows: 24 of 24 refused 'view-frame', 24 flips the sweep before) WHAT A VIEW REFUSAL
  * COMPARED: both charts' frames (counted from the newest bar), their locks, rows, plot widths and pins, and the frame the
  * front's lock gives the next symbol. Diagnostics only: logged with the decision (doubleBufferStats().log[].view).
@@ -716,33 +481,28 @@ export function mirrorStillFits(frame, front) {
 }
 
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
-// (E1) `extFlips` / `extFallbacks`: session presses that flipped / took today's path (their reasons are in `why` and in
-// the log, `press: 'ext'`); the rig reads them off window.__uctDoubleBuffer
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, freshened: 0, freshenMissed: 0, freshenRefused: 0, freshenBy: {}, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, extFlips: 0, extFallbacks: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, last: [], log: [] }
 /** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
 const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
-/** (E1) The session presses' counters (the fallback count): `{flips, fallbacks}`. */
-export function extFlipStats() { return { flips: _stats.extFlips, fallbacks: _stats.extFallbacks } }
 /** One press's decision: `extra.sinceSet` / `extra.sinceReport`: ms since the hidden pane was set to its row / since its
  *  chart last reported (null: never), so a live A/B can tell a slow retarget from a slow chart. */
 export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
   if (d.flip && d.byContent) _stats.contentFlips += 1
-  if (extra.press === 'ext') { if (d.flip) _stats.extFlips += 1; else _stats.extFallbacks += 1 }
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   // (2026-12-02, #3744) per press kind: presses, and those decided while the layer read had a hidden re-render waiting
   const kind = extra.press ?? 'sym'
   _stats.presses[kind] = (_stats.presses[kind] || 0) + 1
   if (extra.pend) _stats.pendingAtPress[kind] = (_stats.pendingAtPress[kind] || 0) + 1
-  // ⛔ (review of #3744, rig 46981299642: owner board pendingAtPress 68 of 200, freshenBy 1) PENDING IS NOT STALE. Any
+  // ⛔ (review of #3744, rig 46981299642: owner board pendingAtPress 68 of 200) PENDING IS NOT STALE. Any
   // BASE change of the key leaves a hidden re-render waiting (a stamp such as verifiedThrough, a tail answer restating the
   // rows, a live frame that is not developing-only: registry `isDevOnlyChange`), and while the bars the layer drew are
   // still the store's (the same array, or the same bars: flipDecision) the flip is proved, 'flip', or the press is
   // refused for another reason ('shadow-other-row': `pend` is read on the layer decide picked). `stalePending`: refused
-  // 'stale' WITH a re-render waiting (2026-12-03: the symbol and timeframe presses no longer freshen in the press; only
-  // the session toggle does, `freshenBy.ext`). `pend` is on every log entry.
+  // 'stale' WITH a re-render waiting (nothing runs it in the press: the normal switch draws the bars of now). `pend` is
+  // on every log entry.
   if (extra.pend && !d.flip && d.why === 'stale') _stats.stalePending[kind] = (_stats.stalePending[kind] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
@@ -757,17 +517,8 @@ export function noteDecision(d, sym, extra = {}) {
 }
 export function noteRetarget() { _stats.retargets += 1 }
 export function __resetDoubleBufferStatsForTests() {
-  _stats.freshenBy = {}; _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.contentFlips = 0; _stats.extFlips = 0; _stats.extFallbacks = 0; _stats.last.length = 0; _stats.log.length = 0
-}
-/** (2026-11-28) a press brought a 'stale' shadow current in its own task (useDoubleBuffer's freshener); `ran`: a waiting
- *  re-render ran (false: none was waiting, the press keeps the normal switch). */
-/** `flips`: the decision after the freshen would flip (false: freshened, then refused anyway; a loss the rig must see) */
-export function noteFreshen(ran, flips = true, kind = 'sym') {
-  if (!ran) { _stats.freshenMissed += 1; return }
-  _stats.freshened += 1
-  _stats.freshenBy[kind] = (_stats.freshenBy[kind] || 0) + 1
-  if (!flips) _stats.freshenRefused += 1
+  _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
 }
 
 // ─── the re-target lane: ONE hidden layer re-targets at a time, page-wide (2026-11-28) ───────────────────────────
