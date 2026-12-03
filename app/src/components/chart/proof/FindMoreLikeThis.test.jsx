@@ -89,6 +89,29 @@ describe('G15 FindMoreLikeThis panel', () => {
     expect(JSON.parse(post.opts.body)).toEqual({ output: 'value', on: true })
   })
 
+  // ⛔ (TERM-033, 2026-12-02) an accepted mark whose answer cannot be read is said, never drawn as "nothing marked"
+  it('a marking the server took but whose answer cannot be read keeps the panel and says so (CONTROL: a readable answer)', async () => {
+    const state = { enabled: true, outputs: [{ output: 'value', title: 'Breakout', marked: false }], lists: {} }
+    const fetcher = async (url, opts = {}) => (opts.method === 'POST'
+      ? { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <') } }
+      : { ok: true, status: 200, json: async () => state })
+    const { container } = render(<FindMoreLikeThis defId={DEF} fetcher={fetcher} />)
+    open(container)
+    await waitFor(() => expect(container.querySelector('[data-find-more-toggle="value"]')).not.toBeNull())
+    fireEvent.click(container.querySelector('[data-find-more-toggle="value"]'))
+    await waitFor(() => expect(container.querySelector('[data-find-more-error]')).not.toBeNull())
+    expect(container.querySelector('[data-find-more-error]').textContent).toMatch(/its answer could not be read/)
+    expect(container.querySelector('[data-find-more-toggle="value"]'), 'the outputs are still drawn').not.toBeNull()
+    // CONTROL: the same press with a readable answer shows no error
+    const { fetcher: ok } = server({ enabled: true, outputs: [{ output: 'value', marked: false }], lists: {} })
+    const { container: c2 } = render(<FindMoreLikeThis defId={DEF} fetcher={ok} />)
+    open(c2)
+    await waitFor(() => expect(c2.querySelector('[data-find-more-toggle="value"]')).not.toBeNull())
+    fireEvent.click(c2.querySelector('[data-find-more-toggle="value"]'))
+    await waitFor(() => expect(c2.querySelector('[data-find-more-pending]')).not.toBeNull())
+    expect(c2.querySelector('[data-find-more-error]')).toBeNull()
+  })
+
   it('the words: a rate never without its base rate, and no sentence for nothing skipped', () => {
     expect(horizonText({ h: 5, signals: 40, too_few: false, rose: 70, base_rose: null }, 30)).toBe('5 bars: too few signals (40 of 30 needed)')
     expect(horizonText({ h: 5, signals: 40, too_few: false, rose: 70, base_rose: 50 }, 30)).toBe('5 bars: 70% rose (every bar: 50%)')

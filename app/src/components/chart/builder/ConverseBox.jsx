@@ -55,7 +55,7 @@ import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
 import { renamePatch } from './authoring/memberNamePatch'
 import { ackCheckboxText } from './authoring/repaintWarning'
 import { marksOf, checkMarks, newlyFailing, failureLines } from './inspect/expectations'
-import { useMarkCompute, markComputeNow, loadMarkCompute } from './inspect/markCompute'
+import { useMarkCompute, markComputeNow, loadMarkCompute, LOAD_FAILED } from './inspect/markCompute'
 import { PICTURE_ACCEPT, readPicture } from './authoring/picturePick'
 import { compareReadings, sparkPath, firstDrawn } from './authoring/assumptionFlips'
 // ⭐⭐ G3 — the app's one dictation button (Whisper through `/api/voice/transcribe`, the browser's speech as the
@@ -382,7 +382,7 @@ export default function ConverseBox({
     setMarkHold(null)
     try {
       // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
-      if (marksOf(before.working).length) await loadMarkCompute().catch(() => null)
+      if (marksOf(before.working).length) await loadMarkCompute().catch(() => LOAD_FAILED)
       // ⭐⭐ (2026-12-02) the editor's script rides with the turn and its repairs while no formula is on the bench
       const carried = !before.working && opensScripts && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
       let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
@@ -513,7 +513,7 @@ export default function ConverseBox({
           lines: ['Nothing was changed.', ...((dry.result && dry.result.errors) || []).map((e) => errorLine(e, ops, base.working))] })
         return
       }
-      const compute = await loadMarkCompute().catch(() => null)
+      const compute = await loadMarkCompute().catch(() => LOAD_FAILED)
       if (stateRef.current !== cur) {
         say({ role: 'uct', kind: 'flip', lines: ['That was for an earlier version; nothing was changed.'] })
         return
