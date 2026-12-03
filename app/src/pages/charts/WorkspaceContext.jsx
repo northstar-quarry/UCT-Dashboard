@@ -1,5 +1,6 @@
-import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
+import { TF_READER_MAX_LAG_MS } from './groupTfStore'
 
 export const WorkspaceContext = createContext(null)
 
@@ -95,7 +96,6 @@ const FALLBACK = {
 }
 
 const NO_SUBSCRIPTION = () => () => {}
-const NO_TF_SNAPSHOT = () => null
 
 /**
  * Which renders of ONE component read `groupSyms`, so only those subscribe to it.
@@ -117,6 +117,7 @@ function makeSymsReadTracker(store) {
     commit: () => { reads = readThisRender },
     getSnapshot: () => { if (reads) frozen = store.get(); return frozen },
     read: () => { readThisRender = true; return store.get() },
+    isReader: () => reads,
   }
 }
 
@@ -142,19 +143,46 @@ export function useWorkspace() {
   // ⭐ (the timeframe press, 2026-12-02) the groups' timeframes the same way (groupTfStore.js): `groupTfs` and
   // `groupTfSets` are getters onto the board's store, and only a component whose render reads one re-renders for a
   // timeframe change.
+  // ⭐⭐ (2026-12-03, the press's after-paint task: rig 47003790504, 72 ms a press at 4x) ...and it re-renders in a
+  // TRANSITION, not through useSyncExternalStore. A store update is SyncLane: the store tells its readers after the
+  // paint, and their renders (the embedded Watchlists and theme tracker pages, through their scoped sym context) and
+  // their warm effects ran synchronously inside that one timer, with the board's layout write batched in. No reader
+  // draws the timeframe (they warm the bars key the chart reads), so the value reaches them time-sliced and a press
+  // pre-empts it; TF_READER_MAX_LAG_MS bounds a starved one. The getters still read the store's CURRENT value, so a
+  // handler or an effect is never handed a stale one.
   const tfStore = value.groupTfStore || null
   const [tfTracker, setTfTracker] = useState(() => (tfStore ? makeSymsReadTracker(tfStore) : null))
   const liveTf = tfTracker && tfStore && tfTracker.store === tfStore ? tfTracker : null
   if (tfStore && !liveTf) setTfTracker(makeSymsReadTracker(tfStore))
   if (liveTf) liveTf.beginRender()
-  useLayoutEffect(() => { if (live) live.commit(); if (liveTf) liveTf.commit() })
+  const [tfs, setTfs] = useState(() => (tfStore ? tfStore.get() : null))
+  const tfLag = useRef({ timer: 0, rendered: null })
+  tfLag.current.rendered = tfStore ? tfStore.get() : null   // what this render's getters answer
+  useLayoutEffect(() => {
+    if (live) live.commit()
+    if (liveTf) liveTf.commit()
+    // the value this commit shows is the store's: a backstop still waiting for it has nothing left to do
+    const lag = tfLag.current
+    if (lag.timer && tfStore && lag.rendered === tfStore.get()) { clearTimeout(lag.timer); lag.timer = 0 }
+  })
+  useEffect(() => {
+    if (!liveTf) return undefined
+    const lag = tfLag.current
+    const take = () => {
+      if (!liveTf.isReader()) return
+      const next = tfStore.get()
+      startTransition(() => setTfs(next))
+      if (lag.timer) clearTimeout(lag.timer)
+      lag.timer = setTimeout(() => { lag.timer = 0; setTfs(tfStore.get()) }, TF_READER_MAX_LAG_MS)
+    }
+    const off = tfStore.subscribe(take)
+    // a timeframe that moved between this component's render and this effect is taken too
+    if (lag.rendered !== tfStore.get()) take()
+    return () => { off(); if (lag.timer) { clearTimeout(lag.timer); lag.timer = 0 } }
+  }, [liveTf, tfStore])
   const syms = useSyncExternalStore(
     live ? store.subscribe : NO_SUBSCRIPTION,
     live ? live.getSnapshot : () => value.groupSyms,
-  )
-  const tfs = useSyncExternalStore(
-    liveTf ? tfStore.subscribe : NO_SUBSCRIPTION,
-    liveTf ? liveTf.getSnapshot : NO_TF_SNAPSHOT,
   )
   return useMemo(() => {
     if (!live && !liveTf) return value

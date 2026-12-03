@@ -86,6 +86,9 @@ import { createTypedLocal, publishTypedLocal } from '../typedLocal'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
+/** (2026-12-03) `typedIntentTfs` may be a GETTER (ChartWidget: the colour group's set, read when the warm runs, so the set
+ *  changing re-renders no chart) or the array itself (other hosts). */
+const tfsNow = (v) => (typeof v === 'function' ? v() : v)
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
 // Phase-A carried debt (see the design doc): the pane still reads the charts
@@ -254,8 +257,9 @@ const SHIFT_F = chordById('SHIFT_F')
  *                          renders a static label (trade drawer, drill modal)
  *   onTypedIntent          (sym) => void, optional: told the settled typed text beside the
  *                          chart's own typed warm (ChartWidget: the linked group's device reads)
- *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
- *                          the server-columns warmers about them too, once the text is a ticker
+ *   typedIntentTfs         string[] or () => string[], optional: the linked charts' timeframes (a getter
+ *                          is read when the warm runs); the typed warm tells the server-columns warmers
+ *                          about them too, once the text is a ticker
  *   onTfChange             (code) => void
  *   density                "full" | "compact" | "mini"; compact drops the meta
  *                          row, the session toggle and the clock (keeps
@@ -1462,8 +1466,8 @@ function ChartPane({
     // timeframe): the typed warm asks that depth, so the deep history is joining while the member still types
     try { cover = viewNeed(paintMemberRef.current, effectiveTf) } catch { cover = 0 }
     const warm = BARSTORE
-      ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current })
-      : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
+      ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: tfsNow(typedTfsRef.current), cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current })
+      : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: tfsNow(typedTfsRef.current) })
     try { hostTypedIntentRef.current?.(s) } catch { /* a warm never breaks search */ }
     if (!BARSTORE) return
     const center = symRef.current

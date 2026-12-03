@@ -15,6 +15,13 @@
 //   S2 (red first, layer mode) back on the board that was left: its chart's layout holds the press
 //   S3 a hidden board's chart cannot reach the queue: a press there is refused (it writes through its gate, which is shut)
 //   S4 CONTROL: with no switch the press lands in the board it was made on, after the frame
+// (2026-12-03) the press's layout write is a TRANSITION, which a stream of urgent updates can keep from committing. With
+// React's startTransition held here (`knobs.holdTx`: the transition is queued and does not run):
+//   S20 (red first: a settle that does not render the written presses) a press written after its frame, a switch before
+//       its render: the arriving board's chart of the same id keeps its timeframe, the board that was left keeps the press
+//   S21 (red first: `layoutRef` taken from the render alone) an urgent write of the board between the press's write and
+//       its render, then the page goes away: what is saved holds the press
+//   S22 (red first: no backstop) a transition that never commits: the press is rendered and saved within the bound
 import { render, act, cleanup } from '@testing-library/react'
 import React from 'react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
@@ -22,7 +29,13 @@ import { MemoryRouter } from 'react-router-dom'
 
 const hosts = vi.hoisted(() => ({ ws: {}, renders: [] }))
 const namedSaves = vi.hoisted(() => [])
-const knobs = vi.hoisted(() => ({ refreshFails: false, paint: new Set(), docArmed: false, commitFails: false }))
+const knobs = vi.hoisted(() => ({ refreshFails: false, paint: new Set(), docArmed: false, commitFails: false, holdTx: false, held: [] }))
+// (S20-S22) a transition that has not committed yet: held while `knobs.holdTx`, run by the test
+vi.mock('react', async (importOriginal) => {
+  const orig = await importOriginal()
+  const startTransition = (fn) => (knobs.holdTx ? void knobs.held.push(fn) : orig.startTransition(fn))
+  return { ...orig, startTransition, default: { ...orig, startTransition } }
+})
 // (S14) the one-document board write, armed and failing on demand
 vi.mock('../../lib/workspaceDoc', async (importOriginal) => {
   const orig = await importOriginal()
@@ -65,6 +78,7 @@ vi.mock('./WidgetHost', async () => {
       // the chart's REAL press hook on this host's own workspace and option writer
       const { tf: shownTf, setTf } = usePressedTf({ opts: widget.opts, tfKey: 'main', chartId: widget.id, onOptsChange, pressChartTf: ws.pressChartTf })
       if (!hidden) hosts.press = { ...(hosts.press || {}), [widget.id]: setTf }
+      if (!hidden) hosts.write = { ...(hosts.write || {}), [widget.id]: (patch) => onOptsChange({ ...(widget.opts || {}), ...patch }) }
       hosts.shownTf = { ...(hosts.shownTf || {}), [widget.id]: shownTf }
       // (the latest instance of an id: in the layer mode two boards can each mount one)
       if (!hidden) hosts.ws[widget.id] = ws
@@ -140,6 +154,8 @@ beforeEach(() => {
   knobs.docArmed = false
   knobs.commitFails = false
   knobs.paint.clear()
+  knobs.holdTx = false
+  knobs.held.length = 0
   try { localStorage.clear() } catch { /* */ }
   setPref.mockReset()
   setPref.mockImplementation((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
@@ -479,5 +495,70 @@ describe.each([['2', 'the layer keep-alive'], ['1', 'the activity keep-alive'], 
     await act(async () => { await new Promise((r) => setTimeout(r, 1300)) })
     expect(waiting, 'SCENE: the press was not waiting at the click').toBe(true)
     expect(savedLayouts(), 'the board the server no longer holds was saved over the restored version').toEqual([])
+  })
+})
+
+
+// (2026-12-03) the press's layout write is a transition: what may happen between that write and its render
+describe.each([['2', 'the layer keep-alive'], ['0', 'keep-alive off']])('a press whose transition has not committed (uct.boardKeepAlive=%s: %s)', (mode) => {
+  const runPaint = async () => { await act(async () => { for (const rec of [...knobs.paint]) rec.run() }) }
+
+  test('S20 a switch before the press\'s render: the arriving board keeps its own timeframe, the board left keeps the press', async () => {
+    mount(mode, { moved: true })
+    await settle()
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
+    setPref.mockClear()
+    namedSaves.length = 0
+    knobs.holdTx = true
+    await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
+    await runPaint()
+    expect(knobs.held.length, 'SCENE: the press\'s write was not a held transition').toBeGreaterThan(0)
+    expect(shown('one')?.tf, 'SCENE: the press rendered before the switch').toBe('D')
+    await go('Board Same')
+    // the transition commits after the switch (and any backstop has had its time)
+    knobs.holdTx = false
+    await act(async () => { for (const fn of knobs.held.splice(0)) fn() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)) })
+    expect(shown('same'), 'SCENE: the other board never came to the front').toBeTruthy()
+    expect(shown('same').tf, 'a press written on one board landed in another board\'s chart of the same id').toBe('D')
+    expect(savedLayouts().filter((o) => o.name === 'same' && o.tf !== 'D'), 'and was saved there').toEqual([])
+    expect(namedSaves.filter((r) => r.name === 'Board One').at(-1)?.layout.widgets[0].opts, 'the board that was left was saved without its press').toMatchObject({ name: 'one', tf: 'W' })
+    if (mode === '2') {
+      await go('Board One')
+      await frames()
+      expect(shown('one')?.tf, 'back on the board that was left, its press is gone').toBe('W')
+    }
+  })
+
+  test('S21 an urgent write of the board before the press\'s render, then the page goes away: the save holds the press', async () => {
+    mount(mode)
+    await settle()
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
+    setPref.mockClear()
+    knobs.holdTx = true
+    await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
+    await runPaint()
+    expect(knobs.held.length, 'SCENE: the press\'s write was not a held transition').toBeGreaterThan(0)
+    // another option of the same chart, written from the options the board shows (still D)
+    await act(async () => { hosts.write['chart-1']({ dock: 'x' }) })
+    expect(shown('one')?.tf, 'SCENE: the urgent write rendered the press').toBe('D')
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+    expect(savedLayouts().length, 'SCENE: nothing was saved when the page went away').toBeGreaterThan(0)
+    expect(savedLayouts().at(-1), 'the page went away and what was saved lost the press').toMatchObject({ name: 'one', tf: 'W', dock: 'x' })
+  })
+
+  test('S22 a transition that never commits: the press is rendered and saved within the bound', async () => {
+    mount(mode)
+    await settle()
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
+    setPref.mockClear()
+    knobs.holdTx = true
+    await act(async () => { hosts.ws['chart-1'].pressChartTf('chart-1', 'main', 'D', 'W') })
+    await runPaint()
+    expect(knobs.held.length, 'SCENE: the press\'s write was not a held transition').toBeGreaterThan(0)
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)) })
+    expect(shown('one')?.tf, 'the press was never rendered while its transition was starved').toBe('W')
+    await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
+    expect(savedLayouts().at(-1), 'and never saved').toMatchObject({ name: 'one', tf: 'W' })
   })
 })

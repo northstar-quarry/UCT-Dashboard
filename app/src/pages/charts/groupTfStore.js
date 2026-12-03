@@ -14,8 +14,17 @@
 // ⛔ READERS ARE TOLD AFTER THE PAINT. The mirror exists so lists warm the bars key the chart will read; none of that
 // draws the pressed chart, so `get()` answers the new value at once and the subscribers hear of it in the first slot
 // after the frame that shows the chart's new timeframe (utils/afterPaint: at once on a hidden page).
-import { useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
+
+/**
+ * ⭐ (2026-12-03, the timeframe press's after-paint task) THE LONGEST A TIMEFRAME READER WAITS FOR ITS TRANSITION. The
+ * groups' timeframes reach the components whose render reads them as a TRANSITION (WorkspaceContext.useWorkspace): time-sliced,
+ * and a key press pre-empts it. React expires a starved transition only after seconds, and during the session a stream
+ * of updates (ticks, every frame) can keep pre-empting one whose render is longer than the gap between them. Past this
+ * many ms the reader takes the value as an ordinary (default-lane) update: one render, never a key's task.
+ */
+export const TF_READER_MAX_LAG_MS = 250
 
 const START_TFS = Object.freeze({ A: 'D', B: 'D', C: 'D', D: 'D' })
 
@@ -59,4 +68,22 @@ export function useGroupTfSet(ws, color) {
   }
   const mine = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIPTION, snap)
   return store ? mine : ((color && ws?.groupTfSets?.[color]) || null)
+}
+
+/**
+ * ⭐ (2026-12-03, the tf press's after-paint work) ONE colour's timeframe set as a GETTER, for code that reads it when it
+ * runs (a warm), never in a render: no subscription, so the set changing re-renders nothing. `useGroupTfSet` re-rendered
+ * every chart of the colour after each press (the pressed one a second time) for a value no chart draws. The getter is
+ * stable for a store and colour, so a memoized child handed it keeps its props. On a host with no store it reads the
+ * host's latest `groupTfSets` (held in a ref, never read in the render here).
+ */
+export function useGroupTfSetGetter(ws, color) {
+  const store = ws?.groupTfStore || null
+  const wsRef = useRef(ws)
+  wsRef.current = ws
+  return useCallback(() => {
+    if (!color) return null
+    if (store) return store.get().sets?.[color] || null
+    return wsRef.current?.groupTfSets?.[color] || null
+  }, [store, color])
 }

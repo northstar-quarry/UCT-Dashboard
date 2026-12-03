@@ -94,6 +94,15 @@ test('the host\'s linked timeframes (typedIntentTfs) go into the chart\'s own ty
   expect(storeWarm).toHaveBeenCalledWith('AMD', 'D', expect.objectContaining({ alsoTfs: ['30', 'D'] }))
 })
 
+// (2026-12-03) ...or a GETTER (ChartWidget's group set, read when the warm runs): the set it answers THEN is what is warmed
+test('a typedIntentTfs GETTER is read when the typed warm runs, not when the pane rendered', () => {
+  let set = ['30', 'D']
+  render(<ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} typedIntentTfs={() => set} />)
+  set = ['5', '30', 'D']                                     // the group's set moved after the render, with no re-render
+  chartSearch().onTypedIntent('AMD')
+  expect(storeWarm).toHaveBeenCalledWith('AMD', 'D', expect.objectContaining({ alsoTfs: ['5', '30', 'D'] }))
+})
+
 test('PIN: Enter hands the host the symbol synchronously; only the chart\'s refocus waits a frame', async () => {
   const onSymbolChange = vi.fn()
   render(<ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={onSymbolChange} />)

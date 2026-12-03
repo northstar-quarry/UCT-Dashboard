@@ -211,10 +211,12 @@ describe('ChartWidget wires it', () => {
     walk(expr, (c) => { if (c.type === 'Identifier') names.push(c.name) })
     // (2026-12-02, review of #3669 F6) the chart's OWN group's set, through the store's selector: `groupTfSets` off the
     // workspace value would re-render every chart for any group's timeframe change
-    expect(names).toEqual(['groupTfSet'])
+    // (2026-12-03) ...as a GETTER, read when the typed warm runs: the set changing re-renders no chart
+    // (ChartWidget.groupTfSetRenders.test.jsx)
+    expect(names).toEqual(['groupTfSetNow'])
     let init = null
-    walk(ast, (n) => { if (n.type === 'VariableDeclarator' && n.id?.name === 'groupTfSet') init = n.init })
-    expect(init?.callee?.name, 'groupTfSet is not the store selector').toBe('useGroupTfSet')
+    walk(ast, (n) => { if (n.type === 'VariableDeclarator' && n.id?.name === 'groupTfSetNow') init = n.init })
+    expect(init?.callee?.name, 'groupTfSetNow is not the store getter').toBe('useGroupTfSetGetter')
     expect(init.arguments.map((a) => a.name)).toEqual(['ws', 'activeColor'])
   })
 })

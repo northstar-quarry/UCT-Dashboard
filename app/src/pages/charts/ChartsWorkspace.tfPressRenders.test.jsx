@@ -232,7 +232,8 @@ describe('a timeframe press on the board', () => {
     expect(destructure.length, 'the workspace destructure was not found: this rail reads nothing').toBeGreaterThan(200)
     expect(/\bgroupTfSets\b|\bgroupTfs\b/.test(destructure), 'a workspace timeframe read in every chart\'s render').toBe(false)
     expect(/ws\.groupTfSets|ws\.groupTfs\b/.test(src), 'a workspace timeframe read in ChartWidget').toBe(false)
-    expect(src.includes('useGroupTfSet(ws, activeColor)')).toBe(true)
+    // (2026-12-03) the own group's set, as a GETTER read when the warms run (ChartWidget.groupTfSetRenders.test.jsx)
+    expect(src.includes('useGroupTfSetGetter(ws, activeColor)')).toBe(true)
   })
 
   test('T7 (F2) another writer moves the stored timeframe inside the frame: the press never writes over it', () => {

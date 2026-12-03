@@ -29,7 +29,7 @@ import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
 import { useLatestCallback } from '../../../components/chart/latestCallback'
-import { useGroupTfSet } from '../groupTfStore'
+import { useGroupTfSetGetter } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { makeLayerSink } from './layerSinks'
@@ -168,7 +168,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Declared HERE, beside the other tab-derived values, because the symbol
   // handoff below needs it and `sym` is read only a few lines further down.
   // (review of #3669, F6) this chart's OWN group's timeframe set: another group's press never re-renders it
-  const groupTfSet = useGroupTfSet(ws, activeColor)
+  // ⭐ (2026-12-03) ...and neither does its OWN group's: the set is read by the typed warm (ChartPane) and the date warm
+  // (dateWarmCtx) when they run, through this getter. Read in the render (useGroupTfSet), every press re-rendered each
+  // chart of the colour after its paint (the pressed one a second time) for a value no chart draws.
+  const groupTfSetNow = useGroupTfSetGetter(ws, activeColor)
   // ⭐ (2026-12-02) `opts.tf` (an extra tab: its `tf`) stays the one stored timeframe; a PRESS is this chart's own state
   // until its layout write lands a frame later, so the press re-renders this chart and not the board (usePressedTf.js).
   const { tf, setTf: pressTf } = usePressedTf({ opts, tfKey: isMainTab ? 'main' : (activeExtra?.id ?? null), chartId, onOptsChange, pressChartTf })
@@ -320,7 +323,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     restWarm(dateWarm, dateWarmCtx.current, ms, { neighbors: scanNeighborsFor, showExtended: !!paneExtRef.current })
   }, [dateWarm])
   const dateWarmCtx = useRef(null)
-  dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
+  dateWarmCtx.current = { sym, tf, get tfs() { return groupTfSetNow() } }
   // ⭐ (2026-12-02, the date layer; measurement key `uct.dateLayer`) the date being typed, as the anchor Go WOULD set
   // (dateNav.anchorFor: the function goToDate itself sets from, so the hidden chart is prepared at that very `date|width`).
   // Gone when the edit ends (ChartDateNav's `onDraft('', null)`: Escape, the field left, a date that does not parse, the
@@ -1197,7 +1200,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           tf={layerIdx != null && layerIdx !== db.front && db.tfs?.[layerIdx] ? db.tfs[layerIdx] : tf}
           onSymbolChange={handleSymbolChange}
           onTypedIntent={handleTypedIntent}
-          typedIntentTfs={groupTfSet}
+          typedIntentTfs={groupTfSetNow}
           onTfChange={setTf}
           allowEconomic
           chartFeatures={chartFeatures}
