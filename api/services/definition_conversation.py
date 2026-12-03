@@ -663,6 +663,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:flat-around-level": (
         "the assistant built a line that would sit flat on its centre level instead of moving, so nothing was offered "
         "to apply"),
+    # ⭐⭐ (2026-12-02, review of #3764, H1) `check_no_data_builds`: data nobody holds, with no stand-in, builds nothing
+    "envelope:no-data-build": (
+        "the assistant named a line for data UCT does not hold, which has no stand-in here, so nothing was offered "
+        "to apply"),
     # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
@@ -1164,6 +1168,44 @@ STRICT_WORDS_RULE = (
     "bars after the bar it marks: build every later step (a count, the last few values, their average) on that "
     "condition and that value, and say in `reply` that each one is known N bars after the bar it marks. ")
 
+#: ⭐⭐ (2026-12-02, variety set V002 / V026) WHAT THE DOOR'S OWN VOCABULARY ALREADY DOES. A fresh set found the door
+#: refusing what it can build: "make the ATR 14, keep everything else" on a Keltner Channel was refused because kcUpper
+#: ties the EMA's length to its range's (written out from its parts it is one tree); "change that alert to 10 and add
+#: one for below -5" was refused as "one alert per line" while the engine keeps several (and cancel_request takes the
+#: pending ones away), and neither half was done.
+SEVERAL_ALERTS_RULE = (
+    "request_alert may be given SEVERAL times, on the same output too, one per condition and threshold (\"and one for "
+    "below -5\" is a second request_alert beside the first). To CHANGE an alert: ONLY when "
+    "`uct_indicator_data.requests.alerts` lists a pending alert on that output, cancel_request (kind alert) on it takes "
+    "its pending alerts away; then request each one the member still wants (the new threshold, and any other they "
+    "keep). When none is pending there (the alert was already saved), never cancel_request: add the new request and "
+    "say in `reply` that a SAVED alert is changed or deleted in Alerts. ")
+SHORTHAND_RULE = (
+    "A FORMULA FUNCTION IS A SHORTHAND, NEVER A LIMIT: when the member changes ONE number of it that it ties to another "
+    "(kcUpper / kcLower use one length for the EMA and for its range; bbUpper / bbLower one for the average and the "
+    "deviation), write that line out from its parts and change only that number. kcUpper(close, 20, 1.5) is "
+    "ema(close, 20) + 1.5 * ema(TR, 20) with TR = max(high - low, max(abs(high - close[1]), abs(low - close[1]))) "
+    "written out in full, so the same band with its range over 14 bars is ema(close, 20) + 1.5 * ema(TR, 14), the "
+    "lower band the same with minus. Never refuse a change because a function ties two numbers. ")
+DOABLE_PART_RULE = (
+    "BUILD THE PARTS THAT STAND ALONE: when a request asks for SEPARATE things (its own line, marker or alert) and one "
+    "of them cannot be built, build the others and name the one left out in `reply`; one piece that cannot be built "
+    "never refuses the separate ones beside it. Never build anything IN PLACE OF the part that cannot be built. When "
+    "the part left out is data UCT does not hold (`uct_language_notes.impossible_data`), or is what the other parts are "
+    "computed from, or a script could build it (a loop: WHICH bar, the most recent bar that ...), the stand-in and "
+    "unsupported rules win: build nothing, answer `unsupported` and say why, so the door can still have it written as "
+    "a script, and for data nobody holds say by name that UCT does not hold it. ")
+
+#: ⭐⭐ (2026-12-02, variety set V102 / V110) THE CHART'S TIMEFRAME IS SAID ON EVERY TURN, AS A FACT (`chart_turn_notes`).
+#: It was never said: on a WEEKLY chart "the last 52 weeks" was built as 251 bars (about five years), and on a 5 minute
+#: chart "yesterday's close" as close[1] (the bar five minutes earlier). The door knows the chart; the model was guessing.
+THIS_CHART_RULE = (
+    "  THIS CHART'S TIMEFRAME IS A FACT: `uct_language_notes.this_chart` says what ONE BAR of the chart is and how many "
+    "bars a week, a month, a year or a session are on it. Count every length in THOSE bars: on a weekly chart \"the last "
+    "52 weeks\" is 52 bars and a year is 52 bars, never 252; on a monthly chart a year is 12 bars; on a chart below a "
+    "day x[1] is the bar before (minutes earlier), never yesterday's value. Never assume a daily chart when it says "
+    "otherwise, and never call its bars days in `reply`.\n")
+
 #: What a choice of the day-length question must hold (see CHOICE_MAX_CHARS above). The limit is the schema's number.
 DAY_LENGTH_CHOICE_RULE = (
     f"A choice is at most {CHOICE_MAX_CHARS} characters, and a longer one is refused. In the version on this chart's "
@@ -1378,7 +1420,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "above the second, colorBelow where below). A header value: request_info_value. "
     "An alert: request_alert -- on a yes/no output with triggerPolicy is_true, "
     "becomes_true or becomes_false; on a NUMBER output with condition above, below, "
-    "cross_above or cross_below and a numeric threshold. Run the WHOLE indicator on "
+    "cross_above or cross_below and a numeric threshold. "
+    + SEVERAL_ALERTS_RULE +
+    "Run the WHOLE indicator on "
     "another (higher) timeframe than the chart's: set_calculation_timeframe (\"a daily "
     "EMA on my 5-minute chart\"). A TABLE drawn on the chart: set_table (a position and cells; a "
     "cell is fixed text or the latest value of an output -- put values that belong only in the "
@@ -1389,7 +1433,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "not -- a yes/no cell may show its own `labels`, `size` sets text size and `span` merges a "
     "title across columns); remove_table removes it. Formula functions linreg, correlation, "
     "vwma, roc, mom, kcUpper / kcMiddle / kcLower, bbUpper / bbMiddle / bbLower may be called in any tree (their lengths are "
-    "whole-number literals; `capabilities.formulaFunctions` lists them). A number the "
+    "whole-number literals; `capabilities.formulaFunctions` lists them). "
+    + SHORTHAND_RULE + DOABLE_PART_RULE +
+    "A number the "
     "MEMBER sets (account size, risk %, entry, stop): declare it as an input (create `inputs`, "
     "or set_input) and read it in a tree as a series named by its key. NEVER invent the member's "
     "own figures -- default 0, say in `reply` that you cannot read them (their account, their holdings) "
@@ -1447,9 +1493,11 @@ CONVERSE_SYSTEM_PROMPT = (
     "reads ANOTHER SYMBOL cannot take set_calculation_timeframe at all: there, a length in weeks "
     "is the daily count (a 52-week average of a ratio against SPY is its 252-bar average), and "
     "you say so. Do not build it in "
-    "the chart's own bars and ask the member to switch charts. \"Yesterday's\", \"the prior "
-    "day's\" and \"today's\" values are DAILY values: set_calculation_timeframe D, so they hold "
-    "on an intraday chart; `high[1]` alone is only the previous BAR.\n"
+    "the chart's own bars and ask the member to switch charts. \"Yesterday's\" and \"the prior "
+    "day's\" values are DAILY values: tf(x, D), the last finished day with no offset inside, so they hold on an "
+    "intraday chart; \"today's\" are sessionOpen(), sessionHigh(), sessionLow() and close; `high[1]` alone is only "
+    "the previous BAR. set_calculation_timeframe D is for a WHOLE indicator on daily bars.\n"
+    + THIS_CHART_RULE +
     "  ON A CHART BELOW A DAY A LENGTH IN DAYS IS DAYS (\"the 50 day average\", \"the 14 day ATR\", \"a new 20 day "
     "high\"): never that many bars of the chart. `uct_language_notes.day_lengths` lists each one with what that "
     "many bars of THIS chart really span (`on_this_chart`). Build each daily measure as a DAILY READ, "
@@ -3871,7 +3919,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns", "ttm-quarter"))
+                                               "reply-disowns", "no-data-build", "ttm-quarter"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -4022,7 +4070,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
               (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
-              (check_event_windows, message), (check_price_over_company_total,)]
+              (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]
     out = dict(envelope)
     for _pass in range(3 if final else 1):
         before = out
@@ -4969,6 +5017,40 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
                     f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
 
 
+def chart_turn_notes(chart: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-02, variety set V102 / V110) What every turn is told about the CHART'S OWN timeframe, as a fact
+    (`this_chart`): what one bar is and what a week, a month, a year or a session is in its bars, and below a day how
+    yesterday's and today's values are written. {} when the chart does not say its timeframe (nothing is guessed)."""
+    raw = chart.get("tf") if isinstance(chart, Mapping) else None
+    if raw is None or not str(raw).strip():
+        return {}
+    tf = _chart_tf(chart)
+    if ast_interpret.is_below_a_day(tf):
+        minutes = int(tf)
+        session = SESSION_MINUTES / minutes
+        fact: Dict[str, Any] = {
+            "timeframe": tf, "one_bar": f"{minutes} minute{'' if minutes == 1 else 's'}",
+            "a_session": ((f"{session:g}" if session == int(session) else f"about {session:.1f}")
+                          + " bars of regular hours on a full day; the count varies (half days, extended hours): "
+                            "for today's values use sessionOpen(), sessionHigh(), sessionLow(), never a fixed count"),
+            "a_day": "a length in days is days, never bars of this chart (see day_lengths)",
+            "yesterday": "the prior day's value is a daily read, tf(x, D): the last finished day, with no offset inside",
+            "today": "today's open, high and low so far are sessionOpen(), sessionHigh(), sessionLow()",
+            "previous_bar": f"x[1] is the bar {minutes} minute{'' if minutes == 1 else 's'} earlier, never yesterday's value",
+        }
+    elif tf == "D":
+        fact = {"timeframe": "D", "one_bar": "one trading day", "a_week": "5 bars", "a_month": "about 21 bars",
+                "a_year": "about 252 bars", "yesterday": "x[1] (the bar before)"}
+    elif tf == "W":
+        fact = {"timeframe": "W", "one_bar": "one week", "a_month": "about 4 bars", "a_year": "52 bars",
+                "weeks": "N weeks are N bars; a length in days is not a count of these bars (252 bars are about 5 years)"}
+    elif tf == "M":
+        fact = {"timeframe": "M", "one_bar": "one month", "a_year": "12 bars", "months": "N months are N bars"}
+    else:
+        return {}
+    return {"this_chart": fact}
+
+
 def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
     """What a turn is told about reading a higher intraday timeframe inside its formula: the codes this chart may read
     (``intraday_codes_on_chart``), or {} when there are none."""
@@ -5082,6 +5164,108 @@ def mend_daily_read_on_days(candidate: Any, chart: Any, message: Any = None) -> 
 
     work = unwrap(copy.deepcopy(dict(candidate)))
     return (work, True) if hits[0] else (candidate, False)
+
+
+#: ⭐⭐ (2026-12-02, variety set V016) "THE PRIOR DAY'S HIGH" IS ONE DAILY READ, NOT TWO OFFSETS. A daily read
+#: tf(x, D) already shows the last FINISHED day on every bar below a day, so tf(high[1], D) is the day before
+#: yesterday: "close above the prior day's high" compared each hourly close with a high two days old. When the member's
+#: words name only the prior day (yesterday, the prior / previous / last day or session, PDH / PDL / PDC) and never an
+#: earlier one, a daily read whose whole argument is offset 1 has its offset taken out. ⛔ Never when the change also
+#: reads a daily value without the offset (then the offset is a deliberate second day: yesterday's change, a gap), never
+#: when the words name an earlier day ("the day before", "two days ago"), and only below a day (on a daily chart the
+#: read is unwrapped first, and there x[1] IS yesterday).
+MEND_PRIOR_DAY_OFFSET = "prior-day-offset"
+_PRIOR_DAY_SAID = re.compile(
+    r"\byesterday'?s?\b|\b(?:prior|previous|prev|last)\s+(?:trading\s+|full\s+|finished\s+|completed\s+)?"
+    r"(?:day|session)(?:'s)?\b|\bpd[hlc]\b", re.I)
+_EARLIER_DAY_SAID = re.compile(
+    r"\b(?:session|day)[\s-]+before\b|\b(?:before|prior\s+to)\s+yesterday\b|\bbefore\s+last\b|"
+    r"\b(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\s+(?:ago|back|earlier|before|prior)\b|"
+    r"\b(?:prior|previous|last)\s+(?:\d+|two|three|four|five)\s+(?:trading\s+)?(?:days|sessions)\b", re.I)
+
+
+def _offset_one(node: Any) -> bool:
+    return (isinstance(node, Mapping) and node.get("type") == "offset" and node.get("value") == 1
+            and isinstance(node.get("args"), list) and len(node["args"]) == 1)
+
+
+#: a sentence that says the data is NOT there ("UCT does not hold the order book", "This does not: ...")
+_NO_DATA_DENIED = re.compile(r"\b(?:not|no|never|cannot|without|unavailable)\b|n't\b", re.I)
+
+
+def _names_and_labels(envelope: Mapping[str, Any]) -> List[str]:
+    """Every indicator name and line label a change gives (create, add_output, the renames)."""
+    out: List[str] = []
+    for o in envelope.get("ops") or []:
+        if not isinstance(o, Mapping):
+            continue
+        if o.get("op") in ("create", "rename_definition"):
+            out.append(_said_label(o.get("name")))
+        if o.get("op") in ("add_output", "rename_output"):
+            out.append(_said_label(o.get("label")))
+        for r in o.get("outputs") or [] if o.get("op") == "create" else []:
+            if isinstance(r, Mapping):
+                out.append(_said_label(r.get("label")))
+    return [x for x in out if x]
+
+
+def check_no_data_builds(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-02, review of #3764, H1; re-review N4) A BUILD NEVER PRESENTS DATA NOBODY HOLDS AS WHAT IT DRAWS.
+    The family with no stand-in (the order book: `data_catalogue.IMPOSSIBLE_FAMILIES`) is refused by name in every lane
+    (`STAND_IN_RULE`); a line NAMED for it ("Order book imbalance" over a volume formula) is a fake. Judged on the BUILD,
+    never on the member's words: "plot the 20 EMA and the order book depth" builds the EMA (and `with_stand_in_said`
+    says the book is not held). Refused when an indicator name or a line label names that data, or a sentence of the
+    reply presents it without saying it is not there. A named fake is refused outright; a reply that only says it is a
+    WORDING gate: on the last attempt those sentences go and the honest line is said (`fail_soft`), so a valid
+    price-and-volume build is never killed."""
+    if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
+        return
+    from api.services import data_catalogue
+    families = [(rx, real) for _fid, rx, real, stand_in in data_catalogue.IMPOSSIBLE_FAMILIES if not stand_in]
+    reply = envelope.get("reply") if isinstance(envelope.get("reply"), str) else ""
+    sentences = [m.group(0).strip() for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", reply) if m.group(0).strip()]
+    for rx, real in families:
+        named = [x for x in _names_and_labels(envelope) if re.search(rx, x, re.I)]
+        said = [s for s in sentences if re.search(rx, s, re.I) and not _NO_DATA_DENIED.search(s)]
+        if not (named or said):
+            continue
+        what = f"the name or label {named[0]!r}" if named else f"the reply sentence {said[0]!r}"
+        refused = _Refused(
+            "envelope:no-data-build",
+            f"{what} presents {real} as what is drawn, and UCT does not hold it (it has no stand-in here). Name every "
+            "line for what its formula reads (price and volume), build nothing in place of that data, and say in "
+            "`reply`, by name, that UCT does not hold it.",
+            # a NAMED fake is never soft (shipping it would ship the fake); a reply that only SAYS it is cut on the
+            # last attempt and the honest line is said instead, so the price-and-volume build still lands
+            soft=None if named else {
+                "cut": said, "note": f"UCT does not hold {real}: what is drawn is built from price and volume only."})
+        if _soft_refusal(refused):
+            return
+        raise refused
+
+
+def mend_prior_day_offset(candidate: Any, message: Any, chart: Any) -> Tuple[Any, bool]:
+    """``(envelope, mended)``: below a day, when the words name the prior day only, every tf(x[1], D) becomes tf(x, D)
+    (`MEND_PRIOR_DAY_OFFSET`)."""
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    words = message if isinstance(message, str) else ""
+    if (not isinstance(candidate, Mapping) or not ast_interpret.is_below_a_day(tf)
+            or not _PRIOR_DAY_SAID.search(words) or _EARLIER_DAY_SAID.search(words)):
+        return candidate, False
+    reads = [n for _where, tree in _trees_of(candidate) for n in _walk(tree) if _is_daily_read(n)]
+    if not reads or not all(_offset_one(n["args"][0]) for n in reads):
+        return candidate, False                    # a plain daily read beside it: the offset is a second day
+
+    def unshift(node: Any) -> Any:
+        if isinstance(node, list):
+            return [unshift(x) for x in node]
+        if not isinstance(node, Mapping):
+            return node
+        if _is_daily_read(node) and _offset_one(node["args"][0]):
+            return {**node, "args": [unshift(node["args"][0]["args"][0])]}
+        return {k: unshift(v) for k, v in node.items()}
+
+    return unshift(copy.deepcopy(dict(candidate))), True
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T149) THE FIRST BAR AFTER AN EVENT, WITH ITS OFFSET. Told by `envelope:first-claim` to
@@ -8590,8 +8774,27 @@ def _check_references(envelope: Mapping[str, Any], view: Any) -> None:
               if isinstance(o.get("key"), str) and isinstance(o.get("presentation"), Mapping)
               and o["presentation"].get("marker")}
     ops = [o for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
+    # ⭐⭐ (2026-12-02, review of #3764, H2) THE BROWSER'S `request:none`, HERE TOO: cancel_request takes away the PENDING
+    # requests of its kind on its output (`applyPatch.js::cancel_request`) and throws when there are none, so a patch
+    # that cancels a SAVED alert (never in the view's pending list) was refused after this door said ok. Judged in patch
+    # order against the view's own pending lists; a view that lists none of a kind is not judged (never stricter).
+    req = (view or {}).get("requests") if isinstance(view, Mapping) else None
+    pending = {kind: {r.get("plotKey") for r in req[field] if isinstance(r, Mapping)}
+               for kind, field in (("alert", "alerts"), ("info_value", "infoValues"))
+               if isinstance(req, Mapping) and isinstance(req.get(field), list)}
     for i, o in enumerate(ops):
         name = o.get("op")
+        kind = {"request_alert": "alert", "request_info_value": "info_value"}.get(name)
+        if kind in pending:
+            pending[kind].add(o.get("output"))
+        if name == "cancel_request" and o.get("kind") in pending:
+            if o.get("output") not in pending[o["kind"]]:
+                raise _Refused(
+                    "envelope:reference",
+                    f"ops[{i}] cancel_request: {o.get('output')!r} has no pending {o['kind']} request in "
+                    "`requests` to cancel (a saved alert is not a pending request). Drop the cancel_request: add "
+                    "the new request, and say in `reply` that a saved alert is changed or deleted in Alerts.")
+            pending[o["kind"]].discard(o.get("output"))
         if name == "set_table":
             tables.append((i, o))
         if name == "create":
@@ -11396,6 +11599,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, "impossible_data": [{"family": f["id"], "not_held": f["real"],
                                                "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
                                               for f in impossible]}
+    notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
@@ -11527,6 +11731,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
+        candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         try:
@@ -11544,6 +11749,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if prior_day:
+            mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
             mended = list(mended) + [MEND_ASSUMPTION_LENGTH]
         if first_offset:

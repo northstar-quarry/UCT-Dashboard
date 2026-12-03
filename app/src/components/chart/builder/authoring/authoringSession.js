@@ -19,7 +19,7 @@
 
 import { newAuthoringState, applyTurn, undo as undoState, undoTo as undoToState, readback, isDirty } from './index'
 import { openAuthoringState, HISTORY_MAX } from './authoringState'
-import { PATCH_CONTRACT } from './patchValidate'
+import { PATCH_CONTRACT, PATCH_LIMITS } from './patchValidate'
 import { parseFormula, withoutGuardIds } from '../../engine/ast/parse'
 import { converseTurn, STOPPED_GATE, distinctNotUnderstood } from './converseClient'
 import { classifyTurn, OUTCOMES } from './turnOutcome'
@@ -426,9 +426,22 @@ export function saidOf(reply) {
   return t.length > SAID_MAX ? `${t.slice(0, SAID_MAX - 1).trimEnd()}…` : t
 }
 
+/**
+ * ⭐⭐ (2026-12-02, variety set V149) HOW MANY OPS THE DOCK MAY STILL ADD TO THE DOOR'S PATCH. The renames added here
+ * (`withCreateName`, `withCreateLabels`) are validated WITH the door's own ops, against the same contract cap the door
+ * answered under (`PATCH_LIMITS.maxOps`). A 9-op answer with a name and labels added came to 15 and the whole build was
+ * refused as "patch.ops: at most 12", a count the door never saw. A kept name or label is a nicety: it only fills the
+ * room the door's patch leaves, and never pushes a valid patch over the cap.
+ */
+export function opsRoom(envelope) {
+  const max = (PATCH_LIMITS && PATCH_LIMITS.maxOps) || 12
+  return Math.max(0, max - ((envelope && Array.isArray(envelope.ops)) ? envelope.ops.length : 0))
+}
+
 /** PACKAGE 3: `envelope` with its `create` name kept as a custom name (see modelTurn), else the SAME envelope. */
 function withCreateName(envelope, words, accept) {
   if (!envelope || !Array.isArray(envelope.ops)) return envelope
+  if (opsRoom(envelope) < 1) return envelope
   if (soleCueName(words) || memberCueNames(words).length) return envelope
   if (envelope.ops.some((o) => o && o.op === 'rename_definition')) return envelope
   const created = envelope.ops.find((o) => o && o.op === 'create')
@@ -456,7 +469,8 @@ function withCreateLabels(envelope, words, accept) {
     try { ok = accept(label, key) === true } catch { ok = false }
     if (ok) extra.push({ op: 'rename_output', output: key, label })
   })
-  return extra.length ? { ...envelope, ops: [...envelope.ops, ...extra] } : envelope
+  const kept = extra.slice(0, opsRoom(envelope))           // only the room the door's patch leaves (V149)
+  return kept.length ? { ...envelope, ops: [...envelope.ops, ...kept] } : envelope
 }
 
 /**
