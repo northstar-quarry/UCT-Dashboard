@@ -123,6 +123,8 @@ import { CLEAN } from './engine/repaintVerdict'
 import modalStyles from './ChartSettingsModal.module.css'
 import ui from './ChartSettingsIndicators.module.css'
 import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
+import { SEED_MAX } from './builder/agentSeams'
+import { plainWordsNotSent } from './pane/modifyDoor'
 import { indicatorTemplatesEnabled } from './builder/indicatorTemplates'
 
 /** `styles.<name>` → `"<name> <hashed look>"`. The plain word is the stable hook tests, the UCT
@@ -165,8 +167,11 @@ const SOON = 'Coming soon'
  * definition, a saved script as its working script) and SENDS them as the first turn. Where that door is not open (a
  * built-in, a read-only chart, a member without the studio) it stays the "Soon" placeholder it was.
  */
-export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon: Glyph }) {
+export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDescId, Icon }) {
+  const Glyph = Icon
   const [text, setText] = useState('')
+  // ⭐ (review of #3762, L9) words the door did not send stay in the bar, with the reason beside them
+  const [notSent, setNotSent] = useState(null)
   if (typeof onSend !== 'function') {
     return (
       <label className={`${styles.aiBar} ${styles.soon}`} title={SOON}>
@@ -182,11 +187,17 @@ export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDe
     )
   }
   const words = text.trim()
-  const send = () => { if (words) onSend(words) }
+  const send = () => {
+    if (!words) return
+    const why = plainWordsNotSent(onSend(words))
+    setNotSent(why)
+    if (!why) setText('')
+  }
   return (
+    <>
     <label className={styles.aiBar} data-testid="inspector-plain-words">
       <Glyph name="spark" size={14} className={styles.spark} />
-      <input type="text" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000}
+      <input type="text" value={text} onChange={(e) => { setText(e.target.value); setNotSent(null) }} maxLength={SEED_MAX}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send() } }}
         placeholder="Change it in plain words, e.g. “dashed, 150 days”"
         aria-label={`Change ${name} in plain words`} data-testid="inspector-plain-words-input" />
@@ -195,6 +206,8 @@ export function PlainWordsBar({ name, onSend = null, styles, modalStyles, soonDe
         <Glyph name="send" size={14} />
       </button>
     </label>
+    {notSent && <p className={styles.aiNote} role="status" data-testid="inspector-plain-words-not-sent">{notSent}</p>}
+    </>
   )
 }
 

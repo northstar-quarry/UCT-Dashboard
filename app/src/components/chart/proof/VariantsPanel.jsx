@@ -12,7 +12,7 @@ import { proofOf } from '../engine/proofBadges'
 import { loadMarkCompute } from '../builder/inspect/markCompute'
 import { openAuthoringState } from '../builder/authoring/authoringState'
 import { settingsOf } from '../builder/authoring/derivedSettings'
-import { conversationEditability } from '../builder/authoring/memberWords'
+import { conversationEditability, SCRIPT_VARIANTS_TEXT } from '../builder/authoring/memberWords'
 import ProofBadges from './ProofBadges'
 import { rateText, MIN_SIGNALS, TRUST, STATUS } from './backtestBaseRate'
 import { parseTryValues, branchVariants, measureVariants, variantChart, VARIANT } from './variants'
@@ -179,7 +179,9 @@ export default function VariantsPanel({ def = null, state = null, bars = null, g
   return (
     <details ref={detailsRef} style={S.box} data-variants="" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary style={S.summary}>Try other values side by side</summary>
-      {!open ? null : editability && !editability.editable ? (
+      {!open ? null : editability && editability.script ? (
+        <p style={S.note} data-variants-refused="script">{SCRIPT_VARIANTS_TEXT}</p>
+      ) : editability && !editability.editable ? (
         <p style={S.note} data-variants-refused="">{editability.text || 'This indicator cannot be varied here.'}</p>
       ) : !settings.length ? (
         <p style={S.note} data-variants-refused="">This indicator has no length, level or multiple to try other values of.</p>

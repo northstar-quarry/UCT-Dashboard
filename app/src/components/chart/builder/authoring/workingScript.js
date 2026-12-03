@@ -14,8 +14,16 @@
 // sends the turn to that script's lane as an EDIT. Kept in the transcript, it is restored and kept with the conversation
 // like every entry, with no second store.
 
-/** The transcript kinds that end a script's turn as the working artifact: a formula was built, changed or undone. */
-export const ENDS_THE_SCRIPT = Object.freeze(['created', 'patched', 'undo'])
+/** The transcript kinds that end a script's turn as the working artifact: a formula was built, changed, undone or
+ *  asked about (a question, a reading flipped, a setting set), a built-in was offered or added, or the member started
+ *  a new indicator (`NEW_INDICATOR_KIND`). (review of #3762, H1: the carrier ended on too few, so every later turn
+ *  became a paid edit of the old script.) */
+export const NEW_INDICATOR_KIND = 'new-indicator'
+export const ENDS_THE_SCRIPT = Object.freeze(['created', 'patched', 'undo', 'question', 'flip', 'setting', 'offer', NEW_INDICATOR_KIND])
+/** Said when the member starts a new indicator while a script was the working artifact. */
+export const NEW_INDICATOR_LINE = 'Starting a new indicator. The script above stays in this conversation; your next message no longer changes it.'
+/** Does this entry end the script as the working artifact? (an answer that OFFERED a built-in is one too) */
+export const endsTheScript = (e) => !!(e && e.role === 'uct' && (ENDS_THE_SCRIPT.includes(e.kind) || (e.kind === 'answer' && e.offer)))
 /** The two lanes a script is written in (`definition_conversation.CARRIED_PINE` / `CARRIED_JS`). */
 export const SCRIPT_LANES = Object.freeze({ PINE: 'pine', JS: 'js' })
 const NAME_MAX = 60
@@ -48,7 +56,7 @@ function carrierIndex(list) {
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const e = list[i]
     if (scriptOfEntry(e)) return i
-    if (e && e.role === 'uct' && ENDS_THE_SCRIPT.includes(e.kind)) return -1
+    if (endsTheScript(e)) return -1
   }
   return -1
 }
@@ -80,6 +88,10 @@ export const NO_EARLIER_SCRIPT_LINE = 'There is no earlier version of this scrip
  * script entry of the same lane with a different text; it is said again as the newest entry, so it is the working
  * script from now on (the verdict it was given on this chart comes with it). With none, nothing changes and that is
  * said. null when there is no working script (an ordinary turn).
+ * ⭐ (review of #3762, L4) A STACK, NOT A TOGGLE. The entry said again carries `backOf`, the index of the version it
+ * repeats, and the next "undo" searches on from BEFORE that version: A, B, C then "undo" three times reaches A (and
+ * then says there is nothing earlier), never B, C, B. A change made after going back is undone to the version it
+ * changed (the went-back entry stands for it).
  * @returns {object|null} the entry to append
  */
 export function scriptUndoEntry(transcript) {
@@ -87,16 +99,27 @@ export function scriptUndoEntry(transcript) {
   const i = carrierIndex(list)
   if (i < 0) return null
   const now = scriptOfEntry(list[i])
-  for (let j = i - 1; j >= 0; j -= 1) {
+  const from = Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i
+  for (let j = from - 1; j >= 0; j -= 1) {
     const e = list[j]
-    if (e && e.role === 'uct' && ENDS_THE_SCRIPT.includes(e.kind)) break
+    if (endsTheScript(e)) break
     const s = scriptOfEntry(e)
     if (!s || s.lane !== now.lane || s.source === now.source) continue
+    // (a went-back entry found here stands for the version it repeated: the chain goes on from THAT version)
+    const backOf = e.wentBack && Number.isInteger(e.backOf) && e.backOf < j ? e.backOf : j
     const { id, offer, ...rest } = e        // eslint-disable-line no-unused-vars -- a new entry: the caller numbers it
-    if (e.kind === 'opened') return { role: 'uct', kind: 'opened', carried: e.carried, wentBack: true, lines: [WENT_BACK_LINE] }
-    return { ...rest, said: WENT_BACK_LINE, wentBack: true }
+    if (e.kind === 'opened') return { role: 'uct', kind: 'opened', carried: e.carried, wentBack: true, backOf, lines: [WENT_BACK_LINE] }
+    return { ...rest, said: WENT_BACK_LINE, wentBack: true, backOf }
   }
   return { role: 'uct', kind: 'answer', reply: NO_EARLIER_SCRIPT_LINE, lines: [NO_EARLIER_SCRIPT_LINE] }
+}
+
+/** ⭐ (review of #3762, L10) Does a script written in this studio open in the editor as the next version of the saved
+ *  indicator being changed? Only a saved PINE script (`compute.kind: 'runtime'`): the editor edits Pine, and refuses a
+ *  JavaScript row, so Pine written beside one opens as a new script (never lost to that refusal). */
+export function editsSavedPine(open, editRow) {
+  const compute = open && open.def && open.def.compute
+  return !!(editRow && compute && compute.kind === 'runtime')
 }
 
 /** ⭐⭐ The program a member changed by asking, as the NEXT VERSION of the saved indicator it was opened

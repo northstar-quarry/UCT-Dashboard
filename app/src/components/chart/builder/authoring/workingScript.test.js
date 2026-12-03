@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   currentScriptOf, scriptOfDefinition, scriptCarrierBlock, scriptUndoEntry, isUndoAsk, asVersionOf,
-  WENT_BACK_LINE, NO_EARLIER_SCRIPT_LINE,
+  WENT_BACK_LINE, NO_EARLIER_SCRIPT_LINE, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE, endsTheScript, editsSavedPine,
 } from './workingScript'
 import { converseBody, snippetOf, scriptRefusalBlock, transcriptSnippets } from './converseClient'
 import { initialConversationState, initialTranscript, openedEntry, localTurn, modelTurn } from './authoringSession'
@@ -168,5 +168,64 @@ describe('the dev-set follow-ups (2026-12-02, paraphrased): the next turn carrie
     const body = converseBody({ message: 'add a band around the vwap', state: newAuthoringState(), gateCtx: SHOWS,
       snippets: transcriptSnippets(t), script: currentScriptOf(t) })
     expect(body.script).toEqual({ lane: 'js', source: VWAP_JS, name: 'Session VWAP' })
+  })
+})
+
+// ─── review of #3762 ───
+
+describe('the carrier ends when the conversation moves on (review of #3762, H1)', () => {
+  it('a built-in offered, an offer settled, a question, a reading flipped, a setting set, or "start a new indicator"', () => {
+    for (const kind of ['offer', 'question', 'flip', 'setting', NEW_INDICATOR_KIND]) {
+      expect(currentScriptOf([pineEntry(PINE), { role: 'uct', kind }])).toBeNull()
+    }
+    // an answer that OFFERED a built-in ends it too; a plain answer (a reply about the script) does not
+    expect(currentScriptOf([pineEntry(PINE), { role: 'uct', kind: 'answer', reply: 'RSI is built in.', offer: { defId: 'rsi' } }])).toBeNull()
+    expect(currentScriptOf([pineEntry(PINE), { role: 'uct', kind: 'answer', reply: 'It turns on a 5% move.' }]).source).toBe(PINE)
+    expect(endsTheScript({ role: 'member', kind: 'offer' })).toBe(false)
+  })
+  it('a script written after the move is the carrier again', () => {
+    expect(currentScriptOf([pineEntry(PINE), { role: 'uct', kind: NEW_INDICATOR_KIND }, pineEntry(PINE2, { id: 5 })]).source).toBe(PINE2)
+  })
+  it('the next turn after "start a new indicator" goes with no script', () => {
+    const t = [pineEntry(PINE), { role: 'uct', kind: NEW_INDICATOR_KIND, lines: [NEW_INDICATOR_LINE] }]
+    const body = converseBody({ message: 'now build an EMA 9/21 cross', state: newAuthoringState(), gateCtx: SHOWS,
+      snippets: transcriptSnippets(t), script: currentScriptOf(t) })
+    expect(body.script).toBeUndefined()
+  })
+})
+
+describe('"undo" about a script is a stack, not a toggle (review of #3762, L4)', () => {
+  const A = PINE
+  const B = PINE.replace('close', 'open')
+  const C = PINE.replace('close', 'high')
+  const undoOnce = (t) => { const e = scriptUndoEntry(t); return [...t, { id: t.length, ...e }] }
+  it('A, B, C then "undo" three times reaches A, then says there is nothing earlier', () => {
+    let t = [pineEntry(A, { id: 0 }), pineEntry(B, { id: 1 }), pineEntry(C, { id: 2 })]
+    t = undoOnce(t)
+    expect(currentScriptOf(t).source).toBe(B)
+    t = undoOnce(t)
+    expect(currentScriptOf(t).source).toBe(A)
+    const last = scriptUndoEntry(t)
+    expect(last).toMatchObject({ kind: 'answer', reply: NO_EARLIER_SCRIPT_LINE })
+    expect(currentScriptOf(t).source).toBe(A)
+  })
+  it('a change made after going back is undone to the version it changed', () => {
+    let t = [pineEntry(A, { id: 0 }), pineEntry(B, { id: 1 }), pineEntry(C, { id: 2 })]
+    t = undoOnce(t)                                           // back to B
+    t = [...t, pineEntry(PINE.replace('close', 'low'), { id: t.length })]   // B changed to D
+    t = undoOnce(t)
+    expect(currentScriptOf(t).source).toBe(B)
+    t = undoOnce(t)
+    expect(currentScriptOf(t).source).toBe(A)
+  })
+})
+
+describe('Pine written while changing a saved script opens as its next version only for a saved PINE script (L10)', () => {
+  it('a runtime (Pine) row rides along; a JavaScript row, or no row, does not', () => {
+    const row = { def_id: 'u_00000000r001' }
+    expect(editsSavedPine({ def: RUNTIME_DEF }, row)).toBe(true)
+    expect(editsSavedPine({ def: JS_DEF }, row)).toBe(false)
+    expect(editsSavedPine({ def: RUNTIME_DEF }, null)).toBe(false)
+    expect(editsSavedPine(null, row)).toBe(false)
   })
 })

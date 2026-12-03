@@ -17,6 +17,7 @@ import { writeMyself, toStart, startFrom, openSource, openTab, formulaBox, revea
 import { AuthContext } from '../../../context/AuthContext'
 import * as registry from '../engine/nativeRegistry'
 import { runtimeSourceHash } from '../engine/runtimeKill'
+import { scriptOpenTarget } from './scriptDoors'
 
 vi.mock('../pane/ChartPane', () => ({ default: () => <div data-testid="mock-chart-pane" /> }))
 
@@ -60,12 +61,12 @@ const flush = async () => {
   await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
 }
 let onChange
-function mount() {
+function mount(extra = {}) {
   onChange = vi.fn()
   return render(
     <AuthContext.Provider value={{ user: { id: 7 }, isPaid: true, loading: false }}>
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
-        <BuilderSheet open onClose={() => {}} sym="SPY" tf="D" settings={{}} onChange={onChange} />
+        <BuilderSheet open onClose={() => {}} sym="SPY" tf="D" settings={{}} onChange={onChange} {...extra} />
       </SWRConfig>
     </AuthContext.Provider>,
   )
@@ -172,5 +173,26 @@ describe('⛔ an edit that fails, or is abandoned, writes nothing', () => {
     view.unmount()
     await flush()
     expect(writes()).toEqual([])
+  })
+})
+
+// ⭐⭐ (review of #3762) the toolbar's opener for a saved Pine script changed by asking (`scriptDoors.scriptOpenTarget`):
+// the builder opens on THAT row with the changed script in the box, and "Save changes" is its next version
+describe('⭐⭐ a saved Pine script changed by asking opens as its next version', () => {
+  it('the box holds the changed script; Save changes is a PUT to the same id with the version it opened', async () => {
+    stubFetch([RUNTIME_ROW])
+    const target = scriptOpenTarget({ pine: PINE2, editRow: RUNTIME_ROW })
+    expect(target.kind).toBe('edit')
+    mount({ editRow: target.row })
+    await flush()
+    expect(pineArea().value).toBe(PINE2)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save changes' })) })
+    await flush()
+    const put = writes()
+    expect(put).toHaveLength(1)
+    expect(put[0].method).toBe('PUT')
+    expect(put[0].url).toBe(`/api/user-definitions/${ID}`)
+    expect(put[0].body.base_version).toBe(1)
+    expect(put[0].body.definition.compute.source).toBe(PINE2)
   })
 })

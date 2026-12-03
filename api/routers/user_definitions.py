@@ -998,6 +998,16 @@ def runtime_admission(body: Any = Body(None), user: dict = Depends(require_paid)
     return runtime_definitions.runtime_admission(source, member=user["id"])
 
 
+@router.get("/script-lane")
+def script_lane(user: dict = Depends(require_paid), _dark: dict = Depends(require_admin_dark_rollout)):
+    """(review of #3762, L11) ``{open}``: is changing a script BY ASKING open to this account on this server (the
+    switch, the account and the Pine writer: `script_conversation.server_open`)? The studio reads it once, so a member
+    whose lane is closed is told so beside the composer before asking, instead of being refused turn after turn.
+    ⛔ DECLARED BEFORE `/{def_id}`. Reads the env per request; stores nothing, calls no model."""
+    from api.services import script_conversation as sc
+    return {"open": sc.server_open(user.get("role") == "admin")}
+
+
 @router.get("/{def_id}")
 def get_definition(def_id: str,
                    version: Optional[int] = Query(None, ge=1),

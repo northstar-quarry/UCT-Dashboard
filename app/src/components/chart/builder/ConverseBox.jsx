@@ -674,7 +674,9 @@ export default function ConverseBox({
   // a definition the conversation cannot edit is said so up front.
   const editability = useMemo(() => (editing && editing.prior ? conversationEditability(editing.prior) : null), [editing])
   const notEditable = !!(editability && !editability.editable && state.defId !== editing.defId)
-  const offerOpen = editing && editing.prior && state.defId !== editing.defId && !notEditable
+  // ⛔ (review of #3762, M3) never for a saved SCRIPT: "Continue" would put it on this formula bench, and "Save changes"
+  // would write a formula over the script. The Ask tab changes the script itself (`workingScript`).
+  const offerOpen = editing && editing.prior && state.defId !== editing.defId && !notEditable && !(editability && editability.script)
   const saveLabel = state.defId ? 'Save changes' : 'Save and add to chart'
   /** What the conversation's indicator is called now (the host shows it in its name field). */
   const workingName = (state.working && state.working.meta && typeof state.working.meta.name === 'string') ? state.working.meta.name : ''

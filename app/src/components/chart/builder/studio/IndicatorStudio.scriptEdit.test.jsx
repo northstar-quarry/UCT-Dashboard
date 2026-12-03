@@ -32,6 +32,8 @@ vi.mock('../authoring/jsScriptAnswer', async (orig) => {
 
 import IndicatorStudio from './IndicatorStudio'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
+import { NEW_INDICATOR_LINE } from '../authoring/workingScript'
+import { resetScriptLaneForTests, SCRIPT_LANE_PATH, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 
 const PINE = '//@version=5\nindicator("Sum")\nvar float s = 0.0\ns := s + close\nplot(s, title="Sum")\n'
 const RUNTIME_ROW = {
@@ -118,5 +120,74 @@ describe('a saved JavaScript indicator, reopened and changed by asking', () => {
     expect(store.calls[0].opts).toEqual({ baseVersion: 1 })
     expect(store.calls[0].doc).toMatchObject({ id: 'u_00000000j001', compute: { kind: 'script', source: jsSource(2) } })
     expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ receipt: expect.anything() }))
+  })
+})
+
+// ─── review of #3762 ───
+
+const jsAnswer = (n) => ({ ok: true, disposition: 'answer', turn: 'js', reply: `Draws the stop at ${n}.`,
+  script: { source: jsSource(n), name: 'Stop line' }, notUnderstood: [], unavailable: [] })
+async function send(words) {
+  fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: words } })
+  await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
+  await act(async () => {})
+}
+function laneAnswers(open) {
+  resetScriptLaneForTests()
+  const fetchFn = vi.fn(async (url) => (String(url) === SCRIPT_LANE_PATH
+    ? { ok: true, json: async () => ({ open }) } : { ok: true, json: async () => ({}) }))
+  vi.stubGlobal('fetch', fetchFn)
+  return fetchFn
+}
+
+describe('"Start a new indicator" drops the working script (H1)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); resetScriptLaneForTests() })
+  it('after a script answer the next turn carries it; after "Start a new indicator" it does not', async () => {
+    laneAnswers(true)
+    const converse = vi.fn(async () => jsAnswer(1))
+    mount({ converse, onOpenScript: () => {} })
+    expect(screen.queryByTestId('create-indicator-start-new')).toBeNull()        // no script yet
+    await send('a stop line at 1')
+    await send('move it to 2')
+    expect(converse.mock.calls[1][0].script).toEqual({ lane: 'js', source: jsSource(1), name: 'Stop line' })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-start-new')) })
+    expect(document.body.textContent).toContain(NEW_INDICATOR_LINE)
+    expect(screen.queryByTestId('create-indicator-start-new')).toBeNull()        // nothing left to drop
+    await send('now build an EMA 9/21 cross')
+    expect(converse.mock.calls[2][0].script).toBeUndefined()
+  })
+  it('CONTROL: changing a SAVED script offers no "Start a new indicator" (its save is that indicator\'s version)', () => {
+    laneAnswers(true)
+    mount({ editRow: RUNTIME_ROW, onOpenScript: () => {} })
+    expect(screen.queryByTestId('create-indicator-start-new')).toBeNull()
+  })
+})
+
+describe('the script lane closed to this account is said up front (L11)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); resetScriptLaneForTests() })
+  it('closed: the note is beside the composer before the member asks', async () => {
+    const fetchFn = laneAnswers(false)
+    mount({ editRow: RUNTIME_ROW, onOpenScript: () => {} })
+    const note = await screen.findByTestId('create-indicator-script-lane-closed')
+    expect(note.textContent).toBe(SCRIPT_LANE_CLOSED_NOTE)
+    expect(fetchFn).toHaveBeenCalledWith(SCRIPT_LANE_PATH, expect.objectContaining({ credentials: 'include' }))
+  })
+  it('CONTROLS: open, unreadable, or no script in the conversation: no note', async () => {
+    laneAnswers(true)
+    mount({ editRow: RUNTIME_ROW, onOpenScript: () => {} })
+    await act(async () => {})
+    expect(screen.queryByTestId('create-indicator-script-lane-closed')).toBeNull()
+    cleanup()
+    resetScriptLaneForTests()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })))
+    mount({ editRow: RUNTIME_ROW, onOpenScript: () => {} })
+    await act(async () => {})
+    expect(screen.queryByTestId('create-indicator-script-lane-closed')).toBeNull()
+    cleanup()
+    const fetchFn = laneAnswers(false)
+    mount({ onOpenScript: () => {} })
+    await act(async () => {})
+    expect(screen.queryByTestId('create-indicator-script-lane-closed')).toBeNull()
+    expect(fetchFn).not.toHaveBeenCalledWith(SCRIPT_LANE_PATH, expect.anything())
   })
 })

@@ -10205,7 +10205,16 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                       saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
                                       readings=readings)
 
-            result = _bounded_turn(
+            carried_picture = None
+            if image is not None and _view_is_empty(view):
+                # ⭐ (review of #3762, L8) a picture while a script is the working artifact: never a formula built over
+                # it in silence; said, with no call, unless the words ask for a new indicator
+                pic_prior, pic_refusal = carried_script(script)
+                stand_in = pic_prior if pic_prior is not None else (script if pic_refusal is not None else None)
+                if stand_in is not None and carried_intent(message, stand_in, chart,
+                                                           can_add_built_ins(accepts, addable)) != CARRIED_NEW:
+                    carried_picture = picture_with_script_answer(view)
+            result = carried_picture if carried_picture is not None else _bounded_turn(
                 (formula_turn if image is not None else
                  lambda: _with_script_lane(formula_turn, message, user_id=user_id, view=view, authoring=authoring,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
@@ -10791,6 +10800,114 @@ def undo_answer(revision: int) -> Dict[str, Any]:
             "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
 
 
+#: ⭐⭐ (review of #3762, H1) WHAT A FOLLOW-UP IS, WHILE A SCRIPT IS THE WORKING ARTIFACT. The carrier rides with every turn
+#: until the browser drops it, so the door must tell a change OF the script from a request for a NEW indicator: "show the
+#: 14 day RSI" after a zigzag script is the RSI built-in, never a paid edit of the zigzag.
+CARRIED_EDIT = "edit"
+CARRIED_NEW = "new"
+CARRIED_ASK = "ask"
+#: words that say this is a new indicator, not a change of the one on screen
+_NEW_CUE = re.compile(
+    r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
+    r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
+    r"|\bsomething\s+else\b", re.I)
+#: words that point at the script on screen (or a part of it)
+_EDIT_REF = re.compile(
+    r"\b(?:it|its|it's|itself|this|that|these|those|them|the\s+(?:script|indicator|study|code|line|lines|plot|plots|"
+    r"label|labels|colou?rs?|length|period|lookback|settings?|inputs?|threshold|deviation|percent(?:age)?|band|bands|"
+    r"marker|markers|arrows?|shapes?|fill|background|pane|levels?|signal|signals|title|name|width|style|text|table|"
+    r"boxes|box|alert|alerts|logic|rules?|calculation|formula|version|one))\b", re.I)
+#: a sentence that opens by changing something
+_CHANGE_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
+    r"raise|lower|bump|reduce|switch|swap|turn|rename|recolou?r|colou?r|move|shift|remove|delete|drop|hide|unhide|"
+    r"thicken|thin|widen|narrow|smooth|only|instead|fix|tweak|adjust|update|replace|edit|modify|double|halve|extend|"
+    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back)\b",
+    re.I)
+#: a sentence that opens by asking for something to be built
+_BUILD_VERB = re.compile(
+    r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+|i\s+want\s+|i'?d\s+like\s+)*"
+    r"(?:build|create|make|show|draw|plot|give|write|code|chart|overlay|display|get|let'?s\s+(?:build|make|do|try))\b"
+    r"(?:\s+me)?", re.I)
+#: a bare setting ("8%", "50 bars", "use 20"): a change of the setting on screen
+_BARE_SETTING = re.compile(r"^\W*(?:to\s+|at\s+|use\s+)?-?\d+(?:\.\d+)?\s*(?:%|percent|pct|bars?|days?|periods?|"
+                           r"candles?|x|times|atr|sd|std)?\W*$", re.I)
+_NAME_STOP = frozenset({"the", "and", "with", "for", "from", "over", "under", "line", "lines", "indicator", "script",
+                        "study", "pasted", "your", "my", "new", "show", "plot", "chart", "price", "pane", "on", "of"})
+CARRIED_ASK_REPLY = ("Is this a change to “{name}”, or a new indicator? Nothing changed yet. Say “change it to …” to "
+                     "change this script, or “a new indicator: …” to start a new one.")
+PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet, so nothing changed. Describe the "
+                             "change in words, or start a new indicator to build one from the picture.")
+
+
+def _script_name_words(prior: Mapping[str, Any]) -> set:
+    """The words of the working script's name (and its declared title), lower-cased, that name it."""
+    text = str(prior.get("name") or "")
+    m = re.search(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""",
+                  str(prior.get("source") or "")) or re.search(r"""\bname\s*:\s*['"]([^'"\n]{1,80})['"]""",
+                                                                str(prior.get("source") or ""))
+    if m:
+        text += " " + m.group(1)
+    return {w for w in re.findall(r"[a-z][a-z0-9]{2,}", text.lower()) if w not in _NAME_STOP}
+
+
+def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
+                   can_add: Any = frozenset()) -> str:
+    """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
+    is the working artifact. EDIT: the words point at the script or a part of it, open by changing something, are a bare
+    setting, name the script, or ask a question (answered about the script). NEW: they say so ("a new indicator",
+    "start over"), or open by asking to build something that is not this script (the built-in the door names, a measure
+    the formula lane holds, the member's own journal, or any other indicator by its words). ASK: none of these: the
+    member is asked which they mean, with no call. Never raises (EDIT when it cannot tell, as before)."""
+    try:
+        if not isinstance(message, str) or prior is None:
+            return CARRIED_EDIT
+        words = message.strip()
+        if _NEW_CUE.search(words):
+            return CARRIED_NEW
+        lowered = set(re.findall(r"[a-z][a-z0-9]{2,}", words.lower()))
+        names_it = bool(lowered & _script_name_words(prior))
+        refers = bool(_EDIT_REF.search(words)) or names_it
+        if _BARE_SETTING.match(words) or undo_ask(words):
+            return CARRIED_EDIT
+        if _BUILD_VERB.match(words) and not refers:
+            return CARRIED_NEW
+        if refers or _CHANGE_VERB.match(words):
+            # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
+            if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
+                return CARRIED_NEW
+            return CARRIED_EDIT
+        if words.endswith("?") or re.match(r"^\s*(?:why|what|how|where|when|which|does|is|are|can|could|will)\b",
+                                           words, re.I):
+            return CARRIED_EDIT
+        if door_answers_by_name(words, chart, can_add) or own_data_ask(words) or formula_lane_holds_recipe(words, chart):
+            return CARRIED_NEW
+        return CARRIED_ASK
+    except Exception:                              # noqa: BLE001 -- the edit, as before
+        logger.exception("[converse] the carried-intent read failed")
+        return CARRIED_EDIT
+
+
+def carried_ask_answer(prior: Mapping[str, Any], revision: int) -> Dict[str, Any]:
+    """The door's question, with no call, when a follow-up could be a change of the script or a new indicator."""
+    reply = CARRIED_ASK_REPLY.format(name=(prior.get("name") or "this script"))
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": reply, "carried_ask": True,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": reply},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def picture_with_script_answer(view: Any) -> Dict[str, Any]:
+    """⭐ (review of #3762, L8) a picture sent while a script is the working artifact: said, with no call."""
+    revision = view.get("revision", 0) if isinstance(view, Mapping) else 0
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": PICTURE_WITH_SCRIPT_REPLY,
+            "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision if isinstance(revision, int) else 0,
+                         "ops": [], "disposition": "answer", "reply": PICTURE_WITH_SCRIPT_REPLY},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
 def _view_is_empty(view: Any) -> bool:
     return isinstance(view, Mapping) and view.get("empty") is True
 
@@ -10819,10 +10936,21 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
     # about a script is never answered by a formula built from its words alone (the lane closed included)
     prior, prior_refusal = carried_script(carried)
+    # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
+    # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
+    intent = CARRIED_EDIT
+    if not _view_is_empty(view):
+        prior, prior_refusal = None, None
+    elif isinstance(message, str):
+        stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
+        intent = carried_intent(message, stand_in, chart, can_add) if stand_in is not None else CARRIED_EDIT
+        if intent == CARRIED_NEW:
+            trace["carried_new"] = True
+            prior, prior_refusal = None, None
     if prior_refusal is not None:
         return prior_refusal
     if not sc.lane_open(accepts, admin):
-        return _script_lane_closed() if prior is not None and _view_is_empty(view) else formula_turn()
+        return _script_lane_closed() if prior is not None else formula_turn()
     try:
         words, bounded_view, _state, turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
     except _Refused as too_long:
@@ -10875,6 +11003,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if undo_ask(words):
             trace["carried"]["undo"] = True
             return undo_answer(revision)
+        if intent == CARRIED_ASK:
+            trace["carried"]["ask"] = True
+            return carried_ask_answer(prior, revision)
         if js_prior is not None:
             return js() if js_open else _script_lane_closed()
         return script()

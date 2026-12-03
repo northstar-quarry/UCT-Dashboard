@@ -137,6 +137,11 @@ export function conversationEditability(def) {
   return Object.freeze({ editable: true, carried: plan.carry.length })
 }
 
+/** ⭐ (review of #3762, M3) A saved script is changed BY ASKING (above), never on a formula's surfaces: the restore list
+ *  and "try other values" say so in these words, not a formula's refusal. */
+export const SCRIPT_VERSION_TEXT = 'This version is a script, so it is not restored here. Open the script to change it.'
+export const SCRIPT_VARIANTS_TEXT = 'This indicator is a script, so other values are not tried here. Ask the UCT Agent to change the script, or open it in its editor.'
+
 /** ⭐ PHASE 4 — the note shown when an opened definition carries fields the
  *  conversation keeps but cannot change. */
 export const CARRIED_NOTE = 'Some imported settings are kept exactly as they are — the UCT Agent can’t change those, but everything else can be edited here.'

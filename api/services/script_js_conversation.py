@@ -358,15 +358,33 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         messages = _messages(message, chart, refused, turns, prior)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
+        fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
         if prior:
             trace["js"]["edit"] = True
+
+        def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
+            """The program the member is answered with (a new one, or the changed working program)."""
+            name = answer.get("name")
+            name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
+            said = reply or "Here is the indicator. Your chart runs it now."
+            from api.services import script_conversation as _sc
+            said = _sc.with_not_built(said, answer)
+            said = with_pane_note(said, source)
+            said = _sc.with_kept_line(said, prior, source)
+            trace["js"]["chars"] = len(source)
+            return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                    "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
+                    "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
+                                 "disposition": "answer", "reply": said},
+                    "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
             if not cost_guard.may_member_spend(market_date):
-                return _refused("cost:global", **extra())
+                return ship(*fallback) if fallback is not None else _refused("cost:global", **extra())
             if dc.spend_for(user_id, market_date) >= cap_usd:
-                return _refused("cost:user", **extra())
+                return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
             request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
             try:
@@ -376,7 +394,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 gate = dc.model_failure_gate(exc)
                 logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
                 dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
-                return _refused(gate, **extra())
+                return ship(*fallback) if fallback is not None else _refused(gate, **extra())
             usage = getattr(msg, "usage", None)
             cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
             cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
@@ -407,11 +425,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["proprietary"] = True
                 messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
                 continue
-            if isinstance(answer, dict) and answer.get("disposition") == "unsupported":
+            declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
+            source = answer.get("source") if isinstance(answer, dict) and not declined else None
+            problem = shape_problem(source)
+            # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
+            # unchanged never loses the valid changed program it was asked to trim: that one is shipped
+            if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get("source"), source)):
+                trace["js"]["rewrite_fallback"] = True
+                return ship(*fallback)
+            if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
-            source = answer.get("source") if isinstance(answer, dict) else None
-            problem = shape_problem(source)
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
@@ -420,25 +444,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
                 if note:
                     rewrite_repaired = True
+                    fallback = (answer, reply, source)
                     trace["js"]["rewrite_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
             if problem is None:
-                name = answer.get("name")
-                name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
-                said = reply or "Here is the indicator. Your chart runs it now."
-                from api.services import script_conversation as _sc
-                said = _sc.with_not_built(said, answer)
-                said = with_pane_note(said, source)
-                said = _sc.with_kept_line(said, prior, source)
-                trace["js"]["chars"] = len(source)
-                return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                        "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
-                        "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
-                                     "disposition": "answer", "reply": said},
-                        "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+                return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
+        if fallback is not None:
+            return ship(*fallback)
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed")

@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
-import { currentScriptOf } from '../authoring/workingScript'
+import { currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction } from '../authoring/studioTelemetry'
@@ -141,6 +141,13 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       return next
     })
   }, [])
+
+  /** ⭐⭐ (review of #3762, H1) START A NEW INDICATOR: the script this conversation was changing stops being what the
+   *  next message changes (`workingScript.ENDS_THE_SCRIPT`); it stays in the transcript. */
+  const startNew = useCallback(() => {
+    if (!currentScriptOf(transcriptRef.current)) return
+    say({ role: 'uct', kind: NEW_INDICATOR_KIND, lines: [NEW_INDICATOR_LINE] })
+  }, [say])
 
   /** ⭐ AN OFFER SETTLED — taken, or found to be no longer possible. The entry stops offering
    *  (one tap, one outcome) and what happened is said on a line of its own. */
@@ -422,7 +429,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
     previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
-    settleOffer,
+    settleOffer, startNew,
+    workingScript: state.working ? null : currentScriptOf(transcript),
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion,
     canUndo: state.history.length > 0 && !busy && !saving,
     canSave: dirty && !busy && !saving && (!needsAck.length || acked),

@@ -52,7 +52,8 @@ import ReportIssueButton from './ReportIssueButton'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
-import { asVersionOf } from '../authoring/workingScript'
+import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
+import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
@@ -284,6 +285,11 @@ export default function IndicatorStudio({
   const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
+  // ⭐ (review of #3762, H1 / L11) a script is the working artifact: the member can start a new indicator instead, and
+  // is told up front when changing a script by asking is closed to this account
+  const scriptLaneOpen = useScriptLaneOpen(!!(conv.workingScript && onOpenScript))
+  const laneClosedNote = !!conv.workingScript && scriptLaneOpen === false
+  const canStartNew = !!conv.workingScript && !editMode && !busy && !saving
   const floating = !dockHost
   const rect = useFloatRect(anchorRef, floating)
 
@@ -582,12 +588,14 @@ export default function IndicatorStudio({
   const [variantAsk, setVariantAsk] = useState(null)
   const [goal, setGoal] = useState(null)
   // ⭐⭐ (2026-12-02) a script changed while EDITING a saved Pine script opens in the editor as that indicator's next
-  // version (its store row rides along: the editor saves a revision of the same id), never as a new indicator
+  // version (its store row rides along: the editor saves a revision of the same id), never as a new indicator.
+  // ⛔ (review of #3762, L10) ONLY a saved PINE script's row: a saved JavaScript row with Pine opened beside it is refused
+  // by the editor (it edits Pine), and the Pine would be lost. That Pine opens as a new script.
   const openScript = useCallback((pine) => {
     if (!onOpenScript) return
     clearPreview()
-    onOpenScript({ pine, ...(editMode && editability && editability.script && editRow ? { editRow } : {}) })
-  }, [onOpenScript, clearPreview, editMode, editability, editRow])
+    onOpenScript({ pine, ...(editsSavedPine(open, editRow) ? { editRow } : {}) })
+  }, [onOpenScript, clearPreview, open, editRow])
   const submit = useCallback(async (text) => {
     const words = String(text ?? message).trim()
     if (!words || busy || saving) return
@@ -1193,6 +1201,13 @@ export default function IndicatorStudio({
       {conv.allowanceLeft !== null && conv.allowanceLeft < 0.5 && !(transcript.length && transcript[transcript.length - 1].gate === 'cost:user') && (
         <p className={styles.allowance} data-testid="create-indicator-allowance" role="status">
           {conv.allowanceLeft <= 0 ? "Today's assistant allowance is used up. It renews each day." : `About ${Math.max(5, Math.round(conv.allowanceLeft * 100))}% of today's assistant allowance is left.`}
+        </p>
+      )}
+      {laneClosedNote && <p className={styles.replyNote} role="note" data-testid="create-indicator-script-lane-closed">{SCRIPT_LANE_CLOSED_NOTE}</p>}
+      {canStartNew && (
+        <p className={styles.replyNote} data-testid="create-indicator-start-new-row">
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-start-new" onClick={conv.startNew}
+            title="Your next message starts a new indicator instead of changing this script">Start a new indicator</button>
         </p>
       )}
       {!(view === 'code' && state.working) && <div className={styles.composer}>

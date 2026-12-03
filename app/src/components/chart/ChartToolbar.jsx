@@ -87,6 +87,7 @@ import Select from '../ui/Select'
 import Checkbox from '../ui/Checkbox'
 import { routeIndicatorAuthoring } from '../../agent/indicatorEntry'
 import { onFavoriteToolsChange, readFavoriteTools, toggledFavorites, writeFavoriteTools } from './drawToolFavorites'
+import { scriptOpenTarget, formulaEditorOpensStudio } from './builder/scriptDoors'
 
 // ─── SVG icon factory ────────────────────────────────────────────────────────
 const I = (children) => (
@@ -1597,8 +1598,7 @@ function ChartToolbar({
       if (scriptUpgradeHeld(row)) return openUpgradeDoor(row)
       // ⭐⭐ (2026-12-02) A JAVASCRIPT INDICATOR HAS NO FORMULA TO EDIT: it opens where it is changed, by asking (the
       // studio, as the working script), when the member has that door; else the builder says so, as before
-      if (row.definition && row.definition.compute && row.definition.compute.kind === 'script'
-          && canModifyWithIntelligence && typeof onStudioPreview === 'function') {
+      if (formulaEditorOpensStudio(row, { canModify: canModifyWithIntelligence, hasStudio: typeof onStudioPreview === 'function' })) {
         setLibraryOpen(false)
         setBuilderOpen(false)
         setCreateSeed(null)
@@ -2273,8 +2273,9 @@ function ChartToolbar({
                 setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false)
                 // ⭐⭐ (2026-12-02) a saved Pine script changed by asking opens on the Pine tab as THAT indicator's next
                 // version (`BuilderSheet.openForEdit`, `editedScript`: the changed script in the box, saved as a revision)
-                if (scriptRow && scriptRow.def_id) {
-                  setBuilderEditRow({ ...scriptRow, editedScript: pine }); setBuilderMode(null); setBuilderEverOpened(true); setBuilderOpen(true)
+                const target = scriptOpenTarget({ pine, editRow: scriptRow })
+                if (target.kind === 'edit') {
+                  setBuilderEditRow(target.row); setBuilderMode(null); setBuilderEverOpened(true); setBuilderOpen(true)
                   return
                 }
                 setBuilderEditRow(null); openBuilder('pine', { pine })
