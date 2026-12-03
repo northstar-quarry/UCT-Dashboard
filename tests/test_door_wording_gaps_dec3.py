@@ -9,12 +9,12 @@ or cuts a reply. Texts are paraphrases written here by hand (the repository is p
      discord colours", "a discord webhook style message"), the member's own notifications described ("my discord
      notifications are noisy"). Under-reach: an exit at the target or when it hits, "buy shares when it fires", "trade
      it automatically", "save the alert history to a file".
-  2. STOP SIDE (`door_member_spec.stop_side`, HARD gate `check_stop_side`). Words about the member read past two filler
-     words ("I usually trade", "I swing trade", "we trade"), "I go long and short", "I trade both sides"; the other
-     side the member manages ("the short side I'll manage", "short side handled separately", "I handle the short side
-     in another script"); a side DENIED after "for my long" ("never short", "I never short"). The stop BECOMING the
-     other side's ("reverses to short", "switches to short", "turns into a short stop") is the flip ask.
-     `flip_call_reason` judges each DRAWN PATH: a choice reading the flip gates only the values under it.
+  2. STOP SIDE (`door_member_spec.stop_side`, HARD gate `check_stop_side`). ONE rule (coordinator's ruling on #3814): a
+     side is fixed only when the other side's word appears nowhere except inside a denial ("for my long, never short");
+     named anywhere else (about the member or the stop: "(I trade both sides)", "short side too") it is None, the house
+     flip (fail-open). The stop BECOMING the other side's ("reverses to short", "turns into a short stop") is the flip
+     ask; a denied switch keeps the side. `flip_call_reason` judges each DRAWN PATH: a choice reading the flip gates only
+     the values under it.
   3. EVENT-AS-STATE (`check_event_words`, SOFT). "the bar right after it crossed", "the session after it crossed" are
      one bar (an event), like "the bar after it crossed".
   4. PRIOR-AS-CURRENT (`says_a_prior_value`). "It deletes / removes the previous one" names no value.
@@ -87,6 +87,7 @@ A_CONTROLS = [
     # A4
     "show the alert history on the chart", "tell me to buy shares when it fires", "update it automatically",
     "draw a trade marker automatically", "plot the price history of the last year",
+    "I trade it automatically, so mark the entries",                    # (re-review L1) the member describing himself
 ]
 
 
@@ -100,25 +101,21 @@ def test_A_the_line_is_still_appended_never_a_gate():
     assert line.startswith("Built the cross.") and "This does not: place an order" in line
 
 
-# ── 2. stop side ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── 2. stop side: ONE rule (coordinator's ruling on #3814) ───────────────────────────────────────────────────────────
 
 SIDE_FIXED_LONG = [
-    "a trailing stop for my longs (I trade both sides)",
-    "a trailing stop for my longs (I go long and short)",
-    "a trailing stop for my longs (I swing trade longs and shorts)",
-    "a trailing stop for my longs (I usually trade longs and shorts)",
-    "a trailing stop for my longs (we trade longs and shorts)",
-    "a trailing stop for my longs; the short side I'll manage",
-    "a trailing stop for my longs, short side handled separately",
-    "a trailing stop for my longs, I handle the short side in another script",
+    "a trailing stop for my long",
+    "for longs, never short",                                            # the other side only inside a denial
+    "a stop for longs; I trade longs only",
+    "for my longs, no shorts",
     "a stop for my long, never short",
     "a stop for my long. I never short",
-    "a stop for my long, no shorts",
+    "for longs, I don't trade shorts",
 ]
 
 
 @pytest.mark.parametrize("words", SIDE_FIXED_LONG)
-def test_ITEM2_a_side_said_beside_words_about_the_member_or_a_denied_side_is_fixed_and_the_flip_is_held(words):
+def test_ITEM2_one_side_with_the_other_named_only_inside_a_denial_is_fixed_and_the_flip_is_held(words):
     assert spec.stop_side(words) == "long"
     got = refused_by(dc.check_stop_side, ms.stop(ms.HOUSE_STOP), words)
     assert got is not None and got.gate == SIDE_GATE
@@ -127,14 +124,47 @@ def test_ITEM2_a_side_said_beside_words_about_the_member_or_a_denied_side_is_fix
 
 def test_ITEM2_the_short_mirror():
     assert spec.stop_side("a stop for my short, never long") == "short"
-    assert spec.stop_side("a trailing stop for my shorts; the long side I'll manage") == "short"
+    assert spec.stop_side("a trailing stop for my shorts; the long side I'll manage") is None
 
 
-def test_ITEM2_the_other_side_watched_by_the_member_himself_still_needs_myself():
-    # only the older "... I <verb> myself" reading blanks a side watched (watch is no manage verb)
-    assert spec.stop_side("a trailing stop for my longs, the short side I watch myself") == "long"
-    assert spec.stop_side("a trailing stop for my longs, the short side I'll watch myself") == "long"
-    assert spec.stop_side("I watch the long side myself; a stop for my shorts") == "short"       # verb first
+OTHER_SIDE_NAMED = [
+    # the review of #3814 (H1): the other side named about the member or the stop, read as a side before
+    "for longs, the short side is covered by the same stop",
+    "for longs; the short side gets covered by it too",
+    "a stop for longs; I'll cover the short side with it too",
+    "a stop for longs, I'll handle the short side with this same stop",
+    "a stop for my longs, we handle the short side with it as well",
+    "a stop for longs, the short side managed the same way",
+    "a stop for my longs so I trade both sides with one line",
+    "a stop for my longs, I go both ways with it",
+    "a stop for my longs, and we go long and short off it",
+    # H2 (on master since #3806): "for my long" with a short side after it read as 'short'
+    "a trailing stop for my long, short side too",
+    "a trailing stop for my long, short positions too",
+    "a trailing stop for my long, and short trades as well",
+    # the earlier review's paraphrases about the member: the house flip again (fail-open)
+    "a trailing stop for my longs (I trade both sides)",
+    "a trailing stop for my longs (I go long and short)",
+    "a trailing stop for my longs (I swing trade longs and shorts)",
+    "a trailing stop for my longs (I usually trade longs and shorts)",
+    "a trailing stop for my longs (we trade longs and shorts)",
+    "a trailing stop for my longs; the short side I'll manage",
+    "a trailing stop for my longs, short side handled separately",
+    "a trailing stop for my longs, I handle the short side in another script",
+    "a trailing stop for my longs, the short side I handle myself",
+    # the other side's bare word: no side word, no "long and short", only this rule reads it
+    "a trailing stop for my longs; I hold shorts too",
+    "a stop for longs, my shorts are elsewhere",
+    # a word between the denier and the side that makes it no denial
+    "a stop for longs, not just longs but shorts too",
+    "a stop for my longs, and not just shorts",
+]
+
+
+@pytest.mark.parametrize("words", OTHER_SIDE_NAMED)
+def test_ITEM2_the_other_side_named_anywhere_outside_a_denial_fixes_no_side(words):
+    assert spec.stop_side(words) is None
+    assert refused_by(dc.check_stop_side, ms.stop(ms.HOUSE_STOP), words) is None     # the house flip lands
 
 
 @pytest.mark.parametrize("words", [
@@ -155,23 +185,6 @@ def test_ITEM2_the_stop_becoming_the_other_sides_is_a_flip_ask(words):
 ])
 def test_ITEM2_CONTROL_a_denied_switch_keeps_the_side(words):
     assert spec.stop_side(words) == "long"
-
-
-@pytest.mark.parametrize("words", [
-    "a trailing stop for longs; I want to trade longs and shorts with it",   # a want is about the stop
-    "a trailing stop for longs that I can run both ways",                    # a modal is about the stop
-    "a stop for the long side I trade, and the short side I trade",          # "trade" is no manage verb
-    "a trailing stop for my long, short too",                                # an undenied short after it
-    "a trailing stop for my longs (I trade both sides) that flips",
-])
-def test_ITEM2_CONTROL_no_side_is_read_where_none_was_fixed(words):
-    assert spec.stop_side(words) is None
-    assert refused_by(dc.check_stop_side, ms.stop(ms.HOUSE_STOP), words) is None
-
-
-def test_ITEM2_CONTROL_for_the_short_side_is_the_side_the_stop_is_for():
-    assert spec.stop_side("a stop for the short side I manage") == "short"
-    assert spec.stop_side("a stop for my short side I handle") == "short"
 
 
 SUPERTREND = call("supertrend", num(3), num(10))
@@ -289,6 +302,7 @@ def test_ITEM6_a_pane_the_member_will_see_on_a_price_pane_program_is_a_claim(rep
     ("You'll see RSI in its own pane below.", vrf.RSI_OWN),                        # an own-pane program
     ("You'll see the histogram flip when momentum turns.", vrf.MARKERS % "own"),  # a read
     ("See below for how the signal line length is picked.", vrf.MARKERS % "own"),  # "see" is a pane verb only
+    ("To see it in its own pane, change pane to 'own'.", vrf.DIVERGENCE),           # (re-review L2) an instruction
 ])
 def test_ITEM6_CONTROL_what_see_leaves_alone(reply, source):
     assert sjs.reply_fidelity_problems(reply, source) == []

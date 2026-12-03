@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(follow-up review of #3804 / #3800 / #3808 / #3799, 2026-12-03) the Create Indicator door's wording and shape gaps, part a: the unsupported-actions line's words (A1-A4) and the stop side (item 2). Every rule, broken once, must turn its rail red (tests/test_door_wording_gaps_dec3.py).",
+ "about": "(follow-up review of #3804 / #3800 / #3808 / #3799, 2026-12-03) the Create Indicator door's wording and shape gaps, part a: the unsupported-actions line's words (A1-A4) and the stop side (item 2, one rule per the coordinator's ruling on #3814: WG-11..WG-19 retired with the blanking they mutated). Every rule, broken once, must turn its rail red (tests/test_door_wording_gaps_dec3.py).",
  "mutants": [
   {
    "id": "WG-1",
@@ -69,8 +69,8 @@
    "id": "WG-8",
    "mutant": "(A4) 'trade it automatically' is silent again",
    "file": "api/services/data_catalogue.py",
-   "from": "     r\"\\btrad(?:e|es|ing)\\s+(?:it|this|that|them)\\s+automatically\\b|\"                       # (A4)",
-   "to": "     r\"(?!x)x|\"                       # (A4)",
+   "from": "     r\"(?<!\\bI\\s)(?<!\\bwe\\s)\\btrad(?:e|es|ing)\\s+(?:it|this|that|them)\\s+automatically\\b|\"",
+   "to": "     r\"(?!x)x|\"",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_A_each_ask\"",
    "expectRed": "test_A_each_ask"
   },
@@ -93,94 +93,13 @@
    "expectRed": "test_A_each_ask"
   },
   {
-   "id": "WG-11",
-   "mutant": "(2) no filler word between the member and the verb ('I usually trade longs and shorts')",
-   "file": "api/services/door_member_spec.py",
-   "from": "           r\"[\\w']+\\s+){0,2}?\")",
-   "to": "           r\"[\\w']+\\s+){0}\")",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
-  },
-  {
-   "id": "WG-12",
-   "mutant": "(2) a want or a modal filler blanks words about the STOP ('that I can run both ways')",
-   "file": "api/services/door_member_spec.py",
-   "from": "_FILLER = (r\"(?:(?!(?:want|wants|need|needs|like|would|to|can|could|will|should|might|may|must|it|this|that)\\b)\"",
-   "to": "_FILLER = (r\"(?:(?!NEVERMATCH\\b)\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_no_side\"",
-   "expectRed": "test_ITEM2_CONTROL_no_side"
-  },
-  {
-   "id": "WG-13",
-   "mutant": "(2) 'I go long and short' is no longer about the member",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"\\b(?:I|we)\\s+\" + _FILLER + r\"(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do|go)\\s+\"",
-   "to": "    r\"\\b(?:I|we)\\s+\" + _FILLER + r\"(?:also\\s+|both\\s+)?(?:trade|take|play|swing|run|hold|do)\\s+\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
-  },
-  {
-   "id": "WG-14",
-   "mutant": "(2) 'I trade both sides' is no longer about the member",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"both\\s+(?:sides|directions|ways))\\b\"",
-   "to": "    r\"NEVERMATCH)\\b\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
-  },
-  {
-   "id": "WG-15",
-   "mutant": "(2) 'the short side I'll manage' still counts as a side",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"|\" + _SIDE_SIDE + r\"\\s+(?:I|we)(?:\\s+will|['’]ll|\\s+can)?\\s+\" + _OWN_VERB + r\"\\b\"",
-   "to": "    r\"\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
-  },
-  {
-   "id": "WG-16",
-   "mutant": "(2) 'short side handled separately' still counts as a side",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"|\" + _SIDE_SIDE + r\"\\s+(?:is\\s+|gets\\s+|will\\s+be\\s+)?(?:handled|managed|covered|done)\\b\"",
-   "to": "    r\"\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
-  },
-  {
-   "id": "WG-17",
-   "mutant": "(2) 'I handle the short side in another script' still counts as a side",
-   "file": "api/services/door_member_spec.py",
-   "from": "    r\"|\\b(?:I|we)(?:['’]ll|\\s+will|\\s+can)?\\s+\" + _OWN_VERB + r\"\\s+\" + _SIDE_SIDE, re.I)",
-   "to": "    , re.I)",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
-  },
-  {
-   "id": "WG-18",
-   "mutant": "(2) 'for the short side I manage' (the side the stop is for) is blanked",
-   "file": "api/services/door_member_spec.py",
-   "from": "_SIDE_SIDE = r\"(?<!\\bfor\\s)(?<!\\bfor\\sthe\\s)(?<!\\bfor\\smy\\s)\\b(?:the\\s+|my\\s+)?(?:long|short)[\\s-]+side\\b\"",
-   "to": "_SIDE_SIDE = r\"\\b(?:the\\s+|my\\s+)?(?:long|short)[\\s-]+side\\b\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_for_the_short_side\"",
-   "expectRed": "test_ITEM2_CONTROL_for_the_short_side"
-  },
-  {
-   "id": "WG-19",
-   "mutant": "(2) 'the short side I trade' is blanked as a side the member manages",
-   "file": "api/services/door_member_spec.py",
-   "from": "_OWN_VERB = r\"(?:handle|manage|cover|take\\s+care\\s+of|deal\\s+with)\"   # never \"trade\": the side traded is a side",
-   "to": "_OWN_VERB = r\"(?:handle|manage|cover|take\\s+care\\s+of|deal\\s+with|trade)\"   # never \"trade\": the side traded is a side",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_no_side\"",
-   "expectRed": "test_ITEM2_CONTROL_no_side"
-  },
-  {
    "id": "WG-20",
-   "mutant": "(2) a short DENIED after 'for my long' ('never short') counts as a second side",
+   "mutant": "(2) a side DENIED ('never short') still counts as the other side named",
    "file": "api/services/door_member_spec.py",
-   "from": "_UNDENIED = r\"(?<!\\bnever\\s)(?<!\\bno\\s)(?<!\\bnot\\s)\"",
-   "to": "_UNDENIED = r\"\"",
-   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_side_said_beside\"",
-   "expectRed": "test_ITEM2_a_side_said_beside"
+   "from": "    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(\" \", text)):",
+   "to": "    if _OTHER_NAMED[sides[0]].search(text):",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_one_side_with\"",
+   "expectRed": "test_ITEM2_one_side_with"
   },
   {
    "id": "WG-21",
@@ -208,6 +127,51 @@
    "to": "        if not any(g for _n, g in _plotted_paths(tree)) and n.get(\"type\") == \"call\" and n.get(\"name\") in FLIP_CALLS:",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_a_supertrend_drawn_beside\"",
    "expectRed": "test_ITEM2_a_supertrend_drawn_beside"
+  },
+  {
+   "id": "WG-34",
+   "mutant": "(2) the one rule off: the other side's word named outside a denial still fixes a side",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(\" \", text)):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_other_side_named\"",
+   "expectRed": "test_ITEM2_the_other_side_named"
+  },
+  {
+   "id": "WG-35",
+   "mutant": "(2) any word between the denier and the side ('not just shorts') counts as a denial",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIAL_GAP = r\"(?:(?!(?:but|also|and|or|only|just|longs?|shorts?|both|plus)\\b)[\\w']+\\s+){0,2}?\"",
+   "to": "_DENIAL_GAP = r\"(?:[\\w']+\\s+){0,2}?\"",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_other_side_named\"",
+   "expectRed": "test_ITEM2_the_other_side_named"
+  },
+  {
+   "id": "WG-36",
+   "mutant": "(2) a denied switch ('never switches to short') leaves 'short' behind as the other side",
+   "file": "api/services/door_member_spec.py",
+   "from": "    r\"(?:\\s+sides?|\\s+(?:to|into)\\s+(?:an?\\s+)?(?:longs?|shorts?)\\b)?\", re.I)",
+   "to": "    r\"(?:\\s+sides?)?\", re.I)",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_a_denied_switch\"",
+   "expectRed": "test_ITEM2_CONTROL_a_denied_switch"
+  },
+  {
+   "id": "WG-37",
+   "mutant": "(2) \"don't / won't\" deny nothing ('I don't trade shorts' names the other side)",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIER = r\"\\b(?:never|no|not|don'?t|doesn'?t|won'?t|without)\\s+\"",
+   "to": "_DENIER = r\"\\b(?:never|no|not)\\s+\"",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_one_side_with\"",
+   "expectRed": "test_ITEM2_one_side_with"
+  },
+  {
+   "id": "WG-38",
+   "mutant": "(L1) 'I trade it automatically' (the member describing himself) reads as an order",
+   "file": "api/services/data_catalogue.py",
+   "from": "     r\"(?<!\\bI\\s)(?<!\\bwe\\s)\\btrad(?:e|es|ing)\\s+(?:it|this|that|them)\\s+automatically\\b|\"",
+   "to": "     r\"\\btrad(?:e|es|ing)\\s+(?:it|this|that|them)\\s+automatically\\b|\"",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_A_CONTROL\"",
+   "expectRed": "test_A_CONTROL"
   }
  ]
 }

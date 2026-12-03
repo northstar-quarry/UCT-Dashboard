@@ -71,46 +71,31 @@ _RESTART = r"\b(?:re-?starts?|re-?starting|resets?|resetting|re-?seeds?|starts?\
 _OWN_SIDE_RESTART = {
     "long": re.compile(_RESTART + r"(?:below|under(?:neath)?)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I),
     "short": re.compile(_RESTART + r"(?:above|over)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I)}
-#: (review of #3800, item 1) words about the MEMBER, never about the stop: "(I trade longs and shorts)", "the short side
-#: I handle myself", "I manage the short side on my own". They name no side the stop is for and ask for no flip.
-_SELF_DONE = r"(?:myself|on\s+my\s+own|by\s+hand|manually|separately)"
-_SELF_VERB = r"(?:handle|manage|do|trade|run|cover|watch|take\s+care\s+of|deal\s+with)"
-#: (follow-up review of #3800, item 2) up to two words between the member and the verb ("I usually trade", "I swing
-#: trade"), never a want or a modal ("I want to trade longs and shorts with it", "that I can run both ways" are about
-#: the stop)
-_FILLER = (r"(?:(?!(?:want|wants|need|needs|like|would|to|can|could|will|should|might|may|must|it|this|that)\b)"
-           r"[\w']+\s+){0,2}?")
-_OWN_VERB = r"(?:handle|manage|cover|take\s+care\s+of|deal\s+with)"   # never "trade": the side traded is a side
-_SIDE_SIDE = r"(?<!\bfor\s)(?<!\bfor\sthe\s)(?<!\bfor\smy\s)\b(?:the\s+|my\s+)?(?:long|short)[\s-]+side\b"
-_ABOUT_THE_MEMBER = re.compile(
-    r"\b(?:I|we)\s+" + _FILLER + r"(?:also\s+|both\s+)?(?:trade|take|play|swing|run|hold|do|go)\s+"
-    r"(?:(?:both\s+)?(?:longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?)|"
-    r"both\s+(?:sides|directions|ways))\b"
-    r"|\b(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+I(?:\s+will|['’]ll|\s+can)?\s+" + _SELF_VERB
-    + r"\s+(?:it\s+|them\s+)?" + _SELF_DONE + r"\b"
-    r"|\bI(?:['’]ll|\s+will|\s+can)?\s+" + _SELF_VERB + r"\s+(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+"
-    + _SELF_DONE + r"\b"
-    # (item 2) "the short side" with the member's own verb, or handled / managed, needs no "myself": "the short side
-    # I'll manage", "short side handled separately", "I handle the short side in another script". Never "for the short
-    # side" (the side the stop is for)
-    r"|" + _SIDE_SIDE + r"\s+(?:I|we)(?:\s+will|['’]ll|\s+can)?\s+" + _OWN_VERB + r"\b"
-    r"|" + _SIDE_SIDE + r"\s+(?:is\s+|gets\s+|will\s+be\s+)?(?:handled|managed|covered|done)\b"
-    r"|\b(?:I|we)(?:['’]ll|\s+will|\s+can)?\s+" + _OWN_VERB + r"\s+" + _SIDE_SIDE, re.I)
-#: a flip the words DENY ("never flips", "does not flip", "without flipping") is no flip ask
+#: a flip the words DENY ("never flips", "does not flip", "without flipping", "never switches to short") is no flip ask
 _FLIP_DENIED = re.compile(
     r"\b(?:never|not|no|without|don'?t|doesn'?t|does\s+not|do\s+not|won'?t|shouldn'?t|must\s+not|instead\s+of)\s+"
-    r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b(?:\s+sides?)?", re.I)
-_UNDENIED = r"(?<!\bnever\s)(?<!\bno\s)(?<!\bnot\s)"
+    r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b"
+    r"(?:\s+sides?|\s+(?:to|into)\s+(?:an?\s+)?(?:longs?|shorts?)\b)?", re.I)
+#: ⭐⭐ (coordinator's ruling on #3814) ONE RULE, NO SELF-STATEMENT READING. Every reading of words about the member
+#: ("(I trade longs and shorts)", "the short side I handle myself") was beaten in the next round, both ways, and this is
+#: a HARD gate: a false side dead-ends the build the member asked for. So a side is fixed only when the OTHER side's
+#: word ("short", "shorts", "short side", "short positions", ...; the long mirror) appears NOWHERE in the message except
+#: inside a denial ("never short", "no shorts", "I don't trade shorts"). Named anywhere else, it is None: the house
+#: flip, as before any self-statement reading (fail-open is the safe direction).
+_DENIER = r"\b(?:never|no|not|don'?t|doesn'?t|won'?t|without)\s+"
+#: words between a denier and the side that make it no denial of that side ("not just longs but shorts")
+_DENIAL_GAP = r"(?:(?!(?:but|also|and|or|only|just|longs?|shorts?|both|plus)\b)[\w']+\s+){0,2}?"
+_OTHER = {"long": r"shorts?", "short": r"longs?"}
+_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
+_OTHER_NAMED = {side: re.compile(r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
 _SIDE_WORDS = {
     "long": re.compile(
         # (review of #3794, M1) a SIDE is "longs", "long only", the long side or long positions: never a bare
         # "long" ("for the long haul", "for long periods", "long swings")
         r"\bfor\s+(?:my\s+|the\s+)?longs\b|\blongs?[\s-]+(?:side[\s-]+)?only\b|"
         # (review of #3800, item 1) "for my long", ending its clause ("for my long-term ...", "for my long haul" are
-        # not); (re-review H2) and never with a short named anywhere after it ("for my long, short too")
-        # (follow-up review of #3800, item 2) a short DENIED after it ("never short", "no shorts", "I never short") is
-        # no second side
-        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*" + _UNDENIED + r"\bshorts?\b)|"
+        # not). A short named anywhere else in the message is `_OTHER_NAMED`'s, in `stop_side`
+        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?longs\b|\blong[\s-]+side\b|"
         r"\blong\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|drops?|ratchets?|ticks?|comes?)\s+(?:back\s+)?down\b|"
@@ -119,7 +104,7 @@ _SIDE_WORDS = {
         r"\bratchets?\s+(?:only\s+)?up(?:wards?)?\b", re.I),
     "short": re.compile(
         r"\bfor\s+(?:my\s+|the\s+)?shorts\b|\bshorts?[\s-]+(?:side[\s-]+)?only\b|"
-        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*" + _UNDENIED + r"\blongs?\b)|"
+        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?shorts\b|\bshort[\s-]+side\b|"
         r"\bshort\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|ratchets?|ticks?|comes?)\s+(?:back\s+)?up\b|"
@@ -131,8 +116,9 @@ _SIDE_WORDS = {
 
 def stop_side(message: Any) -> Optional[str]:
     """``"long"`` or ``"short"`` when the member's words fix ONE side for a stop ("a trailing stop for longs", "it never
-    moves down"; the mirror), else None: when they ask for the flip ("flips", "long and short", "both sides"), name
-    both sides, or name neither. Pure; never raises."""
+    moves down"; the mirror) and never name the other side outside a denial ("for my long, never short"), else None:
+    when they ask for the flip ("flips", "long and short", "both sides"), name both sides, name the other side's word
+    anywhere ("the short side I handle myself", "short positions too"), or name neither. Pure; never raises."""
     if not isinstance(message, str) or not message.strip():
         return None
     text = _side_text(message)
@@ -141,15 +127,16 @@ def stop_side(message: Any) -> Optional[str]:
     sides = [side for side, rx in _SIDE_WORDS.items() if rx.search(text)]
     if len(sides) != 1:
         return None
+    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(" ", text)):
+        return None                                # the other side is named, undenied: no side is fixed
     if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):
         return None                                # it reverses, and nothing says it restarts on its own side
     return sides[0]
 
 
 def _side_text(message: Any) -> str:
-    """The member's words a side is read from: a flip they deny, and words about THEMSELVES (`_ABOUT_THE_MEMBER`),
-    taken out."""
-    return _ABOUT_THE_MEMBER.sub(" ", _FLIP_DENIED.sub(" ", str(message or "")))
+    """The member's words a side is read from: a flip they deny taken out."""
+    return _FLIP_DENIED.sub(" ", str(message or ""))
 
 
 def side_words(message: Any, side: str) -> str:

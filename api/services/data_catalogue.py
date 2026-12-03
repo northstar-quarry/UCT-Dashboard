@@ -668,7 +668,8 @@ IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
      r"\b(?:buy|sell|short)\s+(?:it|them|shares|the\s+stock)\s+for\s+me\b|\bbuy\s+\d[\d,]*\s+shares\b|\bauto[\s-]?trad\w*|"
      r"\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b" + _NOT_A_MARK + r"|\bgo\s+(?:long|short)\s+automatically\b|"
      r"\bautomatically\s+(?:buy|sell|short|trade|go\s+long|go\s+short|exit|close)\b|"
-     r"\btrad(?:e|es|ing)\s+(?:it|this|that|them)\s+automatically\b|"                       # (A4)
+     # (A4) never the member describing themselves ("I trade it automatically")
+     r"(?<!\bI\s)(?<!\bwe\s)\btrad(?:e|es|ing)\s+(?:it|this|that|them)\s+automatically\b|"
      r"(?<!\ba\s)(?<!\bthe\s)" + _NOT_ADVICE + r"\b(?:buy|sell|short)(?:\s+(?:it|them|shares|the\s+stock))?\s+"
      + _FIRES + r"|"
      r"\b(?:exit|close|sell)\s+my\s+(?:position|shares|stock)\s+(?:for\s+me\b|automatically\b|in\s+my\s+"

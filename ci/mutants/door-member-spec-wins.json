@@ -42,8 +42,8 @@
    "id": "SW5",
    "mutant": "a flip the member DENIES (\"never flips\") is read as a flip ask",
    "file": "api/services/door_member_spec.py",
-   "from": "    return _ABOUT_THE_MEMBER.sub(\" \", _FLIP_DENIED.sub(\" \", str(message or \"\")))",
-   "to": "    return _ABOUT_THE_MEMBER.sub(\" \", str(message or \"\"))",
+   "from": "    return _FLIP_DENIED.sub(\" \", str(message or \"\"))",
+   "to": "    return str(message or \"\")",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "the_side_is_read_only_from_words"
   },

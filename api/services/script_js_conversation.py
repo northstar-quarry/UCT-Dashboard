@@ -210,7 +210,8 @@ _DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|
                         r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
 #: (follow-up review of #3799) where a PANE is, said by what the member sees: "You'll see RSI in a pane below", "it
 #: shows up in its own pane". For a pane claim only: "you'll see the histogram flip" reads no drawn histogram
-_PANE_SEEN = re.compile(r"\b(?:see|sees|seen|appears?|appearing|shows?\s+up|showing\s+up)\b", re.I)
+#: (re-review L2) never "to see": "To see it in its own pane, change pane to 'own'" is an instruction, no claim
+_PANE_SEEN = re.compile(r"(?<!\bto\s)\b(?:see|sees|seen|appears?|appearing|shows?\s+up|showing\s+up)\b", re.I)
 #: an offer, a condition or a denial in the clause before a claim
 _NOT_A_CLAIM = re.compile(
     r"\b(?:if|would|could|can|may|might|want|wish|like|ask|prefer|not|never|no|without|instead|rather|drag|move|"

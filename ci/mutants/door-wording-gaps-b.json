@@ -91,6 +91,15 @@
    "to": "                        r\"adds?|added|has|have|with|marks?|marked|sits?|appears?|see)\\b\", re.I)",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM6_CONTROL\"",
    "expectRed": "test_ITEM6_CONTROL"
+  },
+  {
+   "id": "WG-39",
+   "mutant": "(L2) 'To see it in its own pane, change pane ...' (an instruction) counts as a pane claim",
+   "file": "api/services/script_js_conversation.py",
+   "from": "_PANE_SEEN = re.compile(r\"(?<!\\bto\\s)\\b(?:see|sees|seen|appears?|appearing|shows?\\s+up|showing\\s+up)\\b\", re.I)",
+   "to": "_PANE_SEEN = re.compile(r\"\\b(?:see|sees|seen|appears?|appearing|shows?\\s+up|showing\\s+up)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM6_CONTROL\"",
+   "expectRed": "test_ITEM6_CONTROL"
   }
  ]
 }
