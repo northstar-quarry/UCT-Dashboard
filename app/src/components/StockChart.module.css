@@ -2128,12 +2128,15 @@
 }
 .marginArrow { display: block; overflow: visible; transition: transform 0.12s ease; }
 .marginHandle:hover .marginArrow, .marginLayer[data-dragging] .marginHandle .marginArrow { transform: scale(1.3); }
-.marginHalo { fill: none; stroke: var(--m-halo); stroke-width: 3.5; stroke-linejoin: round; }
-.marginInk { fill: none; stroke: var(--m-ink); stroke-width: 1.5; stroke-linejoin: round; }
+/* (owner 12-03, TC2000 look) a small solid triangle with a thin canvas halo; Auto = outline, set = filled */
+.marginHalo { fill: none; stroke: var(--m-halo); stroke-width: 2.5; stroke-linejoin: round; }
+.marginInk { fill: none; stroke: var(--m-ink); stroke-width: 1.25; stroke-linejoin: round; }
 .marginHandle[data-set] .marginInk { fill: var(--m-ink); }
 .marginHandle[data-set] .marginHalo { fill: var(--m-halo); }
-/* price-axis handles: a 16x14 hit box whose LEFT edge is the plot's right edge, centred on the margin line */
-.marginHandleY { width: 16px; height: 14px; margin-top: -7px; cursor: ns-resize; display: flex; align-items: center; padding-left: 2px; }
+/* price-axis handles (owner 12-03: they sat ON the price labels): a 14x14 hit box whose RIGHT edge is the plot's right
+   edge, so the arrow rests just inside the chart, flush against the price scale, and never covers a price. */
+.marginHandleY { width: 14px; height: 14px; margin-top: -7px; margin-left: -14px; cursor: ns-resize; display: flex; align-items: center; justify-content: flex-end; padding-right: 2px; box-sizing: border-box; }
+.marginHandleY .marginArrow { width: 9px; height: 9px; }
 /* the gap handle: centred on the newest candle, its 20 px box (GAP_BOX_H) ENDING on the candles' pane bottom. Only the
    arrow's 11 px row takes the pointer; the bar count hangs under it and lets a click through to the chart. */
 .marginHandleX { width: 22px; height: 11px; margin-left: -11px; cursor: ew-resize; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
