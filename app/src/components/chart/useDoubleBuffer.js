@@ -36,7 +36,7 @@ import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
-import { subscribeScanNeighbors, typedNextFor, hoverNextFor, derivedRowOf } from './neighborFrames'
+import { subscribeScanNeighbors, typedNextFor, typedNextAt, TYPED_NEXT_MS, hoverNextFor, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, setFlipFreshener } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
@@ -253,6 +253,8 @@ export function frontTooHeavyForThird(frontMeta, frontTf) {
   return span != null && span > THIRD_LAYER_MAX_SPAN
 }
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+/** The typed name's expiry re-plan waits this long past TYPED_NEXT_MS (typedNextFor reads `<=`: at the very ms it stands). */
+export const TYPED_EXPIRY_PAD_MS = 20
 
 /**
  * @param {object} o
@@ -601,6 +603,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       : decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
     // (the timeframe walk) the timeframe this press LEFT; a symbol press ends the walk (shadowTargetsFor `tfLeft`)
     const tfLeft = tfPress && buf.tfs[f] != null ? String(buf.tfs[f]) : null
+    // ...and WHEN (Date.now(), the clock of neighborFrames' typed names): a typed name published before it is older intent
+    const tfLeftAt = tfLeft ? Date.now() : null
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
@@ -610,7 +614,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     }
     t.press = now
     if (d.flip) {
-      setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext, tfLeft })
+      setBufNow({ ...buf, front: s, ext: extOn ? extNow : buf.ext, tfLeft, tfLeftAt })
     } else {
       const syms = buf.syms.slice()
       const tfs = buf.tfs.slice()
@@ -623,7 +627,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       reportsRef.current[f] = null   // the front's next pass reports the new symbol / timeframe
       // (the hidden layer follows in the retarget the front's new timeframe schedules; its chart's report names its own
       // timeframe, so it cannot be flipped to at the old one meanwhile)
-      setBufNow({ ...buf, syms, tfs, exts, anchs, front: f, ext: extOn ? extNow : buf.ext, tfLeft })
+      setBufNow({ ...buf, syms, tfs, exts, anchs, front: f, ext: extOn ? extNow : buf.ext, tfLeft, tfLeftAt })
     }
   } else if (extPress) {
     // ⭐ (E1) THE SESSION FLIP. The spare holds the front's symbol and timeframe in the session pressed, drawn with the very
@@ -950,6 +954,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     let alive = true
     let pending = null
     let nextTimer = 0   // (one layer at a time) the wait for the issued layer's report before the next is issued anyway
+    let typedTimer = 0  // the re-plan at the expiry of the typed name the last plan was made under (one per widget)
     let more = false    // the last run left a target for the next one (its layer's report issues it: settleKickRef)
     // (returns true when it issued a re-target: it then holds the page's re-target lane until its layers report)
     const run = (urgent = false) => {
@@ -980,13 +985,29 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // (the timeframe walk) never in change-date mode: no timeframe target is named there at all (`habit` above)
       // ⛔ (review of #3713, F1) A TYPED CANDIDATE ENDS THE WALK ORDER: the member is typing a symbol, and the typed name
       // must lead the targets (the urgent re-target below prepares it in the keystroke's task)
-      const typedSym = typedNextFor(f)
-      const listed = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current || typedSym ? null : b.tfLeft ?? null)
+      const typed = typedLeadsFor(f, b)
+      const typedSym = typed.sym
+      // ⭐ (2026-12-02, rig 46990435020: B's first-lap 1h press refused 4 of 4, 920-1522 ms) ...BUT ONLY A NAME TYPED AFTER
+      // THE WALK STARTED. A selection leaves its typed name standing for TYPED_NEXT_MS (ChartPane, re-check of #3723), so a
+      // member who typed X on S, went to X and came back to S, then walked S's timeframes within 15 s, had the rows at the
+      // current timeframe staged instead of the next timeframe. The timeframe press is the newer intent: with a name
+      // published BEFORE the press that set `tfLeft` the walk order stands (the name is still the row ahead, after the
+      // timeframes). A name published at or after it leads, as #3713 F1 rules (the same ms counts as after).
+      // ⛔ (review of #3785) ONE RULE (typedLeadsFor), read here and by the publish gate below that runs the urgent re-target
+      const typedAt = typed.at
+      const typedLeads = typed.leads
+      // ⭐ (2026-12-02) A TYPED NAME EXPIRES WITH NOTHING TO TELL: the plan made under it would stand until the next press or
+      // publish. One re-plan at its expiry (one timer per widget: re-armed by each plan made under a standing name, cleared
+      // by a plan made under none and by the effect's cleanup). The re-plan reads no name: the list or walk order.
+      clearTimeout(typedTimer); typedTimer = 0
+      if (typedAt != null) typedTimer = setTimeout(() => { typedTimer = 0; if (alive) schedule() }, Math.max(0, typedAt + TYPED_NEXT_MS - Date.now()) + TYPED_EXPIRY_PAD_MS)
+      const listed = shadowTargetsFor(f, ftf, habit, n, otherExt, hover, cutoffRef.current || typedLeads ? null : b.tfLeft ?? null)
       // ⭐ (2026-12-02, the date layer) THE DATE BEING TYPED: the front's symbol and timeframe at that date, on a widget
       // with three hidden layers, first in line (Go is the press being made). Never in change-date mode, never for the
-      // date the widget is already at, and (as the walk, #3713 F1) never while a symbol is typed: the typed names lead.
+      // date the widget is already at, and (as the walk, #3713 F1) never while a typed name LEADS (typedLeadsFor: a name
+      // older than the walk does not)
       const dd = dateDraftRef.current
-      const dateT = dateLayerOn() && n >= 3 && !typedSym && dd && !cutoffRef.current && dd !== (anchorRef.current || null) && anchorOfKey(dd) ? { sym: f, tf: ftf, anchor: dd } : null
+      const dateT = dateLayerOn() && n >= 3 && !typedLeads && dd && !cutoffRef.current && dd !== (anchorRef.current || null) && anchorOfKey(dd) ? { sym: f, tf: ftf, anchor: dd } : null
       const full = dateT ? [dateT, ...listed.slice(0, n - 1)] : listed
       // (review of #3744) the layers HOLDING the first two targets are hot: their feed keeps the short gap
       // (boardVisibility `vis.hot`); a layer this run re-targets is marked below, by its target
@@ -1127,7 +1148,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       if (c !== String(frontSym).toUpperCase()) return
       // a typed next symbol (publishTypedNext, each keystroke's top candidate): at once, in this task (outside the lane:
       // one layer, the press the member is typing); a list's rows: after the frame, through the lane, as before
-      if (typedNextFor(c) && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
+      // ⛔ (review of #3785) only a typed name that LEADS (typedLeadsFor, the rule run() plans by): a name older than the
+      // walk, still standing, is the row ahead after the timeframes, and a publish (a list republished, the pointer's
+      // row) re-plans through the lane like any other, never issuing that name urgently ahead of the walk's timeframes
+      if (typedLeadsFor(c, bufRef.current).leads && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
         if (pending) pending()
         pending = null
         // (typed top-2) the TOP candidate at once, in this task, as before. The second one never here: it is issued by
@@ -1137,7 +1161,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       } else schedule()
     })
     return () => {
-      alive = false; clearTimeout(nextTimer); if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; settleKickRef.current = null; offScan(); if (offUse) offUse()
+      alive = false; clearTimeout(nextTimer); clearTimeout(typedTimer); typedTimer = 0; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; settleKickRef.current = null; offScan(); if (offUse) offUse()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
@@ -1303,6 +1327,17 @@ export const RETARGET_NEXT_MS = 700
 
 /** (2026-12-02) The press's stage clocks, ms before `now` (null: never): the hidden layer `s` last re-target issued (`sinceAsk`),
  *  committed (`sinceSet`), reported (`sinceReport`); the widget's re-target scheduled (`sinceSched`); the press before. */
+/** ⭐ (2026-12-02, rig 46990435020; review of #3785: ONE rule, read by the plan AND by the publish gate) The typed name
+ *  standing for front `f` (`sym`, published at `at`, Date.now clock) and whether it LEADS the plan: a name published BEFORE
+ *  the timeframe press that set the walk (`tfLeftAt`) does not (the press is the newer intent); one published at or after
+ *  it does (#3713 F1: the same ms counts as after); with no walk, any standing name leads. */
+export function typedLeadsFor(f, b) {
+  const sym = typedNextFor(f)
+  if (!sym) return { sym: null, at: null, leads: false }
+  const at = typedNextAt(f)
+  return { sym, at, leads: !(b && b.tfLeft && b.tfLeftAt != null && at != null && at < b.tfLeftAt) }
+}
+
 function clocks(t, s, now) {
   const ms = (v) => (v != null ? Math.round(now - v) : null)
   return { sinceSet: ms(t.set[s]), sinceReport: ms(t.report[s]), sinceAsk: ms(t.ask[s]), sinceSched: ms(t.sched), sincePress: ms(t.press) }
