@@ -264,7 +264,7 @@ def test_the_members_own_saved_screen_by_id(snap, armed, monkeypatch):
     monkeypatch.setattr(sources, "read_saved", lambda uid, sid=None: {"id": 4, "name": "ZQ Momentum", "spec": SPEC}
                         if (uid, sid) == (7, 4) else None)
     out = _read({"symbol": "ZQAB", "saved_id": 4})
-    assert out["data"]["origin"] == {"source": "saved", "id": 4, "name": "ZQ Momentum"}
+    assert out["data"]["origin"] == {"source": "saved", "id": 4, "name": "ZQ Momentum", "isolated": True}
     assert out["data"]["verdict"] == "out"
 
 

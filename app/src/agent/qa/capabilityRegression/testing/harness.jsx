@@ -1106,6 +1106,16 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'eod', as_of: '2026-11-03', stale: false, notes: [], coverage: null,
         data: { rows: rows.slice(0, body.params?.limit || 25), total_matches: rows.length, count: rows.length } })
     }
+    // SC-3 (dark): `screen.explain`, ISOLATED — a SYNTHETIC verdict in the kind's own shape (one made-up failing condition,
+    // no market value): the corpus asserts which read ran and that the member's card leads
+    if (u === '/api/agent/data' && body?.kind === 'screen.explain') {
+      const sym = String(body.params?.symbol || '').toUpperCase()
+      const c = { kind: 'filter', depth: 0, key: 'adr_pct', label: 'ADR %', unit: '%', op: 'gt', text: 'ADR % is above 5%', min: 5, max: null, values: null,
+        value: 4, other: null, other_label: null, other_value: null, result: 'fail', margin: -1, missing: false, kept_unknown: false, isolated: true }
+      return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: '2026-10-30T20:00:00Z', stale: false, notes: [],
+        coverage: { evaluated: 1, answered: 1, dropped: 0, not_computable: 0 }, provider_calls: 0, isolated: true,
+        data: { symbol: sym, origin: { source: 'saved' }, verdict: 'out', in_results: false, left_out: null, passed: 0, failed: 1, unknown: 0, conditions: [c], top_n: null, top_n_checked: false, isolated: true } })
+    }
     if (u === '/api/agent/data' && body?.kind === 'bars.daily') {
       const n = Math.min(Number(body.params?.bars) || 252, SYNTH_BARS.length)
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'historical', as_of: SYNTH_BARS.at(-1).t, stale: false, notes: [], coverage: null,

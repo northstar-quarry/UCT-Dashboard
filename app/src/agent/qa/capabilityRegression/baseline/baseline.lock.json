@@ -2393,6 +2393,31 @@
     }
    }
   },
+  "screener.explain": {
+   "digest": "b4051735a462fd27",
+   "phrasings": {
+    "why is ZQAA in my Momentum Screen results": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "why isn't ZQAA in my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which conditions of my Momentum Screen does ZQAA fail": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "how close is ZQAA to passing my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "watchlist.reorder": {
    "digest": "b13a556047bbcef6",
    "phrasings": {
