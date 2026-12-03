@@ -266,6 +266,10 @@ ACT_PASSES = [
     # 60 s rest window with the rig's frame recorder paused (--score-rest-plain). Opt-in: the select must hold "flagab"
     ("score-owner-flagab-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR", "--ls-b=uct.thirdLayer=0,uct.boardKeepAlive.k=1", "--score-rest-plain=60000"], 13, 0, True),
     ("score-owner-flagab2-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR", "--ls-b=uct.thirdLayer=0,uct.boardKeepAlive.k=1", "--score-rest-plain=60000"], 13, 0, True),
+    # (2026-12-03, the lead) the flag A/B at cpu off with a PLAIN trace of the 20 arrow flips (--score-trace-flip=plain): the flip
+    # frame's native ms by event, and canvases produced per commit, on both sides. Opt-in: the select must hold "flagtr"
+    ("score-owner-flagtr-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR", "--ls-b=uct.thirdLayer=0,uct.boardKeepAlive.k=1", "--score-rest-plain=60000", "--score-trace-flip=plain"], 13, 0, True),
+    ("score-owner-flagtr2-ab", [f"--board={BOARDS_DIR}/owner-board.json", "--board-others=1", "--arm-list=1", "--pattern=score", "--run-timeout-s=2400", "--light-sampler=1", "--no-paint-probe=1", "--human-click=1", "--score-tf-syms=RMD,PRTH,NJR", "--ls-b=uct.thirdLayer=0,uct.boardKeepAlive.k=1", "--score-rest-plain=60000", "--score-trace-flip=plain"], 13, 0, True),
     # (2026-12-03, the tf-menu builder: #3765 (b)+(d) revert A/B) the owner sweep with its timeframe step pinned to the same
     # three symbols on both sides (interactions.mjs --score-tf-syms), twice: the two passes run side by side in two lanes, so
     # ab_reps=2 gives 8 runs a side inside the lane timeout. Opt-in: the select must hold "tfpin"
@@ -389,7 +393,7 @@ DATE_EXTRA_X = 2
 #: dated ones) keep the never-used-first rule and the reuse window.
 #: the memory probes on boards of 1/4/9 charts measure what the layers HOLD, not a cold load: warm too
 #: (2026-12-02) interaction passes that run only when the select holds their keyword (the default ACT select stays as it was)
-ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest", "ACT-score-owner-tfpin-ab": "tfpin", "ACT-score-owner-tfpin2-ab": "tfpin", "ACT-score-owner-basetrace-ab": "basetrace", "ACT-score-owner-basetrace2-ab": "basetrace", "ACT-score-owner-flagab-ab": "flagab", "ACT-score-owner-flagab2-ab": "flagab"}
+ACT_OPTIN = {"ACT-score-owner-traces-ab": "traces", "ACT-score-owner-rest-ab": "rest", "ACT-score-owner-tfpin-ab": "tfpin", "ACT-score-owner-tfpin2-ab": "tfpin", "ACT-score-owner-basetrace-ab": "basetrace", "ACT-score-owner-basetrace2-ab": "basetrace", "ACT-score-owner-flagab-ab": "flagab", "ACT-score-owner-flagab2-ab": "flagab", "ACT-score-owner-flagtr-ab": "flagtr", "ACT-score-owner-flagtr2-ab": "flagtr"}
 WARM_PASSES = {"COV-MEM50-1", "COV-MEM50-4", "COV-MEM50-9", "COV-MEM50-4-shadows", "COV-MEM50-9-shadows", "COV-MEM50-4-no4l", "COV-MEM50-4-shadows-no4l"}
 
 

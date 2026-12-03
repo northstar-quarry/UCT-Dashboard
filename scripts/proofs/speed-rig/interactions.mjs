@@ -1399,8 +1399,10 @@ export async function runActs(ctx) {
       // 1) SYMBOL FLIP by arrow (the chart focused), 20
       // --score-trace-flip=1 (2026-12-03, the baseline after #3758): a Chromium trace of the first round's 20 arrow flips, stacks
       // and invalidation tracking, as <out>.actflip.trace.json; `flipTraceAlign` is its '__actAlign' mark (ms inflated: counts only)
-      const FLIP_TRACE = rep === 0 && arg('score-trace-flip', '') === '1'
-      if (FLIP_TRACE) out.acts.flipTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', 'disabled-by-default-devtools.timeline.invalidationTracking'])
+      // --score-trace-flip=plain (2026-12-03, the lead: split the flip frame's native ms) the same trace WITHOUT invalidation
+      // tracking (whose per-event stacks inflate style ms), so its durations can be quoted
+      const FLIP_TRACE = rep === 0 && ['1', 'plain'].includes(arg('score-trace-flip', ''))
+      if (FLIP_TRACE) { out.acts.flipTraceInv = arg('score-trace-flip', '') === '1'; out.acts.flipTraceAlign = await traceStart([...TRACE_CATS, 'disabled-by-default-devtools.timeline.stack', ...(out.acts.flipTraceInv ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])]) }
       for (let n = 0; n < 20; n++) { const from = await cur(); await focusChart(); await one('flip: arrow', { kind: 'sym', from }, () => key('ArrowDown', 'ArrowDown', 40), 4000); await sleep(400) }
       if (FLIP_TRACE) await traceStop('flip')
       // 2) SYMBOL FLIP by a click on a watchlist row, 10
