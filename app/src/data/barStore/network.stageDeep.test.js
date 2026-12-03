@@ -184,3 +184,47 @@ describe('the seam day is counted as the SERVER holds it (lane C, follow-up of #
     expect(s.bars[0].t, 'the oldest held row is still there').toBe(older[0].t)
   })
 })
+
+// ⛔⛔ (#3769 review) A STAGED READ THAT REJECTS IS A FAILED STAGE. TERM-033 moved `_fetchStaged`'s `.catch(() => null)` onto a
+// Symbol sentinel, and a Symbol is TRUTHY: tested after `if (out)`, the failure spread to `{}` and landed as an answer with
+// no rows and no `failed`, so `_deepenAfterStage` never ran and a deep chart stayed at the answer's window (the
+// "history vanishes" case #3227 fixed). Every rail above resolved its failures to null, which is why barStore stayed green.
+//   S8  the stage's lake read REJECTS: the answer lands, then the held depth is asked again and comes back;
+//   S9  CONTROL: the same flow whose stage answers NOTHING (null): the same recovery (the path that was always right);
+//   S10 the stage rejects LATE (past STAGE_DEEP_MAX_MS, inside the hold): the time-cap path, the same recovery.
+describe('a staged read that FAILS is a failed stage: the held depth is asked again (review of #3769)', () => {
+  const flow = (firstStage) => {
+    let failedOnce = false
+    const olderBars = vi.fn(async (key, beforeT) => {
+      if (!failedOnce && firstStage === 'reject') { failedOnce = true; throw new Error('503 window refused') }
+      if (!failedOnce && firstStage === 'late') {                    // (S10: refused AFTER the first cap, inside the hold)
+        failedOnce = true
+        return new Promise((_, no) => setTimeout(() => no(new Error('429 window refused')), STAGE_DEEP_MAX_MS + 100))
+      }
+      if (!failedOnce) return null                                   // (S9: the lake answers nothing; the server next)
+      return { bars: deepRows().filter((b) => b.t <= beforeT) }
+    })
+    const request = vi.fn(async (url) => {
+      if (/[?&]to=/.test(url)) {
+        if (!failedOnce) { failedOnce = true; return ans([], { cache_key: 'b2:SIM:1:session', complete_through: null }) }
+        return ans(deepRows().filter((b) => b.t <= etUnix('2026-11-23', 959)), { cache_key: 'b2:SIM:1:session', complete_through: null })
+      }
+      return ans(recent(), { cache_key: 'b2:SIM:1:session' })
+    })
+    return { olderBars, request }
+  }
+  for (const [name, firstStage] of [['S8: the stage REJECTS', 'reject'], ['S9 CONTROL: the stage answers null', 'null'],
+    ['S10: the stage REJECTS late (past STAGE_DEEP_MAX_MS, inside the hold)', 'late']]) {
+    it(`${name}: the answer lands, then the held depth is asked again and comes back`, async () => {
+      const { olderBars, request } = flow(firstStage)
+      const { registry, net, deep } = rig({ request, history: { olderBars } })
+      net.fetchOnce(K, { full: true })
+      await vi.advanceTimersByTimeAsync(STAGE_DEEP_HOLD_MS + 10_000)
+      const s = registry.getSnapshot(K)
+      expect(s.cacheKey, 'the answer landed').toBe('b2:SIM:1:session')
+      expect(olderBars.mock.calls.length + request.mock.calls.filter(([u]) => /[?&]to=/.test(u)).length,
+        'the depth was asked again after the failed stage').toBeGreaterThanOrEqual(2)
+      expect(s.bars[0].t, 'the held depth came back').toBe(deep.bars[0].t)
+    })
+  }
+})

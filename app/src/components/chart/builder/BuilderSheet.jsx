@@ -142,7 +142,7 @@ const TeachMe = lazy(() => import('../proof/TeachMePanel'))
 // every edit of the draft, and held up before Save when one fails (the member can still save on purpose)
 import ExpectationsPanel from './inspect/ExpectationsPanel'
 import { marksOf, withMarks, addMark, removeMark, markFor, checkMarks, failureLines } from './inspect/expectations'
-import { useMarkCompute, markComputeNow, loadMarkCompute } from './inspect/markCompute'
+import { useMarkCompute, markComputeNow, loadMarkCompute, LOAD_FAILED } from './inspect/markCompute'
 import { PREVIEW_DEF_ID } from './editor/previewDefinition'
 import ConciergeBox from './ConciergeBox'
 import ConverseBox from './ConverseBox'
@@ -1942,7 +1942,7 @@ export default function BuilderSheet({
     // ⭐⭐ H5 — A SAVE THAT BREAKS A MARKED BAR IS SHOWN BEFORE IT IS SENT: the bar, what was expected,
     // what this version gives and the condition's parts. "Save anyway" sends it; nothing is fixed for them.
     if (marks.length && !(opts && opts.confirmFailingMarks === true)) {
-      const compute = markComputeNow() || await loadMarkCompute().catch(() => null)
+      const compute = markComputeNow() || await loadMarkCompute().catch(() => LOAD_FAILED)
       const chk = checkMarks(doc, marks, { bars, symbol: sym, tf, compute })
       if (chk.failing.length) {
         setMarksHold({ count: chk.failing.length, lines: chk.failing.flatMap(failureLines), confirmObjectLoss })

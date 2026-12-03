@@ -1881,8 +1881,8 @@ function ChartPane({
              managed by the /charts Tools → Compare Symbols panel now (rendering via
              cs.comparisonSymbols is unchanged). */
           hideCompare
-          /* /charts chart widget: a tighter price-axis floor (less empty space at the right). */
-          axisFloor={integratedHeader ? 60 : null}
+          /* (2026-12-02) no tighter price-axis floor for the /charts widget: a 60 px column was out-grown by any 4-digit
+             price and re-measured per symbol, a follow-up frame per press (chart/axisWidth.js). Every chart takes the pin. */
           {...(isBreadthLike ? {
             // UCT BREADTH: /api/bars serves the synthetic candles, so NO barsOverride —
             // just freeze the live paths. Watermark = the SYMBOL on top (e.g. UCTA50)
