@@ -218,6 +218,14 @@ def test_THE_PROBE_a_transition_never_holds_on_two_bars_in_a_row_and_a_state_doe
                                               N(5))) is None      # a tree the probe cannot read is not held
 
 
+def test_THE_PROBE_a_state_of_no_shape_read_here_is_read_by_its_runs():
+    # (re-review U1 kept the probe as the fallback) one comparison, "rising", is no && of a level: only its runs say
+    rising = op(">", COPPOCK, back(1, COPPOCK))
+    assert not dc._is_state_by_shape(rising) and dc.reads_as_state(rising) is True
+    assert refused_by(dc.check_event_words, turn_patch(rising, label="Starts rising"),
+                      "mark when the coppock starts rising").gate == EVENT_GATE
+
+
 @pytest.mark.parametrize("message, tree", [
     (V066, TURN),
     ("arrow when price crosses above the 50 sma", call("crossOver", S("close"), call("sma", S("close"), N(50)))),

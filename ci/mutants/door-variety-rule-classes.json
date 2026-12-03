@@ -63,7 +63,7 @@
       "from": "    return in_runs / true > STATE_RUN_SHARE\n",
       "to": "    return False\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"V066 or test_THE_PROBE\"",
-      "expectRed": "test_THE_FINDING_V066"
+      "expectRed": "test_THE_PROBE_a_state_of_no_shape_read_here"
     },
     {
       "id": "VR-8",
