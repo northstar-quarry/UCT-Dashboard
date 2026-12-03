@@ -1,0 +1,189 @@
+// SC-3 screener.explain — one stock against one screen's conditions (gap G3 of the P4 scan inventory: "why is ZQAA in my
+// scan results", "why isn't it", "which conditions does it pass or fail", "how close is it to qualifying").
+//
+// The SERVER decides (screen.explain: the engine's own predicate per condition on that one row, the row's values, the
+// margins); this capability renders those facts for the member, deterministically, in trader words (rounded numbers, the
+// Screener's own labels). ⛔ LOCAL ONLY: screen.explain is model-isolated (ADR-005) because a row's values are vendor
+// values AI_USE has not cleared for a model, so the capability is `localOnly` (turn.LOCAL_ONLY_ACTIONS) and the model sees
+// none of it. Registered only while the server serves the kind AND scans (dark by default). No model, no provider.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { getCapability, allCapabilityNames } from './capabilities'
+import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
+import { _resetScreenerCache, loadMeta, loadSaved } from './capabilities/screener'
+import { loadAgentConfig, _resetAgentConfig } from './agentClient'
+import { turnStart, turnEnd, currentTurnId, _resetTurns } from './trace'
+import handshake from './__fixtures__/program/isolation.json'
+import { EXPLAIN_KIND, explainAnswer, _resetScanExplainForTest } from './capabilities/scanExplain'
+
+registerBuiltins()
+
+const META = { fields: [
+  { key: 'adr_pct', label: 'ADR %', type: 'range', unit: '%' },
+  { key: 'price', label: 'Price', type: 'range', unit: '$' },
+  { key: 'market_cap', label: 'Market Cap', type: 'range', unit: '$' },
+  { key: 'chg_pct_3m', label: '3M %', type: 'range', unit: '%' },
+] }
+const SAVED = { saved: [{ id: 7, name: 'ZQ Momentum', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } },
+  { id: 9, name: 'ZQ Rated', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } }],
+starters: [{ id: 'starter_zq', name: 'ZQ Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } }] }
+
+const NOTE = 'an envelope note that must never be echoed 987654'
+const cond = (over) => ({ kind: 'filter', depth: 0, missing: false, kept_unknown: false, other: null, other_label: null, other_value: null, isolated: true, ...over })
+const ADR_FAIL = cond({ key: 'adr_pct', label: 'ADR %', unit: '%', op: 'gt', text: 'ADR % is above 5%', min: 5, max: null, value: 3.2, result: 'fail', margin: -1.8 })
+const PRICE_FAIL = cond({ key: 'price', label: 'Price', unit: '$', op: 'gte', text: 'Price is at least $10', min: 10, max: null, value: 8.5, result: 'fail', margin: -1.5 })
+const CAP_PASS = cond({ key: 'market_cap', label: 'Market Cap', unit: '$', op: 'gte', text: 'Market Cap is at least $2B', min: 2e9, max: null, value: 5.04e9, result: 'pass', margin: 3.04e9 })
+const envOf = (data, over = {}) => ({
+  contract: 'MD-1.0', kind: EXPLAIN_KIND, params_echo: {}, status: 'ok', freshness: 'periodic', as_of: '2026-10-30T20:00:00Z',
+  fetched_at: '2026-11-01T15:00:00Z', delay_s: null, stale: false, source: 'uct-screener',
+  coverage: { evaluated: 3, answered: 3, dropped: 0, not_computable: 0 }, notes: [NOTE], provider_calls: 0, isolated: true,
+  data: { symbol: 'ZQAB', origin: { source: 'spec' }, verdict: 'out', in_results: false, left_out: null, passed: 1, failed: 2, unknown: 0,
+    conditions: [ADR_FAIL, PRICE_FAIL, CAP_PASS], top_n: null, top_n_checked: false, isolated: true, ...data },
+  ...over,
+})
+
+let calls, kinds, scan, nextExplain
+beforeEach(async () => {
+  _resetScreenerCache(); _resetAgentConfig(); _resetTurns(); _resetScanExplainForTest()
+  calls = []; kinds = ['screen.run', 'screen.saved', EXPLAIN_KIND]; scan = true; nextExplain = null
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null
+    calls.push([String(url), body])
+    const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
+    if (url === '/api/agent/config') return json({ stream: false, nl1: false, data: true, scan, data_kinds: kinds })
+    if (url === '/api/screener/fields') return json(META)
+    if (url === '/api/screener/saved-screens') return json(SAVED)
+    if (url === '/api/agent/data' && body?.kind === 'screen.run') {
+      return json({ contract: 'MD-1.0', kind: 'screen.run', params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: '2026-10-30T20:00:00Z',
+        fetched_at: '2026-11-01T15:00:00Z', delay_s: null, stale: false, source: 'uct-screener', coverage: { evaluated: 10, answered: 10, dropped: 0, not_computable: 0 },
+        provider_calls: 0, notes: [], data: { spec: body.params.spec, rows: [{ symbol: 'ZQAA', price: 50 }], total_matches: 1, fields: [], excluded: [], origin: { source: 'spec' } } })
+    }
+    if (url === '/api/agent/data' && body?.kind === EXPLAIN_KIND) return json(nextExplain ? nextExplain(body.params) : envOf({}))
+    return json({})
+  })
+  await loadAgentConfig()
+  registerServerGatedBuiltins()
+  await loadMeta()
+})
+afterEach(() => { _resetTurns(); vi.restoreAllMocks() })
+
+async function inTurn(fn) { turnStart('send'); const id = currentTurnId(); try { return [await fn(), id] } finally { turnEnd() } }
+const explain = async (args) => (await inTurn(() => getCapability('screener.explain').answer(null, args, null, { surface: 'charts' })))[0]
+const explainCalls = () => calls.filter(c => c[0] === '/api/agent/data' && c[1]?.kind === EXPLAIN_KIND)
+const RUN_ARGS = { filters: [{ field: 'adr_pct', op: 'gt', value: 5, max: null, values: null }, { field: 'price', op: 'gte', value: 10, max: null, values: null }],
+  sort_field: 'chg_pct_3m', sort_dir: 'desc', mode: 'new', show: null, as: null, within: null }
+const runScreen = () => inTurn(() => getCapability('screener.run').answer(null, RUN_ARGS, null, { surface: 'charts' }))
+
+describe('screener.explain: registration and isolation', () => {
+  it('is registered only while the server serves screen.explain AND scans (dark by default)', async () => {
+    expect(allCapabilityNames()).toContain('screener.explain')
+    const cap = getCapability('screener.explain')
+    expect(cap.localOnly).toBe(true)
+    expect(cap.query).toBe(true)
+    expect(cap.args.required).toEqual(['symbol', 'screen'])
+    _resetScanExplainForTest(); _resetAgentConfig(); kinds = ['screen.run', 'screen.saved']; await loadAgentConfig(); registerServerGatedBuiltins()
+    expect(allCapabilityNames()).not.toContain('screener.explain')
+    _resetScanExplainForTest(); _resetAgentConfig(); kinds = ['screen.run', EXPLAIN_KIND]; scan = false; await loadAgentConfig(); registerServerGatedBuiltins()
+    expect(allCapabilityNames()).not.toContain('screener.explain')
+  })
+
+  it('the kind is model-isolated and the action is local-only on the server (the generated handshake)', () => {
+    expect(handshake.isolated_kinds).toContain(EXPLAIN_KIND)
+    expect(handshake.local_only_actions).toContain('screener.explain')
+  })
+
+  it('the manifest tells the model it sees no values', () => {
+    const cap = getCapability('screener.explain')
+    expect(cap.summary).toMatch(/you see none of the values/i)
+    expect(cap.hints).toMatch(/no figures/i)
+  })
+})
+
+describe('screener.explain: which screen', () => {
+  it('the LAST screen: one isolated read with the screen\'s own wire spec and the ticker, for the member\'s answer', async () => {
+    await runScreen()
+    const [a, id] = await inTurn(() => getCapability('screener.explain').answer(null, { symbol: '$zqab', screen: null }, null, { surface: 'charts' }))
+    expect(explainCalls()).toHaveLength(1)
+    const [, body] = explainCalls()[0]
+    expect(body).toMatchObject({ kind: EXPLAIN_KIND, purpose: 'answer', turn_id: id })
+    expect(body.params).toEqual({ symbol: 'ZQAB', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }, { key: 'price', op: 'gte', min: 10 }], sort: { key: 'chg_pct_3m', dir: 'desc' } } })
+    expect(a.text).toMatch(/^ZQAB is not in the results of your last screen: it misses 2 of 3 conditions\./)
+  })
+
+  it('no last screen: says so and reads nothing', async () => {
+    const a = await explain({ symbol: 'ZQAB', screen: null })
+    expect(explainCalls()).toEqual([])
+    expect(a).toMatch(/haven't run a screen in this conversation/)
+  })
+
+  it('the member\'s own saved screen goes by id; a starter by its spec', async () => {
+    await loadSaved()
+    await explain({ symbol: 'ZQAB', screen: '7' })
+    await explain({ symbol: 'ZQAB', screen: 'ZQ Starter' })
+    expect(explainCalls().map(c => c[1].params)).toEqual([{ symbol: 'ZQAB', saved_id: 7 }, { symbol: 'ZQAB', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } }])
+  })
+
+  it('an unknown saved screen is refused with the member\'s real names, nothing read', async () => {
+    await loadSaved()
+    const a = await explain({ symbol: 'ZQAB', screen: 'Breakouts' })
+    expect(explainCalls()).toEqual([])
+    expect(a).toMatch(/couldn't find .*ZQ Momentum/)
+  })
+
+  it('F-16: a saved screen on a hidden rating is refused by its own name, nothing read', async () => {
+    await loadSaved()
+    const a = await explain({ symbol: 'ZQAB', screen: '9' })
+    expect(explainCalls()).toEqual([])
+    expect(a).toMatch(/ZQ Rated/)
+    expect(a).toMatch(/proprietary|rating/i)
+  })
+
+  it('not a ticker: asks for one, nothing read', async () => {
+    await runScreen()
+    const a = await explain({ symbol: 'what about it', screen: null })
+    expect(explainCalls()).toEqual([])
+    expect(a).toMatch(/Which stock/)
+  })
+})
+
+describe('screener.explain: the member\'s answer (pure, from the computed facts only)', () => {
+  const NAME = 'your last screen'
+  it('a miss: each failing condition with the value, the threshold and how far short, in rounded trader units', () => {
+    const a = explainAnswer(envOf({}), { name: NAME })
+    expect(a.text).toContain('ZQAB is not in the results of your last screen: it misses 2 of 3 conditions.')
+    expect(a.text).toContain('ADR % is above 5%: ZQAB has 3.2%, short by 1.8 pts.')
+    expect(a.text).toContain('Price is at least $10: ZQAB has $8.50, short by $1.50.')
+    expect(a.text).toContain('Values as of the Oct 30, 2026 close (nightly Screener snapshot).')
+    expect(a.table.columns.map(c => c.label)).toEqual(['Condition', 'ZQAB', 'Result', 'Margin'])
+    expect(a.table.rows[2]).toEqual({ condition: 'Market Cap is at least $2B', value: '$5.04B', result: 'Pass', margin: 'clears by $3.04B' })
+    expect(a.text).not.toContain('987654')
+  })
+
+  it('in the results: passes every condition, and a top-N cut it could not check is said', () => {
+    const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS], top_n: 25 }), { name: '“ZQ Momentum”' })
+    expect(a.text).toMatch(/^ZQAB is in the results of “ZQ Momentum”: it passes all 1 condition\./)
+    expect(a.text).toContain('the screen also keeps only its top 25 by rank; where ZQAB places in that rank was not checked')
+  })
+
+  it('a blank value, a kept unknown and an unchecked condition are each said in words, never as 0', () => {
+    const blank = cond({ key: 'adr_pct', label: 'ADR %', unit: '%', op: 'gt', text: 'ADR % is above 5%', min: 5, value: null, missing: true, result: 'fail', margin: null })
+    const kept = cond({ key: 'days_to_earnings', label: 'Days to Earnings', unit: null, op: 'gt', text: 'Days to Earnings is above 5', min: 5, value: null, missing: true, kept_unknown: true, result: 'pass', margin: null })
+    const a = explainAnswer(envOf({ verdict: 'out', passed: 1, failed: 1, conditions: [blank, kept] }), { name: NAME, unchecked: ['Session $ Volume (latest session) is at least $10M'] })
+    expect(a.text).toContain('ADR % is above 5%: ZQAB has no value for it, so it can\'t pass.')
+    expect(a.table.rows[1]).toMatchObject({ value: 'no known date', result: 'Pass (kept)' })
+    expect(a.text).toContain('1 condition of this screen couldn\'t be checked here')
+    expect(a.text).not.toMatch(/\b0(?:\.0+)?%/)
+  })
+
+  it('not held, left out, and a failed read: fixed words, no envelope note', () => {
+    expect(explainAnswer(envOf({ verdict: 'not_in_screener', conditions: [] }), { name: NAME }).text).toMatch(/^UCT's Screener holds no row for ZQAB/)
+    expect(explainAnswer(envOf({ verdict: 'left_out', left_out: 'stale' }), { name: NAME }).text).toMatch(/left out of every screen: its price history stopped updating/)
+    const r = explainAnswer({ status: 'refused', data: null, notes: [NOTE] }, { name: NAME })
+    expect(r).not.toContain('987654')
+    expect(r).toMatch(/couldn't check ZQAB|couldn't check that stock/)
+  })
+
+  it('never says live or now', () => {
+    const a = explainAnswer(envOf({}), { name: NAME })
+    expect(a.text).not.toMatch(/\b(?:right now|real[- ]time|currently)\b/i)
+  })
+})
