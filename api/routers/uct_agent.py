@@ -723,17 +723,20 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
     # match what the member saw). Every other failure is shown to the member and stored.
     shown = body.repair is None
     try:
-        out = agent.run_turn(message=body.message, context=turn_context, history=history,
-                             capabilities=body.capabilities,
-                             pending=body.pending, recent_outcome=body.recentOutcome,
-                             manifest_version=body.manifestVersion, routing=body.routing,
-                             conversation_title=nameable, on_event=on_event,
-                             meter=budget.Meter(user_id=uid, request_id=None if v2 else request_id,
-                                                turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
-                             reroute=body.reroute,
-                             interpreter=body.interpreter, repair=body.repair, reference=body.reference,
-                             headline=headline, answer_only=answer_only, v2=v2,
-                             **({"items": True} if _ledger_items(user, body.ledger) else {}))
+        # the planner guides (Kind.guide, e.g. study.run's) are for THIS caller only: each guide applies its kind's own
+        # per-user gate to this user (2026-12-02 review: never on the client's capability list alone)
+        with agent.guide_caller({"user_id": uid, "role": user.get("role")}):
+            out = agent.run_turn(message=body.message, context=turn_context, history=history,
+                                 capabilities=body.capabilities,
+                                 pending=body.pending, recent_outcome=body.recentOutcome,
+                                 manifest_version=body.manifestVersion, routing=body.routing,
+                                 conversation_title=nameable, on_event=on_event,
+                                 meter=budget.Meter(user_id=uid, request_id=None if v2 else request_id,
+                                                    turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
+                                 reroute=body.reroute,
+                                 interpreter=body.interpreter, repair=body.repair, reference=body.reference,
+                                 headline=headline, answer_only=answer_only, v2=v2,
+                                 **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
         # refused BEFORE a paid call: nothing was sent, nothing changed; the day's count is given back
         _give_back(uid)
@@ -1157,3 +1160,17 @@ def agent_breadth_dates(user: dict = Depends(require_admin_dark)):
     "a month ago" into a real date. No breadth value is ever in this payload."""
     from api.services.market_intel import breadth_reads
     return breadth_reads.date_context()
+
+
+def _wire_catalog_guide() -> None:
+    """2026-12-02 (live: study.run offered to an armed admin, but the model never saw a dataset, operator or plan format):
+    the planner's action catalog carries each ACTIVATED kind's value-free planner guide (gateway Kind.guide; study.run's is
+    study/guide.py) under the action of the same name. Wired HERE, where the router already joins the gateway and the
+    planner: turn.py never imports the gateway (isolation audit L6), and only the router and the gateway name the study
+    layer (the study catalog rail)."""
+    from api.services.uct_agent import turn
+    from api.services.uct_agent.marketdata import gateway
+    turn.register_catalog_guide(gateway.model_guide)
+
+
+_wire_catalog_guide()
