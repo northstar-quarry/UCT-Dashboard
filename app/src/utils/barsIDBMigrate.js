@@ -3,7 +3,7 @@
  * barsIDB.js's own (`_migrateInternals`); this module only decides what one migration step is. ⛔ It is loaded lazily
  * (lib/barsLayoutMigrate.js and its worker): nothing on the page's first load imports it.
  */
-import { CHUNK_ROWS, chunkable, rowsChunkable, hashRows } from './barsIDBChunks'
+import { CHUNK_ROWS, chunkable, rowsChunkable, hashRows, chunkKey } from './barsIDBChunks'
 import { _migrateInternals as I, _entryReadable } from './barsIDB'
 
 // ── LAYOUT 1 -> LAYOUT 2, ONE KEY AT A TIME (2026-12-02, no record read whole) ──────────────────────
@@ -45,7 +45,8 @@ export function _parseRecordKey(key) {
 }
 
 /**
- * Rewrite the layout 1 record under `key` as layout 2. Returns 'migrated', 'skip' (nothing to do: no record, already
+ * Rewrite the layout 1 record under `key` as chunks (layout 3; a manifest's row chunks: `_migrateRowChunks`). Returns
+ * 'migrated', 'partial', 'skip' (nothing to do: no record, already
  * chunked, CHUNK_ROWS rows or fewer, a timeframe that is not chunked, rows a chunk cannot hold, or a record the reader
  * refuses: its next write replaces it), 'conflict' (another writer changed the record meanwhile: nothing written) or
  * 'error' (the store refused: nothing changed).
@@ -59,7 +60,8 @@ export async function idbMigrateKey(key, { shouldStop = null } = {}) {
   let db
   try { db = await I.open() } catch { return 'error' }
   const e = await I.getRecord(db, key)
-  if (!e || I.isManifest(e) || !Array.isArray(e.bars) || e.bars.length <= CHUNK_ROWS) return 'skip'
+  if (I.isManifest(e)) return _migrateRowChunks(db, key, e, tf, history, stop)
+  if (!e || !Array.isArray(e.bars) || e.bars.length <= CHUNK_ROWS) return 'skip'
   if (!_entryReadable(e, tf, Date.now(), { history })) return 'skip'
   const rows = history ? I.capHistoryForWrite(e.bars) : I.capForWrite(tf, e.bars)
   if (!rowsChunkable(rows, tf)) return 'skip'
@@ -82,6 +84,60 @@ export async function idbMigrateKey(key, { shouldStop = null } = {}) {
   step.staged = true
   const res = await I.commitChunked(db, key, e, step)
   if (res === true) return 'migrated'
+  await I.dropStaged(db, key, puts)
+  return res === 'conflict' ? 'conflict' : 'error'
+}
+
+/** Row chunks of one manifest rewritten per call (a deep `@hist` segment has about forty: several calls). */
+export const MIGRATE_CHUNKS_PER_CALL = 8
+/**
+ * ⚡ (2026-12-02, layout 3) A manifest's ROW chunks (written by layout 2 code: no `cols` mark) rewritten as columns, up
+ * to MIGRATE_CHUNKS_PER_CALL of them, oldest first. The same rules as the layout 1 migration: only a manifest the
+ * reader accepts; every rewritten chunk is read and verified as a reader reads it, staged under a new generation key
+ * nothing lists, and one transaction then puts the manifest (the stored one must still be the one read: its write count)
+ * and removes the row chunks it no longer lists; `savedAt`, `createdAt`, `meta`, the row count and both ends are
+ * carried, so nothing is renewed and no row changes. A reader meanwhile reads the old manifest and its row chunks,
+ * whole, or the new one. Returns 'migrated' (no row chunk left), 'partial' (some rewritten, more left), 'skip',
+ * 'conflict' or 'error'.
+ */
+async function _migrateRowChunks(db, key, e, tf, history, stop) {
+  const todo = e.chunks.filter((c) => c.cols == null)
+  if (!todo.length) return 'skip'
+  if (!I.manifestOk(e, I.tailGappedFor(tf), history, I.daily(tf, history))) return 'skip'
+  const now = todo.slice(0, MIGRATE_CHUNKS_PER_CALL)
+  const gen = I.nextGen()
+  const puts = []
+  for (const c of now) {
+    if (stop()) return 'yield'
+    const rows = I.chunkRows(await I.getRecord(db, chunkKey(key, c.id, c.g)), c)
+    if (!rows) return 'skip'                          // not the listed chunk: the reader refuses this record too
+    puts.push(I.chunkAsColumns(c, rows, tf, gen))
+  }
+  // the manifest, from the one the COMMIT's transaction reads (the commit refuses any whose write count moved: every
+  // write of a manifest moves it, so the chunks rewritten here are still the ones it lists)
+  // ⛔ (review of #3740, F3) …and the count alone is not proof: a manifest deleted and written again (`idbDelete`, an older
+  // tab's whole record, then a fresh chunked write by code that counts from 1) can carry the count read here. Every chunk
+  // rewritten here must still be listed under the same record (`g`) with the same rows (`h`, `n`), or nothing is put: a
+  // staged chunk of the old rows listed under the new manifest would make the key unreadable AND unwritable (a write
+  // never merges into a manifest whose chunk it cannot read).
+  const recheck = (cur) => {
+    if (!I.isManifest(cur)) return null
+    const listed = new Map(cur.chunks.map((c) => [c.id, c]))
+    for (const c of now) {
+      const k = listed.get(c.id)
+      if (!k || k.g !== c.g || k.h !== c.h || k.n !== c.n) return null
+    }
+    return I.manifestWithPuts(cur, puts)
+  }
+  const step = { manifest: I.manifestWithPuts(e, puts), recheck, puts, dels: now.map((c) => ({ id: c.id, g: c.g })), staged: false, keepSavedAt: true }
+  for (const put of puts) {
+    if (stop()) { await I.dropStaged(db, key, puts); return 'yield' }
+    if (!(await I.stageChunk(db, key, put))) { await I.dropStaged(db, key, puts); return 'error' }
+  }
+  if (stop()) { await I.dropStaged(db, key, puts); return 'yield' }
+  step.staged = true
+  const res = await I.commitChunked(db, key, e, step)
+  if (res === true) return todo.length > now.length ? 'partial' : 'migrated'
   await I.dropStaged(db, key, puts)
   return res === 'conflict' ? 'conflict' : 'error'
 }
@@ -114,6 +170,8 @@ export async function idbMigrateStep({ after = '', maxKeys = 8, shouldStop = nul
       examined++
       const res = await idbMigrateKey(key, { shouldStop: stop })
       if (res === 'yield') { yielded = true; break }          // (the next slice meets this key again)
+      // (a manifest with row chunks left: the next slice goes on with this same key)
+      if (res === 'partial') { migrated++; break }
       if (res === 'migrated') migrated++
     }
     cursor = key

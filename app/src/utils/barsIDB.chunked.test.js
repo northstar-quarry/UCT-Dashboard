@@ -11,7 +11,7 @@
 //   CH7 the delete paths (idbDelete, idbDeleteIntraday) remove the chunks
 //   CH8 the write side is never looser than the reader (an off-grid 60m row anywhere, a splice between chunks)
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { installFakeIndexedDB } from '../data/barStore/testing/fakeIndexedDB'
+import { installFakeIndexedDB, chunkRowsOf, chunkWithRows } from '../data/barStore/testing/fakeIndexedDB'
 import { mergeMonotonic } from './barsMerge'
 
 vi.mock('./marketSession', async (importOriginal) => ({ ...(await importOriginal()), classifyIntradayTail: () => 'current' }))
@@ -33,7 +33,7 @@ describe('the chunked intraday tail', () => {
   it('CH1 adding one bar reads no stored row and writes one chunk plus the manifest', async () => {
     const s = series(T0, 2000)
     await IDB.idbPutMonotonic('AAA', '5', s, { returnRows: false })
-    expect(fake._rows().get('AAA_5').layout, 'the tail is stored chunked').toBe(2)
+    expect(fake._rows().get('AAA_5').layout, 'the tail is stored chunked').toBe(3)
     const readBefore = fake._rowsRead()
     const putsBefore = fake._puts()
     await IDB.idbPutMonotonic('AAA', '5', [...s, bar(T0 + 2000 * 300)], { returnRows: false })
@@ -111,7 +111,7 @@ describe('the chunked intraday tail', () => {
     fake._rows().set('MIG_5#000000001', { key: 'MIG_5#000000001', bars: [bar(1)] })   // an orphan from an old manifest
     expect(fake._rows().get('MIG_5').layout).toBeUndefined()
     await IDB.idbPutMonotonic('MIG', '5', series(T0 + 600 * 300, 700), { returnRows: false })
-    expect(fake._rows().get('MIG_5').layout).toBe(2)
+    expect(fake._rows().get('MIG_5').layout).toBe(3)
     expect(fake._rows().has('MIG_5#000000001'), 'the orphan chunk').toBe(false)
     const got = await IDB.idbGet('MIG', '5')
     expect(got.bars).toEqual(mergeMonotonic(s, series(T0 + 600 * 300, 700)))
@@ -168,7 +168,7 @@ describe('the chunked intraday tail', () => {
     while (isOnSixtyMinGrid(off, false)) off += 60
     bad.splice(601, 0, bar(off, 55))
     await IDB.idbPutMonotonic('GRID', '60', bad, { returnRows: false })
-    expect(fake._rows().get('GRID_60').layout, 'stored chunked').toBe(2)
+    expect(fake._rows().get('GRID_60').layout, 'stored chunked').toBe(3)
     expect(fake._rows().get('GRID_60').chunks.some((c) => c.og), 'the off-grid row is flagged').toBe(true)
     expect(IDB._entryReadable(fake._records().get('GRID_60'), '60'), 'the READER would accept it (it probes the ends)').toBe(true)
     const tail = grid.slice(-10)
@@ -199,7 +199,7 @@ describe('the chunked @hist segment', () => {
     const deep = series(T0, 12000)
     await IDB.idbPutHistory('HS', '5', deep, { returnRows: false })
     const m = fake._rows().get('HS_5@hist')
-    expect(m.layout, 'the segment is stored chunked').toBe(2)
+    expect(m.layout, 'the segment is stored chunked').toBe(3)
     const born = m.createdAt
     expect(Number.isFinite(born)).toBe(true)
     const readBefore = fake._rowsRead()
@@ -226,7 +226,7 @@ describe('the chunked @hist segment', () => {
     await IDB.idbGet('OPEN', '5')                                     // the database exists before a record is planted
     fake._rows().set('HM_5@hist', { key: 'HM_5@hist', bars: series(T0, 4000), lastT: T0 + 3999 * 300, savedAt: Date.now(), createdAt: Date.now(), v: IDB._CACHE_LOGIC_VERSION })
     await IDB.idbPutHistory('HM', '5', series(T0 + 2000 * 300, 4000), { returnRows: false })
-    expect(fake._rows().get('HM_5@hist').layout).toBe(2)
+    expect(fake._rows().get('HM_5@hist').layout).toBe(3)
     expect((await IDB.idbGetHistoryEntry('HM', '5')).bars).toEqual([...series(T0, 2000), ...series(T0 + 2000 * 300, 4000)])
     await IDB.idbDelete('HM', '5')
     expect(recKeys().filter((k) => k.startsWith('HM_5'))).toEqual([])
@@ -325,10 +325,10 @@ describe('review of #3512 (C1, C2)', () => {
     const k = `COL_5#${String(c.id).padStart(9, '0')}.${c.g}`
     const rec = fake._rows().get(k)
     // another writer's rows under the same key: same count, same first and last time, other closes
-    fake._rows().set(k, { ...rec, bars: rec.bars.map((b) => ({ ...b, c: b.c + 50 })) })
+    fake._rows().set(k, chunkWithRows(rec, chunkRowsOf(rec).map((b) => ({ ...b, c: b.c + 50 }))))
     expect(await IDB.idbGet('COL', '5'), 'a foreign chunk was served as this series').toBeNull()
     // and one whose times differ
-    fake._rows().set(k, { ...rec, bars: rec.bars.map((b) => ({ ...b, t: b.t + 60 })) })
+    fake._rows().set(k, chunkWithRows(rec, chunkRowsOf(rec).map((b) => ({ ...b, t: b.t + 60 }))))
     expect(await IDB.idbGet('COL', '5')).toBeNull()
     // the control: the listed rows read back whole
     fake._rows().set(k, rec)

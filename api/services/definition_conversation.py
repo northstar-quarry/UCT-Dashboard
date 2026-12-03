@@ -663,6 +663,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:flat-around-level": (
         "the assistant built a line that would sit flat on its centre level instead of moving, so nothing was offered "
         "to apply"),
+    # ⭐⭐ (live verify 2026-12-02, T211) a difference of TTM reads is never a quarter's value (a WORDING gate: soft, #3751)
+    "envelope:ttm-quarter": (
+        "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
+        "nothing was offered to apply"),
 }
 
 #: Gates THIS door owns. The ledger, transport, unsupported-node and internal
@@ -1726,7 +1730,8 @@ def system_prompt() -> str:
     if prompt.endswith(head):
         prompt = prompt[:-len(head)] + RUNNING_EXTREME_RULE + "\n\n" + head
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
-            + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE)
+            + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -2011,6 +2016,25 @@ def chart_minutes(message: Any, chart: Any) -> Optional[int]:
     if h:
         return 60 if h.group(2) else int(h.group(1)) * 60 or None
     return None
+
+
+#: ⭐⭐ (review of #3751) the member's words put the CHART or the TRIGGER on bars below a day: "on the 5 min", "a 5 minute
+#: chart", "5-min bars", "the hourly chart", "on intraday bars". A bare "intraday" ("an intraday reversal", "the intraday
+#: range") or a length in minutes ("the 30 minute average") is no chart
+_UNIT_BELOW_A_DAY = r"(?:m|min|mins|minutes?|h|hr|hrs|hours?)"
+_CHART_BELOW_A_DAY = re.compile(
+    r"\bon\s+(?:the\s+|a\s+|an\s+|my\s+|this\s+)?(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly|intraday)\b"
+    # (#3751 re-review, N3) a length's bars are the CHART's unless they are one bar of the session ("the first 30
+    # minute bars") or a reading of it ("the 30 minute bar volume"); "intraday" alone names a chart only as one
+    r"|(?<!\bfirst\s)(?<!\blast\s)(?<!\bopening\s)\b(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly)[\s-]+"
+    r"(?:charts?|bars?|candles?|timeframe|tf)\b(?!\s+(?:volume|range|high|low|open|close|of)\b)"
+    r"|\bintraday[\s-]+(?:charts?|timeframe|tf)\b",
+    re.I)
+
+
+def names_a_chart_below_a_day(message: Any) -> bool:
+    """Do the member's words put the chart (or the trigger) on bars below a day (``_CHART_BELOW_A_DAY``)?"""
+    return isinstance(message, str) and bool(_CHART_BELOW_A_DAY.search(message))
 
 
 def below_a_day(message: Any, chart: Any) -> bool:
@@ -3410,16 +3434,30 @@ def check_first_claims(envelope: Mapping[str, Any]) -> None:
         raise refused
 
 
+#: (fail-soft LOWs, L3) a sentence saying the build does NOT mark every bar: beside a refused first-claim it is the
+#: same false claim the other way round ("It does not mark every bar. It marks only the first bar.")
+_EVERY_DENIED = re.compile(
+    r"\b(?:not|never|n't)\s+(?:\w+\s+){0,3}?(?:on\s+)?every\s+(?:single\s+)?(?:bar|close|candle|cross|day|signal|time)s?\b",
+    re.I)
+
+
 def _sentences_saying(text: Any, part: str) -> List[str]:
-    """The whole sentences of ``text`` that hold ``part`` (a clause of it); [part] when it cannot be found."""
+    """The whole sentences of ``text`` that hold ``part`` (a clause of it); [part] when it cannot be found. A sentence
+    right before or after them that denies every bar is marked goes with them (L3)."""
     raw = text if isinstance(text, str) else ""
     sentences = [m for m in re.finditer(r"[^.!?]*[.!?]+|[^.!?]+$", raw) if m.group(0).strip()]
     at = raw.find(part.strip()) if part and part.strip() else -1
     if at < 0:
         # (round 4, H1) never a cut of nothing: every sentence that says only the first goes
-        return [m.group(0).strip() for m in sentences if _FIRST_ONLY.search(m.group(0))] or [part]
-    end = at + len(part.strip())
-    return [m.group(0).strip() for m in sentences if m.start() < end and m.end() > at]
+        hit = [i for i, m in enumerate(sentences) if _FIRST_ONLY.search(m.group(0))]
+        if not hit:
+            return [part]
+    else:
+        end = at + len(part.strip())
+        hit = [i for i, m in enumerate(sentences) if m.start() < end and m.end() > at]
+    near = {j for i in hit for j in (i - 1, i + 1)
+            if 0 <= j < len(sentences) and j not in hit and _EVERY_DENIED.search(sentences[j].group(0))}
+    return [sentences[i].group(0).strip() for i in sorted(set(hit) | near)]
 
 
 def _keyed_outputs(envelope: Mapping[str, Any]) -> List[Tuple[str, Any, Any]]:
@@ -3545,6 +3583,22 @@ _DISOWNING_SAID = re.compile(
     r"(?:the\s+same|identical)\b"
     # (round 3, L2) "...would be identical IF the lows coincide" is a true caveat, never a disowning
     r"(?!(?:\s+\w+){0,3}?\s*,?\s+(?:if|when|whenever|unless|once|in\s+case)\b)", re.I)
+
+
+def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (live verify 2026-12-02, T211; #3751 review, F6) A change that calls a difference of trailing-twelve-month
+    reads a single quarter's value (``door_shape_gates.ttm_quarter_claims``) is refused with the honest build as its
+    repair. A WORDING gate (`SOFT_GATES`): run through `fail_soft`, on the LAST attempt it ships with the door's
+    sentence after the reply (``soft['note']``: ``data_catalogue.TTM_QUARTER_NOTE``), never nothing."""
+    claims = door_shape_gates.ttm_quarter_claims(envelope)
+    if not claims:
+        return
+    from api.services import data_catalogue                       # noqa: PLC0415
+    ttm_refused = _Refused("envelope:ttm-quarter", data_catalogue.ttm_quarter_repair(claims),
+                           soft={"note": data_catalogue.TTM_QUARTER_NOTE})
+    if _soft_refusal(ttm_refused):                 # the last attempt: collected, said after the reply
+        return
+    raise ttm_refused
 
 
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
@@ -3817,7 +3871,7 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 #: does not do (`fail_soft`). The gates over the tree, the units, a look-ahead and the data stay hard.
 SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
-                                               "reply-disowns"))
+                                               "reply-disowns", "ttm-quarter"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -3845,6 +3899,8 @@ def _degrade(envelope: Mapping[str, Any], soft: Mapping[str, Any]) -> Tuple[Dict
     out = dict(envelope)
     if isinstance(out.get("reply"), str):
         out["reply"] = _cut_said(out["reply"], cut)
+        if not out["reply"].strip() and str(envelope.get("reply") or "").strip():
+            out, _m = mend_empty_reply(out)        # (fail-soft LOWs, L1) re-checked by the next round, not after it
     kept = []
     for a in out.get("assumptions") or []:
         if isinstance(a, Mapping) and "text" in a:
@@ -3942,9 +3998,18 @@ def fail_soft(envelope: Mapping[str, Any], check: Any, *args: Any, final: bool =
             break                                  # nothing more to take out: it ships with its notes
     else:
         # the rounds ran out while still cutting: the soft gates, run once more, are the proof
-        unsaid = [r for r in collect(current) if not isinstance(r.soft.get("note"), str)]
+        rest = collect(current)
+        unsaid = [r for r in rest if not isinstance(r.soft.get("note"), str)]
         if unsaid:
             raise unsaid[0]
+        said = current.get("reply") if isinstance(current.get("reply"), str) else ""
+        for refused in rest:                       # (fail-soft LOWs, L2) a note standing is said, and named
+            if softened is not None and refused.gate not in softened:
+                softened.append(refused.gate)
+            note = refused.soft["note"]
+            if note not in notes and note not in said:
+                notes.append(note)
+            degraded = True
     return _with_soft_notes(current, notes) if degraded else current
 
 
@@ -4958,19 +5023,50 @@ def _is_daily_read(node: Any) -> bool:
             and isinstance(node.get("args"), list) and len(node["args"]) == 1)
 
 
-def mend_daily_read_on_days(candidate: Any, chart: Any) -> Tuple[Any, bool]:
+def _reads_chart_bars(node: Any) -> bool:
+    """Does this tree read the chart's own bars somewhere OUTSIDE a daily read (a bare price, volume)?"""
+    if _is_daily_read(node):
+        return False
+    if isinstance(node, Mapping):
+        if node.get("type") == "series":
+            return True
+        return any(_reads_chart_bars(a) for a in node.get("args") or [])
+    return False
+
+
+def _daily_reads_in(node: Any) -> List[Any]:
+    """The daily reads of a tree, outermost first (a daily read inside one is that one's)."""
+    if _is_daily_read(node):
+        return [node]
+    if isinstance(node, Mapping):
+        return [d for a in node.get("args") or [] for d in _daily_reads_in(a)]
+    return []
+
+
+def mend_daily_read_on_days(candidate: Any, chart: Any, message: Any = None) -> Tuple[Any, bool]:
     """``(envelope, mended)``: on a daily chart, every `tf(x, D)` node replaced by its child ``x``.
 
     ⭐⭐ (2026-12-01 re-sweep, S257) ...except a daily read that IS a line called an earlier day's value ("Yesterday's
     close" = tf(close, D), written for "a 5 min chart" while the chart is daily): on a daily chart the last finished day
     is the bar before, so it (and the same read anywhere else in the change) becomes ``x[1]``, the answer
-    `envelope:prior-as-current` asks for on this chart, never the current bar under yesterday's name."""
+    `envelope:prior-as-current` asks for on this chart, never the current bar under yesterday's name.
+
+    ⭐⭐ (live verify of #3712, T129) ...and, when the member's words name a chart BELOW a day, a daily read set BESIDE the
+    chart's own bars in one formula: there `tf(x, D)` is the last finished day against today's bars, so on a daily
+    chart it is ``x[1]`` (with every copy of it in the change). "inside day yesterday, then arrow on the 5 min when price
+    breaks yesterday's high" was written for 5-minute bars as tf(inside, D) && crossOver(close, tf(high, D)), correct
+    there; unwrapping it to the same bar made the inside test and the break one bar (``envelope:never-together``) and
+    the member got nothing. Shifted, it is inside[1] && crossOver(close, high[1]): the same signal on daily bars. A
+    formula that is ONLY a daily read (f34's) is still the value itself."""
     tf = chart.get("tf") if isinstance(chart, Mapping) else None
     if str(tf) not in ("D", "1D") or not isinstance(candidate, Mapping):
         return candidate, False
     hits = [0]
     prior = {json.dumps(tree, sort_keys=True) for _where, words, tree in _labelled_outputs(candidate)
              if _PRIOR_WORDS.search(words) and _is_daily_read(tree)}
+    if names_a_chart_below_a_day(message):          # the CHART below a day, never a bare "intraday" (review of #3751)
+        prior |= {json.dumps(d, sort_keys=True) for _where, tree in _trees_of(candidate)
+                  if _reads_chart_bars(tree) for d in _daily_reads_in(tree)}
 
     def unwrap(node: Any) -> Any:
         if isinstance(node, list):
@@ -5077,9 +5173,13 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
                     changed += 1
                 continue
             name = _said_label(o.get("name")) or "the indicator"
+            # (fail-soft LOWs, L1) a name or label that says only the first ("Only first cross") is not said again
+            # in the reply the door writes: over a tree that marks every bar it is the claim a cut just took out
+            if _FIRST_ONLY.search(name):
+                name = "the indicator"
             lines = [x for x in (_said_label(r.get("label")) or str(r.get("key") or "")
                                  for r in o.get("outputs") or [] if isinstance(r, Mapping) and not r.get("hidden"))
-                     if x]
+                     if x and not _FIRST_ONLY.search(x)]
             where = _PLACED.get(str(o.get("placement")), "")
             said.append(f"Built “{name}”{' ' + where if where else ''}"
                         + (f", drawing {', '.join(lines[:-1]) + ' and ' + lines[-1] if len(lines) > 1 else lines[0]}"
@@ -11426,7 +11526,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
-        candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value
+        candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         try:
@@ -11485,6 +11585,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_timeframe_claims(envelope, chart)             # an assumption's timeframe is one the tree reads (T198)
             check_vix_names(envelope)                           # VIX9D / VIX3M / VIX6M are never called "VIX" (T300)
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
+            ttm_softened: List[str] = []                        # never a quarter's value from TTM reads (T211); a
+            envelope = fail_soft(envelope, check_ttm_quarter,   # a wording gate: the last attempt ships
+                                 final=attempts >= MAX_MODEL_CALLS, softened=ttm_softened)   # with its note (#3751)
+            if ttm_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
             if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked

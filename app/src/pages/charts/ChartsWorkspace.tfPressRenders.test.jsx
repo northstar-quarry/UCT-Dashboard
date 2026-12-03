@@ -60,6 +60,7 @@ vi.mock('./WidgetHost', async () => {
         <button data-testid={`other-write${t}`} onClick={() => onOptsChange({ ...(widget.opts || {}), dock: 'x' })}>dock</button>
         <button data-testid={`add-set-60${t}`} onClick={() => registerGroupTf(widget.color, 'another-chart', '60')}>60</button>
         <button data-testid={`other-tf-M${t}`} onClick={() => onOptsChange({ ...(widget.opts || {}), tf: 'M' })}>M</button>
+        <button data-testid={`canvas-write${t}`} onClick={() => onOptsChange({ ...(widget.opts || {}), settings: { background: '#123456' } })}>bg</button>
       </>
     )
   }
@@ -279,5 +280,29 @@ describe('a timeframe press on the board', () => {
     setPref.mockClear()
     act(() => { window.dispatchEvent(new Event('pagehide')) })
     expect(setPref.mock.calls.filter(([k]) => k === 'charts_workspace_layout').length).toBe(0)
+  })
+
+  // ⚡ (2026-12-02, cloud rig 46967344880: ~130 ms of board-wide render a press at 4x CPU, after the frame) the press's
+  // layout write changes no widget's chrome, so the workspace value holds: a widget that reads the workspace and whose
+  // own widget did not change (w2, memoized on its widget like WidgetHost's body) renders nothing
+  test('T10 (red first) after the frame the workspace value holds: a widget of another chart renders nothing', () => {
+    mount()
+    act(() => { vi.advanceTimersByTime(2000) })
+    const before = { ...N, chartOf: { ...N.chartOf } }
+    act(() => { screen.getByTestId('press-W').click() })
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(N.lastOpts.tf, 'NON-VACUITY: the layout write never landed').toBe('W')
+    expect(N.board - before.board, 'SCENE: the board did not render, so a quiet widget proves nothing').toBeGreaterThan(0)
+    expect(N.chartOf.w2 - before.chartOf.w2, 'renders of another chart widget for a timeframe-only layout write').toBe(0)
+  })
+
+  test('T10c (control) a write that changes a widget chrome still reaches every workspace reader', () => {
+    mount()
+    act(() => { vi.advanceTimersByTime(2000) })
+    const before = { ...N.chartOf }
+    act(() => { screen.getByTestId('canvas-write').click() })
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(N.lastOpts.settings, 'NON-VACUITY: the canvas write never landed').toEqual({ background: '#123456' })
+    expect(N.chartOf.w2 - before.w2, 'the workspace value froze: a chrome change never reached a reader').toBeGreaterThan(0)
   })
 })

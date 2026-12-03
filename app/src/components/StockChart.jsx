@@ -600,6 +600,29 @@ export function studyFoldRoom(total, budget, disclosureRows = 1) {
  * back, because the full height is only remembered while not collapsed. `fullLegendMeasurable`
  * below keeps the expanded height out of that memory for the same reason.
  */
+/** The legend's reserve for the right price axis, given the one in force and the axis width just measured:
+ *  `{ now }` take it at once (wider by more than a pixel: a chip must never sit under the axis), `{ later }` take it
+ *  once the width has rested (narrower by more than a pixel), `{}` keep (within a pixel). */
+export const LEGEND_AXIS_SHRINK_REST_MS = 400
+export function nextLegendAxisReserve(cur, measured) {
+  const aw = Number.isFinite(measured) && measured > 0 ? measured : 0
+  if (aw > cur + 1) return { now: aw }
+  if (aw < cur - 1) return { later: aw }
+  return {}
+}
+
+/** Do two framed-comparison lists print the same legend (symbol, colour, percent, group, in order)? */
+export function sameFramedComparisons(a, b) {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i]
+    if (x.sym !== y.sym || x.color !== y.color || x.group !== y.group) return false
+    if (!(x.pct === y.pct || (x.pct == null && y.pct == null))) return false
+  }
+  return true
+}
+
 export function nextCompactLegend(cur, fullBottom, rbTop, foldSettled = true, expanded = false) {
   if (expanded) return null
   if (!foldSettled || !(fullBottom > 0)) return null
@@ -2276,7 +2299,8 @@ function _persistHistorySoon(sym, ck, bars) {
   clearTimeout(_histPersistTimers.get(k))
   _histPersistTimers.set(k, setTimeout(() => {
     _histPersistTimers.delete(k)
-    try { Promise.resolve(idbPutHistory(sym, ck, bars)).catch(() => {}) } catch { /* best-effort */ }
+    // (returnRows: false: the result is not used, and the default reads back every chunk of the segment on this thread)
+    try { Promise.resolve(idbPutHistory(sym, ck, bars, { returnRows: false })).catch(() => {}) } catch { /* best-effort */ }
   }, 1000))
 }
 
@@ -5737,7 +5761,23 @@ function StockChartBody({
   const crosshairMode = crosshairModeOf(cs)
   // Width (px) of the right price axis — reserved so a horizontal legend wraps to
   // the next row BEFORE it slides under the price scale (measured reactively below).
-  const [legendAxisReserve, setLegendAxisReserve] = useState(0)
+  // ⚡ (2026-12-02, the pan and the mount) A REF AND ONE STYLE WRITE, NOT REACT STATE. As state, every new width (the
+  // first one lands as each chart mounts; later ones when a label outgrows the pinned axis mid-pan) re-rendered the
+  // whole StockChart to change one `max-width` on the legend box. `applyLegendAxisReserve` writes that one property on
+  // the legend element; the JSX no longer names `maxWidth`, so a React render never touches it, and a legend that
+  // mounts later takes the reserve from its ref callback. Grows at once (a chip must never sit under the axis); a
+  // narrower axis is taken only after LEGEND_AXIS_SHRINK_REST_MS without another width change, so a label flapping
+  // between two widths mid-pan re-wraps the legend once, not per frame. Rail: StockChart.panRenders.test.jsx.
+  const legendAxisReserveRef = useRef(0)
+  const legendAxisShrinkTimerRef = useRef(null)
+  const applyLegendAxisReserve = useCallback((el) => {
+    if (!el) return
+    const r = legendAxisReserveRef.current
+    const want = r > 0 ? `calc(100% - ${14 + r}px)` : ''
+    if (el.__legendAxisMaxW === want) return
+    el.__legendAxisMaxW = want
+    el.style.maxWidth = want
+  }, [])
   // True when the drawing toolbar is collapsed via its show/hide toggle — the
   // crosshair OHLCV legend then slides up into the freed toolbar band. Persisted
   // to localStorage (same idiom as the toolbar's favorites/hidden-tools prefs) so
@@ -5960,7 +6000,17 @@ function StockChartBody({
     const onSize = () => {
       let aw = 0
       try { aw = chart.priceScale('right').width() || 0 } catch { /* no right axis */ }
-      setLegendAxisReserve((prev) => (Math.abs(prev - aw) > 1 ? aw : prev))
+      const takeReserve = (w) => { legendAxisReserveRef.current = w; applyLegendAxisReserve(legendRef.current) }
+      clearTimeout(legendAxisShrinkTimerRef.current)
+      legendAxisShrinkTimerRef.current = null
+      const next = nextLegendAxisReserve(legendAxisReserveRef.current, aw)
+      if (next.now != null) takeReserve(next.now)
+      else if (next.later != null) {
+        legendAxisShrinkTimerRef.current = setTimeout(() => {
+          legendAxisShrinkTimerRef.current = null
+          takeReserve(next.later)
+        }, LEGEND_AXIS_SHRINK_REST_MS)
+      }
       // …and the same width as a variable on the elements whose CSS must stop short of (or centre on) the price
       // scale (the hub's scrolling lookback bar, the scale toggle), so they read the chart's own answer instead of
       // guessing it. On those two, not on the wrapper: see `priceAxisWRef` above.
@@ -5973,7 +6023,11 @@ function StockChartBody({
     }
     try { ts.subscribeSizeChange(onSize) } catch { return undefined }
     onSize()
-    return () => { try { ts.unsubscribeSizeChange(onSize) } catch { /* noop */ } }
+    return () => {
+      clearTimeout(legendAxisShrinkTimerRef.current)
+      legendAxisShrinkTimerRef.current = null
+      try { ts.unsubscribeSizeChange(onSize) } catch { /* noop */ }
+    }
   }, [chartReady])
 
   // ⭐ FLIP C. The pane geometry the last `updateChart` pass computed, or `null`
@@ -6136,6 +6190,8 @@ function StockChartBody({
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
   const legendRef = useRef(null)       // main OHLC/MA legend — captured into the PNG screenshot
+  // the legend element's ref callback: it takes the axis reserve as it mounts (`applyLegendAxisReserve`)
+  const legendRefCb = useCallback((el) => { legendRef.current = el; applyLegendAxisReserve(el) }, [applyLegendAxisReserve])
   // Volume-pane height % last APPLIED via setStretchFactor. Gate re-applies on it
   // so a 30s data poll can't reset the pane and fight a user's separator drag; the
   // drag sampler compares the live pane % against it to detect a user resize.
@@ -11858,7 +11914,10 @@ function StockChartBody({
         const pct = (baseClose && lastClose) ? ((lastClose - baseClose) / baseClose) * 100 : null
         return { sym: symKey, color: c.color, pct, group: c.group || null }
       })
-      setComparisonFramed(out)
+      // ⚡ (2026-12-02, the pan) a list that reads the same is the SAME state: every range frame handed React a fresh
+      // array, a whole StockChart render per frame with a comparison on, also while the visible edges stayed on the
+      // same two bars (a sub-bar pan, a wheel tick, a live bar). Rail: StockChart.panRenders.test.jsx
+      setComparisonFramed((prev) => (sameFramedComparisons(prev, out) ? prev : out))
 
       // Re-anchor 'same'-scale lines to the new visible-left (dollar-space transform),
       // but only when the anchor bar actually moved — setData every pan frame is wasteful.
@@ -22475,7 +22534,7 @@ function StockChartBody({
         const studyMoreCount = studyTotal - studyFitFrom
         return (
         <div
-          ref={legendRef}
+          ref={legendRefCb}
           /* ⭐ The legend box is `pointer-events: none`, but enter/leave are about the
              SUBTREE: they fire as the pointer moves onto and off its rows. */
           onPointerEnter={(e) => legendHoldRef.current.enter(e)}
@@ -22488,9 +22547,7 @@ function StockChartBody({
             // max-width (NOT right) so the box stays shrink-to-fit for a short row,
             // but a full bar-info strip wraps at the plot's right edge instead of
             // under the axis. 100% = container width; subtract left(8)+gap(6)+axis.
-            ...(legendAxisReserve > 0
-              ? { maxWidth: `calc(100% - ${14 + legendAxisReserve}px)` }
-              : null),
+            // ⛔ NOT NAMED HERE: `applyLegendAxisReserve` writes `max-width` on the element (a render must not own it)
           }}
         >
           {legendV2 ? (
