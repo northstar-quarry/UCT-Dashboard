@@ -430,3 +430,31 @@ def test_plan_problem_compares_resolved_edges_per_direction(text, dates, ok):
     from api.services.uct_agent import date_bounds as D
     why = D.plan_problem(incident_plan(dates), text)
     assert (why is None) == ok, why
+
+
+# ── AUDIT-2 follow-ups: several stated periods are checked against their OUTER span; "as of" is not a bound ──────
+
+PERIOD_CASES = [
+    ("compare breadth in 2008 and in 2022", {"from": "2008", "to": "2022"}, True),
+    ("compare breadth in 2008 and in 2022", {"from": "2009", "to": "2022"}, False),
+    ("compare breadth in 2008 and in 2022", {"from": "2008", "to": "2021"}, False),
+    ("compare 2008 with 2022", {"from": "2008", "to": "2022"}, True),
+    ("compare 2008 with 2022", {"from": "2009", "to": "2022"}, False),
+    ("compare 2008 with 2022", {"from": "2008", "to": "2021"}, False),
+    ("compare 2008 with 2022", None, False),
+]
+
+
+@pytest.mark.parametrize("text,dates,ok", PERIOD_CASES, ids=[f"{t[:24]}|{d}" for t, d, _ok in PERIOD_CASES])
+def test_several_stated_periods_are_checked_against_their_outer_span(text, dates, ok):
+    from api.services.uct_agent import date_bounds as D
+    why = D.plan_problem(incident_plan(dates), text)
+    assert (why is None) == ok, why
+
+
+def test_as_of_a_year_is_not_read_as_a_bound():
+    """"as of 2020" names a point in time (a snapshot), not a range: it is not a stated bound, so no plan is pushed to
+    carry one (a false requirement would end in a misleading STUDY_DATES_NOT_DONE)."""
+    from api.services.uct_agent import date_bounds as D
+    assert D.stated_in("what did breadth look like as of 2020") == []
+    assert D.plan_problem(incident_plan(), "what did breadth look like as of 2020") is None
