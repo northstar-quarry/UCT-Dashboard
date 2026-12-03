@@ -319,12 +319,39 @@
     },
     {
       "id": "GV-33",
-      "mutant": "any level 2 is the order book again: support level 2, RSI level two (re-review N4)",
+      "mutant": "a level 2 after support, resistance, a pivot, a fib or RSI is the order book again (re-review N4b)",
       "file": "api/services/data_catalogue.py",
-      "from": "     r\"\\blevel[\\s-]*(?:2|ii|two)\\s+(?:data|quotes?|order\\s*book|book|depth|bids?|asks?)\\b|\"\n",
-      "to": "     r\"\\blevel\\s*(?:2|ii|two)\\b|\"\n",
+      "from": "     r\"(?:\\A|(?<=[,;.!?\\n]))(?:(?!\\b(?:support|resistance|pivots?|fib\\w*|rsi)\\b)[^,;.!?\\n])*?\"\n",
+      "to": "     r\"(?:\\A|(?<=[,;.!?\\n]))[^,;.!?\\n]*?\"\n",
       "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_level_two",
       "expectRed": "test_REVIEW_N4_a_level_two"
+    },
+    {
+      "id": "GV-37",
+      "mutant": "a bare level 2 is no longer the order book: the master note is lost (re-review N4b)",
+      "file": "api/services/data_catalogue.py",
+      "from": "     r\"(?:\\A|(?<=[,;.!?\\n]))(?:(?!\\b(?:support|resistance|pivots?|fib\\w*|rsi)\\b)[^,;.!?\\n])*?\"\n",
+      "to": "     r\"(?!)\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4b_a_bare_level_two",
+      "expectRed": "test_REVIEW_N4b_a_bare_level_two"
+    },
+    {
+      "id": "GV-38",
+      "mutant": "L2 and book pressure / imbalance are no longer the order book (re-review N4b)",
+      "file": "api/services/data_catalogue.py",
+      "from": "     r\"\\bl2\\b|\\bbook\\s+(?:pressure|imbalance)\\b|\"\n",
+      "to": "     r\"\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_REVIEW_N4_a_name_or_label",
+      "expectRed": "test_REVIEW_N4_a_name_or_label"
+    },
+    {
+      "id": "GV-39",
+      "mutant": "a level 2 followed by support, resistance, a target, a stop, a line or a cross is the book (re-review N4b)",
+      "file": "api/services/data_catalogue.py",
+      "from": "     r\"(?![\\s-]*(?:supports?|resistances?|targets?|stops?|lines?|cross(?:es|ed|ing|over|under)?)\\b)|\"\n",
+      "to": "     r\"|\"\n",
+      "rail": "python -m pytest tests/test_door_general_variety_dec2.py -q -p no:cacheprovider -k test_CONTROL_what_the_no_data_gate_leaves_alone",
+      "expectRed": "test_CONTROL_what_the_no_data_gate_leaves_alone"
     }
   ]
 }

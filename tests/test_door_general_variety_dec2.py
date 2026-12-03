@@ -305,17 +305,35 @@ def test_CONTROL_the_member_is_told_plainly_the_book_is_not_held_when_the_ema_la
 
 @pytest.mark.parametrize("words", [
     "pivot points with support level 2 and resistance level 2", "draw the fib and mark level 2",
-    "RSI level two crossing", "plot the 20 EMA; I read Level 2 on my own"])
+    "RSI level two crossing", "Level 2 support", "resistance at level 2"])
 def test_REVIEW_N4_a_level_two_that_is_a_price_level_is_not_the_order_book(words):
     from api.services import data_catalogue
     assert "order_book" not in [f["id"] for f in data_catalogue.impossible_asked(words)]
 
 
 @pytest.mark.parametrize("words", [
-    "a level 2 order book heatmap", "show level II quotes", "the bids on level 2", "level-two depth", "market depth"])
+    "a level 2 order book heatmap", "show level II quotes", "the bids on level 2", "level-two depth", "market depth",
+    "plot the 20 EMA; I read Level 2 on my own", "Book pressure", "L2 Imbalance"])
 def test_CONTROL_level_two_beside_data_quotes_book_depth_bid_or_ask_is_still_the_order_book(words):
     from api.services import data_catalogue
     assert "order_book" in [f["id"] for f in data_catalogue.impossible_asked(words)]
+
+
+def notes_of(sent):
+    text = sent["messages"][0]["content"]
+    start = text.index("<uct_language_notes>") + len("<uct_language_notes>")
+    return json.loads(text[start:text.index("</uct_language_notes>")])
+
+
+# ⭐⭐ (re-review N4b) a bare "level 2" asked for is the order book: the turn is still told it is not held (master's
+# `impossible_data` note), and the built answer still says so
+@pytest.mark.parametrize("words", ["show me level 2", "plot the level 2 imbalance", "put level II on the chart"])
+def test_REVIEW_N4b_a_bare_level_two_request_is_told_the_book_is_not_held(conv, clean_env, model, words):
+    client = model([emits(EMA20)])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=DAILY)
+    got = notes_of(client.calls[0]).get("impossible_data") or []
+    assert "order_book" in [g["family"] for g in got], got
+    assert r["ok"] is True and "order book" in r["envelope"]["reply"].lower(), r["envelope"]["reply"]
 
 
 SAYS = labelled(call("ema", CLOSE, num(20)), "EMA 20", name="20 EMA", placement="price",
@@ -347,6 +365,11 @@ def test_REVIEW_N4_on_the_last_attempt_the_valid_build_lands_and_the_claim_is_cu
     env(0, [], disposition="unsupported", reply="UCT does not hold the order book."),             # nothing built
     labelled(SPREAD, "Volume spread average", reply="Built from volume. UCT does not hold the order book."),
     EMA20,
+    # (re-review N4b) a price level named "level 2", a spread estimate, a pullback's depth, order-flow imbalance
+    labelled(call("ema", CLOSE, num(20)), "Level 2 support", reply="Plotted the level."),
+    labelled(SPREAD, "Bid/ask spread (est.)", reply="An estimate from the bar's range."),
+    labelled(SPREAD, "Pullback depth", reply="Plotted the depth of the pullback."),
+    labelled(SPREAD, "Order flow imbalance", reply="An estimate from price and volume."),
 ])
 def test_CONTROL_what_the_no_data_gate_leaves_alone(answer):
     dc.check_no_data_builds(answer)
@@ -357,6 +380,11 @@ def test_CONTROL_what_the_no_data_gate_leaves_alone(answer):
     labelled(SPREAD, "Volume avg", name="Level 2 depth", reply="Built."),                          # the NAME
     env(0, [{"op": "create", "name": "x", "placement": "pane", "outputs": [{"key": "o0", "tree": SPREAD}]},
             {"op": "add_output", "key": "o1", "label": "Market depth", "tree": SPREAD}], reply="Built."),
+    # (re-review N4b) the fakes a narrowed "level 2" let through, each over a volume formula
+    labelled(SPREAD, "Book pressure", reply="Built."),
+    labelled(SPREAD, "Level 2 imbalance", reply="Built."),
+    labelled(SPREAD, "Level II pressure", reply="Built."),
+    labelled(SPREAD, "Volume avg", name="L2 Imbalance", reply="Built."),
 ])
 def test_REVIEW_N4_a_name_or_label_that_presents_the_book_is_refused_even_on_the_last_attempt(answer):
     with pytest.raises(dc._Refused) as raised:
