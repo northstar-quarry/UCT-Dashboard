@@ -648,6 +648,11 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:release-average": (
         "the assistant averaged a figure that is only released now and then over the chart's daily bars, so the "
         "average counted the same release many times instead of averaging releases, and nothing was offered to apply"),
+    # ⭐⭐ (live re-check of 2026-12-02, T199) -- `check_release_changes`
+    "envelope:release-changes": (
+        "the assistant counted a figure released once a month or week only on the days it changed, so a release "
+        "that repeated the figure before was skipped and its latest releases reached back further than it said, and "
+        "nothing was offered to apply"),
     "envelope:never-true": (
         "the assistant compared a bar's price with its own high or low in a way that can never be true, so the "
         "signal would never fire, and nothing was offered to apply"),
@@ -1229,6 +1234,10 @@ DAY_LENGTH_CHOICE_RULE = (
     "A ticker ending `B1` is the figure for the quarter before the latest one and `B4` the same quarter a year earlier, "
     "each as UCT knew it on that bar, so growth versus a year ago is sym(\"EV-FRV-Q0\", close) / sym(\"EV-FRV-QB4\", close) - 1; "
     "never reach back to an earlier period with a bar offset (a bar offset counts chart bars, not quarters). "
+    # ⭐⭐ (live re-check of 2026-12-02, T211) a TTM ticker's `TB4` is the TTM a year earlier, never a quarter
+    "On a trailing-twelve-months ticker (`T0`, `TB1`, `TB4`) each is the TTM figure as of that quarter, never a quarter "
+    "of it: the newest quarter against the same quarter a year earlier is T0 - TB1 (data_catalogue's TTM rule), and "
+    "T0 - TB4 is the TTM's change over a year, four quarters' changes added up. "
     # ⭐ fundamentals depth (2026-11-30) -- deeper offsets, fiscal years, and the measures a member names
     "`B1` to `B8` reach one to eight quarters back (`QB2` two quarters before the latest, `QB8` two years); a ticker "
     "ending `Y0` is the latest FISCAL YEAR as its 10-K reported it and `YB1` to `YB3` the fiscal years before it, never "
@@ -3243,6 +3252,83 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
             raise _Refused("envelope:release-average", detail)
 
 
+#: ⭐⭐ (live re-check of 2026-12-02, T199) The calls that read a value at the k-th latest bar a condition held.
+_VALUE_AT_OCCURRENCE = frozenset({"valuewhen", "valuewhenOccurrence"})
+#: Words that say the reads are RELEASES (or a span of months / weeks), never only the figure's changes.
+_SAYS_RELEASES = re.compile(r"\breleases?\b|\bprints?\b|\b(?:monthly|weekly)\b|\b\d+[\s-]*(?:months?|weeks?)\b|"
+                            r"\b(?:last|latest|past|prior|previous)\s+(?:\w+\s+)?(?:months?|weeks?)\b", re.I)
+_SAYS_CHANGES = re.compile(r"\bchang", re.I)
+
+
+def _change_only_read(cond: Any) -> Optional[str]:
+    """The read a condition is exactly the change of (``r != r[1]``, either way round), or None."""
+    if not (isinstance(cond, Mapping) and cond.get("type") == "op" and cond.get("name") == "!="):
+        return None
+    args = cond.get("args") or []
+    if len(args) != 2:
+        return None
+    for x, y in ((args[0], args[1]), (args[1], args[0])):
+        if (isinstance(x, Mapping) and x.get("type") == "sym" and isinstance(y, Mapping) and y.get("type") == "offset"
+                and y.get("value") == 1 and (y.get("args") or [None])[0] == x):
+            return str(x.get("value"))
+    return None
+
+
+def _built_words(envelope: Mapping[str, Any]) -> str:
+    """Everything the turn says: its reply, assumptions and questions, and its outputs' labels."""
+    said = [str(t) for t in _said_texts(envelope) if isinstance(t, str)]
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        for o in (op.get("outputs") or []) if op.get("op") == "create" else [op]:
+            if isinstance(o, Mapping):
+                said.append(_said_label(o.get("label")))
+    return " ".join(said)
+
+
+def check_release_changes(envelope: Mapping[str, Any], chart: Any) -> None:
+    """⭐⭐ (live re-check of 2026-12-02, T199) A MONTH'S (A WEEK'S) RELEASE IS COUNTED EVEN WHEN IT REPEATS THE FIGURE.
+    The Sahm rule was built as valuewhenOccurrence(r != r[1], r, k): it finds a release only on the bar the rate
+    CHANGES, so a month whose release repeated the rate (common) is skipped, the "3-month average" spans three distinct
+    values over four months or more, and the reply called them "the latest release and the two before it". No read
+    marks a release day, so a release is counted the way `release_event` writes it (on the bar the value changes, and
+    once for a month that passed with no change). A build that means the figure's last CHANGES passes when it says
+    changes and never releases or months (weeks)."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    cadences = _release_cadences()
+    tf = str((chart or {}).get("tf") or "").strip().upper() if isinstance(chart, Mapping) else ""
+    tf = {"1D": "D", "1W": "W", "1M": "M"}.get(tf, tf)
+    words = _built_words(envelope)
+    if _SAYS_CHANGES.search(words) and not _SAYS_RELEASES.search(words):
+        return                                     # the build says it reads the figure's changes, and that is what it does
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            args = node.get("args") or []
+            if not (node.get("type") == "call" and node.get("name") in _VALUE_AT_OCCURRENCE and args):
+                continue
+            read = _change_only_read(args[0])
+            code, word = cadences.get(read, (None, "")) if read else (None, "")
+            if code not in RELEASE_PERIOD_STARTS or tf == code:
+                continue                           # not a month's (week's) release, or one bar of this chart is one
+            reach_cap = LOOKBACK_CAP[lookback_class(tree)]
+            if _release_reach(code, tf, reach_cap) is None:
+                continue                           # too fast a chart to count releases on at all
+            parts = release_event(read, code, tf, reach_cap)
+            raise _Refused(
+                "envelope:release-changes",
+                f"{where}: {node['name']}({read} != {read}[1], ...) finds {read} only on the bars its value CHANGES, "
+                f"and it is released once a {word}: a {word} whose release repeated the figure before (common) is "
+                f"skipped, so its 'latest releases' reach back more {word}s than they say. Count RELEASES: with "
+                f"C = {parts['C']} (the bar a release is out), Q = {parts['Q']} (the first bar after a {word} that "
+                f"passed with no change, whose release repeated the figure before), E = {parts['E']} and "
+                f"V = {parts['V']} (written out in full where each appears), the k-th latest release is "
+                f"valuewhenOccurrence(E, V, k) (k = 0 for the newest, taken on the bar it is out). Say in "
+                f"`assumptions` that a {word} with no release at all is counted as a repeat of the one before. If "
+                f"the member asked for the figure's last CHANGES, keep it and say 'changes' in `reply`, the "
+                f"assumptions and the labels, never releases or {word}s.")
+
+
 #: ⭐⭐ (2026-12-02 sweep, T149, lane L1) Words that say only the FIRST bar is marked.
 _FIRST_ONLY = re.compile(
     r"\bonly\s+(?:the\s+|its\s+|each\s+)?first\b|\bjust\s+the\s+first\b|\bthe\s+first\s+(?:\w+\s+){0,3}only\b|"
@@ -4067,7 +4153,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     wording gate's refusal has degraded it (`fail_soft`), and the gates degraded are in ``softened``. ⭐⭐ (round 3, B3)
     a degraded patch runs every check again, hard ones included, until it stands still."""
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
-              (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),
+              (check_release_averages, chart), (check_release_changes, chart), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds,)]

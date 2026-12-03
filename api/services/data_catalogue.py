@@ -529,25 +529,58 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
 #: ⭐⭐ (live verify of #3712, T211) "quarterly gross margin trend (not ttm)" was built as 4 * TTM now - 3 * TTM a quarter
 #: ago, labelled "Quarterly gross margin (est, %)", and the reply said it "is the single-quarter margin when quarterly
 #: revenue is steady". It is not: UCT holds no quarter's cost of goods or gross profit, and a quarter's margin is
-#: weighted by that quarter's revenue, so no difference of TTM readings recovers it. What a difference of TTM readings
-#: does estimate is the newest quarter against the same quarter a year earlier: TTM now - TTM a quarter ago is that
-#: change over four (exact only when quarterly revenue is level). One rule for every lane, its gate below.
+#: weighted by that quarter's revenue, so no difference of TTM readings recovers it. One rule for every lane, its gate below.
+#:
+#: ⭐⭐ (live re-check of 2026-12-02, T211: THE ALGEBRA) Two consecutive TTM readings share three quarters, so for a
+#: figure that ADDS UP over quarters (free cash flow, gross profit in dollars) TTM now - TTM a quarter ago is exactly the
+#: newest quarter minus the same quarter a year earlier: Q0 - Q-4. The newest quarter's own level is Q0 = (T0 - TB1) +
+#: Q-4, which needs the year-ago quarter, and every quarter before it the one before that: no TTM reading holds a
+#: starting quarter, so a quarter's level is never derived (two histories with the same TTM ladder can differ in every
+#: quarter). The re-check's build was 4 * (T0 - TB4), labelled "quarter vs same quarter a year ago": T0 - TB4 is the sum
+#: of the last FOUR quarters' changes, so it read about four times the newest quarter's on a steady trend. A MARGIN is a
+#: ratio of two such sums (gross profit TTM / revenue TTM, x 100): 4 * (T0 - TB1) is the newest quarter's margin minus
+#: the same quarter's a year earlier, in points, EXACTLY when every quarter's revenue is the same (each TTM is then the
+#: plain average of its four quarters' margins), and an estimate otherwise; the change in gross PROFIT is exact whatever
+#: revenue does, each TTM margin times its own TTM revenue. (T0 - TB1) - (TB4 - TB5) is NOT the quarter's change: it is
+#: how much that change itself moved in a year (Q0 - 2 Q-4 + Q-8). Each formula below is held to hand-computed quarters
+#: by tests/test_ttm_quarter_math.py; the rule names them, so they are never retyped.
+TTM_QUARTER_FORMULAS = (
+    ("free cash flow, the newest quarter minus the same quarter a year earlier, in dollars (exact)",
+     "EV-FFC-T0 - EV-FFC-TB1"),
+    ("gross profit, the newest quarter minus the same quarter a year earlier, in dollars (exact)",
+     "EV-FGM-T0 * EV-FRV-T0 / 100 - EV-FGM-TB1 * EV-FRV-TB1 / 100"),
+    ("gross margin, the newest quarter minus the same quarter a year earlier, in points (an estimate, exact when every "
+     "quarter's revenue is the same)",
+     "4 * (EV-FGM-T0 - EV-FGM-TB1)"),
+    ("net margin of the newest quarter itself, in percent (exact: UCT holds a quarter's net income and its revenue)",
+     "EV-FNI-Q0 / EV-FRV-Q0 * 100"),
+)
 TTM_QUARTER_RULE = (
-    "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross, operating and net margin, return on "
-    "equity and free cash flow only as trailing twelve months (TTM): no single quarter of them (it holds a quarter's "
-    "revenue, never a quarter's cost of goods or gross profit), and no difference of TTM readings recovers one. Never "
-    "present 4 * TTM now - 3 * TTM a quarter ago, or any other difference of TTM readings, as a quarter's value, and "
-    "never call a line, table or indicator built on them quarterly or single-quarter. The honest build is the TTM "
-    "ladder (TTM now and the TTM readings before it) and 4 * (TTM now - TTM a quarter ago), labelled 'quarter vs same "
-    "quarter a year ago (pts, est.)': the newest quarter against the same quarter a year earlier, in points, an "
-    "estimate exact only when quarterly revenue is level. End the reply with 'This does not: show a single quarter's "
+    "A QUARTER IS NEVER BACKED OUT OF TRAILING TWELVE MONTHS. UCT holds gross and operating margin, return on equity "
+    "and free cash flow only as trailing twelve months (TTM), never a single quarter of them (it holds a quarter's "
+    "revenue and net income, never a quarter's cost of goods, gross profit, operating income or free cash flow). Two "
+    "consecutive TTM readings share three quarters, so TTM now - TTM a quarter ago (`T0` - `TB1`) is the newest "
+    "quarter MINUS the same quarter a year earlier, and nothing more: the newest quarter's own level is that difference "
+    "plus the year-ago quarter, which no TTM reading holds, so it is never derived. Never present "
+    "4 * TTM now - 3 * TTM a quarter ago, or any other combination of TTM readings, as a quarter's value, and never "
+    "call a line, table or indicator built on them quarterly or single-quarter. The same quarter a year earlier is "
+    "reached from the reading ONE quarter back (`TB1`), never from the reading a year back: TTM now - TTM a year ago "
+    "(`T0` - `TB4`) is the sum of the last FOUR quarters' changes, about four times the newest quarter's. From "
+    "consecutive readings (each name is a read of that figure: sym(<ticker>, close) in a formula, bar.data(<ticker>) "
+    "in a script): "
+    + "; ".join(f"{what}: {formula}" for what, formula in TTM_QUARTER_FORMULAS)
+    + ". Operating margin is the same with EV-FOM- in place of EV-FGM-. Return on equity: the TTM ladder and its "
+    "changes only. The honest build is the TTM ladder (TTM now and the TTM readings before it) and the newest quarter "
+    "against the same quarter a year earlier, labelled 'quarter vs same quarter a year ago (pts, est.)' for a margin "
+    "in points (in $ for a dollar figure, exact). End the reply with 'This does not: show a single quarter's "
     "<what was asked>; UCT holds it only as trailing twelve months.'")
 
 #: The door's own sentence when the last attempt still says it (the lanes fail soft: the member gets the build, and this).
 TTM_QUARTER_NOTE = (
-    "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and no difference of "
-    "TTM readings recovers a quarter. At most it estimates the newest quarter against the same quarter a year earlier, "
-    "in points, exact only when quarterly revenue is level.")
+    "This does not show a single quarter's value: UCT holds this only as trailing twelve months, and a quarter's own "
+    "level needs a starting quarter that no TTM reading holds. TTM readings give only the newest quarter against the "
+    "same quarter a year earlier: TTM now minus TTM a quarter ago (for a margin, four times that in points, exact when "
+    "every quarter's revenue is the same).")
 
 #: A quarter's value named: quarterly / single-quarter / a quarter's ... of a field held only as TTM ...
 _TTM_FIELD = (r"(?:(?:gross|operating|net|profit|ebit|ebitda)[\s-]+)?margins?|free[\s-]+cash[\s-]+flow|\bfcf\b|"
