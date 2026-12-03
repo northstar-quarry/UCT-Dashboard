@@ -99,3 +99,25 @@ export const setAsideAsk = (ts) => `I didn't change anything: I couldn't tell wh
 export const SET_ASIDE_ASKED = 'I asked which symbols to leave out; nothing was changed.'
 export const SET_ASIDE_NOTHING_LEFT = 'The symbols left out leave nothing to change; nothing was changed.'
 export const SET_ASIDE_APPLY = 'it includes a symbol your request sets aside'
+// (a reference-fed write: how many of its results remain — said on the card and before the write)
+export const setAsideLeaves = (syms, kept, total) => `${setAsideLine(syms)} That leaves ${kept} of the ${total}.`
+export const setAsideNoneLeft = (syms) => `${setAsideLine(syms)} That leaves nothing from those results to use, so I didn't create or change anything.`
+
+/**
+ * (exclude-symbol × references) the ops a source fed — their symbols RESOLVED (`fed(op)` true) — with the member's set-aside symbols
+ * taken out, read by the same reader as every other write. → { ops (all of `ops`, in order, a fed op narrowed or gone), dropped,
+ * unread, kept, total } — `kept` / `total` count the fed symbols only.
+ */
+export function excludedFromResolved(ops, words, fed) {
+  const fedOps = (ops || []).filter(fed)
+  const sx = excludedSymbolPlan(fedOps, words)
+  const total = writtenSymbols(fedOps).length
+  if (sx.unread.length || !sx.dropped.length) return { ops: ops || [], dropped: [], unread: sx.unread, kept: total, total }
+  const out = []
+  for (const o of ops || []) {
+    if (!fed(o)) { out.push(o); continue }
+    const one = excludedSymbolPlan([o], words)
+    out.push(...one.ops)
+  }
+  return { ops: out, dropped: sx.dropped, unread: [], kept: writtenSymbols(out.filter(fed)).length, total }
+}

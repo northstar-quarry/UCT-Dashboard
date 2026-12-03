@@ -247,6 +247,20 @@ describe('a symbol the words set aside is never written — through the panel', 
       expect(written(m, 'ZQD'), p.transcript()).toBe(true)
     }, 60000)
 
+    it('Q: an ANSWERED question carries the exclusion — "chart ZQC, ZQD and ZQE but not ZQD", "Which timeframe?", "daily" → ZQD never written', async () => {
+      const m = mountOne()
+      p.st.envelopes.push(() => ({ disposition: 'clarify', reply: 'Which timeframe?', question: { text: 'Which timeframe?', choices: [] }, ops: [], unsupported_category: null }))
+      await m.say('chart ZQC, ZQD and ZQE but not ZQD')
+      expect(p.transcript()).toContain('Which timeframe?')
+      p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ['ZQC', 'ZQD', 'ZQE'], timeframe: 'D', chart_type: null, exact: null } }]))
+      await m.say('daily')
+      expect(written(m, 'ZQD'), p.transcript()).toBe(false)
+      expect(p.transcript().split('Which timeframe?').pop()).toContain('Left out ZQD, as you asked.')
+      await pressApplies()
+      expect(written(m, 'ZQD'), p.transcript()).toBe(false)
+      expect(written(m, 'ZQC') && written(m, 'ZQE'), p.transcript()).toBe(true)
+    }, 60000)
+
     it('C: a NEW sentence does not set aside — "chart ZQE and ZQF, but not ZQC. Also add ZQD": ZQC left out, ZQD charted', async () => {
       const m = mountOne()
       p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))

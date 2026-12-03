@@ -37,7 +37,7 @@ import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, c
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
-import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY } from './symbolExclusion'
+import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY, excludedFromResolved, setAsideLeaves, setAsideNoneLeft } from './symbolExclusion'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
@@ -50,7 +50,7 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, previewRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
@@ -1246,7 +1246,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null, refWords = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1424,6 +1424,22 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           push({ role: 'outcome', text })
           record({ member, outcome: text, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
           return
+        }
+        // ⛔ EXCLUDE-SYMBOL × references, at APPLY: a source's RESOLVED symbols (a screen's rows, a list's) are read against the words
+        // the card was proposed from — set aside → left out (said, with how many remain); all set aside → nothing written; unread → asked
+        {
+          const sx = excludedFromResolved(r.ops, Array.isArray(refWords) ? refWords : turnWords(member), (o) => !!(o?.trusted && o?.asked))
+          if (sx.unread.length) {
+            push({ role: 'agent', text: setAsideAsk(sx.unread) })
+            record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
+            return
+          }
+          if (sx.dropped.length && !sx.kept) {
+            push({ role: 'outcome', text: setAsideNoneLeft(sx.dropped) })
+            record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
+            return
+          }
+          if (sx.dropped.length) { r.ops = sx.ops; push({ role: 'agent', text: setAsideLeaves(sx.dropped, sx.kept, sx.total) }) }
         }
         // The references are concrete now: macros fed by them expand here.
         const x = expandOps(r.ops)
@@ -1637,6 +1653,24 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
     }
     if (composing && !composed) {
+      // ⛔ EXCLUDE-SYMBOL × references, BEFORE the card: a STANDING source's symbols now (compose.previewRefs) read against the words —
+      // the card says what is left out and how many remain; all set aside → no card; unread → asked. A source that can't be read now
+      // (a producer in this plan, or unavailable) is read at Apply instead (above), never skipped
+      {
+        const pv = await previewRefs(allOps, host)
+        const sx = excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true)
+        if (sx.unread.length) {
+          push({ role: 'agent', text: setAsideAsk(sx.unread) })
+          record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions }, telemetry: { path, disposition: 'clarify', voice } })
+          return
+        }
+        if (sx.dropped.length && !sx.kept && pv.complete) {
+          push({ role: 'outcome', text: setAsideNoneLeft(sx.dropped) })
+          record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', voice } })
+          return
+        }
+        if (sx.dropped.length) push({ role: 'agent', text: setAsideLeaves(sx.dropped, sx.kept, sx.total) })
+      }
       const pid = nid()
       pendingRef.current = { kind: 'proposal', id: pid, ops: [...allOps, ...deferred], epoch: boardEpoch(host, [...allOps, ...deferred]),
         binding: approvalBinding(plan, host), expiresAt: Date.now() + PROPOSAL_TTL_MS, words: turnWords(member) }
@@ -2043,7 +2077,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, refWords: gateWords, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part
