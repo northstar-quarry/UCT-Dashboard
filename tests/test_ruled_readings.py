@@ -29,7 +29,11 @@ RULED = [
     ("VWAP's bands are the volume-weighted deviation of price around VWAP since its anchor", "VWAP bands"),
     ("a regression channel's bands are the deviation of price around the regression line", "regression channel"),
     ("say so (unsupported) and offer the line itself", "the decline"),
-    ("UCT's built-in Session VWAP in the Indicators list draws them (its Std dev bands setting)", "where the bands are"),
+    # 2026-12-02 (variety set dev V042): VWAP's bands ARE a formula since e95's vwapAnchorDev; the decline is the
+    # regression channel's alone
+    ("a formula here HOLDS them", "VWAP bands are built"),
+    ("vwapAnchorDev(p, a, volume)", "VWAP bands: the deviation since the same anchor"),
+    ("a is sessionfirst for a session VWAP", "VWAP bands: the session anchor"),
     ('"More than X" and "above X" are STRICT (>); "at least X" and "X or more" are >=', "the boundary"),
     ('"Volume above average" with no length named is volume above its 50-bar simple average', "the house average"),
     ("MARK EVERY BAR the condition is true on", "no unasked first-in-N"),
