@@ -19,6 +19,7 @@ import { ordinalChart, chartsNamedBy, relativeChart, selectedChart, chartRefOf, 
 import { CLICK_ACT_NP } from './clickRef'
 import { chartsLandedOn } from './chartLanding'
 import { tickerChanged, namedTickers } from './chartRail'
+import { planOps, collectTargets } from './executor'
 
 const INERT = /\b(?:fine|alone|already|leave|leaving|left alone|can stay|stays?|stay put|untouched|as (?:it|they) (?:is|are)|don'?t|do not|doesn'?t|not|never|ignore|skip|keep)\b/i
 const CLAUSES = /[,;.!?]|\b(?:and then|but|then|while|also|plus|although|though)\b/i
@@ -1012,6 +1013,39 @@ function blankAnchorRel(text, list) {
   for (const r of list) s = s.slice(0, r.index) + ' '.repeat(r.end - r.index) + s.slice(r.end)
   return s
 }
+// (AUDIT-1, 12-02) a ticker set aside from a SET OF CHARTS by the exclusion cue right before it ("change every chart but NVDA to
+// AAPL"): the existing readers only — XO_PREFIX (the exclusion cues; its "<set> but" form carries the set itself), and a chart set
+// ending right before the cue (EVERY_Q, or a determiner + XO_NOUN: "the charts", "all my charts"). No new cue or noun list.
+const chartSetEnds = (before) => new RegExp(`(?:${EVERY_Q.source}|\\b${XO_DET}${XO_NOUN})\\s*$`, 'i').test(before)
+function setExcepted(words, sym) {
+  const s = String(words || '')
+  const t = String(sym || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (!t) return false
+  const obj = new RegExp(String.raw`^${XO_DET}?\$?${t}(?![A-Za-z0-9])`, 'i')
+  // (a bare "but" right after any chart set is XO_PREFIX's own "<set> but" form, for every set chartSetEnds reads)
+  return [...s.matchAll(XO_PREFIX), ...s.matchAll(/\bbut\s+/gi)].some(m => obj.test(s.slice(m.index + m[0].length))
+    && ((/\bbut\s+$/i.test(m[0]) && m[0].trim().toLowerCase() !== 'but') || chartSetEnds(s.slice(0, m.index))))
+}
+// (AUDIT-1, 12-02) an exclusion whose SET is not charts ("every timeframe except the daily", "all indicators except RSI") excludes no
+// chart. Read only for the ONE-chart gate (withoutExcludedCharts): a board of two or more keeps every reader as master has it.
+// The set: the quantifier phrase right before an XO_PREFIX cue; its head noun not a chart noun (XO_NOUN less "panes") → the cue blanked.
+// (a chart set — EVERY_Q / determiner + XO_NOUN, "all of them" — is never a non-chart set; a PANE set is not charts)
+const nonChartSetHead = (before) => {
+  const head = (new RegExp(String.raw`\b(?:all|every|each|any)\s+${XO_DET}?(?:\w+\s+)?([a-z]+)\s*$`, 'i').exec(before) || [])[1] || null
+  return head && (/^panes?$/i.test(head) || !chartSetEnds(before)) ? head : null
+}
+function withoutNonChartSetCues(text) {
+  const s = String(text || '')
+  let out = s
+  for (const m of s.matchAll(XO_PREFIX)) {
+    const head = nonChartSetHead(s.slice(0, m.index))
+    if (head && !new RegExp(`^(?!panes?$)${XO_NOUN}$`, 'i').test(head)) out = out.slice(0, m.index) + ' '.repeat(m[0].length) + out.slice(m.index + m[0].length)
+  }
+  return out
+}
+/** excludedCharts as the gates read it (withoutExcludedCharts; the ledger's set grounding): on a ONE-chart board, an exclusion over
+ *  a set that is not charts excludes no chart (withoutNonChartSetCues). */
+export const gateExcludedCharts = (text, charts = [], sel = null, opts = {}) => excludedCharts(charts.length === 1 ? withoutNonChartSetCues(text) : text, charts, sel, opts)
 /** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click). */
 export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the one left of AAPL") is read whole, first, and blanked for every
@@ -1034,7 +1068,10 @@ export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
   const namedSyms = namedTickers(textA, [...shownSyms])
   // (pl-exclhole2) an indicator's abbreviation is no NEW symbol: "add RSI to every chart instead of SPY" changes no ticker
   const fresh = namedSyms.filter(t => !shownSyms.has(t) && !XO_INDICATOR_ABBR.test(t)), onBoard = namedSyms.filter(t => shownSyms.has(t))
-  const changed = (sym) => !!sym && (tickerChanged(textA, sym, fresh) || tickerChanged(textA, sym, onBoard, { tight: true }))
+  // (AUDIT-1, 12-02) …except a ticker that is the direct object of an exclusion cue right after a SET of charts: "change every chart
+  // but NVDA to AAPL", "all charts except NVDA to AAPL", "the charts other than NVDA to AAPL" — the "to AAPL" is the set's change,
+  // and NVDA is the chart set aside (it read as "NVDA to AAPL": the excluded chart re-symboled)
+  const changed = (sym) => !!sym && !setExcepted(textA, sym) && (tickerChanged(textA, sym, fresh) || tickerChanged(textA, sym, onBoard, { tight: true }))
   const changedIn = (phrase) => namedTickers(phrase, [...shownSyms]).some(t => shownSyms.has(t) && changed(t))
   // ⛔ (pl-exclhole, AUDIT 11-23 T2) EXCLUSION OBJECTS, read first: every exclusion cue's object — a description by timeframe,
   // chart type, size or ticker, a position, and any LIST of them (commas, "and", "or", "&") — is placed exactly, or the exclusion
@@ -2241,7 +2278,8 @@ export function everyExceptNothing(text, charts = [], sel = null, opts = {}) {
 export function nothingLeftText(v, n) {
   const why = v?.why?.kind === 'timeframe' ? `Every chart here is on ${v.why.word}`
     : v?.why?.kind === 'ticker' ? `Every chart here shows ${v.why.word}`
-      : `The charts you asked me to leave alone are all ${n} charts here`
+      : n === 1 ? 'The chart you asked me to leave alone is the only chart here'
+        : `The charts you asked me to leave alone are all ${n} charts here`
   return `${why}, so that leaves nothing to change. Nothing has changed.`
 }
 
@@ -2251,20 +2289,37 @@ export function nothingLeftText(v, n) {
  */
 export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapability, subject = null }) {
   const charts = host?.charts?.list?.() || []
-  if (charts.length < 2 || !Array.isArray(ops) || !ops.length) return { ops, dropped: 0 }
+  // (AUDIT-1, 12-02) a ONE-chart board too: "all charts except NVDA" with NVDA the only chart excludes every chart there is — the
+  // gate used to start at two charts, so a plan writing that chart ran (apply) or was carded (propose), in every op family
+  if (!charts.length || !Array.isArray(ops) || !ops.length) return { ops, dropped: 0 }
   const sel = selectedChart(host)
-  const ex = new Set()
-  for (const t of new Set((texts || []).filter(x => typeof x === 'string' && x.trim()))) {
-    for (const r of excludedCharts(t, charts, sel, { subject })) ex.add(r)
-    for (const r of spatialConstraints(t, charts, sel, { subject }).excluded) ex.add(r)
+  const words = [...new Set((texts || []).filter(x => typeof x === 'string' && x.trim()))]
+  // the charts the words exclude on a board (each text read on its own)
+  const excludedOn = (board) => {
+    const ex = new Set()
+    for (const t0 of words) {
+      // (one chart: an exclusion over a set that is NOT charts — "every timeframe except the daily" — excludes no chart)
+      for (const r of gateExcludedCharts(t0, board, sel, { subject })) ex.add(r)
+      for (const r of spatialConstraints(board.length === 1 ? withoutNonChartSetCues(t0) : t0, board, sel, { subject }).excluded) ex.add(r)
+    }
+    ex.delete(UNPLACED)
+    return ex
   }
-  ex.delete(UNPLACED)
-  if (!ex.size) return { ops, dropped: 0 }
+  // (AUDIT-1, 12-02) the board AT EACH OP: an exclusion that describes a chart ("every chart except the daily one") is read
+  // against the board as it stands when that op runs — the plan's own earlier chart changes applied (each capability's pure
+  // `apply` on its chart snapshot). "make it daily, then switch every chart except the daily one to bars" on a weekly chart:
+  // the bars op meets a DAILY chart, excluded (read on the board before the plan, it was not)
+  const board = new Map(charts.map(c => [c.ref, c]))
+  const ex = excludedOn(charts)
+  const seen = new Set(ex)
+  // an exclusion cue anywhere in the words: a change that cannot be read leaves its chart POSSIBLY excluded
+  const cued = ex.size > 0 || words.some(t => new RegExp(XO_PREFIX.source, 'i').test(t))
   let dropped = 0
   const keep = []
   for (const o of ops) {
     const cap = getCapability(o?.action)
     const kind = cap ? getTargetKind(cap.target) : null
+    let drop = false
     if (kind && !cap.query) {
       const snap = (kind.list(host) || []).find(s => s.ref === o.target)
       // ⛔ EVERY chart the change lands on, not only the one its snapshot names: a drawing shows on every chart of its symbol,
@@ -2272,19 +2327,46 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
       // changes the top-right chart through the chart it is linked to / shares drawings with
       const landed = snap ? chartsLandedOn(cap, kind, snap, charts) : null
       // ⛔ fail closed: a landing that cannot be read (chartLanding `unknown`) is never assumed to miss the excluded chart
-      if (landed && (landed.unknown || [...landed].some(r => ex.has(r)))) { dropped++; continue }
+      if (landed && ex.size && (landed.unknown || [...landed].some(r => ex.has(r)))) drop = true
     }
     // (AUDIT, #988 GO) a change that lands on charts named in its ARGS — an indicator Save's `addTo`, run later as follow-ups
     // that never pass through execute — loses the excluded ones too
-    if (Array.isArray(o?.args?.addTo) && o.args.addTo.some(r => ex.has(String(r).replace(/^[a-z]+:/i, '')))) {
+    if (!drop && Array.isArray(o?.args?.addTo) && o.args.addTo.some(r => ex.has(String(r).replace(/^[a-z]+:/i, '')))) {
       const addTo = o.args.addTo.filter(r => !ex.has(String(r).replace(/^[a-z]+:/i, '')))
       dropped += o.args.addTo.length - addTo.length
       keep.push({ ...o, args: { ...o.args, addTo } })
       continue
     }
+    if (drop) { dropped++; continue }
     keep.push(o)
+    // the board the NEXT op meets. A chart op is planned exactly as the executor plans it (executor.planOps: the kind's
+    // stateOf, its read-only env — target / peer / resourcesInPlan — every check), over this chart's kept ops so far; any other
+    // BOARD op whose args name a chart's widget (a resize: "the big one") cannot be read that way. ⛔ FAIL CLOSED: when the words
+    // carry an exclusion cue and that change cannot be read (a throw; a board op), the chart is POSSIBLY excluded for every later op
+    // (dropped: asked). A plan the executor refuses runs nothing: the board is unchanged
+    const chartOp = cap?.target === 'chart'
+    const mine = charts.filter(c => (chartOp && c.ref === o.target) || (cap?.target === 'board' && Object.values(o.args || {}).some(v => v != null && v !== '' && (v === c.widgetId || v === c.ref))))
+    for (const c of mine) {
+      let next = null
+      if (chartOp) {
+        try {
+          const r = planOps(collectTargets(host, ['chart']), keep.filter(k => k.target === c.ref && getCapability(k.action)?.target === 'chart'))
+          if (!r?.ok) continue
+          next = r.plans.find(pl => pl.ref === c.ref)?.after || null
+        } catch { next = null }
+      }
+      if (next) {
+        const was = board.get(c.ref)
+        board.set(c.ref, { ...was, ...next })
+        // only a chart THIS plan changed can newly match the words' description (it became the excluded one); every other
+        // reading of the changed board is the board's own, as before. A chart excluded at an earlier step stays excluded
+        for (const r of excludedOn([...board.values()])) if (board.get(r) !== charts.find(x => x.ref === r)) { ex.add(r); seen.add(r) }
+      } else if (cued) { ex.add(c.ref); seen.add(c.ref) }
+    }
   }
-  return { ops: dropped ? keep : ops, dropped }
+  // the words exclude EVERY chart on the board: nothing is left for any chart-backed change (the caller says so plainly)
+  const nothingLeft = charts.every(c => seen.has(c.ref))
+  return dropped ? { ops: keep, dropped, nothingLeft } : { ops, dropped }
 }
 
 /**
