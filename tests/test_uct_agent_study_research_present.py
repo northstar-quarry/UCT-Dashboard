@@ -1,0 +1,195 @@
+"""Professional study answers (owner live test 2026-12-03): a study answer is quantitative research, not a raw query dump.
+
+Families, each general (never this prompt's words):
+  * FORMAT: every shown cell is formatted by its declared measure type (percent, percentage points, count, ratio,
+    price, z-score, date), never a raw float; every column has a human label from ONE label source (display.py).
+  * SUMMARY: a deterministic, server-side block per outcome column (each field x each horizon): N, mean, median,
+    % positive, the middle half, the lowest and highest with their dates. Computed by code, never by a model.
+  * INTERPRETATION: plain-language lines grounded ONLY in the computed summary (a guard drops any line with a number
+    the summary does not hold), with sample-size caveats.
+  * PROXIES: a series that stands in for what the member named (SPY for the S&P 500) is DECLARED in the catalog and
+    disclosed in the answer.
+  * WINDOW: the events' count and first / last dates, stated.
+All data here is the series fixtures' made-up data; no real market value is used or printed.
+"""
+from __future__ import annotations
+
+import re
+import statistics
+
+import pytest
+
+from api.services.uct_agent.study import catalog, present
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+from tests.test_uct_agent_study_examples import _ask, _cal, _breadth_rows  # noqa: F401
+from tests.test_uct_agent_study_series import SPY_DAY, world  # noqa: F401 — fixture used by name
+
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
+FIELDS = ["pct_above_50sma", "net_new_high_low"]
+OWNER = {"v": 1, "nodes": [
+    {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
+    {"id": "n2", "op": "forward", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": FIELDS}, "at": "$n1"},
+     "args": {"horizons": [{"sessions": 20}, {"sessions": 5}], "kind": "change", "entry": "event_close"}},
+    {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "pct_above_50sma.20s"}}],
+    "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}
+
+#: a raw float artifact: three or more decimals, or an exponent
+RAW_FLOAT = re.compile(r"\d\.\d{3,}|\de[+-]?\d")
+#: an internal key: snake_case or a horizon code such as `.20s`
+INTERNAL = re.compile(r"[a-z]+_[a-z0-9_]+|\.\d+[sdm]\b")
+NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _research(monkeypatch, plan=OWNER, turn="t-rp"):
+    out, tables, _s = _ask(monkeypatch, plan, turn)
+    ans = out["data"]["answer"]
+    assert "research" in ans, sorted(ans)
+    return ans, ans["research"], tables
+
+
+def _strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _strings(v)
+
+
+# ── SUMMARY ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_summary_block_per_field_and_horizon_computed_server_side(world, monkeypatch):
+    ans, r, tables = _research(monkeypatch)
+    s = r["summary"]
+    keys = [c["key"] for c in s["columns"]]
+    assert keys == ["measure", "n", "positive", "median", "mean", "middle", "low", "high"]
+    assert all(c["label"] and not INTERNAL.search(c["label"]) for c in s["columns"])
+    assert len(s["rows"]) == len(FIELDS) * 2                     # each field x each horizon
+    # independent: the 20-session change of % above 50-day MA after each event, from the fixture's own generator
+    fwd = tables["n2"]
+    vals = [row["pct_above_50sma.20s"] for row in fwd.rows if row["pct_above_50sma.20s"] is not None]
+    row = s["rows"][0]
+    assert "50-Day MA" in row["measure"] and "20 sessions" in row["measure"]
+    assert row["n"] == str(len(vals))
+    pos = sum(1 for v in vals if v > 0)
+    assert row["positive"].startswith(f"{pos / len(vals) * 100:.0f}%")
+    assert row["median"] == f"{statistics.median(vals):+.2f} pp"     # a percent field's change is percentage points
+    assert row["mean"] == f"{statistics.fmean(vals):+.2f} pp"
+    assert re.search(r"\(\w{3} \d{1,2}, \d{4}\)$", row["low"]) and re.search(r"\(\w{3} \d{1,2}, \d{4}\)$", row["high"])
+    # a count field's change is a signed count, never a percent
+    cnt = next(x for x in s["rows"] if "Highs-Lows" in x["measure"])
+    assert not cnt["median"].endswith(("%", "pp"))
+    for text in _strings(s):
+        assert not RAW_FLOAT.search(text), text
+
+
+def test_window_and_proxy_are_disclosed(world, monkeypatch):
+    _ans, r, tables = _research(monkeypatch, turn="t-rp-w")
+    dates = [row["date"] for row in tables["n1"].rows]
+    w = r["window"]
+    assert w["events"] == len(dates) and w["first"] == dates[0] and w["last"] == dates[-1]
+    assert str(len(dates)) in w["text"] and dates[0][:4] in w["text"] and dates[-1][:4] in w["text"]
+    assert not re.search(r"\d{4}-\d{2}-\d{2}", w["text"])          # readable dates, not ISO keys
+    assert any("SPY" in p and "S&P 500" in p for p in r["proxies"]), r["proxies"]
+
+
+def test_proxies_are_declared_in_the_catalog_not_per_prompt():
+    assert catalog.proxy_of("price.daily", {"symbol": "SPY"})["stands_for"].endswith("S&P 500 index")
+    assert catalog.proxy_of("price.daily", {"symbol": "QQQ"}) is not None
+    assert catalog.proxy_of("price.daily", {"symbol": "AAPL"}) is None
+    assert catalog.proxy_of("breadth.daily", {"universe": "us"}) is None
+    plan = {"nodes": [{"id": "n1", "op": "read", "in": {"s": {"ds": "price.daily", "key": {"symbol": "QQQ"}, "field": "close"}}}]}
+    lines = present.proxy_lines(plan)
+    assert len(lines) == 1 and "QQQ" in lines[0] and "Nasdaq-100" in lines[0]
+    assert present.proxy_lines({"nodes": [{"id": "n1", "op": "read", "in": {"s": {"ds": "price.daily", "key": {"symbol": "AAPL"}, "field": "close"}}}]}) == []
+
+
+# ── INTERPRETATION ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_interpretation_answers_from_the_summary_only(world, monkeypatch):
+    _ans, r, _t = _research(monkeypatch, turn="t-rp-i")
+    lines = r["interpretation"]
+    assert lines and any("20 sessions" in x for x in lines)
+    allowed = set()
+    for text in list(_strings(r["summary"])) + [r["window"]["text"]]:
+        allowed |= {t.replace(",", "") for t in NUM.findall(text)}
+    for x in lines:
+        for t in NUM.findall(x):
+            assert t.replace(",", "") in allowed, (t, x)
+        assert not INTERNAL.search(x), x
+
+
+def test_grounding_guard_drops_a_line_with_an_invented_number():
+    from api.services.uct_agent.study import display as D
+    kept = D.grounded(["Rose in 7 of 10 cases (70%).", "It will rise 12.5% next month."], ["7", "10", "70%"])
+    assert kept == ["Rose in 7 of 10 cases (70%)."]
+
+
+def test_small_sample_caveat(world, monkeypatch):
+    plan = {**OWNER, "nodes": [{**OWNER["nodes"][0], "args": {**OWNER["nodes"][0]["args"], "last": 4}}] + OWNER["nodes"][1:]}
+    _ans, r, _t = _research(monkeypatch, plan, turn="t-rp-s")
+    assert any("sample" in c.lower() for c in r["caveats"]), r["caveats"]
+
+
+# ── FORMAT + LABELS: every shown table ─────────────────────────────────────────────────────────────────────────
+
+def test_shown_tables_are_labelled_and_formatted(world, monkeypatch):
+    ans, _r, _t = _research(monkeypatch, turn="t-rp-f")
+    for page in ans["tables"]:
+        assert page["cells"] and len(page["cells"]) == len(page["rows"])
+        for c in page["columns"]:
+            assert c["label"] and not INTERNAL.search(c["label"]), c
+        for row in page["cells"]:
+            assert len(row) == len(page["columns"])
+            for cell in row:
+                assert isinstance(cell, str) and not RAW_FLOAT.search(cell), cell
+                assert not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cell), cell
+    # the stats table names the measure by its label, never its key
+    st = ans["tables"][1]
+    ci = [c["key"] for c in st["columns"]].index("column")
+    assert all("." not in row[ci] and "_" not in row[ci] for row in st["cells"])
+    # the member text names the measure by label too
+    assert not any(INTERNAL.search(x) for x in ans["text"]), ans["text"]
+
+
+def test_format_by_measure_type():
+    from api.services.uct_agent.study import display as D
+    assert D.fmt(1.23456, "percent", signed=True) == "+1.23%"
+    assert D.fmt(-0.3333333, "pp", signed=True) == "-0.33 pp"
+    assert D.fmt(1234.0, "count") == "1,234"
+    assert D.fmt(12.0, "count", signed=True) == "+12"
+    assert D.fmt(1.23456, "ratio") == "1.23"
+    assert D.fmt(4321.987, "price") == "4,321.99"
+    assert D.fmt(-1.9876, "zscore") == "-1.99"
+    assert D.fmt(None, "percent") == "—"
+    assert D.fmt_date("2020-03-09") == "Mar 9, 2020"
+    assert D.fmt_kind({"type": "percent", "unit": "percent_change"}) == "percent"
+    assert D.fmt_kind({"type": "number", "measure": "change", "of_unit": "percent"}) == "pp"
+    assert D.fmt_kind({"type": "number", "measure": "change", "of_unit": "count"}) == "count"
+    assert D.fmt_kind({"type": "number", "unit": "price_units"}) == "price"
+    assert D.fmt_kind({"type": "date"}) == "date"
+
+
+def test_one_label_source():
+    from api.services.uct_agent.study import display as D
+    assert D.label({"key": "lvl.20s", "measure": "change", "of_label": "% of Stocks Above 50-Day MA",
+                    "horizon": "20 sessions", "direction": "after"}) == "% of Stocks Above 50-Day MA: change over the next 20 sessions"
+    assert D.label({"key": "entry"}) == "Entry date"
+    assert D.label({"key": "hit_rate"}) == "Hit rate"
+    assert D.label({"key": "some_new_field"}) == "Some new field"          # never the raw key
+    assert D.label({"key": "day_pct", "label": "one-day change, close vs the previous close (%)"}).startswith("One-day")
+
+
+def test_nothing_new_reaches_the_model(world, monkeypatch):
+    """The model-bound handle is unchanged: {type} at `none` (breadth / price sources), never a label, cell or summary."""
+    out, _t, _s = _ask(monkeypatch, OWNER, "t-rp-m")
+    from api.services.uct_agent.study.store import STORE
+    for n in out["data"]["nodes"]:
+        h = n["handle"]
+        assert set(h) - {"isolated"} == {"type", "ref", "columns", "rowCount", "digest", "level"}
+        assert all(set(c) - {"isolated"} <= {"key", "type", "unit"} for c in h["columns"])
+        assert STORE.describe(7, h["ref"], for_model=True) == {"type": h["type"]}
+    assert out["isolated"] is True
