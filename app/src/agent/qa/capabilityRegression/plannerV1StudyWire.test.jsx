@@ -24,7 +24,8 @@ registerBuiltins()
 
 pinClock()                   // one fixed instant (testing/clock.js): the market clock never depends on when CI runs
 
-const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+// study.openCharts: research-to-execution's OWN server gate (study.js EXEC_KIND, default off), armed here with the study kinds
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve', 'study.openCharts']
 const ARMED = { stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true }
 const { study: _s, ...UNARMED } = ARMED                       // every other key the same: only the gate reads off
 const STUDY = ['study.catalog', 'study.run', 'study.openCharts']   // registration order (research-to-execution adds openCharts)

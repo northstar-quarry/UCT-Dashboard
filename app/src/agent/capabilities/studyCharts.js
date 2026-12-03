@@ -8,8 +8,9 @@
 // builder. `symbol` (optional) keeps only that symbol's rows; one the result does not hold is REFUSED, never charted.
 //
 // Its own module, apart from ./study.js: a module that reads an isolated kind may register only local-only capabilities
-// (qa/modelIsolation.test.jsx), and this one is a write. Registered only by study.js's registerStudyCapabilities (the
-// armed-admin `study` gate), so the manifest of every other caller is unchanged.
+// (qa/modelIsolation.test.jsx), and this one is a write. Registered only by study.js's registerStudyCapabilities, and only while
+// research-to-execution's OWN server gate is on (study.js EXEC_KIND in /config data_kinds, default off) as well as the
+// armed-admin `study` gate, so the manifest of every other caller (an armed read-only study too) is unchanged.
 import { registerCapability, isRef } from '../capabilities'
 import { CHART_TIMEFRAMES } from './chart'
 import { MAX_CHARTS_PER_REQUEST, chartRoomProblem } from './workspace'
@@ -42,12 +43,14 @@ export function rowsToChart(rows, symbol) {
   return { rows: out }
 }
 
-export function registerStudyCharts() {
+/** Registered by study.js ONLY while research-to-execution is served (its own server gate, study.js EXEC_KIND);
+ *  `isArmed` (study.js studyExecArmed) is re-read at request time, so a gate switched off later offers it nowhere. */
+export function registerStudyCharts(isArmed = () => false) {
   return registerCapability({
     name: 'study.openCharts',           // a LITERAL: the capability census reads it
     target: 'workspace',
     surfaces: ['charts'],
-    available: (ctx) => ctx.surface === 'charts',
+    available: (ctx) => ctx.surface === 'charts' && isArmed() === true,
     summary: "Open one NEW chart per row of a study's result, each on that row's symbol and scrolled to that row's date (e.g. each time an event happened). Existing widgets are never changed.",
     hints: 'target = the ref of the workspace entry. rows = {from, top}: from = the "as" you gave a study.run (in this request or earlier; "lastStudy" = the last study run here), '
       + `top = how many of its rows, in its order (at most ${MAX_CHARTS_PER_REQUEST}). symbol = only that symbol's rows (null = every row). `

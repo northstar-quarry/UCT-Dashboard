@@ -16,7 +16,8 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 import AgentPanel from './AgentPanel'
 registerBuiltins()
 
-const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+// study.openCharts: research-to-execution's OWN server gate (study.js EXEC_KIND, default off), armed here with the study kinds
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve', 'study.openCharts']
 const MEMBER_ONLY = '987654.32'
 const REF = 'rs:t_e2e:n1'
 

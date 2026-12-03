@@ -23,6 +23,11 @@ import { registerStudyCharts } from './studyCharts'
 
 export const CATALOG_KIND = 'catalog.describe'
 export const RUN_KIND = 'study.run'
+//: ⛔ research-to-execution's OWN server gate (reviewer, 12-03): study results feed chart / list WRITES (study.openCharts, and
+//: every {from: <study>} reference: widget.addCharts, watchlist.add, …) only while the server ALSO lists this name in
+//: UCT_AGENT_DATA_KINDS (/api/agent/config data_kinds: the kind allowlist every server-gated capability is registered from).
+//: Default OFF: an armed read-only study (catalog / run / explain) never arms a write by itself.
+export const EXEC_KIND = 'study.openCharts'
 const MAX_TABLE_ROWS = 50
 
 export function studyServed() {
@@ -38,6 +43,18 @@ export function studyServed() {
  */
 export function studyArmed() {
   try { return studyServed() === true } catch { return false }
+}
+
+/** Research-to-execution served: study served AND the server lists EXEC_KIND (its own, default-off gate). */
+export function studyExecServed() {
+  if (!studyServed()) return false
+  const kinds = agentClient.serverDataKinds()
+  return Array.isArray(kinds) && kinds.includes(EXEC_KIND)
+}
+/** The research-to-execution gate, read at REQUEST time (as studyArmed): false on any error. It gates study.openCharts'
+ *  registration and the kept-result SOURCE FAMILY (studyResults.js: lookup, available, resolve, hasStudyResult). */
+export function studyExecArmed() {
+  try { return studyExecServed() === true } catch { return false }
 }
 
 // the `study` domain's gate (capabilities.js registerDomainGate): study.* REGISTERED and armed. While it reads true, a
@@ -101,38 +118,59 @@ export async function answerStudy(args) {
 const MAX_PLAN_TEXT = 8000
 
 let registered = false
+let execOn = false                      // the form registered: research-to-execution on (EXEC_KIND served) or off
 let unregister = []
-/** Idempotent; registers nothing unless /config says `study: true` and both kinds are served. */
-export function registerStudyCapabilities() {
-  if (registered || !studyServed()) return false
-  registered = true
-  unregister = [
-    registerStudyCatalog(),
-    registerCapability({
-      name: 'study.run',                // a LITERAL: the server's local-only mirror rail reads it
-      surfaces: ['charts', 'terminal'],
-      target: 'market', query: true,
-      localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
-      summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
-      hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures. '
+const RUN_HINTS = 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures.'
+/** study.run. Research-to-execution OFF: exactly the read-only form (no `as`, nothing kept to reference). ON: `as` names
+ *  the kept result later ops reference ({from: <as>, top}), and the hints say what it feeds. */
+function studyRunCapability(exec) {
+  const base = {
+    name: 'study.run',                  // a LITERAL: the server's local-only mirror rail reads it
+    surfaces: ['charts', 'terminal'],
+    target: 'market', query: true,
+    localOnly: true,                    // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
+    summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
+    answer: (_snap, args) => answerStudy(args),
+  }
+  if (!exec) return { ...base, hints: RUN_HINTS, args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false } }
+  return {
+    ...base,
+    hints: RUN_HINTS + ' '
         + 'as = a short name (letters, digits, _ -) for this study’s result when a later op — in this request or a later one — uses it, else null. '
         + 'Its result then feeds: widget.addCharts / watchlist.add symbols = {"from": <as>, "top": N} (its symbols, in its order); '
         + `study.openCharts rows = {"from": <as>, "top": N} (a chart per row, at that row's date). "${LAST}" = the last study run here. `
         + 'You never see its values: never type a symbol or date from it — the reference carries them, and only what the result holds.',
-      args: { type: 'object', properties: { plan: { type: 'string' }, as: { type: ['string', 'null'] } }, required: ['plan', 'as'], additionalProperties: false },
-      absentAsNull: ['as'],
-      // research-to-execution (compose.keptAnswers): ANSWERED when proposed; later ops reference what it kept by `as`
-      keeps: [SYMBOLS, STUDY_ROWS],
-      answer: (_snap, args) => answerStudy(args),
-    }),
-    registerStudyCharts(),
-    registerStudyResults(studyArmed),
+    args: { type: 'object', properties: { plan: { type: 'string' }, as: { type: ['string', 'null'] } }, required: ['plan', 'as'], additionalProperties: false },
+    absentAsNull: ['as'],
+    // research-to-execution (compose.keptAnswers): ANSWERED when proposed; later ops reference what it kept by `as`
+    keeps: [SYMBOLS, STUDY_ROWS],
+  }
+}
+
+/** Registers nothing unless /config says `study: true` and both kinds are served. Idempotent per form: called again
+ *  after a /config load whose EXEC_KIND differs, it re-registers study.* in the other form (openCharts in or out). */
+export function registerStudyCapabilities() {
+  if (!studyServed()) return false
+  const exec = studyExecServed()
+  if (registered && exec === execOn) return false
+  unregisterStudy()
+  registered = true
+  execOn = exec
+  unregister = [
+    registerStudyCatalog(),
+    registerCapability(studyRunCapability(exec)),
+    // ⛔ the chart WRITE exists only while research-to-execution is served (EXEC_KIND); its `available` re-reads the gate
+    ...(exec ? [registerStudyCharts(studyExecArmed)] : []),
+    // the kept-result source family: registered always, answering NOTHING unless the research-to-execution gate is on
+    registerStudyResults(studyExecArmed),
   ]
   return true
 }
 
-export function _unregisterStudyForTest() {
+function unregisterStudy() {
   for (const u of unregister) { try { u() } catch { /* ignore */ } }
   unregister = []
   registered = false
+  execOn = false
 }
+export function _unregisterStudyForTest() { unregisterStudy() }

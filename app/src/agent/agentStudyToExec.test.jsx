@@ -37,7 +37,8 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 import AgentPanel from './AgentPanel'
 registerBuiltins()
 
-const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+// study.openCharts: research-to-execution's OWN server gate (study.js EXEC_KIND, default off), armed here with the study kinds
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve', 'study.openCharts']
 const ARMED = { stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true }
 const { study: _s, ...UNARMED } = ARMED
 const DAY = 86400000

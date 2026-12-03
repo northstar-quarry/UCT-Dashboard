@@ -99,13 +99,12 @@ describe('(b) an armed study surface is never shadowed by a fixed "not available
     await say(B)
     await waitFor(() => expect(turns.length).toBe(1), { timeout: 8000 })
     const names = turns[0].capabilities.map(c => c.name)
-    // (merge of #3779: research-to-execution's study.openCharts registers with the study kinds and is appended after study.run)
-    expect(names.slice(-3), 'study.* appended to the request').toEqual(['study.catalog', 'study.run', 'study.openCharts'])
+    expect(names.slice(-2), 'study.* appended to the request').toEqual(['study.catalog', 'study.run'])
     // the request a message routing EVERY group would send (the whole pool + study.* appended), not only this routing: any
     // capability's text in it that says a study is not available shadows study.run
     const { pool, extras } = plannerV1Manifest(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true }), { armed: studyArmed() })
     const whole = withOutsideBudget({ manifest: pool, routing: null }, extras, Infinity).manifest
-    expect(whole.slice(-3).map(c => c.name)).toEqual(['study.catalog', 'study.run', 'study.openCharts'])
+    expect(whole.slice(-2).map(c => c.name)).toEqual(['study.catalog', 'study.run'])
     const shadows = whole.filter(c => !c.name.startsWith('study.'))
       .filter(c => { const t = `${c.summary} ${c.hints || ''}`; return ABOUT_STUDIES.test(t) && /\bnot available\b/i.test(t) })
     expect(shadows.map(c => c.name), 'actions whose text declares a study unavailable while study.run is armed').toEqual([])

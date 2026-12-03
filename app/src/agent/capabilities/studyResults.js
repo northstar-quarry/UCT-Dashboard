@@ -10,8 +10,10 @@
 // A reference can only ever yield what is IN the kept result (its `symbol` / `date` identity keys, policy.ROW_KEYS): the
 // model writes no symbol and no date, so none can be invented. Nothing here is ever sent anywhere: no request reads it.
 //
-// DARK: the family answers nothing unless the armed-admin gate is on (`armed`, capabilities/study.js studyArmed) — an
-// unarmed caller's reference to a study result is refused as "isn't a result I can use here" (compose.checkRefs).
+// DARK: the family answers nothing unless research-to-execution's OWN server gate is on (`armed`, capabilities/study.js
+// studyExecArmed: the armed-admin study gate AND study.EXEC_KIND in /config data_kinds, default off) — lookup, available,
+// resolve and hasStudyResult all read it, so a reference to a study result is refused as "isn't a result I can use here"
+// (compose.checkRefs) while it is off, even for an admin whose read-only studies are armed.
 import { SYMBOLS, registerOutputSourceFamily } from '../capabilities'
 
 export const STUDY_ROWS = 'studyRows'

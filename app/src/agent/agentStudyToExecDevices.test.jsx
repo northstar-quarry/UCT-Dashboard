@@ -84,7 +84,8 @@ import { _clearStudyResultsForTest } from './capabilities/studyResults'
 import { _resetStudyProvenanceForTest } from './studyProvenance'
 import { _resetStudyLedgerForTest } from './studyLedger'
 
-const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+// study.openCharts: research-to-execution's OWN server gate (study.js EXEC_KIND, default off), armed here with the study kinds
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve', 'study.openCharts']
 const CFG = { stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true }
 const iso = (o) => ({ ...o, isolated: true })
 const DROPS = ['2004-05-10', '2006-06-13']
