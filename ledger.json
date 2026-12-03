@@ -33445,6 +33445,76 @@
     "POWL",
     "UNFI"
    ]
+  },
+  {
+   "id": "cloud/47048520910-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T06:17:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MPB",
+    "CADL",
+    "GYRE",
+    "CV",
+    "DIN",
+    "CF",
+    "RBCAA",
+    "HLMN",
+    "PRE",
+    "CHI",
+    "MTLS",
+    "MBVI",
+    "CWEN"
+   ],
+   "reused": [
+    "MPB",
+    "CADL",
+    "GYRE",
+    "CV",
+    "DIN",
+    "CF",
+    "RBCAA",
+    "HLMN",
+    "PRE",
+    "CHI",
+    "MTLS",
+    "MBVI",
+    "CWEN"
+   ]
+  },
+  {
+   "id": "cloud/47048520910-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T06:17:06+00:00",
+   "source": "cloud",
+   "tickers": [
+    "INCY",
+    "RMBS",
+    "WRN",
+    "BWMX",
+    "NJR",
+    "DOW",
+    "REG",
+    "FRO",
+    "ONIT",
+    "PRMB",
+    "CARR",
+    "TDUP",
+    "AMG"
+   ],
+   "reused": [
+    "INCY",
+    "RMBS",
+    "WRN",
+    "BWMX",
+    "NJR",
+    "DOW",
+    "REG",
+    "FRO",
+    "ONIT",
+    "PRMB",
+    "CARR",
+    "TDUP",
+    "AMG"
+   ]
   }
  ]
 }
