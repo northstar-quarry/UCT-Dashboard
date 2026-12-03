@@ -33235,6 +33235,76 @@
     "OLN",
     "BEKE"
    ]
+  },
+  {
+   "id": "cloud/47041528395-1/ACT-score-owner-tfpin-ab",
+   "at": "2026-12-03T05:22:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TRON",
+    "YSS",
+    "TACO",
+    "LADR",
+    "INFY",
+    "LDOS",
+    "ADBE",
+    "CNMD",
+    "SOFI",
+    "VMD",
+    "YMM",
+    "NVR",
+    "COSO"
+   ],
+   "reused": [
+    "TRON",
+    "YSS",
+    "TACO",
+    "LADR",
+    "INFY",
+    "LDOS",
+    "ADBE",
+    "CNMD",
+    "SOFI",
+    "VMD",
+    "YMM",
+    "NVR",
+    "COSO"
+   ]
+  },
+  {
+   "id": "cloud/47041528395-1/ACT-score-owner-tfpin2-ab",
+   "at": "2026-12-03T05:22:47+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FBIN",
+    "MTD",
+    "LGN",
+    "FHI",
+    "SDRL",
+    "JANX",
+    "TGT",
+    "SMR",
+    "TV",
+    "DKS",
+    "VFC",
+    "HLF",
+    "PSEC"
+   ],
+   "reused": [
+    "FBIN",
+    "MTD",
+    "LGN",
+    "FHI",
+    "SDRL",
+    "JANX",
+    "TGT",
+    "SMR",
+    "TV",
+    "DKS",
+    "VFC",
+    "HLF",
+    "PSEC"
+   ]
   }
  ]
 }
