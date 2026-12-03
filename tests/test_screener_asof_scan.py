@@ -300,3 +300,16 @@ def test_a9_levels_are_as_traded_that_day():
     assert row["price"] == pytest.approx(1200.0)
     assert row["avg_volume_30d"] == pytest.approx(40_000_000.0)
     assert row["dollar_vol_30d"] == 4.8e10 and row["adr_pct"] == 3.0  # price × shares and percents unchanged
+
+
+def test_a9c_every_dollar_level_in_a_row_is_converted():
+    """12-03 audit: a dollar level left on today's basis while `price` is as traded breaks every comparison between
+    them after a split. The candle context's avg_body / avg_range were missed; this names every one."""
+    from api.services.screener import asof_backfill as b
+    for col in ("price", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "base_pivot_px",
+                "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "avg_body", "avg_range",
+                "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"):
+        assert col in b.PRICE_LEVEL_COLUMNS, col
+    for col in ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
+                "live_base_min_volume_3d", "shares_outstanding"):
+        assert col in b.SHARE_COUNT_COLUMNS, col

@@ -51,6 +51,8 @@ RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
 #: divided by it. Ratios, percents and dollar volume (price × shares) need nothing.
 PRICE_LEVEL_COLUMNS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close",
                        "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
+                       # the candle context's mean body / range are dollar amounts too (candles.py), 12-03
+                       "avg_body", "avg_range",
                        # per-share fundamentals: the SEC store's share counts are on today's basis too
                        "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps")
 SHARE_COUNT_COLUMNS = ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
