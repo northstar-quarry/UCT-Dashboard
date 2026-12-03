@@ -8,9 +8,10 @@ import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
-import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning } from './chart/boardVisibility'
+import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
+import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
 import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
@@ -12182,6 +12183,12 @@ function StockChartBody({
   anchorCfgRef.current = { anchorIdx, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
     frameKey: `${sym}_${resolvedTf}`, barsLen: filteredBars?.length || 0,
     anchorDate, anchorWidth: _anchorBox ? anchorWidth : null, anchorEarliest }
+  // ⛔ (review of #3722, F5) THE DATE A LAYER REPORT NAMES IS THE COMMITTED ONE. anchorCfgRef is written while rendering,
+  // so a render React discards (a re-target's transition at another date) leaves its date there, and an older pass then
+  // reported that date for bars it drew at its own. Written in the commit (before any pass of it runs), as the symbol a
+  // report names comes from the committed updateChart.
+  const reportAnchorRef = useRef(null)
+  useLayoutEffect(() => { reportAnchorRef.current = _anchorBox ? `${anchorDate}|${anchorWidth}` : null })
 
   // THE RULE: while an anchor bar exists and the user has not taken the view over, the
   // anchor frame wins everywhere the chart would otherwise auto-frame. userViewMovedRef
@@ -12730,16 +12737,22 @@ function StockChartBody({
       try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
-      const _ac = anchorCfgRef.current
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: _ac?.anchorWidth > 0 && _ac.anchorDate ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null }
+        anchor: reportAnchorRef.current }
       return () => { try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
     })()
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
       // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
       let timer = null
-      const done = () => { _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
+      // ⭐ (2026-12-02, rig 46981299642 owner@3: LPTH D refused 'stale' with NOTHING waiting, its report 600 rows, the store
+      // 7,530) A SPLIT STILL APPLYING IS WAITING WORK OF THE LAYER. Its feed's re-render has committed (nothing pending),
+      // but the layer reports only after the last series: until then its report is the previous pass's, and a press was
+      // refused 'stale' with no re-render for the freshener to run. Registered as the layer's pending work (boardVisibility
+      // addPendingCurrent), so the press's freshener (flushCurrentNow, inside its synchronous pass) applies the rest and
+      // reports in the press's own task, and the decision reads this pass's report. Taken away when it is done or cancelled.
+      let unpend = () => {}
+      const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; _reportLayer?.() }
       const step = () => {
         timer = null
         const it = _splitQ.items.shift()
@@ -12748,7 +12761,7 @@ function StockChartBody({
         else done()
       }
       const state = {
-        cancel: () => { if (timer) timer(); timer = null; _splitQ.items.length = 0; _splitQ.closed = true },
+        cancel: () => { unpend(); if (timer) timer(); timer = null; _splitQ.items.length = 0; _splitQ.closed = true },
         flush: () => {
           if (timer) timer()
           timer = null
@@ -12758,6 +12771,9 @@ function StockChartBody({
         pending: () => _splitQ.items.length,
       }
       splitApplyRef.current = state
+      // (`done` and `cancel` take it away first: a finished or cancelled split is never flushed, its report would be an
+      // older pass's)
+      unpend = addPendingCurrent(boardVisibilityRef.current, () => state.flush())
       timer = splitTask(step)
     } else _reportLayer?.()
     // TEMP DIAGNOSTIC — log only when the painted ticker changes (transitions are
@@ -18548,6 +18564,15 @@ function StockChartBody({
       window.removeEventListener('pointercancel', onUp, true)
     }
   }, [])
+
+  // (owner 12-02) A WHEEL ZOOM KEEPS THE NEWEST CANDLE WHERE IT IS: the library keeps the right gap in BARS on a zoom, so it
+  // slid with the bar width; this keeps it in PIXELS until the member pans (chart/wheelZoomKeepsNewest.js). Not on a fixed
+  // frame (exactDateRange zooms about the cursor) or a static exhibit (the wheel scrolls the page there).
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !chartReady || frozen || exactDateRange) return undefined
+    return keepNewestOnWheelZoom(el, () => chartRef.current)
+  }, [chartReady, frozen, exactDateRange])
 
   // ── Keep (and where possible persist) a user's volume-pane resize ─────────
   // LWC has no separator-drag event, so poll the actual volume-pane fraction; when

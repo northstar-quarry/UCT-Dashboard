@@ -32,4 +32,41 @@ describe('ChartDateNav onDraft', () => {
     fireEvent.keyDown(field(), { key: 'Escape' })
     expect(onDraft).toHaveBeenLastCalledWith('', null)
   })
+  // (review of #3722, F3) a draft left behind keeps a hidden layer at its date: every way out of the edit ends it, except Go
+  it('F3 leaving the field ends the draft', () => {
+    const onDraft = vi.fn()
+    render(<ChartDateNav paneRef={{ current: { getDateMeta: meta } }} nav={{ goToDate: vi.fn() }} onDraft={onDraft} />)
+    fireEvent.focus(field())
+    fireEvent.change(field(), { target: { value: '031406' } })
+    expect(onDraft.mock.calls.at(-1)[1], 'NON-VACUITY: a date was drafted').toBe(Date.UTC(2006, 2, 14))
+    fireEvent.blur(field())
+    expect(onDraft).toHaveBeenLastCalledWith('', null)
+  })
+  it('F3 Enter on a date that does not parse ends the draft, and goes nowhere', () => {
+    const onDraft = vi.fn()
+    const nav = { goToDate: vi.fn() }
+    render(<ChartDateNav paneRef={{ current: { getDateMeta: meta } }} nav={nav} onDraft={onDraft} />)
+    fireEvent.focus(field())
+    fireEvent.change(field(), { target: { value: '0314' } })
+    onDraft.mockClear()
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(nav.goToDate).not.toHaveBeenCalled()
+    expect(onDraft).toHaveBeenCalledWith('', null)
+  })
+  it('F3 the blur after Go leaves the draft to the host (ending it would abort the warm Go reads)', () => {
+    const onDraft = vi.fn()
+    const nav = { goToDate: vi.fn() }
+    render(<ChartDateNav paneRef={{ current: { getDateMeta: meta } }} nav={nav} onDraft={onDraft} />)
+    fireEvent.focus(field())
+    fireEvent.change(field(), { target: { value: '031406' } })
+    onDraft.mockClear()
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    fireEvent.blur(field())
+    expect(nav.goToDate).toHaveBeenCalled()
+    expect(onDraft).not.toHaveBeenCalled()
+    // the next edit left without Go ends its draft again
+    fireEvent.focus(field())
+    fireEvent.blur(field())
+    expect(onDraft).toHaveBeenLastCalledWith('', null)
+  })
 })

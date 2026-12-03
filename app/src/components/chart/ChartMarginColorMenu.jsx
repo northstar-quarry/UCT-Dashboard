@@ -33,11 +33,32 @@ export default function ChartMarginColorMenu({ x, y, current = null, onPick, onR
   // Escape is the menu's own key, not the page's (TERM-063: no raw document key listener): the menu takes focus when it
   // opens, as a menu does, and Escape stops at it so the chart's own Escape never fires underneath.
   useEffect(() => { ref.current?.focus?.({ preventScroll: true }) }, [])
+  // Arrow keys walk the items in order (the swatches, the custom color, Auto, Reset) and wrap; Home/End jump to the ends.
+  // From the menu itself the first arrow lands on the current choice (the saved swatch, else Auto). Enter/Space are the
+  // buttons' own.
+  const STEP = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
   const onKeyDown = (e) => {
-    if (e.key !== 'Escape') return
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      e.nativeEvent?.stopImmediatePropagation?.()
+      onClose?.()
+      return
+    }
+    const menu = ref.current
+    if (!menu || !(e.key in STEP || e.key === 'Home' || e.key === 'End')) return
+    const items = [...menu.querySelectorAll('[role="menuitemradio"], input[type="color"], [role="menuitem"]')]
+    if (!items.length) return
+    e.preventDefault()
     e.stopPropagation()
-    e.nativeEvent?.stopImmediatePropagation?.()
-    onClose?.()
+    const at = items.indexOf(doc.activeElement)
+    let next
+    if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = items.length - 1
+    else if (at < 0) {
+      const cur = menu.querySelector('[role="menuitemradio"][aria-checked="true"]') || menu.querySelector('[role="menuitem"][aria-current="true"]')
+      next = Math.max(0, items.indexOf(cur))
+    } else next = (at + STEP[e.key] + items.length) % items.length
+    items[next].focus()
   }
 
   const win = doc.defaultView || window

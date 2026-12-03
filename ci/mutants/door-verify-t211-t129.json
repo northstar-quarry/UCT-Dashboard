@@ -1,0 +1,384 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Live verify of #3712 (prod 9651c4b61): T129's daily mend shifts a daily read set beside the chart's bars to the last finished day when the member names a chart below a day, the never-together repair names the two-bar fix, and inside_day_breakout is a house term; T211's TTM-derived quarter is refused in both lanes (a WORDING gate in SOFT_GATES: the last attempt fails soft through fail_soft with the door's sentence after the reply); T111's double bottom reading is one tree whose every check can fail. Re-review N1-N3: an `unless` reads only the words about its term (a moving average, the reading's own default, a stop or a filter elsewhere never drops it). VT42-VT47 and VT49 are retired: they mutated the N1/N2 regexes that the follow-up replaced with own-dimension rules, whose mutants are ci/mutants/readings-own-dimension.json (RD1-RD23). Rail: tests/test_door_verify_t211_t129.py.",
+  "mutants": [
+    {
+      "id": "VT1",
+      "mutant": "a daily read beside the chart's bars is unwrapped to the same bar again (the T129 mend)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if names_a_chart_below_a_day(message):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "to": "    if False and names_a_chart_below_a_day(message):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "last_finished_day"
+    },
+    {
+      "id": "VT2",
+      "mutant": "a daily read ALONE is shifted too (f34's daily SMA becomes yesterday's)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                  if _reads_chart_bars(tree) for d in _daily_reads_in(tree)}",
+      "to": "                  for d in _daily_reads_in(tree)}",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "daily_read_alone"
+    },
+    {
+      "id": "VT3",
+      "mutant": "the door no longer hands the mend the member's words",
+      "file": "api/services/definition_conversation.py",
+      "from": "        candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value",
+      "to": "        candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart)   # a daily read on a daily chart is the value",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "first_call"
+    },
+    {
+      "id": "VT4",
+      "mutant": "the never-together repair no longer names the two-bar fix",
+      "file": "api/services/door_shape_gates.py",
+      "from": "                    \"its own high (nor below its own low), so this never fires. \" + TWO_BARS_REPAIR)",
+      "to": "                    \"its own high (nor below its own low), so this never fires. \")",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "two_bar_fix"
+    },
+    {
+      "id": "VT5",
+      "mutant": "the inside-day breakout tests the inside day on the break bar itself (not moved one bar back)",
+      "file": "api/services/trader_terms.py",
+      "from": "            return _op(\"&&\", _one_bar_back(compute[\"ast\"]), _call(\"crossOver\", _s(\"close\"), back(1, \"high\")))",
+      "to": "            return _op(\"&&\", compute[\"ast\"], _call(\"crossOver\", _s(\"close\"), back(1, \"high\")))",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "house_term"
+    },
+    {
+      "id": "VT6",
+      "mutant": "the breakout term's bars note is dropped",
+      "file": "api/services/trader_terms.py",
+      "from": "                row[\"bars\"] = INSIDE_DAY_BREAK_BARS",
+      "to": "                row[\"bars\"] = row.get(\"bars\")",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "house_term"
+    },
+    {
+      "id": "VT7",
+      "mutant": "a field held per quarter counts as TTM-only",
+      "file": "api/services/data_catalogue.py",
+      "from": "                     \"FQ\" not in periods.get(r.get(\"field\"), ()))",
+      "to": "                     True)",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "vocabulary_holds"
+    },
+    {
+      "id": "VT8",
+      "mutant": "a sentence that says it is NOT a quarter is a claim",
+      "file": "api/services/data_catalogue.py",
+      "from": "    return not _TTM_QUARTER_NEGATED.search(said) and not _TTM_QUARTER_COMPARED.search(said)",
+      "to": "    return not _TTM_QUARTER_COMPARED.search(said)",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "honest_sentences"
+    },
+    {
+      "id": "VT9",
+      "mutant": "the honest comparison (same quarter a year ago, pts) is a claim",
+      "file": "api/services/data_catalogue.py",
+      "from": "    return not _TTM_QUARTER_NEGATED.search(said) and not _TTM_QUARTER_COMPARED.search(said)",
+      "to": "    return not _TTM_QUARTER_NEGATED.search(said) and True",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "honest_sentences"
+    },
+    {
+      "id": "VT10",
+      "mutant": "'<field> for the quarter' is not read",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"|(?:\" + _TTM_FIELD + r\")\\s+(?:(?:for|of|in)\\s+(?:the|each|a|one|this|that|every)\\s+(?:single\\s+)?quarter|\"",
+      "to": "    r\"|(?:\" + _TTM_FIELD + r\")\\s+(?:(?:zzz)\\s+(?:the|each|a|one|this|that|every)\\s+(?:single\\s+)?quarter|\"",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "ways_of_presenting"
+    },
+    {
+      "id": "VT11",
+      "mutant": "the script lane builds the claim on the first call (no repair)",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if quarter and extra_state[\"attempts\"] < MAX_CALLS:",
+      "to": "            if False and quarter and extra_state[\"attempts\"] < MAX_CALLS:",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "sent_back_once"
+    },
+    {
+      "id": "VT12",
+      "mutant": "the script lane's last attempt has no door sentence",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence",
+      "to": "            if False:            # the last attempt still says it: built, with the door's sentence",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "fails_soft"
+    },
+    {
+      "id": "VT13",
+      "mutant": "the script lane reads no output labels",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    texts = [answer.get(\"reply\"), answer.get(\"name\")] + [m.group(2) for m in _LABEL_RX.finditer(source)]",
+      "to": "    texts = [answer.get(\"reply\"), answer.get(\"name\")]",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "verify_runs_program"
+    },
+    {
+      "id": "VT14",
+      "mutant": "the formula lane never refuses the claim",
+      "file": "api/services/definition_conversation.py",
+      "from": "    raise ttm_refused",
+      "to": "    return",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "honest_build"
+    },
+    {
+      "id": "VT15",
+      "mutant": "the formula lane refuses the claim on the last attempt too (the member gets nothing)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if _soft_refusal(ttm_refused):                 # the last attempt: collected, said after the reply",
+      "to": "    if False:                 # the last attempt: collected, said after the reply",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "last_formula_attempt"
+    },
+    {
+      "id": "VT16",
+      "mutant": "the formula lane's last attempt has no door sentence",
+      "file": "api/services/definition_conversation.py",
+      "from": "                           soft={\"note\": data_catalogue.TTM_QUARTER_NOTE})",
+      "to": "                           soft={\"note\": \"\"})",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "last_formula_attempt"
+    },
+    {
+      "id": "VT17",
+      "mutant": "the door never runs the formula lane's gate",
+      "file": "api/services/definition_conversation.py",
+      "from": "            envelope = fail_soft(envelope, check_ttm_quarter,   # a wording gate: the last attempt ships",
+      "to": "            envelope = fail_soft(envelope, (lambda *a, **k: None),   # a wording gate: the last attempt ships",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "repaired_into_the_ladder"
+    },
+    {
+      "id": "VT18",
+      "mutant": "the formula lane is not handed the rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "            + \"\\n\\n\" + data_catalogue.TTM_QUARTER_RULE)           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "to": "            + \"\\n\\n\" + \"\")           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "handed_to_both_lanes"
+    },
+    {
+      "id": "VT19",
+      "mutant": "the script lane is not handed the rule",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            + \"\\n\\n\" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "to": "            + \"\\n\\n\" + \"\")          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "handed_to_both_lanes"
+    },
+    {
+      "id": "VT20",
+      "mutant": "the double bottom's spacing is 61 bars",
+      "file": "api/data/door_readings.json",
+      "from": "      \"tree\": {\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"op\", \"name\": \"<\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}, {\"type\": \"num\", \"value\": 0.97}]}]}]}, {\"type\": \"op\", \"name\": \"<=\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"num\", \"value\": 1}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 60}]}]}, {\"type\": \"op\", \"name\": \">\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"series\", \"name\": \"high\"}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 0}]}, {\"type\": \"num\", \"value\": 1.05}]}]}]}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 0}]}]},",
+      "to": "      \"tree\": {\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"op\", \"name\": \"<\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}, {\"type\": \"num\", \"value\": 0.97}]}]}]}, {\"type\": \"op\", \"name\": \"<=\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"num\", \"value\": 1}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 61}]}]}, {\"type\": \"op\", \"name\": \">\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"series\", \"name\": \"high\"}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 0}]}, {\"type\": \"num\", \"value\": 1.05}]}]}]}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 0}]}]},",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "61 bars apart"
+    },
+    {
+      "id": "VT21",
+      "mutant": "the double bottom's rally between the lows is any high at all",
+      "file": "api/data/door_readings.json",
+      "from": "      \"tree\": {\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"op\", \"name\": \"<\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}, {\"type\": \"num\", \"value\": 0.97}]}]}]}, {\"type\": \"op\", \"name\": \"<=\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"num\", \"value\": 1}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 60}]}]}, {\"type\": \"op\", \"name\": \">\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"series\", \"name\": \"high\"}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 0}]}, {\"type\": \"num\", \"value\": 1.05}]}]}]}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 0}]}]},",
+      "to": "      \"tree\": {\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"op\", \"name\": \"<\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 1}]}, {\"type\": \"num\", \"value\": 0.97}]}]}]}, {\"type\": \"op\", \"name\": \"<=\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"num\", \"value\": 1}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 60}]}]}, {\"type\": \"op\", \"name\": \">\", \"args\": [{\"type\": \"offset\", \"value\": 1, \"args\": [{\"type\": \"call\", \"name\": \"cumSince\", \"args\": [{\"type\": \"op\", \"name\": \"&&\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}, {\"type\": \"op\", \"name\": \">=\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"series\", \"name\": \"high\"}]}, {\"type\": \"op\", \"name\": \"*\", \"args\": [{\"type\": \"call\", \"name\": \"valuewhenOccurrence\", \"args\": [{\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}, {\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}, {\"type\": \"num\", \"value\": 0}]}, {\"type\": \"num\", \"value\": 0.5}]}]}]}, {\"type\": \"op\", \"name\": \"!\", \"args\": [{\"type\": \"call\", \"name\": \"na\", \"args\": [{\"type\": \"offset\", \"value\": 5, \"args\": [{\"type\": \"call\", \"name\": \"pivotlow\", \"args\": [{\"type\": \"series\", \"name\": \"low\"}, {\"type\": \"num\", \"value\": 5}, {\"type\": \"num\", \"value\": 5}]}]}]}]}]}]}, {\"type\": \"num\", \"value\": 0}]}]},",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "rally under 5%"
+    },
+    {
+      "id": "VT22",
+      "mutant": "the model is handed the prose without the tree",
+      "file": "api/services/door_readings.py",
+      "from": "            out.append({**row, \"build\": build_of(row), \"wrote\": m.group(0), \"words\": [row[\"match\"]]})",
+      "to": "            out.append({**row, \"wrote\": m.group(0), \"words\": [row[\"match\"]]})",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "handed_the_tree_printed"
+    },
+    {
+      "id": "VT23",
+      "mutant": "a house term needing a break of the high is read without one",
+      "file": "api/services/trader_terms.py",
+      "from": "        if (t.get(\"requires\") and not re.search(t[\"requires\"], text, re.I)) or (",
+      "to": "        if False or (",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F1"
+    },
+    {
+      "id": "VT24",
+      "mutant": "a request that contradicts a house term (a short) still reads it",
+      "file": "api/services/trader_terms.py",
+      "from": "                t.get(\"unless\") and re.search(t[\"unless\"], text, re.I)):",
+      "to": "                False):",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F1"
+    },
+    {
+      "id": "VT25",
+      "mutant": "the breakout is read with 'lower' / 'low' / 'to the downside' right after it",
+      "file": "api/data/trader_terms.json",
+      "from": "      \"not_followed_by\": [\"low\", \"lows\", \"lower\", \"down\", \"to the downside\", \"to the down side\"],",
+      "to": "      \"not_followed_by\": [],",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "not_followed_by"
+    },
+    {
+      "id": "VT26",
+      "mutant": "'not TTM' / 'no TTM' / 'vs TTM' / 'change in TTM' clear a quarter claim again",
+      "file": "api/services/data_catalogue.py",
+      "from": "    said = _TTM_DISOWNED.sub(\" \", s)",
+      "to": "    said = s",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F2"
+    },
+    {
+      "id": "VT27",
+      "mutant": "'<field> per / by quarter' is not read",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"(?:per|by|each)\\s+quarter)\\b\",",
+      "to": "    r\"(?:zzz)\\s+quarter)\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F2"
+    },
+    {
+      "id": "VT28",
+      "mutant": "GM is not read as gross margin",
+      "file": "api/services/data_catalogue.py",
+      "from": "              r\"return[\\s-]+on[\\s-]+equity|\\broe\\b|\\bgm\\b|\\bgpm\\b|\\bopm\\b|\\bnpm\\b\")",
+      "to": "              r\"return[\\s-]+on[\\s-]+equity|\\broe\\b|\\bgpm\\b|\\bopm\\b|\\bnpm\\b\")",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "Quarterly GM"
+    },
+    {
+      "id": "VT29",
+      "mutant": "TTM set on the field no longer names the TTM value",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if not any(not _ttm_qualified(said, m) for m in _TTM_QUARTER_CLAIM.finditer(said)):",
+      "to": "    if not any(True for m in _TTM_QUARTER_CLAIM.finditer(said)):",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F3"
+    },
+    {
+      "id": "VT30",
+      "mutant": "'the quarter margins' (a time) is read as a quarter's margin",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"(?:each|every)\\s+quarter(?:['’]s)?|(?:the|this|that|a|latest|newest|last)\\s+quarter['’]s)\\s+\"",
+      "to": "    r\"(?:each|every)\\s+quarter(?:['’]s)?|(?:the|this|that|a|latest|newest|last)\\s+quarter(?:['’]s)?)\\s+\"",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "quarter margins"
+    },
+    {
+      "id": "VT31",
+      "mutant": "a bare 'intraday' or 'the 30 minute average' shifts a daily read again",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if names_a_chart_below_a_day(message):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "to": "    if below_a_day(message, None):          # the CHART below a day, never a bare \"intraday\" (review of #3751)",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F4"
+    },
+    {
+      "id": "VT32",
+      "mutant": "a bare 'intraday' names a chart below a day",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"|\\bintraday[\\s-]+(?:charts?|timeframe|tf)\\b\",",
+      "to": "    r\"|\\bintraday[\\s-]+(?:charts?|bars?|candles?|timeframe|tf)\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "intraday candles"
+    },
+    {
+      "id": "VT33",
+      "mutant": "the member's own double bottom numbers are overridden by the reading",
+      "file": "api/data/door_readings.json",
+      "from": "      \"unless\": \"\\\\bundercut\\\\w*\\\\b(?:\\\\s+(?:the|a|an|its|first|1st|prior|previous|earlier|low|lows|pivot))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:undercut|below|under)\\\\b|\\\\b(?:rally|rallies|bounce|rise|pop)\\\\w*\\\\b(?:\\\\s+(?:between|in|the|two|lows|them))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:rally|bounce|rise|pop|high)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\s+(?:apart|between|of\\\\s+each\\\\s+other|separat\\\\w+)\\\\b|\\\\b(?:apart|spacing|spaced|separated|separation)\\\\b\\\\s+(?:of\\\\s+|by\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?(?!60\\\\b)\\\\d{1,4}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)?[\\\\s-]*pivots?\\\\b|\\\\bpivots?\\\\s+(?:of|length|strength|size|width)\\\\s+(?:of\\\\s+)?(?!5\\\\b)\\\\d{1,2}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)\\\\s+(?:on\\\\s+)?(?:each|either|both)\\\\s+sides?\\\\b|\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\bundercut\\\\w*\\\\b(?:\\\\s+(?:the|a|an|its|first|1st|prior|previous|earlier|low|lows|pivot))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!3(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:undercut|below|under)\\\\b|\\\\b(?:rally|rallies|bounce|rise|pop)\\\\w*\\\\b(?:\\\\s+(?:between|in|the|two|lows|them))*?\\\\s+(?:by\\\\s+|of\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+|at\\\\s+least\\\\s+|about\\\\s+|~\\\\s*)?(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)|\\\\b(?!5(?:\\\\.0+)?\\\\s*(?:%|percent\\\\b))\\\\d+(?:\\\\.\\\\d+)?\\\\s*(?:%|percent\\\\b)\\\\s+(?:rally|bounce|rise|pop|high)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\s+(?:apart|between|of\\\\s+each\\\\s+other|separat\\\\w+)\\\\b|\\\\b(?:apart|spacing|spaced|separated|separation)\\\\b\\\\s+(?:of\\\\s+|by\\\\s+)?(?:up\\\\s+to\\\\s+|at\\\\s+most\\\\s+)?(?!60\\\\b)\\\\d{1,4}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)?[\\\\s-]*pivots?\\\\b|\\\\bpivots?\\\\s+(?:of|length|strength|size|width)\\\\s+(?:of\\\\s+)?(?!5\\\\b)\\\\d{1,2}\\\\b|\\\\b(?!5\\\\b)\\\\d{1,2}[\\\\s-]*(?:bars?|candles?)\\\\s+(?:on\\\\s+)?(?:each|either|both)\\\\s+sides?\\\\b|\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!60\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "REVIEW_F5_a_member"
+    },
+    {
+      "id": "VT34",
+      "mutant": "the member's own HVY look-back is overridden by 252 bars",
+      "file": "api/data/door_readings.json",
+      "from": "      \"unless\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!(?:252|63)\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "HVY over"
+    },
+    {
+      "id": "VT35",
+      "mutant": "the member's own WR window is overridden by 7 bars",
+      "file": "api/data/door_readings.json",
+      "from": "      \"unless\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "to": "      \"unless_off\": \"\\\\b(?:over|in|within|across|for|of)\\\\s+(?:the\\\\s+)?(?:last|past|prior|previous|trailing)\\\\s+(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)\\\\b|\\\\b(?:over|in|within|across)\\\\s+(?:\\\\d{1,4}\\\\s+or\\\\s+)?(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars|days|sessions|candles|weeks|months|years)\\\\b|\\\\b(?!7\\\\b)\\\\d{1,4}[\\\\s-]*(?:bars?|days?|sessions?|candles?|weeks?|months?|years?)[\\\\s-]+(?:look[\\\\s-]*back|window)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "wr7 over"
+    },
+    {
+      "id": "VT36",
+      "mutant": "the door says the 5% reading of a double bottom built with another number",
+      "file": "api/services/door_readings.py",
+      "from": "    if r.get(\"tree\"):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "never_says_5_percent"
+    },
+    {
+      "id": "VT37",
+      "mutant": "the formula lane's soft pass is not on the trace",
+      "file": "api/services/definition_conversation.py",
+      "from": "                trace[\"softened\"] = \",\".join(x for x in (trace.get(\"softened\"), *ttm_softened) if x)",
+      "to": "                pass",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "formula_lane_records"
+    },
+    {
+      "id": "VT38",
+      "mutant": "the script lane's soft pass is not on the trace",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                trace[\"softened\"] = \",\".join(x for x in (trace.get(\"softened\"), TTM_QUARTER_GATE) if x)",
+      "to": "                pass",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "script_lane_records"
+    },
+    {
+      "id": "VT39",
+      "mutant": "the TTM-quarter gate is not a wording gate: the formula lane's last attempt dead-ends",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"reply-disowns\", \"no-data-build\", \"ttm-quarter\"))",
+      "to": "                                               \"reply-disowns\", \"no-data-build\"))",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "last_formula_attempt"
+    },
+    {
+      "id": "VT40",
+      "mutant": "'the first 30 minute bars' (one bar of the session) names a chart below a day",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"|(?<!\\bfirst\\s)(?<!\\blast\\s)(?<!\\bopening\\s)\\b(?:\\d{1,3}[\\s-]*\" + _UNIT_BELOW_A_DAY + r\"|hourly)[\\s-]+\"",
+      "to": "    r\"|(?<!\\blast\\s)(?<!\\bopening\\s)\\b(?:\\d{1,3}[\\s-]*\" + _UNIT_BELOW_A_DAY + r\"|hourly)[\\s-]+\"",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "first 30 minute bars"
+    },
+    {
+      "id": "VT41",
+      "mutant": "'the 30 minute bar volume' (a reading of a bar) names a chart below a day",
+      "file": "api/services/definition_conversation.py",
+      "from": "    r\"(?:charts?|bars?|candles?|timeframe|tf)\\b(?!\\s+(?:volume|range|high|low|open|close|of)\\b)\"",
+      "to": "    r\"(?:charts?|bars?|candles?|timeframe|tf)\\b\"",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "bar volume against"
+    },
+    {
+      "id": "VT48",
+      "mutant": "'to the upside' is not read as a break of the high",
+      "file": "api/data/trader_terms.json",
+      "from": "      \"requires\": \"\\\\bbreak\\\\w*\\\\b[^.]{0,60}\\\\bhigh\\\\b|\\\\bbreak[\\\\s-]*outs?\\\\b|\\\\bbreak\\\\w*\\\\s+(?:above|higher|up)\\\\b|\\\\bto\\\\s+the\\\\s+up\\\\s*side\\\\b\",",
+      "to": "      \"requires\": \"\\\\bbreak\\\\w*\\\\b[^.]{0,60}\\\\bhigh\\\\b|\\\\bbreak[\\\\s-]*outs?\\\\b|\\\\bbreak\\\\w*\\\\s+(?:above|higher|up)\\\\b\",",
+      "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
+      "expectRed": "to the upside"
+    }
+  ]
+}

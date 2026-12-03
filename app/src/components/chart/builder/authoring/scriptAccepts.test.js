@@ -95,8 +95,9 @@ describe('only a window that can show a script asks for one', () => {
     expect(box).toMatch(/\bsettleScript\(res,/)
     expect(box).toContain('data-testid="converse-script"')
     expect(box).toContain('data-testid="converse-open-script"')
-    // the start view of a NEW indicator, with a host that handed it the opener; anywhere else, no word
-    expect(box).toContain('const opensScripts = startWell && !editing && typeof onOpenScript === \'function\'')
+    // the start view of a NEW indicator, or (2026-12-02) a saved Pine script open in the builder (its working
+    // script, which the door edits), with a host that handed it the opener; anywhere else, no word
+    expect(box).toContain('const opensScripts = typeof onOpenScript === \'function\' && ((startWell && !editing) || !!scriptCarrierBlock(workingScript))')
     expect(box).toContain(`opensScripts ? { tf, symbol: sym, ${FLAG}: true } : { tf, symbol: sym }`)
     // and a script answer is treated as one only there
     expect(box).toContain('res.script && opensScripts')

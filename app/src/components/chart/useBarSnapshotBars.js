@@ -24,7 +24,8 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
+import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
+import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibility'
@@ -164,6 +165,38 @@ export function viewDevelopingOf(s, base, view = {}) {
   const out = resampleForSpec([...members, d], view.spec)
   const last = out?.length ? out[out.length - 1] : null
   return last ? { t: last.t, o: last.o, h: last.h, l: last.l, c: last.c, v: last.v, devRev: s.devRev } : null
+}
+
+/**
+ * ⛔ (review of #3744: a STALE CANDLE from #3753) DOES THE CHART DRAW THE STORE'S BASE `nb` WHEN IT RENDERED `base`? The
+ * same snapshot, or one equal to it in everything a chart draws: the bars by value (barsContentEqual, the flip's own
+ * proof, memoised per pair) and every other compared field (useBarSnapshot sameNonBarFields, the deferred catch-up's own
+ * proof). A flip that proved both defers its catch-up (boardVisibility forwardWhileCurrent `sameAsShown`), so the chart
+ * keeps rendering `base` while the store's base is `nb`, a new revision of the same data (a tail answer restating the
+ * rows, a seriesRev / historyRev / restFrom change). The developing channel took only a flush of the base it rendered
+ * (`baseRev`), so every tick from the press until the catch-up ran (after the paint and input quiet, up to
+ * HIDDEN_GATE_MAX_MS) was dropped: the newest candle stood still. A base that draws the same is the same base to it.
+ */
+const _drawnBaseMemo = new WeakMap()   // base -> { nb, same }
+export function drawsSameBase(base, nb) {
+  if (!base || !nb) return false
+  if (base === nb) return true
+  if (base.key !== nb.key) return false
+  const m = _drawnBaseMemo.get(base)
+  if (m && m.nb === nb) return m.same
+  const same = sameNonBarFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
+  _drawnBaseMemo.set(base, { nb, same })
+  return same
+}
+
+/** Does the developing channel take the flush `s` for the chart that rendered `base` (of `key`)? The base it rendered;
+ *  or the store's current base, when `s` belongs to it and it draws the same (drawsSameBase). Anything else is left to
+ *  the render that brings its base. */
+export function devFlushTakes(base, s, key, store) {
+  if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
+  if (s.baseRev === base.baseRev) return true
+  const nb = store?.getBaseSnapshot?.(key)
+  return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)
 }
 
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */
@@ -306,6 +339,9 @@ export function useBarSnapshotBars({
   // volume / indicators — runs on BASE changes only (closed rows, seal, identity, status). A
   // push frame / tick that moves only the developing bar (devRev) never re-renders the chart;
   // it is painted by the developing-bar channel below with series.update().
+  // ⛔ (#3753) A FIELD OF `snap` THIS HOOK RENDERS FROM MUST BE COMPARED by useBarSnapshot's sameNonBarFields
+  // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
+  // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
   const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
@@ -958,8 +994,9 @@ export function useBarSnapshotBars({
     if (!key || !_storeDevRef) return undefined
     const onDev = (s) => {
       const base = _baseSnapRef.current
-      // A flush for a base this hook has not rendered yet is left to that render (fix (a) above).
-      if (!base || base.key !== key || s.key !== key || s.baseRev !== base.baseRev || !s.restSeen) return
+      // A flush for a base this hook has not rendered yet is left to that render (fix (a) above), unless that base draws
+      // the same as the one it rendered (devFlushTakes: a proved flip's deferred catch-up)
+      if (!devFlushTakes(base, s, key, store)) return
       const h = _devHeldRef.current
       if (h.key === key && s.devRev <= h.devRev) return
       _devHeldRef.current = { key, devRev: s.devRev }

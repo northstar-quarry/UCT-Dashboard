@@ -88,7 +88,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
     from api.services import data_catalogue
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
-            + "\n\n" + data_catalogue.STAND_IN_RULE)              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+            + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -123,6 +124,30 @@ def declared_symbols(source: str) -> List[str]:
 def declared_timeframes(source: str) -> List[str]:
     """⭐⭐ (2026-11-30, gap #1) the codes a source declares in ``timeframes: [...]``, upper-cased."""
     return list(dict.fromkeys(s.strip().upper() for s in _declared(_TIMEFRAMES_LIST_RX, source) if s.strip()))
+
+
+_PANE_RX = re.compile(r"\bpane\s*:\s*['\"](price|own)['\"]")
+#: a reply that places what it draws over the candles
+_PRICE_PANE_CLAIM = re.compile(
+    r"\b(?:on|over|onto|in|across)\s+(?:the\s+|your\s+)?(?:price\s+(?:pane|chart|panel|scale)|candles?|candlesticks?"
+    r"|main\s+chart)\b", re.I)
+#: ⭐ (2026-12-02, dev V144) said when a program draws in its own pane and the reply put its drawings over the candles
+PANE_OWN_NOTE = ("It draws in its own pane below the price chart, so its lines, levels and labels are in that pane, "
+                 "not over the candles.")
+
+
+def declared_pane(source: Any) -> Optional[str]:
+    """``'price'`` or ``'own'`` as the program declares it, or None."""
+    m = _PANE_RX.search(source) if isinstance(source, str) else None
+    return m.group(1) if m else None
+
+
+def with_pane_note(reply: str, source: Any) -> str:
+    """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says it draws on the
+    price chart (the sandbox draws EVERY drawing in the indicator's one pane: `script_lane_contract.md`)."""
+    if declared_pane(source) == "own" and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or ""):
+        return f"{reply} {PANE_OWN_NOTE}".strip()
+    return reply
 
 
 def reads_problem(source: str) -> Optional[str]:
@@ -204,8 +229,12 @@ def _request_text(message: str, chart: Any) -> str:
             f"Write the indicator with the {TOOL_NAME} tool.")
 
 
-def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]]) -> List[dict]:
-    out: List[dict] = [{"role": "user", "content": _request_text(message, chart)}]
+def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
+              prior: Optional[Mapping[str, Any]] = None) -> List[dict]:
+    # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
+    from api.services import script_conversation as _sc
+    out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
+                                                    + _sc.edit_text(prior, "js"))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -290,6 +319,20 @@ def proprietary_problem(message: Any, reply: Any) -> Optional[str]:
     return None
 
 
+_LABEL_RX = re.compile(r"""\blabel\s*:\s*(['"`])((?:(?!\1).){1,200})\1""")
+
+
+def ttm_quarter_problem(answer: Any) -> List[str]:
+    """⭐⭐ (live verify 2026-12-02, T211) The sentences of a program's reply, name and output labels that present a
+    single quarter's value of a series it reads only as trailing twelve months (``data_catalogue.ttm_quarter_claims``),
+    or []. "Quarterly gross margin (est, %)" over 4 * TTM now - 3 * TTM a quarter ago is one."""
+    if not isinstance(answer, dict) or answer.get("disposition") != "script":
+        return []
+    source = answer.get("source") if isinstance(answer.get("source"), str) else ""
+    texts = [answer.get("reply"), answer.get("name")] + [m.group(2) for m in _LABEL_RX.finditer(source)]
+    return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], declared_data(source))
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -308,9 +351,13 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
-            cancelled: Any = None) -> Dict[str, Any]:
+            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
-    script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program)."""
+    script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
+
+    ⭐⭐ (2026-12-02) ``turns`` (the recent turns) and ``prior`` (the working program, `definition_conversation.
+    carried_script`) make it an EDIT, under the Pine lane's own rules (`script_conversation.unchanged_answer`,
+    `rewrite_note`, `with_kept_line`)."""
     trace = trace if trace is not None else {}
     rnd = int((refused or {}).get("round") or 0)
     trace["js"] = {"round": rnd}
@@ -323,14 +370,41 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused)
+        messages = _messages(message, chart, refused, turns, prior)
+        from api.services import script_conversation as _edit
+        rewrite_repaired = False
+        fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
+        if prior:
+            trace["js"]["edit"] = True
+
+        def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
+            """The program the member is answered with (a new one, or the changed working program)."""
+            name = answer.get("name")
+            name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
+            said = reply or "Here is the indicator. Your chart runs it now."
+            from api.services import script_conversation as _sc
+            said = _sc.with_not_built(said, answer)
+            if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
+                trace["js"]["ttm_quarter_soft"] = True
+                from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
+                said = data_catalogue.with_ttm_quarter_line(said)
+            said = with_pane_note(said, source)
+            said = _sc.with_kept_line(said, prior, source)
+            trace["js"]["chars"] = len(source)
+            return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                    "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
+                    "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
+                                 "disposition": "answer", "reply": said},
+                    "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+
         while extra_state["attempts"] < MAX_CALLS:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
             if not cost_guard.may_member_spend(market_date):
-                return _refused("cost:global", **extra())
+                return ship(*fallback) if fallback is not None else _refused("cost:global", **extra())
             if dc.spend_for(user_id, market_date) >= cap_usd:
-                return _refused("cost:user", **extra())
+                return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
             request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
             try:
@@ -340,7 +414,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 gate = dc.model_failure_gate(exc)
                 logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
                 dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
-                return _refused(gate, **extra())
+                return ship(*fallback) if fallback is not None else _refused(gate, **extra())
             usage = getattr(msg, "usage", None)
             cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
             cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
@@ -371,25 +445,42 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["proprietary"] = True
                 messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
                 continue
-            if isinstance(answer, dict) and answer.get("disposition") == "unsupported":
+            # ⭐⭐ (live verify 2026-12-02, T211) never a quarter's value from TTM reads; the last attempt fails soft
+            quarter = ttm_quarter_problem(answer)
+            if quarter and extra_state["attempts"] < MAX_CALLS:
+                trace["js"]["ttm_quarter"] = True
+                messages = _with_repair(messages, tool_use_id, answer,
+                                        "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
+                continue
+            declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
+            source = answer.get("source") if isinstance(answer, dict) and not declined else None
+            problem = shape_problem(source)
+            # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
+            # unchanged never loses the valid changed program it was asked to trim: that one is shipped
+            if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get("source"), source)):
+                trace["js"]["rewrite_fallback"] = True
+                return ship(*fallback)
+            if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
-            source = answer.get("source") if isinstance(answer, dict) else None
-            problem = shape_problem(source)
+            # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
+            if problem is None and prior and _edit.unchanged(prior.get("source"), source):
+                trace["js"]["unchanged"] = True
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
+            if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS:
+                note = _edit.rewrite_note(prior.get("source"), source, "js")
+                if note:
+                    rewrite_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["rewrite_repaired"] = True
+                    messages = _with_repair(messages, tool_use_id, answer, note)
+                    continue
             if problem is None:
-                name = answer.get("name")
-                name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
-                said = reply or "Here is the indicator. Your chart runs it now."
-                from api.services import script_conversation as _sc
-                said = _sc.with_not_built(said, answer)
-                trace["js"]["chars"] = len(source)
-                return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
-                        "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
-                        "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
-                                     "disposition": "answer", "reply": said},
-                        "answered_by": "assistant", "not_understood": [], "unavailable": [], **extra()}
+                return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
+        if fallback is not None:
+            return ship(*fallback)
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed")

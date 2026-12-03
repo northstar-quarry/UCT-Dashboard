@@ -1487,7 +1487,14 @@ export function createPrefetch(o = {}) {
     if (!key || !deviceServesTf(parseKey(key)?.cacheTf)) return Promise.resolve(false)
     const st = S()
     const lane = background ? undefined : URGENT
-    try { if (!st.peek(key)) _hydrate(key, lane) } catch { /* a store with no registry: the read below still leaves */ }
+    // (two literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
+    // arguments, so each lane is pinned: the key press's URGENT, the typed text's later completions plain, never held)
+    try {
+      if (!st.peek(key)) {
+        if (background) _hydrate(key)
+        else _hydrate(key, URGENT)
+      }
+    } catch { /* a store with no registry: the read below still leaves */ }
     try { return Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { return Promise.resolve(false) }
   }
 
@@ -2882,3 +2889,7 @@ export const STORE_WARMERS = Object.freeze({
   abortUrgentFamily,    // store only: the legacy warm has no key families
 })
 if (BARSTORE && typeof globalThis !== 'undefined') globalThis.__uctStoreWarmers = STORE_WARMERS
+/** The warmers in force (utils/barsWarm `warmers()`, which this module stands in for): this module's own. A list keys
+ *  what it has warmed on this identity (Watchlists: a warm made through the legacy module before this one registered is
+ *  made again through it), so a drop-in import of this module answers it as the door does once registered. */
+export function warmers() { return STORE_WARMERS }

@@ -1262,7 +1262,9 @@ export default function BuilderSheet({
       }
       setEditing({ defId: row.def_id, version: Number(row.version) || 1, prior: def || null, runtime: true, script: compute.source })
       setName(String(def?.meta?.name || ''))
-      setPineText(compute.source)
+      // ⭐⭐ (2026-12-02) a script the member changed by asking (Create Indicator, `editedScript`) is what goes in the box;
+      // `editing.script` stays the STORED one, so the box reads as changed and saving it is the next version
+      setPineText(typeof row.editedScript === 'string' && row.editedScript.trim() ? row.editedScript : compute.source)
       setBuildMode('pine')
       setView('editor'); setOrigin('pine'); setScriptDialect(null)
       return
@@ -1271,7 +1273,9 @@ export default function BuilderSheet({
       setEditing(null)
       setStoreError(compute.kind === 'runtime'
         ? 'This indicator is a script drawn bar by bar, not a formula, so it cannot be edited here. Its script is unchanged.'
-        : 'This indicator is not a formula, so it cannot be edited here. It is unchanged.')
+        : compute.kind === 'script'
+          ? 'This indicator is a JavaScript script, not a formula: change it by asking, with Modify with UCT Intelligence. It is unchanged.'
+          : 'This indicator is not a formula, so it cannot be edited here. It is unchanged.')
       return
     }
     if (typeof src !== 'string' || src.trim() === '') {
@@ -2644,6 +2648,7 @@ export default function BuilderSheet({
                   settings={settings} onChange={onChange} sym={sym} tf={tf}
                   editing={editing} disabled={saving} prefill={prefill}
                   onOpenScript={openAssistantScript} engineChart={engineChart} bars={bars}
+                  workingScript={editing && editing.runtime && pineText.trim() ? { lane: 'pine', source: pineText, name } : null}
                   onAttachScript={(definition) => attachPineCopy(definition)}
                   onCommitState={setConverseCommit} commitRef={converseCommitRef}
                   onSaved={(defId, version) => setConversationSaved({ defId, version, formPrint: formPrintRef.current })} />
