@@ -33865,6 +33865,111 @@
     "IR",
     "PHVS"
    ]
+  },
+  {
+   "id": "cloud/47122312305-1/ACT-score-owner-realtr-ab",
+   "at": "2026-12-03T14:08:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
+  },
+  {
+   "id": "cloud/47122312305-1/ACT-score-owner-realnosp-ab",
+   "at": "2026-12-03T14:08:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
+  },
+  {
+   "id": "cloud/47122312305-1/ACT-score-owner-realnouser-ab",
+   "at": "2026-12-03T14:08:12+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ],
+   "reused": [
+    "PODD",
+    "UVSP",
+    "OWL",
+    "RMD",
+    "FHB",
+    "WDC",
+    "PRE",
+    "IMRX",
+    "SKT",
+    "CDW",
+    "MBVI",
+    "IR",
+    "PHVS"
+   ]
   }
  ]
 }
