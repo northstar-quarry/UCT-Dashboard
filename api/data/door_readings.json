@@ -5,7 +5,7 @@
     {
       "id": "wide_range_7",
       "match": "\\bwr\\s?7s?\\b|\\bwide[\\s-]+range[\\s-]*7\\b",
-      "unless": "\\b(?!7\\b)\\d{1,4}[\\s-]*(?:bars?|days?|sessions?|candles?)\\b",
+      "unless": "\\b(?!7\\b)\\d{1,4}[\\s-]*(?:bars?|days?|sessions?|candles?)\\b(?!\\s*(?:moving\\s+)?(?:average|avg|sma|ema|ma|line)\\b)(?!(?<=\\bday)\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\b))",
       "build": "the bar's range is the widest of the last 7 bars, this bar included: high - low >= highest(high - low, 7)",
       "said": "Toby Crabel's wide-range bar: its range (high minus low) is the widest of the last 7 bars, this one included",
       "offer": "a range wider than each of the 7 bars BEFORE it (high - low > highest(high - low, 7)[1])",
@@ -18,7 +18,7 @@
     {
       "id": "highest_volume",
       "match": "\\bhv[eyq]s?\\b|\\bhighest[\\s-]+volume[\\s-]+(?:ever|in\\s+(?:a|the)\\s+(?:year|quarter)|of\\s+the\\s+(?:year|quarter))\\b",
-      "unless": "\\b\\d{1,4}[\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\b",
+      "unless": "\\b(?!(?:252|63)\\b)\\d{1,4}[\\s-]*(?:bars?|days?|sessions?|weeks?|months?|years?)\\b(?!\\s*(?:moving\\s+)?(?:average|avg|sma|ema|ma|line)\\b)(?!(?<=\\bday)\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\b))",
       "build": "each against PRIOR bars only: HVE (highest volume ever) is volume > cummax(volume)[1]; HVY (in a year) is volume > highest(volume, 252)[1]; HVQ (in a quarter) is volume > highest(volume, 63)[1]. Build the ones the member names, a marker each",
       "said": "the highest volume ever, in a year (252 bars) or in a quarter (63 bars), each above every EARLIER bar's volume; \"ever\" counts from the first bar loaded on the chart",
       "offer": "another number of bars for a year or a quarter",
@@ -32,7 +32,7 @@
     {
       "id": "double_bottom_undercut",
       "match": "\\bdouble[\\s-]+bottoms?\\b(?=[^.]{0,80}\\bundercut)|\\bundercut[^.]{0,80}\\bdouble[\\s-]+bottoms?\\b",
-      "unless": "\\b\\d+(?:\\.\\d+)?\\s*(?:%|percent\\b)|\\b\\d{1,4}[\\s-]*(?:bars?|days?|sessions?|candles?)\\b|\\bwithin\\s+\\d+|\\bpivots?\\s+(?:of|length|strength)\\s+\\d+",
+      "unless": "\\b\\d+(?:\\.\\d+)?\\s*(?:%|percent\\b)|\\b(?!(?:5|60)\\b)\\d{1,4}[\\s-]*(?:bars?|days?|sessions?|candles?)\\b(?!\\s*(?:moving\\s+)?(?:average|avg|sma|ema|ma|line)\\b)(?!(?<=\\bday)\\s*(?:$|[,.;:)!?]|(?:and|or|but|while|when|then|with)\\b))|\\bwithin\\s+(?!60\\b)\\d+|\\bpivots?\\s+(?:of|length|strength)\\s+(?!5\\b)\\d+",
       "build": "two pivot lows of 5 bars either side, each known 5 bars after its low (pivotlow(low, 5, 5)[5]); the second below the first by no more than 3%, confirmed within 60 bars of the first, with a high BETWEEN the two lows at least 5% above the first low (the smallest rally of UCT's double bottom detector); marked on the bar the second low is confirmed, 5 bars after it",
       "said": "two pivot lows of 5 bars either side, the second within 60 bars of the first and undercutting it by at most 3%, with a high between them at least 5% above the first low, marked when the second low is confirmed 5 bars later",
       "offer": "other pivot sizes, a deeper or shallower undercut, or a wider spacing between the lows",

@@ -2024,7 +2024,11 @@ def chart_minutes(message: Any, chart: Any) -> Optional[int]:
 _UNIT_BELOW_A_DAY = r"(?:m|min|mins|minutes?|h|hr|hrs|hours?)"
 _CHART_BELOW_A_DAY = re.compile(
     r"\bon\s+(?:the\s+|a\s+|an\s+|my\s+|this\s+)?(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly|intraday)\b"
-    r"|\b(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly|intraday)[\s-]+(?:charts?|bars?|candles?|timeframe|tf)\b",
+    # (#3751 re-review, N3) a length's bars are the CHART's unless they are one bar of the session ("the first 30
+    # minute bars") or a reading of it ("the 30 minute bar volume"); "intraday" alone names a chart only as one
+    r"|(?<!\bfirst\s)(?<!\blast\s)(?<!\bopening\s)\b(?:\d{1,3}[\s-]*" + _UNIT_BELOW_A_DAY + r"|hourly)[\s-]+"
+    r"(?:charts?|bars?|candles?|timeframe|tf)\b(?!\s+(?:volume|range|high|low|open|close|of)\b)"
+    r"|\bintraday[\s-]+(?:charts?|timeframe|tf)\b",
     re.I)
 
 

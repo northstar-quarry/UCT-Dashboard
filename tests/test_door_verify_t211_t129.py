@@ -489,7 +489,7 @@ def test_REVIEW_F1_CONTROL_a_break_of_the_high_is_still_the_breakout(words):
 
 @pytest.mark.parametrize("words, guard", [
     ("inside day yesterday, mark it", "requires"),                              # no break of the high named
-    ("inside day breakout, short it below the range", "unless"),               # a short, past every phrase guard
+    ("inside day breakout, or a break below the inside day low", "unless"),    # a break DOWN too, past every phrase guard
     ("inside day break lower, or a break above its high", "not_followed_by"),  # a break of the high named too
 ])
 def test_REVIEW_F1_each_guard_alone_keeps_the_term_out(words, guard):
@@ -619,3 +619,66 @@ def test_REVIEW_F6_CONTROL_an_honest_build_softens_nothing(js_model):
     sjs.js_turn(T211_WORDS, user_id="u1", chart=DAILY, cap_usd=3.0, calls=[], revision=0,
                 contract_id="uct.authoring.patch/1", trace=trace)
     assert "softened" not in trace
+
+
+# ═══ RE-REVIEW OF #3751: an `unless` reads only the words ABOUT its term, never the whole request ═════════════════════
+
+# N1: a moving average, a bare "the 200 day", or the reading's own default is not the member's window
+@pytest.mark.parametrize("words, rid", [
+    ("double bottom undercut, only above the 200 day moving average", "double_bottom_undercut"),
+    ("double bottom undercut with volume above its 50 day average", "double_bottom_undercut"),
+    ("double bottom undercut with pivots of 5 bars", "double_bottom_undercut"),
+    ("double bottom undercut, lows within 60 bars", "double_bottom_undercut"),
+    ("wr7 bars above the 50 day sma", "wide_range_7"),
+    ("wr7 over the last 7 bars", "wide_range_7"),
+    ("hvq markers when price is above the 200 day", "highest_volume"),
+    ("hvq markers when price is above the 200 day, and HVY", "highest_volume"),
+    ("HVY over 252 bars", "highest_volume"),
+])
+def test_REVIEW_N1_an_ma_or_the_readings_own_number_keeps_the_reading(words, rid):
+    assert rid in [r["id"] for r in door_readings.readings(words)]
+
+
+@pytest.mark.parametrize("words, rid", [
+    ("double bottom undercut on 10 bar pivots", "double_bottom_undercut"),
+    ("double bottom undercut with pivots of 3", "double_bottom_undercut"),
+    ("double bottom undercut, lows within 40 bars", "double_bottom_undercut"),
+    ("wr7 over the last 10 days", "wide_range_7"),
+    ("hvq over the last 100 days", "highest_volume"),
+    ("HVY over 200 days", "highest_volume"),
+])
+def test_REVIEW_N1_CONTROL_the_members_own_window_still_drops_it(words, rid):
+    assert rid not in [r["id"] for r in door_readings.readings(words)]
+
+
+# N2: the breakout's `unless` reads the BREAK, not a stop, a short of the failure or a filter elsewhere in the request
+@pytest.mark.parametrize("words", [
+    "inside day breakout, stop below the inside day low",
+    "inside day breakout with the inside day low as the stop",
+    "go long on an inside day breakout, short the failure",
+    "inside day breakout, only when not below the open",
+    "price breaks the inside day to the upside",
+])
+def test_REVIEW_N2_a_stop_or_a_filter_elsewhere_keeps_the_breakout(words):
+    assert "inside_day_breakout" in [h["id"] for h in trader_terms.found(words)]
+
+
+@pytest.mark.parametrize("words", [
+    "inside day breakout, or a break below the inside day low",
+    "inside day breakdown",
+    "price breaks the inside day to the downside",
+    "inside day break of the low",
+])
+def test_REVIEW_N2_CONTROL_a_break_down_is_still_not_the_breakout(words):
+    assert "inside_day_breakout" not in [h["id"] for h in trader_terms.found(words)]
+
+
+# N3: one bar of the session, a reading of a bar, or "intraday candles" names no chart below a day
+@pytest.mark.parametrize("words", [
+    "days with long intraday candles",
+    "the first 30 minutes bar volume",
+    "the first 30 minute bars",
+    "the 30 minute bar volume against the daily average",
+])
+def test_REVIEW_N3_a_session_bar_or_intraday_candles_name_no_chart(words):
+    assert not dc.names_a_chart_below_a_day(words)
