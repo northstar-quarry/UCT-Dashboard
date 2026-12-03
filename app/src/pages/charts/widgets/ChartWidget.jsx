@@ -516,6 +516,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           // device + edge only, never an origin warm (F1)
           // ⭐ (2026-12-02) ...and this symbol's D / W / M on the SYMBOL's signal (`ownSignal`): asked ahead of the list's
           // neighbour rows, and a timeframe press no longer aborts the history the press itself is about to need
+          // ⚡ (2026-12-02, rig 46990435020) ...and its intraday histories on the same signal (prefetch.js `keep`), at the
+          // normal lane: a 5m -> 15m -> 30m -> 1h walk no longer drops 1h's lake prime at each press
           if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal, ownSignal: symCtl()?.signal })
         } catch { /* a warm never breaks the chart */ }
         // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
