@@ -134,6 +134,28 @@ class Kind:
     # enter model-facing plans, history or chat naming). Readable ONLY for purpose "answer", which the
     # browser renders to the member through the local-result boundary; "scan"/"research" are refused.
     model_isolated: bool = False
+    # 2026-12-02: VALUE-FREE lines the planner needs to USE this kind's capability (the capability of the same name), put
+    # into the same request by turn._catalog_lines while the kind is activated. Schema only (e.g. study.run's datasets,
+    # operators and plan format, study/guide.py); never a value. None = the kind's description suffices.
+    # Called with the caller ({"user_id", "role"}): it applies the kind's OWN per-user gate and returns [] when that gate
+    # refuses (2026-12-02 review: a guide never follows the client's capability list alone).
+    guide: Optional[Callable[[dict], list]] = None
+
+
+def model_guide(name: str, caller: Optional[dict] = None) -> list:
+    """The planner guide of the ACTIVATED kind `name` for `caller` ([] when the kind is not activated, not registered, has
+    none, there is no caller, the kind's own gate refuses the caller, or it fails). Cheap while dark: the env check
+    comes before the registry is built."""
+    if not kind_enabled(name) or not caller:
+        return []
+    k = registry().get(name)
+    if k is None or k.guide is None:
+        return []
+    try:
+        return [str(x) for x in (k.guide({"user_id": caller.get("user_id"), "role": caller.get("role")}) or [])]
+    except Exception:                       # a guide never breaks a turn: the action stays listed without it
+        log.warning("uct_agent.gateway guide failed kind=%s", name)
+        return []
 
 
 @dataclass
