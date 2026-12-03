@@ -17,7 +17,7 @@
 
 import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtected, protectedRenameRefusal } from './protectedLayouts'
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
-import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, tickerListSetAside } from './chartRail'
+import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, tickerSetAside } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
 import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
@@ -639,9 +639,9 @@ function aliasNames(ops) {
 // charts the same request just added (the adds fit in empty space, so nothing was gridded).
 // ⛔ THE HONEST PARTIAL RECEIPT (11-14, BUG B): a follow-up step runs only after the step before it LANDED (its receipt is
 // above), so its refusal never opens with "I didn't change anything" — it says the change above stands and this part didn't run
-// (merge 12-02) research-to-execution × exclusions: does the request set this ticker aside ("chart them all except X and Y")? Read
+// (merge 12-02) research-to-execution × exclusions: does the request set this ticker aside ("chart them all except X")? Read
 // on every string of the request's words; used only for writes fed by a study result (compose.resolveRefs / studySetAsidePreview)
-const setAsideBy = (words) => { const ws = (words || []).filter(t => typeof t === 'string' && t); return (sym) => ws.some(t => tickerListSetAside(t, sym)) }
+const setAsideBy = (words) => { const ws = (words || []).filter(t => typeof t === 'string' && t); return (sym) => ws.some(t => tickerSetAside(t, sym)) }
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 // what the member sees whenever symbols are set aside — on the card and in the receipt (never model-bound)
 export const leftOutLine = (syms) => `Left out ${andList(syms)}, as you asked.`
