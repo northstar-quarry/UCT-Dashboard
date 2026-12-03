@@ -78,7 +78,9 @@ describe('UCT Agent on /breadth (W2-C1)', () => {
   })
 
   it('other tabs are described honestly (no sheet to read)', () => {
-    expect(describeBreadthPage({ tab: 'charts' })).toBe("You're on Data Charts of the Breadth page.")
+    expect(describeBreadthPage({ tab: 'charts' })).toBe("You're on the Charts tab of the Breadth page.")
+    expect(describeBreadthPage({ tab: 'cot' })).toBe("You're on the Positioning tab of the Breadth page.")
+    expect(describeBreadthPage({ tab: 'analogues' })).toBe("You're on the Analogues tab of the Breadth page.")
     expect(describeBreadthPage({ tab: 'breadth', loading: true, rowCount: 0 })).toMatch(/still loading/)
     expect(describeBreadthPage(null)).toMatch(/not available here/)
   })
@@ -89,6 +91,8 @@ describe('UCT Agent on /breadth (W2-C1)', () => {
     expect(snap.universe).toBe('Nasdaq')
     expect(describeBreadthPage(snap)).toMatch(/^You're on the daily breadth sheet for the Nasdaq universe showing/)
     // other tabs do not claim a universe (they are UCT's views)
-    expect(describeBreadthPage({ ...snap, tab: 'heatmap' })).not.toMatch(/universe/)
+    expect(describeBreadthPage({ ...snap, tab: 'overview' })).toMatch(/^You're on the Today tab showing/)
+    expect(describeBreadthPage({ ...snap, tab: 'overview' })).not.toMatch(/universe/)
+    expect(describeBreadthPage({ ...snap, tab: 'charts' })).not.toMatch(/universe/)
   })
 })

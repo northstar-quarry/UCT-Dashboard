@@ -276,10 +276,12 @@ describe('lines that belong to one panel stay on that panel', () => {
   const cnt = ALL_METRICS.find(m => unitOf(m.key) === UNIT.COUNT).key
   const vals = { [pct]: [10, 50, 90, 60], [cnt]: [5, 50, 500, 60] }
 
-  it('the MA extremes draw on the percentage panel only', () => {
+  it('the MA extremes draw on the percentage panel only, as one quiet band (80–100, 0–20)', () => {
     const opt = buildOption(DATES, vals, [pct, cnt], { extremes: true })
     const byId = Object.fromEntries(opt.series.map(s => [s.id, s]))
-    expect(byId[pct].markLine.data.map(d => d.yAxis)).toEqual(expect.arrayContaining([90, 10]))
+    expect(byId[pct].markArea.data.map(([a, b]) => [a.yAxis, b.yAxis])).toEqual([[80, 100], [0, 20]])
+    expect(byId[pct].markLine).toBeUndefined()
+    expect(byId[cnt].markArea).toBeUndefined()
     expect(byId[cnt].markLine).toBeUndefined()
   })
 
@@ -295,12 +297,21 @@ describe('lines that belong to one panel stay on that panel', () => {
     expect(byId[pct].markLine).toBeUndefined()
   })
 
-  it('the LIVE rule crosses every panel but is labelled once', () => {
+  it('the LIVE rule crosses every panel, unlabelled (the status chip above the plot names it)', () => {
     const opt = buildOption(DATES, vals, [pct, cnt], { live: { index: 3, clock: '2:47 PM' } })
     const rules = opt.series.map(s => s.markLine.data.find(d => d.xAxis === DATES[3]))
     expect(rules.every(Boolean)).toBe(true)
-    expect(rules.filter(r => r.label.show !== false)).toHaveLength(1)
-    expect(opt.series.every(s => s.showSymbol === true)).toBe(true)
+    expect(rules.filter(r => r.label.show !== false)).toHaveLength(0)
+  })
+
+  it('⚰️ the provisional tip is ONE markPoint per line, never a per-point symbol function', () => {
+    // A `symbol` callback ran for every session on every pan step (~40% of a pan step).
+    const opt = buildOption(DATES, vals, [pct, cnt], { live: { index: 3, clock: '2:47 PM' } })
+    for (const s of opt.series) {
+      expect(s.showSymbol).toBe(false)
+      expect(typeof s.symbol).not.toBe('function')
+      expect(s.markPoint.data).toEqual([{ coord: [DATES[3], vals[s.id][3]] }])
+    }
   })
 })
 

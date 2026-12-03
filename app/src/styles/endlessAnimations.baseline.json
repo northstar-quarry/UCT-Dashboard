@@ -83,7 +83,6 @@
   "pages/ThemeTrackerPage.module.css::.ttFooterRefreshSpin",
   "pages/breadth/DailyOverview.module.css::.pulse",
   "pages/breadth/DailyOverview.module.css::.tipLive",
-  "pages/breadth/LiveSessionStrip.module.css::.pulse",
   "pages/breadth/views/signals.module.css::.livePulse",
   "pages/breadth/views/signals.module.css::.pulse",
   "pages/calendar/Calendar.module.css::.dtLoading",

@@ -4,10 +4,9 @@ import { useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import styles from './Breadth.module.css'
-import CotData from './CotData'
+import PositioningTab from './positioning/PositioningTab'
 import BreadthCharts from './BreadthCharts'
 import TickerPopup from '../components/TickerPopup'
-import MarketBreadth from '../components/tiles/MarketBreadth'
 import { SkeletonTileContent } from '../components/Skeleton'
 import { useAuth } from '../context/AuthContext'
 import { formatETFull } from '../utils/timeAgo'
@@ -33,7 +32,6 @@ import { fetchDrill, peekDrill, prefetchDrill, forgetDrill } from './breadth/dri
 import { prefetchListDeep } from '../utils/barsWarm'
 // A hovered cell's first rows warmed before the click (the drill opens sorted by % change).
 const HOVER_WARM_ROWS = 4
-import LiveSessionStrip from './breadth/LiveSessionStrip'
 import BreadthDateNav from './breadth/BreadthDateNav'
 import useMonitorGrid from './breadth/useMonitorGrid'
 import {
@@ -44,7 +42,9 @@ import { mergeParams } from './calendar/useEarningsModalRoute'
 // ⋯ → Snapshot… (the /charts camera's Signature popover; its capture code is lazy) and Copy share link.
 import BreadthSnapshotPopover, { ShareLinkNote } from './breadth/BreadthSnapshotPopover'
 import { copyBreadthShareUrl } from './breadth/breadthShareLink'
-import DailyOverview from './breadth/DailyOverview'
+import TodayTab from './breadth/today/TodayTab'
+import { TabBody as TodayTabBody } from './breadth/signature/sigKit'
+import { STUDY_VIEWS, legacyViewsTab } from './breadth/legacyViewsLink'
 import ColumnsMenu from './breadth/ColumnsMenu'
 import customizeStyles from './breadth/CustomizePanel.module.css'
 import {
@@ -52,8 +52,6 @@ import {
   TIER_SCORES, TIER_LABELS, TIER_TIP_COLORS, TIER_CELL_COLORS,
   HM_METRICS, HM_METRICS_BY_KEY, FFILL_KEYS, PCTILE_KEYS, TREEMAP_DEF,
 } from './breadth/heatmapMetrics'
-import BreadthViews from './breadth/BreadthViews'
-import UnmountReporter from './breadth/UnmountReporter'
 import useBreadthUrlState from './breadth/useBreadthUrlState'
 import useBreadthHubSection, { resolveBreadthTabs } from '../hub/sections/breadthSection'
 import { naaimAge } from './breadth/naaimAge'
@@ -71,7 +69,7 @@ export {
 import SurfaceHeader from './SurfaceHeader'
 import { useInTerminalPanel, PanelState } from '../components/terminal'
 import jsonFetcher from '../utils/jsonFetcher'
-import { formatNumber, formatNumberMax, formatPercentAsSent } from '../lib/presentation/presentationPrimitives'
+import { formatNumber, formatNumberMax } from '../lib/presentation/presentationPrimitives'
 import { AgentDockButton } from '../agent/AgentProvider'
 import { useBreadthAgentHost } from '../agent/hosts/usePageAgentHosts'
 
@@ -593,150 +591,6 @@ const DRILL_COLS = COLS.filter(c => c.drillKey).map(c => ({ key: c.key, label: c
 // HM_METRICS / FFILL_KEYS / PCTILE_KEYS / TIER_CELL_COLORS / HM_METRICS_BY_KEY /
 // TREEMAP_DEF moved to breadth/heatmapMetrics.js (imported + re-exported above).
 
-// ── Analogues labels ──────────────────────────────────────────────────────
-const ANALOGUE_METRIC_LABELS = {
-  breadth_score: 'Health Score',
-  uct_exposure: 'UCT Exposure',
-  pct_above_50sma: '% > 50 SMA',
-  pct_above_200sma: '% > 200 SMA',
-  vix: 'VIX',
-  mcclellan_osc: 'McClellan',
-  ratio_5day: '5D Ratio',
-  new_52w_highs: '52W Highs',
-  new_52w_lows: '52W Lows',
-  cnn_fear_greed: 'CNN F/G',
-  aaii_spread: 'AAII B-B',
-  sp500_close: 'S&P 500',
-}
-
-const FWD_LABELS = { fwd_5d: '5D', fwd_10d: '10D', fwd_20d: '20D', fwd_60d: '60D' }
-
-function AnalogueCard({ analogue, refMetrics }) {
-  const { date, similarity, metrics_then, forward_returns } = analogue
-  return (
-    <div className={styles.analogueCard}>
-      <div className={styles.analogueCardHeader}>
-        <span className={styles.analogueDate}>{date}</span>
-        <span className={styles.analogueSim}>{formatPercentAsSent(similarity)} match</span>
-      </div>
-
-      {/* Forward SPY returns */}
-      <div className={styles.analogueFwd}>
-        {Object.entries(FWD_LABELS).map(([k, label]) => {
-          const val = forward_returns[k]
-          if (val == null) return (
-            <div key={k} className={styles.analogueFwdItem}>
-              <span className={styles.analogueFwdLabel}>{label}</span>
-              <span className={styles.analogueFwdVal}>--</span>
-            </div>
-          )
-          return (
-            <div key={k} className={styles.analogueFwdItem}>
-              <span className={styles.analogueFwdLabel}>{label}</span>
-              <span className={`${styles.analogueFwdVal} ${val >= 0 ? styles.analogueGreen : styles.analogueRed}`}>
-                {val > 0 ? '+' : ''}{formatPercentAsSent(val)}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Key metrics comparison */}
-      <div className={styles.analogueMetrics}>
-        {Object.entries(ANALOGUE_METRIC_LABELS).map(([key, label]) => {
-          const then = metrics_then[key]
-          const now = refMetrics[key]
-          if (then == null) return null
-          const fmtV = v => {
-            if (v == null) return '--'
-            if (key === 'sp500_close') return formatNumberMax(Number(v), { maxDecimals: 0 })
-            return formatNumber(Number(v), { decimals: key === 'ratio_5day' ? 2 : key === 'vix' ? 1 : 0, grouping: false })
-          }
-          return (
-            <div key={key} className={styles.analogueMetricRow}>
-              <span className={styles.analogueMetricLabel}>{label}</span>
-              <span className={styles.analogueMetricVal}>{fmtV(then)}</span>
-              <span className={styles.analogueMetricNow}>now {fmtV(now)}</span>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function BreadthAnalogues() {
-  const { data, isLoading, error } = useSWR(
-    '/api/breadth-monitor/analogues',
-    fetcher,
-    { refreshInterval: 6 * 60 * 60 * 1000 }  // 6 hours
-  )
-
-  const analogues = data?.analogues ?? []
-  const refDate = data?.reference_date
-  const refMetrics = data?.reference_metrics ?? {}
-
-  // Find the best forward narrative
-  const bestNarrative = useMemo(() => {
-    if (!analogues.length) return null
-    const top = analogues[0]
-    const fwd20 = top.forward_returns?.fwd_20d
-    if (fwd20 == null) return null
-    const dir = fwd20 >= 0 ? 'gained' : 'lost'
-    return `Last time breadth looked like this was ${top.date} — SPY ${dir} ${formatPercentAsSent(Math.abs(fwd20))} over the next month`
-  }, [analogues])
-
-  if (isLoading) {
-    return <div className={styles.analoguesWrap}><SkeletonTileContent lines={4} /></div>
-  }
-
-  if (error) {
-    return (
-      <div className={styles.analoguesWrap}>
-        <div className={styles.analoguesEmpty}>{breadthErrorText(error, 'Breadth analogues')}</div>
-      </div>
-    )
-  }
-
-  if (!analogues.length) {
-    return (
-      <div className={styles.analoguesWrap}>
-        <div className={styles.analoguesEmpty}>
-          Not enough historical breadth data to compute analogues. Need at least 20 trading days.
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className={styles.analoguesWrap}>
-      <div className={styles.analoguesHeader}>
-        <h2 className={styles.analoguesTitle}>Historical analogues</h2>
-        <span className={styles.analoguesSub}>
-          Matching against {refDate}
-        </span>
-      </div>
-
-      {bestNarrative && (
-        <div className={styles.analoguesNarrative}>{bestNarrative}</div>
-      )}
-
-      <div className={styles.analoguesGrid}>
-        {analogues.map(a => (
-          <AnalogueCard key={a.date} analogue={a} refMetrics={refMetrics} />
-        ))}
-      </div>
-
-      <div className={styles.analoguesFooter}>
-        Similarity computed via weighted normalized Euclidean distance on {Object.keys(ANALOGUE_METRIC_LABELS).length}+ breadth metrics.
-        Forward returns show SPY performance after each historical match date. Past performance does not predict future results.
-        <br />
-        <em>* This view will become more useful as the historical breadth dataset grows over the coming months and years.</em>
-      </div>
-    </div>
-  )
-}
-
 // ── Component ─────────────────────────────────────────────────────────────
 const phaseClass = (phase, styles) => {
   if (!phase) return ''
@@ -810,6 +664,8 @@ export default function Breadth() {
   // Views params use (one history entry, no other key touched).
   const [universe, setUniverseState] = useState(() => parseUniverse(tabSearchParams.get('universe')))
   const [universeMenu, setUniverseMenu] = useState(null)
+  // The Today tab's header renders into the tab bar's right side (owner 2026-12-01, like the Monitor's controls).
+  const [todaySlot, setTodaySlot] = useState(null)
   const universeBtn = useRef(null)
   const isUct = universe === DEFAULT_UNIVERSE
 
@@ -825,13 +681,48 @@ export default function Breadth() {
   // cannot actually reach.
   const [activeTab, setActiveTab] = useState(() => {
     const requestedTab = tabSearchParams.get('tab')
+    // Analogues folded into Charts (2026-12-02): its links land on the regime map there.
+    if (requestedTab === 'analogues') return 'charts'
     if (requestedTab && resolveBreadthTabs(isAdmin).some(t => t.key === requestedTab)) {
       return requestedTab
     }
-    if (urlInitial.view || urlInitial.compare) return 'heatmap'
+    if (urlInitial.view || urlInitial.compare) return legacyViewsTab(urlInitial.view)
     try { return window.matchMedia('(max-width: 640px)').matches ? 'overview' : 'breadth' }
     catch { return 'breadth' }
   })
+  // ── retired Views tab (2026-11-30): its old links land on the tab that now holds what they showed ──
+  // The four chart lenses became Charts studies (`?study=`, read ONCE by Charts on mount — so the
+  // rewrite must land before Charts first renders, hence `legacyLinkDone` gating that branch);
+  // the analogue deck became the Analogues tab; every board (and a compare quad) lands on Today.
+  // The dead `view`/`date`/`compare`/`days` keys are dropped so the link stops pointing at Views.
+  // An old `?tab=analogues` link: the address follows to Charts' regime map (once, on mount).
+  useEffect(() => {
+    if (tabSearchParams.get('tab') !== 'analogues') return
+    setSearchParams(prev => mergeParams(prev, { tab: 'charts', mode: 'regimes' }), { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page visit
+  }, [])
+  const [legacyLinkDone, setLegacyLinkDone] = useState(() => !(urlInitial.view || urlInitial.compare))
+  useEffect(() => {
+    if (legacyLinkDone) return
+    // activeTab already settled who wins (an explicit, reachable ?tab= beats the old view),
+    // so the address says the same tab the page shows; the study rides along only to Charts.
+    const study = activeTab === 'charts' && STUDY_VIEWS.has(urlInitial.view) ? urlInitial.view : null
+    setSearchParams(prev => mergeParams(prev, {
+      view: null, date: null, compare: null, days: null,
+      tab: activeTab, study,
+      // the analogue deck → Charts' regime map (Analogues folded into Charts, 2026-12-02)
+      ...(urlInitial.view === 'analogues' ? { mode: 'regimes' } : {}),
+    }), { replace: true })
+    setLegacyLinkDone(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page visit
+  }, [])
+  // ⛔ "Requested" is not "landed": React Router v7 applies a navigation inside a transition, so
+  // `legacyLinkDone` (an urgent update) commits a render BEFORE the router's query shows the
+  // rewrite — and a Charts mounted in that render reads no `?study=`. Charts therefore waits
+  // until the router's own query has shed the dead `view`/`compare` keys
+  // (breadth/breadthUrlRoute.test.jsx pins this).
+  const legacyLinkLanded = legacyLinkDone && !((urlInitial.view || urlInitial.compare)
+    && (tabSearchParams.has('view') || tabSearchParams.has('compare')))
   // ── the joystick hub's mount point (Phase 3 §3.2) ─────────────────────────
   // Registers this page as the hub's controller while it is mounted: tap = next tab,
   // double-tap = previous, scrub = tab index. It reads `resolveBreadthTabs(isAdmin)` — the same
@@ -840,76 +731,9 @@ export default function Breadth() {
   // what keeps the headless `BreadthRender` path unaffected.
   useBreadthHubSection({ isAdmin, activeTab, setActiveTab })
 
-  const [viewsDays, setViewsDays] = useState(urlInitial.days ?? 90)
-  const isViewsTab = activeTab === 'heatmap'
-  const effectiveDays = isViewsTab ? viewsDays : MONITOR_WINDOW
-
-  /**
-   * 🔴 THE LINK IS AN ENTRY CONDITION FOR THE PAGE VISIT — NOT FOR EVERY MOUNT.
-   *
-   * `BreadthViews` is rendered conditionally on `activeTab === 'heatmap'`, so an
-   * ordinary tab switch UNMOUNTS it and coming back MOUNTS A FRESH ONE.
-   * `urlInitial` is parsed once and frozen for the life of this page, so every
-   * remount handed the child the ORIGINAL link again and `useBreadthViews`
-   * re-applied its `view` / `compare` / `layout` over whatever the reader had
-   * chosen in between. `?date=` was re-seeked the same way.
-   *
-   * ⛔ AND THE REVERSION IS PERSISTED. `useBreadthViews` debounce-writes every
-   * state change to localStorage and, once hydrated, to the server preference —
-   * so opening a `?view=` link, picking a different style, and glancing at
-   * another tab silently stomped the standing preference, and it stayed stomped
-   * on later visits carrying no query at all (`loadFromStorage` reads the
-   * corrupted blob).
-   *
-   * ⭐ SO THE "ALREADY APPLIED" MEMORY LIVES HERE, ABOVE THE CHILD'S MOUNT
-   * BOUNDARY. A ref inside `useBreadthViews` cannot hold it: it dies with the
-   * mount that is the problem. Once a mounted Views tab has been left, the link
-   * is SPENT and the next mount is handed nothing — the child's own state,
-   * restored from the preference blob it just flushed, is the authority.
-   *
-   * The spend is on LEAVING a mount, not on the first report back: an
-   * out-of-window `?date=` legitimately keeps retrying while the tab is up
-   * (widen the window with the day pills and the link lands), and clearing on
-   * the first `onUrlChange` would kill that inside the very mount it serves.
-   *
-   * 🔴 AND "LEAVING" IS THE CHILD'S OWN LIFECYCLE, NOT A TAB COMPARISON.
-   *
-   * This was `if (!isViewsTab && urlVisit === 'open') setUrlVisit('spent')` — a
-   * proxy that could only ever catch the unmount reason someone had thought of.
-   * `BreadthViews` is ALSO gated on `rows.length > 0`, and `rows` empties on an
-   * ordinary window change: the day pill moves `effectiveDays`, the SWR key
-   * changes, and `data` is `undefined` until the new window resolves. With no
-   * live row to carry (outside RTH, or once the 4:15 collector has written the
-   * day) `rows` is empty for that stretch, the child unmounts and remounts, the
-   * tab never changed — so the link was still live and the whole persisted
-   * reversion came back, on a SUCCESSFUL fetch. `keepPreviousData` below removes
-   * that trigger; `UnmountReporter` removes the assumption, which is the fix.
-   *
-   * `setUrlSpent` is called from an effect cleanup inside the mounted subtree,
-   * so this is a plain state update from a committed child, not the
-   * "adjusting state during render" shape the rest of this wave uses.
-   */
-  const [urlSpent, setUrlSpent] = useState(false)
-  const spendLink = useCallback(() => setUrlSpent(true), [])
-  // Only ever undoes a report StrictMode's dev-mode double-invoke made about a
-  // mount that never actually ended — see the header of `UnmountReporter.jsx`.
-  const unspendLink = useCallback(() => setUrlSpent(false), [])
-  const viewsUrlState = urlSpent ? null : urlInitial
-
-  // What BreadthViews last reported about itself; composed with `days` here so
-  // the query is written from ONE place.
-  const [viewsUrl, setViewsUrl] = useState(null)
-  useEffect(() => {
-    // Only the Views tab owns these params. On any other tab the query is left
-    // exactly as it was rather than being scrubbed — a tab switch is not a
-    // statement about the link.
-    if (!isViewsTab) return
-    url.write({ ...(viewsUrl ?? {}), days: viewsDays })
-  }, [isViewsTab, viewsUrl, viewsDays, url])
-
-  useEffect(() => {
-    if (activeTab === 'analogues' && !isAdmin) setActiveTab('breadth')
-  }, [activeTab, isAdmin])
+  // Every tab now reads the Monitor window; the Views tab (and its 90/180/365 pills and link
+  // contract) was retired 2026-11-30 — see legacyViewsTab above.
+  const effectiveDays = MONITOR_WINDOW
   /**
    * ⭐ `keepPreviousData` — the window pills change this key, and without it
    * `data` is `undefined` for the whole of an ordinary first-of-session fetch.
@@ -921,28 +745,12 @@ export default function Breadth() {
    * removal of that unmount trigger. COT and Data Charts return before `rows`
    * is read at all, so they cannot see this either way.
    */
-  const { data, isLoading, isValidating, error } = useSWR(
+  const { data, isLoading, error } = useSWR(
     `/api/breadth-monitor?days=${effectiveDays}`,
     fetcher,
     { refreshInterval: 5 * 60 * 1000, keepPreviousData: true }
   )
 
-  /**
-   * ⛔ `isLoading` (`!data && isValidating`) is permanently false here once any
-   * window has loaded once this session — `keepPreviousData` means `data` is
-   * never undefined again, so it cannot flag a window change in flight.
-   *
-   * `data.days` is the server's own stamp of which window the payload it
-   * returned actually covers (`{"rows": ..., "days": days}` in
-   * `api/routers/breadth_monitor.py`) — the knowing side, not a client re-guess.
-   * While a fetch for a NEW window is in flight, `data` still holds the OLD
-   * window's payload (that is the point of `keepPreviousData`), so
-   * `data.days !== effectiveDays` for exactly the stretch where the meta line
-   * would otherwise caption the active pill with a count it doesn't describe.
-   * Gating on `isValidating` too keeps this quiet on an ordinary 5-minute
-   * background refresh of the SAME window, where the two never disagree.
-   */
-  const windowMismatch = isValidating && data != null && data.days !== effectiveDays
   // ⚰️ Click-to-collapse columns retired 2026-11-17 (replaced by the header menu).
   // A member may still hold the old `breadth_collapsed_cols` key; it is ignored
   // and dropped here, once.
@@ -1062,7 +870,7 @@ export default function Breadth() {
   // Intraday breadth sits ON TOP of the stored history, never in place of it.
   // The backend withholds the live read the moment the 4:15 collector writes
   // today's row, so an estimate never sits beside the number it estimated.
-  const liveBreadth = useLiveBreadth({ enabled: activeTab === 'breadth' || activeTab === 'heatmap' || activeTab === 'overview' })
+  const liveBreadth = useLiveBreadth({ enabled: activeTab === 'breadth' || activeTab === 'overview' || activeTab === 'charts' })
 
   // ⌨️ THE DRILL'S DOOR WAS MOUSE-ONLY. Every drillable cell was a bare
   // `<td onClick>` — no role, no tabIndex, no key handling — so it was invisible
@@ -1342,18 +1150,16 @@ export default function Breadth() {
   // ⛔ Not formatETTime: no main-bundle code uses it, so importing it here would
   // keep it (and its export) in the entry chunk — +280 B on the notebook budget.
   const statusTime = lastUpdated ? (/,\s*([^,]+?)\s+[A-Z]{2,5}$/.exec(lastUpdated)?.[1] ?? '') : ''
-  const statusCount = isViewsTab
-    ? (rows.length > 0
-        ? (windowMismatch ? 'Updating…' : `${rows.length} trading days shown`)
-        : isLoading ? 'Loading…' : 'No data')
-    : (grid.count > 0
-        ? `${formatNumber(grid.count)} sessions shown`
-        : grid.ready ? 'No data' : grid.datesFailed ? 'Could not load' : 'Loading…')
+  const statusCount = grid.count > 0
+    ? `${formatNumber(grid.count)} sessions shown`
+    : grid.ready ? 'No data' : grid.datesFailed ? 'Could not load' : 'Loading…'
   const statusLabel = `${statusCount}${lastUpdated ? ` · updated ${lastUpdated}` : ''} · click to refresh`
-  const statusText = (isViewsTab ? windowMismatch : false)
-    ? 'Updating…'
+  // (owner 2026-12-01) "No data" showed beside a full table and a live feed whenever the top stored row had no
+  // timestamp: a live reading says so, and rows on screen are never "No data".
+  const statusText = liveBreadth?.row && liveBreadth?.marketOpen && liveBreadth.clock ? `Live · ${liveBreadth.clock}`
     : statusTime ? `Updated ${statusTime}`
-      : (isViewsTab ? (isLoading ? 'Loading…' : 'No data') : (grid.ready ? 'No data' : grid.datesFailed ? 'Could not load' : 'Loading…'))
+      : grid.count > 0 ? `${formatNumber(grid.count)} sessions`
+        : (grid.ready ? 'No data' : grid.datesFailed ? 'Could not load' : 'Loading…')
 
   // ── ⋯ menu: Snapshot… captures the sheet (tableWrapRef: headers + the rows in view, full
   //    width); Copy share link copies this URL + the top row's session. ──
@@ -1512,19 +1318,21 @@ export default function Breadth() {
     const noRows = !rows.length
     return (
       <div className={pageCls}>
-        <SurfaceHeader title="Breadth" className={styles.sigHeader}>
+        <SurfaceHeader title="Breadth" className={styles.sigHeader}
+                       right={<div ref={setTodaySlot} className={styles.todaySlot} data-testid="today-slot" />}>
           <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
         </SurfaceHeader>
-        <div className={styles.overviewBody}>
+        <TodayTabBody className={styles.overviewBody}>
           {errorBanner}
           {noRows && isLoading && !error
             ? <div className={styles.empty} data-testid="breadth-overview-loading"><SkeletonTileContent lines={4} /></div>
             : !(noRows && error) && (
-              <DailyOverview rows={rows} live={liveBreadth} cols={COLS}
-                             phaseClassFn={phaseClass} onDrill={openDrill} />
+              <TodayTab rows={rows} live={liveBreadth} cols={COLS}
+                        phaseClassFn={phaseClass} onDrill={openDrill} loading={isLoading && !error}
+                        headerSlot={todaySlot}
+                        hdr={{ btn: styles.hdrBtn, primary: styles.hdrBtnPrimary, open: styles.hdrBtnOpen, chevron: styles.hdrChevron }} />
             )}
-          <MarketBreadth />
-        </div>
+        </TodayTabBody>
         {drillWindow}
       </div>
     )
@@ -1532,11 +1340,11 @@ export default function Breadth() {
 
   if (activeTab === 'cot') {
     return (
-      <div className={`${pageCls} ${styles.pageCot}`}>
-        <SurfaceHeader title="Breadth" className={`${styles.cotTabHeader} ${styles.sigHeader}`}>
+      <div className={pageCls}>
+        <SurfaceHeader title="Breadth" className={styles.sigHeader}>
           <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
         </SurfaceHeader>
-        <CotData />
+        <PositioningTab />
       </div>
     )
   }
@@ -1544,27 +1352,20 @@ export default function Breadth() {
   if (activeTab === 'charts') {
     return (
       <div className={pageCls}>
-        <SurfaceHeader title="Breadth" className={styles.sigHeader}>
+        {/* the Lab's modes sit in the tab bar's right side, like Today's controls (owner 2026-12-02) */}
+        <SurfaceHeader title="Breadth" className={styles.sigHeader}
+                       right={<div ref={setTodaySlot} className={styles.todaySlot} data-testid="charts-slot" />}>
           <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
         </SurfaceHeader>
-        <BreadthCharts />
-      </div>
-    )
-  }
-
-  if (activeTab === 'analogues' && isAdmin) {
-    return (
-      <div className={pageCls}>
-        <SurfaceHeader title="Breadth" className={styles.sigHeader}>
-          <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
-        </SurfaceHeader>
-        <BreadthAnalogues />
+        {/* Held for one commit while a retired Views link is rewritten to `?study=`:
+            Charts reads that param once, on mount. */}
+        {legacyLinkLanded && <BreadthCharts live={liveBreadth} headerSlot={todaySlot} />}
       </div>
     )
   }
 
   return (
-    <div className={isViewsTab ? `${pageCls} ${styles.pageFlushBottom}` : pageCls}>
+    <div className={pageCls}>
       {/* ⭐ THE TOP BAR (owner round 3, 2026-11-17): the view tabs alone on the left;
           everything actionable grouped on the right — status · date · Columns · ⋯.
           Views keeps its window pills in the date's place; the other tabs carry
@@ -1594,21 +1395,7 @@ export default function Breadth() {
               />
               {refreshing ? 'Refreshing…' : statusText}
             </button>
-            {isViewsTab ? (
-              // Views keeps its window pills (a lens is defined by how many sessions
-              // it spans). The Monitor sheet instead scrolls freely across all time.
-              <div className={styles.daysPills}>
-                {VIEWS_DAY_CHOICES.map(d => (
-                  <button
-                    key={d}
-                    className={`${styles.daysPill} ${effectiveDays === d ? styles.daysPillActive : ''}`}
-                    onClick={() => setViewsDays(d)}
-                  >
-                    {d}d
-                  </button>
-                ))}
-              </div>
-            ) : (
+            {(
               <>
                 <BreadthDateNav
                   topDate={monitorTopDate}
@@ -1655,6 +1442,7 @@ export default function Breadth() {
                     </span>
                   </button>
                   <ContextPopover
+                    themed
                     open={!!universeMenu}
                     anchor={universeMenu}
                     onClose={() => setUniverseMenu(null)}
@@ -1702,6 +1490,7 @@ export default function Breadth() {
                     </svg>
                   </button>
                   <ContextPopover
+                    themed
                     open={!!moreMenu}
                     anchor={moreMenu}
                     onClose={() => setMoreMenu(null)}
@@ -1746,29 +1535,11 @@ export default function Breadth() {
         </div>
       )}
 
-
-      {/* ⛔ THE REPORTER WRAPS THE CHILD RATHER THAN SITTING BESIDE IT: its
-          cleanup has to be the child's own unmount, for every reason the child
-          can leave — not a second copy of the conditions above it. */}
-      {rows.length > 0 && activeTab === 'heatmap' && (
-        <UnmountReporter onUnmount={spendLink} onReattached={unspendLink}>
-          <BreadthViews rows={rows} onDrill={openDrill} live={liveBreadth} liveStamp={liveClock}
-                        urlState={viewsUrlState} onUrlChange={setViewsUrl} />
-        </UnmountReporter>
-      )}
-
       {grid.count > 0 && activeTab === 'breadth' && visibleCols.length === 0 && (
         <div className={styles.empty}>
           All metrics are hidden. Open <strong>Columns</strong> to show some.
         </div>
       )}
-
-      {/* Every row below describes a finished day. None of them can say what
-          today is doing, because today isn't a row yet — this is that answer,
-          and it disappears the moment the 4:15 collector makes it one. It only
-          belongs above the LATEST window; teleported back in time, "today" has
-          no business sitting over a historical sheet. */}
-      {activeTab === 'breadth' && isUct && <LiveSessionStrip live={liveBreadth} />}
 
       {/* Completeness audit 2026-10-07: the Monitor grid swallowed a failed timeline read and
           failed row blocks -- "Loading…" forever, rows that never filled. Said, with a Retry;
@@ -2051,6 +1822,7 @@ export default function Breadth() {
       )}
       {activeTab === 'breadth' && (
         <ContextPopover
+                    themed
           open={!!colMenu}
           anchor={colMenu?.anchor}
           onClose={closeColMenu}

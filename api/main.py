@@ -145,6 +145,7 @@ import sentry_sdk
 from api.limiter import limiter
 from api.routers import snapshot, movers, engine_data, earnings, news, screener, traders, push, charts, calendar as calendar_router, bars as bars_router
 from api.routers import cot as cot_router
+from api.routers import positioning as positioning_router
 from api.routers import render_panels as render_panels_router
 from api.routers import chart_edge_service as chart_edge_service_router
 from api.routers import live_prices as live_prices_router
@@ -8603,6 +8604,24 @@ async def lifespan(app: FastAPI):
             logging.getLogger(__name__).info(
                 "[startup] breadth-live intraday sampler scheduled (weekdays 9-16 ET, 1/min)")
 
+            # ⭐ (2026-12-03) the Breadth summary writes on a CLOCK, in its own job (never on the sampler's
+            # minute): each checkpoint (open, 10:00, 11:30, 1:00, 2:30) and the close once the day's row lands.
+            # A no-op between checkpoints; off with BREADTH_BRIEF_ENABLED.
+            def _breadth_brief_tick():
+                try:
+                    from api.routers.breadth_monitor import brief_scheduler_tick
+                    brief_scheduler_tick()
+                except Exception as _e:
+                    logging.getLogger(__name__).warning("[breadth-brief] tick failed: %s", _e)
+
+            _scheduler.add_job(
+                _breadth_brief_tick,
+                trigger=CronTrigger(day_of_week="mon-fri", hour="9-18", minute="*/2", timezone=_ET),
+                id="breadth_brief_tick", max_instances=1,
+                coalesce=True, misfire_grace_time=60, replace_existing=True)
+            logging.getLogger(__name__).info(
+                "[startup] breadth summary writer scheduled (weekdays 9-18 ET, every 2 min)")
+
             # ⭐ (2026-10-12 incident) US / NYSE / Nasdaq live breadth gets its OWN minute job.
             # Its kick used to ride at the end of the UCT sampler above; on 2026-10-12 that job
             # sat ~25 min in the UCT chart rebuild, APScheduler skipped every later minute
@@ -12779,6 +12798,7 @@ app.include_router(bars_router.router, dependencies=_OPEN_READS)
 from api.routers import bars_stream_status as _bars_stream_status_router  # noqa: E402 (moved out of bars.py)
 app.include_router(_bars_stream_status_router.router, dependencies=_OPEN_READS)
 app.include_router(cot_router.router)
+app.include_router(positioning_router.router)
 app.include_router(breadth_monitor_router.router, dependencies=_OPEN_READS)
 # Market Indicators library — McClellan / Breadth-derived / Sentiment / Volatility.
 # ⚠️ Its `/api/market-indicators/{series_id:path}` is a greedy catch-all, so the two

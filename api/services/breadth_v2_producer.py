@@ -59,7 +59,7 @@ KEEP_VINTAGES = 3
 #: `breadth_vintage_archive.verify` re-proves its archived copy here (see `_prune_vintages`).
 EXCH_ARCHIVE_DIR = os.environ.get("BV2_EXCH_ARCHIVE_DIR", "/data/_audit/exch_v1/live_v1/vintage_archive")
 MAX_ATTEMPTS = 6
-POP_TOLERANCE = 0.20          # universe_count vs the previous canonical session (collapse guard)
+POP_TOLERANCE = 0.08          # universe_count vs the previous canonical session (collapse guard; 2026-12-03: was 0.20, which let 12-01's −15.5% collapse publish — day-to-day turnover runs within ~4%)
 
 EXPECTED, WAITING, CHECKING, VALIDATED, CURRENT = "EXPECTED", "WAITING", "CHECKING", "VALIDATED", "CURRENT"
 RETRYING, REVIEW_REQUIRED, FAILED = "RETRYING", "REVIEW_REQUIRED", "FAILED"

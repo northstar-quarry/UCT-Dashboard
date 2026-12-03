@@ -279,8 +279,6 @@ const BASELINE = {
   'app/src/pages/Watchlists.jsx': { literal: 2 },
   'app/src/pages/breadth/BreadthDateNav.jsx': { literal: 1 },
   'app/src/pages/breadth/BreadthSnapshotPopover.jsx': { literal: 1 },
-  'app/src/pages/breadth/BreadthViews.jsx': { literal: 1 },
-  'app/src/pages/breadth/BreadthViewsCustomizePanel.jsx': { literal: 1 },
   'app/src/pages/breadth/PresetRow.jsx': { literal: 1 },
   'app/src/pages/breadth/drill/BreadthDrillModal.jsx': { literal: 2 },
   'app/src/pages/breadth/drill/BreadthReadingModal.jsx': { literal: 1 },
@@ -373,7 +371,7 @@ const BASELINE = {
 }
 
 // ⛔ THE STATED CEILING. Sum of every bucket in BASELINE. Only ever edited DOWN.
-const CEILING = 151
+const CEILING = 149
 
 // This is the test that runs the whole-tree AST walk first (census() is lazy and shared), so the
 // walk's cost lands here: about 5 s alone, and it went past the default 15 s inside a 70-file run.

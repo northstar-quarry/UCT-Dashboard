@@ -52,3 +52,26 @@ export function fmtPct(v) {
   const s = Math.abs(v).toFixed(1)
   return v < 0 ? `−${s}%` : `+${s}%`
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "2026-11-27T20:50:02.310892+00:00" / "2026-11-27 15:50:00" / "2026-11-27" → "Nov 27".
+ *  Reads the calendar day as written (no time-zone shift); anything unparseable is
+ *  returned unchanged rather than hidden. */
+export function fmtMonthDay(iso) {
+  if (iso == null) return ''
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso))
+  if (!m) return String(iso)
+  const mi = parseInt(m[2], 10) - 1
+  if (mi < 0 || mi > 11) return String(iso)
+  return `${MONTHS[mi]} ${parseInt(m[3], 10)}`
+}
+
+/** Display-only sentence case for the COT read's stored labels ("Contrarian Bearish" →
+ *  "Contrarian bearish", "Open Interest" → "Open interest"). Words after the first that are a
+ *  plain capitalized word are lowered; acronyms and tickers (SPY, COT, OI) are kept. The
+ *  stored labels stay as they are (Notebook captures, the written read and tests use them). */
+export function sentenceCase(s) {
+  if (!s) return s
+  return String(s).split(' ').map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w)).join(' ')
+}

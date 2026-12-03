@@ -15,6 +15,10 @@ import HoverReadout from './HoverReadout'
 // boundary itself is pinned in the test file.
 import { zscore, divergenceRuns, MIN_SESSIONS } from './divergence'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
+import { SERIES } from '../signature/sigFormat'
+
+// UCT Signature: participation is a neutral series line (it is a level, not a change).
+const PART_INK = SERIES[0]
 
 const PRICE_LABEL = { sp500_close: 'S&P 500', qqq_close: 'QQQ' }
 const PART_LABEL = {
@@ -90,7 +94,7 @@ export default function DivergenceView({
   // this lens — a warning. Price outrunning the troops is the warning; the
   // troops outrunning price is not. The shaded runs in the SVG below already
   // read `r.dir`; this line is what disagreed with them.
-  const verdictColor = active && active.dir === 'price-leads' ? colors.bear : colors.bull
+  const verdictColor = !active ? 'var(--text-bright)' : active.dir === 'price-leads' ? colors.bear : colors.bull
 
   return (
     <div ref={hostRef}
@@ -98,14 +102,14 @@ export default function DivergenceView({
                   padding: '10px 18px 16px', position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <span data-testid="divergence-verdict"
-              style={{ font: '800 15px var(--font-sans)',
+              style={{ font: '700 15px var(--font-sans)',
                        color: verdictColor }}>
           {verdict}
         </span>
-        <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+        <span style={{ fontWeight: 500, fontSize: 12.5, fontFamily: 'var(--font-sans)', color: 'var(--text-muted)', marginLeft: 'auto' }}>
           <span style={{ color: 'var(--text-bright)' }}>■</span> {PRICE_LABEL[priceKey] ?? priceKey}
           {'   '}
-          <span style={{ color: colors.bull }}>■</span> {PART_LABEL[partKey] ?? partKey}
+          <span style={{ color: PART_INK }}>■</span> {PART_LABEL[partKey] ?? partKey}
         </span>
       </div>
 
@@ -131,9 +135,9 @@ export default function DivergenceView({
                 fill={r.dir === 'price-leads' ? colors.bear : colors.bull} opacity="0.12" />
         ))}
         <line x1="0" y1="50" x2="100" y2="50" stroke="var(--border-accent)" strokeWidth="0.4" vectorEffect="non-scaling-stroke" />
-        <polyline points={line(zPrice)} fill="none" stroke="var(--text-bright)" strokeWidth="1.2"
+        <polyline points={line(zPrice)} fill="none" stroke="var(--text-bright)" strokeWidth="1.4"
                   vectorEffect="non-scaling-stroke" />
-        <polyline points={line(zPart)} fill="none" stroke={colors.bull} strokeWidth="1.2"
+        <polyline points={line(zPart)} fill="none" stroke={PART_INK} strokeWidth="1.4"
                   opacity={colors.fillOpacity} vectorEffect="non-scaling-stroke" />
         {/* ⭐ A COLUMN PER SESSION, TRANSPARENT AND FULL-HEIGHT — the crosshair
             this lens never had. Two z-scored polylines have no per-point mark to
@@ -154,7 +158,7 @@ export default function DivergenceView({
       </svg>
 
       <div data-testid="divergence-basis"
-           style={{ fontWeight: 600, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)', marginTop: 6 }}>
+           style={{ fontWeight: 400, fontSize: 12, fontFamily: 'var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))', marginTop: 8 }}>
         {asc.length} sessions · since {asc[0].date} · shaded where the gap held ≥{minGap} sessions
       </div>
       <HoverReadout tipRef={tipRef} styleKey="divergence" />

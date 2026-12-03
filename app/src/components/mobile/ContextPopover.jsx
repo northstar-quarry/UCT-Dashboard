@@ -92,6 +92,9 @@ export default function ContextPopover({
   returnFocusTo,
   /** ⭐ UCT SIGNATURE, OPT-IN — see the header: gold hover icons and a gold ✓ for `checked`. */
   signature,
+  /** With `signature`: the panel takes the ACTIVE APP THEME's surfaces and inks instead of the fixed graphite (Breadth,
+   *  owner 2026-12-02: "it should match whatever app theme you have chosen"). Other callers keep the graphite. */
+  themed,
 }) {
   const isTouch = useIsTouch()
   const menuRef = useRef(null)
@@ -187,7 +190,7 @@ export default function ContextPopover({
   // items (axe: aria-required-children, critical), so its rows are `role="menuitem"` and its
   // separators `role="separator"`. The touch branch is a Sheet (a dialog), where the rows stay
   // plain buttons.
-  const sig = signature ? ' ' + styles.signature : ''
+  const sig = signature ? ' ' + styles.signature + (themed ? ' ' + styles.themed : '') : ''
   const renderItems = (asMenu = false) =>
     items?.map((it, i) => {
       // A separator, or a ⭐ group label — ⛔ NOT A ROW: presentation, no tabindex, so a menu holds only menu items

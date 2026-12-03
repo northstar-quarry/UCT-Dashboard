@@ -15,11 +15,22 @@ installErrorBeacon()
 // Debug only, off by default: a layout-shift logger behind localStorage `uct.debug.layoutShift` = 1 (lib/clsDebug.js).
 installLayoutShiftDebug()
 
-createRoot(document.getElementById('root')).render(
+const renderApp = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />
   </StrictMode>,
 )
+
+// ⛔ DEV-ONLY Breadth demo data (dev/breadthDemo): synthetic answers for every Breadth endpoint,
+// installed BEFORE the first render. Both conditions are build-time constants, so a production
+// build folds this to `null` and never emits the module. Off for a tab with `?demo=0`.
+const breadthDemo = import.meta.env.DEV && import.meta.env.VITE_BREADTH_DEMO === '1'
+  ? import('./dev/breadthDemo/installBreadthDemo.js')
+    .then((m) => m.installBreadthDemo())
+    .catch((err) => console.error('[breadth demo] failed to install', err))
+  : null
+if (breadthDemo) breadthDemo.finally(renderApp)
+else renderApp()
 
 // Real-user speed measurement (desktop speed plan 10.1): loaded only after the page's own load event, so
 // it is never part of first-open bytes. One anonymous report per page load (lib/perfBeacon.js).
