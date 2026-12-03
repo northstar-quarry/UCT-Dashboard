@@ -897,6 +897,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       }
       issuedRef.current[i] = null
     }
+    // ⛔ (2026-12-02, 4 of 72 timeframe presses refused with the layer set to the pressed row 1.5-2.7 s earlier and
+    // carrying a report of the OLD row, no hold in force) A PASS OF THE ROW THE LAYER LEFT IS NOT THIS LAYER'S REPORT. The
+    // old chart's split pass can straddle the re-target's commit and report afterwards: stored, it replaced the new
+    // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
+    // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
+    if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: st ? st[i] : settingsRef.current }
     timesRef.current.report[i] = _now()
     // (lane C) its first pass of the row is drawn: later updates go back to idle time
@@ -1173,10 +1179,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
 
   // (review of #2930, LOW-4) a layer's `set` time is when its new row COMMITS (the retarget's transition), not when the
   // retarget asked for it
+  const leftRowRef = useRef([])   // per hidden layer: the row its last committed re-target left
   const prevSymsRef = useRef(buf.syms)
   const prevTfsRef = useRef(buf.tfs)
   const prevExtsRef = useRef(buf.exts)
   const prevAnchsRef = useRef(buf.anchs)
+  const prevAnchRef = useRef(buf.anch)
   useLayoutEffect(() => {
     const was = prevSymsRef.current
     prevSymsRef.current = buf.syms
@@ -1186,6 +1194,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
     prevExtsRef.current = buf.exts
     const wasAnchs = prevAnchsRef.current
     prevAnchsRef.current = buf.anchs
+    const wasAnch = prevAnchRef.current
+    prevAnchRef.current = buf.anch
     for (const i of IDX) {
       // (review of #3722, F2) a forced date that became null because the widget is AT it now (anchFollowing) moved nothing:
       // the layer's chart props are the same, so it renders nothing, and a hold issued for it must wait on a report
@@ -1195,6 +1205,24 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, layers
       // the re-target COMMITTED (or the layer is the front): from here the flip rule's own row checks refuse a late pass
       // of the old row ('sym' / 'tf' / 'session'), and the layer's chart reports the row it is set to
       if (moved || i === buf.front) issuedRef.current[i] = null
+      // ⛔ (2026-12-02) ...AND A REPORT THAT IS NOT OF THE ROW IT IS NOW SET TO GOES WITH THE COMMIT. The issue cleared the
+      // layer's report, but a hold that ended in between (the nonce heal, on a re-target that looked abandoned) gives the
+      // layer its old row's report back, and this commit of the same re-target skipped the clear. The row it left is
+      // remembered (the reporter drops that row's late passes), and the layer's prompt window starts again HERE: the
+      // commit can come seconds after the issue, and the new row's first pass is drawn after the commit.
+      if (moved && i !== buf.front) {
+        // (merged with the date layer: dateHold H4) and the DATE it was drawn at (its forced one, else the widget's then):
+        // a re-target to the same symbol and timeframe at another date left that row at the old date only
+        leftRowRef.current[i] = was[i] != null ? { sym: was[i], tf: wasTfs[i], ext: wasExts[i] ?? null, anchor: wasAnchs[i] != null ? anchKeyOf(wasAnchs[i]) : (wasAnch ?? null) } : null
+        if (buf.syms[i] != null) {
+          const rep = reportsRef.current[i]
+          // (Edge A, as the hold's own test) when the SYMBOL moved, a report of the new symbol is the new chart's whatever
+          // timeframe it resolved (an economic series): the flip rule answers for the timeframe
+          const symMoved = String(was[i] || '').toUpperCase() !== String(buf.syms[i]).toUpperCase()
+          if (rep && !reportNamesRow(rep, buf, i, buf.anch ?? null, symMoved)) { reportsRef.current[i] = null; timesRef.current.report[i] = null }
+          if (!reportsRef.current[i]) handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
+        }
+      }
     }
   }, [buf])   // eslint-disable-line react-hooks/exhaustive-deps -- IDX is fixed for the widget's life
 
@@ -1310,14 +1338,24 @@ export function takeHold(holds, j, tg, make) {
   return true
 }
 
+/** Is `r` a pass of the row layer `i` LEFT at its last committed re-target (`left`, at the date `left.anchor` when it
+ *  names one: null the present; absent, any date), and not of the row it is set to now (at the widget's date `anchorNow`:
+ *  reportNamesRow)? */
+export function reportOfLeftRow(r, left, b, i, anchorNow = null) {
+  if (!r || !left || left.sym == null) return false
+  const ofLeft = String(r.sym || '').toUpperCase() === String(left.sym).toUpperCase() && String(r.tf) === String(left.tf) && (left.ext == null || !!r.ext === left.ext)
+    && (left.anchor === undefined || (r.anchor || null) === (left.anchor || null))
+  return ofLeft && !reportNamesRow(r, b, i, anchorNow)
+}
 /** Does the report `r` name the row layer `i` is set to in `b` (its symbol, its timeframe, its forced session and its
- *  date: the forced one, ANCHOR_PRESENT reporting none, else the widget's `anchorNow`)?
+ *  date: the forced one, ANCHOR_PRESENT reporting none, else the widget's `anchorNow`)? `anyTf`: any timeframe (a
+ *  re-target that moved the symbol: the new chart's report whatever timeframe it resolved).
  *  ⛔ (review of #3722, F1) a layer following the widget is at the WIDGET's date, not at any date: the old chart's pass at
  *  the date it was held at, straddling a date-only re-target's commit, names the same symbol and timeframe. */
-export function reportNamesRow(r, b, i, anchorNow = null) {
+export function reportNamesRow(r, b, i, anchorNow = null, anyTf = false) {
   if (!r || !b || b.syms[i] == null) return false
   const v = b.anchs?.[i] ?? null
-  return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && String(r.tf) === String(b.tfs[i])
+  return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && (anyTf || String(r.tf) === String(b.tfs[i]))
     && (b.exts?.[i] == null || !!r.ext === b.exts[i])
     && (r.anchor || null) === (v != null ? anchKeyOf(v) : (anchorNow || null))
 }
