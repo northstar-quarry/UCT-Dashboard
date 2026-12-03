@@ -24,7 +24,8 @@ registry reads them):
   * `constrained_names`: a named library entry whose checked formula flips is taken away from a one-sided ask, and the
     model is handed it as a starting point instead (`CONSTRAINED_NAME_RULE`);
   * `listed_rules` / `house_version_asked` / `held_numbers` / `house_extras`: an explicit list of rules beside a
-    published house term, and the house conditions a build adds to it that the member's words never wrote.
+    published house term, and the house RATIO conditions a build adds to it that the member's list never asks for.
+    The door never cuts them: it asks for them to be dropped, and on the last attempt discloses them.
 """
 from __future__ import annotations
 
@@ -252,11 +253,15 @@ def constrained_notes(dropped: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 # ── an explicit list of rules beside a published house term ──────────────────────────────────────────────────────────
 #
-# ⭐⭐ (review of #3794, H1-H3, M2, M3) WHEN IN DOUBT, NOTHING IS CUT. Cutting one of the member's own rules (or writing a
-# note that says a rule was cut when it was theirs) is worse than the H40 failure itself. So an "extra" is ONLY a part of
-# the build that IS one of the published rule's own conditions, written as the house writes it, that NOTHING in the
-# member's words can be read as asking for; a request that asks for the house rule in any way ("UCT's trend template",
-# "the trend template plus ...", the term written as one item of the list) has no extras at all.
+# ⭐⭐ (coordinator's decision on the re-review of #3794) NOTHING IS EVER CUT. A mend that removes conditions from a build
+# cannot be made safe by matching words: a member writes "close near its high", "well off its lows", "the slow MA",
+# "stacked moving averages", and any cut built on word matching removes a rule they DID write. So the gate never changes
+# the build. Before the last attempt it asks the model to drop a house extra unless one of the member's rules asks for it;
+# on the last attempt the build ships AS BUILT with a line that discloses the extra and offers to remove it.
+#
+# And only ONE class is ever flagged: the H40 class, a RATIO against the year's extreme (the close at least 1.3 times the
+# year's low, within 0.75 of its high), read by meaning (any order, any comparison, any spelling of the ratio). A moving
+# average condition is never flagged: the words members use for averages are too many to read.
 
 _NUMBERED = re.compile(r"(?:^|[\s(;:,])\(?(\d{1,2})[).]\s+(?=[A-Za-z(\d])", re.M)
 _LETTERED = re.compile(r"(?:^|[\s;:,])\(?([a-h])\)\s+(?=[A-Za-z(\d])", re.M)
@@ -270,10 +275,15 @@ _HOUSE_VERSION = re.compile(
     r"\b(?:the\s+)?(?:full|complete|whole|entire|standard|official)\s+(?:\w+\s+){0,3}?(?:template|rules?|version|"
     r"definition|criteria|checklist)\b|\ball\s+(?:of\s+)?(?:the\s+|its\s+)?(?:\w+\s+)?(?:rules|conditions|criteria)\b",
     re.I)
+#: (re-review N3) the member's OWN version: never a house ask, whatever else the request says
+_OWN_VERSION = re.compile(r"\bmy\s+own\s+(?:version|take|spin|variant|variation|flavou?r)\b", re.I)
+#: (re-review N3) words right before "UCT's <term>" that turn it away ("not UCT's", "unlike UCT's", "instead of UCT's")
+_TURNED_AWAY = re.compile(r"\b(?:not|unlike|instead\s+of|rather\s+than|other\s+than|than|versus|vs\.?)\s+(?:\w+\s+){0,2}$",
+                          re.I)
 #: the words, written right after the term, that ADD to the house rule ("the trend template plus ...")
 _ADDS = (r"\s*,?\s+(?:plus|and\s+also|along\s+with|together\s+with|as\s+well\s+as|and\s+add|then\s+add|on\s+top|"
-         r"with\s+(?!(?:these|those|the\s+following|this|only|just|exactly|my\s+own|\w+\s+(?:rules?|conditions?|"
-         r"criteria|checks?))\b))")
+         r"with\s+(?!(?:(?:these|those|the\s+following|this|only|just|exactly|my\s+own|\w+\s+(?:rules?|conditions?|"
+         r"criteria|checks?))\b|\(?\d|\(?[a-h]\))))")
 
 
 def _term_alternation(t: Optional[Mapping[str, Any]]) -> Optional[str]:
@@ -285,17 +295,21 @@ def _term_alternation(t: Optional[Mapping[str, Any]]) -> Optional[str]:
 
 def house_version_asked(message: Any, t: Optional[Mapping[str, Any]] = None) -> bool:
     """Does the member ask for the house rule itself: "the full trend template", "all of its rules", "UCT's trend
-    template", "use the trend template plus these two", or the term written AS one item of a list ("1) the trend
-    template 2) RSI 14")? Any of these is a house ask: the house rule is built whole and nothing of it is an extra."""
+    template" (never "not UCT's ...", "unlike UCT's ..."), "use the trend template plus these two", or the term written AS
+    one item of a list ("1) the trend template 2) RSI 14")? "My own version" is never a house ask."""
     text = str(message or "")
+    if _OWN_VERSION.search(text):
+        return False
     if _HOUSE_VERSION.search(text):
         return True
     term = _term_alternation(t)
     if term is None:
         return False
+    for m in re.finditer(r"\buct['’]?s\s+(?:own\s+|house\s+|usual\s+)?" + term + r"\b", text, re.I):
+        if not _TURNED_AWAY.search(text[max(0, m.start() - 40):m.start()]):
+            return True
     return bool(
-        re.search(r"\buct['’]?s\s+(?:own\s+|house\s+|usual\s+)?" + term + r"\b", text, re.I)
-        or re.search(r"\b" + term + r"\b" + _ADDS, text, re.I)
+        re.search(r"\b" + term + r"\b" + _ADDS, text, re.I)
         or re.search(r"(?:^|[\s(;:,])\(?(?:\d{1,2}|[a-h])[).]\s+(?:(?:the|a|an|my|our|uct['’]?s)\s+)?" + term + r"\b",
                      text, re.I | re.M)
         or re.search(r"^\s*[-*•]\s+(?:(?:the|a|an|my|our|uct['’]?s)\s+)?" + term + r"\b", text, re.I | re.M))
@@ -324,6 +338,22 @@ def listed_rules(message: Any) -> Optional[int]:
     return None
 
 
+def list_text(message: Any) -> str:
+    """The member's list items, and nothing before them (re-review N2: ", and no new lows this month" said before the
+    list is not one of its rules): from the first numbered or lettered mark, the bullet lines, or what follows a count
+    with a colon. "" when the request lists nothing."""
+    text = str(message or "")
+    for rx, first in ((_NUMBERED, "1"), (_LETTERED, "a")):
+        for m in rx.finditer(text):
+            if m.group(1).lower() == first:
+                return text[m.start():]
+    bullets = [ln for ln in text.splitlines() if _BULLET.match(ln)]
+    if len(bullets) >= 2:
+        return "\n".join(bullets)
+    m = _COUNTED.search(text)
+    return text[m.end():] if m else ""
+
+
 def own_list(message: Any, t: Optional[Mapping[str, Any]] = None) -> bool:
     """Is this request the member's own list of rules for the term (a list, and no house ask: `house_version_asked`)?"""
     return listed_rules(message) is not None and not house_version_asked(message, t)
@@ -346,53 +376,6 @@ def message_numbers(message: Any, tf: str = "D") -> List[float]:
     return out
 
 
-def _span_mentioned(v: float, message: Any, rules: List[Tuple[float, Tuple[str, ...], Any]], years: set,
-                    tf: str) -> bool:
-    """Is a span of the house rule (an average's length, a window) in the member's words: a number the rule accepts for
-    it (`trader_terms._rule_constants`), the same span in weeks or months, or, for the year, a year in words?"""
-    accepts = [accept for _said, kinds, accept in rules if "num" in kinds and accept(v)] or [lambda x: x == v]
-    if any(accept(n) for n in message_numbers(message, tf) for accept in accepts):
-        return True
-    return bool(v in years and _YEAR_WORDS.search(str(message or "")))
-
-
-#: the extremes a condition reads, and the member's words for them
-_EXTREME_WORDS = {"highest": re.compile(r"\b(?:highs?|highest|peak)\b", re.I),
-                  "lowest": re.compile(r"\b(?:lows?|lowest|bottom)\b", re.I)}
-_LENGTH_CALLS = frozenset({"sma", "ema", "wma", "rma", "hma", "highest", "lowest", "sum"})
-
-
-def _cues(part: Any) -> Tuple[List[float], List[str]]:
-    """What a member writes to ask for one condition: its spans (every average's length and window; never a ratio,
-    which the model may fill in, nor an offset) and the extreme it reads (high or low)."""
-    spans: List[float] = []
-    extremes: List[str] = []
-    stack = [part]
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Mapping):
-            continue
-        args = n.get("args") if isinstance(n.get("args"), list) else []
-        if n.get("type") == "call" and n.get("name") in _LENGTH_CALLS and len(args) == 2:
-            v = args[1].get("value") if isinstance(args[1], Mapping) and args[1].get("type") == "num" else None
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                spans.append(float(v))
-            if n["name"] in _EXTREME_WORDS:
-                extremes.append(n["name"])
-        stack.extend(args)
-    return spans, extremes
-
-
-def _asked_for(part: Any, message: Any, rules: List[Tuple[float, Tuple[str, ...], Any]], years: set, tf: str) -> bool:
-    """Could anything in the member's words be read as asking for this condition? Every span it reads is written (in
-    any spelling), and so is the extreme it reads. In doubt, yes: a condition with no cue at all is theirs."""
-    spans, extremes = _cues(part)
-    if not spans and not extremes:
-        return True
-    return (all(_span_mentioned(v, message, rules, years, tf) for v in spans)
-            and all(_EXTREME_WORDS[e].search(str(message or "")) for e in extremes))
-
-
 def _year_constants(term_id: str, tf: str) -> set:
     from api.services import trader_terms
     if term_id == "trend_template":
@@ -408,10 +391,13 @@ def mentioned(value: float, message: Any, tf: str = "D", t: Optional[Mapping[str
     from api.services import trader_terms
     rules = trader_terms._rule_constants(str((t or {}).get("id")), tf) if t else []
     years = _year_constants(str((t or {}).get("id")), tf) if t else set()
-    said = trader_terms._said_as(value)
-    if any(round(n, 6) in said for n in message_numbers(message, tf)):
+    numbers = message_numbers(message, tf)
+    if any(round(n, 6) in trader_terms._said_as(value) for n in numbers):
         return True
-    return _span_mentioned(value, message, rules, years, tf)
+    accepts = [accept for _said, kinds, accept in rules if "num" in kinds and accept(value)] or [lambda x: x == value]
+    if any(accept(n) for n in numbers for accept in accepts):
+        return True
+    return bool(value in years and _YEAR_WORDS.search(str(message or "")))
 
 
 def held_numbers(t: Mapping[str, Any], dropped: List[float], message: Any, tf: str = "D") -> List[float]:
@@ -442,55 +428,100 @@ def _through_flag(tree: Any) -> Any:
     return tree["args"][0] if _is_flag(tree) else tree
 
 
-def house_extras(t: Mapping[str, Any], trees: List[Any], message: Any, tf: str = "D") -> List[Any]:
-    """The conditions a change ADDS to the member's own list of rules from a published house rule. A part of a && chain
-    is an extra ONLY when (1) it IS one of the published rule's conditions as the house writes it (read in house names:
-    `definition_conversation.house_tree`), and (2) nothing in the member's words asks for it (`_asked_for`). [] when the
-    request is no list of the member's (`own_list`), when the term has no published rule here, or when EVERY part of a
-    chain would be an extra (that is a reading gone wrong, never a cut). When in doubt, nothing is an extra."""
+def _nodes(tree: Any):
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, Mapping):
+            yield n
+            stack.extend(n.get("args") if isinstance(n.get("args"), list) else [])
+
+
+#: the member's words for each extreme
+_EXTREME_WORDS = {"highest": re.compile(r"\b(?:highs?|highest|peaks?|tops?)\b", re.I),
+                  "lowest": re.compile(r"\b(?:lows?|lowest|bottoms?|troughs?)\b", re.I)}
+
+
+def ratio_rules(t: Mapping[str, Any], tf: str = "D") -> List[Tuple[str, float, Any, str]]:
+    """The published rule's RATIO conditions, derived from its own tree: ``[(extreme, ratio, window accept, words)]``,
+    one per condition that holds a ratio (a number that is not whole) against the highest or lowest of a window (the
+    trend template's close >= 1.3 x the year's low, close >= 0.75 x the year's high). [] for a rule with none."""
     from api.services import trader_terms
     house = trader_terms.published_tree(t, tf)
-    if house is None or not own_list(message, t):
+    if house is None:
         return []
-    house_parts = conjuncts(house)
-    rules = trader_terms._rule_constants(str(t.get("id")), tf)
-    years = _year_constants(str(t.get("id")), tf)
-    dc = _dc()
-    out: List[Any] = []
+    windows = [accept for _said, kinds, accept in trader_terms._rule_constants(str(t.get("id")), tf) if "num" in kinds]
+    out: List[Tuple[str, float, Any, str]] = []
+    for part in conjuncts(house):
+        nodes = list(_nodes(part))
+        ext = [n for n in nodes if n.get("type") == "call" and n.get("name") in _EXTREME_WORDS]
+        ratios = [float(n["value"]) for n in nodes if n.get("type") == "num" and isinstance(n.get("value"), (int, float))
+                  and not float(n["value"]).is_integer()]
+        if len(ext) != 1 or len(ratios) != 1:
+            continue
+        w = (ext[0].get("args") or [None, None])[1]
+        wv = float(w["value"]) if isinstance(w, Mapping) and w.get("type") == "num" else None
+        accept = next((a for a in windows if wv is not None and a(wv)), None)
+        if accept is None:
+            continue
+        name, k = ext[0]["name"], ratios[0]
+        pct = named_pct(k)
+        words = (f"close at least {pct}% above its lowest low of the last {int(wv)} bars" if name == "lowest"
+                 else f"close within {pct}% of its highest high of the last {int(wv)} bars")
+        out.append((name, k, accept, words))
+    return out
+
+
+def named_pct(k: float) -> str:
+    v = abs(k - 1) * 100 if k > 1 else (1 - k) * 100
+    return f"{v:g}"
+
+
+def _ratio_class(part: Any, rule: Tuple[str, float, Any, str]) -> bool:
+    """Is this part the rule's ratio condition BY MEANING: a highest / lowest call over a window the rule accepts, and a
+    number that spells the rule's ratio (`trader_terms._said_as`: 1.3, 0.3, 30, 130), in any operand order and any
+    comparison (low * 1.3 <= close, close / low >= 1.3, low + 0.3 * low <= close)?"""
+    from api.services import trader_terms
+    name, k, accept, _words = rule
+    nodes = list(_nodes(part))
+    has_extreme = any(n.get("type") == "call" and n.get("name") == name and len(n.get("args") or []) == 2
+                      and isinstance(n["args"][1], Mapping) and n["args"][1].get("type") == "num"
+                      and accept(float(n["args"][1]["value"])) for n in nodes)
+    said = trader_terms._said_as(k)
+    has_ratio = any(n.get("type") == "num" and isinstance(n.get("value"), (int, float))
+                    and round(float(n["value"]), 6) in said for n in nodes)
+    return has_extreme and has_ratio
+
+
+def _ratio_asked(rule: Tuple[str, float, Any, str], message: Any) -> bool:
+    """Do the member's LIST ITEMS (`list_text`) ask for this ratio condition: they name its extreme (high, peak, top; low,
+    bottom, trough) or write its ratio in any spelling (30%, 1.3 times)? No span is needed. In doubt, yes."""
+    from api.services import trader_terms
+    name, k, _accept, _words = rule
+    items = list_text(message)
+    if _EXTREME_WORDS[name].search(items):
+        return True
+    said = trader_terms._said_as(k)
+    return any(round(float(n), 6) in said for n in _NUM.findall(items))
+
+
+def house_extras(t: Mapping[str, Any], trees: List[Any], message: Any, tf: str = "D") -> List[Tuple[Any, str]]:
+    """The house RATIO conditions a change adds to the member's own list of rules, as ``[(part, words)]``: a part of a &&
+    chain (of two or more) that is one of the published rule's ratio conditions by meaning (`_ratio_class`) and that the
+    member's list items do not ask for (`_ratio_asked`). [] when the request is no list of the member's (`own_list`), the
+    rule has no ratio condition, or every part of a chain would be one. A moving average is never an extra. The door
+    never cuts what this returns: it asks for it to be dropped, and on the last attempt discloses it."""
+    rules = ratio_rules(t, tf)
+    if not rules or not own_list(message, t):
+        return []
+    out: List[Tuple[Any, str]] = []
     for tree in trees or ():
         parts = conjuncts(tree)
         if len(parts) < 2:
             continue
-        extra = [p for p in parts if dc.house_tree(p) in house_parts and not _asked_for(p, message, rules, years, tf)]
-        if len(extra) == len(parts):
-            continue                               # every part an extra: the reading is wrong, nothing is cut
-        out.extend(p for p in extra if p not in out)
+        extra = [(p, rule[3]) for p in parts for rule in rules
+                 if _ratio_class(p, rule) and not _ratio_asked(rule, message)]
+        if len({id(p) for p, _w in extra}) == len(parts):
+            continue                               # every part an extra: a reading gone wrong, nothing is said
+        out.extend(x for x in extra if x not in out)
     return out
-
-
-def without_parts(envelope: Mapping[str, Any], parts: List[Any], trees: List[Any]) -> Dict[str, Any]:
-    """The change with each of ``parts`` taken out of the && chains of ``trees`` only (the trees that build the term:
-    another indicator beside it is never touched). A chain is never emptied; a `chain ? 1 : 0` keeps its wrapper."""
-    def rebuild(tree: Any) -> Any:
-        if tree not in trees:
-            return tree
-        chain = conjuncts(tree)
-        kept = [p for p in chain if p not in parts]
-        if not kept or len(kept) == len(chain):
-            return tree
-        out = kept[0]
-        for p in kept[1:]:
-            out = {"type": "op", "name": "&&", "args": [out, p]}
-        return {**tree, "args": [out] + list(tree["args"][1:])} if _is_flag(tree) else out
-
-    ops = []
-    for op in envelope.get("ops") or []:
-        if isinstance(op, Mapping):
-            op = dict(op)
-            if "tree" in op:
-                op["tree"] = rebuild(op["tree"])
-            if isinstance(op.get("outputs"), list):
-                op["outputs"] = [{**o, "tree": rebuild(o["tree"])} if isinstance(o, Mapping) and "tree" in o else o
-                                 for o in op["outputs"]]
-        ops.append(op)
-    return {**envelope, "ops": ops}

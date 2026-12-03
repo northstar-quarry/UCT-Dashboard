@@ -4199,11 +4199,12 @@ def check_house_rules(envelope: Mapping[str, Any], message: Any, chart: Any = No
 
 def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = None) -> None:
     """⭐⭐ (2026-12-02, hidden set H40) THE MEMBER'S LIST OF RULES IS BUILT AS LISTED. A member who LISTS the rules of a
-    published house term (`door_member_spec.own_list`) gets those rules: a && part of the build holding a number of the
-    house rule their words never write (`door_member_spec.house_extras`) is refused, and the repair is to drop it and
-    offer it in `reply`. A WORDING gate (it reads the member's words about their list): on the last attempt the extra
-    is taken out of the tree and offered in a note (`fail_soft`). "Use UCT's trend template", or "the full template",
-    is no list of the member's: the house rule is built whole (`check_house_rules`)."""
+    published house term (`door_member_spec.own_list`) gets those rules: a house RATIO condition (the close against the
+    year's high or low) that their list never asks for (`door_member_spec.house_extras`) is refused, and the repair is
+    to drop it unless one of their rules asks for it, and offer it in `reply`. A WORDING gate: on the last attempt the
+    build ships AS BUILT with a line that discloses the extra (`fail_soft`). ⛔ NEVER CUT (coordinator's decision on the
+    re-review of #3794): a cut built on word matching removes rules the member wrote. "Use UCT's trend template", or
+    "the full template", is no list of the member's: the house rule is built whole (`check_house_rules`)."""
     if envelope.get("disposition") not in (None, "change"):
         return
     tf = _chart_tf(chart)
@@ -4213,16 +4214,15 @@ def check_house_extras(envelope: Mapping[str, Any], message: Any, chart: Any = N
         extras = door_member_spec.house_extras(t, built, message, tf)
         if not extras:
             continue
-        said = "; ".join(dc.formula_for(p) for p in extras)
+        said = "; ".join(dc.formula_for(p) for p, _words in extras)
+        words = "; ".join(dict.fromkeys(w for _p, w in extras))
         refused = _Refused(
             "envelope:house-rule-added",
-            f"the member listed {door_member_spec.listed_rules(message)} rules for {hit['wrote']!r} and this change adds "
-            f"{said}, a rule of UCT's published {hit['wrote']} that they did not list. Build exactly the rules they "
-            f"listed: drop it, and OFFER it in `reply` (\"UCT's {hit['wrote']} also uses {said}; say if you want it "
-            "added\"), never build it in.",
-            soft={"note": f"You listed your own rules, so only those are built. UCT's {hit['wrote']} also uses {said}; "
-                          "say if you want it added.",
-                  "mend": lambda answer, cut=extras, held=built: door_member_spec.without_parts(answer, cut, held)})
+            f"the member listed their own rules for {hit['wrote']!r}; this change adds {said}, UCT's {words}, from the "
+            f"house {hit['wrote']}. Drop it unless one of their rules asks for it, and offer it in `reply` instead "
+            f"(\"UCT's {hit['wrote']} also uses the {words}; say if you want it added\").",
+            soft={"note": f"This also includes UCT's {words} from the house {hit['wrote']}, which your list did not "
+                          "name; say if you want it removed."})
         if _soft_refusal(refused):
             continue
         raise refused
@@ -4257,15 +4257,11 @@ def _cut_said(text: Any, cut: List[str]) -> Any:
 
 def _degrade(envelope: Mapping[str, Any], soft: Mapping[str, Any]) -> Tuple[Dict[str, Any], bool]:
     """``(envelope, changed)``: the patch with ``soft['cut']`` taken out of its reply and its assumptions (an assumption
-    left empty is dropped). The ops are untouched, unless the gate hands a ``mend`` (H40: a house rule the member did
-    not list is taken out of the tree)."""
-    base = dict(envelope)
-    if callable(soft.get("mend")):
-        base = dict(soft["mend"](base))
+    left empty is dropped). The ops are untouched."""
     cut = [c for c in soft.get("cut") or [] if isinstance(c, str) and c.strip()]
     if not cut:
-        return base, base != dict(envelope)
-    out = base
+        return dict(envelope), False
+    out = dict(envelope)
     if isinstance(out.get("reply"), str):
         out["reply"] = _cut_said(out["reply"], cut)
         if not out["reply"].strip() and str(envelope.get("reply") or "").strip():
