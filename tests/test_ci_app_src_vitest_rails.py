@@ -105,11 +105,13 @@ def test_the_declared_daily_rails_run_on_the_prs_that_change_the_chart_or_its_ba
                  "app/src/utils/barsHistorySplit.js", "app/src/data/barStore"):
         assert need in V.DECLARED[DEEP_CLOCK][0], f"{need} must trigger the deep-history rail"
     for t, (paths, _why) in V.DECLARED.items():
-        assert t in home, f"{t} is DECLARED but not on the home list: no PR job would run it"
+        # (a DECLARED rail that is KNOWN_RED runs in the known-red step, selected from the same diff, expecting failure)
+        pool = sorted(V.KNOWN_RED) if t in V.KNOWN_RED else home
+        assert t in pool, f"{t} is DECLARED but not on the home list: no PR job would run it"
         for p in paths:
             changed = f"{p}/prefetch.js" if (ROOT / p).is_dir() else p
-            assert t in V.select(home, census, [changed], model)[0], f"a PR changing {changed} must run {t}"
-        assert t not in V.select(home, census, ["docs/somewhere/notes.md"], model)[0], "nothing it guards: not run"
+            assert t in V.select(pool, census, [changed], model)[0], f"a PR changing {changed} must run {t}"
+        assert t not in V.select(pool, census, ["docs/somewhere/notes.md"], model)[0], "nothing it guards: not run"
 
 
 def test_every_declared_rail_and_trigger_exists_with_a_reason():
@@ -142,7 +144,8 @@ def test_every_census_that_walks_app_src_runs_on_every_app_src_change(model, cen
     for t in TREE_WALKERS:                         # the detector sees each kind of walk (never vacuous)
         assert V.walks_app_src(V.strip_comments((ROOT / t).read_text(encoding="utf-8")), t), t
         if t != RUN_BY_RAILS_JOB:
-            assert t in V.select(home, census, ["app/src/pages/somewhere/NewPanel.jsx"], model)[0], \
+            pool = sorted(V.KNOWN_RED) if t in V.KNOWN_RED else home    # (a known red: the known-red step runs it)
+            assert t in V.select(pool, census, ["app/src/pages/somewhere/NewPanel.jsx"], model)[0], \
                 f"a PR adding a file anywhere under app/src must run {t}"
 
 

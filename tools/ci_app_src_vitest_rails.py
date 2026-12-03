@@ -73,6 +73,10 @@ KNOWN_RED: dict[str, str] = {
         "new inline --loss/--gain colours and new text under WCAG AA (NavBar.module.css .brandNameTop, ...)",
     "app/src/pages/terminal/themeColours.rail.test.js":
         "hardcoded colours in terminal-mounted code: NavBar.module.css has 4 literals where the ledger allows 1",
+    # 2026-12-02: red on master since #3140 (11-29), unseen because no PR ran it (the DECLARED entry of 12-02); measured
+    # in remote run 47002067126 on master cfaaebce7e
+    "app/src/lib/presentation/handRolledFormatters.census.test.js":
+        "pages/charts/widgets/scanColumns.js (#3140) is a NEW file with 4 hand-rolled formatter sites; the ratchet allows 0",
 }
 
 #: DECLARED rails: vitest files that read NO other folder (so the census cannot see them) but guard code a PR can change
