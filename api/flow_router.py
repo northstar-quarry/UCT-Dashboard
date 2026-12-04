@@ -718,6 +718,56 @@ def get_flow_ticker_day_counts(symbol: str, source: str = "all",
         headers={"Cache-Control": "no-store", "Server-Timing": f"daycounts;dur={ms:.0f}"})
 
 
+# ── One ticker's prints as a SHORT answer (the /charts Options Flow widget, symbol scope) ──
+# The newest or biggest N prints plus the bull/bear totals, computed in SQL (api/flow_ticker_prints.py),
+# instead of the ticker's whole tape parsed in the browser every poll. ADDITIVE: a route of its
+# own; `/ticker/{symbol}` above is untouched (its answer must stay range-independent).
+_PRINTS_BUDGET_S = float(os.environ.get("FLOW_TICKER_PRINTS_BUDGET_S", "8") or 8)
+
+
+@flow_router.get("/ticker/{symbol}/prints")
+def get_flow_ticker_prints(symbol: str, source: str = "stocks", limit: str = "", days: str = "",
+                           sort: str = "recent", min_premium: str = "", cp: str = "all",
+                           type: str = "all", dir: str = "all",  # noqa: A002 (the query names)
+                           _auth: dict = Depends(require_flow_user)):
+    """`{symbol, source, sort, limit, days, sessions, prints, totals: {bull, bear}, columns, rows}`.
+
+    `days` absent = every session the tape holds for the ticker (what the widget reads today);
+    `days=N` = the last N sessions of the partition's tape. `totals` / `prints` cover every
+    print of those sessions; `rows` are the newest (`sort=recent`) or biggest (`sort=premium`)
+    `limit` that pass `min_premium` / `cp` / `type` / `dir`. An unknown value is a 400; a read
+    past the budget is a 503 (never an empty answer)."""
+    from api import flow_ticker_prints as ftp
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return JSONResponse({"error": "symbol required"}, status_code=400)
+    src = (source or "stocks").strip().lower()
+    if src not in ("stocks", "indexes"):
+        return JSONResponse({"error": f"unknown source {source!r}"}, status_code=400)
+    try:
+        params = ftp.clean_params(limit=limit, days=days, sort=sort, min_premium=min_premium,
+                                  cp=cp, type_=type, direction=dir)
+    except ftp.PrintsBadRequest as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    t0 = time.monotonic()
+    try:
+        if params["days"]:
+            sessions = _market_dates(src)[-params["days"]:]
+        else:
+            sessions = [d for d, _n in _symbol_session_counts(sym)]
+        with db._conn() as conn:
+            out = ftp.symbol_prints(conn, sym, src, sessions, params, budget_s=_PRINTS_BUDGET_S)
+    except ftp.PrintsTimeout as e:
+        log.warning("[flow] %s", e)
+        return JSONResponse({"error": str(e)}, status_code=503,
+                            headers={"Cache-Control": "no-store", "Retry-After": "30"})
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=500)
+    ms = (time.monotonic() - t0) * 1000
+    return JSONResponse(out, headers={"Cache-Control": "no-store",
+                                      "Server-Timing": f"prints;dur={ms:.0f}"})
+
+
 @flow_router.get("/tape-span")
 def get_flow_tape_span(_auth: dict = Depends(require_flow_user)):
     """First and last session the tape holds across both partitions (ISO). The same answer as

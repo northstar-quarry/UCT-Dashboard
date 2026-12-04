@@ -19,7 +19,7 @@
  * blob; an uncustomized widget follows the app theme (light → white canvas + dark
  * text, OLED → black canvas + light text).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -30,7 +30,7 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
 import { parseCSV } from '../../optionsFlow/flowCompute'
-import { fetchFlow, forgetText, parsedOnce, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
+import { fetchFlow, fetchPrints, forgetText, parsedOnce, printsRoute, printsUrl, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
   mergeOptionsFlowWidgetSettings, optionsFlowWidgetStyleVars, optionsFlowDefaultsForTheme, OPTIONS_FLOW_TEXT_SIZES,
@@ -140,7 +140,7 @@ async function flowFetcher(url) {
 // An answer's normalised print rows (tape / biggest). Called once per answer object (optionsFlowParsed.rowsOf).
 function normaliseAnswer(data) {
   if (data.kind === 'alerts') return data.alerts.map(normAlert)
-  if (data.kind === 'csv') return data.rows.map(normCsv).filter(Boolean)
+  if (data.kind === 'csv' || data.kind === 'prints') return data.rows.map(normCsv).filter(Boolean)
   return []
 }
 
@@ -210,7 +210,14 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   const symForScope = scope === 'symbol' ? String(linkedSym || '').toUpperCase() : ''
 
   // ── data source keyed by (scope, symbol, lead) ──
+  // (2026-12-02) symbol scope reads the SHORT answer where the server has it (optionsFlowParsed.fetchPrints: 60 rows
+  // and the totals, from SQL); a server without the route says so once and the full read below is used as before
+  const printsMode = useSyncExternalStore(printsRoute.subscribe, printsRoute.get)
+  const viaPrints = scope === 'symbol' && !!symForScope && printsMode !== 'no'
+  const printsKey = useMemo(() => (viaPrints ? printsUrl(symForScope, { lead, filters }) : null),
+    [viaPrints, symForScope, lead, filters])
   const swrKey = useMemo(() => {
+    if (viaPrints) return null
     if (scope === 'symbol') {
       // (2026-12-02) only the columns the rows read (optionsFlowParsed.SYMBOL_COLS). `days=1` is NOT read by the route
       // (it answers every retained day); left as it was: one day or all days is the owner's call, not a speed change
@@ -218,16 +225,22 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     }
     if (lead === 'sentiment') return '/api/flow/top-conviction?limit=24'
     return `/api/live/massive/recent?limit=120&sort_by=${lead === 'biggest' ? 'premium' : 'recent'}`
-  }, [scope, symForScope, lead])
+  }, [viaPrints, scope, symForScope, lead])
 
   // (review of #3734, N1) the text kept for an unchanged poll is dropped when this widget leaves the URL or unmounts
   useEffect(() => () => { forgetText(swrKey) }, [swrKey])
 
-  const { data, error, isLoading } = useMobileSWR(swrKey, flowFetcher, {
+  const full = useMobileSWR(swrKey, flowFetcher, {
     refreshInterval: 12000,
     dedupingInterval: 6000,
     marketHoursOnly: true,
   })
+  const short = useMobileSWR(printsKey, fetchPrints, {
+    refreshInterval: 12000,
+    dedupingInterval: 6000,
+    marketHoursOnly: true,
+  })
+  const { data, error, isLoading } = viaPrints ? short : full
 
   // Normalized print rows (tape/biggest) + conviction board (sentiment).
   // (2026-12-02, zero-network item 6) ...once per answer object: a symbol seen before comes back from the SWR cache as
@@ -253,10 +266,12 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   const symSent = useMemo(() => {
     if (scope !== 'symbol') return null
     let bull = 0, bear = 0
-    rows.forEach(r => { if (r.dir === 'BULL') bull += r.premium; else if (r.dir === 'BEAR') bear += r.premium })
+    // (the short answer carries the totals of the whole tape; its rows are only the 60 shown)
+    if (data?.kind === 'prints' && data.totals) { bull = data.totals.bull; bear = data.totals.bear }
+    else rows.forEach(r => { if (r.dir === 'BULL') bull += r.premium; else if (r.dir === 'BEAR') bear += r.premium })
     const tot = bull + bear
     return { bull, bear, tot, bullPct: tot ? Math.round((bull / tot) * 100) : 50 }
-  }, [scope, rows])
+  }, [scope, rows, data])
 
   // ── flash-in: newly-arrived print ids glow briefly on each poll ──
   const seenRef = useRef(new Set())

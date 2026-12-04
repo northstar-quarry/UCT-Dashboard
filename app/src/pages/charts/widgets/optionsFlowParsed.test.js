@@ -1,6 +1,7 @@
 // The Options Flow widget parses and normalises an answer once (2026-12-02, zero-network item 6): optionsFlowParsed.js
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { rowsOf, parsedOnce, forgetText, TEXT_KEEP, SYMBOL_COLS, SYMBOL_COLS_QUERY, fetchFlow, __resetOptionsFlowParsedForTests } from './optionsFlowParsed'
+import { rowsOf, parsedOnce, forgetText, TEXT_KEEP, SYMBOL_COLS, SYMBOL_COLS_QUERY, fetchFlow, __resetOptionsFlowParsedForTests,
+  PRINTS_LIMIT, printsRoute, printsUrl, printsToRows, fetchPrints } from './optionsFlowParsed'
 import { parseCSV } from '../../optionsFlow/flowCompute'
 
 beforeEach(() => { __resetOptionsFlowParsedForTests() })
@@ -127,6 +128,67 @@ describe('OP4 the symbol-scope read asks only the columns its rows read', () => 
     const bad = vi.fn(async () => ({ status: 400, ok: false }))
     expect((await fetchFlow('/api/live/massive/recent?limit=120', bad)).status).toBe(400)
     expect(bad).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('OP5 the short answer (the prints route)', () => {
+  const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => 'application/json' }, json: async () => body })
+  it('the URL names the symbol, the order and every active filter, and never a range', () => {
+    expect(printsUrl('nvda')).toBe(`/api/flow/ticker/NVDA/prints?source=stocks&limit=${PRINTS_LIMIT}&sort=recent`)
+    expect(printsUrl('BRK.B', { lead: 'biggest', filters: { minPrem: 500000, cp: 'P', type: 'SWEEP', dir: 'BEAR' } }))
+      .toBe(`/api/flow/ticker/BRK.B/prints?source=stocks&limit=${PRINTS_LIMIT}&sort=premium&min_premium=500000&cp=P&type=SWEEP&dir=BEAR`)
+    expect(printsUrl('AMD', { lead: 'sentiment', filters: { minPrem: 0, cp: 'all', type: 'all', dir: 'all' } }))
+      .toBe(`/api/flow/ticker/AMD/prints?source=stocks&limit=${PRINTS_LIMIT}&sort=recent`)
+    expect(printsUrl('AMD', { filters: { cp: 'C' } })).not.toBe(printsUrl('NVDA', { filters: { cp: 'C' } }))
+    expect(/days=/.test(printsUrl('AMD', { lead: 'biggest', filters: { minPrem: 1 } }))).toBe(false)
+  })
+  it('the route columns are the server ones, and its rows become the fields the widget rows read', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const py = fs.readFileSync(path.resolve(__dirname, '../../../../../api/flow_ticker_prints.py'), 'utf8')
+    const block = py.match(/^PRINT_COLUMNS = \[([\s\S]*?)\]/m)
+    expect(block, 'api/flow_ticker_prints.py no longer declares PRINT_COLUMNS').toBeTruthy()
+    const columns = [...block[1].matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1])
+    expect([...columns].sort()).toEqual([...SYMBOL_COLS].sort())
+    const rows = printsToRows({ columns, rows: [columns.map((c) => `v-${c}`)] })
+    expect(Object.keys(rows[0]).sort()).toEqual(['cp', 'date', 'dte', 'er', 'expiry', 'premium', 'sector', 'side', 'spot', 'strike', 'ticker', 'time', 'type'])
+    expect(rows[0]).toMatchObject({ ticker: 'v-Symbol', cp: 'v-CallPut', premium: 'v-Premium', date: 'v-CreatedDate', expiry: 'v-ExpirationDate' })
+    expect(printsToRows(null)).toEqual([])
+    expect(printsToRows({ columns: ['Symbol', 'Unknown'], rows: [['NVDA', 'x']] })).toEqual([{ ticker: 'NVDA' }])
+  })
+  it('a JSON answer is the short answer and says the route exists', async () => {
+    const body = { columns: ['Symbol', 'Premium'], rows: [['NVDA', '1200000']], totals: { bull: 5, bear: 7 } }
+    const out = await fetchPrints(printsUrl('NVDA'), async () => json(body))
+    expect(out).toEqual({ kind: 'prints', rows: [{ ticker: 'NVDA', premium: '1200000' }], totals: { bull: 5, bear: 7 } })
+    expect(printsRoute.get()).toBe('yes')
+    expect((await fetchPrints(printsUrl('NVDA'), async () => json({ columns: [], rows: [] }))).totals).toBeNull()
+  })
+  it('a server without the route answers null ONCE and tells the widget; a failure of the route itself throws', async () => {
+    const told = vi.fn()
+    printsRoute.subscribe(told)
+    expect(printsRoute.get()).toBe('unknown')
+    expect(await fetchPrints(printsUrl('NVDA'), async () => ({ ok: false, status: 404, headers: { get: () => 'application/json' } }))).toBeNull()
+    expect(printsRoute.get()).toBe('no')
+    expect(told).toHaveBeenCalledTimes(1)
+    __resetOptionsFlowParsedForTests()
+    // a 200 that is not JSON (a page shell answering an unknown path) is also "no route"
+    expect(await fetchPrints(printsUrl('NVDA'), async () => ({ ok: true, status: 200, headers: { get: () => 'text/html' } }))).toBeNull()
+    expect(printsRoute.get()).toBe('no')
+    __resetOptionsFlowParsedForTests()
+    // CONTROL: the route exists and is failing (503 past its budget, 500): an error, and the route is not written off
+    for (const status of [503, 500, 401]) {
+      await expect(fetchPrints(printsUrl('NVDA'), async () => ({ ok: false, status, headers: { get: () => 'application/json' } }))).rejects.toThrow(`flow ${status}`)
+      expect(printsRoute.get()).toBe('unknown')
+    }
+  })
+  it('the widget reads the short answer unless the route said no, and takes the split from its totals', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(__dirname, 'OptionsFlowWidget.jsx'), 'utf8').replace(/\/\/.*$/gm, '')
+    expect(src.includes("const viaPrints = scope === 'symbol' && !!symForScope && printsMode !== 'no'")).toBe(true)
+    expect(src.includes('if (viaPrints) return null')).toBe(true)
+    expect(src.includes('const { data, error, isLoading } = viaPrints ? short : full')).toBe(true)
+    expect(src.includes("if (data?.kind === 'prints' && data.totals) { bull = data.totals.bull; bear = data.totals.bear }")).toBe(true)
   })
 })
 

@@ -68,7 +68,69 @@ export async function fetchFlow(url, doFetch = (u) => fetch(u)) {
   return doFetch(_withoutCols(url))
 }
 
+/**
+ * ⭐ THE SHORT ANSWER (2026-12-02): `GET /api/flow/ticker/{sym}/prints` (api/flow_ticker_prints.py) answers the newest or
+ * biggest 60 prints that pass the widget's filters, plus the bull/bear totals of the whole tape, from SQL: instead of
+ * the ticker's whole tape (about 20 MB for a head name) downloaded and parsed here every poll.
+ * ⛔ THE ROUTE MAY NOT EXIST YET (it ships with a flow-worker deploy). `printsRoute` is asked once per page: a 404 / 405
+ * (or an answer that is not JSON) says 'no', and the widget reads the full tape exactly as before for the rest of the
+ * page's life. `days` is deliberately NOT sent: absent means every retained session, which is what the widget shows
+ * today (one day or all days is the owner's call).
+ */
+export const PRINTS_LIMIT = 60
+let _prints = 'unknown'            // 'unknown' | 'yes' | 'no'
+const _printsSubs = new Set()
+export const printsRoute = {
+  get: () => _prints,
+  subscribe(fn) { _printsSubs.add(fn); return () => _printsSubs.delete(fn) },
+  set(v) { if (v === _prints) return; _prints = v; for (const fn of [..._printsSubs]) fn() },
+}
+
+/** The prints URL of one symbol for the widget's lead and filters (the symbol and every filter are in it). */
+export function printsUrl(sym, { lead = 'tape', filters = {} } = {}) {
+  const q = [`source=stocks`, `limit=${PRINTS_LIMIT}`, `sort=${lead === 'biggest' ? 'premium' : 'recent'}`]
+  if (filters.minPrem) q.push(`min_premium=${Number(filters.minPrem) || 0}`)
+  if (filters.cp && filters.cp !== 'all') q.push(`cp=${encodeURIComponent(filters.cp)}`)
+  if (filters.type && filters.type !== 'all') q.push(`type=${encodeURIComponent(filters.type)}`)
+  if (filters.dir && filters.dir !== 'all') q.push(`dir=${encodeURIComponent(filters.dir)}`)
+  return `/api/flow/ticker/${encodeURIComponent(String(sym || '').toUpperCase())}/prints?${q.join('&')}`
+}
+
+// the route's column names -> the field names parseCSV gives the widget's rows (normCsv reads these)
+const _FIELD = { CreatedDate: 'date', CreatedTime: 'time', Symbol: 'ticker', Type: 'type', Side: 'side', CallPut: 'cp',
+  Strike: 'strike', Spot: 'spot', Premium: 'premium', ExpirationDate: 'expiry', Dte: 'dte', ER: 'er', Sector: 'sector' }
+
+/** A prints answer's rows in the shape parseCSV gives (strings by field name). */
+export function printsToRows(body) {
+  const cols = Array.isArray(body?.columns) ? body.columns.map((c) => _FIELD[c] || null) : []
+  return (Array.isArray(body?.rows) ? body.rows : []).map((r) => {
+    const o = {}
+    for (let i = 0; i < cols.length; i++) if (cols[i]) o[cols[i]] = r[i] == null ? '' : String(r[i]).trim()
+    return o
+  })
+}
+
+/**
+ * Read `url` (printsUrl). Answers `{ kind: 'prints', rows, totals }`, or null when the route does not exist (the
+ * widget then reads the full tape). Any other failure throws, as the full read's does.
+ */
+export async function fetchPrints(url, doFetch = (u) => fetch(u)) {
+  const r = await doFetch(url)
+  const json = String(r.headers?.get?.('content-type') || '').includes('json')
+  if (r.ok && json) {
+    const body = await r.json()
+    printsRoute.set('yes')
+    const t = body?.totals
+    return { kind: 'prints', rows: printsToRows(body),
+      totals: t && Number.isFinite(t.bull) && Number.isFinite(t.bear) ? { bull: t.bull, bear: t.bear } : null }
+  }
+  if (r.status === 404 || r.status === 405 || (r.ok && !json)) { printsRoute.set('no'); return null }
+  throw new Error(`flow ${r.status}`)
+}
+
 /** Drop the text kept for `url` (the widget left that symbol, or unmounted). Its next read parses once more. */
 export function forgetText(url) { if (url) _texts.delete(url) }
 
-export function __resetOptionsFlowParsedForTests() { _texts.clear(); _colsRefused = false }
+export function __resetOptionsFlowParsedForTests() {
+  _texts.clear(); _colsRefused = false; _prints = 'unknown'; _printsSubs.clear()
+}
