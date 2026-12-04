@@ -322,6 +322,45 @@ def test_an_anchor_that_empties_the_dates_fails_closed(world):
     assert res["nodes"][0]["code"] == "anchor_unavailable" and "empty" in res["nodes"][0]["detail"]
 
 
+# ── self-mutant pins ────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("depth,ok", [(4, False), (5, True), (50, True), (51, False)])
+def test_a_corrections_depth_edges(depth, ok):
+    assert (DB.check({"from": {"anchor": "correction", "depth": depth}}) is None) is ok
+
+
+@pytest.mark.parametrize("tie,ok", [("first", True), ("last", True), ("middle", False), (None, False)])
+def test_a_ties_values(tie, ok):
+    assert (DB.check({"from": {**LOW20, "tie": tie}}) is None) is ok
+
+
+def test_malformed_dates_never_pass_the_anchor_check():
+    why = DB.plan_problem(drops_plan({"from": LOW20, "after": "2019"}), "since the 2020 low")
+    assert why and '"anchor"' in why
+
+
+def test_a_window_starting_before_the_history_says_so(world):
+    world.price_first = "2020-02-03"
+    _n, res = _run(drops_plan({"from": LOW20}))
+    assert "history starts on" in res["nodes"][0]["detail"]
+
+
+def test_anchor_words_need_a_resolved_session():
+    from api.services.uct_agent.study import display as D
+    assert D.asked_words({"from": LOW20}, [{"side": "from", "symbol": "SPY"}]) is None
+    assert D.asked_words({"from": LOW20}, None) is None
+    assert D.asked_words({"from": LOW20}, [{"side": "from", "symbol": "SPY", "on": "2020-03-23", "so_far": False}]) \
+        == "Since the 2020 low on Mar 23, 2020 (SPY)"
+
+
+def test_the_anchors_own_series_is_disclosed_as_a_proxy_even_when_no_step_reads_it(world):
+    plan = {"v": 1, "dates": {"from": LOW20}, "nodes": [
+        {"id": "n1", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}},
+         "args": {"cond": {"s": "b", "op": "lt", "v": 25}}}], "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    assert present.proxy_lines(plan) == ["Using SPY (S&P 500 ETF) as the S&P 500 stand-in."]
+    assert present.proxy_lines({**plan, "dates": {"from": "2020"}}) == []
+
+
 def test_validate_checks_the_anchor_series_access(world, monkeypatch):
     from api.services.uct_agent.study import catalog
     monkeypatch.setenv(catalog.DATASETS_ENV, "breadth.daily")
