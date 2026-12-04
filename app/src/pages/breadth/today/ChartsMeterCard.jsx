@@ -4,7 +4,7 @@ import MetricMenu, { PopList, UniverseMenu } from './MetricMenu'
 import { sortRows } from './todayRail'
 import CardCapture from './CardCapture'
 import { fmtDay } from '../signature/sigFormat'
-import { PANEL_BY_ID, feedUniverse, universeShort, fmtPanel, fmtChange, pairNet, clockLabel } from './intradayPanels'
+import { panelDef, feedUniverse, universeShort, fmtPanel, fmtChange, pairNet, clockLabel } from './intradayPanels'
 
 // A unit (a typical move) in the metric's own terms, unsigned.
 const fmtUnit = (kind, v) => fmtChange(kind, Math.abs(v)).replace(/^\+/, '')
@@ -83,7 +83,7 @@ function RailMenu({ rail, onEdit }) {
 /** A custom row's name: a menu that puts the measure on a chart ("Chart this"). */
 function ChartThisMenu({ item, def, panels, canAddChart, onChartThis, children }) {
   const options = panels.map((p, i) => {
-    const d = PANEL_BY_ID[p.id]
+    const d = panelDef(p.id)
     const uni = p.universe && p.universe !== 'uct' ? ` · ${universeShort(p.universe)}` : ''
     return { value: p.uid, label: `Chart ${i + 1}: ${p.title || d?.label || p.id}${uni}` }
   })
@@ -122,7 +122,7 @@ export default function ChartsMeterCard({
   const sort = rail?.sort ?? 'order'
 
   const items = useMemo(() => sortRows(source.map(p => {
-    const def = PANEL_BY_ID[p.id]
+    const def = panelDef(p.id)
     const session = feedsCtx.sessionFor(p)
     const path = def ? pathUpTo(session?.path, def.series.map(s => s.key), cursorT) : session?.path
     const reading = panelReading(def, path, feedsCtx.priorsFor(p), feedsCtx.openEpoch)

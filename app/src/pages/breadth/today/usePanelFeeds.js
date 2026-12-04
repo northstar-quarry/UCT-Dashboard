@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useUniverseFeeds } from './useIntradaySession'
-import { PANEL_CATALOG, sessionOpenEpoch, priorCloseOf, feedUniverse, universeShort } from './intradayPanels'
+import { PANEL_CATALOG, sessionOpenEpoch, priorCloseOf, feedUniverse, universeShort, isCustomId } from './intradayPanels'
+import { useCustomPaths } from './useCustomMetrics'
 
 /**
  * What every panel reads, resolved once for the whole Today tab — the cards AND the "Your charts"
@@ -11,7 +12,18 @@ import { PANEL_CATALOG, sessionOpenEpoch, priorCloseOf, feedUniverse, universeSh
  *   emptyNoteFor(u) the quiet line for a universe with no samples yet
  *   nowT           the newest sample of a live session (the faint "now" line), else null
  */
-export default function usePanelFeeds(panels, session, rows, marketOpen) {
+export default function usePanelFeeds(panels, sessionIn, rows, marketOpen) {
+  // Custom metrics (owner 2026-12-04): each one's line joins UCT's session path under its own key, so a card
+  // and a Today's moves row read it exactly like a built-in metric. Only the same session's line is merged.
+  const customIds = useMemo(() => [...new Set(panels.map(p => p?.id).filter(isCustomId))], [panels])
+  const customFeeds = useCustomPaths(customIds, !!sessionIn.live && marketOpen)
+  const session = useMemo(() => {
+    const mine = customFeeds.filter(f => f?.ok && f.path && (!sessionIn.date || f.date === sessionIn.date))
+    if (!mine.length) return sessionIn
+    const path = { ...(sessionIn.path ?? {}) }
+    for (const f of mine) Object.assign(path, f.path)
+    return { ...sessionIn, date: sessionIn.date ?? mine[0].date, path }
+  }, [sessionIn, customFeeds])
   const openEpoch = useMemo(() => sessionOpenEpoch(session.date), [session.date])
   const priorCloses = useMemo(() => {
     const out = {}
