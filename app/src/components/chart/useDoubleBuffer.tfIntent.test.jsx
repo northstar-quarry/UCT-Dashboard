@@ -98,6 +98,16 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     expect(FS.n - before, 'the re-target ran in flushSync').toBeGreaterThan(0)
   })
 
+  it('I9 (2026-12-04) the press aims the hidden layer: its pressUntil is set for PRESS_TARGET_MS', async () => {
+    const { PRESS_TARGET_MS } = await import('./useDoubleBuffer')
+    const h = await listed()
+    act(() => { h.result.current.prepareTf('60') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const hid = h.result.current.handles[1 - h.result.current.front]
+    expect(hid.pressUntil, 'aimed').toBeGreaterThan(performance.now())
+    expect(hid.pressUntil - performance.now()).toBeLessThanOrEqual(PRESS_TARGET_MS + 5)
+  })
+
   it('I2 a press with no click: after TF_INTENT_MS the hidden layer goes back to the row ahead', async () => {
     const h = await listed()
     act(() => { h.result.current.prepareTf('60') })
