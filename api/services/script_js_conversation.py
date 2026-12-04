@@ -43,10 +43,24 @@ TOOL = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "disposition": {"type": "string", "enum": ["script", "unsupported"]},
+            # ⭐⭐ (2026-12-04, frontier F077) `answer`: a question about the program changes nothing
+            "disposition": {"type": "string", "enum": ["script", "answer", "unsupported"],
+                            "description": ("script: the whole program that does what was asked. answer: the member "
+                                            "asked ABOUT the program (what a line does, whether it repaints, whether a "
+                                            "setting can be changed later) and asked for NO change: answer in `reply` "
+                                            "and send no source; the program stays exactly as it is, and a change the "
+                                            "member did not ask for is offered, never made. unsupported: it cannot be "
+                                            "built here.")},
             "name": {"type": "string", "description": "a short indicator name"},
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
             "reply": {"type": "string", "description": "two or three plain sentences for the member"},
+            # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
+            "estimates": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
+                          "description": ("EVERY number this build estimates, models or stands in for instead of "
+                                          "reading it (an option Greek from a pricing model, a volatility assumed by "
+                                          "the script, a proxy for data UCT does not serve), each in a few plain "
+                                          "words: what it is and what it stands in for. An empty list when every "
+                                          "number is read as it is. UCT adds these to the reply itself.")},
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": ("EVERY part of the member's request this script does NOT do (a message or "
                                           "delivery it cannot send, data it cannot read, a capability this engine "
@@ -181,6 +195,82 @@ def with_placement_note(reply: str, source: Any) -> str:
         return reply
     return f"{reply} {FUTURE_DATE_NOTE}".strip()
 
+
+# ⭐⭐ (2026-12-04, frontier F025, the JavaScript lane's half) A PROGRAM THE ASSISTANT WROTE IS RUN BEFORE IT IS OFFERED.
+# The Pine lane reads its script's structure (`pine_authoring.compile_problem`); a JavaScript program can be RUN here, in
+# the same QuickJS the chart's sandbox uses (`script_server_lane.run`, the chart's own prelude). A self-contained
+# program runs on synthetic bars: one that throws (a function it never defines, a typo, a broken statement) is repaired,
+# and refused by name when every attempt fails (`SHAPE_GATE`), never offered. A program that declares data, another
+# symbol or another timeframe is only compiled (those reads are not served to a probe). Skipped where QuickJS is absent.
+#
+# ⭐⭐ (frontier F118) and the same run says when a VISIBLE line or histogram on the price pane is on another scale from
+# price (an oscillator's 0-100 drawn over a ~1000 price): a HINT, sent back once while a call is left, never a refusal.
+PROBE_PRICE = 1000.0
+
+
+def _probe_bars(n: int = 160) -> List[Dict[str, Any]]:
+    import math
+    out, price = [], PROBE_PRICE
+    for i in range(n):
+        o = price
+        c = price * (1 + 0.012 * math.sin(i / 7.0) + 0.004 * math.cos(i / 3.0))
+        out.append({"o": o, "h": max(o, c) * 1.004, "l": min(o, c) * 0.996, "c": c, "v": 1_000_000.0 + 1000 * i,
+                    "t": (1_700_000_000 + i * 86400) * 1000})
+        price = c
+    return out
+
+
+def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
+    """``(problem, scale_hint)`` for THIS program: why it does not compile or stops with an error (a repair, then a
+    refusal), and whether a visible price-pane output is on another scale from price (a hint). ``(None, None)`` where
+    QuickJS is absent or the program holds."""
+    from api.services import script_server_lane as ssl
+    if not isinstance(source, str) or not source.strip() or not ssl.available():
+        return None, None
+    import quickjs
+    if declared_data(source) or declared_symbols(source) or declared_timeframes(source):
+        try:
+            quickjs.Context().eval("(function () {\n" + source + "\n})")
+        except quickjs.JSException as exc:
+            return f"the program does not compile: {str(exc).splitlines()[0][:200]}", None
+        return None, None
+    bars = _probe_bars()
+    try:
+        result = ssl.run(source, bars)
+    except ssl.ScriptRefused as refused:
+        if refused.guard == ssl.GUARD_RUN:
+            return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
+        return None, None                                  # a named rule of its own (already said by the sandbox)
+    except Exception:                                      # noqa: BLE001 -- the probe never blocks a turn
+        return None, None
+    meta = result.get("meta") or {}
+    if meta.get("pane") != "price":
+        return None, None
+    low = min(b["l"] for b in bars)
+    high = max(b["h"] for b in bars)
+    for key, spec in (meta.get("outputs") or {}).items():
+        if not isinstance(spec, Mapping) or spec.get("type") not in ("line", "histogram", "area"):
+            continue
+        values = [v for v in (result.get("columns") or {}).get(key) or [] if isinstance(v, (int, float))]
+        if len(values) < 10:
+            continue
+        if max(values) < low * 0.2 or min(values) > high * 5:
+            return None, (f"the output `{key}` runs from {min(values):.4g} to {max(values):.4g} while price on UCT's "
+                          f"check runs from {low:.4g} to {high:.4g}: a series on another scale from price (an "
+                          f"oscillator, a 0-100 reading, a ratio) goes in its own pane (pane: 'own'), never over the "
+                          f"candles unless the member asked for it there. When this indicator also draws at price, "
+                          f"keep the price part on 'price', leave that series out and say in `reply` and `not_built` "
+                          f"that it is an indicator of its own; when it draws nothing at price, set pane: 'own'")
+    return None, None
+
+
+#: ⭐⭐ (2026-12-04, frontier F040) A PROGRAM IS NEVER SHIPPED UNDER A CANNED LINE WHILE A CALL IS LEFT. A Black-Scholes
+#: build of estimated Greeks came back with an empty reply and was offered as "Here is the indicator..." with no word
+#: that its numbers are estimates and no "This does not" line. The model is asked once for the reply its build needs.
+EMPTY_REPLY_REPAIR = (
+    "[js:reply] The reply is empty. In two or three plain sentences say what the indicator draws and where, which "
+    "numbers are estimates, proxies or models (and of what), and what it does not do (also in `not_built`). Return the "
+    "same program with the reply.")
 
 # ⭐⭐ (2026-12-02, variety set dev V144) THE REPLY NEVER CONTRADICTS WHAT THE PROGRAM DECLARES. A divergence finder
 # declared `pane: 'price'` with two markers, and its reply ended "RSI itself is drawn in its own pane below with the 30
@@ -431,6 +521,11 @@ def drawn_line(source: Any) -> str:
         parts.append("drawn " + (", ".join(calls[:-1]) + " and " + calls[-1] if len(calls) > 1 else calls[0]))
     where = {"price": " over the candles", "own": " in its own pane"}.get(declared_pane(src) or "", "")
     return f"What it draws{where}: " + ", ".join(parts) + "." if parts else ""
+
+
+def door_reply(source: Any) -> str:
+    """(F040) The reply the door writes when the model wrote none: what the program draws, from its declarations."""
+    return " ".join(x for x in ("Here is the indicator.", drawn_line(source)) if x)
 
 
 def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
@@ -973,14 +1068,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             """The program the member is answered with (a new one, or the changed working program)."""
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
-            said = reply or "Here is the indicator. Your chart runs it now."
+            # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
+            # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
+            said = reply or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
             said, cut = with_reply_fidelity(said, source)
             if cut:
                 trace["js"]["reply_fidelity_soft"] = True
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
-                said = said or "Here is the indicator. Your chart runs it now."
+                said = said or door_reply(source)
             from api.services import script_conversation as _sc
             said = _sc.with_not_built(said, answer)
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
@@ -1065,14 +1162,23 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         else dconv.REFUSALS[own_data_units.GATE])
                 return ship(*fallback) if fallback is not None else _refused(own_data_units.GATE, said, **extra())
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
-            source = answer.get("source") if isinstance(answer, dict) and not declined else None
-            problem = shape_problem(source)
+            # ⭐⭐ (frontier F077) a question about the program changes nothing: whatever source an `answer` holds is dropped
+            answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
+            source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
+            problem = None if answered else shape_problem(source)
+            # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
+            scale = None
+            if problem is None and not answered:
+                problem, scale = program_check(source)
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
-            if fallback is not None and (declined or problem is not None
+            if fallback is not None and (declined or answered or problem is not None
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
+            if answered:
+                trace["js"]["answered"] = True
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
             if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
@@ -1097,6 +1203,20 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 fallback = (answer, reply, source)
                 trace["js"]["constant_flag"] = True
                 messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
+                continue
+            # ⭐⭐ (frontier F040) an empty reply is asked for once while a call is left; the program is the fallback
+            if (problem is None and not reply and fallback is None and extra_state["attempts"] < MAX_CALLS
+                    and dconv.another_call_fits()):
+                fallback = (answer, reply, source)
+                trace["js"]["empty_reply"] = True
+                messages = _with_repair(messages, tool_use_id, answer, EMPTY_REPLY_REPAIR)
+                continue
+            # ⭐⭐ (frontier F118) a price-pane output on another scale from price: a hint, once, while a call is left
+            if (problem is None and scale and fallback is None and extra_state["attempts"] < MAX_CALLS
+                    and dconv.another_call_fits()):
+                fallback = (answer, reply, source)
+                trace["js"]["scale"] = True
+                messages = _with_repair(messages, tool_use_id, answer, f"[js:scale] {scale}.")
                 continue
             if problem is None:
                 # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare

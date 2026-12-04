@@ -1,0 +1,213 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "F3-1",
+      "mutant": "a call to a function defined nowhere is not named",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if undefined:\n        names =",
+      "to": "    if False:\n        names =",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CHECK_F025\"",
+      "expectRed": "test_THE_CHECK_F025"
+    },
+    {
+      "id": "F3-2",
+      "mutant": "an unclosed bracket is not named",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if stack:\n        return \"a bracket",
+      "to": "    if False:\n        return \"a bracket",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CHECK_F025\"",
+      "expectRed": "test_THE_CHECK_F025"
+    },
+    {
+      "id": "F3-3",
+      "mutant": "an unclosed string is not named",
+      "file": "api/services/pine_authoring.py",
+      "from": "            if j >= n:\n                return None",
+      "to": "            if False:\n                return None",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CHECK_F025\"",
+      "expectRed": "test_THE_CHECK_F025"
+    },
+    {
+      "id": "F3-4",
+      "mutant": "a last line ending inside a statement is not named",
+      "file": "api/services/pine_authoring.py",
+      "from": "(_PINE_DANGLING.search(lines[-1].rstrip()) or re.match",
+      "to": "(re.match",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CHECK_F025\"",
+      "expectRed": "test_THE_CHECK_F025"
+    },
+    {
+      "id": "F3-5",
+      "mutant": "a script that shows nothing is not named",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if not _PINE_OUTPUTS.search(code):",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CHECK_F025\"",
+      "expectRed": "test_THE_CHECK_F025"
+    },
+    {
+      "id": "F3-6",
+      "mutant": "the Pine lane never reads its script as a program",
+      "file": "api/services/script_conversation.py",
+      "from": "                                                     or pine_authoring.compile_problem(pine))",
+      "to": "                                                     or None)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_PINE_LANE_F025_a_cut\"",
+      "expectRed": "test_AT_THE_PINE_LANE_F025_a_cut"
+    },
+    {
+      "id": "F3-7",
+      "mutant": "a namespaced name the list lacks is never said",
+      "file": "api/services/pine_authoring.py",
+      "from": "            continue                                           # a method on a built-in value (box.all.size())\n        out.append(name)",
+      "to": "            continue                                           # a method on a built-in value (box.all.size())",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_LINE_F025\"",
+      "expectRed": "test_THE_LINE_F025"
+    },
+    {
+      "id": "F3-8",
+      "mutant": "the Pine lane drops the unconfirmed line",
+      "file": "api/services/script_conversation.py",
+      "from": "        if unconfirmed:\n            trace[\"script\"][\"unconfirmed\"]",
+      "to": "        if False:\n            trace[\"script\"][\"unconfirmed\"]",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_PINE_LANE_F025_a_name_the_list_lacks\"",
+      "expectRed": "test_AT_THE_PINE_LANE_F025_a_name_the_list_lacks"
+    },
+    {
+      "id": "F3-9",
+      "mutant": "a Pine answer ships whatever script it carries",
+      "file": "api/services/script_conversation.py",
+      "from": "        answered = isinstance(answer, dict) and answer.get(\"disposition\") == \"answer\"\n        pine = answer.get(\"pine\") if isinstance(answer, dict) and answer.get(\"disposition\") == \"script\" else None",
+      "to": "        answered = False\n        pine = answer.get(\"pine\") if isinstance(answer, dict) and answer.get(\"disposition\") in (\"script\", \"answer\") else None",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_PINE_LANE_F077\"",
+      "expectRed": "test_AT_THE_PINE_LANE_F077"
+    },
+    {
+      "id": "F3-10",
+      "mutant": "a JavaScript answer ships whatever program it carries",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            answered = isinstance(answer, dict) and answer.get(\"disposition\") == \"answer\"",
+      "to": "            answered = False",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_JS_LANE_F077\"",
+      "expectRed": "test_AT_THE_JS_LANE_F077"
+    },
+    {
+      "id": "F3-11",
+      "mutant": "the Pine tool offers no answer disposition",
+      "file": "api/services/script_conversation.py",
+      "from": "\"enum\": [\"script\", \"answer\", \"unsupported\"]",
+      "to": "\"enum\": [\"script\", \"unsupported\"]",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_TOOLS_F077\"",
+      "expectRed": "test_THE_TOOLS_F077"
+    },
+    {
+      "id": "F3-12",
+      "mutant": "an empty JavaScript reply is never asked for",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if (problem is None and not reply and fallback is None",
+      "to": "            if (False and not reply and fallback is None",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_JS_LANE_F040_an_empty_reply\"",
+      "expectRed": "test_AT_THE_JS_LANE_F040_an_empty_reply"
+    },
+    {
+      "id": "F3-13",
+      "mutant": "the door writes the canned line",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            said = reply or door_reply(source)",
+      "to": "            said = reply or \"Here is the indicator. Your chart runs it now.\"",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_JS_LANE_F040_the_last_attempt\"",
+      "expectRed": "test_AT_THE_JS_LANE_F040_the_last_attempt"
+    },
+    {
+      "id": "F3-14",
+      "mutant": "the build's estimates are never said",
+      "file": "api/services/script_conversation.py",
+      "from": "    return with_estimates(said, answer)",
+      "to": "    return said",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_LINE_F040\"",
+      "expectRed": "test_THE_LINE_F040"
+    },
+    {
+      "id": "F3-15",
+      "mutant": "the JavaScript lane never runs its program",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                problem, scale = program_check(source)",
+      "to": "                problem, scale = None, None",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_JS_LANE_F025 or test_AT_THE_JS_LANE_F118\"",
+      "expectRed": "test_AT_THE_JS_LANE_F025"
+    },
+    {
+      "id": "F3-16",
+      "mutant": "a program that throws is not named",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if refused.guard == ssl.GUARD_RUN:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RUN_F025_a_program_that_calls\"",
+      "expectRed": "test_THE_RUN_F025_a_program_that_calls"
+    },
+    {
+      "id": "F3-17",
+      "mutant": "a program with data reads is never compiled",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            return f\"the program does not compile:",
+      "to": "            return None, None\n            return f\"the program does not compile:",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RUN_F025_a_program_with_data\"",
+      "expectRed": "test_THE_RUN_F025_a_program_with_data"
+    },
+    {
+      "id": "F3-18",
+      "mutant": "another scale from price is never seen",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if max(values) < low * 0.2 or min(values) > high * 5:",
+      "to": "        if False:",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RUN_F118\"",
+      "expectRed": "test_THE_RUN_F118"
+    },
+    {
+      "id": "F3-19",
+      "mutant": "the scale hint is never sent",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if (problem is None and scale and fallback is None",
+      "to": "            if (False and scale and fallback is None",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_JS_LANE_F118\"",
+      "expectRed": "test_AT_THE_JS_LANE_F118"
+    },
+    {
+      "id": "F3-20",
+      "mutant": "the Klinger rule is not a build rule",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE)",
+      "to": "RULES = RULES + (SCALE_PANE_RULE, DIRECTION_RULE)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_F001 or test_THE_RULES_the_three\"",
+      "expectRed": "test_THE_RULE_F001"
+    },
+    {
+      "id": "F3-21",
+      "mutant": "the direction rule is not a build rule",
+      "file": "api/services/door_build_rules.py",
+      "from": "RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE)",
+      "to": "RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_three\"",
+      "expectRed": "test_THE_RULES_the_three"
+    },
+    {
+      "id": "F3-22",
+      "mutant": "the JavaScript lane is told the pane rule twice",
+      "file": "api/services/door_build_rules.py",
+      "from": "          \"js\": tuple(OWN_IN.get(\"js\", ())) + (SCALE_PANE_RULE,)}",
+      "to": "          \"js\": tuple(OWN_IN.get(\"js\", ()))}",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AGREES_F118\"",
+      "expectRed": "test_AGREES_F118"
+    },
+    {
+      "id": "F3-23",
+      "mutant": "the guard is no longer asked before the conversation's model call",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if dc.forced_tool_choice_unsupported():",
+      "to": "    if False:",
+      "rail": "python -m pytest tests/test_forced_tool_choice_guard.py -q -p no:cacheprovider -k \"test_each_guarded_turn_asks_the_guard_before_it_reaches_its_call\"",
+      "expectRed": "test_each_guarded_turn_asks_the_guard_before_it_reaches_its_call"
+    }
+  ]
+}

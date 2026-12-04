@@ -113,3 +113,40 @@ def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
     return "BUILD RULES (every lane)\n" + "\n".join(f"- {r}" for r in RULES if r not in own)
+
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier run 3) three more rules every lane reads
+# --------------------------------------------------------------------------- #
+# Kept apart from `RULES` above on purpose (another round edits that tuple): `text()` reads `RULES` when it is called.
+
+#: (F118) "show me the RSI line too" drew RSI (0 to 100) over the candles of a price indicator
+SCALE_PANE_RULE = (
+    "A SERIES ON ANOTHER SCALE FROM PRICE GETS ITS OWN PANE. An oscillator, a 0 to 100 reading (RSI, stochastic, "
+    "MFI), a ratio, a percentage or a volume is never drawn over the candles unless the member asks for it there. A "
+    "script draws in one pane (`overlay`): when the indicator already draws at price, keep that part, leave the series "
+    "out and say in the reply and in not_built that it is an indicator of its own; when it draws nothing at price, "
+    "draw it in its own pane.")
+
+#: (F001) a Klinger built as an EMA spread of CUMULATIVE signed volume, which is an OBV, not a Klinger
+KLINGER_RULE = (
+    "THE KLINGER VOLUME OSCILLATOR is built from each bar's VOLUME FORCE, never from a running total of signed volume "
+    "(that is on-balance volume). Trend is +1 when this bar's high + low + close is above the previous bar's and -1 "
+    "when it is below (an equal sum keeps the previous trend); volume force is this bar's volume times the trend (the "
+    "full form also multiplies by abs(2 * dm / cm - 1) * 100, with dm = high - low and cm the dm summed since the trend "
+    "last flipped). KVO = EMA(volume force, 34) - EMA(volume force, 55), and its signal line is EMA(KVO, 13). The reply "
+    "says which form was built.")
+
+#: (F063) "stretched above the 10-day" ranked the ABSOLUTE stretch, so names far below it ranked too
+DIRECTION_RULE = (
+    "DIRECTION WORDS ARE BINDING. \"Above\", \"over\", \"up\", \"rising\" and \"gaining\" select that side only, and "
+    "\"below\", \"under\", \"down\", \"falling\" and \"losing\" the other: \"stretched above the 10-day\" is the signed "
+    "distance (close - SMA 10) / SMA 10, highest first, where it is above zero; never its absolute value, which also "
+    "ranks what sits far below. Only a request with no direction (\"the most stretched\") may use the absolute value, "
+    "and then the reply says that both sides count.")
+
+RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE)
+#: the formula lane states the pane rule in its own terms (`SAME_PANE_RULE`), the JavaScript contract in its own
+#: ("One pane per indicator"): one authority per lane
+OWN_IN = {**OWN_IN, "formula": tuple(OWN_IN.get("formula", ())) + (SCALE_PANE_RULE,),
+          "js": tuple(OWN_IN.get("js", ())) + (SCALE_PANE_RULE,)}

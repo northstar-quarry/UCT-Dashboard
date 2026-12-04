@@ -101,11 +101,26 @@ TOOL = {
         "additionalProperties": False,
         "required": ["disposition", "reply", "not_built"],
         "properties": {
-            "disposition": {"type": "string", "enum": ["script", "unsupported"]},
+            # ⭐⭐ (2026-12-04, frontier F077) `answer`: the member asked ABOUT the script and asked for no change; the door
+            # keeps the script exactly as it was, whatever else the answer holds
+            "disposition": {"type": "string", "enum": ["script", "answer", "unsupported"],
+                            "description": ("script: the whole script that does what was asked. answer: the member "
+                                            "asked ABOUT the script (what a line does, whether it repaints, whether a "
+                                            "setting can be changed later) and asked for NO change: answer in `reply` "
+                                            "and send no script; the script stays exactly as it is, and a change the "
+                                            "member did not ask for is offered, never made. unsupported: it cannot be "
+                                            "built here.")},
             "name": {"type": "string", "maxLength": pine_authoring.NAME_MAX_CHARS,
                      "description": "A short name for the indicator, in the member's words."},
             "pine": {"type": "string", "maxLength": pine_authoring.SCRIPT_MAX_CHARS,
                      "description": "The complete script. Required when disposition is script."},
+            # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
+            "estimates": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
+                          "description": ("EVERY number this build estimates, models or stands in for instead of "
+                                          "reading it (an option Greek from a pricing model, a volatility assumed by "
+                                          "the script, a proxy for data UCT does not serve), each in a few plain "
+                                          "words: what it is and what it stands in for. An empty list when every "
+                                          "number is read as it is. UCT adds these to the reply itself.")},
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": ("EVERY part of the member's request this script does NOT do (a message or "
                                           "delivery it cannot send, data it cannot read, a capability this engine "
@@ -184,11 +199,15 @@ def said_with_line(said: Any, line: str) -> str:
 #: enough (two runs built only the drawable part and said nothing). The tool's `not_built` list is the model's own
 #: account of what it did not do; the door writes it into the reply, so the member never mistakes a part for the whole.
 NOT_BUILT_LINE = "This does not: {what}."
+#: ⭐⭐ (2026-12-04, frontier F040) A BUILD SAYS WHAT IT ESTIMATES, in UCT's words, whatever the reply (or none) said: an
+#: estimated-Greeks build was offered under a canned line with no word that its numbers were a model's
+ESTIMATES_LINE = "Estimates, not read values: {what}."
 
 
-def not_built_of(answer: Any) -> List[str]:
-    """The tool answer's `not_built` parts, cleaned: strings only, at most four, each one line, no trailing stop."""
-    items = answer.get("not_built") if isinstance(answer, dict) else None
+def not_built_of(answer: Any, key: str = "not_built") -> List[str]:
+    """The tool answer's `not_built` (or ``key``) parts, cleaned: strings only, at most four, each one line, no
+    trailing stop."""
+    items = answer.get(key) if isinstance(answer, dict) else None
     if not isinstance(items, list):
         return []
     out = []
@@ -203,7 +222,14 @@ def not_built_of(answer: Any) -> List[str]:
 def with_not_built(said: Any, answer: Any) -> str:
     """The reply with UCT's line naming what the script does not do, when the tool named anything."""
     parts = not_built_of(answer)
-    return said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts))) if parts else str(said or "")
+    said = said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts))) if parts else str(said or "")
+    return with_estimates(said, answer)
+
+
+def with_estimates(said: Any, answer: Any) -> str:
+    """The reply with UCT's line naming what the build estimates, when the tool named anything (F040)."""
+    parts = not_built_of(answer, "estimates")
+    return said_with_line(said, ESTIMATES_LINE.format(what="; ".join(parts))) if parts else str(said or "")
 
 
 _PINE_TITLE = re.compile(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""")
@@ -621,6 +647,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
         said = with_kept_line(said, prior, pine)
+        # (F025) a namespaced call the built-in list does not hold is said, never refused
+        unconfirmed = pine_authoring.unconfirmed_calls(pine)
+        if unconfirmed:
+            trace["script"]["unconfirmed"] = len(unconfirmed)
+            said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
+                names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                 "script": script_out,
                 "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
@@ -669,15 +701,24 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         reply = answer.get("reply") if isinstance(answer, dict) else None
         reply = reply.strip()[:pine_authoring.REPLY_MAX_CHARS] if isinstance(reply, str) else ""
         declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
+        # ⭐⭐ (2026-12-04, frontier F077) A QUESTION ABOUT THE SCRIPT CHANGES NOTHING: an `answer` keeps the script as it
+        # was (deterministically: whatever script the answer carries is dropped)
+        answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
         pine = answer.get("pine") if isinstance(answer, dict) and answer.get("disposition") == "script" else None
-        problem = None if declined else pine_authoring.script_problem(pine, strategy=strategy)
+        # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
+        # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
+        problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
+                                                     or pine_authoring.compile_problem(pine))
         # ⭐⭐ (review of #3762, H2) FAIL-SOFT: the edit sent back for keeping too little was a VALID changed script. A
         # repair that declines, breaks, or comes back as the member's script unchanged never loses it: it is shipped,
         # with UCT's honest count of what it kept
-        if fallback is not None and (declined or problem is not None
+        if fallback is not None and (declined or answered or problem is not None
                                      or (prior and unchanged(prior.get("source"), pine))):
             trace["script"]["rewrite_fallback"] = True
             return ship(*fallback)
+        if answered:
+            trace["script"]["answered"] = True
+            return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
         if declined:
             trace["script"]["declined"] = True
             return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
