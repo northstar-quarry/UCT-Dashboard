@@ -14,6 +14,8 @@ import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 // ⚰️ COV-10: the OFF cycle used to be retyped here as `COLORS` so the terminal rail could
 // read it; that rail now reads colorGroups.js itself, and the literal is gone.
 
+const SCROLL_NONE = Object.freeze({ over: false, atStart: true, atEnd: true })
+
 export default function WidgetHeader({
   label, color, onColorChange, onRemove, onPopOut, atBottom = false, style,
   // Widget-level tabs: one slot can hold several widgets of different types.
@@ -78,18 +80,30 @@ export default function WidgetHeader({
   // Horizontal scroll state for the tab strip: when more tabs are open than fit,
   // chevrons appear on each side so every tab (incl. its close ×) stays reachable.
   const stripRef = useRef(null)
-  const [scroll, setScroll] = useState({ over: false, atStart: true, atEnd: true })
+  const [scroll, setScrollState] = useState(SCROLL_NONE)
+  const scrollRef = useRef(SCROLL_NONE)
+  // (a functional updater still renders the header to find "no change"; the last stored value, read here, does not)
+  const setScroll = (next) => {
+    const p = scrollRef.current
+    if (p.over === next.over && p.atStart === next.atStart && p.atEnd === next.atEnd) return
+    scrollRef.current = next
+    setScrollState(next)
+  }
+  // ⚡ (2026-12-04, the owner's board: a tab press 40-112 ms, its click handler 17-55 ms, the largest single cost this
+  // effect) MEASURED WHEN THE STRIP'S TABS CHANGE, NOT ON EVERY TAB PRESS, AND STORED ONLY WHEN IT CHANGED. It ran on
+  // `activeIndex` and `tabs` (a new array each press), read scrollWidth inside the commit (a forced layout of the whole
+  // board) and always stored a NEW object, so every press rendered and committed the header twice. A press changes which
+  // tab is gold, not how wide the strip is: the scroll listener and the ResizeObserver keep the chevrons right after it.
+  const tabsKey = showTabs ? tabs.map((t) => `${t?.id}${t?.label ?? ''}`).join('') : ''
   useLayoutEffect(() => {
     const el = stripRef.current
-    if (!showTabs || !el) { setScroll({ over: false, atStart: true, atEnd: true }); return }
+    if (!showTabs || !el) { setScroll(SCROLL_NONE); return }
     const win = el.ownerDocument?.defaultView || window
     const update = () => {
       const over = el.scrollWidth > el.clientWidth + 1
-      setScroll({
-        over,
-        atStart: el.scrollLeft <= 1,
-        atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1,
-      })
+      const atStart = el.scrollLeft <= 1
+      const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1
+      setScroll({ over, atStart, atEnd })
     }
     update()
     el.addEventListener('scroll', update, { passive: true })
@@ -97,7 +111,7 @@ export default function WidgetHeader({
     let ro
     try { ro = new win.ResizeObserver(update); ro.observe(el) } catch { /* no RO */ }
     return () => { el.removeEventListener('scroll', update); win.removeEventListener('resize', update); if (ro) ro.disconnect() }
-  }, [showTabs, tabs, activeIndex])
+  }, [showTabs, tabsKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const scrollBy = (dir) => stripRef.current?.scrollBy({ left: dir * Math.max(80, stripRef.current.clientWidth * 0.6), behavior: 'smooth' })
 
   // The add-tab menu is portaled to the button's OWN document (so it works inside a
