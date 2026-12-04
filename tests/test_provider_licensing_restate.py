@@ -313,6 +313,7 @@ GATES = {
 }
 IMPORTERS = {
     "api/services/fmp_client.py": "stamp",
+    "api/services/coingecko.py": "stamp",
     "api/services/massive.py": "stamp",
     "api/services/massive_adapter.py": "stamp",
     "api/services/edgar_ownership.py": "stamp",
