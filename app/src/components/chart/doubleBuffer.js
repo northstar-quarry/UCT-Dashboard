@@ -157,6 +157,27 @@ export function barsContentEqual(a, b) {
   return eq
 }
 
+/** ⭐ (2026-12-03, the owner's PC: typed and arrow presses refused 'stale' 100-150 ms after the hidden chart reported, its
+ *  3,014 rows against the store's 19,320, the newest bar the same: the deep history joined in between) THE SAME VIEW FROM
+ *  FEWER OLDER ROWS. The drawn rows are the store's NEWEST rows of now, bar for bar (every drawn bar compared, t/o/h/l/c/v),
+ *  and they hold at least `need` rows (paintLog viewNeed: the view's width plus the averages' lookback): the normal switch
+ *  would frame the same newest bars and draw the same averages over them; the store's older rows join after the paint,
+ *  off screen to the left (the rule a switch already paints under: rows that cover the view paint at once). */
+export function barsCurrentFor(now, drawn, need = 0) {
+  if (!Array.isArray(drawn) || !drawn.length) return false
+  if (now === drawn || barsContentEqual(now, drawn)) return true
+  if (!(need > 0) || !Array.isArray(now) || drawn.length < need || now.length <= drawn.length || drawn.length > BARS_EQUAL_MAX) return false
+  const off = now.length - drawn.length
+  for (let i = drawn.length - 1; i >= 0; i--) {
+    const x = now[off + i]
+    const y = drawn[i]
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return false
+    if (x === y) continue
+    if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) return false
+  }
+  return true
+}
+
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
  *  newest bar at the right margin (StockChart pendingTfReframeRef / settlingFrameOf), exactly the pin the hidden chart is
@@ -309,7 +330,8 @@ export function flipDecision(want, report, barsNow, view) {
   // The rule protects one thing: a flip never shows bars other than the ones the normal switch would draw now. The same
   // ARRAY proves that; so do the same BARS in another array (a derived timeframe made again, a snapshot's legacy array
   // rebuilt): every bar compared, t/o/h/l/c/v, nothing sampled (barsContentEqual). Any bar that differs is still 'stale'.
-  if (!report.bars || (now !== report.bars && !barsContentEqual(now, report.bars))) return { flip: false, why: 'stale' }
+  // (barsCurrentFor) ...or the store's newest rows ARE the drawn ones, covering the view (`want.need`), older rows joined since
+  if (!report.bars || !barsCurrentFor(now, report.bars, want.need || 0)) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
   if (v !== 'ok') return { flip: false, why: v }

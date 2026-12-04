@@ -55,11 +55,12 @@ ONE_SIDED_STOP_RULE = (
 
 # ── the side a member's words fix for a stop ──────────────────────────────────────────────────────────────────────────
 
-#: words that ask for the flip (both sides): the house stop is what they asked for
+#: words that ask for the flip (both sides) WITHOUT naming the other side: the house stop is what they asked for. ("longs
+#: and shorts", "reverses to short", "turns into a short stop" name the other side outside a denial, so the one rule in
+#: `stop_side` already gives None for them: a second copy here could never be proved, review of #3814's mutants)
 _FLIP_ASK = re.compile(
     r"\b(?:flips?|flipping|flipped|revers(?:es?|ing)\s+(?:sides?|direction)|"
-    r"switch(?:es)?\s+sides?|longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?|"
-    r"both\s+(?:sides|directions|ways))\b", re.I)
+    r"switch(?:es)?\s+sides?|both\s+(?:sides|directions|ways))\b", re.I)
 #: (review of #3800, item 1) "reverses on / when / after a close below" names WHEN the stop restarts, never WHERE: a flip
 #: ask unless the member says where it restarts, on its own side (`_OWN_SIDE_RESTART`)
 _WEAK_FLIP_ASK = re.compile(r"\brevers(?:es?|ing)\s+(?:on|after|when|once|if)\b", re.I)
@@ -69,29 +70,42 @@ _RESTART = r"\b(?:re-?starts?|re-?starting|resets?|resetting|re-?seeds?|starts?\
 _OWN_SIDE_RESTART = {
     "long": re.compile(_RESTART + r"(?:below|under(?:neath)?)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I),
     "short": re.compile(_RESTART + r"(?:above|over)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I)}
-#: (review of #3800, item 1) words about the MEMBER, never about the stop: "(I trade longs and shorts)", "the short side
-#: I handle myself", "I manage the short side on my own". They name no side the stop is for and ask for no flip.
-_SELF_DONE = r"(?:myself|on\s+my\s+own|by\s+hand|manually|separately)"
-_SELF_VERB = r"(?:handle|manage|do|trade|run|cover|watch|take\s+care\s+of|deal\s+with)"
-_ABOUT_THE_MEMBER = re.compile(
-    r"\bI\s+(?:also\s+|both\s+)?(?:trade|take|play|swing|run|hold|do)\s+(?:both\s+)?"
-    r"(?:longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?)\b"
-    r"|\b(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+I\s+(?:will\s+|['’]ll\s+|can\s+)?" + _SELF_VERB
-    + r"\s+(?:it\s+|them\s+)?" + _SELF_DONE + r"\b"
-    r"|\bI(?:['’]ll|\s+will|\s+can)?\s+" + _SELF_VERB + r"\s+(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+"
-    + _SELF_DONE + r"\b", re.I)
-#: a flip the words DENY ("never flips", "does not flip", "without flipping") is no flip ask
+#: a flip the words DENY ("never flips", "does not flip", "without flipping", "never switches to short") is no flip ask
 _FLIP_DENIED = re.compile(
-    r"\b(?:never|not|no|without|don'?t|doesn'?t|does\s+not|do\s+not|won'?t|shouldn'?t|must\s+not|instead\s+of)\s+"
-    r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b(?:\s+sides?)?", re.I)
+    r"\b(?:never|not|no|without|don['’]?t|doesn['’]?t|does\s+not|do\s+not|won['’]?t|shouldn['’]?t|"
+    r"must\s+not|instead\s+of)\s+"
+    r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b"
+    r"(?:\s+sides?|\s+(?:to|into)\s+(?:an?\s+)?(?:longs?|shorts?)\b)?", re.I)
+#: ⭐⭐ (coordinator's ruling on #3814) ONE RULE, NO SELF-STATEMENT READING. Every reading of words about the member
+#: ("(I trade longs and shorts)", "the short side I handle myself") was beaten in the next round, both ways, and this is
+#: a HARD gate: a false side dead-ends the build the member asked for. So a side is fixed only when the OTHER side's
+#: word ("short", "shorts", "short side", "short positions", ...; the long mirror) appears NOWHERE in the message except
+#: inside a denial ("never short", "no shorts", "I don't trade shorts"). Named anywhere else, it is None: the house
+#: flip, as before any self-statement reading (fail-open is the safe direction).
+#: (follow-up of #3814, F2) a curly apostrophe is an apostrophe: "I don’t short"
+_DENIER = r"\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\s+"
+#: (follow-up of #3814, F1) the only words that may sit between a denier and the side: trading verbs and quantifiers
+#: ("I never trade shorts", "never go short", "won't turn short", "never take any shorts"). Any other word makes the
+#: negation one of something else ("no different on shorts", "never mind shorts", "should not differ on shorts"); so do
+#: want / need / do ("I don't want shorts treated differently", "I don't do shorts any differently": re-review of #3833)
+_DENIAL_GAP = (r"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|go|goes|going|play(?:s|ing)?|"
+               r"turns?|turning|any|ever|really|to|a|an)\s+){0,2}?")
+_OTHER = {"long": r"shorts?", "short": r"longs?"}
+#: (re-review of #3833) the denied side ENDS its phrase: a word it modifies after it ("without any shorts logic
+#: changes") makes the denial one of that thing, not of the side
+_DENIAL_END = (r"(?=\s*(?:$|[.,;:!?)]|(?:and|or|but|either|ever|too|also|at|here|with|in|on|for|then|so|because|"
+               r"anyway|myself|please|positions?|trades?|side|setups?|entries)\b))")
+_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b" + _DENIAL_END, re.I)
+                 for side, word in _OTHER.items()}
+_OTHER_NAMED = {side: re.compile(r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
 _SIDE_WORDS = {
     "long": re.compile(
         # (review of #3794, M1) a SIDE is "longs", "long only", the long side or long positions: never a bare
         # "long" ("for the long haul", "for long periods", "long swings")
         r"\bfor\s+(?:my\s+|the\s+)?longs\b|\blongs?[\s-]+(?:side[\s-]+)?only\b|"
         # (review of #3800, item 1) "for my long", ending its clause ("for my long-term ...", "for my long haul" are
-        # not); (re-review H2) and never with a short named anywhere after it ("for my long, short too")
-        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*\bshorts?\b)|"
+        # not). A short named anywhere else in the message is `_OTHER_NAMED`'s, in `stop_side`
+        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?longs\b|\blong[\s-]+side\b|"
         r"\blong\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|drops?|ratchets?|ticks?|comes?)\s+(?:back\s+)?down\b|"
@@ -100,7 +114,7 @@ _SIDE_WORDS = {
         r"\bratchets?\s+(?:only\s+)?up(?:wards?)?\b", re.I),
     "short": re.compile(
         r"\bfor\s+(?:my\s+|the\s+)?shorts\b|\bshorts?[\s-]+(?:side[\s-]+)?only\b|"
-        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*\blongs?\b)|"
+        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?shorts\b|\bshort[\s-]+side\b|"
         r"\bshort\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|ratchets?|ticks?|comes?)\s+(?:back\s+)?up\b|"
@@ -112,8 +126,9 @@ _SIDE_WORDS = {
 
 def stop_side(message: Any) -> Optional[str]:
     """``"long"`` or ``"short"`` when the member's words fix ONE side for a stop ("a trailing stop for longs", "it never
-    moves down"; the mirror), else None: when they ask for the flip ("flips", "long and short", "both sides"), name
-    both sides, or name neither. Pure; never raises."""
+    moves down"; the mirror) and never name the other side outside a denial ("for my long, never short"), else None:
+    when they ask for the flip ("flips", "long and short", "both sides"), name both sides, name the other side's word
+    anywhere ("the short side I handle myself", "short positions too"), or name neither. Pure; never raises."""
     if not isinstance(message, str) or not message.strip():
         return None
     text = _side_text(message)
@@ -122,15 +137,16 @@ def stop_side(message: Any) -> Optional[str]:
     sides = [side for side, rx in _SIDE_WORDS.items() if rx.search(text)]
     if len(sides) != 1:
         return None
+    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(" ", text)):
+        return None                                # the other side is named, undenied: no side is fixed
     if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):
         return None                                # it reverses, and nothing says it restarts on its own side
     return sides[0]
 
 
 def _side_text(message: Any) -> str:
-    """The member's words a side is read from: a flip they deny, and words about THEMSELVES (`_ABOUT_THE_MEMBER`),
-    taken out."""
-    return _ABOUT_THE_MEMBER.sub(" ", _FLIP_DENIED.sub(" ", str(message or "")))
+    """The member's words a side is read from: a flip they deny taken out."""
+    return _FLIP_DENIED.sub(" ", str(message or ""))
 
 
 def side_words(message: Any, side: str) -> str:
@@ -261,42 +277,45 @@ _FLIP_CALL_NAMED = re.compile(r"\bsuper[\s-]*trend\b|\bparabolic\b|\bp?sar\b", r
 
 def flip_call_reason(tree: Any, message: Any = None) -> Optional[str]:
     """Why ``tree`` puts a flip built-in (`FLIP_CALLS`) where a one-sided stop should be, or None: a supertrend or SAR
-    that IS the drawn level (`_plotted`: never one only compared with), not shown only on one side of a choice that reads its direction or
-    itself (``supertrendDirection(3, 10) < 0 ? supertrend(3, 10) : na`` is the member's one-sided view). A member who
-    names the built-in gets it."""
+    that IS the drawn level (`_plotted_paths`: never one only compared with), not shown only on one side of a choice
+    that reads its direction or itself (``supertrendDirection(3, 10) < 0 ? supertrend(3, 10) : na`` is the member's
+    one-sided view). A member who names the built-in gets it."""
     if _FLIP_CALL_NAMED.search(str(message or "")):
         return None
-    gated = [n for n in _nodes(tree) if n.get("type") == "op" and n.get("name") == "?:" and (n.get("args") or [])
-             and any(m.get("type") == "call" and m.get("name") in FLIP_CALLS | _DIRECTION_CALLS
-                     for m in _nodes(n["args"][0]))]
-    if gated:
-        return None
-    for n in _plotted(tree):
-        if n.get("type") == "call" and n.get("name") in FLIP_CALLS:
+    # (follow-up review of #3800) judged per DRAWN PATH: a choice that reads the flip gates only the values under it,
+    # never a supertrend drawn beside it ("any gated choice anywhere" let `(dir < 0 ? 1 : 0) + supertrend(...)` through)
+    for n, gated in _plotted_paths(tree):
+        if not gated and n.get("type") == "call" and n.get("name") in FLIP_CALLS:
             return f"it is a {n['name']}(...) line, which moves to the other side of price after a close through it"
     return None
+
+
+def _reads_a_flip(node: Any) -> bool:
+    return any(m.get("type") == "call" and m.get("name") in FLIP_CALLS | _DIRECTION_CALLS for m in _nodes(node))
+
+
+def _plotted_paths(node: Any):
+    """Every node of a tree that IS the drawn level (through arithmetic, ``nz`` / ``max`` / ``min`` and the values a
+    ``?:`` picks; a comparison or any other call ends the walk), each with whether a ``?:`` above it on its drawn path
+    reads a flip built-in or its direction (the member's one-sided view of it)."""
+    stack = [(node, False)]
+    while stack:
+        n, gated = stack.pop()
+        if not isinstance(n, Mapping):
+            continue
+        yield n, gated
+        args = n.get("args") if isinstance(n.get("args"), list) else []
+        if n.get("type") == "op" and n.get("name") == "?:":
+            under = gated or bool(args and _reads_a_flip(args[0]))
+            stack.extend((a, under) for a in args[1:])
+        elif (n.get("type") == "op" and n.get("name") in _LEVEL_OPS) or (
+                n.get("type") == "call" and n.get("name") in _LEVEL_CALLS):
+            stack.extend((a, gated) for a in args)
 
 
 #: the ops and calls a drawn line passes through and stays a price level (never a comparison: its yes / no is no line)
 _LEVEL_OPS = frozenset({"+", "-", "*", "/", "u-"})
 _LEVEL_CALLS = frozenset({"nz", "max", "min"})
-
-
-def _plotted(node: Any):
-    """Every node of a tree that IS the drawn level: through arithmetic, ``nz`` / ``max`` / ``min`` and the values a
-    ``?:`` picks; a comparison or any other call ends the walk."""
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Mapping):
-            continue
-        yield n
-        args = n.get("args") if isinstance(n.get("args"), list) else []
-        if n.get("type") == "op" and n.get("name") == "?:":
-            stack.extend(args[1:])
-        elif (n.get("type") == "op" and n.get("name") in _LEVEL_OPS) or (
-                n.get("type") == "call" and n.get("name") in _LEVEL_CALLS):
-            stack.extend(args)
 
 
 def flips_in_entry(entry: Mapping[str, Any]) -> bool:

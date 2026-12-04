@@ -183,7 +183,6 @@ const BASELINE_OPAQUE = {
   // WATCHLIST_PERF_COLS_KEY) were made literal at the call site, so it now
   // writes 0 opaque setPref calls. See BASELINE_KEYS for the two keys.
   'pages/breadth/drill/BreadthDrillModal.jsx': 2,
-  'pages/breadth/useBreadthViews.js': 2,
   // ⭐ DECLARED AFTER THE FACT (sweep, 2026-09-24). Data Charts V2 (7626f6fb7,
   // 2026-09-19) writes through the module constant `PREF_KEY =
   // 'breadth_charts_state'` — the SAME key `pages/BreadthCharts.jsx` above already

@@ -1,0 +1,97 @@
+/* Today tab — UCT Signature (docs/uct-signature-style.md). Cards, stack and the
+   underline switches come from ../signature/sig.module.css; this sheet only lays
+   out their insides. No gold here, no borders around cards, min text 11px. */
+
+.wrap { padding: 0 0 8px; min-width: 0; }
+
+/* ── The read (inside the header card) ── */
+.read { min-width: 0; }
+.readTitle {
+  margin: 0 0 6px;
+  font: 600 12px/1.3 var(--font-sans);
+  color: var(--ink-faint);
+}
+.readList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px 40px;
+}
+.readTwoCol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.readLine {
+  font: 400 13px/1.5 var(--font-sans);
+  color: var(--text);
+  min-width: 0;
+}
+.readNum { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.readKicker { font-weight: 600; color: var(--text-bright); }
+.readFaint { color: var(--ink-faint); margin: 0; font-size: 12px; }
+.readDrill { cursor: pointer; border-radius: 6px; }
+.readDrill:hover { color: var(--text-bright); }
+.readDrill:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; }
+
+/* The read on one line (slim header, 2026-12-01): first line ellipsized, "All n" opens a popover. */
+.readCompact { position: relative; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.readCompactTitle { flex: none; font: 600 12px/1.5 var(--font-sans); color: var(--ink-faint); }
+.readOne { list-style: none; margin: 0; padding: 0; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.readOne > li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.readMore {
+  flex: none; border: 0; background: none; padding: 0; cursor: pointer;
+  font: 500 12px/1.5 var(--font-sans); color: var(--br-rest, var(--text-muted));
+}
+.readMore:hover { color: var(--text-bright); }
+.readMore:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; border-radius: 4px; }
+.readPop {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 40;
+  width: min(760px, 90vw); box-sizing: border-box; padding: 12px 14px;
+  background: var(--bg); border: 1px solid var(--border-accent); border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+}
+:global([data-theme='light']) .readPop { background: var(--bg-elevated); }
+
+/* "The read" as one quiet button (calm cards): the popover above opens under it. */
+.readButtonWrap { position: relative; display: inline-flex; }
+.readButton {
+  border: 0; border-radius: 7px; height: 24px; padding: 0 9px; cursor: pointer;
+  background: var(--br-soft); color: var(--text); font: 600 12px/1 var(--font-sans);
+}
+.readButton:hover, .readButton[aria-expanded='true'] { background: var(--br-soft-hi); color: var(--text-bright); }
+.readButton:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+
+.loading { padding: 16px 0; }
+/* ── Cards | rail (owner 2026-12-02: everything on one screen) ──
+   From 1400px the rail sits beside the cards and takes the grid's height (its inner box is absolute, so the
+   rail never makes the row taller; it scrolls by itself if a layout has more than fits). Below 1400px the
+   two rail cards sit under the grid side by side, sized to their content; below 1100px, one column. */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.rail { min-width: 0; }
+.railInner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+@media (min-width: 1400px) {
+  /* (owner 2026-12-02) the rail reads as its own section, not one more chart: a hairline divides it from the
+     cards, and its two parts share one panel in the cards' own surface, split by a hairline. */
+  .layout { grid-template-columns: minmax(0, 1fr) clamp(420px, 31vw, 620px); gap: 0; }
+  .rail { position: relative; margin-left: 16px; padding-left: 16px; border-left: 1px solid var(--border); }
+  .railInner {
+    /* (owner 2026-12-03) the panel ends where its content ends — no tall empty surface on a quiet day — and is
+       still capped at the grid's height, scrolling by itself past that */
+    position: absolute; inset: 0 0 auto 16px; max-height: 100%; display: flex; flex-direction: column; gap: 0;
+    align-items: stretch;   /* the stacked layout's 'start' shrank the meter card to its content */
+    border-radius: 14px; background: var(--bg-surface);   /* the same surface as the chart cards (owner 2026-12-02) */
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  }
+  .rail.rail .railInner > * { flex: none; background: transparent; border-radius: 0; }
+  .rail.rail .railInner > * + * { border-top: 1px solid var(--border); }
+}
+@media (max-width: 1100px) { .railInner { grid-template-columns: minmax(0, 1fr); } }
+.empty {
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--text);
+  padding: 24px 0;
+}
+
+@media (max-width: 1100px) {
+  .readTwoCol { grid-template-columns: minmax(0, 1fr); }
+}
+

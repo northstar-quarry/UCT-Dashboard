@@ -10,7 +10,7 @@
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
 
 const REF = 'breadthPage'
-const TAB_WORD = { breadth: 'the daily breadth sheet', overview: 'the daily overview', heatmap: 'the heat map', charts: 'Data Charts', cot: 'COT data', analogues: 'Analogues' }
+const TAB_WORD = { breadth: 'the daily breadth sheet', overview: 'the Today tab', charts: 'the Charts tab', cot: 'the Positioning tab', analogues: 'the Analogues tab' }
 
 function snap(host) {
   const src = host?.breadthPage
@@ -38,7 +38,7 @@ export const breadthPageKind = {
 export function describeBreadthPage(s) {
   if (!s) return 'The Breadth page is not available here.'
   const tab = TAB_WORD[s.tab] || `the ${s.tab} tab`
-  if (s.tab !== 'breadth' && s.tab !== 'overview' && s.tab !== 'heatmap') return `You're on ${tab} of the Breadth page.`
+  if (s.tab !== 'breadth' && s.tab !== 'overview') return `You're on ${tab} of the Breadth page.`
   if (s.loading && !s.rowCount) return `You're on ${tab}; it is still loading.`
   // The daily sheet measures one universe at a time (its switcher); say which.
   const uni = s.tab === 'breadth' && s.universe ? ` for the ${s.universe} universe` : ''

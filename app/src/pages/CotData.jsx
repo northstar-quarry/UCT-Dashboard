@@ -15,11 +15,17 @@ import Sheet from '../components/mobile/Sheet'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import PositioningRail from './cot/PositioningRail'
 import useCotPalette from './cot/useCotPalette'
-import { fmtDate, fmtNum, fmtCompact } from './cot/cotFormat'
+import { fmtNum, fmtCompact, fmtMonthDay, sentenceCase } from './cot/cotFormat'
+import { finerPaneDefs, mergeFiner, finerTooltipRows } from './cot/cotFiner'
+import { cachedJson, cachedValue, rowsUrl, FETCH_WEEKS } from './cot/cotCache'
 import { tooltipRows } from './cot/cotTooltip'
 import { proxyFor } from './cot/cotProxies'
 import { alignPrice } from './cot/cotAnalogs'
 import Input from '../components/ui/Input'
+import { UnderlineTabs, Chevron, sig } from './breadth/signature/sigKit'
+import { fmtDay, fmtAxis } from './breadth/signature/sigFormat'
+import { ToolbarControls } from './positioning/toolbarSlot'
+import cm from '../components/chart/ChoiceMenu.module.css'
 
 ChartJS.register(
   CategoryScale, LinearScale,
@@ -91,13 +97,14 @@ const LOOKBACKS = [
   { label: '2Y', weeks: 104 },
   { label: '3Y', weeks: 156 },
   { label: '5Y', weeks: 260 },
+  { label: '10Y', weeks: FETCH_WEEKS },   // the whole fetched history
 ]
 
 // One fetch per symbol: the API maximum (10 years). The chart shows the
 // selected lookback as a client-side slice, and the positioning rail needs the
 // three years BEHIND every visible week for its COT Index — history the
 // visible window alone cannot supply.
-const FETCH_WEEKS = 520
+// (FETCH_WEEKS = 520 lives in cot/cotCache.js beside the cache that keys on it.)
 
 // Weekly closes of the ETF proxy (price context for the rail's precedents and
 // divergence checks, and the price pane). 600 > FETCH_WEEKS so every report
@@ -111,6 +118,9 @@ function proxyExtra(proxy) {
   if (!proxy?.note) return ''
   return proxy.note.replace(/^via\s+\S+\s*/, '').replace(/^\(|\)$/g, '').trim()
 }
+
+// The backend's group names are upper case ("MOST WATCHED"); show them in sentence case.
+const groupLabel = g => (g ? g.charAt(0).toUpperCase() + g.slice(1).toLowerCase() : '')
 
 // Round up/down to 2-significant-digit precision (e.g. 201,000 → 210,000; 317,489 → 320,000)
 function roundUpNice(val) {
@@ -163,11 +173,15 @@ export default function CotData({ render = null } = {}) {
   const AXIS_TEXT = pal.axis
   const GRID_FAINT = pal.grid
   const ZERO_LINE = pal.zero
+  const TICK_PX = Math.max(11, pal.fontSize || 11)
   const [symbol,       setSymbol]       = useState(() => render?.symbol || initialCotSymbol())
   const [weeks,        setWeeks]        = useState(render?.weeks || 52)
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [search,       setSearch]       = useState('')
-  const [data,         setData]         = useState(null)   // full FETCH_WEEKS history for `symbol`
+  const [data,         setData]         = useState(() => (render ? null : cachedValue(rowsUrl(render?.symbol || initialCotSymbol()))?.body ?? null))   // full FETCH_WEEKS history for `symbol`
+  const [dataSym,      setDataSym]      = useState(null)   // the symbol `data` belongs to
+  const [groupMode,    setGroupMode]    = useState('legacy') // 'legacy' | 'detailed' trader groups
+  const [finer,        setFiner]        = useState(null)   // /api/cot/{sym}/breakdown answer for `symbol`
   const [bars,         setBars]         = useState(null)   // weekly bars of the price proxy, or null
   const [loading,      setLoading]      = useState(false)
   const [error,        setError]        = useState(null)
@@ -341,38 +355,83 @@ export default function CotData({ render = null } = {}) {
   const rowsStatusRef = useRef(null)
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
     setError(null)
-    fetch(render ? `/api/r/cot/${symbol}?weeks=${FETCH_WEEKS}&${tokenQs}` : `/api/cot/${symbol}?weeks=${FETCH_WEEKS}`)
-      .then(r => {
-        rowsStatusRef.current = r.status
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return r.json()
-      })
-      .then(d  => { if (!cancelled) { setData(d);          setLoading(false) } })
-      .catch(e => { if (!cancelled) { setError(e.message); setLoading(false) } })
+    if (render) {
+      setLoading(true)
+      fetch(`/api/r/cot/${symbol}?weeks=${FETCH_WEEKS}&${tokenQs}`)
+        .then(r => {
+          rowsStatusRef.current = r.status
+          if (!r.ok) throw new Error(`HTTP ${r.status}`)
+          return r.json()
+        })
+        .then(d  => { if (!cancelled) { setData(d); setDataSym(symbol); setLoading(false) } })
+        .catch(e => { if (!cancelled) { setError(e.message); setLoading(false) } })
+      return () => { cancelled = true }
+    }
+    const url = rowsUrl(symbol)
+    const hit = cachedValue(url)
+    if (hit) {
+      // Cached: paint now, no loading overlay.
+      rowsStatusRef.current = hit.status
+      setData(hit.body); setDataSym(symbol); setLoading(false)
+      return undefined
+    }
+    setLoading(true)
+    cachedJson(url)
+      .then(v  => { if (!cancelled) { rowsStatusRef.current = v.status; setData(v.body); setDataSym(symbol); setLoading(false) } })
+      .catch(e => { if (!cancelled) { rowsStatusRef.current = e.status ?? null; setError(e.message); setLoading(false) } })
     return () => { cancelled = true }
   }, [symbol])
+
+  // Detailed trader groups (TFF / Disaggregated), fetched only when asked for.
+  useEffect(() => {
+    if (render || groupMode !== 'detailed') return undefined
+    let cancelled = false
+    const url = `/api/cot/${symbol}/breakdown?weeks=${FETCH_WEEKS}`
+    const hit = cachedValue(url)
+    if (hit) { setFiner({ symbol, ...hit.body }); return undefined }
+    setFiner(null)
+    cachedJson(url)
+      .then(v => { if (!cancelled) setFiner({ symbol, ...v.body }) })
+      .catch(() => { if (!cancelled) setFiner({ symbol, state: 'unavailable' }) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, groupMode])
 
   // Price context: the proxy ETF's weekly closes, fetched alongside (never
   // blocking) the COT history. Symbols without a liquid proxy get none.
   const proxy = useMemo(() => proxyFor(symbol), [symbol])
+  // ⭐ Asked for only once this symbol's rows have landed (see the cache note at
+  // the top): a cold proxy build must never sit in front of the COT read.
+  const rowsLanded = render ? true : dataSym === symbol
   useEffect(() => {
     let cancelled = false
     setBars(null)
-    if (!proxy) return undefined
-    // The render page reads the proxy through its own door: `/api/bars` is bars-gated
-    // logged out for most proxies. The door resolves the ETF itself from the market.
-    fetch(render ? `/api/r/cot/${symbol}/price?${tokenQs}` : `/api/bars/${proxy.ticker}?tf=W&bars=${PRICE_BARS}`)
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (!cancelled) setBars(Array.isArray(d?.bars) ? d.bars : []) })
+    if (!proxy || !rowsLanded) return undefined
+    if (render) {
+      // The render page reads the proxy through its own door: `/api/bars` is bars-gated
+      // logged out for most proxies. The door resolves the ETF itself from the market.
+      fetch(`/api/r/cot/${symbol}/price?${tokenQs}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => { if (!cancelled) setBars(Array.isArray(d?.bars) ? d.bars : []) })
+        .catch(() => { if (!cancelled) setBars([]) })
+      return () => { cancelled = true }
+    }
+    const url = `/api/bars/${proxy.ticker}?tf=W&bars=${PRICE_BARS}`
+    const hit = cachedValue(url)
+    if (hit) { setBars(Array.isArray(hit.body?.bars) ? hit.body.bars : []); return undefined }
+    cachedJson(url)
+      .then(v => { if (!cancelled) setBars(Array.isArray(v.body?.bars) ? v.body.bars : []) })
       .catch(() => { if (!cancelled) setBars([]) })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [proxy])
+  }, [proxy, rowsLanded])
 
   // The visible window: the last `weeks` reports of the fetched history.
-  const view      = useMemo(() => (data ? data.slice(-weeks) : null), [data, weeks])
+  const finerOk   = !render && groupMode === 'detailed' && finer?.symbol === symbol && finer?.state === 'ok'
+  const finerDefs = useMemo(() => (finerOk ? finerPaneDefs(finer) : null), [finerOk, finer])
+  const viewRows  = useMemo(() => (finerOk && data ? mergeFiner(data, finer) : data), [finerOk, data, finer])
+  const view      = useMemo(() => (viewRows ? viewRows.slice(-weeks) : null), [viewRows, weeks])
   const viewStart = data && view ? data.length - view.length : 0
 
   // One close per report week (first Friday bar on/after the Tuesday report).
@@ -399,7 +458,7 @@ export default function CotData({ render = null } = {}) {
   }, {})
 
   // ── Chart config ─────────────────────────────────────────────────────────────
-  const labels  = view ? view.map(d => fmtDate(d.date)) : []
+  const labels  = view ? view.map(d => d.date) : []   // ISO days; axis and tooltip format them
   // A render waits for the price series before drawing anything: the written read's
   // facts include the price, so drawing first would fetch the read twice.
   const priceDone = !proxy || bars !== null
@@ -434,11 +493,13 @@ export default function CotData({ render = null } = {}) {
     ? { ticker: proxyRef.current.ticker, close: priceRef.current[i] ?? null }
     : undefined)
 
-  const FIELD_BY_KEY = {
-    commercials: 'commercial_net',
-    largeSpecs:  'large_spec_net',
-    smallSpecs:  'small_spec_net',
-  }
+  const FIELD_BY_KEY = finerDefs
+    ? Object.fromEntries(finerDefs.map(d => [d.key, d.field]))
+    : {
+        commercials: 'commercial_net',
+        largeSpecs:  'large_spec_net',
+        smallSpecs:  'small_spec_net',
+      }
 
   function setDeltaEl(el, delta) {
     if (!el) return
@@ -463,7 +524,7 @@ export default function CotData({ render = null } = {}) {
     for (const [key, field] of Object.entries(FIELD_BY_KEY)) {
       const vEl = readoutRef.current[key]
       if (vEl) vEl.textContent = fmtNum(row[field])
-      setDeltaEl(deltaElRef.current[key], prevRow ? row[field] - prevRow[field] : null)
+      setDeltaEl(deltaElRef.current[key], prevRow && row[field] != null && prevRow[field] != null ? row[field] - prevRow[field] : null)
     }
     const oiEl = readoutRef.current.openInterest
     if (oiEl) oiEl.textContent = fmtCompact(row.open_interest)
@@ -490,7 +551,7 @@ export default function CotData({ render = null } = {}) {
 
     const dEl = hoverDateRef.current
     if (dEl) {
-      dEl.textContent   = idx == null ? '' : `Week of ${fmtDate(row.date)}`
+      dEl.textContent   = idx == null ? '' : `Week of ${fmtDay(row.date)}`
       dEl.style.opacity = idx == null ? '0' : '1'
     }
 
@@ -522,7 +583,11 @@ export default function CotData({ render = null } = {}) {
   // element inside panesWrap rather than Chart.js's canvas tooltip: a canvas
   // tooltip is clipped by its own pane, and with five stacked panes no pane is
   // tall enough for six lines.
-  const TIP_COLORS = { ...SERIES_COLORS, price: PRICE_COLOR }
+  const TIP_COLORS = {
+    ...SERIES_COLORS,
+    ...(finerDefs ? Object.fromEntries(finerDefs.map(d => [d.key, d.color])) : {}),
+    price: PRICE_COLOR,
+  }
 
   function hideTip() {
     const el = tipElRef.current
@@ -543,7 +608,7 @@ export default function CotData({ render = null } = {}) {
       dot.style.background = TIP_COLORS[r.key] || AXIS_TEXT
       const lab = document.createElement('span')
       lab.className = styles.tipLabel
-      lab.textContent = r.label
+      lab.textContent = sentenceCase(r.label)
       const val = document.createElement('span')
       val.className = styles.tipVal
       val.textContent = r.value
@@ -561,7 +626,9 @@ export default function CotData({ render = null } = {}) {
         const i = tooltip?.dataPoints?.[0]?.dataIndex
         const row = tooltip && tooltip.opacity !== 0 && i != null ? dataRef.current?.[i] : null
         if (!row) { el.style.opacity = '0'; return }
-        renderTip(el, `Week of ${fmtDate(row.date)}`, tooltipRows(row, key, priceInfoAt(i)))
+        renderTip(el, `Week of ${fmtDay(row.date)}`, finerDefs
+          ? finerTooltipRows(row, key, finerDefs, priceInfoAt(i))
+          : tooltipRows(row, key, priceInfoAt(i)))
         const wrap = el.parentElement
         const c = chart.canvas.getBoundingClientRect()
         const w = wrap.getBoundingClientRect()
@@ -579,10 +646,10 @@ export default function CotData({ render = null } = {}) {
 
   // One pane per trader group — each with its own zero line, symmetric to its
   // own extreme so every group reads against its own history.
-  const PANE_DEFS = [
+  const PANE_DEFS = finerDefs || [
     { key: 'commercials', label: 'Commercials',        field: 'commercial_net' },
-    { key: 'largeSpecs',  label: 'Large Speculators',  field: 'large_spec_net' },
-    { key: 'smallSpecs',  label: 'Small Speculators',  field: 'small_spec_net' },
+    { key: 'largeSpecs',  label: 'Large speculators',  field: 'large_spec_net' },
+    { key: 'smallSpecs',  label: 'Small speculators',  field: 'small_spec_net' },
   ]
 
   const fmtNet = v =>
@@ -590,23 +657,24 @@ export default function CotData({ render = null } = {}) {
 
   const panes = hasData ? PANE_DEFS.map(def => {
     const series = view.map(d => d[def.field])
+    const finite = series.filter(v => v != null)
     // Asymmetric bounds: fit each side to that group's own extremes so a
     // one-sided group (e.g. always-short large specs) uses the full pane
     // height. The minority side keeps a 12% floor so small bars stay visible.
-    const up   = roundUpNice(Math.max(...series, 0))
-    const dn   = roundUpNice(Math.max(...series.map(v => -v), 0))
+    const up   = roundUpNice(Math.max(...finite, 0))
+    const dn   = roundUpNice(Math.max(...finite.map(v => -v), 0))
     const span = Math.max(up, dn, 1000)
     const yMax = Math.max(up, roundUpNice(span * 0.12))
     const yMin = -Math.max(dn, roundUpNice(span * 0.12))
     // A padded (breathing-room-only) edge gets no label — it would crowd the 0.
     const upPadded = yMax > up
     const dnPadded = -yMin > dn
-    const color = SERIES_COLORS[def.key]
+    const color = def.color || SERIES_COLORS[def.key]
     return {
       ...def,
       color,
       latest: latest[def.field],
-      delta:  prev ? latest[def.field] - prev[def.field] : null,
+      delta:  prev && latest[def.field] != null && prev[def.field] != null ? latest[def.field] - prev[def.field] : null,
       chartData: {
         labels,
         datasets: [{
@@ -614,7 +682,7 @@ export default function CotData({ render = null } = {}) {
           label:           def.label,
           data:            series,
           backgroundColor: color,
-          hoverBackgroundColor: HOVER_COLORS[def.key],
+          hoverBackgroundColor: HOVER_COLORS[def.key] || def.color,
           borderRadius:    2,
           borderSkipped:   'start',
           maxBarThickness: 20,
@@ -642,7 +710,7 @@ export default function CotData({ render = null } = {}) {
             min:      yMin,
             max:      yMax,
             afterFit: AXIS_FIT,
-            // Exactly three ticks — floor, zero, ceiling — so the gold zero
+            // Exactly three ticks — floor, zero, ceiling — so the zero
             // line always renders even with asymmetric bounds.
             afterBuildTicks: axis => {
               axis.ticks = [yMin, 0, yMax].map(value => ({ value }))
@@ -654,7 +722,7 @@ export default function CotData({ render = null } = {}) {
             border: { display: false },
             ticks:  {
               color: AXIS_TEXT,
-              font:  { size: pal.fontSize },
+              font:  { size: TICK_PX },
               callback: v => {
                 if ((v === yMax && upPadded) || (v === yMin && dnPadded)) return ''
                 return fmtNet(v)
@@ -700,7 +768,7 @@ export default function CotData({ render = null } = {}) {
         afterFit: AXIS_FIT,
         grid:     { color: GRID_FAINT },
         border:   { display: false },
-        ticks:    { color: AXIS_TEXT, maxTicksLimit: 4, font: { size: pal.fontSize },
+        ticks:    { color: AXIS_TEXT, maxTicksLimit: 4, font: { size: TICK_PX },
                     callback: v => (Math.abs(v) >= 1000 ? fmtCompact(v) : String(Math.round(v))) },
       },
     },
@@ -741,9 +809,10 @@ export default function CotData({ render = null } = {}) {
         border: { color: pal.border },
         ticks:  {
           color:         AXIS_TEXT,
-          maxTicksLimit: 13,
+          maxTicksLimit: 8,
           maxRotation:   0,
-          font:          { size: pal.fontSize },
+          font:          { size: TICK_PX },
+          callback(v) { return fmtAxis(this.getLabelForValue(v), weeks * 7) },
         },
       },
       y: {
@@ -753,7 +822,7 @@ export default function CotData({ render = null } = {}) {
         ticks:    {
           color:         AXIS_TEXT,
           maxTicksLimit: 4,
-          font:          { size: pal.fontSize },
+          font:          { size: TICK_PX },
           callback: v => fmtCompact(v),
         },
       },
@@ -761,54 +830,67 @@ export default function CotData({ render = null } = {}) {
   }
 
   // ── Render ───────────────────────────────────────────────────────────────────
+  // Market list, shared by the desktop menu and the touch sheet.
+  const marketList = (itemCls, activeCls) => (
+    <>
+      {Object.entries(filteredGroups).map(([grp, syms]) => (
+        <div key={grp} role="group" aria-label={groupLabel(grp)}>
+          <div className={styles.dropdownGroup}>{groupLabel(grp)}</div>
+          {syms.map(s => (
+            <button
+              key={s}
+              type="button"
+              role="option"
+              aria-selected={s === symbol}
+              className={`${itemCls} ${s === symbol ? activeCls : ''}`}
+              onClick={() => pickSymbol(s)}
+            >
+              <span className={styles.dropdownName}>{SYMBOL_NAMES[s] || s}</span>
+              <span className={styles.dropdownSym}>{s}</span>
+              {s === symbol && !isTouch && <span className={cm.check} aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      ))}
+      {Object.keys(filteredGroups).length === 0 && (
+        <div className={styles.dropdownEmpty}>No markets match "{search}"</div>
+      )}
+    </>
+  )
+
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${render ? styles.pageRender : ''}`}>
 
-      {/* Top bar */}
+      {/* Controls: on the Positioning tab's toolbar (right side), else their own row */}
       {!render && (
-      <div className={styles.topBar}>
+      <ToolbarControls>
 
-        {/* Market dropdown */}
+        {/* Market dropdown (ChoiceMenu look, grouped + searchable: ~60 markets) */}
         <div className={styles.dropdownWrap} ref={dropdownRef}>
           <button
-            className={styles.dropdownBtn}
+            type="button"
+            className={`${cm.btn} ${dropdownOpen ? cm.btnOn : ''}`}
             onClick={() => setDropdownOpen(v => !v)}
+            aria-haspopup="listbox"
+            aria-expanded={dropdownOpen}
+            aria-label={`Market: ${SYMBOL_NAMES[symbol] || symbol} (${symbol})`}
           >
-            <span>{SYMBOL_NAMES[symbol] || symbol} ({symbol})</span>
-            <span className={styles.chevron}>{dropdownOpen ? '▲' : '▼'}</span>
+            <span className={cm.value}>{SYMBOL_NAMES[symbol] || symbol} <span className={styles.btnSym}>{symbol}</span></span>
+            <Chevron />
           </button>
 
-          {/* Desktop: anchored popover. Touch: bottom-sheet (below). */}
+          {/* Desktop: anchored menu. Touch: bottom-sheet (below). */}
           {dropdownOpen && !isTouch && (
-            <div className={styles.dropdownMenu}>
+            <div className={styles.dropdownMenu} data-choice-menu="">
               <Input aria-label="Search markets"
                 className={styles.dropdownSearch}
-                placeholder="Search markets..."
+                placeholder="Find a market"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 autoFocus
               />
-              <div className={styles.dropdownList}>
-                {Object.entries(filteredGroups).map(([grp, syms]) => (
-                  <div key={grp}>
-                    <div className={styles.dropdownGroup}>{grp}</div>
-                    {syms.map(s => (
-                      <div
-                        key={s}
-                        className={`${styles.dropdownItem} ${s === symbol ? styles.dropdownItemActive : ''}`}
-                        onClick={() => pickSymbol(s)}
-                      >
-                        <span className={styles.dropdownSym}>{s}</span>
-                        <span className={styles.dropdownName}>{SYMBOL_NAMES[s] || ''}</span>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-                {Object.keys(filteredGroups).length === 0 && (
-                  <div style={{ padding: '14px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                    No markets match "{search}"
-                  </div>
-                )}
+              <div className={styles.dropdownList} role="listbox" aria-label="Markets">
+                {marketList(`${cm.item} ${styles.dropdownItem}`, cm.itemOn)}
               </div>
             </div>
           )}
@@ -824,68 +906,39 @@ export default function CotData({ render = null } = {}) {
           >
             <Input aria-label="Search markets"
               className={styles.sheetSearch}
-              placeholder="Search markets..."
+              placeholder="Find a market"
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
-            {Object.entries(filteredGroups).map(([grp, syms]) => (
-              <div key={grp}>
-                <div className={styles.dropdownGroup}>{grp}</div>
-                {syms.map(s => (
-                  <div
-                    key={s}
-                    className={`${styles.sheetItem} ${s === symbol ? styles.sheetItemActive : ''}`}
-                    onClick={() => pickSymbol(s)}
-                  >
-                    <span className={styles.dropdownSym}>{s}</span>
-                    <span className={styles.dropdownName}>{SYMBOL_NAMES[s] || ''}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-            {Object.keys(filteredGroups).length === 0 && (
-              <div style={{ padding: '14px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                No markets match "{search}"
-              </div>
-            )}
+            {marketList(styles.sheetItem, styles.sheetItemActive)}
           </Sheet>
         )}
 
-        {/* Lookback buttons */}
-        <div className={styles.lookbackBtns}>
-          {LOOKBACKS.map(lb => (
-            <button
-              key={lb.label}
-              className={`${styles.lookbackBtn} ${weeks === lb.weeks ? styles.lookbackActive : ''}`}
-              onClick={() => setWeeks(lb.weeks)}
-            >
-              {lb.label}
-            </button>
-          ))}
-          {chartSize && (
-            <button
-              className={styles.resetSizeBtn}
-              onClick={resetChartSize}
-              title="Reset chart to default size"
-            >
-              ↻ Reset size
-            </button>
-          )}
-        </div>
+        <span className={sig.toolbarDivider} aria-hidden="true" />
+        <UnderlineTabs
+          ariaLabel="Lookback"
+          value={weeks}
+          options={LOOKBACKS.map(lb => ({ value: lb.weeks, label: lb.label }))}
+          onChange={v => setWeeks(Number(v))}
+        />
 
-        {/* Packet N CP1: firing the /status fetch above is what triggers the
-            per-visit self-heal; this line is the honest secondary benefit --
-            never blocks or replaces the chart when absent. */}
-        {cotStatus?.last_updated && (
-          <span className={styles.freshnessLine} title={`${cotStatus.record_count ?? 0} records`}>
-            Data through {cotStatus.last_updated}
-          </span>
-        )}
+        {/* Trader groups: the legacy three, or the CFTC's finer TFF /
+            Disaggregated classes (cot_finer, /api/cot/{sym}/breakdown). */}
+        <span className={sig.toolbarDivider} aria-hidden="true" />
+        <UnderlineTabs
+          ariaLabel="Trader groups"
+          value={groupMode}
+          options={[
+            { value: 'legacy', label: 'Legacy', title: 'Commercials, large and small speculators' },
+            { value: 'detailed', label: 'Detailed', title: 'The CFTC\u2019s finer trader classes' },
+          ]}
+          onChange={setGroupMode}
+        />
 
-      </div>
+      </ToolbarControls>
       )}
 
-      {/* Chart + positioning rail */}
+      {/* Chart card + positioning card */}
       <div className={styles.body}>
 
       <div
@@ -900,6 +953,40 @@ export default function CotData({ render = null } = {}) {
           height: chartSize.height ? `${chartSize.height}px` : undefined,
         } : undefined}
       >
+        <div className={styles.chartHeader}>
+          <h3 className={sig.cardTitle}>
+            {SYMBOL_NAMES[symbol] || symbol}
+            <span className={styles.chartTitleSym}>{symbol}</span>
+          </h3>
+          {hasData && latest && (
+            <span className={sig.cardMeta}>
+              {finerOk
+                ? `Weekly net positioning by trader type (${finer.report_name}) · CFTC report ${fmtDay(latest.date)}`
+                : `Weekly net positioning by trader group · CFTC report ${fmtDay(latest.date)}`}
+            </span>
+          )}
+          <span className={styles.chartHeaderRight}>
+            {/* Packet N CP1: firing the /status fetch above is what triggers the
+                per-visit self-heal; this line is the honest secondary benefit. */}
+            {!render && cotStatus?.last_updated && (
+              <span className={sig.cardMeta} title={`${cotStatus.record_count ?? 0} records`}>
+                Data through {fmtMonthDay(cotStatus.last_updated)}
+              </span>
+            )}
+            {!render && chartSize && (
+              <button type="button" className={sig.linkBtn} onClick={resetChartSize} title="Reset chart to default size">
+                Reset size
+              </button>
+            )}
+          </span>
+        </div>
+        {!render && hasData && groupMode === 'detailed' && finer?.symbol === symbol && finer.state !== 'ok' && (
+          <p className={`${sig.hint} ${styles.chartNote}`} data-testid="finer-unavailable">
+            {finer.state === 'not_built'
+              ? 'The detailed report has not been read yet. Showing legacy groups.'
+              : `No detailed report for ${symbol}. Showing legacy groups.`}
+          </p>
+        )}
         {loading && (
           <div className={styles.overlay}>Loading COT data…</div>
         )}
@@ -916,28 +1003,7 @@ export default function CotData({ render = null } = {}) {
         )}
         {!loading && !error && hasData && (
           <ChartErrorBoundary>
-            <div className={styles.chartHeader}>
-              <div className={styles.chartHeaderLeft}>
-                <div className={styles.eyebrow}>Commitment of Traders</div>
-                <div className={styles.chartTitle}>
-                  {SYMBOL_NAMES[symbol] || symbol}
-                  <span className={styles.chartTitleSym}>{symbol}</span>
-                </div>
-                {latest && (
-                  <div className={styles.chartSub}>
-                    Weekly net positioning by trader group · CFTC report {fmtDate(latest.date)}
-                  </div>
-                )}
-              </div>
-            </div>
-
             <div className={styles.panesWrap} onMouseLeave={() => applyHover(null, null)}>
-              <div className={styles.watermark} aria-hidden="true">
-                <span className={styles.watermarkSym}>{symbol}</span>
-                <span className={styles.watermarkName}>
-                  {SYMBOL_NAMES[symbol] || symbol}
-                </span>
-              </div>
               <div className={styles.hoverDate} ref={hoverDateRef} aria-hidden="true" />
               <div className={styles.tip} ref={tipElRef} aria-hidden="true" />
 
@@ -1007,7 +1073,7 @@ export default function CotData({ render = null } = {}) {
               <div className={`${styles.pane} ${styles.paneOi}`}>
                 <div className={styles.paneHeader}>
                   <span className={styles.paneDot} style={{ background: SERIES_COLORS.openInterest }} />
-                  <span className={styles.paneLabel}>Open Interest</span>
+                  <span className={styles.paneLabel}>Open interest</span>
                   <span
                     className={styles.paneVal}
                     ref={el => { readoutRef.current.openInterest = el }}

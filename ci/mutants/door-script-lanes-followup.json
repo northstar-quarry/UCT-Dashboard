@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "FRONTIER SCRIPT LANES FOLLOW-UP (fix/door-script-lanes-followup, re-review of #3852): N1 a ta.* built-in that reads the bar unnamed (ta.atr, ta.vwap, ta.obv ...) is a bar's own value, so the prior-day look-ahead hint never fires beside it; N2 the extended-hours lane fact is a conditional (only a request that asks for those bars is told to build from them).",
+  "mutants": [
+    {
+      "id": "N1a",
+      "mutant": "a built-in that reads the bar unnamed no longer stops the hint",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if _IMPLICIT_BAR.search(text):                             # a built-in reading this bar unnamed (N1)\n        return None\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "N1b",
+      "mutant": "the true range built-in drops out of the unnamed-bar list",
+      "file": "api/services/pine_authoring.py",
+      "from": "_IMPLICIT_BAR = re.compile(r\"\\bta\\.(?:atr|tr|vwap|",
+      "to": "_IMPLICIT_BAR = re.compile(r\"\\bta\\.(?:tr|vwap|",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "N2a",
+      "mutant": "the lane fact tells every request to build from the extended-hours bars again",
+      "file": "api/services/data_catalogue.py",
+      "from": "     \"When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build \"",
+      "to": "     \"Build what is asked from those bars, the bar times before 09:30 or from 16:00 New York: build \"",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k script_lanes_are_told",
+      "expectRed": "assert"
+    }
+  ]
+}

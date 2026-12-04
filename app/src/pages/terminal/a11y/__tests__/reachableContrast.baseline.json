@@ -239,13 +239,6 @@
       ],
       "why": "menu/sheet inks (--menu-text, -dim, -faint, -accent) read under AA on catalog themes' raised surfaces - a TOKEN fix (tokens.css / appThemes.js), not per-file"
     },
-    "pages/breadth/BreadthViewSwitcher.module.css": {
-      "count": 1,
-      "inks": [
-        "--accent"
-      ],
-      "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane"
-    },
     "pages/breadth/views/hoverReadout.module.css": {
       "count": 1,
       "inks": [

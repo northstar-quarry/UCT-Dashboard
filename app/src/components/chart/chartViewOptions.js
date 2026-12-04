@@ -107,6 +107,31 @@ const HEX6 = /^#[0-9a-f]{6}$/i
 export function marginHandleColorOf(cs) { return handleColorIn(cs?.scaleTime?.handleColor) }
 function handleColorIn(v) { return typeof v === 'string' && HEX6.test(v) ? v.toLowerCase() : null }
 
+// ── Chart movement style (owner 12-03) ─────────────────────────────────────────────────────────────────────────
+// How a member moves the chart. `scaleTime.navStyle`, ABSENT = 'classic' (the chart as it always was, and what every
+// untouched blob keeps):
+//   classic  drag the chart to pan, drag the price scale to stretch it. NO margin arrows on the chart.
+//   arrows   TC2000 style (owner 12-03, revised): two arrows on the price scale set the space above and below the
+//            candles, and the vertical view is LOCKED there (no price-scale drag, no up/down move). The chart still
+//            drags left and right. No bottom arrow: instead the newest candle keeps its PIXEL distance from the price
+//            scale through a wheel zoom (rightGapLock.js), so zooming out never squeezes it into the scale.
+// The saved margins (top / bottom / right) are plain settings and apply in BOTH styles.
+export const NAV_STYLES = [['classic', 'Drag the chart'], ['arrows', 'Margin arrows']]
+export function navStyleOf(cs) { return cs?.scaleTime?.navStyle === 'arrows' ? 'arrows' : 'classic' }
+
+/** lightweight-charts handleScroll / handleScale for a movement style. `frozen` (a static exhibit) moves nothing.
+ *  ⛔ Every site that RESTORES pan/zoom after a temporary lock (measure, period select, trend drag) must use this, or
+ *  the first measure in arrows mode would quietly turn chart dragging back on. */
+export function navInteractionFor(style, frozen = false) {
+  if (frozen) return { handleScroll: false, handleScale: false }
+  if (style !== 'arrows') return { handleScroll: true, handleScale: true }
+  // left/right drag stays; the price scale cannot be dragged (the arrows own the vertical view)
+  return {
+    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+    handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: false }, axisDoubleClickReset: { time: true, price: false } },
+  }
+}
+
 /** A percent margin as a lightweight-charts scaleMargins fraction, or null when auto. */
 export const marginFraction = (pct) => (pct == null ? null : pct / 100)
 
@@ -146,6 +171,7 @@ export function sanitizeScaleTime(raw) {
   if (hc != null) out.handleColor = hc
   const pd = intIn(raw.priceDecimals, 0, 4)
   if (pd != null) out.priceDecimals = pd
+  if (raw.navStyle === 'arrows') out.navStyle = 'arrows'
   if (raw.timeFormat === '24') out.timeFormat = '24'
   if (typeof raw.timeZone === 'string' && raw.timeZone !== 'exchange' && _TZ_IDS.has(raw.timeZone)) out.timeZone = raw.timeZone
   return Object.keys(out).length ? out : null
@@ -154,7 +180,7 @@ export function sanitizeScaleTime(raw) {
 /** The `scaleTime` patch for one field (null / 'auto' / '12' / 'exchange' removes it); returns the whole settings patch. */
 export function scaleTimePatch(settings, field, value) {
   const cur = { ...((settings?.scaleTime && typeof settings.scaleTime === 'object') ? settings.scaleTime : {}) }
-  if (value == null || value === 'auto' || (field === 'timeFormat' && value !== '24')
+  if (value == null || value === 'auto' || (field === 'timeFormat' && value !== '24') || (field === 'navStyle' && value !== 'arrows')
     || (field === 'timeZone' && (value === 'exchange' || !_TZ_IDS.has(value)))) delete cur[field]
   else cur[field] = value
   return { scaleTime: sanitizeScaleTime(cur) || {} }

@@ -53,9 +53,10 @@ import {
 import { legendModeOf, LEGEND_MODES } from './chart/legendMode'
 import { barInfoFieldsOf } from './chart/barInfoFields'
 import { crosshairModeOf } from './chart/crosshairMode'
+import { newGapLock, gapLockStep } from './chart/rightGapLock'
 import {
   candlePartsOf, priceLineOf, gridOptionsFor, rightMarginOf, priceDecimalsOf, priceFormatForDecimals, timeFormatOf,
-  topMarginOf, bottomMarginOf, marginHandleColorOf, marginFraction, scaleTimePatch,
+  topMarginOf, bottomMarginOf, marginHandleColorOf, marginFraction, scaleTimePatch, navStyleOf, navInteractionFor,
   AUTO_PRICE_FORMAT, LINE_STYLE_NUM, sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf,
   priceAlertLinesOf, myTradeMarkersOf,
 } from './chart/chartViewOptions'
@@ -4687,6 +4688,12 @@ function StockChartBody({
   const _memberTopM = marginFraction(topMarginOf(cs))
   const _memberBotM = marginFraction(bottomMarginOf(cs))
   const priceScaleTopMargin = _memberTopM ?? priceScaleTopMarginProp
+  // ⭐ Chart movement style (owner 12-03): 'classic' (absent) = drag the chart / price scale, no margin arrows;
+  // 'arrows' = TC2000 style, the margin arrows are the only way to move the chart. A ref for the closures that
+  // restore pan/zoom after a temporary lock (measure, period select, trend drag).
+  const navStyle = navStyleOf(cs)
+  const navStyleRef = useRef(navStyle)
+  navStyleRef.current = navStyle
   // Time format: 12-hour (absent, as before) or 24-hour, on the time axis and the crosshair label.
   const _h24 = timeFormatOf(cs) === '24'
   // Time zone: the exchange's (absent, as before) or the member's — display only, intraday labels only.
@@ -10973,6 +10980,9 @@ function StockChartBody({
     const onDown = (e) => {
       // A fresh press owns the latch: whatever the previous gesture left is spent.
       axisGestureRef.current = false
+      // (owner 12-03) Margin arrows style: the price scale cannot be dragged, so a press on it authors nothing (no pin,
+      // no vertical view lock). Without this a drag that visibly did nothing still froze the range on release.
+      if (navStyleRef.current === 'arrows') { axisPressRef.current = null; return }
       if (inAxis(e)) axisPressRef.current = { dragging: false, x: e.clientX, y: e.clientY }
     }
     const onMove = (e) => {
@@ -12536,6 +12546,17 @@ function StockChartBody({
       for (const s of overlaySeriesRefs.current) {
         try { s.setData([]) } catch {}
       }
+      // ⛔ (2026-12-03, production: Replay Mode at 2008-12-15, BMY → HCC, every HCC bar after the cutoff) ...AND EVERY
+      // OTHER LINE BUILT FROM BARS. The engine's series (the chart's moving averages are engine instances) and the
+      // volume MA are set only further down this pass, which this arm never reaches, so BMY's four averages stood on
+      // HCC's empty chart — and on every switch's black frame until the new bars landed. The binder empties its own
+      // series (`blankSeries`, so its bookkeeping forgets the picture with them).
+      for (const s of overlayTailSeriesRefs.current) {
+        try { s.setData([]) } catch {}
+      }
+      try { volMaSeriesRef.current?.setData([]) } catch {}
+      try { volMaTailSeriesRef.current?.setData([]) } catch {}
+      try { engineRef.current?.binder?.blankSeries?.() } catch {}
       lastCfgSigRef.current = null
       prevPaintBarsRef.current = null   // series were cleared — next paint must be full
       appliedDataRef.current = new WeakMap()   // ...and no series holds what it was last handed
@@ -12965,8 +12986,8 @@ function StockChartBody({
       // Plain mouse-drag PANS the chart (default). Drag-to-measure is gated behind
       // Shift: onDown sets measureLockRef while Shift+dragging so the chart stays put.
       // Computed here (re-runs on data polls) so a poll can't unlock mid-measure.
-      handleScroll: (frozen || measureLockRef.current) ? false : true,
-      handleScale: frozen || measureLockRef.current ? false : true,
+      // (owner 12-03) the member's movement style: 'arrows' (TC2000) = only the margin arrows move the chart.
+      ...navInteractionFor(navStyleRef.current, frozen || measureLockRef.current),
       // Chart Settings → Canvas → Grid → Lines: `grid.visible` is the master, `grid.lines` says which (absent = both).
       grid: gridOptionsFor(cs, themeColors.gridColor),
       // Crosshair lines + tracking axis labels. Visibility comes from the resolved
@@ -18054,8 +18075,75 @@ function StockChartBody({
     const chart = chartRef.current
     if (!chart || !chartReady) return
     if (measureLockRef.current) return   // don't clobber an in-progress measure lock
-    try { chart.applyOptions({ handleScroll: frozen ? false : true }) } catch { /* not ready */ }
-  }, [frozen, chartReady])
+    // (owner 12-03) and the member's movement style: 'arrows' (TC2000) turns chart / axis dragging off.
+    try { chart.applyOptions(navInteractionFor(navStyle, frozen)) } catch { /* not ready */ }
+  }, [frozen, chartReady, navStyle])
+
+  // ⭐ Margin arrows style (owner 12-03): the newest candle keeps its PIXEL distance from the price scale through a
+  // member's zoom (chart/rightGapLock.js), in place of the old bottom arrow. Armed only by this chart's own wheel /
+  // pinch / drag, so a symbol or timeframe switch reframing the chart is never fought.
+  useEffect(() => {
+    const chart = chartRef.current
+    const host = containerRef.current
+    if (!chart || !chartReady || !host || frozen || navStyle !== 'arrows') return undefined
+    let ts
+    try { ts = chart.timeScale() } catch { return undefined }
+    const state = newGapLock()
+    let armedUntil = 0
+    const arm = () => { armedUntil = performance.now() + 300 }
+    const armIfPressed = (e) => { if (e.buttons) arm() }
+    // a double-click reset (the time axis puts back its own right offset) is a reframe, not a zoom: never fought
+    const disarm = () => { armedUntil = 0 }
+    // the library sees the double-click on the second press, before `dblclick` fires: a quick second press disarms
+    let lastDown = -1e9
+    const onPress = () => { const t = performance.now(); if (t - lastDown < 500) disarm(); else arm(); lastDown = t }
+    const onRange = () => {
+      let spacing, pos
+      try { spacing = ts.options().barSpacing; pos = ts.scrollPosition() } catch { return }
+      const next = gapLockStep(state, spacing, pos, performance.now() < armedUntil)
+      if (next != null) { try { ts.scrollToPosition(next, false) } catch { /* */ } }
+    }
+    onRange()
+    host.addEventListener('wheel', arm, { capture: true, passive: true })
+    host.addEventListener('pointerdown', onPress, { capture: true, passive: true })
+    host.addEventListener('pointermove', armIfPressed, { capture: true, passive: true })
+    host.addEventListener('touchmove', arm, { capture: true, passive: true })
+    host.addEventListener('dblclick', disarm, { capture: true })
+    try { ts.subscribeVisibleLogicalRangeChange(onRange) } catch { /* */ }
+    return () => {
+      host.removeEventListener('dblclick', disarm, { capture: true })
+      host.removeEventListener('wheel', arm, { capture: true })
+      host.removeEventListener('pointerdown', onPress, { capture: true })
+      host.removeEventListener('pointermove', armIfPressed, { capture: true })
+      host.removeEventListener('touchmove', arm, { capture: true })
+      try { ts.unsubscribeVisibleLogicalRangeChange(onRange) } catch { /* */ }
+    }
+  }, [frozen, chartReady, navStyle])
+
+  // Switching INTO the Margin arrows style: the arrows own the vertical view, so a price-scale stretch left over from the
+  // drag style is released (exactly what a double-click on the price axis does: `onDbl`), keeping the time view.
+  useEffect(() => {
+    if (!chartReady || frozen || navStyle !== 'arrows') return
+    // (a stored lock's vertical half may not have reached vertMarginsRef yet: it is applied with the data)
+    const storedVert = userLockedViewRef.current && (userLockedViewRef.current.top != null || userLockedViewRef.current.bottom != null)
+    if (!priceManualRef.current && !priceManualRangeRef.current && !vertMarginsRef.current && !storedVert) return
+    priceManualRef.current = false
+    priceManualRangeRef.current = null
+    const lockAfter = axisDoubleClickLock(userViewLockedRef.current ? userLockedViewRef.current : null)
+    if (lockAfter.changed) {
+      userLockedViewRef.current = lockAfter.lock
+      userViewLockedRef.current = !!lockAfter.lock
+      persistViewLock()
+    }
+    vertMarginsRef.current = null
+    try {
+      mainPriceScale()?.applyOptions({
+        autoScale: true,
+        scaleMargins: _mainMargins(paneLayoutRef.current, axisResetMarginsRef.current.top, axisResetMarginsRef.current.bottom),
+      })
+    } catch { /* disposed */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and stable helpers; runs on the style flip only
+  }, [chartReady, frozen, navStyle])
 
   // Press-drag A→B: dashed line on a transient canvas + a cursor-following
   // % / bars / time readout. Free cursor price (coordinateToPrice, unsnapped).
@@ -18113,7 +18201,7 @@ function StockChartBody({
       measureLockRef.current = false
       clearLine(); setMeasureReadout(null)
       // Restore pan + zoom after the Shift+drag measure.
-      try { chartRef.current?.applyOptions({ handleScroll: frozen ? false : true, handleScale: !frozen }) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -18221,7 +18309,7 @@ function StockChartBody({
     const end = (e) => {
       const st = periodSelectStateRef.current
       periodSelectStateRef.current = null
-      try { chartRef.current?.applyOptions({ handleScroll: frozen ? false : true, handleScale: !frozen }) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -18299,7 +18387,7 @@ function StockChartBody({
     }
     const onMove = (e) => { const { x, w, h } = getPos(e); drawEdge(Math.max(0, Math.min(w, x)), w, h); setPeriodDragging(true) }
     const end = (e) => {
-      try { chartRef.current?.applyOptions({ handleScroll: frozen ? false : true, handleScale: !frozen }) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -18406,7 +18494,7 @@ function StockChartBody({
       if (previewRaf != null) { cancelAnimationFrame(previewRaf); previewRaf = null }
       clearPreview()
       measureLockRef.current = false
-      try { chartRef.current?.applyOptions({ handleScroll: frozen ? false : true, handleScale: !frozen }) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -22239,7 +22327,8 @@ function StockChartBody({
       {/* ⭐ TC2000-style margin handles (owner 12-01): top / bottom on the price axis, right gap on the time axis.
           Drag to set, release to SAVE (chart settings, so every symbol / timeframe / layout switch keeps it),
           double-click for Auto. Not on fixed-frame surfaces (Model Book's exact range) or compact thumbnails. */}
-      {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && (
+      {/* (owner 12-03) only in the TC2000 movement style; the classic style shows no arrows. */}
+      {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && navStyle === 'arrows' && !frozen && (
         <ChartMarginArrows
           styles={styles}
           chartRef={chartRef}
@@ -22250,6 +22339,7 @@ function StockChartBody({
           topPct={topMarginOf(cs)}
           bottomPct={bottomMarginOf(cs)}
           gapBars={memberGapBars}
+          showGap={false}
           canvasTop={canvasSample.top}
           canvasBottom={canvasSample.bottom}
           handleColor={marginHandleColorOf(cs)}

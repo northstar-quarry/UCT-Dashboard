@@ -59,7 +59,7 @@ import {
   candlePartsOf, priceLineOf, gridLinesOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
   topMarginOf, bottomMarginOf, marginHandleColorOf, VERT_MARGIN_MIN, VERT_MARGIN_MAX,
   sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf, extendedHoursOf, priceAlertLinesOf,
-  myTradeMarkersOf,
+  myTradeMarkersOf, navStyleOf, NAV_STYLES,
   PRICE_LINE_STYLES, GRID_LINES, TIME_FORMATS, TIME_ZONES, PRICE_DECIMALS, RIGHT_MARGIN_MIN, RIGHT_MARGIN_MAX,
 } from './chartViewOptions'
 
@@ -1441,6 +1441,19 @@ function ChartSettingsModal({
           <section className={styles.section}>
             <div className={styles.sectionLabel}>Margins</div>
             <div className={styles.card}>
+              {/* Chart movement (owner 12-03): `scaleTime.navStyle`, absent = drag the chart (the original chart, no
+                  arrows). Margin arrows = TC2000 style: the price-scale arrows set and lock the top / bottom margins; the chart
+                  still drags left and right, and the newest candle holds its distance from the price scale when zooming. */}
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>Chart movement <span className={styles.fieldHint}>{navStyleOf(settings) === 'arrows'
+                  ? 'arrows on the price scale lock the top and bottom; drag left and right'
+                  : 'drag the chart to move it, drag the price scale to stretch it'}</span></span>
+                <div className={styles.fieldControls}>
+                  <ChoiceMenu ariaLabel="Chart movement" value={navStyleOf(settings)}
+                    options={NAV_STYLES.map(([v, l]) => ({ value: v, label: l }))}
+                    onChange={(v) => setScaleTime('navStyle', v)} />
+                </div>
+              </div>
               {/* Right margin: Auto = the chart's own padding (6 bars on /charts); dragging sets bars. */}
               <div className={styles.field}>
                 <span className={styles.fieldLabel}>Right margin <span className={styles.fieldHint}>space between the last candle and the price scale</span></span>
@@ -1478,8 +1491,8 @@ function ChartSettingsModal({
                 </div>
               ))}
               {/* Arrow color (owner 12-02): the margin arrows' ink. Auto = fitted to this canvas at each arrow's height
-                  (marginArrowInk.js); also set by right-clicking an arrow on the chart. */}
-              <div className={styles.field}>
+                  (marginArrowInk.js); also set by right-clicking an arrow on the chart. Shown only with the arrows on. */}
+              {navStyleOf(settings) === 'arrows' && <div className={styles.field}>
                 <span className={styles.fieldLabel}>Arrow color <span className={styles.fieldHint}>the margin arrows on the chart</span></span>
                 <div className={styles.hdrRowCtl}>
                   {colorSwatch('marginArrow', 'Arrow color')}
@@ -1489,7 +1502,7 @@ function ChartSettingsModal({
                       title="Back to the color that fits the canvas" onClick={() => setScaleTime('handleColor', null)}>Auto</button>
                   )}
                 </div>
-              </div>
+              </div>}
             </div>
           </section>
 

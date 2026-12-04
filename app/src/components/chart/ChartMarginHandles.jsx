@@ -58,7 +58,7 @@ const MEASURE_FALLBACK_MS = 250
 export default function ChartMarginHandles({
   styles, chartRef, containerRef, candleSeriesRef, mainPriceScale, ready,
   topPct, bottomPct, gapBars, onVerticalStart, onCommit,
-  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null,
+  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null, showGap = true,
 }) {
   const layerRef = useRef(null)
   const topRef = useRef(null)
@@ -136,7 +136,7 @@ export default function ChartMarginHandles({
   const place = () => {
     const g = geom()
     const t = topRef.current, b = botRef.current, r = gapRef.current
-    if (!t || !b || !r) return
+    if (!t || !b) return
     if (!g || !(g.paneH > 8) || !(g.axisW > 0)) { placedRef.current = ''; layerRef.current?.setAttribute('data-off', ''); return }
     const d = dragRef.current
     const s = saved.current
@@ -156,13 +156,13 @@ export default function ChartMarginHandles({
     b.style.transform = `translate(${x}px, ${g.oy + botY}px)`
     const gap = d?.which === 'gap' ? d.value : g.scrollPos
     const gx = g.plotW - (Number.isFinite(gap) ? gap : 0) * g.barSpacing - g.barSpacing / 2
-    r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + gapY}px)`
+    if (r) r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + gapY}px)`
     paintInk(t, 'top', topY, g.chartH, s)
     paintInk(b, 'bottom', botY, g.chartH, s)
-    paintInk(r, 'gap', gapY + GAP_BOX_H / 2, g.chartH, s)
+    if (r) paintInk(r, 'gap', gapY + GAP_BOX_H / 2, g.chartH, s)
     t.toggleAttribute('data-set', s.topPct != null)
     b.toggleAttribute('data-set', s.bottomPct != null)
-    r.toggleAttribute('data-set', s.gapBars != null)
+    if (r) r.toggleAttribute('data-set', s.gapBars != null)
     const guide = guideRef.current
     if (guide) {
       if (d && d.which !== 'gap') {
@@ -368,10 +368,13 @@ export default function ChartMarginHandles({
         {...handleProps('bottom', 'bottomMargin', 'Bottom margin')}>
         {arrow('M8.5 1.5 L1.5 5 L8.5 8.5 Z')}
       </div>
-      <div ref={gapRef} className={`${styles.marginHandle} ${styles.marginHandleX}`} data-which="gap"
-        {...handleProps('gap', 'rightMargin', 'Right margin')}>
-        {arrow('M1.5 8.5 L5 1.5 L8.5 8.5 Z')}
-      </div>
+      {/* (owner 12-03) the Margin arrows style has no bottom arrow: the right gap holds its pixels through a zoom instead */}
+      {showGap && (
+        <div ref={gapRef} className={`${styles.marginHandle} ${styles.marginHandleX}`} data-which="gap"
+          {...handleProps('gap', 'rightMargin', 'Right margin')}>
+          {arrow('M1.5 8.5 L5 1.5 L8.5 8.5 Z')}
+        </div>
+      )}
     </div>
   )
 }
