@@ -18228,6 +18228,48 @@
         "eps history for NVDA",
         "history of NVDA revenue"
       ]
+    },
+    {
+      "id": "chartSetup.copyLookAll",
+      "source": "Charts gap list C1 (12-04, pl worker): Chart Settings → \"Apply to all charts\" — the button's own computation (pages/charts/chartAppearanceAll), proposed first, one Undo",
+      "capabilities": [
+        "chartSetup.copyLookAll"
+      ],
+      "board": "TWO_LOOKS",
+      "needs": [
+        "chartSetup.copyLookAll"
+      ],
+      "model": {
+        "disposition": "propose",
+        "ops": [
+          {
+            "action": "chartSetup.copyLookAll",
+            "target": "$board",
+            "args": {
+              "from": "$ctx:charts.0.ref"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "unchanged": true
+      },
+      "approve": true,
+      "afterApprove": {
+        "setting": {
+          "chart": 1,
+          "key": "chartType",
+          "value": "line"
+        },
+        "receipt": true,
+        "undoable": true
+      },
+      "phrasings": [
+        "make all my charts look like this one",
+        "make every chart look like the NVDA chart",
+        "copy the look of this chart to the other charts"
+      ]
     }
   ],
   "refusals": [

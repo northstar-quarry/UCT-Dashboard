@@ -6280,6 +6280,34 @@
    "shape": null
   },
   {
+   "name": "chartSetup.copyLookAll",
+   "domain": "chartSetup",
+   "target": "board",
+   "summary": "Make EVERY other chart in the layout look like ONE chart — Chart Settings → \"Apply to all charts\": its chart type, colors, canvas, header and markers. Each chart keeps its own symbol, timeframe, indicators, drawings, comparisons and scales. Shown as a proposal first; one Undo puts every chart back.",
+   "hints": "target = the ref of the board entry; from = the ref of the chart whose look the others take. For ONE other chart use chartSetup.copyLook.",
+   "args": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "from"
+    ],
+    "additionalProperties": false
+   },
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "argAliases": null,
+   "coerce": null,
+   "defaults": null,
+   "defaultsWhen": null,
+   "shape": null
+  },
+  {
    "name": "chartSetup.removeTimeframe",
    "domain": "chartSetup",
    "target": "chart",

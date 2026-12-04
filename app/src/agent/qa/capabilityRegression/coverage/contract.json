@@ -587,6 +587,19 @@
    ],
    "fast": false
   },
+  "chartSetup.copyLookAll": {
+   "domain": "chartSetup",
+   "group": "chartSetup",
+   "target": "board",
+   "risk": "confirm",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false
+  },
   "chartSetup.deleteTemplate": {
    "domain": "chartSetup",
    "group": "chartSetup",
