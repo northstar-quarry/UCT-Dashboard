@@ -48,6 +48,10 @@ const CASES = [
   ['ISO', '12004-05-10', '12004-05-10'],
   ['ISO', '2004-05-101', '2004-05-101'],
   ['ISO', 'May 10, 2004 and Mon, May 10', '# and #'],
+  // (AUDIT-1 P2) a longer value refused at its start: the search resumes ONE char later, so a shorter value inside it is still read
+  [['Mon, Jan 5, 2026', 'Jan 5, 2026'], 'XMon, Jan 5, 2026', 'XMon, #'],
+  [['Mon, Jan 5, 2026', 'Jan 5, 2026'], 'on Mon, Jan 5, 2026', 'on #'],
+  [['Mon, Jan 5, 2026', 'Jan 5, 2026'], 'XJan 5, 2026', 'XJan 5, 2026'],
 ]
 // CASES-END
 
