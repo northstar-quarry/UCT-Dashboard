@@ -226,19 +226,60 @@ def _bars_with(closes: dict, first="2019-01-02", last="2021-12-31"):
     return out
 
 
-def test_a_tied_extreme_asks_which_session(world, monkeypatch):
+def test_a_tied_extreme_takes_the_first_session_and_says_so_never_asks(world, monkeypatch):
+    """Owner 2026-12-04: a tie is not real ambiguity. The FIRST session at the extreme, stated as "first reached"."""
     bars = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0, "2020-03-23": 50.0, "2020-03-24": 61.0})
-    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym in ("SPY", "QQQ") else [])
     norm, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03"}}))
-    assert res["nodes"][0]["status"] == "asked" and res["nodes"][0]["code"] == "anchor_ambiguous"
-    ans = present.for_member(res, norm, res["tables"])["answer"]
-    assert fmt_date("2020-03-16") in ans["ask"]["text"] and fmt_date("2020-03-23") in ans["ask"]["text"]
-    assert len(ans["ask"]["candidates"]) == 2
-    # one session lower by a hair: no tie, no ask
+    assert all(n["status"] == "ok" for n in res["nodes"]), res["nodes"]
+    assert res["window"]["asked"]["from"] == "2020-03-16"
+    assert res["window"]["anchors"][0]["tied"] is True
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert rs["window"]["text"].startswith(f"Since the Mar 2020 low, first reached {fmt_date('2020-03-16')} (SPY): ")
+    # one session lower by a hair: no tie, the ordinary words
     bars2 = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0, "2020-03-23": 49.99, "2020-03-24": 61.0})
     monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars2 if sym == "SPY" else [])
-    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03"}}), turn="t-t2")
-    assert res["window"]["asked"]["from"] == "2020-03-23"
+    norm, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03"}}), turn="t-t2")
+    assert res["window"]["asked"]["from"] == "2020-03-23" and res["window"]["anchors"][0]["tied"] is False
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert rs["window"]["text"].startswith(f"Since the Mar 2020 low on {fmt_date('2020-03-23')} (SPY): ")
+    # a high tie: the first too
+    bars3 = _bars_with({"2020-03-16": 500.0, "2020-03-17": 60.0, "2020-03-23": 500.0})
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars3 if sym == "SPY" else [])
+    _n, res = _run(drops_plan({"from": {"anchor": "high", "in": "2020-03"}}), turn="t-t3")
+    assert res["window"]["asked"]["from"] == "2020-03-16"
+
+
+def test_the_current_correction_is_said_to_be_ongoing_since_its_peak(world, monkeypatch):
+    """Owner 2026-12-04: a last correction that has not recovered is "the current N% correction, ongoing since <peak>"."""
+    closes = {"2020-01-02": 100.0, "2020-01-03": 95.0, "2020-01-06": 89.0, "2020-01-07": 85.0, "2020-01-08": 87.0}
+    bars = [b for b in _bars_with(closes, "2019-12-02", "2020-01-08") if b["t"] >= "2020-01-02"]
+    for b in bars:
+        b["c"] = closes[b["t"]]
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    for point, on, words in (("low", "2020-01-07", "the low so far of the current 10% correction, ongoing since"),
+                             ("peak", "2020-01-02", "the peak of the current 10% correction, ongoing since")):
+        norm, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-o-{point}")
+        a = res["window"]["anchors"][0]
+        assert res["window"]["asked"]["from"] == on and a["ongoing"] is True and a["peak"] == "2020-01-02"
+        text = present.for_member(res, norm, res["tables"])["answer"]["research"]["window"]["text"]
+        assert text.startswith(f"Since {words} {fmt_date('2020-01-02')}"), text
+        assert f"on {fmt_date(on)} (SPY)" in text if point == "low" else "(SPY)" in text
+    norm, res = _run(drops_plan({"from": CORR10}), turn="t-o-ask")
+    ask = present.for_member(res, norm, res["tables"])["answer"]["ask"]["text"]
+    assert ask.startswith(f"The current 10% correction in SPY, ongoing since its peak on {fmt_date('2020-01-02')}")
+
+
+def test_a_recovered_correction_is_the_last_not_the_current(world, monkeypatch):
+    closes = {"2020-01-02": 100.0, "2020-01-03": 90.0, "2020-01-06": 100.0}
+    bars = [b for b in _bars_with(closes, "2019-12-02", "2020-01-06") if b["t"] >= "2020-01-02"]
+    for b in bars:
+        b["c"] = closes[b["t"]]
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    norm, res = _run(drops_plan({"from": {**CORR10, "point": "low"}}))
+    assert res["window"]["anchors"][0]["ongoing"] is False
+    text = present.for_member(res, norm, res["tables"])["answer"]["research"]["window"]["text"]
+    assert text.startswith(f"Since the low of the last 10% correction on {fmt_date('2020-01-03')} (SPY)"), text
 
 
 @pytest.mark.parametrize("anchor,why", [
@@ -288,14 +329,10 @@ def test_a_window_that_ends_on_the_latest_session_is_complete_not_so_far(world, 
     assert res["window"]["anchors"][0]["so_far"] is True
 
 
-def test_a_tie_resolves_by_the_plans_tie_and_a_correction_names_its_own_symbol(world, monkeypatch):
-    bars = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0, "2020-03-23": 50.0, "2020-03-24": 61.0})
+def test_an_anchor_names_its_own_symbol(world, monkeypatch):
+    bars = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0})
     monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym in ("SPY", "QQQ") else [])
-    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "tie": "last"}}))
-    assert res["window"]["asked"]["from"] == "2020-03-23"
-    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "tie": "first"}}), turn="t-f")
-    assert res["window"]["asked"]["from"] == "2020-03-16"
-    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "symbol": "qqq", "tie": "first"}}), turn="t-q")
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "symbol": "qqq"}}), turn="t-q")
     assert res["window"]["anchors"][0]["symbol"] == "QQQ"
 
 
@@ -336,9 +373,10 @@ def test_a_corrections_depth_edges(depth, ok):
     assert (DB.check({"from": {"anchor": "correction", "depth": depth}}) is None) is ok
 
 
-@pytest.mark.parametrize("tie,ok", [("first", True), ("last", True), ("middle", False), (None, False)])
-def test_a_ties_values(tie, ok):
-    assert (DB.check({"from": {**LOW20, "tie": tie}}) is None) is ok
+@pytest.mark.parametrize("tie", ["first", "last", "middle", None])
+def test_there_is_no_tie_field_any_more(tie):
+    """Owner 2026-12-04: a tie never asks, so a plan has nothing to choose: `tie` is not part of the grammar."""
+    assert DB.check({"from": {**LOW20, "tie": tie}})
 
 
 def test_malformed_dates_never_pass_the_anchor_check():
@@ -391,6 +429,7 @@ def test_the_guide_teaches_anchors():
     from api.services.uct_agent.study import guide
     assert '"anchor"' in guide.DATES_RULE and "correction" in guide.DATES_RULE
     assert "since the 2020 low" in guide.DATES_RULE
+    assert '"tie"' not in guide.DATES_RULE                              # a tie never asks (owner 2026-12-04)
 
 
 def test_every_anchor_shape_the_guide_shows_is_well_formed():
