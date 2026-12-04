@@ -139,13 +139,13 @@
 
 /* ── Today's brief, paragraph form (owner 2026-12-02: "more paragraph format") ── */
 /* (owner 2026-12-03) the verdict and the chips share the top line, wrapping as the rail narrows */
-.briefTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.briefTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }   /* under the story (owner 12-04) */
 .briefTop .verdict { height: 26px; margin-right: 2px; }
 .briefTop .chips { margin: 0; display: contents; }
-.briefTop + .backNow { display: block; margin: -4px 0 8px; }
+.body > .backNow { display: block; margin: 0 0 8px; }
 .verdict {
   display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
-  font: 650 12.5px/1 var(--font-sans); color: var(--text-bright);
+  font: 650 12.5px/1 var(--font-sans); color: var(--text-bright); white-space: nowrap;   /* the capture re-lays the card out: never wrap inside a 24 px pill */
   background: color-mix(in srgb, var(--text-bright) 9%, transparent);
 }
 .verdict[data-tone='gain'] { color: var(--br-up); background: color-mix(in srgb, var(--br-up) 14%, transparent); }
@@ -162,7 +162,7 @@
 .chips { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .numChip {
   display: inline-flex; align-items: baseline; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px;
-  background: color-mix(in srgb, var(--text-bright) 4.5%, transparent); font: 500 12px/26px var(--font-sans);
+  background: color-mix(in srgb, var(--text-bright) 4.5%, transparent); font: 500 12px/26px var(--font-sans); white-space: nowrap;
 }
 .numLabel { color: var(--text); }   /* (owner 2026-12-03) brighter: the labels read clearly, the bold values still lead */
 .numChip b { font-weight: 650; color: var(--text-bright); font-variant-numeric: tabular-nums; }

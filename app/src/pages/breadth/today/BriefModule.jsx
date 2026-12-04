@@ -114,7 +114,13 @@ export default function BriefModule({ data, head, open }) {
           : !brief ? <div className={styles.quiet} aria-busy="true">Reading today’s breadth…</div>
             : (
               <div className={styles.body}>
-                {/* (owner 2026-12-03) the call and the numbers first, on one line; the story under them */}
+                {viewingPast && (
+                  <button type="button" className={styles.backNow} onClick={() => setCp(null)}>
+                    Back to {now?.checkpoint?.label ?? 'now'}
+                  </button>
+                )}
+                <p className={styles.story} data-testid="brief-story">{brief.story}</p>
+                {/* (owner 2026-12-04, option B) the paragraph opens the card; the call and its numbers sit under it, Watch last */}
                 <div className={styles.briefTop}>
                   <span className={styles.verdict} data-tone={brief.tone} data-testid="brief-verdict">{brief.verdict}</span>
                   {chips.length > 0 && (
@@ -128,12 +134,6 @@ export default function BriefModule({ data, head, open }) {
                     </ul>
                   )}
                 </div>
-                {viewingPast && (
-                  <button type="button" className={styles.backNow} onClick={() => setCp(null)}>
-                    Back to {now?.checkpoint?.label ?? 'now'}
-                  </button>
-                )}
-                <p className={styles.story} data-testid="brief-story">{brief.story}</p>
                 {prefs.watch && brief.watch && (
                   <p className={styles.watch} data-testid="brief-watch"><b>Watch</b>{brief.watch}</p>
                 )}

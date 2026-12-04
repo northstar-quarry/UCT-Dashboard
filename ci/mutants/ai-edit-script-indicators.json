@@ -321,8 +321,8 @@
    "id": "AE-36",
    "mutant": "H2: a JavaScript repair that breaks, declines or returns the original loses the valid first edit",
    "file": "api/services/script_js_conversation.py",
-   "from": "if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get(\"source\"), source)):",
-   "to": "if False:",
+   "from": "if fallback is not None and (declined or problem is not None\n",
+   "to": "if False and (declined or problem is not None\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "javascript_repair_that_fails"
   },
