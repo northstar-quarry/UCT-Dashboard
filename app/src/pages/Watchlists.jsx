@@ -229,14 +229,16 @@ import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
+import { publishScanNeighbors, publishTypedNext, typedNextFor } from '../components/chart/neighborFrames'
+import { lastPress, ensurePressClock } from '../lib/pressClock'
 /** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol; and how long after
  *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
 export const ROW_HOVER_REST_MS = 80
 export const ROW_HOVER_KEY_QUIET_MS = 1000
-let _lastKeyAt = -Infinity
-if (typeof window !== 'undefined') window.addEventListener('keydown', () => { _lastKeyAt = performance.now() }, true)
-const msSinceKey = () => performance.now() - _lastKeyAt
+// the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
+// own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
+ensurePressClock()
+const msSinceKey = () => Date.now() - lastPress()
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -3510,13 +3512,32 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (!sym || x !== undefined) return
     for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
   }, [])
+  // ⚡ (2026-12-04, the owner's board: a click's flip was followed IN ITS OWN FRAME by a full draw of another row, frame
+  // 24-31 ms -> 45-57 ms) A NAME A ROW PUBLISHED IS CONSUMED WHEN THE CHARTS LEAVE ITS CENTRE. A press (or a resting mouse)
+  // names its row the next symbol of the symbol shown (`publishTypedNext`, the typed door), and that name stood
+  // TYPED_NEXT_MS (15 s): when the old centre came back to the front inside it, the stale name took the hidden layer to
+  // the row pressed seconds ago through the typed door's URGENT path, in the click's own task (useDoubleBuffer: a list
+  // publish with a typed name standing re-targets at once), instead of the list's rows after the paint. So once the
+  // charts' symbol is no longer the centre a row named from, that name is withdrawn (only if it is still the one standing:
+  // a typed search may have named another since).
+  const rowNamedRef = useRef(null)   // { center, sym }: the last name a row published
+  const nameRowNext = useCallback((center, sym) => {
+    publishTypedNext(center, sym)
+    rowNamedRef.current = { center, sym }
+  }, [])
+  useEffect(() => {
+    const n = rowNamedRef.current
+    if (!n) return   // (runs on a change of the charts' symbol: they have left the centre the name was published from)
+    rowNamedRef.current = null
+    if (typedNextFor(n.center) === String(n.sym).toUpperCase()) publishTypedNext(n.center, null)
+  }, [hubSym])
   // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
   // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
   // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
   const onRowPress = useCallback((sym) => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const cur = rowStateRef.current.hubSym
-    if (sym && cur && sym !== cur) publishTypedNext(cur, sym)
+    if (sym && cur && sym !== cur) nameRowNext(cur, sym)
   }, [])
   // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
   // hidden layer ~80-120 ms before the click) A MOUSE RESTING ON A ROW (ROW_HOVER_REST_MS) names it the next symbol, as the
@@ -3532,7 +3553,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       hoverRestRef.current = 0
       if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
       const cur = rowStateRef.current.hubSym
-      if (cur && sym !== cur) publishTypedNext(cur, sym)
+      if (cur && sym !== cur) nameRowNext(cur, sym)
     }, ROW_HOVER_REST_MS)
   }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
