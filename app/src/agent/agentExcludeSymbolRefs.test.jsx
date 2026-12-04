@@ -3,7 +3,11 @@
 // every other write: before the card where the source can be read now (a standing source — the card says what is left out and
 // how many remain), and at Apply always (a producer in the request runs only then). Through the REAL panel, the agentCompose harness
 // (a fixture screen engine), made-up tickers ZQ*; no market values.
-//   R1a  screen + widget.addCharts {from, top: 5} "…except ZQD" → ZQD never charted; "Left out ZQD, as you asked. That leaves 4 of the 5."
+//   R1a  screen + widget.addCharts {from, top: 5} "…except ZQD" → ZQD never charted; FIVE others (the next takes its place):
+//        "Left out ZQD, as you asked. The next in its order took its place."
+//        ⚠ REVERSED, REVIEWED BEHAVIOUR (#3881, SC-6; coordinator decision 2026-12-04): #3802 pinned "4 of the 5" (ZQD dropped
+//        after the top-5 cut). "The top 5 except ZQD" now means five others: set-aside symbols are skipped BEFORE the cut
+//        (compose.takeTop, #3802's reader). #3802's "leaves k of n" / "leaves nothing" lines stay for a source that runs short.
 //   R1b  screen + watchlist.add {from, top: 5} "…but not ZQD" → ZQD never added; the same line
 //   R1c  the LAST screen (a standing source): the CARD already says it, before Apply
 //   R1d  every row set aside → nothing written, the member told (at Apply; and with no card for a standing source)
@@ -72,7 +76,7 @@ const ONLY_ZQD = [{ field: 'adr_pct', op: 'gt', value: 16.5, max: null }, { fiel
 const CHART = (from, top) => ({ action: 'widget.addCharts', target: 'workspace', args: { symbols: { from, top }, timeframe: null, chart_type: null, exact: null } })
 const MOM = 'w2'
 const transcript = () => screen.getByTestId('agent-transcript').textContent
-const LEFT = 'Left out ZQD, as you asked. That leaves 4 of the 5.'
+const LEFT = 'Left out ZQD, as you asked. The next in its order took its place.'   // #3881 (was: "That leaves 4 of the 5.")
 
 async function mount() {
   const board = makeBoard([], { A: 'ZQZ' }, { watchlists: [{ id: 'm1', name: 'Momentum', symbols: ['ZQZ'] }] })
@@ -110,8 +114,8 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await screen.findByTestId('agent-proposal')
     expect(m.charted()).toEqual([])
     await m.say('do it')
-    await waitFor(() => expect(m.charted().length).toBe(4), { timeout: 6000 })
-    expect(m.charted()).toEqual(['ZQA', 'ZQB', 'ZQC', 'ZQE'])
+    await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })
+    expect(m.charted()).toEqual(['ZQA', 'ZQB', 'ZQC', 'ZQE', 'ZQF'])                   // #3881: ZQF takes ZQD's place
     expect(transcript()).toContain(LEFT)
     expect(modelBound()).not.toContain('Left out')                                     // R1e
     expect(modelBound().split('run my momentum screen and chart the top 5 except ZQD').join('')).not.toContain('ZQD')
@@ -123,8 +127,8 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await m.say('run my momentum screen and add the top 5 to Momentum, but not ZQD')
     await screen.findByTestId('agent-proposal')
     await m.say('do it')
-    await waitFor(() => expect(m.listed().length).toBe(5), { timeout: 6000 })
-    expect(m.listed()).toEqual(['ZQZ', 'ZQA', 'ZQB', 'ZQC', 'ZQE'])
+    await waitFor(() => expect(m.listed().length).toBe(6), { timeout: 6000 })
+    expect(m.listed()).toEqual(['ZQZ', 'ZQA', 'ZQB', 'ZQC', 'ZQE', 'ZQF'])           // #3881: ZQF takes ZQD's place
     expect(transcript()).toContain(LEFT)
   }, 40000)
 
@@ -138,7 +142,7 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     expect(transcript()).toContain(LEFT)                                                 // said with the card, before anything runs
     expect(m.charted()).toEqual([])
     await m.say('do it')
-    await waitFor(() => expect(m.charted().length).toBe(4), { timeout: 6000 })
+    await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })          // #3881: five others
     expect(m.charted()).not.toContain('ZQD')
   }, 40000)
 
@@ -184,8 +188,8 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await m.say('chart the top 5 from my last screen except ZQD and add rsi to my chart')
     await screen.findByTestId('agent-proposal')
     await m.pressApply()
-    await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })
-    expect(m.charted(), transcript()).toEqual(['ZQZ', 'ZQA', 'ZQB', 'ZQC', 'ZQE'])
+    await waitFor(() => expect(m.charted().length).toBe(6), { timeout: 6000 })
+    expect(m.charted(), transcript()).toEqual(['ZQZ', 'ZQA', 'ZQB', 'ZQC', 'ZQE', 'ZQF'])   // #3881: ZQF takes ZQD's place
   }, 40000)
   it('R2 (3) control: the same single-part card (no split, no follow-up) → no ZQD', async () => {
     const m = await mountWithChart()
@@ -195,7 +199,7 @@ describe.each(MODES)('exclude-symbol × references (ledger %s)', (mode) => {
     await m.say('chart the top 5 from my last screen except ZQD')
     await screen.findByTestId('agent-proposal')
     await m.pressApply()
-    await waitFor(() => expect(m.charted().length).toBe(5), { timeout: 6000 })
+    await waitFor(() => expect(m.charted().length).toBe(6), { timeout: 6000 })          // #3881: the existing chart + five others
     expect(m.charted()).not.toContain('ZQD')
   }, 40000)
 
