@@ -1,0 +1,180 @@
+// SC-8 — a saved screen AS OF A PAST SESSION: "what did my momentum scan show on Nov 20", "run my momentum scan as of last
+// Friday". screener.runSaved gains `date` (the member's own date words; null = today's screen, exactly as before). The words
+// resolve through the ONE date resolver (agent/dateWords.js: the ET calendar day); the trading SESSION is the server's
+// (POST /api/screener/asof → asof_scan: resolve_session on the exchange calendar, `market_closed` when the day had none).
+// Read-only (T1). Forward returns are OUT: the past-day result carries them, the Agent never shows them.
+// Fetch mocked; Date pinned to Fri 2026-12-04 12:00 ET; made-up tickers (ZQ*), made-up prices.
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { registerBuiltins } from './builtins'
+import { getCapability, shapeError } from './capabilities'
+import { _resetScreenerCache, loadMeta, loadSaved } from './capabilities/screener'
+import { resolveAsOfDate } from './capabilities/screenAsOf'
+
+registerBuiltins()
+const NOW = '2026-12-04T17:00:00Z'                           // Fri Dec 4 2026, 12:00 ET
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date(NOW)) })
+afterAll(() => { vi.useRealTimers() })
+
+const SAVED = { saved: [
+  { id: 7, name: 'Momentum Scan', spec: { filters: [{ key: 'price', op: 'gt', min: 1 }], sort: { key: 'price', dir: 'desc' } } },
+  { id: 9, name: 'RS Leaders', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 90 }] } },
+], starters: [{ id: 's1', name: 'Starter Gap', spec: { filters: [{ key: 'price', op: 'lt', max: 50 }] } }] }
+const NOTES = [
+  "Screened on 2026-11-20's data (published the next morning), entered at 2026-11-23's close; every later return is measured from that entry.",
+  'Screened values are at that day\'s close. Filters read prices and volumes as traded that day; the table shows them split-adjusted, like the chart.',
+  "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's.",
+  'Only stocks still listed today are included.',
+]
+// the past-day result exactly as asof_scan.run shapes it — forward returns included, so "never shown" is a real pin
+const ROW = (t, close) => ({ ticker: t, close_then: close, entry_session: '2026-11-23', entry_move_pct: 1.5, price: close, chg_pct_1d: 2.25, company: `${t} Corp`,
+  fwd_1w: 3.1, fwd_1m: -4.2, fwd_3m: null, fwd_6m: null, since_pct: 7.7, last_session: '2026-12-03' })
+let asof
+const RESULT = (over = {}) => ({ requested: '2026-11-20', session: '2026-11-20', market_closed: false, universe: 4000, source: 'nightly',
+  entry: '2026-11-23', entry_rule: 'next_session_close', notes: NOTES, total: 3, rows: [ROW('ZQA', 41.5), ROW('ZQB', 22), ROW('ZQC', 9.75)], ...over })
+beforeEach(async () => {
+  _resetScreenerCache()
+  asof = { status: 200, body: (b) => ({ job: null, state: 'done', done: 1, total: 1, result: RESULT({ requested: b.date, session: b.date }) }) }
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
+    if (String(url).startsWith('/api/screener/fields')) return json({ fields: [{ key: 'price', label: 'Price', type: 'range', unit: '$' }] })
+    if (url === '/api/screener/saved-screens') return json(SAVED)
+    if (url === '/api/screener/scan') return json({ total: 3, rows: [{ ticker: 'ZQA', price: 10 }, { ticker: 'ZQB', price: 9 }, { ticker: 'ZQC', price: 8 }], snapshot_date: '2026-10-07' })
+    if (url === '/api/screener/asof') return json(asof.body(JSON.parse(init.body)), asof.status)
+    return json({})
+  })
+  await loadMeta()
+  await loadSaved({ force: true })
+})
+afterEach(() => vi.restoreAllMocks())
+const cap = () => getCapability('screener.runSaved')
+const calls = () => globalThis.fetch.mock.calls.filter(([u]) => !String(u).startsWith('/api/screener/fields') && u !== '/api/screener/saved-screens')
+const answer = async (args) => { const a = await cap().answer(null, { screen: '7', show: null, as: null, ...args }); return typeof a === 'string' ? { text: a } : a }
+
+describe('(a) the member\'s date words resolve through the one resolver (dateWords.js), against the ET calendar', () => {
+  it.each([
+    ['last friday', '2026-11-27'], ['Nov 20', '2026-11-20'], ['a week ago', '2026-11-27'], ['2026-11-20', '2026-11-20'],
+    ['as of nov 20', '2026-11-20'], ['11/20', '2026-11-20'], ['yesterday', '2026-12-03'], ['nov 20, 2025', '2025-11-20'],
+  ])('“%s” → %s', (w, day) => { expect(resolveAsOfDate(w)).toEqual({ day, word: expect.any(String) }) })
+  it('the day sent is the resolved one, and the answer states the session the server screened', async () => {
+    const a = await answer({ date: 'last friday' })
+    expect(JSON.parse(calls()[0][1].body).date).toBe('2026-11-27')
+    expect(a.text).toMatch(/^“Momentum Scan” as of the close of Fri, Nov 27: 3 stocks matched\./)
+  })
+  it('a day with no session (a weekend, a holiday): the server\'s session is the one said, and why', async () => {
+    asof.body = () => ({ state: 'done', result: RESULT({ requested: '2026-11-22', session: '2026-11-20', market_closed: true }) })
+    const a = await answer({ date: 'nov 22' })
+    expect(a.text).toMatch(/^“Momentum Scan” as of the close of Fri, Nov 20: 3 stocks matched\. Sun, Nov 22 was not a trading day, so this is the session before it\./)
+  })
+})
+
+describe('(b) a future day is refused; a missing year that lands in the future is asked, never guessed', () => {
+  it.each(['dec 20 2026', '2026-12-05', '12/24/2026'])('“%s” (a year given, still ahead): refused, nothing read', async (w) => {
+    const a = await answer({ date: w })
+    expect(a.text).toMatch(/hasn't happened yet/)
+    expect(calls()).toEqual([])
+  })
+  it('“dec 20” (no year, this year\'s is ahead): asks with the year it would have used and the past one', async () => {
+    const a = await answer({ date: 'dec 20' })
+    expect(a.text).toBe('“dec 20” with no year would be Sun, Dec 20, 2026, which hasn\'t happened yet. Did you mean Sat, Dec 20, 2025? Say the year and I\'ll run it.')
+    expect(calls()).toEqual([])
+  })
+  it.each([['today', /today's results/], ['last week', /one session/], ['last month', /one session/], ['next friday', /couldn't read/], ['tomorrow', /couldn't read/]])(
+    '“%s”: refused with the reason, nothing read', async (w, why) => {
+      const a = await answer({ date: w })
+      expect(a.text).toMatch(why)
+      expect(calls()).toEqual([])
+    })
+  it('the same refusals come BEFORE any card when it is a producer (validateProduce)', () => {
+    expect(cap().validateProduce({ screen: '7', date: 'dec 20' })).toMatch(/Did you mean Sat, Dec 20, 2025\?/)
+    expect(cap().validateProduce({ screen: '7', date: 'dec 20 2026' })).toMatch(/hasn't happened yet/)
+    expect(cap().validateProduce({ screen: '7', date: 'last week' })).toMatch(/one session/)
+    expect(cap().validateProduce({ screen: '7', date: 'nov 20' })).toBeNull()
+  })
+})
+
+describe('(c) AS OF that session, plainly — never today\'s quote or price columns, never the forward returns', () => {
+  it('the answer says it is that session\'s, and its table is Symbol + that day\'s close only', async () => {
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toContain("These are that session's matches and closes, not today's.")
+    expect(a.text).toContain('Only stocks still listed today are included.')
+    expect(a.table.columns.map(c => c.label)).toEqual(['Symbol', 'Close on Fri, Nov 20'])
+    expect(a.table.rows).toEqual([{ ticker: 'ZQA', close: '$41.50' }, { ticker: 'ZQB', close: '$22.00' }, { ticker: 'ZQC', close: '$9.75' }])
+    expect(JSON.stringify(a)).not.toMatch(/fwd_|since_pct|entry_move|3\.1|-4\.2|7\.7|2\.25|return/i)
+  })
+  it('nothing but the past-day read is fetched: no live quote, no today\'s scan', async () => {
+    await answer({ date: 'nov 20' })
+    expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
+  })
+  it('the card says AS OF that day before anything runs', () => {
+    expect(cap().describeProduce({ screen: '7', date: 'nov 20' })).toBe('Run your screen “Momentum Scan” as of the close of Fri, Nov 20 — that day\'s matches, not today\'s; read when you apply')
+  })
+  it('as a producer: that session\'s names, in the server\'s order, and a summary that says so', async () => {
+    const r = await cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })
+    expect(r.symbols).toEqual(['ZQA', 'ZQB', 'ZQC'])
+    expect(r.count).toBe(3)
+    expect(r.summary).toBe('“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)')
+    expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
+  })
+  it('the screen\'s own spec is what is sent (filters, sort), for a starter too', async () => {
+    await answer({ screen: 's1', date: 'nov 20' })
+    expect(JSON.parse(calls()[0][1].body)).toEqual({ spec: { filters: [{ key: 'price', op: 'lt', max: 50 }], sort: null, rank: null, logic: null }, date: '2026-11-20' })
+  })
+  it('a result without the entry rule (the old look-ahead shape) is never shown', async () => {
+    asof.body = (b) => ({ state: 'done', result: RESULT({ entry_rule: undefined, requested: b.date, session: b.date }) })
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toMatch(/^I didn't run “Momentum Scan” as of Fri, Nov 20: the past-day result came back in an old shape\. Please try again\.$/)
+    await expect(cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })).rejects.toThrow('old shape')
+  })
+  it('an as-of answer does not become the conversation\'s last screen (a later "these" is never today\'s run of it)', async () => {
+    const { lastScreenNow } = await import('./capabilities/screener')
+    await answer({ date: 'nov 20' })
+    expect(lastScreenNow()).toBeNull()
+  })
+})
+
+describe('honest refusals from the server and F-16', () => {
+  it('a criterion the day cannot answer is refused by its name, never answered with today\'s value', async () => {
+    asof.body = (b) => ({ state: 'done', result: { ...RESULT({ requested: b.date, session: b.date }), refused: [{ key: 'price', label: 'Price', reason: "we hold no history of it yet, so it can't be measured on a past day" }], rows: [], total: 0 } })
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toBe("I didn't run “Momentum Scan” as of Fri, Nov 20: Price — we hold no history of it yet, so it can't be measured on a past day.")
+    await expect(cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })).rejects.toThrow('Price — we hold no history')
+  })
+  it.each([
+    [400, { detail: 'History currently goes back to 2019-01-02. Pick a later date.' }, 'History currently goes back to 2019-01-02. Pick a later date'],
+    [200, { state: 'error', error: '2026-11-20 hasn\'t been prepared yet. History is being filled in, newest days first.' }, 'hasn\'t been prepared yet'],
+  ])('the server\'s own sentence (HTTP %s)', async (status, body, said) => {
+    asof = { status, body: () => body }
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toMatch(/^I didn't run “Momentum Scan” as of Fri, Nov 20: /)
+    expect(a.text).toContain(said)
+  })
+  it('a screen on a hidden rating (F-16) is refused by its name, nothing read', async () => {
+    const a = await answer({ screen: '9', date: 'nov 20' })
+    expect(a.text).toMatch(/RS Leaders/)
+    expect(a.text).toMatch(/proprietary/)
+    expect(calls()).toEqual([])
+  })
+})
+
+describe('(d) date null — or absent, as in every plan before SC-8 and the fast path — runs today\'s screen BYTE FOR BYTE as before', () => {
+  // recorded on master 41c0a193ca (before SC-8), these exact strings
+  const BODY = {
+    answer7: '{"filters":[{"key":"price","op":"gt","min":1}],"sort":{"key":"price","dir":"desc"},"columns":["ticker","company","price","chg_pct_1d","price"],"page":1,"page_size":10}',
+    produce7: '{"filters":[{"key":"price","op":"gt","min":1}],"sort":{"key":"price","dir":"desc"},"columns":["ticker","price"],"page":1,"page_size":500}',
+    answerS1: '{"filters":[{"key":"price","op":"lt","max":50}],"sort":{"key":"market_cap","dir":"desc"},"columns":["ticker","company","price","chg_pct_1d","price"],"page":1,"page_size":10}',
+    produceS1: '{"filters":[{"key":"price","op":"lt","max":50}],"sort":{"key":"market_cap","dir":"desc"},"columns":["ticker"],"page":1,"page_size":500}',
+  }
+  it.each([['absent', {}], ['null', { date: null }]])('date %s: the same request bodies, to the same route', async (_k, extra) => {
+    const got = []
+    for (const screen of ['7', 's1']) {
+      globalThis.fetch.mockClear(); await cap().answer(null, { screen, show: null, as: null, ...extra }); got.push(calls().map(([u, i]) => [u, i?.body]))
+      globalThis.fetch.mockClear(); await cap().produce({ screen, show: null, as: 's1', ...extra }); got.push(calls().map(([u, i]) => [u, i?.body]))
+    }
+    expect(got).toEqual([[['/api/screener/scan', BODY.answer7]], [['/api/screener/scan', BODY.produce7]], [['/api/screener/scan', BODY.answerS1]], [['/api/screener/scan', BODY.produceS1]]])
+  })
+  it('a plan without `date` still validates, and the fast path claims "run my Momentum Scan screen" with no date', () => {
+    expect(shapeError('screener.runSaved', { screen: '7', show: null, as: null })).toBeNull()
+    expect(cap().fast({ raw: 'run my Momentum Scan screen' })).toEqual({ screen: '7', show: null, as: null })
+    expect(cap().describeProduce({ screen: '7' })).toBe('Run your screen “Momentum Scan” — fresh when you apply')
+  })
+})
