@@ -371,6 +371,52 @@ def test_a_correction_edge_cases_on_hand_built_closes(world, monkeypatch):
     assert res["window"]["asked"]["from"] == "2020-01-03"
 
 
+# ── AUDIT-2 NO-GO on #3867 (2026-12-04): the LAST correction of several, and NO gap over the span it relies on ─────
+
+#: invented closes: an OLDER, DEEPER correction (2019), then TWO qualifying 10% corrections (2020, 2021), each recovered
+SEVERAL = {"2019-06-03": 50.0, "2019-06-04": 200.0,                              # -50%, back above the peak at once
+           "2020-03-02": 175.0, "2020-03-03": 170.0, "2020-03-04": 300.0,        # about -15%, recovered
+           "2021-06-01": 265.0, "2021-06-02": 260.0, "2021-06-03": 400.0}        # about -13%, recovered: the LAST
+LAST_PEAK, LAST_LOW = "2021-05-28", "2021-06-02"                                 # (2021-05-31 is Memorial Day)
+
+
+def _several(monkeypatch, drop=()):
+    bars = [b for b in _bars_with(SEVERAL) if b["t"] not in set(drop)]
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    return bars
+
+
+def test_since_the_last_correction_is_the_most_recent_of_several_never_the_first(world, monkeypatch):
+    bars = _several(monkeypatch)
+    assert _last_correction(10, bars)[:2] == (LAST_PEAK, LAST_LOW)        # the independent scan agrees
+    for point, on in (("peak", LAST_PEAK), ("low", LAST_LOW)):
+        _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-s-{point}")
+        assert res["window"]["asked"]["from"] == on, (point, res["nodes"][0])
+        assert res["window"]["anchors"][0]["ongoing"] is False
+
+
+@pytest.mark.parametrize("gap", [
+    LAST_LOW,              # the low itself: the next close would silently become the low
+    "2021-06-01",          # between the peak and the low
+    "2021-09-01",          # after its recovery: a later correction could be hidden there, so "the last" is unknown
+])
+def test_a_missing_session_over_the_span_the_last_correction_relies_on_fails_closed(world, monkeypatch, gap):
+    _several(monkeypatch, drop=[gap])
+    for point in ("peak", "low"):
+        _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-g-{point}")
+        n0 = res["nodes"][0]
+        assert n0["code"] == "anchor_unavailable" and res["tables"] == {}, (gap, point, n0)
+        assert "missing" in n0["detail"] and fmt_date(LAST_PEAK) in n0["detail"], n0["detail"]    # it states the span
+
+
+@pytest.mark.parametrize("gap", ["2019-06-05", "2020-09-01", "2021-05-27"])     # all before the last correction's peak
+def test_a_missing_session_only_before_the_last_correction_resolves_as_documented(world, monkeypatch, gap):
+    _several(monkeypatch, drop=[gap])
+    for point, on in (("peak", LAST_PEAK), ("low", LAST_LOW)):
+        _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-b-{point}")
+        assert res["window"]["asked"]["from"] == on, (gap, point, res["nodes"][0])
+
+
 def test_an_anchor_that_empties_the_dates_fails_closed(world):
     _n, res = _run(drops_plan({"from": LOW20, "to": "2019"}))
     assert res["nodes"][0]["code"] == "anchor_unavailable" and "empty" in res["nodes"][0]["detail"]
