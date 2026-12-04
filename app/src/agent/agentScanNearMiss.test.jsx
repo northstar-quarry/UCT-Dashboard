@@ -139,6 +139,16 @@ describe('screener.nearMisses: the member\'s answer (pure)', () => {
     expect(t).toContain('4 more stocks pass every condition but sit outside the top 25 the screen keeps by its weighted rank.')
   })
 
+  it('AUDIT-2 J5: more rows than the text shows end with "and N more" (the table holds them all); the multi-miss tail too', () => {
+    const rows = ['ZQA1', 'ZQA2', 'ZQA3', 'ZQA4', 'ZQA5', 'ZQA6', 'ZQA7'].map((symbol, i) => ({ symbol, value: 4.9 - i / 10, other_value: null, shortfall: 0.1 + i / 10, shortfall_rel: 0.02 + i / 50, missing: false }))
+    const multi = ['ZQM1', 'ZQM2', 'ZQM3', 'ZQM4', 'ZQM5', 'ZQM6'].map(symbol => ({ symbol, missed: 2, conditions: [{ index: 0, kind: 'filter', key: 'adr_pct', label: 'ADR %', unit: '%', op: 'gt', text: 'ADR % is above 5%', value: 3, shortfall: 2 }, { index: 1, kind: 'filter', key: 'price', label: 'Price', unit: '$', op: 'gte', text: 'Price is at least $10', value: 8, shortfall: 2 }] }))
+    const a = nearMissAnswer(envOf({ max_missed: 2, counts: { 1: 7, 2: 6 }, groups: [{ ...ADR_G, total: 7, rows }], multi, multi_total: 6 }), { name: NAME })
+    expect(a.text).toMatch(/ZQA5 4\.5% \(10% short\), and 2 more\./)
+    expect(a.text).not.toContain('ZQA6 ')
+    expect(a.text).toContain('1 more miss two or more (listed by how many they miss, then by ticker).')
+    expect(a.table.rows.filter(r => r.missed === 'ADR % is above 5%').map(r => r.symbol)).toEqual(['ZQA1', 'ZQA2', 'ZQA3', 'ZQA4', 'ZQA5', 'ZQA6', 'ZQA7'])
+  })
+
   it('none, refused and unchecked measures: fixed words, no note echo, no normalisation claim', () => {
     const none = nearMissAnswer(envOf({ counts: {}, groups: [] }), { name: NAME })
     expect(none.text).toMatch(/^No stock misses exactly one condition of “ZQ Momentum”\./)

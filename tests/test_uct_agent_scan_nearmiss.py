@@ -244,6 +244,34 @@ def test_a_list_condition_has_no_distance_and_is_listed_by_ticker(snap, armed):
     assert all(r["shortfall"] is None for r in g["rows"])
 
 
+def test_a_negative_threshold_is_normalised_by_its_size_closest_first(snap, armed):
+    """AUDIT-2 P8: share = shortfall / |threshold|. "1-day change above -5%": -5.5 is 10% short, -7 is 40% short."""
+    snap.upsert_rows([dict(_ROW, ticker="ZQNA", chg_pct_1d=-5.5), dict(_ROW, ticker="ZQNB", chg_pct_1d=-7.0)])
+    g = _group(_read({"spec": {"filters": [{"key": "chg_pct_1d", "op": "gt", "min": -5}]}}), "chg_pct_1d")
+    assert g["basis"] == "share_of_threshold" and _syms(g) == ["ZQNA", "ZQNB"]
+    assert g["rows"][0]["shortfall_rel"] == pytest.approx(0.1) and g["rows"][1]["shortfall_rel"] == pytest.approx(0.4)
+
+
+def test_more_near_misses_than_the_cap_are_refused_never_ranked_in_part(snap, armed, monkeypatch):
+    """AUDIT-2 P13: past CAP the answer is the refusal sentence, never a partial ranking."""
+    from api.services.uct_agent.scan import nearmiss
+    monkeypatch.setattr(nearmiss, "CAP", 1)
+    out = _read({"spec": SPEC})                                                     # 5 one-miss rows
+    assert out["status"] == "refused" and out["data"] is None
+    assert "more than 1 stocks are that close, too many to rank" in out["notes"][0]
+
+
+def test_a_tickers_scope_stays_hard_and_is_never_a_missed_condition(snap, armed, monkeypatch):
+    """AUDIT-2 P28: a `tickers` filter is the screen's scope (FT-029 v2): a stock outside it is never a near miss."""
+    monkeypatch.setenv("SCREENER_ALERT_GRAMMAR_ENABLED", "1")                       # the engine's ticker scope (dark flag)
+    spec = {"filters": [{"key": "tickers", "op": "in", "values": ["ZQAA", "ZQAH", "ZQAI"]}, ADR]}
+    out = _read({"spec": spec})
+    assert out["status"] == "ok"
+    assert [g["key"] for g in out["data"]["groups"]] == ["adr_pct"]                 # never "tickers"
+    assert _syms(_group(out, "adr_pct")) == ["ZQAH"]                                 # ZQAG/ZQAC miss ADR but are out of scope
+    assert out["data"]["counts"].get("1") == 1
+
+
 def test_show_caps_the_rows_but_never_the_count(snap, armed):
     g = _group(_read({"spec": SPEC, "show": 1}), "adr_pct")
     assert _syms(g) == ["ZQAG"] and g["total"] == 3
@@ -343,3 +371,15 @@ def test_explain_without_a_top_n_still_places_and_keeps_the_stock_in(snap, armed
 def test_explain_does_not_place_a_stock_that_fails_a_condition(snap, armed):
     d = _read({"symbol": "ZQAI", "spec": {"filters": [PRICE], "rank": RANK}}, kind=EXPLAIN)["data"]
     assert d["rank_place"] is None and d["verdict"] == "out" and d["outside_top_n"] is False
+
+
+def test_explain_a_passing_stock_beyond_the_rows_read_is_outside_the_top_n_never_assumed_in(snap, armed, monkeypatch):
+    """AUDIT-2 P21: not found within PLACE_ROWS (here one page of one row) → outside the top N, no place invented."""
+    from api.services.uct_agent.scan import explain
+    monkeypatch.setattr(explain, "PLACE_PAGE", 1)
+    monkeypatch.setattr(explain, "PLACE_ROWS", 1)
+    spec = {"filters": [PRICE], "rank": RANK}
+    third = _engine_order(spec)[2]
+    d = _read({"symbol": third, "spec": spec}, kind=EXPLAIN)["data"]
+    assert d["failed"] == 0 and d["top_n_checked"] is True and d["rank_place"] is None and d["rank_scanned"] == 1
+    assert d["outside_top_n"] is True and d["in_results"] is False and d["verdict"] == "out"
