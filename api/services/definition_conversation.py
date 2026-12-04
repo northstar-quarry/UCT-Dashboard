@@ -15158,11 +15158,23 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # script here cannot read it at all, so a "draw my ..." / "mark the days I bought" request never starts there
     own = own_data_ask(words)
 
-    def handed_on(scripted: Dict[str, Any]) -> Dict[str, Any]:
+    def handed_on(scripted: Dict[str, Any], strategy: bool = False) -> Dict[str, Any]:
         # ⭐⭐ (2026-12-01) a lane that says the request's data is read "only by a formula" hands the turn to the formula
         # lane, which reads it: its answer stands when it builds, and its own decline otherwise (never a type-in script)
         if cancelled is not None and cancelled.is_set():
             return scripted
+        # ⭐⭐ (2026-12-04, capability matrix A0272 / A0600, local rig) A PINE DECLINE IS NOT THE DOOR'S LAST WORD WHEN THE
+        # JAVASCRIPT LANE IS OPEN. "label each change in <a UCT series> with its new value" went to the Pine lane (a
+        # label word), which cannot read UCT's series and declined, saying a JavaScript indicator could build it; the
+        # member was told no. Structural, never read off the decline's words: a Pine decline (`sc.DECLINED_GATE`) of
+        # anything but a strategy hands the turn to the JavaScript lane, whose build stands; when it does not build,
+        # the formula hand-off below and the Pine decline stand exactly as before.
+        if (not strategy and js_open and not scripted.get("ok") and scripted.get("gate") == sc.DECLINED_GATE
+                and another_call_fits()):
+            trace["pine_declined_to_js"] = True
+            written = js()
+            if written.get("ok") and not says_formula_only(written):
+                return written
         if not says_formula_only(scripted):
             return scripted
         trace["handed_to_formula"] = True
@@ -15171,7 +15183,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if not own:
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
-            return handed_on(script())
+            return handed_on(script(), strategy=True)
         if customised_built_in(words, chart):
             return handed_on(script())
         # ⭐⭐ (2026-12-01, capability sweep S194 / S195) a measure the formula lane holds a recipe for (a put/call ratio,
