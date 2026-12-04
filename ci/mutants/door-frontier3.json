@@ -177,8 +177,8 @@
       "id": "F3-20",
       "mutant": "the Klinger rule is not a build rule",
       "file": "api/services/door_build_rules.py",
-      "from": "RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE)",
-      "to": "RULES = RULES + (SCALE_PANE_RULE, DIRECTION_RULE)",
+      "from": "    SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,\n",
+      "to": "    SCALE_PANE_RULE, DIRECTION_RULE,\n",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_F001 or test_THE_RULES_the_three\"",
       "expectRed": "test_THE_RULE_F001"
     },
@@ -186,8 +186,8 @@
       "id": "F3-21",
       "mutant": "the direction rule is not a build rule",
       "file": "api/services/door_build_rules.py",
-      "from": "RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE)",
-      "to": "RULES = RULES + (SCALE_PANE_RULE, KLINGER_RULE)",
+      "from": "    SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,\n",
+      "to": "    SCALE_PANE_RULE, KLINGER_RULE,\n",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_three\"",
       "expectRed": "test_THE_RULES_the_three"
     },
@@ -195,8 +195,8 @@
       "id": "F3-22",
       "mutant": "the JavaScript lane is told the pane rule twice",
       "file": "api/services/door_build_rules.py",
-      "from": "          \"js\": tuple(OWN_IN.get(\"js\", ())) + (SCALE_PANE_RULE,)}",
-      "to": "          \"js\": tuple(OWN_IN.get(\"js\", ()))}",
+      "from": "          \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE, SCALE_PANE_RULE)}",
+      "to": "          \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AGREES_F118\"",
       "expectRed": "test_AGREES_F118"
     },
