@@ -35,9 +35,10 @@ import statistics
 from datetime import date, timedelta
 from typing import Optional
 
+from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import today as T
-from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
-                                              reads_nothing, register_op)
+from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
+                                              UNKNOWN_LINEAGE, after_event, reads_nothing, register_op)
 from api.services.uct_agent.study.ops import series_ops as SO
 
 MAX_IN_ROWS = 10000
@@ -145,12 +146,14 @@ def _backward(inputs: dict, a: dict, ctx: dict) -> Result:
     kind, hs = a.get("kind", "return"), a["horizons"]
     fields = SO._field(s)
     known = {f: SO._aligned(s, f, cal)[0] for f in fields}
-    cols = [{"key": "date", "type": "date"}]
+    from api.services.uct_agent.study import display as D
+    cols = [{"key": "date", "type": "date", "role": "event"}]
     for f in fields:
         src = next((c for c in s.columns if c["key"] == f), {})
         for h in hs:
             cols.append({"key": f"{f}.back_{_code(h)}", "type": "percent" if kind == "return" else "number",
-                         **({"source": src["source"]} if src.get("source") else {})})
+                         **({"source": src["source"]} if src.get("source") else {}),
+                         **D.derived({"key": f, **src}, kind, horizon=_words(h), direction="before")})
     rows, firsts = [], []
     before = missing = after = 0
     for r in at.rows:
@@ -202,14 +205,28 @@ def _backward(inputs: dict, a: dict, ctx: dict) -> Result:
 
 # ── stats ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
+#: stats.split's two groups (the `group` column), in order
+SPLIT_GROUPS = ("condition met", "condition not met")
+
+
+def _split_columns(a: dict) -> tuple:
+    from api.services.uct_agent.study import where as W
+    return W.columns_of(a.get("split")) if isinstance(a, dict) else ()
+
+
 def _of(a: dict) -> list:
     of = a.get("of")
     return [of] if isinstance(of, str) else list(of) if isinstance(of, list) else []
 
 
 def _stats_args(a: dict) -> Optional[str]:
-    if not set(a) <= {"of", "quantiles", "hit", "baseline"}:
-        return "stats takes of, quantiles, hit and baseline"
+    if not set(a) <= {"of", "quantiles", "hit", "baseline", "split"}:
+        return "stats takes of, quantiles, hit, baseline and split"
+    if "split" in a:
+        from api.services.uct_agent.study import where as W
+        why = W.check(a["split"])
+        if why:
+            return f"split: {why}"
     of = _of(a)
     if not of or len(of) > MAX_STATS_COLUMNS or not all(isinstance(k, str) and k for k in of) or len(set(of)) != len(of):
         return f"of names one to {MAX_STATS_COLUMNS} columns"
@@ -281,6 +298,24 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
             srcs.add(tuple(c["source"]))
     base = (t.meta.get("baseline_values") or {}) if a.get("baseline") else {}
     has_date = t.column("date") is not None
+    # SPLIT (multi-dataset research): each row grouped by a condition over ANOTHER column (e.g. a regime read from a
+    # second dataset at each event by values_at + join); an unknown condition is in neither group, and counted
+    split = a.get("split")
+    split_truth: dict = {}
+    if split is not None:
+        from api.services.uct_agent.study import where as W
+        for k in W.columns_of(split):
+            c = t.column(k)
+            if c is None:
+                raise OpRefused("unknown_column", f"the table has no column {k!r}", "refused", "rail")
+            # ⛔ TIMING (AUDIT-2 NO-GO 2026-12-04): the groups are the condition AS IT STOOD ON EACH EVENT'S SESSION
+            # (present.ALIGN_SPLIT), so a column measured after the event (an outcome) is never a split: a look-ahead
+            if after_event(c):
+                raise OpRefused("split_after_event", "a split can only use what was known on each event's own session; "
+                                "this condition uses a value measured after the event (an outcome), so the groups "
+                                "would look ahead", "refused", "rail")
+            srcs.add(tuple(c["source"]) if c.get("source") else UNKNOWN_LINEAGE)
+        split_truth = {id(r): W.evaluate(split, r) for r in t.rows}
     rows, unknown = [], {}
     for k in of:
         pairs = [(r.get("date") if has_date else None, r[k]) for r in t.rows if _num(r.get(k))]
@@ -290,6 +325,11 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
         if a.get("baseline") and k in base:
             rows.append({"column": k, "group": "baseline", **summarize([(None, v) for v in base[k]], qs, hit),
                          "unknown": None})
+        if split is not None:
+            for g, truth in ((SPLIT_GROUPS[0], True), (SPLIT_GROUPS[1], False)):
+                part = [r for r in t.rows if split_truth[id(r)] is truth]
+                gp = [(r.get("date") if has_date else None, r[k]) for r in part if _num(r.get(k))]
+                rows.append({"column": k, "group": g, **summarize(gp, qs, hit), "unknown": len(part) - len(gp)})
     qcols = [{"key": f"q{int(round(q * 100)):02d}", "type": "number"} for q in qs]
     cols = ([{"key": "column", "type": "text"}, {"key": "group", "type": "text"}, {"key": "n", "type": "count"},
              {"key": "mean", "type": "number"}, {"key": "median", "type": "number"}, {"key": "min", "type": "number"},
@@ -307,27 +347,40 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
     c0 = t.column(of[0])
     pct = _pct(c0.get("unit"), c0.get("type"))
     words = {"gt": "above", "gte": "at or above", "lt": "below", "lte": "at or below"}[hit["op"]]
-    counts = {"of": of[0], "n": first["n"], "hit": first["hit"], "hit_words": f"{words} {hit['v']:g}",
-              "unknown": unknown[of[0]]}
+    from api.services.uct_agent.study import display as D
+    counts = {"of": of[0], "of_label": D.label(c0), "n": first["n"], "hit": first["hit"],
+              "hit_words": f"{words} {hit['v']:g}", "unknown": unknown[of[0]]}
     if first["n"]:
-        counts.update(median=_fmt(first["median"], pct, signed=True), mean=_fmt(first["mean"], pct, signed=True),
-                      min=_fmt(first["min"], pct, signed=True), max=_fmt(first["max"], pct, signed=True))
+        kind = D.fmt_kind(c0)                                      # display: the summarised column's own format
+        counts.update(median=D.fmt(first["median"], kind, signed=True), mean=D.fmt(first["mean"], kind, signed=True),
+                      min=D.fmt(first["min"], kind, signed=True), max=D.fmt(first["max"], kind, signed=True))
         if first["hit_low"] is not None:
             counts["hit_ci"] = f"95% interval {first['hit_low']:.1f}% to {first['hit_high']:.1f}%"
     if unknown[of[0]]:
-        counts["unknown_note"] = f"{unknown[of[0]]} row(s) have no value for {of[0]} and are left out of the figures"
+        counts["unknown_note"] = f"{unknown[of[0]]} row(s) have no value for {D.label(c0)} and are left out of the figures"
     if first["n"] and first["small_sample"]:
         counts["small_sample_note"] = f"fewer than {SMALL_SAMPLE} values: read it as a description, not a tendency"
     if a.get("baseline"):
         if of[0] in base:
             b = next(r for r in rows if r["column"] == of[0] and r["group"] == "baseline")
             if b["n"]:
-                counts["baseline_median"] = _fmt(b["median"], pct, signed=True)
+                counts["baseline_median"] = D.fmt(b["median"], D.fmt_kind(c0), signed=True)
                 counts["baseline_hit_rate"] = f"{b['hit_rate']:.1f}%"
         else:
             counts["baseline_note"] = "this table carries no baseline (only an event_study step keeps one)"
-    notes = [counts[k] for k in ("unknown_note", "baseline_note") if k in counts]
+    if split is not None:
+        for g, name in zip(SPLIT_GROUPS, ("split_met", "split_not_met")):
+            r = next(x for x in rows if x["column"] == of[0] and x["group"] == g)
+            counts[f"{name}_n"] = r["n"]
+            if r["n"]:
+                counts[f"{name}_median"] = D.fmt(r["median"], D.fmt_kind(c0), signed=True)
+        counts["split_unknown"] = sum(1 for v in split_truth.values() if v is None)
+        if counts["split_unknown"]:
+            counts["split_unknown_note"] = (f"{counts['split_unknown']} row(s) have no value for the split condition and "
+                                            "are in neither group")
+    notes = [counts[k] for k in ("unknown_note", "baseline_note", "split_unknown_note") if k in counts]
     meta = {k: v for k, v in t.meta.items() if k != "baseline_values"}
+    meta["of_columns"] = {k: dict(t.column(k)) for k in of}         # display: each row's measure, label and format
     return Result(Table(type="table", columns=cols, rows=rows, sources=frozenset(srcs), meta=meta), counts=counts,
                   notes=notes)
 
@@ -391,13 +444,16 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         return "ok", ex, _measure("return", price[e], p1)
 
     longest = max(hs, key=_span_years)
-    excluded = {"no_entry_price": 0, "entry_after_price_history": 0, "skipped_overlapping": 0}
+    excluded = {"no_entry_price": 0, "entry_after_price_history": 0, "skipped_overlapping": 0, "before_history": 0}
     used, overlapping, open_until = [], 0, None
     for r in at.rows:
         d = r.get("date")
         if not isinstance(d, str):
             continue
-        if d <= p_last and d not in idx:              # before the price history, or a day with no stored session
+        if cal and d < cal[0]:                        # before the price history (2026-12-03: counted apart)
+            excluded["before_history"] += 1
+            continue
+        if d <= p_last and d not in idx:              # a day with no stored session
             excluded["no_entry_price"] += 1
             continue
         e = entry_of(d) if d <= p_last else None
@@ -423,13 +479,19 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
 
     carried = [c for c in at.columns if c["key"] not in ("date",)]
     psrc = next((c.get("source") for c in s.columns if c["key"] == f), None)
-    cols = [{"key": "date", "type": "date"}, {"key": "entry", "type": "date", **({"source": psrc} if psrc else {})},
-            {"key": "entry_close", "type": "number", **({"source": psrc} if psrc else {})}]
+    from api.services.uct_agent.study import display as D
+    pcol = next((c for c in s.columns if c["key"] == f), {"key": f})
+    late = AFTER_EVENT if entry_mode == "next_close" else {}      # TIMING: a next-close entry is the session after
+    cols = [{"key": "date", "type": "date", "role": "event"},
+            {"key": "entry", "type": "date", **({"source": psrc} if psrc else {}), **late},
+            {"key": "entry_close", "type": "number", **({"source": psrc} if psrc else {}), **late}]
     cols += [{**c, "key": c["key"] if c["key"] not in ("entry", "entry_close") else f"at.{c['key']}"} for c in carried]
     for h in hs:
         ps = {"source": psrc} if psrc else {}
-        cols += [{"key": f"exit.{_code(h)}", "type": "date", **ps}, {"key": f"outcome.{_code(h)}", "type": "text", **ps},
-                 {"key": f"ret.{_code(h)}", "type": "percent", "unit": "percent", **ps}]
+        cols += [{"key": f"exit.{_code(h)}", "type": "date", "role": "exit", "horizon": _words(h), **ps},
+                 {"key": f"outcome.{_code(h)}", "type": "text", "role": "status", "horizon": _words(h), **ps},
+                 {"key": f"ret.{_code(h)}", "type": "percent", "unit": "percent", **ps,
+                  **D.derived(pcol, "return", horizon=_words(h), direction="after")}]
     rows = []
     per_h = [{"inc": 0, "miss": 0, "pairs": []} for _ in hs]
     for r, e in used:
@@ -453,6 +515,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         ws = max(i["first"] for i in infos)
         we = min(i["today"] for i in infos)
         span = [d for d in cal if ws <= d <= we]
+        span = [d for d in span if B.inside(d, ctx.get("bound"))]                      # the plan's dates too
         for h in hs:
             vals = []
             for d in span:
@@ -483,7 +546,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["incomplete_note"] = f"{h0['inc']} too recent to measure over {_words(hs[0])}"
     if h0["miss"]:
         counts["missing_note"] = f"{h0['miss']} have no stored close on the exit session"
-    ex_n = excluded["no_entry_price"] + excluded["entry_after_price_history"]
+    ex_n = excluded["no_entry_price"] + excluded["entry_after_price_history"] + excluded["before_history"]
     if ex_n:
         counts["excluded_note"] = f"{ex_n} qualifying day(s) have no entry close in the stored price history and are left out"
     if excluded["skipped_overlapping"]:
@@ -501,6 +564,11 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
             notes.append(counts[k])
     meta = SO._merge_meta(s, at)
     meta["baseline_values"] = baseline_values
+    # #3819's field: the coverage counts of the first horizon, integers (the wording is the presentation's)
+    meta["coverage"] = {"too_recent": h0["inc"] + excluded["entry_after_price_history"],
+                        "before_history": excluded["before_history"],
+                        "missing": h0["miss"] + excluded["no_entry_price"], "overlapping": overlapping,
+                        "skipped_overlapping": excluded["skipped_overlapping"]}
     meta["horizons"] = [{"key": f"ret.{_code(h)}", "label": _words(h), "incomplete": p["inc"], "missing": p["miss"]}
                         for h, p in zip(hs, per_h)]
     return Result(Table(type="events", columns=cols, rows=rows, ordered=True, sources=s.sources | at.sources,
@@ -510,6 +578,6 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
 register_op(OpSpec("backward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _backward, _backward_args,
                    reads=reads_nothing))
 register_op(OpSpec("stats", {"t": ("table", "events", "series")}, "table", _stats, _stats_args,
-                   columns_used=lambda a: tuple(_of(a)), reads=reads_nothing))
+                   columns_used=lambda a: tuple(_of(a)) + _split_columns(a), reads=reads_nothing, bound_inputs=("t",)))
 register_op(OpSpec("event_study", {"s": (SERIES_REF1, "series"), "at": ("events",)}, "events", _event_study,
                    _es_args, reads=reads_nothing))

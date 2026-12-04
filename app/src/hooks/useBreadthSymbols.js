@@ -28,6 +28,11 @@ function _load() {
         const key = String(rec.symbol).toUpperCase()
         map.set(key, dm[key] ? { ...rec, display_symbol: dm[key] } : rec)
       }
+      // (2026-12-04) a conventional A/D ticker a chart may be keyed by (`UCTAD` → `UCTNA`) reads its canonical record
+      for (const [alias, canon] of Object.entries(data.aliases || {})) {
+        const rec = map.get(String(canon).toUpperCase())
+        if (rec && !map.has(String(alias).toUpperCase())) map.set(String(alias).toUpperCase(), rec)
+      }
       // ⭐ THE LIBRARY RIDES THE SAME FETCH. `library` is the richer projection
       // (`breadth_symbols.library_catalog`) served beside `symbols` on the one
       // endpoint this module already calls once per session, so metric-first
@@ -181,7 +186,7 @@ export default function useBreadthSymbols() {
     // `/api/ticker-search` injection — which needs two characters and a round-trip.
     all: () => (cache?.library?.rows?.length
       ? cache.library.rows
-      : [...(map ? map.values() : [])]),
+      : [...new Set(map ? map.values() : [])]),     // an alias entry shares its canonical record
     // ⭐ The richer projection, for a surface that wants METRIC-first discovery.
     library: () => (cache?.library
       || { rows: [], families: [], universes: [], metricOrder: new Map() }),

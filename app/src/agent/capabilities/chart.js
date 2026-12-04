@@ -132,7 +132,9 @@ function hasIntradayBars(sym) {
   if (!sym) return true
   if (isEconomicId(sym)) return false
   const fam = canonicalFamily(sym)
-  return fam === 'unknown' || fam === 'security' || fam === 'volatility'
+  // (2026-12-04) a BREADTH series has 1-60 minute candles from its live minute record (ChartPane's breadthTfSet);
+  // a market-indicator series is still daily-only.
+  return fam === 'unknown' || fam === 'security' || fam === 'volatility' || (fam === 'breadth' && !!breadthRecord(sym))
 }
 
 const set = (cs, patch) => ({ ...cs, ...patch, preset: 'custom' })
