@@ -682,7 +682,8 @@ MARKETS_NOT_SERVED_RULE = (
 
 def _served_us_ticker(word: str) -> bool:
     """Is ``word`` a US symbol UCT serves? Read from the symbol universe (the cap universe, its ETF list, and the ticker
-    search index once built), never listed here. Never raises (False)."""
+    search index once built), never listed here. ⛔ FAILS TOWARD THE FACT: when the universe cannot be read (or the index
+    is not built yet), nothing is exempt, so the market fact is still handed to the lanes. Never raises (False)."""
     try:
         from api.services import cap_universe, ticker_search_index
         sym = word.strip().upper()

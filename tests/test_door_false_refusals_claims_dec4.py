@@ -240,6 +240,18 @@ def test_CONTROL_REVIEW_B2_a_benchmark_ticker_timeframe_number_or_polite_word_is
     assert not u.get("customised_built_in"), (words, u.get("customised_built_in"))
 
 
+@pytest.mark.parametrize("words", [
+    # (review of #3876) a past or -ing event, a ticker, and the built-in's own reading as the subject
+    "atr bands, mark days when price closed above the upper band", "atr bands, alert when price crossed the upper band",
+    "atr bands when NVDA closes above the upper band", "rs rating where the rating goes above 90",
+    "historical volatility when hv crosses 40", "bollinger %b when %b is above 1",
+    "uct rs line when the rs line makes a new high",
+])
+def test_REVIEW_3876_a_rule_on_an_event_is_never_offered_the_bare_built_in(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is None and u.get("house_built_in") is None, (words, u.get("built_in"))
+
+
 def test_CONTROL_the_closed_word_list_is_gone():
     assert not hasattr(dc, "words_beyond_built_in") and not hasattr(dc, "_COVERED_WORDS")
 
@@ -334,6 +346,8 @@ def test_THE_FINDING_a_removal_claimed_over_a_patch_that_removes_nothing_drawn_i
 
 def test_FOLLOWUP_a_display_hidden_for_now_is_a_claim():
     assert dc.removal_claims({"reply": "The dots are hidden for now."}) == ["The dots are hidden for now."]
+    # CONTROL (review of #3876): hidden for a timeframe is a rule of where it draws, never a removal
+    assert dc.removal_claims({"reply": "The dots are hidden for the weekly chart only."}) == []
 
 
 @pytest.mark.parametrize("ops, reply", [

@@ -114,8 +114,8 @@
       "id": "FC-13",
       "mutant": "a joined event keeps the bare built-in (B2)",
       "file": "api/services/definition_conversation.py",
-      "from": "            or bool(_CONDITION_EVENT_PART.search(message))",
-      "to": "            or False",
+      "from": "            or bool(_event_part_for(",
+      "to": "            or False and bool(_event_part_for(",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_joined_part_or_condition",
       "expectRed": "test_THE_FINDING_a_joined_part_or_condition"
     },

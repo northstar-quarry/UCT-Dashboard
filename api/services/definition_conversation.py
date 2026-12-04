@@ -5472,7 +5472,8 @@ _REMOVAL_CLAIM = re.compile(
     r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are)\s+(?:now\s+)?gone\b"
     # (re-review of #3869, F1) "hidden divergence" is a trading term and "hidden when the line is flat" a rule: only a
     # display that IS now hidden, with no condition after it, is a claim
-    r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are|was|were)\s+(?:now\s+)?hidden\b(?!\s+(?:when|if|while|unless|until|on))"
+    r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are|was|were)\s+(?:now\s+)?hidden\b(?!\s+(?:when|if|while|unless|until|on|for\s+(?:the\s+)?(?:weekly|daily|monthly|hourly|intraday|\d+\w*|"
+    r"[\w-]+\s+(?:chart|timeframe))))"
     r"|\bno\s+longer\s+(?:shows?|draws?|paints?|shades?)\s+(?:[\w'-]+\s+){0,3}?" + _DISPLAY_NOUN + r"\b", re.I)
 #: an offer or a condition in the clause before the claim ("if you want them removed", "I can drop the colours")
 _REMOVAL_OFFER = re.compile(r"\b(?:if|would|could|can|want|wish|like|say\s+the\s+word|ask|should|may|might|or|"
@@ -9224,12 +9225,36 @@ _CONDITION_VERB_PART = re.compile(
 #: "where the volume is", "once the chart loads", "same as when they were on my old chart" name no event.
 #: (#3869 follow-up) the event needs an INDICATOR OR PRICE subject ("when price closes outside", "where it doubles"):
 #: "when the market closes", "once I hit refresh" and "where the bands touched last week" (a past event) are none
+#: (review of #3876) ... a ticker written in capitals ("when NVDA closes above", never "I" or "A"), and the readings
+#: a built-in draws (rating, hv, %b, volatility); the built-in's own name words are added per entry (`_event_part_for`)
 _CONDITION_SUBJECT = (r"(?:it|they|price|prices|(?:the\s+)?close|(?:the\s+)?(?:line|lines|bands?|band|volume|histogram|"
-                      r"ratio|rs\s+line|rsi|macd|signal|average|ema|sma|value|reading|oscillator)|its\s+[\w-]+)")
+                      r"ratio|rs\s+line|rsi|macd|signal|average|ema|sma|value|reading|oscillator|rating|hv|volatility)"
+                      r"|%b|its\s+[\w-]+|(?-i:(?!I\b|A\b)[A-Z]{1,5}\b))")
+#: the event, in the present, the past or the -ing form ("closes", "closed", "crossing"); "touched" (a past level the
+#: member points at: "where the bands touched last week") is no event of a rule
+_CONDITION_EVENT = (r"(?:cross(?:es|ed|ing)?|closes|closed|closing|breaks|broke|breaking|pierces|pierced|piercing|"
+                    r"doubles|doubled|triples|tripled|exceeds|exceeded|falls|fell|falling|rises|rose|rising|drops|"
+                    r"dropped|spikes|spiked|jumps|jumped|hits|touches|makes?\s+(?:a\s+)?new\s+(?:high|low)s?|"
+                    r"(?:is|are|was|were|goes|went|go|gets|got|moves?|moved|trades?|traded|stays?|closes|closed)\s+"
+                    r"(?:above|below|over|under|outside|inside|beyond))")
 _CONDITION_EVENT_PART = re.compile(
     r"\b(?:when|whenever|once|where)\s+(?:the\s+)?" + _CONDITION_SUBJECT + r"\s+(?:[\w'-]+\s+){0,2}?"
-    r"(?:cross(?:es)?|closes|breaks|pierces|doubles|triples|exceeds|falls|rises|drops|spikes|jumps|hits|touches|"
-    r"(?:is|are|goes|go|gets|moves?|trades?|stays?|closes)\s+(?:above|below|over|under|outside|inside|beyond))\b", re.I)
+    + _CONDITION_EVENT + r"\b", re.I)
+
+
+@functools.lru_cache(maxsize=64)
+def _event_part_for(entry_id: Any) -> "re.Pattern[str]":
+    """`_CONDITION_EVENT_PART` with the built-in's own name words as subjects too ("UCT RS line when the RS line makes a
+    new high")."""
+    e = named_indicators.entry(entry_id) if isinstance(entry_id, str) else None
+    b = named_indicators.built_in(e) if e else None
+    words = {w.lower() for x in ((e or {}).get("name"), (b or {}).get("name"), *((e or {}).get("aliases") or ()))
+             if isinstance(x, str) for w in re.findall(r"[A-Za-z%]{2,}", x)} - {"uct", "the", "of"}
+    if not words:
+        return _CONDITION_EVENT_PART
+    own = "|".join(sorted((re.escape(w) for w in words), key=len, reverse=True))
+    return re.compile(r"\b(?:when|whenever|once|where)\s+(?:the\s+)?(?:" + _CONDITION_SUBJECT + r"|(?:(?:" + own
+                      + r")\s+){1,3})\s*(?:[\w'-]+\s+){0,2}?" + _CONDITION_EVENT + r"\b", re.I)
 
 
 #: ⭐⭐ (review of #3798) WHAT A BUILT-IN DRAWS BEYOND THE WORDS OF ITS NAME AND ITS `what`, by entry id: a part named
@@ -9304,7 +9329,7 @@ def asks_more_than_built_in(message: Any, entry: Any) -> bool:
                 for m in _COMPOUND_PART.finditer(message))
             or any(_part_stem(m.group(1)) not in parts[1] and _part_stem(m.group(1)) + "er" not in parts[1]
                    for m in _CONDITION_VERB_PART.finditer(message))   # (review of #3869, B2/N1) a joined condition
-            or bool(_CONDITION_EVENT_PART.search(message))
+            or bool(_event_part_for((entry or {}).get("id") if isinstance(entry, Mapping) else None).search(message))
             or _numbers_beyond_built_in(message, entry))
 
 
