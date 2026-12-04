@@ -73,6 +73,33 @@ describe('a grid re-symbol abandons "Group only", as every other ticker change d
     expect(view(b, 'c2')).toEqual({ symbol: 'SMH', hideBase: true, comps: ['SPY', 'QQQ'] })
   })
 
+  // AUDIT-2 X4: the same-ticker guard compares tickers CASE-INSENSITIVELY — a chart whose stored ticker is "aapl" re-committed on
+  // "AAPL" (unlinked by the grid) is no ticker change: Group only stays ON and NO settings are written
+  it('X4: an unlinked chart re-committed on its own ticker in another CASE ("aapl" → "AAPL") keeps Group only; no settings written', async () => {
+    const linked = (id, x, settings) => ({ ...chartAt(id, x, 12, settings), color: 'A' })
+    const b = makeBoard([linked('c1', 0), linked('c2', 12, { comparisonSymbols: COMPS, compareHideBase: true })], { A: 'aapl' })
+    const opts0 = JSON.stringify(b.state.widgets.find(w => w.id === 'c2').opts)
+    await run(b, [grid(['TSLA', 'AAPL'])], ['board'])
+    expect(b.state.widgets.find(w => w.id === 'c2').color).toBe('N')                  // unlinked and re-committed…
+    expect(view(b, 'c1').symbol).toBe('TSLA')
+    expect(view(b, 'c2').symbol.toUpperCase()).toBe('AAPL')                           // …on its own ticker
+    expect(view(b, 'c2').hideBase).toBe(true)
+    expect(view(b, 'c2').comps).toEqual(['SPY', 'QQQ'])
+    expect(JSON.stringify(b.state.widgets.find(w => w.id === 'c2').opts)).toBe(opts0)  // no settings written
+  })
+
+  // AUDIT-2 X5: leaving Group only marks the chart's look as the member's own (preset 'custom'), exactly as the ticker box does
+  // (ChartWidget.handleSymbolChange: { …, compareHideBase: false, comparisonSymbols: [], preset: 'custom' }) — on BOTH Agent paths
+  it('X5: preset is "custom" after leaving Group only — chart.setSymbol and a grid re-symbol alike (the ticker box\'s write)', async () => {
+    for (const path of ['setSymbol', 'grid']) {
+      const b = makeBoard([chartAt('c1', 0, 12, { comparisonSymbols: COMPS, compareHideBase: true, preset: 'classic' }), chartAt('c2', 12, 12)], { 'N:c1': 'SMH', 'N:c2': 'AMD' })
+      if (path === 'setSymbol') await run(b, [setSymbol('c1', 'NVDA')], ['chart'])
+      else await run(b, [grid(['NVDA', 'TSLA'])], ['board'])
+      expect(b.state.widgets.find(w => w.id === 'c1').opts.settings.preset, path).toBe('custom')
+      expect(view(b, 'c1'), path).toEqual({ symbol: 'NVDA', hideBase: false, comps: [] })
+    }
+  })
+
   it('a chart in Group only that the grid does NOT re-symbol (already on its ticker) keeps the view', async () => {
     const b = makeBoard([chartAt('c1', 0, 12, { comparisonSymbols: COMPS, compareHideBase: true }), chartAt('c2', 12, 12)], { 'N:c1': 'SMH', 'N:c2': 'AMD' })
     await run(b, [grid(['SMH', 'TSLA'])], ['board'])
