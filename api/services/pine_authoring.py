@@ -50,8 +50,8 @@ DRAWING_X_RULE = (
     "bars past the bar being computed (the script stops there). Never `bar_index + a counter` that keeps growing over "
     "the history: drawings laid out in a row drift right of their bars and stop the script. Bricks or boxes laid out "
     "from the chart's closes (Renko, point and figure) sit at the bar each one formed on (several formed on one bar "
-    "step across that bar's own width, the step reset on every bar), and the reply says they are an approximation built "
-    "from closes, not the chart's own bar type")
+    "share that bar's x: a bar coordinate is a whole number, and a fraction is dropped), and the reply says they are an "
+    "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
 
