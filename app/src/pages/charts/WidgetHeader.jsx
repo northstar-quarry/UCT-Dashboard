@@ -94,7 +94,7 @@ export default function WidgetHeader({
   // `activeIndex` and `tabs` (a new array each press), read scrollWidth inside the commit (a forced layout of the whole
   // board) and always stored a NEW object, so every press rendered and committed the header twice. A press changes which
   // tab is gold, not how wide the strip is: the scroll listener and the ResizeObserver keep the chevrons right after it.
-  const tabsKey = showTabs ? tabs.map((t) => `${t?.id}${t?.label ?? ''}`).join('') : ''
+  const tabsKey = showTabs ? JSON.stringify(tabs.map((t) => [t?.id ?? null, t?.label ?? ''])) : ''
   useLayoutEffect(() => {
     const el = stripRef.current
     if (!showTabs || !el) { setScroll(SCROLL_NONE); return }
