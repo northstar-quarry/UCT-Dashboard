@@ -2175,7 +2175,8 @@ export function createPrefetch(o = {}) {
     // loop is one row at a time, so under arrowing each row's depth came that much later, in turn. Farther rows wait.
     async function deepen(keys, gen, waited = null) {
       for (const k of keys) {
-        const lakeOpts = waited?.has(k) ? { awaited: true } : undefined
+        // ⚡ (2026-12-04) `flip`, not `awaited`: no quiet wait (F2), and its pieces decode off the main thread (network.lakeFlip)
+        const lakeOpts = waited?.has(k) ? { flip: true } : undefined
         // ⭐ (2026-11-28, the zoomed-out tc flip profile: the rows ahead held 1,635-4,201 rows under an 8,799-bar view, and the
         // flip refused 'view-short') AS DEEP AS THE PAGE'S WIDEST VIEW: the chart's own prefetch target, or the rows that
         // view draws (paintLog pageViewNeed) when it is wider, in at most NEIGHBOR_DEEP_MAX_WINDOWS server windows
