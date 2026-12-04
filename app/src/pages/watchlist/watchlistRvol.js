@@ -14,10 +14,18 @@
 //
 // The value is a PERCENT (2.0x = 200), the column's sort-compatible convention; the cell
 // divides by 100.
-import { rvolForSymbol } from '../../lib/volumeCurve'
+// RVOL ONE DEFINITION (2026-11-30): regular-hours volume through the last closed 5m bucket (`quote.rth_vol`)
+// over the name's usual regular-hours total by that same minute (lib/volumeCurve.js `rvolLive`). A name off
+// the live feed keeps the old formula and is APPROXIMATE: `watchlistRvolInfo` says so, the cell shows "≈".
+import { rvolLive } from '../../lib/volumeCurve'
+
+/** `{ value (a percent), approx, reason }`, or `{ value: null }` for a blank. */
+export function watchlistRvolInfo(sym, meta, quote, volCurve, now = new Date()) {
+  if (Number.isFinite(meta?.rvol)) return { value: meta.rvol, approx: false, reason: null }
+  const r = rvolLive(volCurve, sym, quote, meta?.avg_vol_30d, now)
+  return r.value == null ? { value: null, approx: false, reason: null } : { ...r, value: r.value * 100 }
+}
 
 export function watchlistRvol(sym, meta, quote, volCurve, now = new Date()) {
-  if (Number.isFinite(meta?.rvol)) return meta.rvol
-  const r = rvolForSymbol(volCurve, sym, quote?.volume, meta?.avg_vol_30d, now)
-  return r == null ? null : r * 100
+  return watchlistRvolInfo(sym, meta, quote, volCurve, now).value
 }

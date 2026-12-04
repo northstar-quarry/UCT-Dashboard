@@ -550,6 +550,13 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
     # which the header's pre-market split shows as the "original" (regular-hours) number.
     _, _prior_map = _session_closes()
     _ext_start = _ext_session_start(session)
+    # RVOL ONE DEFINITION: today's regular-hours 5m volume per ticker, from bars-api, ONE read per cache period
+    # for the whole process (`rth_volume_feed`), never per request and never per row: a dict lookup below.
+    try:
+        from api.services import rth_volume_feed
+        _rth_snap = rth_volume_feed.snapshot()
+    except Exception:                                   # noqa: BLE001 - RVOL falls back, the quote never fails
+        rth_volume_feed, _rth_snap = None, None
     for ticker, t in result.value.items():
         day = t.get("day", {})
         prev_day = t.get("prevDay", {})
@@ -727,6 +734,10 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # The header shows this as the "original" regular-hours number during
             # pre-market/overnight, when today's regular session hasn't happened yet.
             **_prev_session_change(prev_day, _prior_map.get(ticker)),
+            # RVOL's numerator (rth_vol, summed through rth_through, unix s at the end of the last closed 5m
+            # bucket) and whether this name falls back to the approximate formula (not on the live feed).
+            **(rth_volume_feed.fields(ticker, _rth_snap) if rth_volume_feed is not None
+               else {"rth_vol": None, "rth_through": None, "rvol_approx": True}),
         }
 
     # Serve last-session values for the held-back tickers when the market isn't

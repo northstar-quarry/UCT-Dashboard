@@ -38,7 +38,7 @@ import useLivePrices from '../../hooks/useLivePrices'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useFundamentalSnapshot from '../../hooks/useFundamentalSnapshot'
 import useVolumeCurve from '../../hooks/useVolumeCurve'
-import { RVOL_TOOLTIP, formatRvol, rvolForSymbol } from '../../lib/volumeCurve'
+import { RVOL_TOOLTIP, formatRvolLive, rvolLive, rvolTooltip } from '../../lib/volumeCurve'
 import TickerNotFound, { notFoundOf } from './TickerNotFound'
 import { useCryptoPair } from '../../lib/cryptoPairs'
 import PairHeadline from './PairHeadline'
@@ -88,9 +88,17 @@ export function fmtPct(v) {
   return `${sign}${Math.abs(n).toFixed(2)}%`
 }
 
-/** Volume vs usual by this time of day, as `2.4x`; null when blank (see the header). */
-export function headlineRvol(volCurve, sym, volume, avg30, now = new Date()) {
-  return formatRvol(rvolForSymbol(volCurve, sym, fin(volume), fin(avg30), now))
+/** Volume vs usual by this time of day, as `2.4x` (`≈2.4x` when approximate: the name is off the live feed);
+ *  null when blank (see the header). `quote` is the live-prices row (`volume`, `rth_vol`, `rth_through`,
+ *  `rvol_approx`); a bare number is read as the old `volume` argument. */
+export function headlineRvolInfo(volCurve, sym, quote, avg30, now = new Date()) {
+  const q = quote != null && typeof quote === 'object' ? { ...quote, volume: fin(quote.volume) ?? undefined }
+    : { volume: fin(quote) ?? undefined }
+  return rvolLive(volCurve, sym, q, fin(avg30) ?? undefined, now)
+}
+
+export function headlineRvol(volCurve, sym, quote, avg30, now = new Date()) {
+  return formatRvolLive(headlineRvolInfo(volCurve, sym, quote, avg30, now))
 }
 
 const ET = 'America/New_York'
@@ -204,7 +212,8 @@ function StockHeadline({ sym, onRun = null }) {
 
   const pct = fmtPct(row?.change_pct)
   const dir = fin(row?.change_pct) > 0 ? 'up' : fin(row?.change_pct) < 0 ? 'down' : 'flat'
-  const vol = headlineRvol(volCurve, name, row?.volume, meta?.avg_vol_30d)
+  const volInfo = headlineRvolInfo(volCurve, name, row, meta?.avg_vol_30d)
+  const vol = formatRvolLive(volInfo)
   const earn = fmtEarnings(meta?.next_earnings)
   const earnSession = earn ? EARNINGS_SESSION[String(meta?.next_earnings_session || '').toLowerCase()] || null : null
   const session = sessionClause(row, market)
@@ -224,7 +233,7 @@ function StockHeadline({ sym, onRun = null }) {
         </span>
       )}
       {clause && <span className={styles.clause} data-testid="security-headline-session">{clause}{extPrice ? ` ${extPrice}` : ''}{extAt ? ` at ${extAt}` : ''}</span>}
-      {vol && <span className={styles.part} data-testid="security-headline-vol" title={RVOL_TOOLTIP}>· RVOL {vol}</span>}
+      {vol && <span className={styles.part} data-testid="security-headline-vol" title={volInfo.approx ? rvolTooltip(volInfo) : RVOL_TOOLTIP}>· RVOL {vol}</span>}
       {earn && (
         <span className={styles.part} data-testid="security-headline-earn"
           title={`Next earnings date (ET)${earnSession ? `, ${earnSession.long}` : ''}`}>

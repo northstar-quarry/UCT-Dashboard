@@ -659,6 +659,63 @@ def _build_app() -> FastAPI:
             return Response(content=out, status_code=code, media_type="application/json")
         return bars_live_store.status()
 
+    # ⭐ RVOL's numerator (api/services/rth_volume.py): today's regular-hours 5m volume through the latest closed
+    # bucket, per covered ticker, ONE read-only SQL per 30 s in the process that answers. Service bearer.
+    # ⛔ ANSWERED ON A FOLLOWER, never the leader (the leader runs the live store and every write; its GIL is the
+    # one this tier cannot spare): a request the kernel hands the leader goes back in through the shared socket to
+    # a follower (`forward_to_follower`); one that comes back to the leader again is refused 421 and retried there.
+    # A single process (no followers) answers itself. Never `_WRITE_LOCK`, never the leader's connection.
+    def _on_a_follower(request: Request, path_qs: str, compute, timeout_s: float | None = None):
+        from api.services import bars_api_roles
+        role = bars_api_roles.role()
+        if role == "leader":
+            hop = request.headers.get(bars_api_roles.FOLLOWER_HOP_HEADER)
+            if bars_api_roles.follower_hop_ok(hop):
+                return Response(content=b'{"detail":"leader: ask a follower"}',
+                                status_code=bars_api_roles.FOLLOWER_MISS_STATUS, media_type="application/json")
+            code, out = (bars_api_roles.forward_to_follower("GET", path_qs, request.headers.get("authorization", ""))
+                         if timeout_s is None else
+                         bars_api_roles.forward_to_follower("GET", path_qs, request.headers.get("authorization", ""),
+                                                            timeout_s=timeout_s))
+            return Response(content=out, status_code=code, media_type="application/json")
+        try:
+            with bars_api_roles.follower_read_scope(own_fd=True):
+                body = compute()
+        except bars_api_roles.LeaderOnly:
+            # A store swap is in progress: no read now, and never the leader's. The web caller keeps its last answer.
+            return Response(content=b'{"detail":"store swap in progress"}', status_code=503,
+                            media_type="application/json", headers={"Retry-After": "5"})
+        out = dict(body)
+        out["role"] = role
+        return out
+
+    @app.get("/internal/rth-volume")
+    def rth_volume_route(request: Request, _svc: dict = Depends(require_bars_service)):
+        from api.services import rth_volume
+        return _on_a_follower(request, "/internal/rth-volume", lambda: rth_volume.cached())
+
+    # RVOL's LEVEL for the nightly (api/services/screener/volume_curve.py): every covered name's mean full regular-hours
+    # total over the given full sessions (`?days=YYYYMMDD,...`), ONE read-only SQL, on a follower, cached 6 h.
+    @app.get("/internal/rth-avg")
+    def rth_avg_route(request: Request, days: str = Query(default=""), part: int = Query(default=0, ge=0, le=63),
+                      parts: int = Query(default=1, ge=1, le=64), _svc: dict = Depends(require_bars_service)):
+        from datetime import datetime as _dt
+        from api.services import rth_volume
+        try:
+            ds = [_dt.strptime(x.strip(), "%Y%m%d").date() for x in days.split(",") if x.strip()][:60]
+        except ValueError:
+            return Response(content=b'{"detail":"days must be YYYYMMDD,..."}', status_code=422,
+                            media_type="application/json")
+        qs = ",".join(d.strftime("%Y%m%d") for d in ds)
+        try:
+            return _on_a_follower(request, f"/internal/rth-avg?days={qs}&part={int(part)}&parts={int(parts)}",
+                                  lambda: rth_volume.levels_cached(ds, part=int(part), parts=int(parts)),
+                                  timeout_s=120.0)
+        except rth_volume.LevelsInSession:
+            # ⛔ never in session (rth_volume.levels_refused): the nightly keeps its own levels for the liquid names
+            return Response(content=b'{"detail":"refused in session: the level read runs in the nightly window"}',
+                            status_code=409, media_type="application/json")
+
     # The one-off reseal backfill (api/services/reseal_backfill.py): READ-ONLY plan + status on GET, start / stop on
     # POST, service bearer only, always in the LEADER (the process that fetches): a follower forwards.
     def _reseal(request: Request, method: str, path: str):

@@ -207,8 +207,8 @@ import useWatchlistFacts from '../hooks/useWatchlistFacts'
 import { LIVE_COLUMNS, FACT_COLUMNS, factFieldsFor, factValue, factText } from './watchlist/watchlistColumnCatalog'
 import ColumnPicker from './watchlist/ColumnPicker'
 import useVolumeCurve from '../hooks/useVolumeCurve'
-import { RVOL_TOOLTIP, formatRvol } from '../lib/volumeCurve'
-import { watchlistRvol } from './watchlist/watchlistRvol'
+import { RVOL_TOOLTIP, formatRvol, rvolTooltip } from '../lib/volumeCurve'
+import { watchlistRvol, watchlistRvolInfo } from './watchlist/watchlistRvol'
 import useWatchlistThemes from '../hooks/useWatchlistThemes'
 import useWatchlistRsExit from '../hooks/useWatchlistRsExit'
 import useIndicatorColumns, { useIndicatorColumnCatalog } from '../hooks/useIndicatorColumns'
@@ -556,7 +556,7 @@ const WatchRow = React.memo(function WatchRow({
   ipoDate = null,
   // a row the list mounts OFF screen (ScanRows' overscan): its logo asks for its image after paint (CompanyLogo deferSrc)
   deferLogo = false,
-  dchg = null, fromOpen = null, fromHigh = null, fromLow = null, dcr = null, dolvol = null, rvol = null,
+  dchg = null, fromOpen = null, fromHigh = null, fromLow = null, dcr = null, dolvol = null, rvol = null, rvolApprox = null,
   coName = null, sector = null, industry = null, theme = null,
   rsExitLast = null, rsExitAgo = null,
   perf5d = null, perf30d = null, perf60d = null, perf90d = null, periodchg = null,
@@ -704,7 +704,10 @@ const WatchRow = React.memo(function WatchRow({
     // the screener's and the chart header's number), as a multiple. Value is stored ×100
     // (sort-compatible); shown /100.
     if (key === 'rvol') return (
-      <span key="rvol" className={styles.metaCell} title={RVOL_TOOLTIP}>{rvol != null ? formatRvol(rvol / 100) : '—'}</span>
+      <span key="rvol" className={styles.metaCell} data-rvol-approx={rvolApprox ? '' : undefined}
+        title={rvolApprox ? rvolTooltip({ approx: true, reason: rvolApprox }) : RVOL_TOOLTIP}>
+        {rvol != null ? `${rvolApprox ? '≈' : ''}${formatRvol(rvol / 100)}` : '—'}
+      </span>
     )
     // IPO / first-trade date (compact M/D/YY).
     if (key === 'ipoDate') return <span key="ipoDate" className={styles.metaCell}>{fmtIpo(ipoDate)}</span>
@@ -3632,7 +3635,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // ET or until the average and the curve have loaded. A caller that ALREADY knows the
     // ratio supplies `rvol` via metaOverride (the breadth drill's `vr`) and wins.
     // RVOL is a regular-session measure: no live volume for it in EXT mode (session volume isn't comparable).
-    const rvolVal = watchlistRvol(sym, metaData[sym], q?._sessExt || q?._sessBlank ? null : q, volCurve)
+    const rvolInfo = watchlistRvolInfo(sym, metaData[sym], q?._sessExt || q?._sessBlank ? null : q, volCurve)
+    const rvolVal = rvolInfo.value
     // (libCellsFor, below the hooks: the library columns' value + text for this row)
     // Entity Master UC-2: the row's identity stays `sym`; only what it SAYS changes.
     const ent = entity ? entityDisplay(entity) : null
@@ -3655,6 +3659,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         dcr={colDerived.dcr(q)}
         dolvol={colDerived.dolvol(q)}
         rvol={rvolVal}
+        rvolApprox={rvolInfo.approx ? rvolInfo.reason || 'feed' : null}
         coName={metaData[sym]?.name ?? null}
         sector={metaData[sym]?.sector ?? null}
         industry={metaData[sym]?.industry ?? null}

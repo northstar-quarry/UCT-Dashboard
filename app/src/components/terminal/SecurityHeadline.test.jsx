@@ -55,8 +55,10 @@ describe('SecurityHeadline', () => {
     expect(screen.getByTestId('security-headline-price').textContent).toBe('182.40')
     expect(screen.getByTestId('security-headline-pct').textContent).toContain('+3.10%')
     // 3e6 / (2e6 x 72/390) = 8.13 -> "8.1x". The old raw 20-day ratio read "3.0x avg".
-    await waitFor(() => expect(screen.getByTestId('security-headline-vol').textContent).toBe('· RVOL 8.1x'))
-    expect(screen.getByTestId('security-headline-vol').getAttribute('title')).toBe('Volume vs usual by this time of day')
+    await waitFor(() => expect(screen.getByTestId('security-headline-vol').textContent).toBe('· RVOL ≈8.1x'))
+    // a quote without `rth_vol` (off the live feed) is the old formula: "≈" and the tooltip says why
+    expect(screen.getByTestId('security-headline-vol').getAttribute('title'))
+      .toBe('Volume vs usual by this time of day (approximate: name not on the live feed)')
     expect(screen.getByTestId('security-headline-earn').textContent).toContain('Thu Nov 19')
     expect(screen.getByTestId('security-headline').getAttribute('data-state')).toBe('live')
     expect(screen.queryByTestId('security-headline-session')).toBeNull()
@@ -79,7 +81,7 @@ describe('SecurityHeadline', () => {
     live.prices = { NVDA: { price: 182.4, change_pct: 3.1, volume: 3_000_000 } }
     fresh(<SecurityHeadline sym="NVDA" />)
     // 3e6 / (2e6 x 14.4/39) = 4.06 -> "4.1x"
-    await waitFor(() => expect(screen.getByTestId('security-headline-vol').textContent).toBe('· RVOL 4.1x'))
+    await waitFor(() => expect(screen.getByTestId('security-headline-vol').textContent).toBe('· RVOL ≈4.1x'))
   })
 
   it('RVOL is blank before 09:45 ET', async () => {
@@ -127,7 +129,7 @@ describe('headline formatting', () => {
   })
   it('RVOL and percent', () => {
     const p = curvePayload()
-    expect(headlineRvol(p, 'NVDA', 3_000_000, 2_000_000, AT_1042)).toBe('8.1x')
+    expect(headlineRvol(p, 'NVDA', 3_000_000, 2_000_000, AT_1042)).toBe('≈8.1x')
     expect(headlineRvol(p, 'NVDA', 3_000_000, 0, AT_1042)).toBeNull()
     expect(headlineRvol(null, 'NVDA', 3_000_000, 2_000_000, AT_1042)).toBeNull()
     expect(fmtPct(0)).toBe('0.00%')

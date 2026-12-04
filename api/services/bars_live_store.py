@@ -409,6 +409,20 @@ def want_from_follower(sym: str, tf: str) -> None:
         _m1_wakeup.set()
 
 
+def covered5_now() -> tuple[frozenset, Optional[int]]:
+    """``(covered5, watermark_ms)``: the tickers whose 5m series the stream keeps current in this epoch and the
+    newest minute it delivered for the market, read the way `proven_through_s` reads them (a FOLLOWER from the
+    leader's view). ``(frozenset(), None)`` with the flag off or the stream silent: nothing is proven current.
+    The universe-wide half of `proven_through_s`, for `rth_volume` (one read per sweep, never per ticker)."""
+    if not enabled() or not stream_alive():
+        return frozenset(), None
+    v = _view.view() if _view is not None else None
+    if v is not None:
+        return frozenset(v.get("covered5", ())), v.get("watermark_ms")
+    with _lock:
+        return frozenset(_covered5), _state["watermark_ms"]
+
+
 def export_view() -> dict:
     """What a FOLLOWER needs to answer coverage exactly as this process would (`bars_api_roles.publish_view`).
     Monotonic times become wall-clock times (another process's monotonic clock is not this one's to compare)."""

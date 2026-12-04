@@ -1590,9 +1590,9 @@ def test_no_per_row_curve_read_by_AST():
     tree = ast.parse(inspect.getsource(live_tier))
     fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     for name in ("_sweep_locked", "derive_row"):
-        assert _curve_calls(fns[name]) <= {"rvol"}, name
-        assert not (_named_calls(fns[name]) & {"_volume_share", "_ticker_shares"}), name
-    assert {"_volume_share", "_ticker_shares"} <= _named_calls(fns["run_sweep"])
+        assert _curve_calls(fns[name]) <= {"rvol", "rvol_rth"}, name
+        assert not (_named_calls(fns[name]) & {"_volume_share", "_ticker_shares", "_rth_context"}), name
+    assert {"_volume_share", "_ticker_shares", "_rth_context"} <= _named_calls(fns["run_sweep"])
     assert _curve_calls(fns["_ticker_shares"]) == {"ticker_live_shares"}
 
 

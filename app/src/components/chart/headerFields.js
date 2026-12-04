@@ -13,7 +13,7 @@
 // under `<colorKey>:pos` / `<colorKey>:neg` in header.colors, defaulting to green / red.
 
 import { formatCompact } from '../../lib/presentation/presentationPrimitives'
-import { RVOL_TOOLTIP, formatRvol, rvolForSymbol } from '../../lib/volumeCurve'
+import { RVOL_TOOLTIP, formatRvolLive, rvolLive, rvolTooltip } from '../../lib/volumeCurve'
 
 // `short` is the abbreviated label shown when the pane narrows enough that the
 // info row would collide with the timeframe bar (see headerFit.js). Values are
@@ -160,14 +160,16 @@ export function resolveHeaderField(key, ctx) {
       return { value: num(v) ? `${v.toFixed(0)}%` : null }
     }
     // Volume vs usual BY NOW — the screener's live `rvol_live`, same formula and same
-    // inputs: today's volume over (30-session average × the share of a normal day THIS
-    // stock — or, without its own curve, the market — has usually traded by this minute).
+    // inputs (RVOL ONE DEFINITION, lib/volumeCurve.js `rvolLive`): regular-hours volume through
+    // the last closed 5m bucket over (the 30-session regular-hours total × the share of a normal
+    // day THIS stock — or the market — has usually traded by that minute). A name off the live
+    // feed keeps the old formula with a "≈" and a tooltip saying why (`valueTitle`).
     // Blank before 9:45 ET, outside the session, or with no stored curve: today-so-far
     // over a FULL-day average reads ~0.8x at 10:00 for a 3x name, so the raw ratio is not
     // shown in its place.
     case 'rvol': {
-      const r = rvolForSymbol(volCurve, sym, q.volume, m.avg_vol_30d, now || new Date())
-      return { value: formatRvol(r) }
+      const r = rvolLive(volCurve, sym, q, m.avg_vol_30d, now || new Date())
+      return { value: formatRvolLive(r), valueTitle: r.approx ? rvolTooltip(r) : undefined }
     }
     case 'ipoDate': return { value: fmtIpo(m.ipo_date) }
     default:

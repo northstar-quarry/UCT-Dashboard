@@ -1016,6 +1016,51 @@ def forward_to_leader(method: str, path: str, body: bytes, authorization: str) -
         return 503, json.dumps({"detail": "bars-api leader unavailable: %s" % type(e).__name__}).encode()
 
 
+# ── the leader's side of a FOLLOWER-ONLY read (the mirror of `forward_to_leader`) ──────────────────────────────
+
+#: The header that marks a request the leader already handed on. A LEADER that receives it answers
+#: `FOLLOWER_MISS_STATUS` at once (the kernel gave the connection back to the leader), and the leader that
+#: forwarded tries again on a new connection; a FOLLOWER that receives it simply answers.
+FOLLOWER_HOP_HEADER = "X-Bars-Follower-Hop"
+FOLLOWER_MISS_STATUS = 421          # Misdirected Request: "not this process"
+FOLLOWER_FORWARD_TIMEOUT_S = 10.0
+
+
+def follower_hop_ok(value: Optional[str]) -> bool:
+    """True when `value` is a hop header this pod's leader set (its token), so an outside caller cannot make a
+    leader refuse its own request by sending the header."""
+    tok = leader_token()
+    return bool(value) and bool(tok) and secrets.compare_digest(str(value), tok)
+
+
+def forward_to_follower(method: str, path: str, authorization: str, *, port: Optional[int] = None,
+                        attempts: Optional[int] = None, opener: Callable = None,
+                        timeout_s: Optional[float] = None) -> tuple[int, bytes]:
+    """(status, body) of the same request answered by a FOLLOWER: the leader's GIL never runs it.
+
+    Followers have no port of their own: every process accepts on the ONE public socket, and the kernel picks
+    which. So the request goes back in through that socket on loopback, carrying `FOLLOWER_HOP_HEADER`; when
+    it lands on the leader again the leader answers `FOLLOWER_MISS_STATUS` and this tries again on a new
+    connection, up to `attempts` (default twice the process count). 503 when no follower answered."""
+    port = int(port or os.environ.get("PORT", "8080") or 8080)
+    n = int(attempts or max(4, 2 * workers()))
+    opener = opener or urllib.request.urlopen
+    last = (503, json.dumps({"detail": "no bars-api follower answered"}).encode())
+    for _ in range(n):
+        req = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), method=method, headers={
+            "Authorization": authorization or "", FOLLOWER_HOP_HEADER: leader_token(), "Connection": "close"})
+        try:
+            with opener(req, timeout=timeout_s or FOLLOWER_FORWARD_TIMEOUT_S) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == FOLLOWER_MISS_STATUS:
+                continue
+            return e.code, e.read()
+        except Exception as e:  # noqa: BLE001 - the socket is busy or a worker is restarting
+            last = (503, json.dumps({"detail": "bars-api follower unavailable: %s" % type(e).__name__}).encode())
+    return last
+
+
 def proxy_to_leader(path_qs: str, spent_s: float = 0.0, accept_encoding: str = "") -> tuple[int, list, bytes]:
     """A follower's bars request answered by the leader: (status, headers, body). It waits at most what is left of
     the edge's budget; an unreachable or slow leader answers 503 + Retry-After (the client re-polls, the edge
