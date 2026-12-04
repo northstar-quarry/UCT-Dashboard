@@ -224,3 +224,32 @@
   .legend::-webkit-scrollbar { display: none; }
   .legendItem { flex: none; }
 }
+
+/* ⭐ (owner 2026-12-04) the command center's one primary action: white, UCT Signature. */
+.addStudy {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
+  background: var(--text-bright); color: var(--bg-surface, #111214); font: 600 12.5px/1 var(--font-sans);
+  cursor: pointer; white-space: nowrap;
+}
+.addStudy:hover { background: color-mix(in srgb, var(--text-bright) 88%, transparent); }
+.addStudy:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; }
+.aboutWrap button > svg:last-child { display: none; }
+/* ⛔ (2026-12-04) The stats rail scrolls; it never sets the chart's height. Six series of stats were ~900px and
+   stretched the row, pushing the index pane and the navigator below the fold. */
+.stats { contain: size; }
+.aboutIcon { position: relative; display: inline-grid; place-items: center; }
+.aboutIcon[data-flag]::after {
+  content: ''; position: absolute; top: -2px; right: -3px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--text-bright); box-shadow: 0 0 0 2px var(--bg-surface, #111214);
+}
+.aboutEra { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 2px 0 4px; }
+/* ⭐ (owner 2026-12-04) Chart settings: Lines · Display · Tools side by side in one panel. */
+.menu.settingsMenu { width: min(760px, calc(100vw - 48px)); max-height: min(78vh, 640px); }
+.settingsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 14px; }
+.settingsCol { min-width: 0; }
+.settingsCol + .settingsCol { border-left: 1px solid var(--border); padding-left: 12px; }
+.settingsHead { padding: 4px 8px 6px; font: 600 12.5px/1.3 var(--font-sans); color: var(--text-bright); }
+@media (max-width: 900px) {
+  .settingsGrid { grid-template-columns: 1fr; }
+  .settingsCol + .settingsCol { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 6px; }
+}

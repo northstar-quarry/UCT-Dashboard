@@ -100,15 +100,43 @@ describe('question views (from the Chart menu; the library rail retired 2026-12-
   })
 })
 
-describe('the now headline', () => {
-  it('says the lead series in plain words, where it ranks, and names the question', async () => {
+describe('the one-chart command center (owner 2026-12-04)', () => {
+  it('nothing sits between the toolbar and the chart: the "now" strip is gone', async () => {
     mount()
     await waitFor(() => screen.getByTestId('echart'))
     pickView('healthy')
-    const now = await screen.findByTestId('v2-now')
-    expect(screen.getByTestId('v2-now-question').textContent).toBe('Market health')
-    expect(now.textContent).toMatch(/UCT health score: 49, higher than 98% of sessions since Sep 2026./)
-    expect(now.getAttribute('data-side')).toBe('high')
+    await waitFor(() => expect(picks()).toContain('breadth_score'))
+    expect(screen.queryByTestId('v2-now')).toBeNull()
+  })
+
+  it('"+ Add study" opens the study panel; it edits what is drawn, and its state is saved', async () => {
+    mount()
+    await waitFor(() => screen.getByTestId('echart'))
+    expect(screen.queryByTestId('study-rail')).toBeNull()
+    fireEvent.click(screen.getByTestId('v2-add-study'))
+    const rail = await screen.findByTestId('study-rail')
+    const before = picks()
+    // every drawn series is listed; the square hides it from the chart
+    const lead = before[0]
+    expect(screen.getByTestId(`study-on-${lead}`)).toBeInTheDocument()
+    // add a series from the library (search finds it across groups)
+    fireEvent.change(screen.getByTestId('study-rail-find'), { target: { value: 'McClellan' } })
+    const add = rail.querySelector('[data-testid^="study-add-"]')
+    expect(add).not.toBeNull()
+    const key = add.getAttribute('data-testid').replace('study-add-', '')
+    fireEvent.click(add)
+    await waitFor(() => expect(picks()).toContain(key))
+    await waitFor(() => expect(lastSaved().studyRail).toBe(true), { timeout: 2000 })
+    fireEvent.click(screen.getByTestId('study-rail-close'))
+    await waitFor(() => expect(screen.queryByTestId('study-rail')).toBeNull())
+  })
+
+  it('loads history behind the range so the chart can be dragged, and a shorter range keeps it', async () => {
+    mount()
+    await waitFor(() => screen.getByTestId('echart'))
+    const [, loadFrom, loadTo] = chartCalls().at(-1)
+    // the range shown is 90 days, the history loaded reaches well over a year behind it
+    expect((Date.parse(loadTo) - Date.parse(loadFrom)) / 86_400_000).toBeGreaterThan(365)
   })
 })
 

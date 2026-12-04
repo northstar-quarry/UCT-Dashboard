@@ -34,7 +34,7 @@ import { enterMemberDoor, HARNESS_DEF_ID } from './vendorHarness/ourSide'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition'
 import { hostLaneCostOf } from '../hostLaneCost'
 import {
-  setHostLaneWorkerFactory, resetHostLaneAsync, isHostLanePending, hostLaneStats, barsRevisionOf, HOST_CONTENT_MEMO,
+  setHostLaneWorkerFactory, resetHostLaneAsync, isHostLanePending, hostLaneStats, barsRevisionOf, hostLanePendingFor, HOST_CONTENT_MEMO,
 } from '../hostLaneAsync'
 import {
   learnCost, predictedMs, computesOnMain, resetHostLaneRoute, hostLaneCostMemorySize, __setHostLaneCostClockForTests,
@@ -634,5 +634,62 @@ describe('G. ⭐ a row shown again (the same rows, a new array) draws its values
     settled(def, rowsOf(0), paneCtx(CTX_D))                     // the oldest: forgotten, computed again
     expect(hostLaneStats().contentHits - at.contentHits).toBe(0)
     expect(hostLaneStats().mainComputed - at.mainComputed).toBe(1)
+  })
+})
+
+// ─── H. a hidden layer's chart computes its member documents off the main thread ────────────────────────────────────
+// ⚡ (2026-12-04, the owner's board: 45% of a hidden layer's preparation pass, the pass the next press landed on, was a
+// member document's values computed on the main thread for the row ahead) `ctx.hostOffMain` (StockChart: the chart is a
+// hidden layer) sends every host document to the worker, even one this tab measured cheap; `hostLanePendingFor` says the
+// pane still waits, which holds the layer's ready report (StockChart `_reportLayer`) until the values land.
+//   H1 cheap clock + hostOffMain: posted, not computed on the main thread, pending until drained, then the same bytes
+//   H2 CONTROL cheap clock without it: the main thread, nothing pending
+//   H3 through the binder: `sync({ hostOffMain: true })` leaves the pane's job in the worker (pending for its scope)
+// Mutation proof: the `ctx.hostOffMain === true` disjunct removed -> H1, H3 red.
+describe('H. a hidden layer computes its member documents in the worker', () => {
+  it('H1 cheap, but hidden: to the worker, pending until it lands, the same values', () => {
+    __setHostLaneCostClockForTests(CHEAP_CLOCK)
+    const def = doorDef(CHEAP)
+    registry.computeFor(def, barsOf(DAILY.slice(-601, -1)), undefined, paneCtx(CTX_D, 'h1'))   // measured cheap here
+    workers.drain()
+    const at = hostLaneStats()
+    const bars = barsOf(DAILY.slice(-600))
+    const first = registry.computeFor(def, bars, undefined, { ...paneCtx(CTX_D, 'h1'), hostOffMain: true })
+    expect(isHostLanePending(first), 'pending: in the worker').toBe(true)
+    expect(hostLaneStats().mainComputed - at.mainComputed, 'not on the main thread').toBe(0)
+    expect(hostLaneStats().posted - at.posted).toBe(1)
+    expect(hostLanePendingFor('route\u0001'), 'its pane waits').toBe(true)
+    workers.drain()
+    expect(hostLanePendingFor('route\u0001'), 'landed: nothing waits').toBe(false)
+    const again = registry.computeFor(def, bars, undefined, { ...paneCtx(CTX_D, 'h1'), hostOffMain: true })
+    expect(isHostLanePending(again)).toBe(false)
+    expect(firstDifference(registry.computeFor(def, barsOf(DAILY.slice(-600)), undefined, { ...CTX_D }), again)).toBeNull()
+  })
+
+  it('H2 control: cheap and shown, the main thread, nothing pending', () => {
+    __setHostLaneCostClockForTests(CHEAP_CLOCK)
+    const def = doorDef(CHEAP)
+    registry.computeFor(def, barsOf(DAILY.slice(-601, -1)), undefined, paneCtx(CTX_D, 'h2'))
+    workers.drain()
+    const at = hostLaneStats()
+    const out = registry.computeFor(def, barsOf(DAILY.slice(-600)), undefined, paneCtx(CTX_D, 'h2'))
+    expect(isHostLanePending(out)).toBe(false)
+    expect(hostLaneStats().mainComputed - at.mainComputed).toBe(1)
+    expect(hostLanePendingFor('route\u0001')).toBe(false)
+  })
+
+  it('H3 through the binder: a hidden layer’s sync leaves the job in the worker', () => {
+    __setHostLaneCostClockForTests(CHEAP_CLOCK)
+    const def = doorDef(CHEAP)
+    const fake = createFakeChart()
+    const binder = createBinder({ chart: fake.chart, LWC: fake.LWC, scope: 'hidden-rail' })
+    const ctx = { enabled: true, registry, bars: barsOf(DAILY.slice(-600)), adjustTime: (t) => t, plan: { fresh: true },
+      applyData: (series, data) => { if (series && data) series.setData(data) },
+      resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: { autoScale: true } }),
+      instances: [{ instanceId: 'pine:h3', defId: def.id, inputs: {}, hidden: false }], ...CTX_D }
+    binder.sync({ ...ctx, hostOffMain: true })
+    expect(hostLanePendingFor('hidden-rail\u0001'), 'the hidden layer’s document is in the worker').toBe(true)
+    workers.drain()
+    expect(hostLanePendingFor('hidden-rail\u0001')).toBe(false)
   })
 })
