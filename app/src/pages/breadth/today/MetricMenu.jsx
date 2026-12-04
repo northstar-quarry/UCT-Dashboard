@@ -4,7 +4,9 @@ import { registerShortcuts } from '../../command/shortcutRegistry'
 import { createPortal } from 'react-dom'
 import cm from '../../../components/chart/ChoiceMenu.module.css'
 import { MONITOR_UNIVERSES } from '../monitorUniverses'
-import { GROUPS, PANEL_CATALOG, metricInUniverse, universeShort } from './intradayPanels'
+import { GROUPS, PANEL_CATALOG, CUSTOM_GROUP, customCatalog, panelDef, metricInUniverse, universeShort } from './intradayPanels'
+import useCustomMetrics from './useCustomMetrics'
+import CustomMetricBuilder from './CustomMetricBuilder'
 import styles from './IntradayGrid.module.css'
 
 const Caret = () => (
@@ -113,7 +115,22 @@ export function PopList({ sections, value, onChange, ariaLabel, buttonLabel, but
   )
 }
 
-const metricSections = universe => GROUPS.map(g => ({
+/** The menu row that opens the custom-metric builder (owner 2026-12-04); never a panel id. */
+export const NEW_CUSTOM = '__custom_new__'
+
+// The member's own metrics first, with the way to make one; they read UCT's universe only.
+const customSection = universe => ({
+  label: CUSTOM_GROUP,
+  options: [
+    ...customCatalog().map(p => {
+      const allowed = metricInUniverse(p, universe)
+      return { value: p.id, label: p.label, disabled: !allowed, hint: allowed ? null : 'UCT only', title: p.about }
+    }),
+    { value: NEW_CUSTOM, label: '+ New metric…', title: 'Describe your own breadth metric in plain English' },
+  ],
+})
+
+const metricSections = universe => [customSection(universe), ...GROUPS.map(g => ({
   label: g,
   options: PANEL_CATALOG.filter(p => p.group === g).map(p => {
     const allowed = metricInUniverse(p, universe)
@@ -122,7 +139,7 @@ const metricSections = universe => GROUPS.map(g => ({
       title: allowed ? p.note : `${universeShort(universe)} does not publish this intraday — UCT only`,
     }
   }),
-}))
+}))]
 
 /**
  * The panel's metric picker: a quiet text button (calm cards) opening the catalog in sections —
@@ -131,11 +148,20 @@ const metricSections = universe => GROUPS.map(g => ({
  * ("+ Add chart").
  */
 export default function MetricMenu({ value, universe = 'uct', onChange, ariaLabel = 'Panel metric', trigger }) {
-  const cur = PANEL_CATALOG.find(p => p.id === value)
+  useCustomMetrics()                              // re-render when the member's custom metrics change
+  const [building, setBuilding] = useState(false)
+  const cur = value ? panelDef(value) : null
+  const pick = v => (v === NEW_CUSTOM ? setBuilding(true) : onChange?.(v))
   return (
-    <PopList sections={metricSections(universe)} value={value} onChange={onChange} ariaLabel={ariaLabel}
-             trigger={trigger} buttonClass={styles.quietBtn} buttonLabel={`${ariaLabel}: ${cur?.label ?? ''}`}
-             button={<><span className={styles.quietLabel}>{cur?.label ?? 'Choose a metric'}</span><Caret /></>} />
+    <>
+      <PopList sections={metricSections(universe)} value={value} onChange={pick} ariaLabel={ariaLabel}
+               trigger={trigger} buttonClass={styles.quietBtn} buttonLabel={`${ariaLabel}: ${cur?.label ?? ''}`}
+               button={<><span className={styles.quietLabel}>{cur?.label ?? 'Choose a metric'}</span><Caret /></>} />
+      {building && (
+        <CustomMetricBuilder onClose={() => setBuilding(false)}
+                             onCreated={key => { setBuilding(false); onChange?.(key) }} />
+      )}
+    </>
   )
 }
 

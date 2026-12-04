@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import IntradayPanel from './IntradayPanel'
 import MetricMenu from './MetricMenu'
 import LayoutMenu from './LayoutMenu'
-import { PANEL_BY_ID, MAX_PANELS, feedUniverse } from './intradayPanels'
+import { panelDef, MAX_PANELS, feedUniverse } from './intradayPanels'
 import styles from './IntradayGrid.module.css'
 
 const MIN_ROW = 170   // four rows on a laptop screen beside the rail (was 200)
@@ -100,7 +100,7 @@ export default function IntradayGrid({ session, api, feedsCtx, marketOpen = fals
         ) : panels.map(p => {
           const u = feedUniverse(p)
           return (
-            <IntradayPanel key={p.uid} panel={p} def={PANEL_BY_ID[p.id]} session={sessionFor(p)}
+            <IntradayPanel key={p.uid} panel={p} def={panelDef(p.id)} session={sessionFor(p)}
                            openEpoch={openEpoch} universe={p.universe ?? 'uct'} nowT={nowT}
                            emptyNote={u === 'uct' ? null : emptyNoteFor(u)} spyPath={session.path?.spy_close ?? null}
                            onChangeUniverse={id => api.changeUniverse(p.uid, id)}

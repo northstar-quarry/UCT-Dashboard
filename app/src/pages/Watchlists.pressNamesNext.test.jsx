@@ -24,7 +24,8 @@ const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
 const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
 const WITH_GAP = { order: ['flag', 'sym', 'price', 'vol', 'chg', 'gap'] }   // Gap %: a LIVE column of the library
 
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map() }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0 }))
+vi.mock('react-dom', async (orig) => { const m = await orig(); return { ...m, flushSync: (fn) => { hoisted.flushed += 1; return m.flushSync(fn) } } })
 
 vi.mock('../components/chart/neighborFrames', async (orig) => ({
   ...(await orig()),
@@ -179,6 +180,15 @@ describe('a press on a watchlist row', () => {
     expect(hoisted.named, 'not in the pointerdown task').toEqual([])
     await act(async () => { await sleep(5) })
     expect(hoisted.named).toEqual([['D0', 'D3']])
+  })
+
+  it('P7 (review of #3842) the press names its row inside flushSync: rendered in its own task, not left at default priority', async () => {
+    const view = await mount()
+    act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+    const before = hoisted.flushed
+    await act(async () => { await sleep(5) })
+    expect(hoisted.named).toEqual([['D0', 'D4']])
+    expect(hoisted.flushed - before, 'the naming ran in flushSync').toBeGreaterThan(0)
   })
 
   it('P6b a press whose click switched the charts before its task names nothing', async () => {
