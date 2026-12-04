@@ -83,3 +83,53 @@ describe('symbolsSetAside: never a separator, article or chart noun; a capitalis
     }
   })
 })
+
+// #3802 AUDIT-2 NO-GO on 6c919bd0c1: a real ticker that SPELLS a stop word (A, AN, OR, NOR, THE) typed in capitals and written by the
+// plan IS that ticker — set aside in list position, ASKED in separator position ("not ZQF OR ZQG"), never charted silently. A lowercase
+// stop word stays a separator / article. Without a plan (the deixis call site) a capitalised stop word is read as a ticker, as before.
+describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, is the plan\'s ticker', () => {
+  it.each([
+    ['chart ZQD and A but not A', ['ZQD', 'A'], ['A']],
+    ['chart ZQD and AN, but not AN', ['ZQD', 'AN'], ['AN']],
+    ['chart ZQD and OR but not OR', ['ZQD', 'OR'], ['OR']],
+    ['chart my list except A', ['ZQA', 'A'], ['A']],
+    ['everything except AN', ['ZQA', 'AN'], ['AN']],
+    ['not OR', ['ZQA', 'OR'], ['OR']],
+    ['chart ZQD and NOR but not NOR', ['ZQD', 'NOR'], ['NOR']],
+    ['chart ZQD and THE but not THE', ['ZQD', 'THE'], ['THE']],
+    ['chart ZQA but not ZQF or OR', ['ZQA', 'OR'], ['OR', 'ZQF']],
+  ])('%j (plan %j) sets %j aside and the gate drops it', (t, plan, want) => {
+    expect([...symbolsSetAside(t, plan)].sort()).toEqual(want)
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([])
+    expect(sx.dropped.sort()).toEqual(plan.filter(s => want.includes(s)).sort())
+  })
+  it.each([
+    ['chart OR and ZQD but not ZQF OR ZQG', ['OR', 'ZQD'], 'OR'],
+    ['chart NOR and ZQD but not ZQF NOR ZQG', ['NOR', 'ZQD'], 'NOR'],
+    ['chart AND and ZQD but not ZQF, ZQH, ZQJ AND ZQG', ['AND', 'ZQD'], 'AND'],
+  ])('%j (plan %j): a capitalised separator the plan writes is ambiguous — near, not aside, the gate ASKS', (t, plan, w) => {
+    expect([...symbolsSetAside(t, plan)]).not.toContain(w)
+    expect(near(t, plan)).toContain(w)
+    expect(excludedSymbolPlan(addCharts(plan), [t]).unread).toEqual([w])
+  })
+  it('a lowercase separator stays a separator whatever the plan writes: "not ZQF or ZQG" with OR in the plan charts OR', () => {
+    expect([...symbolsSetAside('chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD'])].sort()).toEqual(['ZQF', 'ZQG'])
+    expect(near('chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD'])).not.toContain('OR')
+    const sx = excludedSymbolPlan(addCharts(['OR', 'ZQD']), ['chart OR and ZQD but not ZQF or ZQG'])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
+  })
+  it('a capitalised stop word the plan does NOT write stays a separator / article: "NOT THE ZQA ONE", "NOT ZQF OR ZQG"', () => {
+    expect([...symbolsSetAside('NOT ZQF OR ZQG', ['ZQA'])].sort()).toEqual(['ZQF', 'ZQG'])
+    expect(near('NOT ZQF OR ZQG', ['ZQA'])).not.toContain('OR')
+    expect([...symbolsSetAside('NOT A', ['ZQA'])]).toEqual([])
+  })
+  it('a $-marked stop word is a ticker in any case: "not $or" (plan OR)', () => {
+    expect([...symbolsSetAside('chart ZQA but not $or', ['ZQA', 'OR'])]).toEqual(['OR'])
+  })
+  it('without a plan (the deixis call site) a capitalised stop word is a ticker, a lowercase one is not', () => {
+    expect(aside('not A')).toEqual(['A'])
+    expect(aside('not OR')).toEqual(['OR'])
+    expect(aside('not a')).toEqual([])
+  })
+})
