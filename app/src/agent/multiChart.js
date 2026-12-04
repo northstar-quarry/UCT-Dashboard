@@ -366,7 +366,13 @@ function screenGridOnly(ops, text, host, rail) {
   // change to the EXISTING board and be refused ("Adding widgets and changing existing ones…", hotfix 2026-11-03)
   const retile = ops.some(o => o.action === 'widget.arrange') || EQUAL_SIZE_WORDS.test(String(text || ''))
   if (!existing.length && !retile && fitsEmpty(host, symbols.length)) return { ops, corrected: false }
-  const fresh = !existing.length && wantsNew(text, symbols.length, charts.length)
+  // G4 (12-04): an add-only plan IS the model's reading — more charts — so the grid ADDS them beside the board's charts. The
+  // board's charts are reused only when the plan re-symbols them (`existing`) or the member's own words name the grid (a count
+  // or a grid shape: the GRID-REUSE ruling) and say nothing of new ones. Before, any additive wording but new / more / another
+  // / open ("include SPY and QQQ too") turned a correct add into a re-symbol of the member's chart, which the rail refused.
+  // The words NAME the grid: a count of charts, or a grid shape / layout (the readers the ruling already has). No text:
+  // RegExp#test reads "undefined" / "null", which names no grid.
+  const fresh = !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
   const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'
   return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true }
