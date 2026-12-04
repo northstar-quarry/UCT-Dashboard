@@ -35,7 +35,9 @@ import logging
 log = logging.getLogger(__name__)
 
 #: v1: the bar row + PIT fundamentals + RS ratings (2026-11-29). v2: this module's columns.
-ROW_VERSION = 2
+#: v3 (12-03): price levels and share counts converted to as-traded with the split ratio the right way up
+#: (asof_backfill.split_factor); v2 rows of every ticker that split later were off by the factor squared.
+ROW_VERSION = 3
 
 #: The helper a session pass ranks and then drops (not a screener column).
 ACCDIS_RATIO = "_accdis_ratio"

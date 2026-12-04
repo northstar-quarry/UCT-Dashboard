@@ -19,7 +19,9 @@ import { renderHook, act } from '@testing-library/react'
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
 const FS = vi.hoisted(() => ({ n: 0 }))
 vi.mock('react-dom', async (orig) => { const m = await orig(); return { ...m, flushSync: (fn) => { FS.n += 1; return m.flushSync(fn) } } })
-vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
+// the paint is a zero timer here: what waits for it runs in a later task, never in the caller's
+const AP = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { AP.n += 1; let w = true; const t = setTimeout(() => { w = false; fn() }, 0); return () => { const was = w; w = false; clearTimeout(t); return was } } }))
 const painted = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) => { painted.push(a) } }))
 const HC = vi.hoisted(() => ({ whole: false }))
@@ -87,6 +89,19 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     expect(h.result.current.front).toBe(1)
     expect(h.result.current.tfs[1]).toBe('60')
     expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ sym: 'AAA@60', why: 'flip', press: 'tf' })
+  })
+
+  it('I9 (2026-12-04) the preparation waits for the paint of the press (afterPaint), not a zero timer in front of it', async () => {
+    const h = await listed()
+    await idle()
+    const before = AP.n
+    act(() => { h.result.current.prepareTf('60') })
+    expect(AP.n - before, 'asked the paint').toBe(1)
+    expect(h.result.current.tfs).toEqual(['D', 'D'])
+    // a second press before the paint replaces the first: one preparation, for the last timeframe named
+    act(() => { h.result.current.prepareTf('5') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(h.result.current.tfs).toEqual(['D', '5'])
   })
 
   it('I8 (review of #3842) the preparation runs inside flushSync: rendered in its task, not left at default priority', async () => {

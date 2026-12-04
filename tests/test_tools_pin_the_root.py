@@ -374,6 +374,7 @@ EXEMPT_TOOLS: dict[str, str] = {
         "answers over HTTP and nothing else; its one api import, `api.services.intraday_gap_audit` "
         "(the expected-RTH-bucket authority, a pure calendar calculation), is function-local. It "
         "opens no database and writes no file. (Ruled 2026-11-19.)"),
+    "fmp_history_overlap_gate.py": ("A read-only PRODUCTION gate, run on the worker: it compares the REAL FMP history cache (DATA_DIR/fmp_hist) with the REAL SEC store (fundamentals_pit) for the screener history rebuild and prints counts/rates only. Sandboxing the data root would compare two empty sandboxes and prove nothing. It writes nothing. (Added 2026-12-04 with #3818.)"),
 }
 
 #: Named members, never a count: the walk must see these three PINNED tools and these three
