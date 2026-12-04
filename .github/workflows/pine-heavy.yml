@@ -109,6 +109,9 @@ on:
       - 'api/services/level_history.py'
       # D3-A (2026-12-02): the screener columns census files (test_screener_series.py, test_formula_data_reads_uct.py) read
       - 'api/services/screener_series.py'
+      # (2026-12-03, #3833) the named library sizes a longer restart from the running-value rule (`restart_for`), and
+      # census files (test_call_expansions_parity.py, test_converse_eval_runner.py, ...) import it
+      - 'api/services/named_indicators.py'
       - 'api/routers/bars.py'
       - 'tools/pine_test_census.py'
       - 'app/src/components/chart/builder/memberPane/**'

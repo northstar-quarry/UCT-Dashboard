@@ -25284,7 +25284,7 @@
      "label": "Critical period",
      "default": 10,
      "min": 2,
-     "max": 100,
+     "max": 109,
      "integer": true
     }
    ],
@@ -25844,7 +25844,7 @@
      ],
      "read": "2026-12-03",
      "says": "a1 = exp(-1.414 x 3.14159 / period); b1 = 2 x a1 x cos(1.414 x 180 / period degrees); c2 = b1; c3 = -a1 x a1; c1 = 1 - c2 - c3; Filt = c1 x (close + close one bar back) / 2 + c2 x Filt one bar back + c3 x Filt two bars back; Filt = close on the first bars. The paper's listing uses a 10-bar critical period.",
-     "note": "Ehlers' constants are kept: 3.14159 in a1, and his cosine in degrees is the same angle in radians, 1.414 x pi / period. c1 is written 1 - c2 + a1 x a1 (c3 is -a1 x a1). It is accum2, this bar's filter and the last one, restarted from the close 300 bars back on every bar where Ehlers starts at the first bars; the start fades as a1^300, about two millionths at the largest period offered: 100, the longest critical period whose filter forgets its start within that restart (the Laguerre gammas' rule)."
+     "note": "Ehlers' constants are kept: 3.14159 in a1, and his cosine in degrees is the same angle in radians, 1.414 x pi / period. c1 is written 1 - c2 + a1 x a1 (c3 is -a1 x a1). It is accum2, this bar's filter and the last one, restarted from the close 300 bars back on every bar where Ehlers starts at the first bars; the largest period it is offered at is 109, the longest whose filter forgets its start within that restart by the door's running-value rule (a ten-thousandth). A longer period, up to 203, is the same filter restarted further back: the smallest restart that settles for that period (named_indicators.LONG_RESTARTS), which the door writes itself; every shorter period keeps the 300."
     },
     "capture": null
    },
