@@ -395,3 +395,14 @@ def test_every_multi_dataset_guide_example_validates(fworld):
     for what, plan in guide.EXAMPLES:
         _norm, why = P.validate(plan)
         assert why is None, (what, why)
+
+
+def test_stats_split_lineage_carries_the_split_columns_source():
+    t = _outcomes()
+    none_src = ("fixture", "unauthorized")
+    t.columns[2] = {**t.columns[2], "source": none_src}
+    res = O.OPS["stats"].run({"t": t}, {"of": "ret", "split": {"s": "regime", "op": "gt", "v": 0}}, {})
+    assert none_src in res.table.sources
+    t.columns[2] = {k: v for k, v in t.columns[2].items() if k != "source"}
+    res = O.OPS["stats"].run({"t": t}, {"of": "ret", "split": {"s": "regime", "op": "gt", "v": 0}}, {})
+    assert O.UNKNOWN_LINEAGE in res.table.sources

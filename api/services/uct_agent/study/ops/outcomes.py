@@ -38,7 +38,7 @@ from typing import Optional
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import today as T
 from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
-                                              reads_nothing, register_op)
+                                              UNKNOWN_LINEAGE, reads_nothing, register_op)
 from api.services.uct_agent.study.ops import series_ops as SO
 
 MAX_IN_ROWS = 10000
@@ -205,14 +205,28 @@ def _backward(inputs: dict, a: dict, ctx: dict) -> Result:
 
 # ── stats ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
+#: stats.split's two groups (the `group` column), in order
+SPLIT_GROUPS = ("condition met", "condition not met")
+
+
+def _split_columns(a: dict) -> tuple:
+    from api.services.uct_agent.study import where as W
+    return W.columns_of(a.get("split")) if isinstance(a, dict) else ()
+
+
 def _of(a: dict) -> list:
     of = a.get("of")
     return [of] if isinstance(of, str) else list(of) if isinstance(of, list) else []
 
 
 def _stats_args(a: dict) -> Optional[str]:
-    if not set(a) <= {"of", "quantiles", "hit", "baseline"}:
-        return "stats takes of, quantiles, hit and baseline"
+    if not set(a) <= {"of", "quantiles", "hit", "baseline", "split"}:
+        return "stats takes of, quantiles, hit, baseline and split"
+    if "split" in a:
+        from api.services.uct_agent.study import where as W
+        why = W.check(a["split"])
+        if why:
+            return f"split: {why}"
     of = _of(a)
     if not of or len(of) > MAX_STATS_COLUMNS or not all(isinstance(k, str) and k for k in of) or len(set(of)) != len(of):
         return f"of names one to {MAX_STATS_COLUMNS} columns"
@@ -284,6 +298,18 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
             srcs.add(tuple(c["source"]))
     base = (t.meta.get("baseline_values") or {}) if a.get("baseline") else {}
     has_date = t.column("date") is not None
+    # SPLIT (multi-dataset research): each row grouped by a condition over ANOTHER column (e.g. a regime read from a
+    # second dataset at each event by values_at + join); an unknown condition is in neither group, and counted
+    split = a.get("split")
+    split_truth: dict = {}
+    if split is not None:
+        from api.services.uct_agent.study import where as W
+        for k in W.columns_of(split):
+            c = t.column(k)
+            if c is None:
+                raise OpRefused("unknown_column", f"the table has no column {k!r}", "refused", "rail")
+            srcs.add(tuple(c["source"]) if c.get("source") else UNKNOWN_LINEAGE)
+        split_truth = {id(r): W.evaluate(split, r) for r in t.rows}
     rows, unknown = [], {}
     for k in of:
         pairs = [(r.get("date") if has_date else None, r[k]) for r in t.rows if _num(r.get(k))]
@@ -293,6 +319,11 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
         if a.get("baseline") and k in base:
             rows.append({"column": k, "group": "baseline", **summarize([(None, v) for v in base[k]], qs, hit),
                          "unknown": None})
+        if split is not None:
+            for g, truth in ((SPLIT_GROUPS[0], True), (SPLIT_GROUPS[1], False)):
+                part = [r for r in t.rows if split_truth[id(r)] is truth]
+                gp = [(r.get("date") if has_date else None, r[k]) for r in part if _num(r.get(k))]
+                rows.append({"column": k, "group": g, **summarize(gp, qs, hit), "unknown": len(part) - len(gp)})
     qcols = [{"key": f"q{int(round(q * 100)):02d}", "type": "number"} for q in qs]
     cols = ([{"key": "column", "type": "text"}, {"key": "group", "type": "text"}, {"key": "n", "type": "count"},
              {"key": "mean", "type": "number"}, {"key": "median", "type": "number"}, {"key": "min", "type": "number"},
@@ -331,7 +362,17 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
                 counts["baseline_hit_rate"] = f"{b['hit_rate']:.1f}%"
         else:
             counts["baseline_note"] = "this table carries no baseline (only an event_study step keeps one)"
-    notes = [counts[k] for k in ("unknown_note", "baseline_note") if k in counts]
+    if split is not None:
+        for g, name in zip(SPLIT_GROUPS, ("split_met", "split_not_met")):
+            r = next(x for x in rows if x["column"] == of[0] and x["group"] == g)
+            counts[f"{name}_n"] = r["n"]
+            if r["n"]:
+                counts[f"{name}_median"] = D.fmt(r["median"], D.fmt_kind(c0), signed=True)
+        counts["split_unknown"] = sum(1 for v in split_truth.values() if v is None)
+        if counts["split_unknown"]:
+            counts["split_unknown_note"] = (f"{counts['split_unknown']} row(s) have no value for the split condition and "
+                                            "are in neither group")
+    notes = [counts[k] for k in ("unknown_note", "baseline_note", "split_unknown_note") if k in counts]
     meta = {k: v for k, v in t.meta.items() if k != "baseline_values"}
     meta["of_columns"] = {k: dict(t.column(k)) for k in of}         # display: each row's measure, label and format
     return Result(Table(type="table", columns=cols, rows=rows, sources=frozenset(srcs), meta=meta), counts=counts,
@@ -529,6 +570,6 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
 register_op(OpSpec("backward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _backward, _backward_args,
                    reads=reads_nothing))
 register_op(OpSpec("stats", {"t": ("table", "events", "series")}, "table", _stats, _stats_args,
-                   columns_used=lambda a: tuple(_of(a)), reads=reads_nothing, bound_inputs=("t",)))
+                   columns_used=lambda a: tuple(_of(a)) + _split_columns(a), reads=reads_nothing, bound_inputs=("t",)))
 register_op(OpSpec("event_study", {"s": (SERIES_REF1, "series"), "at": ("events",)}, "events", _event_study,
                    _es_args, reads=reads_nothing))
