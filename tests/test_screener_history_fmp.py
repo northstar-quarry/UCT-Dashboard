@@ -188,10 +188,14 @@ def test_s2_a_sec_gap_point_is_the_seam_too():
     assert all(p[0] < t for p in out["equity"][:-1]) and out["equity"][-1][3] == "gap"
 
 
-def test_s3_a_series_the_store_lacks_stops_at_the_sec_era():
-    out = F.splice({}, {"cash": [[F.SEC_ERA_START.timestamp() - 1, 1.0, "2011-09-30", "fmp"],
-                                 [F.SEC_ERA_START.timestamp() + 1, 2.0, "2011-12-31", "fmp"]]})
-    assert [p[1] for p in out["cash"]] == [1.0]
+def test_s3_a_series_the_store_lacks_takes_fmp_for_every_year():
+    pts = [[F.SEC_ERA_START.timestamp() - 1, 1.0, "2011-09-30", "fmp"],
+           [F.SEC_ERA_START.timestamp() + 1, 2.0, "2011-12-31", "fmp"]]
+    assert [p[1] for p in F.splice({}, {"cash": pts})["cash"]] == [1.0, 2.0]
+    # an explicit cutoff still bounds it; a series the store HAS still takes FMP only before its first point
+    assert [p[1] for p in F.splice({}, {"cash": pts}, cutoff=F.SEC_ERA_START.timestamp())["cash"]] == [1.0]
+    sec = [[F.SEC_ERA_START.timestamp(), 9.0, "2011-12-31", "sec"]]
+    assert [p[1] for p in F.splice({"cash": sec}, {"cash": pts})["cash"]] == [1.0, 9.0]
 
 
 # ── the backfill's read: kill switch + absent cache ─────────────────────────
@@ -249,15 +253,16 @@ def test_k3_with_a_cache_the_past_is_filled_and_sec_wins_after(store, monkeypatc
     assert m["revenue_ttm"][-1] == sec["revenue_ttm"][0]
     assert _at(m["revenue_ttm"], "2009-06-01") is not None             # 2009: FMP
     assert _at(m["revenue_ttm"], "2012-03-02") == 1.0                  # after the seam: the store
-    assert "cash" in m                                                # a series the store lacks: FMP to 2012
+    assert "cash" in m                                                # a series the store lacks: FMP, every year
 
 
-def test_k4_a_ticker_the_store_lacks_gets_fmp_before_the_sec_era(store, monkeypatch, tmp_path):
+def test_k4_a_ticker_the_store_lacks_gets_fmp_for_every_year(store, monkeypatch, tmp_path):
     base = _write_cache(tmp_path)
     (base / "GONE.json").write_text(json.dumps(_doc()), encoding="utf-8")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     out = asof_backfill._w_fund_metrics(["GONE"])
-    assert set(out) == {"GONE"} and all(p[0] < F.SEC_ERA_START.timestamp() for v in out["GONE"].values() for p in v)
+    assert set(out) == {"GONE"} and out["GONE"]
+    assert max(p[2] for v in out["GONE"].values() for p in v) == ENDS[-1]   # its whole FMP history, no era stop
 
 
 def test_k5_fund_columns_fill_a_2009_session(store, monkeypatch, tmp_path):

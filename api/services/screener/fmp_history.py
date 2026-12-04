@@ -30,7 +30,9 @@ PLACEHOLDER_LAG_DAYS of its period end is a placeholder, not a filing: it is kno
 
 ⛔ SEC STAYS AUTHORITATIVE. Per series, FMP points are used only STRICTLY BEFORE the store's first point of that
 series (a GAP point counts: the store said "unknown" there on purpose). A series the store does not have for a
-ticker (or a ticker it does not know) takes FMP only before SEC_ERA_START.
+ticker (or a ticker it does not know) takes FMP for EVERY year (owner 12-04: the 12-03 fidelity check found 791 of
+3,535 stocks with no SEC fundamentals at all and gross margin for 970 vs live 3,169 -- small US filers, ADRs and
+foreign filers whose 20-F/40-F carry no quarterly XBRL). Same timing rules; the restatement caveat below applies.
 
 ⚠️ RESTATEMENTS. FMP shows each period as LATEST restated, not as first reported: a pre-2010 value can carry a
 later restatement (look-ahead). The seam check bounds it per series (FMP vs the store's first value for the same
@@ -62,7 +64,7 @@ QUARTER_GAP_DAYS = (75, 125)      # fundamentals_pit.quarters.QUARTER_DAYS: cons
 YEAR_BACK_DAYS = (358, 372)       # metrics.prior_quarter_end / avg_level: the quarter one fiscal year back
 SEAM_MAX_OFF = 0.10               # FMP vs the store's first value for the same period: further off -> drop series
 FRACTION_FLOOR = 0.05             # a growth / margin / return is compared relative to max(|sec|, this)
-SEC_ERA_START = datetime.datetime(2012, 1, 1, tzinfo=ET)   # FMP-only series stop here (no SEC point to splice at)
+SEC_ERA_START = datetime.datetime(2012, 1, 1, tzinfo=ET)   # the old FMP-only stop (kept for callers passing a cutoff)
 METHOD = "fmp"
 GAP = "gap"
 
@@ -480,13 +482,14 @@ def for_ticker(doc: Optional[dict], sec_metrics: dict, sec_cik, want=None, recei
     return out
 
 
-def splice(sec_metrics: dict, fmp_series: dict, cutoff: float = SEC_ERA_START.timestamp()) -> dict:
+def splice(sec_metrics: dict, fmp_series: dict, cutoff: Optional[float] = None) -> dict:
     """Per series: FMP points STRICTLY BEFORE the store's first point of that series, then the store's points
-    unchanged. A series the store lacks takes FMP points before `cutoff` only. The store's dict is not mutated."""
+    unchanged. A series the store lacks takes every FMP point (before `cutoff` when one is given). The store's
+    dict is not mutated."""
     out = dict(sec_metrics or {})
     for s, pts in (fmp_series or {}).items():
         sec = out.get(s) or []
-        bound = float(sec[0][0]) if sec else cutoff
+        bound = float(sec[0][0]) if sec else (float("inf") if cutoff is None else cutoff)
         pre = [p for p in pts if float(p[0]) < bound]
         if pre and any(p[1] is not None for p in pre):
             out[s] = pre + list(sec)
