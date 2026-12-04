@@ -617,8 +617,10 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
 #: already holds that family's own declined phrase VERBATIM (case ignored), as an earlier "This does not:" line would.
 #: An honest reply ("I can't send you a text") gets the line too: a sentence said twice is accepted, silence under a
 #: false claim is not.
-_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, and as push or browser notifications, including on "
-                  "your phone, where they are on")
+#: (door follow-ups 2026-12-03) "including on your phone, where they are on" left WHAT is on unsaid: it is push, on each
+#: device the member turned it on for (`web_push.dispatch`)
+_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, as push or browser notifications, and on your phone "
+                  "where you have turned on push")
 #: (review of #3804, M2) a verb whose object is a thing, not an order to UCT ("the message in discord", "a post on X")
 _NOT_A_THING = r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)(?<!\bmy\s)(?<!\byour\s)(?<!\bour\s)"
 #: (re-review of #3804, M) an order named as ADVICE to the member ("tell me when to sell when it fires"), never as an
@@ -698,16 +700,34 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
     Appended, never cut; when the reply already ENDS with a "This does not: ..." line (a stand-in's, a script's), the
-    actions join it: one line."""
+    actions join it: one line. (door follow-ups 2026-12-03) That line may open a paragraph of its own (after a line
+    break) and may end without its full stop: it is still the one line, so the reply never carries two of them."""
     text = str(reply or "").strip()
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text
     at = text.lower().rfind("this does not:")
-    if at >= 0 and text.endswith(".") and not re.search(r"[.!?]\s", text[at:]) and (
-            at == 0 or re.match(r"[.!?]\s", text[at - 2:at])):
-        return text[:-1] + "; " + "; ".join(missing) + "."
-    return (text + " " if text else "") + f"This does not: {'; '.join(missing)}."
+    tail = text[at:] if at >= 0 else ""
+    opens = at == 0 or (at > 0 and (text[at - 1] == "\n" or re.match(r"[.!?]\s", text[at - 2:at])))
+    listed = re.match(r"this does not:[ \t]*(?:\n[ \t]*(?:[-*•]|\d+[.)])[^\n]*)+", tail, re.I) if at >= 0 else None
+    if listed and opens:
+        # the line is a list, one item a line (bullets or numbers, a paragraph after it or not): each action is one more
+        # item of it, written right after its last item
+        last = re.findall(r"\n([ \t]*)([-*•]|(\d+)([.)]))([ \t]*)", listed.group(0))[-1]
+        def item(n: int) -> str:
+            mark = f"{int(last[2]) + n}{last[3]}" if last[2] else last[1]
+            return f"\n{last[0]}{mark}{last[4] or ' '}"
+        end = at + listed.end()
+        return text[:end] + "".join(item(i + 1) + m for i, m in enumerate(missing)) + text[end:]
+    if (at >= 0 and opens and "\n" not in tail and not _SENTENCE_END.search(tail)
+            and (text.endswith(".") or text[-1].isalnum() or text.endswith(")"))):
+        return (text[:-1] if text.endswith(".") else text) + "; " + "; ".join(missing) + "."
+    # a reply laid out in lines gets the line on a line of its own
+    return (text + ("\n" if "\n" in text else " ") if text else "") + f"This does not: {'; '.join(missing)}."
+
+
+#: The end of a sentence inside a "This does not: ..." line: a stop and a space, never the stop of "e.g." / "i.e." / "vs."
+_SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)[.!?]\s", re.I)
 
 
 # ── T211 (live verify 2026-12-02): a quarter is never backed out of trailing twelve months ───────────────────────────

@@ -7259,6 +7259,50 @@ def mend_chart_symbol_reads(candidate: Any, chart: Any) -> Tuple[Any, int]:
     return (work, hits[0]) if hits[0] else (candidate, 0)
 
 
+#: ⭐⭐ (door follow-ups 2026-12-03) A CHECKED FILTER AT A LONGER PERIOD IS RESTARTED AS FAR BACK AS THAT PERIOD NEEDS.
+#: The checked Super Smoother's tree restarts 300 bars back, enough up to its entry's maximum (109). A build that copies
+#: that tree at a longer period the member asked for (up to 203: `named_indicators.LONG_RESTARTS`) would never forget
+#: its start inside 300 bars and is refused by the running-value rule. The door writes the smallest restart that settles
+#: for that period instead (`named_indicators.restart_to_write`), so the build is the same filter, checked as it then
+#: stands; every shorter period keeps the checked 300 and loses no more first bars. Only the checked tree's exact shape
+#: is touched, and only its restart.
+MEND_LONG_RESTART = "long-period-restart"
+
+
+def mend_long_restarts(candidate: Any) -> Tuple[Any, int]:
+    """``(answer, how many)``: every checked filter of `named_indicators.LONG_RESTARTS` written at a longer period with the
+    checked restart, written with the restart that period needs. The answer is returned unchanged (the same object)
+    when there is none."""
+    if not isinstance(candidate, Mapping):
+        return candidate, 0
+    rules = [(e, o) for eid, rule in named_indicators.LONG_RESTARTS.items()
+             for e in [named_indicators.entry(eid)] if e is not None
+             for o in e["outputs"] if o["key"] == rule["output"]]
+    hits = [0]
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, Mapping):
+            return node
+        out = {k: walk(v) for k, v in node.items()}
+        for e, o in rules:
+            restart = named_indicators.restart_to_write(out, e, o)
+            if restart is not None:
+                rule = named_indicators.LONG_RESTARTS[e["id"]]
+                at = out
+                for i in rule["at"][:-1]:
+                    at = at["args"][i]
+                at["args"] = list(at["args"])
+                at["args"][rule["at"][-1]] = {**at["args"][rule["at"][-1]], "value": restart}
+                hits[0] += 1
+                break
+        return out
+
+    work = walk(candidate)
+    return (work, hits[0]) if hits[0] else (candidate, 0)
+
+
 def _sym_spelling_hints(envelope: Any) -> List[str]:
     """⭐⭐ (2026-12-03, T177) For a schema refusal: the EXACT valid spelling of each ``sym`` read written with an ``@``
     pin the vocabulary does not serve, so the repair writes it rather than guessing again."""
@@ -8338,7 +8382,9 @@ def as_before_notes(used: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
 NAMED_RULE = ("a NAMED indicator: UCT builds it to ONE checked formula. For each output you build, copy "
               "its `tree` exactly. The only numbers that may differ are the ones in `numbers`, and only when "
               "the member gave their own (within min and max, the same number everywhere that parameter "
-              "appears). Use `placement` and each output's `label`. Never write your own version of it; if "
+              "appears). Use `placement` and each output's `label`. When the member asks for only some of its "
+              "lines, build only those, each with that output's own `key` and `label`, and say in `reply` which "
+              "lines are drawn. Never write your own version of it; if "
               "what the member asked cannot be this formula, emit no ops and say so in `note`")
 NAMED_UNCHECKED_RULE = ("in UCT's library but its formula is NOT CHECKED YET: you may discuss it, never "
                         "author with it")
@@ -8527,10 +8573,18 @@ def _named_term(e: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
                      "formula": named_indicators.formula_at(o["formula"], at), "tree": o["tree"]}
                     for o in e["outputs"]],
         "numbers": [{"name": p["label"], "in_the_formula": named_indicators.number_text(p["default"]),
-                     "min": p["min"], "max": p["max"], "whole_number": bool(p.get("integer"))}
+                     "min": p["min"], "max": named_indicators.param_max(e, p), "whole_number": bool(p.get("integer")),
+                     # (door follow-ups 2026-12-03) above the checked restart's reach UCT restarts it further back itself
+                     **({"above": LONG_RESTART_NOTE.format(max=named_indicators.number_text(p["max"]))}
+                        if named_indicators.param_max(e, p) != p["max"] else {})}
                     for p in e["params"]],
         "rule": NAMED_RULE,
     }
+
+
+#: What the assistant is told of a period above the checked restart's reach (`named_indicators.LONG_RESTARTS`).
+LONG_RESTART_NOTE = ("above {max}, copy the tree exactly with the member's number: the door writes the longer restart "
+                     "(how many bars back the running value starts) that number needs")
 
 
 def named_in(terms: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -9037,17 +9091,29 @@ def _alternative_problem(x: Mapping[str, Any], e: Mapping[str, Any], envelope: M
     existing = _view_trees(view)
     lines = _patch_output_lines(envelope, view)
     also = (f" UCT's checked formula for {e['variant']['of']} is accepted as well." if e.get("variant") else "")
-    if not (named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)   # as written, or as house
+    # (2026-12-03, door follow-ups) each reading carries its line's key and label: lines of one shape keyed for some of
+    # the entry's lines (the Alligator's jaw and teeth alone) are those lines (`named_indicators.ribbon_whole`)
+    # (review of #3833, B3) ...but only lines the member's words named (`lines_asked`, set by `understand_turn`)
+    asked = list(e.get("lines_asked") or ())
+    reads = [(r, (k, lab)) for k, lab, t in lines for r in named_readings(t)]
+    twins = [o["key"] for o in x["outputs"] if o["key"] in named_indicators.twin_keys(x)]
+    if not (named_indicators.held([r for r, _n in reads], x, inputs, [n for _r, n in reads], asked)   # as written, or as house
+            or named_indicators.held([r for t in trees for r in named_readings(t)], x, inputs)
             or named_indicators.held([r for t in existing for r in named_readings(t)], x, inputs)):
         numbers = ", ".join(f"{p['label']} {named_indicators.number_text(p['default'])} "
-                            f"({named_indicators.number_text(p['min'])} to {named_indicators.number_text(p['max'])})"
+                            f"({named_indicators.number_text(p['min'])} to "
+                            f"{named_indicators.number_text(named_indicators.param_max(e, p))})"
                             for p in e["params"])
         return (f"the member named {e['name']}, which UCT builds to ONE checked formula, and no formula in this "
                 f"patch holds it. Copy the `tree` given for it in uct_language_notes.matched_terms exactly "
                 f"({_named_formulas_said(e)}). Only these numbers may differ, and only to the member's own: {numbers}. "
                 "Add NOTHING the formula above does not hold: no extra `+ 0 * ...` warm-up term, no extra factor or "
                 "offset (the engine already leaves the warm-up blank). "
-                "If the member wants something this formula cannot be, emit no ops and say so in `note`." + also)
+                + (("The member asked for only its " + ", ".join(repr(k) for k in twins if k in asked) + " line(s): "
+                    "build only those, each keyed and labelled as that output. ") if twins and asked else
+                   ("The member named the whole indicator: build every one of its lines ("
+                    + ", ".join(repr(k) for k in twins) + "), each keyed and labelled as that output. ") if twins else "")
+                + "If the member wants something this formula cannot be, emit no ops and say so in `note`." + also)
 
     def holds(tree: Any, y: Mapping[str, Any]) -> bool:
         return any(named_indicators.output_in(r, y, o, inputs) is not None
@@ -9216,9 +9282,65 @@ def named_notes(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Dict
             continue
         said.setdefault(sentence(e, got), first_key[id(e)] if any(
             e2 is e and k2 != key and all(got.get(k) == v for k, v in got2.items()) for k2, e2, got2 in found) else key)
+    inputs = sorted(declared_inputs(envelope, view))
     for key, e, got in ribbons.values():
-        said.setdefault(sentence(e, got), key)
+        said.setdefault(_ribbon_sentence(e, got, sentence, _ribbon_drawn(e, envelope, view, inputs)), key)
     return [{"output": key, "text": text} for text, key in said.items()]
+
+
+def _lines_after_patch(envelope: Mapping[str, Any], view: Any) -> List[Tuple[Any, Any, Any]]:
+    """(key, label, tree) of every line of the definition AS IT STANDS AFTER this patch: the view's lines (none after a
+    `create`, which replaces the definition), with each op of the patch applied in order (add, a new tree, a removal, a
+    rename)."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    ops = [o for o in envelope.get("ops") or [] if isinstance(o, Mapping)]
+    rows: Dict[Any, List[Any]] = {}
+    for o in (d.get("outputs") if isinstance(d, Mapping) else None) or []:
+        if isinstance(o, Mapping) and isinstance(o.get("key"), str):
+            lab = o.get("label")
+            rows[o["key"]] = [lab.get("untrusted_text") if isinstance(lab, Mapping) else lab, o.get("tree")]
+    for op in ops:
+        kind = op.get("op")
+        if kind == "create":
+            rows = {k: [x.get("label"), x.get("tree")]
+                    for k, x in zip(_create_keys(op), op.get("outputs") or []) if isinstance(x, Mapping)}
+        elif kind == "add_output":
+            rows[op.get("key")] = [op.get("label"), op.get("tree")]
+        elif kind == "set_output_tree" and op.get("output") in rows:
+            rows[op["output"]][1] = op.get("tree")
+        elif kind == "remove_output":
+            rows.pop(op.get("output"), None)
+        elif kind == "rename_output" and op.get("output") in rows:
+            rows[op["output"]][0] = op.get("label")
+    return [(k, lab, tree) for k, (lab, tree) in rows.items()]
+
+
+def _ribbon_drawn(e: Mapping[str, Any], envelope: Mapping[str, Any], view: Any, inputs: Any) -> set:
+    """(review of #3833, B2) Which of the entry's lines of one shape the definition draws AFTER the patch, its view lines
+    counted with the patch's own: an edit of the jaw of a whole Alligator still draws all three."""
+    lines = _lines_after_patch(envelope, view)
+    reads = [next((r for r in named_readings(t) if named_indicators.twins_of(r, e, inputs) > 1), None)
+             if isinstance(t, Mapping) else None for _k, _l, t in lines]
+    bound = named_indicators.ribbon_lines(reads, e, inputs, [(k, lab) for k, lab, _t in lines])
+    return {b for b in bound if b}
+
+
+def _ribbon_sentence(e: Mapping[str, Any], got: Mapping[str, Any], sentence: Any, drawn_keys: Any = None) -> str:
+    """The one sentence for an entry's lines of one shape. ⭐⭐ (2026-12-03, door follow-ups) When only SOME of them are
+    drawn (the Alligator's jaw and teeth, asked for alone: `named_indicators.ribbon_whole`), it says which: a build of
+    part of a named indicator is never said as the whole of it. ``drawn_keys``: the lines the definition draws after the
+    patch (`_ribbon_drawn`), never the patch's lines alone."""
+    text = sentence(e, got)
+    lines = named_indicators.twin_keys(e)
+    drawn = [o for o in e["outputs"] if o["key"] in lines and o["key"] in (drawn_keys or ())]
+    if not drawn or len(drawn) >= len(lines):
+        return text
+    labels = [str(o.get("label") or o["key"]) for o in drawn]
+    which = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
+    clause = f" Only its {which} line{'' if len(drawn) == 1 else 's'} {'is' if len(drawn) == 1 else 'are'} drawn."
+    if len(text) + len(clause) > named_indicators.SENTENCE_MAX:
+        text = sentence(e, {})
+    return (text + clause)[:named_indicators.SENTENCE_MAX]
 
 
 def _named_outputs(envelope: Mapping[str, Any], view: Any, named: Any) -> List[Tuple[str, Dict[str, Any], Any]]:
@@ -13060,7 +13182,101 @@ def _lexicon_term_of(phrase: Any) -> Optional[str]:
     return rows[0].get("key") if rows else None
 
 
-def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
+# ── a line the member already named on the chart (2026-12-03, door follow-ups) ──────────────────────────────────────
+#: ⭐⭐ A NAME ALREADY ON THE CHART IS THE MEMBER'S OWN LINE, NOT AN UNKNOWN INDICATOR. A member who called a line "Swing
+#: Line" (or "Weekly Pivot") on an earlier turn and then asked "alert me when price crosses above Swing Line" was refused
+#: with no model call: the planner's Title-Case rule read the name as an indicator nobody here knows. The names on the
+#: chart (the indicator's own name and each output's label) are the member's; a phrase the planner would refuse that IS
+#: one of them is kept in the request (read by the planner as a neutral word, then written back) and handed to the
+#: model with `CHART_NAME_RULE`. Only a phrase the planner refused and the chart names WHOLE is kept: a library name is
+#: never refused there, so no checked formula is ever replaced by a member's line of the same name.
+CHART_NAME_RULE = ("the member's own name for a line already on this chart (the indicator's name or an output's "
+                   "label in the view): it means THAT line, so read its formula from the view's outputs and build on "
+                   "it (a cross over it is a cross over that formula); it is not another indicator to look up")
+#: The word a kept chart name is read as by the planner, before it is written back (lower case: never a Title-Case name).
+_CHART_NAME_STANDIN = "chartline{n}"
+
+
+def _plain_name(text: Any) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def chart_line_names(view: Any) -> Dict[str, str]:
+    """``{lower-cased name: the name as the chart spells it}`` of the indicator on the chart and of each of its outputs'
+    labels (an ``{"untrusted_text": ...}`` value is read as its text). Empty for an empty view."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    if not isinstance(d, Mapping):
+        return {}
+    said = [d.get("name")] + [o.get("label") for o in d.get("outputs") or [] if isinstance(o, Mapping)]
+    out: Dict[str, str] = {}
+    for s in said:
+        s = s.get("untrusted_text") if isinstance(s, Mapping) else s
+        if isinstance(s, str) and _plain_name(s):
+            out.setdefault(_plain_name(s), re.sub(r"\s+", " ", s).strip())
+    return out
+
+
+def _keep_chart_names(understanding: Dict[str, Any], plain: str, view: Any, **plan_args: Any
+                      ) -> Tuple[Dict[str, Any], List[str]]:
+    """The planner's reading of ``plain`` with every refused phrase that a name on the chart spells WHOLE kept as the
+    member's own line (`CHART_NAME_RULE`), and the names kept. Unchanged when no refused phrase is a chart name."""
+    own = chart_line_names(view)
+    refused = [n.get("phrase") for n in understanding.get("not_understood") or []
+               if isinstance(n, Mapping) and isinstance(n.get("phrase"), str)]
+    mine = [p for p in refused if _chart_key(p) in own]
+    if not own or not mine:
+        return understanding, []
+    masked, kept = plain, []
+    for i, phrase in enumerate(dict.fromkeys(mine)):
+        stand_in = _CHART_NAME_STANDIN.format(n=i + 1)
+        # (review of #3833, B1) ONLY where the phrase stands WHOLE: never the "Swing Line" inside "Swing Line Pro"
+        spans = [m.span() for m in re.finditer(rf"(?<!\w){re.escape(phrase)}(?!\w)", masked)
+                 if _stands_whole(masked, *m.span())]
+        for a, b in reversed(spans):
+            masked = masked[:a] + stand_in + masked[b:]
+        if spans:
+            kept.append((stand_in, phrase))
+    if not kept:
+        return understanding, []
+    again = dc.plan(masked, dc.INDICATOR_KIND, **plan_args)
+
+    def back(text: Any) -> Any:
+        if not isinstance(text, str):
+            return text
+        for stand_in, phrase in kept:
+            text = text.replace(stand_in, phrase)
+        return text
+
+    again["understood"] = back(str(again.get("understood") or ""))
+    again["not_understood"] = [{**n, "phrase": back(n.get("phrase")), "clause": back(n.get("clause"))}
+                               if isinstance(n, Mapping) else n for n in again.get("not_understood") or []]
+    # (review of #3833, B1) FAIL CLOSED: every refused phrase that is no chart name is still refused, else nothing changes
+    still = [n.get("phrase") for n in again["not_understood"] if isinstance(n, Mapping)]
+    left = [p for p in refused if p not in {phrase for _s, phrase in kept}]
+    if any(still.count(p) < left.count(p) for p in set(left)):
+        return understanding, []
+    return again, [own[_chart_key(phrase)] for _s, phrase in kept]
+
+
+def _chart_key(phrase: Any) -> str:
+    """A phrase as a chart name is looked up: lower case, one space, and a trailing possessive taken off ("Swing Line's
+    average" names "Swing Line")."""
+    return re.sub(r"['’]s$", "", _plain_name(phrase))
+
+
+def _stands_whole(text: str, a: int, b: int) -> bool:
+    """Does ``text[a:b]`` stand on its own, not as part of a longer Title-Case name? A capitalised word right after it
+    ("Swing Line Pro") or right before it ("New Swing Line", unless that word opens the sentence) makes it part of one."""
+    if re.match(r"[ \t]+[A-Z]", text[b:]):
+        return False
+    before = re.search(r"(\S+)[ \t]+$", text[:a])
+    if before is None or not before.group(1)[:1].isupper():
+        return True
+    head = text[:before.start(1)]
+    return not head.strip() or bool(re.search(r"[.!?]\s*$", head))
+
+
+def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any]:
     """The deterministic half of a turn, before any model call: the pre-flight, the
     member's own names, and the planner. ⭐ PURE (no model, no clock, no network),
     which is why ``tests/test_plain_english_chart_door.py`` can drive real trader
@@ -13110,6 +13326,9 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,
                             name_refusal=UNKNOWN_NAME_REASON) if plain.strip() else \
         {"understood": "", "not_understood": [], "unavailable": [], "concepts": []}
+    # ⭐⭐ (2026-12-03, door follow-ups) a name the chart already gives one of the member's lines is that line
+    understanding, chart_names = _keep_chart_names(understanding, plain, view, lexicon=CHART_LEXICON, strict_names=True,
+                                                   name_refusal=UNKNOWN_NAME_REASON)
     not_understood = understanding["not_understood"]
     # ⭐ 2026-11-22 -- AN UNKNOWN NAME THAT IS ANOTHER PUBLISHER'S OWN NUMBER ("Zacks Rank", "IBD's Composite Rating") is
     # told so FIRST: it is theirs and is not available here. The usual sentence invites the member to describe the
@@ -13209,6 +13428,10 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
         discussed = discussed + [{"phrase": u["wrote"], "gate": NAMED_UNCHECKED_GATE,
                                   "reason": named_indicators.way_forward(u["entry"])} for u in unchecked]
 
+    # (review of #3833, B3) the lines of a named indicator the member's words ask for by name (the Alligator's jaw and
+    # teeth): only those may be built alone (`named_indicators.ribbon_whole`); a whole name asks for every line
+    named = [{**e, "lines_asked": named_indicators.lines_named_in(message, e)}
+             if named_indicators.lines_named_in(message, e) else e for e in named]
     notes = _language_notes(understanding)
     if lengths_read:
         notes["lengths_not_a_name"] = [{"wrote": r["wrote"], "rule": LENGTHS_NOT_A_NAME_RULE} for r in lengths_read]
@@ -13243,6 +13466,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
                                 for r in index_reads]
     if member_names:
         notes["member_names"] = [{"name": n, "rule": MEMBER_NAME_RULE} for n in member_names]
+    if chart_names:
+        notes["chart_names"] = [{"name": n, "rule": CHART_NAME_RULE} for n in chart_names]
     return {"refusal": None, "request_text": request_text, "notes": notes,
             "advisory": advisory, "other_sym": other_sym, "discussed": discussed,
             "terse_question": conversation_preflight.is_terse_question(message),
@@ -14133,7 +14358,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         message, term_defaults = trader_terms.apply_defaults(message, trader_terms.found(message), MAX_MESSAGE_CHARS)
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
-    understood_turn = understand_turn(message, chart)
+    understood_turn = understand_turn(message, chart, view)
     try:                                           # the record's own reading: it never costs a turn
         refused_as_names = refused_names((understood_turn["refusal"] or understood_turn).get("not_understood"))
         trace["unknown_name"] = asked_names(message, refused_as_names)
@@ -14406,6 +14631,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
         candidate, first_offset = mend_first_after_event(candidate)              # the first X after E, with its offset (T149)
         candidate, pinned_here = mend_chart_symbol_reads(candidate, chart)     # <read>@<this chart's symbol> is <read> (T177)
+        candidate, restarted = mend_long_restarts(candidate)       # a checked filter at a longer period, restarted further back
         try:
             candidate, mended = mend(candidate, view)
         except _Refused as inlined:                # the inlined form is over its cap: answered by name, nothing built
@@ -14429,6 +14655,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_FIRST_AFTER_EVENT]
         if pinned_here:
             mended = list(mended) + [MEND_CHART_SYMBOL_READ]
+        if restarted:
+            mended = list(mended) + [MEND_LONG_RESTART]
         if replied:
             mended = list(mended) + [MEND_EMPTY_REPLY]
         if unheld_choices:
