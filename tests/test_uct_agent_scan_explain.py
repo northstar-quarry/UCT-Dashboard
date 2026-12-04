@@ -275,8 +275,9 @@ def test_a_ranked_screen_needs_every_ranked_value_and_its_top_n_is_said_not_gues
     r_ok = next(c for c in ok["conditions"] if c["kind"] == "rank")
     r_blank = next(c for c in blank["conditions"] if c["kind"] == "rank")
     assert r_ok["result"] == "pass" and r_blank["result"] == "fail"
-    assert ok["top_n"] == 3 and ok["top_n_checked"] is False
-    assert blank["verdict"] == "out"
+    # SC-4 Q4 (was `top_n_checked is False` in SC-3): a stock passing every condition is now placed in the ranked order
+    assert ok["top_n"] == 3 and ok["top_n_checked"] is True and ok["rank_place"] == 1
+    assert blank["verdict"] == "out" and blank["top_n_checked"] is False and blank["rank_place"] is None
 
 
 def test_a_stock_the_screener_does_not_hold_says_so_and_decides_nothing(snap, armed):
