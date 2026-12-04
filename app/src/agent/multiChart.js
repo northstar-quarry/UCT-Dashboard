@@ -254,9 +254,10 @@ export function gridChoiceFor(ops, text, host) {
   if (a.replace === true || a.replace === 'charts') return null
   if (explicitGridIntent(text) || isWorkspaceRequest(text)) return null
   const syms0 = (a.symbols || []).map(s => String(s || '').toUpperCase())
-  // grid-2 (12-04): a grid that REUSES the board's charts, asked with an ADD and a count / shape ("add 4 charts for …"), gets the
-  // instant reader's own question (addAsk) — ADD NEVER REPLACES — never a silent re-symbol of the member's charts
-  return (!a.new_charts && ADD_VERB.test(text) && !REPLACE_INTENT.test(text) ? addAsk(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, host, text, gridChartCount(host, 0)) : null)
+  // grid-2 (12-04): an ADD said with a count / shape ("add 4 charts for …") gets the instant reader's own question (addAsk) —
+  // ADD NEVER REPLACES + GRID-REUSE — whichever grid the plan chose (the words, not the plan, make it ambiguous; a replace word
+  // already returned above), never a silent re-symbol of the member's charts
+  return (ADD_VERB.test(text) ? addAsk(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, host, text, gridChartCount(host, 0)) : null)
     || gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
 }
 const wantsNew = (text, n, onBoard) => asksNew(text) || n < onBoard

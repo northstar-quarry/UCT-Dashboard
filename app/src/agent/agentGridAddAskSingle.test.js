@@ -60,6 +60,24 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
       })
     }
   }
+  it('the model chose NEW charts for the same words ("add 4 charts for …") → still the same question: the words are what is ambiguous', () => {
+    const b = FULL()
+    const plan = [{ ...reuseGrid(T4)[0], args: { ...reuseGrid(T4)[0].args, new_charts: true } }]
+    const q = modelAsk(b, 'add 4 charts for SPY QQQ IWM DIA', plan)
+    expect(q?.kind).toBe('ask')
+    expect(q.choices).toEqual(instant.choices)
+  })
+  it('a grid SHAPE said with the add ("add a 2x2 of …") → asked the same way', () => {
+    const q = modelAsk(FULL(), 'add a 2x2 of SPY QQQ IWM DIA', addCharts(T4))
+    expect(q?.kind).toBe('ask')
+    expect(q.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
+  })
+  it('an EMPTY board ("add 4 charts for …") → no question: there is nothing to replace', () => {
+    expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
+  })
+  it('"add 4 NEW charts for …" → no question: the member said new', () => {
+    expect(modelAsk(FULL(), 'add 4 new charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
+  })
   // the GRID-REUSE ruling without an add word stays the grid (no question); an add with no count stays a plain add
   it('"make 4 charts for SPY QQQ IWM DIA" (no add word) → no question: the grid reuses the chart', () => {
     const b = FULL()
@@ -99,6 +117,28 @@ describe('2 · ONE chart added to a full board is re-tiled beside the board\'s c
       })
     }
   }
+  it('the re-tile moves / resizes chart CELLS only: custom chart settings (indicators, compare, type) and a non-chart widget are untouched; Undo is exact', async () => {
+    const custom = { chartType: 'line', comparisonSymbols: [{ sym: 'SPY', enabled: true, color: '#f59e0b', scaleMode: 'same' }], compareHideBase: false,
+      indicatorInstances: [{ id: 'i1', defId: 'movingAverage', inputs: { period: 21, maType: 'EMA' }, visible: true }] }
+    const b = makeBoard([
+      { id: 'c1', type: 'chart', x: 0, y: 0, w: 18, h: 20, color: 'N', opts: { settings: custom, tf: 'W' } },
+      { id: 'wl', type: 'watchlist', x: 18, y: 0, w: 6, h: 20, color: 'A', opts: { listId: 'mine', sort: 'chg' } }], { 'N:c1': 'NVDA' })
+    const before = JSON.stringify(b.state.widgets)
+    const opts0 = JSON.stringify(b.state.widgets.map(w => [w.id, w.opts]))
+    const wl0 = JSON.stringify(b.state.widgets.find(w => w.id === 'wl'))
+    const r = screenChartGrid(addCharts(['AMD']), 'add a chart with AMD', b.host)
+    expect(r.corrected).toBe(true)
+    const env = await prepareOps(r.ops)
+    const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), r.ops, env, CTX)
+    expect(p.ok, JSON.stringify(p.errors || p.lines)).toBe(true)
+    const res = await commitPlan(b.host, p, { env })
+    expect(res.ok).toBe(true)
+    expect(JSON.stringify(b.state.widgets.filter(w => w.id === 'c1' || w.id === 'wl').map(w => [w.id, w.opts]))).toBe(opts0)
+    expect(JSON.stringify(b.state.widgets.find(w => w.id === 'wl'))).toBe(wl0)
+    expect(syms(b)).toEqual(['AMD', 'NVDA'])
+    expect((await undoEntry(b.host, res.undo)).ok).toBe(true)
+    expect(JSON.stringify(b.state.widgets)).toBe(before)
+  })
   it('a single add that FITS the empty space is left as planned (nothing re-tiled)', () => {
     const b = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N' }], { 'N:c1': 'NVDA' })
     expect(screenChartGrid(addCharts(['AMD']), 'add a chart with AMD', b.host).corrected).toBe(false)
