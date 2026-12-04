@@ -204,6 +204,14 @@ def test_CONTROL_a_member_who_gives_their_own_number_for_the_term_gets_theirs():
 def test_CONTROL_a_term_from_any_other_source_is_not_held_by_this_rule():
     pocket = built(call("sma", S("close"), N(10)), name="Pocket pivots")
     assert refused_by(dc.check_house_rules, pocket, "mark pocket pivots") is None
+    # (review of #3851, FR-10) the source decides, never only the absence of constants: no term outside the published
+    # ones has a rule's constants today, so the pocket pivot above cannot tell a missing source check from a kept one.
+    # The same rule's constants under another source are not held; under its published source they are.
+    sma10 = call("sma", S("close"), N(10))
+    published = trader_terms.term("trend_template")
+    other = {**published, "source": {**(published.get("source") or {}), "kind": "checked_library"}}
+    assert trader_terms.dropped_numbers(other, [sma10]) == []
+    assert trader_terms.dropped_numbers(published, [sma10]) != []
 
 
 # ── T237: no change is shown silent, and a read says where its history begins ─

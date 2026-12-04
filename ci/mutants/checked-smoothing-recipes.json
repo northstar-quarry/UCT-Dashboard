@@ -168,8 +168,8 @@
    "id": "VR-14",
    "mutant": "a line found inside before one at the root: the Gator's lower line said with the upper's settings",
    "file": "api/services/definition_conversation.py",
-   "from": "                (g for find in (named_indicators.output_at, named_indicators.output_in) for r in named_readings(tree)\n",
-   "to": "                (g for find in (named_indicators.output_in, named_indicators.output_at) for r in named_readings(tree)\n",
+   "from": "                (g for find in (named_indicators.output_at, named_indicators.output_in) for r in named_readings(tree, on_tf)\n",
+   "to": "                (g for find in (named_indicators.output_in, named_indicators.output_at) for r in named_readings(tree, on_tf)\n",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"R3_the_checked_gators_lower_line\"",
    "expectRed": "test_R3_the_checked_gators_lower_line_is_said_with_teeth_and_lips"
   }

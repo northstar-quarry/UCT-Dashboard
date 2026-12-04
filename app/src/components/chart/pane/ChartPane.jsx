@@ -431,12 +431,14 @@ function ChartPane({
       ? String(miRec.display_symbol || miRec.symbol) : sym)
   const breadthLikeName = isBreadth ? breadthRec.name
     : (_miPrefix && _miDisplay.startsWith(_miPrefix) ? _miDisplay.slice(_miPrefix.length) : _miDisplay)
-  // A CURRENCY PAIR (BTCUSD; dark behind the server switch CRYPTO_BARS_ENABLED). `pair` is null
-  // for every other symbol (no request is sent for one), while the switch is off, and for a
-  // member it does not admit: then nothing below changes. For an admitted pair the chart is
-  // daily / weekly / monthly only (the server carries no intraday for a pair), takes no live
-  // ticks (the price stream carries stocks), shows no stock-session switch, and the header
-  // carries the pair's price with its source and that source's own time for it.
+  // A CURRENCY PAIR (BTCUSD, ETHUSD ... every USD pair FMP lists; dark behind the server switch
+  // CRYPTO_BARS_ENABLED). `pair` is null for every other symbol (no request is sent for one), while
+  // the switch is off, and for a member it does not admit: then nothing below changes. For an
+  // admitted pair the chart takes every timeframe (since 2026-12-04 the server serves 1-60 minute
+  // bars around the clock), shows every hour (no regular-session clip, no extended-hours shading:
+  // a pair has no session), takes no live ticks (the price stream carries stocks; its bars refresh
+  // by the bars poll), shows no stock-session switch, and the header carries the pair's price with
+  // its source and that source's own time for it.
   const pair = useCryptoPair(sym)
   const isPair = !!pair
   const pairQuote = useCryptoQuote(sym, isPair && !compact && !mini)
@@ -448,7 +450,7 @@ function ChartPane({
   const breadthTf = DWM.includes(tf) ? tf : 'D'
   // The timeframe the CHART actually draws -- one value for StockChart, the drawing/period
   // tools and the region's accessible name, so the name can never drift from the chart.
-  const effectiveTf = (isBreadthLike || isEcon || isPair) ? breadthTf : (themeIdx.isIndex ? indexTf : tf)
+  const effectiveTf = (isBreadthLike || isEcon) ? breadthTf : (themeIdx.isIndex ? indexTf : tf)
   const synthDailyOnly = themeIdx.isIndex || isBreadthLike || isEcon   // no live feed, D/W/M only
   // A theme index has no live-price feed (it's a synthetic pseudo-ticker), so
   // its header $/% change is the last bar's close vs the prior bar's close.
@@ -744,7 +746,7 @@ function ChartPane({
   // A breadth symbol has no intraday basis, so lock its TF bar to D/W/M (no overflow
   // escape to intraday) exactly like a host-supplied tfCodes lock. An explicit host
   // tfCodes still wins.
-  const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon || isPair) ? DWM : null)
+  const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon) ? DWM : null)
   // The /charts integrated header is ONE row at every width (owner 11-14).
   const oneRowMode = !!slots?.identityDragClass && !mini && showTfBar
   // Header size (owner 12-01): on the board the header is drawn zoomed by the chart's scale text size
@@ -1651,7 +1653,7 @@ function ChartPane({
   const tfBarEl = showTfBar ? (
     <ChartTfBar
       rootRef={tfBarRef}
-      tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
+      tf={(isBreadthLike || isEcon) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
       onTfIntent={onTfChange ? onTfIntent : null}
@@ -1772,8 +1774,8 @@ function ChartPane({
           sourceNote={isPair ? {
             text: pairView.kind === 'price'
               ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairView.source}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
-              : `${pair.source || 'FMP'} daily bars`,
-            title: `${pairSourceLine(pairView)}. Daily, weekly and monthly bars only, with a bar for every day of the week. The price is read again every 30 seconds.`,
+              : `${pair.source || 'FMP'} bars`,
+            title: `${pairSourceLine(pairView)}. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 30 seconds.`,
           } : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
@@ -1869,11 +1871,15 @@ function ChartPane({
             watermarkBrandMark: true,   // UCT compass mark, not a company-logo lookup
           } : {})}
           {...(isPair ? {
-            // CURRENCY PAIR: /api/bars serves its daily bars (one for every day of the week),
-            // so no barsOverride. No live ticks and no today-seed (both follow the stock
-            // session), and only the D/W/M warm-up (`breadthSeries`: daily-only series).
+            // CURRENCY PAIR: /api/bars serves its bars on every timeframe (one daily bar for every
+            // day of the week; intraday around the clock), so no barsOverride. No live ticks and
+            // no today-seed (both follow the stock session), only the D/W/M warm-up
+            // (`breadthSeries`), every hour shown (`forceExtendedHours`) and no pre/post-market
+            // shading (`roundTheClock`): a pair has no session.
             liveUpdates: false,
             breadthSeries: true,
+            forceExtendedHours: true,
+            roundTheClock: true,
             watermarkName: pair.name,
           } : {})}
           {...(isEcon ? {
