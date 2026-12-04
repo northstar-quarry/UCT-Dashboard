@@ -294,7 +294,7 @@ describe('the chrome sampler measures in the frame, not inside the commit', () =
     const src = readFileSync(join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
     const start = src.indexOf('const revealRangeBar = (rb) =>')
     // the chrome loop's line, with or without the board keep-alive's pause gate (#2901)
-    const loopAt = src.slice(start).search(/const loop = createAdaptiveFrameLoop\(\{ tick(, gate: boardLoopGate\(boardVisibilityRef\.current\))? \}\)/)
+    const loopAt = src.slice(start).search(/const loop = createAdaptiveFrameLoop\(\{ tick(, gate: boardLoopGate\(boardVisibilityRef\.current\)(, prepare: true)?)? \}\)/)
     expect(loopAt, 'the chrome loop line after revealRangeBar').toBeGreaterThan(0)
     const end = start + loopAt
     const body = src.slice(start, end)

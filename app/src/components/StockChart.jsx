@@ -4490,6 +4490,12 @@ function StockChartBody({
   const boardVisibility = useContext(BoardVisibilityContext)
   const boardVisibilityRef = useRef(boardVisibility)
   boardVisibilityRef.current = boardVisibility
+  // (review of #3339, F1) every adaptive frame loop of this chart, so a COMMIT can tell them their hidden placement is stale:
+  // a chart prepared on a hidden layer may change what it places without a wake (pane heights by applyOptions, a series
+  // swapped while hidden); the flip then measures again in its first frame instead of trusting an old position
+  const frameLoopsRef = useRef(null)
+  if (!frameLoopsRef.current) frameLoopsRef.current = new Set()
+  useLayoutEffect(() => { for (const l of frameLoopsRef.current) { try { l.invalidate() } catch { /* stopped */ } } })
   // ⛔⛔ Heavy locals are read through `__heavy` by every closure below (StockChart.closureChains.test.jsx):
   // a closure that captured them kept them on this render's context, and chained renders kept them all.
   // Render-time code (memo factories, the body) reads `__heavy.x`; code that runs after a commit (handlers,
@@ -16216,7 +16222,10 @@ function StockChartBody({
       }
       return String(px)
     }
-    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
+    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current), prepare: true })
+    frameLoopsRef.current.add(loop)
+    const _stop = loop.stop
+    loop.stop = () => { frameLoopsRef.current.delete(loop); _stop() }
     loop.start()
     const wake = () => loop.wake()
     const s = candleSeriesRef.current
@@ -16317,7 +16326,10 @@ function StockChartBody({
       el.style.lineHeight = `${style.height}px`
       return key
     }
-    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
+    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current), prepare: true })
+    frameLoopsRef.current.add(loop)
+    const _stop = loop.stop
+    loop.stop = () => { frameLoopsRef.current.delete(loop); _stop() }
     loop.start()
     const wake = () => loop.wake()
     const chart = chartRef.current
@@ -19595,7 +19607,10 @@ function StockChartBody({
       }
       return settled ? sig : null
     }
-    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
+    const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current), prepare: true })
+    frameLoopsRef.current.add(loop)
+    const _stop = loop.stop
+    loop.stop = () => { frameLoopsRef.current.delete(loop); _stop() }
     // ⚡ (2026-11-27, the board switch) THE FIRST PASS RUNS IN THE NEXT FRAME, before it paints, not here. This effect
     // runs inside the mount's commit: a pass here forced the freshly committed board's style and layout mid-task
     // (`container.clientHeight`, 4.6 ms in a trace), and its wrapper writes made the next effect's read restyle the
