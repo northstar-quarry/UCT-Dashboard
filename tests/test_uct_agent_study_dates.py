@@ -458,3 +458,63 @@ def test_as_of_a_year_is_not_read_as_a_bound():
     from api.services.uct_agent import date_bounds as D
     assert D.stated_in("what did breadth look like as of 2020") == []
     assert D.plan_problem(incident_plan(), "what did breadth look like as of 2020") is None
+
+
+# ── AUDIT-2 mutant pins (E2 / E5 / E4 / B1 / B2) ───────────────────────────────────────────────────────────────
+
+def test_a_series_step_is_shown_and_stored_inside_the_dates_but_measured_whole(world):
+    """E2 (exec stores / shows the series uncut) and E5 (run() returns the internal, uncut tables): a SERIES step whose
+    series runs past BOTH edges is cut for the member and the store, while a later step still measures the whole
+    series (a 200-session look-back from the first in-window event reaches before `from`)."""
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "metric", "in": {"t": SPY_CLOSE}, "args": {"name": "c2", "expr": "close * 1"}},
+        {"id": "n2", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
+        {"id": "n3", "op": "backward", "in": {"s": "$n1", "at": "$n2"}, "args": {"horizons": [{"sessions": 200}]}}],
+        "show": {"tables": ["$n1", "$n3"], "summary": "tables.v1"}, "dates": {"from": "2015-06", "to": "2016"}}
+    _n, res = _run(plan, turn="t-e2e5")
+    assert _status(res) == {"n1": ("ok", None), "n2": ("ok", None), "n3": ("ok", None)}, _status(res)
+    shown = [r["date"] for r in res["tables"]["n1"].rows]
+    assert shown and shown[0] >= "2015-06-01" and shown[-1] <= "2016-12-31"
+    stored = STORE.get(7, res["nodes"][0]["handle"]["ref"])
+    assert [r["date"] for r in stored.rows] == shown
+    assert res["nodes"][0]["handle"]["rowCount"] == len(shown)
+    # the later step measured the WHOLE series: 2015-08-24's 200-session start is before 2015-06-01
+    rows = {r["date"]: r for r in res["tables"]["n3"].rows}
+    assert list(rows) == ["2015-08-24"] and rows["2015-08-24"]["c2.back_200s"] is not None
+    assert res["nodes"][2]["counts"]["n"] == 1
+
+
+def test_dates_that_resolve_empty_refuse_every_step(world):
+    """E4: a relative start after an absolute end passes plan.check (it can't be resolved without today) and resolves
+    empty; every step is refused with `empty_dates`, nothing runs."""
+    plan = incident_plan({"from": "-1M", "to": "2020"})
+    norm, why = P.validate(plan)
+    assert why is None, why
+    res = X.run(norm, user_id=7, turn_id="t-e4")
+    assert [(n["status"], n.get("code")) for n in res["nodes"]] == [("refused", "empty_dates")] * 3
+    assert res["tables"] == {}
+
+
+def test_a_row_exactly_on_either_edge_is_inside_the_dates(world):
+    """B1: both edges are inclusive. An event exactly on `to` is reported (never outside_dates), and one exactly on
+    `from` is kept."""
+    _n, res = _run(incident_plan({"from": "2015-08-24", "to": "2020-03-09"}), turn="t-b1")
+    assert all(v == ("ok", None) for v in _status(res).values()), _status(res)
+    dates = [r["date"] for r in res["tables"]["n1"].rows]
+    assert dates == ["2015-08-24", "2018-02-05", "2020-03-09"]
+    from api.services.uct_agent.study import bounds as B
+    b = {"from": "2015-08-24", "to": "2020-03-09"}
+    assert B.inside("2015-08-24", b) and B.inside("2020-03-09", b)
+    assert not B.inside("2015-08-21", b) and not B.inside("2020-03-10", b)
+
+
+def test_relative_dates_resolve_against_the_latest_session_and_after_before_shift_a_day():
+    """B2: with a fixed anchor (NOW is Wednesday 2026-11-25 after the close, so the latest completed session is that
+    day), {"from": "-1Y"} is the anchor minus one calendar year, {"after": "-1Y"} the day after it, and
+    {"before": "-1Y"} the day before it."""
+    from api.services.uct_agent.study import bounds as B
+    from tests.test_uct_agent_study_series import NOW
+    assert B.resolve({"from": "-1Y"}, now=NOW) == {"from": "2025-11-25", "to": None}
+    assert B.resolve({"after": "-1Y"}, now=NOW) == {"from": "2025-11-26", "to": None}
+    assert B.resolve({"to": "-1Y"}, now=NOW) == {"from": None, "to": "2025-11-25"}
+    assert B.resolve({"before": "-1Y"}, now=NOW) == {"from": None, "to": "2025-11-24"}
