@@ -4,7 +4,12 @@
  * press's own task (useDoubleBuffer's urgent typed path) and the click that follows flips to it.
  *   P1 a left mouse press on another row names it the next symbol of the symbol the charts show
  *   P2 a press on the row already shown, a touch press and a right press name nothing
- * Mutation proof: the row's onPointerDown removed -> P1 red; its button/pointerType guard removed -> P2 red.
+ *   P3 (2026-12-04) the name is withdrawn once the charts leave the centre it was named from (the flip to it, or any
+ *      other symbol): a stale name took the hidden layer to an old row in a click's own frame
+ *   P4 ...not while the charts still show the centre (the press's click has not landed): only a change of symbol withdraws
+ *   P5 ...and never a name someone else published since (a typed search renamed the centre)
+ * Mutation proof: the row's onPointerDown removed -> P1 red; its button/pointerType guard removed -> P2 red; the withdrawal
+ * effect removed -> P3 red; its still-standing check removed -> P5 red.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -17,11 +22,16 @@ const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
 const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
 const WITH_GAP = { order: ['flag', 'sym', 'price', 'vol', 'chg', 'gap'] }   // Gap %: a LIVE column of the library
 
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [] }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map() }))
 
 vi.mock('../components/chart/neighborFrames', async (orig) => ({
   ...(await orig()),
-  publishTypedNext: (c, t) => { hoisted.named.push([c, t]) },
+  publishTypedNext: (c, t) => {
+    hoisted.named.push([c, t])
+    const k = String(c || '').toUpperCase()
+    if (t) hoisted.typed.set(k, String(t).toUpperCase()); else hoisted.typed.delete(k)
+  },
+  typedNextFor: (c) => hoisted.typed.get(String(c || '').toUpperCase()) ?? null,
 }))
 
 vi.mock('../components/mobile/RowSpark', () => ({
@@ -108,6 +118,7 @@ describe('a press on a watchlist row', () => {
   beforeEach(() => {
     hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
     hoisted.named = []
+    hoisted.typed = new Map()
     // jsdom without PointerEvent: React reads pointerType/button off the native event
     if (typeof window.PointerEvent !== 'function') {
       vi.stubGlobal('PointerEvent', class extends MouseEvent {
@@ -122,8 +133,37 @@ describe('a press on a watchlist row', () => {
     await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
     await act(async () => { await sleep(30) })
     hoisted.named.length = 0
+    view.store = store
     return view
   }
+
+  it('P3 the name is withdrawn once the charts leave the centre it was named from', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { view.store.set('D3') })     // the click flipped to it
+    expect(hoisted.named).toEqual([['D0', 'D3'], ['D0', null]])
+    hoisted.named.length = 0
+    await act(async () => { pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { view.store.set('D8') })     // the charts went elsewhere (an arrow, another list)
+    expect(hoisted.named).toEqual([['D3', 'D5'], ['D3', null]])
+  })
+
+  it('P4 not while the charts still show the centre', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(30) })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.typed.get('D0')).toBe('D3')
+  })
+
+  it('P5 never a name someone else published since', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    hoisted.typed.set('D0', 'ZZZ')                      // a typed search named the centre's next since
+    await act(async () => { view.store.set('D3') })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.typed.get('D0')).toBe('ZZZ')
+  })
 
   it('P1 a left mouse press on another row names it the next symbol of the symbol the charts show', async () => {
     const view = await mount()

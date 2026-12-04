@@ -223,3 +223,24 @@ def test_a_worker_sees_what_another_worker_wrote():
     w._save(s["date"], {"cp": "1130", "label": "11:30", "at": 1.0, "sig": "", "brief": dict(GOOD, source="claude")})
     out = w.current(s, client=FakeClient(), clock=lambda: 2.0, may_write=False)
     assert out["source"] == "claude" and [h["label"] for h in out["history"]] == ["11:30"]
+
+
+class _Down:
+    """The writer is unavailable (2026-12-03, found live: the API key ran out of credit)."""
+    messages = None
+
+    def __init__(self):
+        self.messages = self
+
+    def create(self, **kw):
+        raise RuntimeError("credit balance is too low")
+
+
+def test_a_checkpoint_the_template_covered_is_retried_once_the_writer_is_back():
+    s = dict(_narrow(), as_of="11:40 AM")
+    first = w.current(s, client=_Down(), clock=lambda: 0.0)
+    assert first["source"] == "template"
+    soon = w.current(s, client=FakeClient(GOOD), clock=lambda: w.FALLBACK_RETRY_S - 1.0)
+    assert soon["source"] == "template"                    # not hammered: the retry waits its interval
+    later = w.current(s, client=FakeClient(GOOD), clock=lambda: w.FALLBACK_RETRY_S + 1.0)
+    assert later["source"] == "claude" and len(later["history"]) == 1    # the same checkpoint, now Claude's
