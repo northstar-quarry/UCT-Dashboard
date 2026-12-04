@@ -415,7 +415,9 @@ PAIR_HANDOFF_STATUS = 501
 def _pair_is_webs(ticker) -> bool:
     try:
         from api import crypto_bars
-        return crypto_bars.is_pair(ticker)
+        # every served pair, and (while this tier holds no pair list) any pair-shaped symbol
+        # that is not a site ticker: web then serves it, as a pair or by its own stock path
+        return crypto_bars.handoff_candidate(ticker)
     except Exception:                             # noqa: BLE001 - never between a stock and its bars
         return False
 

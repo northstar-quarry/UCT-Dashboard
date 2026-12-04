@@ -2,8 +2,9 @@
 //   * a stock asks nothing about pairs and is drawn as ever: its timeframe, the session switch,
 //     the market clock, the stock day change;
 //   * BTCUSD with the switch off (404) is drawn exactly like any other symbol;
-//   * BTCUSD the server admits: the chart is handed the daily timeframe for an intraday one (and
-//     W or M as asked), no live ticks, the daily-only warm-up and the pair's name; the stock
+//   * BTCUSD the server admits: the chart keeps the timeframe asked, intraday included (since
+//     2026-12-04 the server serves 1-60 minute bars around the clock), every hour shown and no
+//     pre/post-market shading, no live ticks, the daily-only warm-up and the pair's name; the stock
 //     session switch and the market clock are gone; no company lookup is made for it; the header
 //     shows the price with the SOURCE and that source's own time, and never says "live";
 //   * a compact pane does not read the quote at all.
@@ -56,6 +57,16 @@ const draw = (props) => render(
 const chart = () => stockChartSpy.mock.calls.at(-1)[0]
 const sessionSwitch = () => screen.queryByRole('button', { name: 'Regular Hours' })
 
+test('a non-pair shaped like one (SOLUSD the server does not list) is drawn like any other symbol', async () => {
+  routes['/api/crypto/pairs?symbol=SOLUSD'] = { source: 'FMP', pairs: [] }
+  draw({ sym: 'SOLUSD' })
+  await waitFor(() => expect(crypto()).toEqual(['/api/crypto/pairs?symbol=SOLUSD']))
+  await new Promise((r) => setTimeout(r, 30))
+  expect(chart().tf).toBe('60')
+  expect(chart().forceExtendedHours).toBeUndefined()
+  expect(sessionSwitch()).not.toBeNull()
+})
+
 test('a stock asks nothing about pairs and keeps its timeframe, session switch and clock', async () => {
   draw({ sym: 'NVDA' })
   await new Promise((r) => setTimeout(r, 30))
@@ -78,11 +89,11 @@ test('the fund BTC is a stock here', async () => {
 })
 
 test('BTCUSD with the switch off is drawn like any other symbol, and the quote is never read', async () => {
-  routes['/api/crypto/pairs'] = 404
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = 404
   draw({ sym: 'BTCUSD' })
-  await waitFor(() => expect(crypto()).toEqual(['/api/crypto/pairs']))
+  await waitFor(() => expect(crypto()).toEqual(['/api/crypto/pairs?symbol=BTCUSD']))
   await new Promise((r) => setTimeout(r, 30))
-  expect(crypto()).toEqual(['/api/crypto/pairs'])
+  expect(crypto()).toEqual(['/api/crypto/pairs?symbol=BTCUSD'])
   expect(chart().tf).toBe('60')
   expect(chart().breadthSeries).toBeUndefined()
   expect(chart().liveUpdates).not.toBe(false)
@@ -92,24 +103,25 @@ test('BTCUSD with the switch off is drawn like any other symbol, and the quote i
   expect(metaSpy).toHaveBeenCalledWith('BTCUSD')
 })
 
-test('an admitted pair: daily bars for an intraday pane, no live ticks, no stock session, no clock', async () => {
-  routes['/api/crypto/pairs'] = PAIRS
+test('an admitted pair: its intraday pane stays intraday, round the clock, no live ticks, no stock session, no clock', async () => {
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD' })
   await waitFor(() => expect(chart().breadthSeries).toBe(true))
-  expect(chart().tf).toBe('D')
+  expect(chart().tf).toBe('60')
+  expect(chart().forceExtendedHours).toBe(true)          // every hour of the day is drawn
+  expect(chart().roundTheClock).toBe(true)               // and none of it is shaded as pre/post market
   expect(chart().liveUpdates).toBe(false)
   expect(chart().watermarkName).toBe('Bitcoin')
   expect(chart().barsOverride).toBeUndefined()            // /api/bars serves it; nothing is handed in
   expect(sessionSwitch()).toBeNull()
   expect(screen.queryByTestId('market-clock')).toBeNull()
   expect(screen.queryByTestId('stock-day-gain')).toBeNull()
-  expect(screen.queryByTestId('tf-menu')).toBeNull()      // the intraday menu is not offered
   expect(metaSpy.mock.calls.at(-1)).toEqual([null])       // no company lookup for a pair
 })
 
 test('an admitted pair on a weekly pane is weekly', async () => {
-  routes['/api/crypto/pairs'] = PAIRS
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD', tf: 'W' })
   await waitFor(() => expect(chart().breadthSeries).toBe(true))
@@ -117,34 +129,34 @@ test('an admitted pair on a weekly pane is weekly', async () => {
 })
 
 test('the header shows the price with its source and the source\'s own time, and never says live', async () => {
-  routes['/api/crypto/pairs'] = PAIRS
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD' })
   const note = await screen.findByTestId('chart-source-note')
   await waitFor(() => expect(note.textContent).toBe('41,234.50 +1.20% · FMP, Nov 14, 7:00 AM ET'))
-  expect(note.getAttribute('title')).toBe('Source: FMP, price as of Nov 14, 7:00 AM ET. Daily, weekly and monthly bars only, with a bar for every day of the week. The price is read again every 30 seconds.')
+  expect(note.getAttribute('title')).toBe('Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 30 seconds.')
   expect(`${note.textContent} ${note.getAttribute('title')}`).not.toMatch(/\blive\b|real.?time|streaming/i)
   expect(note.getAttribute('style') || '').not.toMatch(/color|#[0-9a-f]{3}/i)
 })
 
 test('before a price arrives, and when none does, the header names the source and draws no number', async () => {
-  routes['/api/crypto/pairs'] = PAIRS
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = { symbol: 'BTCUSD', source: 'FMP', state: 'failed', price: null }
   draw({ sym: 'BTCUSD' })
   const note = await screen.findByTestId('chart-source-note')
   await waitFor(() => expect(crypto()).toContain('/api/crypto/quote/BTCUSD'))
   await new Promise((r) => setTimeout(r, 30))
-  expect(note.textContent).toBe('FMP daily bars')
+  expect(note.textContent).toBe('FMP bars')
   expect(note.getAttribute('title')).toContain('Source: FMP.')
 })
 
 test('a compact pane is still a pair chart but does not read the quote', async () => {
-  routes['/api/crypto/pairs'] = PAIRS
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD', density: 'compact' })
   await waitFor(() => expect(chart().breadthSeries).toBe(true))
   await new Promise((r) => setTimeout(r, 30))
-  expect(chart().tf).toBe('D')
+  expect(chart().tf).toBe('60')
   expect(chart().liveUpdates).toBe(false)
-  expect(crypto()).toEqual(['/api/crypto/pairs'])
+  expect(crypto()).toEqual(['/api/crypto/pairs?symbol=BTCUSD'])
 })
