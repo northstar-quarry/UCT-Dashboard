@@ -32,16 +32,11 @@ INPUTS = [{"key": "entry", "label": "Entry", "default": 0}, {"key": "stop", "lab
 RISK = call("abs", op("-", S("entry"), S("stop")))
 
 
-def _calc(cells, extra_outputs=(), **extra):
+def _calc(cells, extra_outputs=()):
     return env(0, [
         {"op": "create", "name": "Position Size", "placement": "price", "inputs": INPUTS,
          "outputs": [{"key": "risk", "tree": RISK, "hidden": True}, *extra_outputs]},
-        {"op": "set_table", "position": "top_right", "cells": cells}], **extra)
-
-
-#: (round 6) a change is never shown without a reply: the door writes one from the ops when the model gives none, and
-#: that reply cannot say why the member must type their own figures -- so the repaired answer says it, as a model does
-SAID = "A position size table. I can't read your account, so enter your entry, stop and risk in the settings."
+        {"op": "set_table", "position": "top_right", "cells": cells}])
 
 
 TO_A_SETTING = [{"row": 0, "col": 0, "text": "Entry"}, {"row": 0, "col": 1, "output": "entry"},
@@ -66,12 +61,17 @@ def test_a_cell_pointing_at_a_setting_is_refused_with_the_way_out(conv):
 
 
 def test_the_repair_is_accepted_and_the_member_gets_the_calculator(conv, clean_env, model):
-    client = model([emits(_calc(TO_A_SETTING)), emits(_calc(REPAIRED, [ENTRY_OUTPUT], reply=SAID))])
+    client = model([emits(_calc(TO_A_SETTING)), emits(_calc(REPAIRED, [ENTRY_OUTPUT]))])
     r = conv.converse("a position size calculator table", user_id="u1", view=empty_view(0))
     assert r["ok"] is True and r["attempts"] == 2 and len(client.calls) == 2
     assert r["usage"]["repair_gate"] == GATE
     told = str(client.calls[1]["messages"][-1]["content"][0]["content"])
     assert "hidden output" in told and "entry" in told           # the model is told how to fix it
+    # (round 6, re-review of #3887) the repaired answer carries NO reply: the door writes one, and it says the true fact
+    # the member-figure guard asks for (a figure only the member has), so the calculator ships on this call
+    said = r["reply"]
+    assert "entry" in said.lower() and "indicator's settings" in said and any(
+        w in said for w in ("can't", "cannot")), said
 
 
 def test_a_cell_pointing_at_nothing_names_the_outputs_there_are(conv):

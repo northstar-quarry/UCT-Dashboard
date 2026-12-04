@@ -100,6 +100,15 @@
       "to": "",
       "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_DOOR_T042\"",
       "expectRed": "test_THE_DOOR_T042"
+    },
+    {
+      "id": "R6-12",
+      "mutant": "the door's reply never says a figure only the member has must be entered by them",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if theirs:\n            said.append(f\"UCT can't read ",
+      "to": "        if False:\n            said.append(f\"UCT can't read ",
+      "rail": "python -m pytest tests/test_converse_table_cells.py -q -p no:cacheprovider -k \"test_the_repair_is_accepted_and_the_member_gets_the_calculator\"",
+      "expectRed": "test_the_repair_is_accepted_and_the_member_gets_the_calculator"
     }
   ]
 }

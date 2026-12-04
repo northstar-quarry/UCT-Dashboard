@@ -7757,6 +7757,11 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
                            if lines else "") + ".")
         if changed:
             said.append(f"Changed {changed} part{'s' if changed > 1 else ''} of the indicator.")
+        # (round 6) a figure only the member has, said as the guard wants it said (`_SAYS_IT_CANNOT`): a fact of the build
+        theirs = sorted({k for _o, k in member_filled_outputs(candidate)})
+        if theirs:
+            said.append(f"UCT can't read {', '.join(f'“{k}”' for k in theirs)} for you, so enter "
+                        f"{'it' if len(theirs) == 1 else 'them'} in the indicator's settings.")
         # (re-review of 2026-12-02, L3) said only when every line drawn has an assumption of its own
         shown = {str(r.get("key")) for o in ops if o.get("op") == "create"
                  for r in o.get("outputs") or [] if isinstance(r, Mapping) and r.get("key") and not r.get("hidden")}
