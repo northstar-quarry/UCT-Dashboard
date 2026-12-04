@@ -8548,7 +8548,7 @@ async def lifespan(app: FastAPI):
             logging.getLogger(__name__).info(
                 "[startup] breadth-live intraday sampler scheduled (weekdays 9-16 ET, 1/min)")
 
-            # ⭐ (2026-12-04, owner: breadth that moves like a ticker) the live TIP: every 5 s in the regular
+            # ⭐ (2026-12-04, owner: breadth that moves like a ticker) the live TIP: every 2 s (owner 2026-12-04, was 5 s) in the regular
             # session, breadth off the shared whole-market snapshot the scanners already pull (no extra vendor
             # call; ~3 ms compute), published for every worker. Its own job, so a slow minute sample never
             # holds it up. Also records the session's first point at ~9:30:05. Off with BREADTH_TIP_ENABLED=0.
@@ -8561,12 +8561,12 @@ async def lifespan(app: FastAPI):
 
             _scheduler.add_job(
                 _breadth_tip_tick,
-                trigger=CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*", second="*/5",
+                trigger=CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*", second="*/2",
                                     timezone=_ET),
                 id="breadth_live_tip", max_instances=1,
-                coalesce=True, misfire_grace_time=4, replace_existing=True)
+                coalesce=True, misfire_grace_time=1, replace_existing=True)
             logging.getLogger(__name__).info(
-                "[startup] breadth live tip scheduled (weekdays 9:30-16:00 ET, every 5 s)")
+                "[startup] breadth live tip scheduled (weekdays 9:30-16:00 ET, every 2 s)")
 
             # ⭐ (2026-12-03) the Breadth summary writes on a CLOCK, in its own job (never on the sampler's
             # minute): each checkpoint (open, 10:00, 11:30, 1:00, 2:30) and the close once the day's row lands.

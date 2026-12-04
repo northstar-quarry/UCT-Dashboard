@@ -101,18 +101,53 @@ LATER_ALERT_RULE = (
     "colours, marks or shades as it was. A condition the member adds to an existing signal without asking for an "
     "alert still narrows that signal (add_clause on it).")
 
+#: (T242, round 6) a stop that restarts on an event is re-seeded on it; say which value a max or a min keeps
+STOP_RESTART_RULE = (
+    "A STOP THAT RESTARTS ON AN EVENT IS RE-SEEDED ON IT. When the member asks for a stop that starts again or resets "
+    "on an event (a new breakout), on that event's bar the stop becomes the event's own value (the close less the ATR "
+    "multiple), even when that is LOWER than the running stop. Keeping the higher of the two is a ratchet, not a "
+    "restart. Say which value a max or a min keeps, as built: max(stop, new) keeps the HIGHER one (for a long stop the "
+    "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
+    "of\" for a long stop.")
+
+#: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
+UNCOLOURED_STATE_RULE = (
+    "A STATE THE MEMBER ASKS TO LEAVE UNCOLOURED STAYS UNCOLOURED. \"Leave X uncoloured\", \"no colour when ...\", "
+    "\"plain otherwise\" is binding: that state gets no fill, paint, background or bar colour, not even a second colour "
+    "said in the reply. Colour only the states the member names (a one-colour paint or fill, the other bars "
+    "unpainted; a paint or fill that must be given a colour for the plain state gets transparent), never a two-colour "
+    "fill or paint that colours the state asked to be left plain. A LINE OR HISTOGRAM keeps its own default colour in "
+    "the plain state, never transparent: \"green above zero, leave it uncoloured below\" keeps the bars below zero "
+    "drawn in the default colour.")
+
+#: (T042, round 6) the formula lane's own way to sum from a pivot: `pivotlow` is written on the pivot bar itself
+ANCHORED_SUM_FORMULA = (
+    "IN A FORMULA, A LINE FROM A PIVOT SUMS FROM THE PIVOT BAR. pivotlow(low, L, R) (and pivothigh) is written on the "
+    "pivot bar itself, known only once the R bars after it exist, so vwapAnchor(p, !na(pivotlow(low, L, R)), volume) "
+    "already sums from the most recent pivot bar. For the k-th most recent pivot (k = 0 the newest, 1 the one before, "
+    "2 the one before that), with c = !na(pivotlow(low, L, R)) and p = (high + low + close) / 3: "
+    "(cum(p * volume) - valuewhenOccurrence(c, offset 1 of cum(p * volume), k)) / (cum(volume) - "
+    "valuewhenOccurrence(c, offset 1 of cum(volume), k)). Build ONE output per anchor the member asks for (\"the last "
+    "3 swing lows\" is k = 0, 1 and 2), never fewer, and never a condition that cannot be true (barssince(x, n) < 0). "
+    "Say in `reply` that each line is summed from its swing low and drawn back to that low once it is known, R bars "
+    "after it prints, so each line's newest R bars are redrawn (a preview that repaints).")
+
 RULES = (PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE,
-         up_day_rule(), LATER_ALERT_RULE)
+         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE)
+#: Rules for one lane only, in that lane's own terms (the formula lane's way to sum from a pivot).
+ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA,)}
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
-#: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling; the JavaScript
-#: contract states the anchored sum and the placement in its own terms (its rules 15 and 16).
-OWN_IN = {"formula": (up_day_rule(),), "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}
+#: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling and sum from a pivot
+#: by `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its
+#: case, review of #3887); the JavaScript contract states the anchored sum and the placement in its own terms (its
+#: rules 15 and 16).
+OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE), "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}
 
 
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
-    return "BUILD RULES (every lane)\n" + "\n".join(f"- {r}" for r in RULES if r not in own)
+    return "BUILD RULES (every lane)\n" + "\n".join(f"- {r}" for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
 
 
 # --------------------------------------------------------------------------- #

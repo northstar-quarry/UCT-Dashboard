@@ -432,8 +432,11 @@ function IntradayPanel({
             )}
             {geom.lines.map(l => (
               <g key={`t${l.key}`} data-testid="panel-tip">
-                {live && <circle cx={l.tipX} cy={l.tipY} r="3" className={styles.pulse} style={{ fill: l.color }} />}
+                {/* ⭐ (owner 2026-12-04) the dot beats once per live reading: keyed to the newest reading's time, so each
+                    tick (every 2 s) remounts it and replays ONE beat. Live = beating; a stalled feed or the close = still.
+                    Never an endless animation (styles/endlessAnimations.test.js). */}
                 <circle cx={l.tipX} cy={l.tipY} r="5.5" className={styles.tipHalo} />
+                {live && <circle key={nowT ?? 0} cx={l.tipX} cy={l.tipY} r="4" className={styles.pulse} data-testid="panel-tip-beat" style={{ stroke: l.color }} />}
                 <circle cx={l.tipX} cy={l.tipY} r="3" style={{ fill: l.color }} />
               </g>
             ))}

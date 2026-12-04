@@ -1575,7 +1575,12 @@ CONVERSE_SYSTEM_PROMPT = (
     "    A DIRECTION WITH NO VALUE where more than one setting could move (\"make it "
     "faster\", \"make it smoother\", \"more sensitive\") is clarify: ask ONE concise "
     "question naming the options (for example a shorter length, or a different "
-    "average), optionally with 2-4 `choices`. Never pick the number yourself.\n"
+    "average), optionally with 2-4 `choices`. Never pick the number yourself. "
+    # ⭐⭐ (round 6, T257) that is a CHANGE to an indicator that exists; a new named build has its standard settings
+    "That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard "
+    "default (\"kalman filter on close, smooth it out\"), the words say what the "
+    "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
+    "sentence of `reply`. Ask only when no reasonable default exists.\n"
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
     "say so plainly in `reply`, in one sentence. Then offer, in one more sentence, the "
     "CLOSEST THING TO WHAT WAS ASKED that can be built: the same indicator without the part "
@@ -5429,9 +5434,10 @@ def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
                     "two labels name one line. Give each output the formula its label says, or build one output and "
                     "say so. An average anchored at the k-th latest event (k = 0 for the latest) is the running sums "
                     "since that event: with P the event, (cum(hlc3 * volume) - valuewhenOccurrence(P, cum(hlc3 * "
-                    "volume)[1], k)) / (cum(volume) - valuewhenOccurrence(P, cum(volume)[1], k)); for a pivot "
-                    "confirmed n bars after its bar (pivotlow(low, n, n)), read the sums n + 1 bars back ([n + 1]) so "
-                    "the line runs from the pivot bar, drawn from the bar it is confirmed.")
+                    "volume)[1], k)) / (cum(volume) - valuewhenOccurrence(P, cum(volume)[1], k)). pivotlow(low, n, "
+                    "n) is written on the pivot bar itself, so with P = !na(pivotlow(low, n, n)) the same one-bar "
+                    "offset ([1]) starts each line AT its pivot bar (round 6: never [n + 1]); the line is drawn back "
+                    "to the pivot once it is known, n bars later, so its newest n bars are redrawn.")
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T042) A REPLY THAT DISOWNS WHAT IT SHIPS. "...all three lines would be the same VWAP.
@@ -7723,8 +7729,9 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
             return candidate, False
         ops = [o for o in candidate.get("ops") or [] if isinstance(o, Mapping)]
         reply = candidate.get("reply")
-        # an EMPTY reply only: an answer with no `reply` at all is told by the door's own words, as before
-        if not ops or not isinstance(reply, str) or reply.strip():
+        # an EMPTY or MISSING reply (round 6, T042: an answer with no `reply` at all shipped as "" under a half-built
+        # change); any other reply is the model's
+        if not ops or (reply is not None and (not isinstance(reply, str) or reply.strip())):
             return candidate, False
         said: List[str] = []
         changed = 0
@@ -7750,6 +7757,11 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
                            if lines else "") + ".")
         if changed:
             said.append(f"Changed {changed} part{'s' if changed > 1 else ''} of the indicator.")
+        # (round 6) a figure only the member has, said as the guard wants it said (`_SAYS_IT_CANNOT`): a fact of the build
+        theirs = sorted({k for _o, k in member_filled_outputs(candidate)})
+        if theirs:
+            said.append(f"UCT can't read {', '.join(f'“{k}”' for k in theirs)} for you, so enter "
+                        f"{'it' if len(theirs) == 1 else 'them'} in the indicator's settings.")
         # (re-review of 2026-12-02, L3) said only when every line drawn has an assumption of its own
         shown = {str(r.get("key")) for o in ops if o.get("op") == "create"
                  for r in o.get("outputs") or [] if isinstance(r, Mapping) and r.get("key") and not r.get("hidden")}
@@ -13512,6 +13524,32 @@ RUNNING_TOTAL_NOTE = ("This is a running total from the first bar of the loaded 
                       "where that history starts. Its bar-to-bar changes do not.")
 
 
+def _differenced_totals(tree: Any) -> set:
+    """``id()`` of every `cum` call in ``tree`` that is the left side of a ``-`` whose right side reads the SAME
+    `cum` through a valuewhen (``cum(x) - valuewhenOccurrence(c, offset 1 of cum(x), k)``), and of that read: a sum since an
+    anchor, whose level does not move with the history loaded."""
+    out: set = set()
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        args = node.get("args") if isinstance(node.get("args"), list) else []
+        if node.get("type") == "op" and node.get("name") == "-" and len(args) == 2 \
+                and _is_call(args[0], (RUNNING_TOTAL_FN,)):
+            same = json.dumps(args[0], sort_keys=True, default=str)
+            right = args[1]
+            src = (right.get("args") or [None, None])[1] if _is_call(right, ("valuewhen", "valuewhenOccurrence")) \
+                and len(right.get("args") or []) >= 2 else None
+            if isinstance(src, dict) and src.get("type") == "offset" and src.get("args"):
+                src = src["args"][0]
+            if isinstance(src, dict) and json.dumps(src, sort_keys=True, default=str) == same:
+                out.add(id(args[0]))
+                out.add(id(src))
+        stack.extend(args)
+    return out
+
+
 def running_total_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """2026-11-20 -- One assumption per output this patch builds from a TRUE running total (`cum`): where it
     starts, in the member's words. The same honesty by shape as a running value's note, and for the same
@@ -13530,11 +13568,14 @@ def running_total_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
         else:
             continue
         for key, tree in outputs:
+            # ⭐⭐ (round 6, T042) a total differenced against its own earlier value (cum(x) - valuewhen(c, offset 1
+            # of cum(x), k): the sum since an anchor) does not depend on where history starts: no note for it
+            differenced = _differenced_totals(tree)
             stack, total = [tree], False
             while stack and not total:
                 node = stack.pop()
                 if isinstance(node, dict):
-                    total = _is_call(node, (RUNNING_TOTAL_FN,))
+                    total = _is_call(node, (RUNNING_TOTAL_FN,)) and id(node) not in differenced
                     if isinstance(node.get("args"), list):
                         stack.extend(node["args"])
             if total and isinstance(key, str):
