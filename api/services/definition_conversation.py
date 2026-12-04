@@ -8726,7 +8726,8 @@ def _own_terms_of(entry_id: str) -> frozenset:
     setting = named_indicators.built_in_setting(e) or {}
     words = " . ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), b.get("name"), b.get("what"),
                                         setting.get("label")) if x)
-    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ())) | {entry_id}
+    # (its own name and aliases are read as its own named term: the built-in is always among its own terms)
+    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ()))
     if b.get("indicator") in MA_TYPE_INDICATORS or own & moving_average_kinds():
         own |= moving_average_kinds()             # a built-in that averages may average any way the member names
     return frozenset(own)
@@ -8734,7 +8735,8 @@ def _own_terms_of(entry_id: str) -> frozenset:
 
 def built_in_own_terms(entry: Any) -> frozenset:
     """The term ids a built-in computes or draws: the terms its own words name, its native formula's (`BUILT_IN_TERMS`),
-    every moving-average kind where it averages (`MA_TYPE_INDICATORS`, or an average among them), and itself."""
+    every moving-average kind where it averages (`MA_TYPE_INDICATORS`, or an average among them); its own name and
+    aliases are read as its own named term."""
     entry_id = entry.get("id") if isinstance(entry, Mapping) else None
     return _own_terms_of(entry_id) if isinstance(entry_id, str) else frozenset()
 

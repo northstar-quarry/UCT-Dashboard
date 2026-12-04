@@ -76,10 +76,10 @@
     },
     {
       "id": "CB-4",
-      "mutant": "the built-in is not its own term",
+      "mutant": "the built-in's own name and aliases are not read, so it is not its own term",
       "file": "api/services/definition_conversation.py",
-      "from": " | set(BUILT_IN_TERMS.get(entry_id, ())) | {entry_id}\n",
-      "to": " | set(BUILT_IN_TERMS.get(entry_id, ()))\n",
+      "from": "    words = \" . \".join(str(x) for x in (e.get(\"name\"), *(e.get(\"aliases\") or ()), b.get(\"name\"), b.get(\"what\"),\n",
+      "to": "    words = \" . \".join(str(x) for x in (b.get(\"what\"),\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
       "expectRed": "test_the_term_reader_compares_term_ids"
     },
@@ -87,8 +87,8 @@
       "id": "CB-5",
       "mutant": "the native formula's terms are not read",
       "file": "api/services/definition_conversation.py",
-      "from": "    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ())) | {entry_id}\n",
-      "to": "    own = _term_names(words) | {entry_id}\n",
+      "from": "    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ()))\n",
+      "to": "    own = _term_names(words)\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
       "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
     },
