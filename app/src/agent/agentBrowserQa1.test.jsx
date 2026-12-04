@@ -159,6 +159,21 @@ describe('BROWSER-QA-1 #1 · a full board never takes a new chart off-screen', (
     await say('undo')
     await waitFor(() => expect(raw(board)).toBe(raw0), { timeout: 8000 })
   }, 30000)
+  it('grid-2: the model\'s ADD plan for "add 4 charts for SPY QQQ IWM DIA" on a full board is ASKED (add beside / replace) — nothing changes until a choice; "Add" adds beside', async () => {
+    const { board, say } = mount(...FOUR())
+    const raw0 = raw(board)
+    envelopes.push(env('apply', [{ action: 'widget.addCharts', target: 'workspace', args: { symbols: ['AMD', 'META', 'AMZN', 'GOOG'], timeframe: null, chart_type: null, exact: null } }]))
+    await say('add 4 charts for AMD META AMZN GOOG')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Add 4 (more|new) charts?/ }).length).toBeGreaterThan(0), { timeout: 8000 })
+    expect(screen.getAllByRole('button', { name: /^Replace my 4 charts with these 4/ }).length).toBeGreaterThan(0)
+    expect(raw(board)).toBe(raw0)                                                          // nothing changed yet
+    expect(receipts()).toHaveLength(0)
+    await idle()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add 4 (more|new) charts?/ }).at(-1))
+    await waitFor(() => expect(chartsOf(board)).toHaveLength(8), { timeout: 8000 })
+    for (const id of ['c1', 'c2', 'c3', 'c4']) expect(board.host.charts.read(id).symbol).toBe({ c1: 'SPY', c2: 'QQQ', c3: 'NVDA', c4: 'TSLA' }[id])
+    expect(board.state.widgets.every(onBoard)).toBe(true)
+  }, 40000)
   it('with room, a new chart still lands on the board in empty space (unchanged behaviour)', async () => {
     const { board, say } = mount([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'A', opts: settings() }], { A: 'SPY' })
     await say('open AMD on a new chart')
