@@ -426,7 +426,7 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
     expect(db.tfMirrorFrameFor({ ...front, priceAuto: false }, bare, CTX)).toBe(null)
     expect(db.tfMirrorFrameFor(front, bare, CTX)).toMatchObject({ locked: true, lock, replayLock: null })
     // D / W / M on either side: refused, never prepared ('view-dwm'); a timeframe unknown: likewise
-    for (const ctx of [{ tf: 'W', fromTf: 'D' }, { tf: 'D', fromTf: '5' }, { tf: '15', fromTf: 'M' }, { tf: '15', fromTf: null },
+    for (const ctx of [{ tf: 'W', fromTf: 'D' }, { tf: 'D', fromTf: 'W' }, { tf: 'D', fromTf: 'D' }, { tf: 'W', fromTf: '5' }, { tf: 'M', fromTf: '5' }, { tf: 'D', fromTf: '240' }, { tf: 'D', fromTf: null }, { tf: '15', fromTf: 'M' }, { tf: '15', fromTf: null },
       { tf: '3M', fromTf: '5' }, { tf: '12M', fromTf: '5' }, { tf: '2D', fromTf: '5' }, { tf: '2W', fromTf: '5' }, { tf: '5', fromTf: '2D' },
       { tf: '1h', fromTf: '5' }, { tf: '1440', fromTf: '5' }, { tf: '05', fromTf: '5' }, { tf: '', fromTf: '5' },
       // custom minute codes: not proved (StockChart.tfFlipLockedParity R5), refused both ways
@@ -435,9 +435,13 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
       expect(db.tfMirrorFrameFor(front, bare, ctx), JSON.stringify(ctx)).toBe(null)
     }
     // (2026-12-03, R8) FROM D / W into a native intraday timeframe: proved on the real component, flips
-    for (const ctx of [{ tf: '60', fromTf: '1' }, { tf: '30', fromTf: '15' }, { tf: '1', fromTf: '60' }, { tf: '15', fromTf: '5' }, { tf: '60', fromTf: 'D' }, { tf: '15', fromTf: 'W' }, { tf: '5', fromTf: 'D' }]) {
+    for (const ctx of [{ tf: '60', fromTf: '1' }, { tf: '30', fromTf: '15' }, { tf: '1', fromTf: '60' }, { tf: '15', fromTf: '5' }, { tf: '60', fromTf: 'D' }, { tf: '15', fromTf: 'W' }, { tf: '5', fromTf: 'D' },
+      // (2026-12-04, R9) an intraday timeframe INTO D (today's bar in D's rows: no reserve)
+      { tf: 'D', fromTf: '5' }, { tf: 'D', fromTf: '60' }, { tf: 'D', fromTf: '1' }]) {
       expect(db.tfViewParity(front, shadow, ctx), 'an intraday pair ' + JSON.stringify(ctx)).toBe('ok')
     }
+    // (R9c) into D with a developing-slot reserve on the hidden chart: refused, never prepared
+    expect(db.tfViewParity(front, { ...shadow, pinReserve: 1 }, { tf: 'D', fromTf: '5' })).toBe('view-reserve')
     expect(['1', '5', '15', '30', '60', 1, 5].every(db.lockedFlipTf)).toBe(true)
     expect(['2', '45', '120', '240', 'D', 'W', 'M', '3M', '12M', '2D', '2W', '1h', '1440', '05', '0', '', null, undefined].some(db.lockedFlipTf)).toBe(false)
   })
