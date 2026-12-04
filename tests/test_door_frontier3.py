@@ -454,3 +454,11 @@ def test_THE_RULE_a_held_series_is_read_never_rebuilt_in_every_lane():
     assert "READ, NEVER REBUILT FROM ITS INPUTS" in r and "McClellan" in r
     assert "only when the member asks for their own calculation" in r and "may differ from UCT's published series" in r
     assert all(r in rules.text(lane) for lane in ("formula", "js", "script"))
+
+
+def test_THE_RULE_a_named_series_not_served_is_never_swapped_in_silence_in_every_lane():
+    r = rules.UNSERVED_SWAP_RULE
+    assert "NEVER SWAPPED IN SILENCE" in r and "say by name that it is not served right now" in r
+    assert "counts the SAME thing" in r and "20-day EMA is never a count above their 20-day simple average" in r
+    assert "build nothing in its place" in r
+    assert all(r in rules.text(lane) for lane in ("formula", "js", "script"))

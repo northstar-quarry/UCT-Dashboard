@@ -303,8 +303,8 @@
       "id": "F3-R11",
       "mutant": "the same-request pronoun rule never reaches a lane (matrix pilot)",
       "file": "api/services/door_build_rules.py",
-      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)",
-      "to": "    HELD_SERIES_RULE) if r)",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "to": "    HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_same_request_pronoun\"",
       "expectRed": "test_THE_RULE_a_same_request_pronoun"
     },
@@ -312,10 +312,46 @@
       "id": "F3-R12",
       "mutant": "the held-series rule never reaches a lane (matrix A1875)",
       "file": "api/services/door_build_rules.py",
-      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)",
-      "to": "    SAME_REQUEST_PRONOUN_RULE) if r)",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "to": "    SAME_REQUEST_PRONOUN_RULE, UNSERVED_SWAP_RULE) if r)",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_held_series\"",
       "expectRed": "test_THE_RULE_a_held_series"
+    },
+    {
+      "id": "F3-R13",
+      "mutant": "the unserved-swap rule never reaches a lane (matrix pilot v2 A1807 A2079)",
+      "file": "api/services/door_build_rules.py",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "to": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_named_series_not_served\"",
+      "expectRed": "test_THE_RULE_a_named_series_not_served"
+    },
+    {
+      "id": "F3-R14",
+      "mutant": "a long release average keeps the old gate (repaired, never handed on)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            raise _Refused(RELEASE_AVERAGE_LONG_GATE if not far and n > RELEASE_TERMS_MAX\n                           else \"envelope:release-average\", detail)\n",
+      "to": "            raise _Refused(\"envelope:release-average\", detail)\n",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_an_average_of_twenty_releases_is_the_long_gate"
+    },
+    {
+      "id": "F3-R15",
+      "mutant": "the long release gate is not handed to the script lane",
+      "file": "api/services/definition_conversation.py",
+      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE,\n                               RELEASE_AVERAGE_LONG_GATE})",
+      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_ROUTE_a_long_release_average_goes_to_the_javascript_lane"
+    },
+    {
+      "id": "F3-R16",
+      "mutant": "the long release gate is repaired (not terminal)",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"unsupported:symbol-unasked\", EXPANSION_SIZE_GATE,\n                             RELEASE_AVERAGE_LONG_GATE})",
+      "to": "\"unsupported:symbol-unasked\", EXPANSION_SIZE_GATE})",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_ROUTE_a_long_release_average_goes_to_the_javascript_lane"
     }
   ]
 }

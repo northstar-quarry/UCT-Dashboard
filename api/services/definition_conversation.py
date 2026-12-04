@@ -679,6 +679,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:release-average": (
         "the assistant averaged a figure that is only released now and then over the chart's daily bars, so the "
         "average counted the same release many times instead of averaging releases, and nothing was offered to apply"),
+    "envelope:release-average-long": (
+        "the assistant averaged a figure that is only released now and then over more releases than a formula can "
+        "write out, and the script that would count its releases could not be written, so nothing was offered to "
+        "apply"),
     # ⭐⭐ (live re-check of 2026-12-02, T199) -- `check_release_changes`
     "envelope:release-changes": (
         "the assistant counted a figure released once a month or week only on the days it changed, so a release "
@@ -857,9 +861,18 @@ REFUSALS: Mapping[str, str] = {
 #: expansion refusal (an argument count, a length that is not a whole-number literal, a slower SAR setting, a Laguerre
 #: gamma) keeps `resolve:expansion`, its own sentence and its repair.
 EXPANSION_SIZE_GATE = "resolve:expansion-size"
+#: ⭐⭐ (2026-12-04, capability matrix pilot v2 A1443 A1555 A1660, local rig) AN AVERAGE OF MORE RELEASES THAN A
+#: FORMULA CAN WRITE OUT IS THE SCRIPT LANE'S. "above its 30-bar average" on a monthly series was refused as a
+#: release average (right) and its repair asked for 30 terms, each the release event written out in full: answers
+#: of 8,700 to 23,000 output tokens that the chart could not read, and the member was told no. Past
+#: RELEASE_TERMS_MAX terms the refusal is terminal (no repair call) and the turn goes to the script lane, which
+#: counts releases in a loop (`script_release_rule`); at or under it the formula repair stands, as before.
+RELEASE_AVERAGE_LONG_GATE = "envelope:release-average-long"
+RELEASE_TERMS_MAX = 6
 _TERMINAL_GATES = frozenset({"unsupported:node", "unsupported:scalar",
                              "unsupported:symbol-ambiguous", "unsupported:symbol-count",
-                             "unsupported:symbol-unasked", EXPANSION_SIZE_GATE})
+                             "unsupported:symbol-unasked", EXPANSION_SIZE_GATE,
+                             RELEASE_AVERAGE_LONG_GATE})
 
 # ⭐⭐ 2026-11-18 -- TWO GUARDS, ADDED AFTER THE CONTRACT-CHECK INCIDENT (`_contract_errors` says what
 # happened). The check itself is linear now. These bound the two things nothing bounded:
@@ -3705,7 +3718,8 @@ def check_release_averages(envelope: Mapping[str, Any], chart: Any) -> None:
                     f"{' + ...' if n > 3 else ''}) / {n}"
                     + (f", or put the indicator on a chart whose one bar is one {word} ({code})" if code else "")
                     + f". Say in `assumptions` that {said}.")
-            raise _Refused("envelope:release-average", detail)
+            raise _Refused(RELEASE_AVERAGE_LONG_GATE if not far and n > RELEASE_TERMS_MAX
+                           else "envelope:release-average", detail)
 
 
 #: ⭐⭐ (live re-check of 2026-12-02, T199) The calls that read a value at the k-th latest bar a condition held.
@@ -11660,7 +11674,8 @@ STOP_VARIANT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":stop-variant-
 #: (`EXPANSION_SIZE_GATE`): a Parabolic SAR whose flip reads its direction now and a bar ago, or a Fisher cross under its
 #: trigger, comes to more than the 1,000 terms one chart formula may hold. It was refused and the member was told no,
 #: while the script lanes hold such state directly (Pine's `ta.sar`, a JavaScript recursion).
-SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})
+SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE,
+                               RELEASE_AVERAGE_LONG_GATE})
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
 RUNNING_VALUE_WINDOW_CAP = LOOKBACK_CAP[LOOKBACK_RECURRENCE]   # E1b: the recurrence class's cap, read
 

@@ -234,6 +234,17 @@ HELD_SERIES_RULE = (
     "only when the member asks for their own calculation or a setting the served series does not have, and then say "
     "in the reply that it is computed here and may differ from UCT's published series.")
 
+#: (capability matrix pilot v2, local rig) "% of Stocks Above 20-Day EMA over NASDAQ" was drawn as UCT's % above the
+#: 20-day SMA without a word; "Momentum Down over NYSE" as UCT's own Momentum Down without saying the NYSE series is not
+#: served right now (NYSE and Nasdaq exchange breadth were not served; the formula lane refuses them by name)
+UNSERVED_SWAP_RULE = (
+    "A NAMED SERIES THAT IS NOT SERVED RIGHT NOW IS NEVER SWAPPED IN SILENCE: when the member names a series the data "
+    "list holds but UCT is not serving right now (an exchange's breadth, NYSE or Nasdaq, among them), say by name that "
+    "it is not served right now. Stand in ONLY with a served series that counts the SAME thing (a count of stocks above "
+    "their 20-day EMA is never a count above their 20-day simple average; declining issues are declining issues), and "
+    "name it as UCT's own universe, which differs from the exchange's. With no served series that counts the same "
+    "thing, build nothing in its place: say so, and offer the nearest served series as a separate, named choice.")
+
 # --------------------------------------------------------------------------- #
 # The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
 # --------------------------------------------------------------------------- #
@@ -243,7 +254,7 @@ RULES = tuple(r for r in (
     LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,
     SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,
     ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
-    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)
+    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
