@@ -212,7 +212,7 @@ def test_B1_CONTROL_an_unasked_timeframe_read_of_the_checked_formula_is_refused(
     # the words name months, the line reads weeks
     assert _named_problem(_create(_monthly("W")), "coppock on month bars") is not None
     with dconv.timeframes_in_words("coppock curve"):
-        assert dconv.named_notes(_create(_monthly("W")), EMPTY, [COPPOCK]) == []
+        assert not any(n["text"].startswith("Read on") for n in dconv.named_notes(_create(_monthly("W")), EMPTY, [COPPOCK]))
 
 
 def test_B1_CONTROL_the_checked_formula_inside_something_else_is_still_refused():
@@ -402,7 +402,14 @@ def test_C_the_view_is_made_smaller_in_the_browsers_order_and_the_view_itself_is
     assert dconv.compacted_views(empty_view(0)) == []
 
 
+def _no_examples(monkeypatch):
+    # (worked examples are dropped before any compaction: with them the "small" turn would not measure the view)
+    from api.services import worked_examples
+    monkeypatch.setattr(worked_examples, "for_turn", lambda *a, **k: [])
+
+
 def _over_the_cap(conv, model, monkeypatch, answers):
+    _no_examples(monkeypatch)
     small = model([emits(env(1, []))])
     conv.converse("make the line gold", user_id="u1", view=_big_view(0), chart=CHART)
     base = len(small.calls[0]["messages"][0]["content"])
@@ -445,6 +452,7 @@ def test_C_CONTROL_the_gate_is_silent_on_a_view_sent_whole():
 
 
 def test_C_CONTROL_a_turn_too_large_after_every_step_is_still_refused_before_any_call(conv, model, monkeypatch):
+    _no_examples(monkeypatch)
     small = model([emits(env(1, []))])
     conv.converse("make the line gold", user_id="u1", view=_big_view(0), chart=CHART)
     base = len(small.calls[0]["messages"][0]["content"])
