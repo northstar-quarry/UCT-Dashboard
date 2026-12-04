@@ -575,6 +575,69 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
             if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
 
 
+def impossible_notes(text: Any) -> List[Dict[str, str]]:
+    """The ``impossible_data`` note every lane is handed for a request asking for data nobody holds here (one entry per
+    family: ``{family, not_held, stand_in}``), [] for any other. ONE construction: the formula turn's notes and the
+    script lanes' request text (`script_lane_facts`) both read it."""
+    return [{"family": f["id"], "not_held": f["real"], "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
+            for f in impossible_asked(text)]
+
+
+# ── DATA UCT SERVES ONLY ON SOME CHARTS (2026-12-03, frontier F046) ──────────────────────────────────────────────────
+#: ⭐⭐ "premarket high and low lines on my 5 min chart" came back as a JavaScript tracker presented as working ("the
+#: levels update live while premarket is still building"), with no word of where it draws. WHAT IS TRUE (read from the
+#: code, 2026-12-03): UCT's intraday bars carry pre-market prints from 04:00 and after-hours prints to 20:00 New York
+#: (`bars_fetch` sizes every intraday fetch at 16 hours a day; `tests/test_bars_extended_hours_scope.py`), and a chart
+#: shows them, and every indicator on it reads them, ONLY while its Extended Hours session is on
+#: (`viewSession.js::resolveShowExtended`; `StockChart.sessionBars` and `binder.js::rthFrameBars` keep the regular
+#: session otherwise). Daily and longer bars never carry them (`api/index_bars.py` asks `prepost=False`). So such a
+#: build can be RIGHT and draws only on an intraday chart with Extended Hours on: every lane is told so
+#: (`script_lane_facts`, the formula turn's `served_only_where` note) and a built reply always says it
+#: (`served_where_asked` + `with_actions_line`: appended, never a refusal and never a cut).
+#: ⭐ (review of #3852) NO DISMISSAL WORDS. A per-word reading of "ignore premarket" misfired both ways ("don't use
+#: pre-market data" read as a request, "drop a premarket high line" as a dismissal). UCT's line is a TRUE CONDITIONAL
+#: statement, so it is said whenever the words name the session and the answer builds. Overnight (20:00 to 04:00) is
+#: not here: UCT serves no overnight bars at all, so no chart setting makes them appear.
+#: (id, the words that name it, what every lane is told, what a built reply says is not done)
+CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
+    ("extended_hours",
+     r"\bpre[\s-]?market\b|\bpost[\s-]?market\b|\bafter[\s-]?hours\b|\bextended[\s-]+(?:hours?|session|trading)\b|"
+     r"\boutside\s+(?:of\s+)?regular\s+(?:trading\s+)?(?:hours|session)\b",
+     "UCT's intraday bars carry pre-market prints from 04:00 and after-hours prints to 20:00 New York ONLY while the "
+     "chart shows Extended Hours; a chart on Regular Hours only, and every daily or longer chart, holds no such bar. "
+     "Build what is asked from those bars (bar times before 09:30 or from 16:00 New York), and never put "
+     "regular-session values under a pre-market or after-hours name (UCT adds where it does not draw to the reply)",
+     "draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only "
+     "(UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on)"),
+)
+
+
+def served_where_asked(text: Any) -> List[Dict[str, str]]:
+    """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
+    s = str(text or "")
+    return [{"id": fid, "served": served, "real": real}
+            for fid, rx, served, real in CONDITIONAL_DATA if re.search(rx, s, re.I)]
+
+
+def served_where_notes(text: Any) -> List[str]:
+    """The formula turn's ``served_only_where`` note: what each lane is told, one entry per kind asked for."""
+    return [f["served"] for f in served_where_asked(text)]
+
+
+def script_lane_facts(text: Any) -> str:
+    """⭐⭐ (2026-12-03, frontier F046) What a SCRIPT lane (Pine, JavaScript) is told about THIS request's data, in its
+    request text, from the same catalogue the formula turn reads (`impossible_notes`, `served_where_asked`): the data
+    nobody holds that it asks for, and the data UCT serves only on some charts. '' when it asks for neither."""
+    parts: List[str] = []
+    for n in impossible_notes(text):
+        parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
+                     "rule says how one is named)")
+    parts += served_where_notes(text)
+    if not parts:
+        return ""
+    return " UCT DATA FOR THIS REQUEST (UCT's data catalogue, a fact): " + "; ".join(parts) + "."
+
+
 #: A reply that already says what a stand-in does not do.
 _THIS_DOES_NOT = re.compile(r"\bthis\s+does\s+not\b", re.I)
 

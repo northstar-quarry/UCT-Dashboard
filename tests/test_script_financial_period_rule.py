@@ -18,11 +18,11 @@ def open_door(monkeypatch):
     monkeypatch.setenv("PINE_FINANCIAL_SUPPLY_ENABLED", "all")
 
 
-def test_rule_17_is_in_the_contract_once_after_rule_16(open_door):  # (2026-11-29) N-bars rule became 16
+def test_rule_18_is_in_the_contract_once_after_rule_17(open_door):  # (2026-12-03) the prior-day rule became 17
     c = pa.contract()
     assert c.count(pa.FINANCIAL_PERIOD_RULE) == 1
-    assert "\n17. " + pa.FINANCIAL_PERIOD_RULE in c
-    assert c.index("\n16. ") < c.index("\n17. ")
+    assert "\n18. " + pa.FINANCIAL_PERIOD_RULE in c
+    assert c.index("\n16. ") < c.index("\n17. ") < c.index("\n18. ")
     assert "{financial_period}" not in c and "{strict_pivot}" not in c
 
 
@@ -46,4 +46,4 @@ def test_while_the_financial_door_is_dark_the_rule_is_not_there(monkeypatch, sta
     monkeypatch.setenv("PINE_FINANCIAL_SUPPLY_ENABLED", stage)
     c = pa.contract()
     assert pa.FINANCIAL_PERIOD_RULE not in c and "request.financial" not in pa.document()
-    assert "{financial_period}" not in c and "\n17. " not in c and "\n16. " in c
+    assert "{financial_period}" not in c and "\n18. " not in c and "\n17. " in c

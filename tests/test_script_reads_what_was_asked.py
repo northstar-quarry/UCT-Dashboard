@@ -232,15 +232,27 @@ def test_a_look_alike_of_a_recipe_is_still_sent_back(conv, clean_env, model, lan
 
 
 def test_no_recipe_of_UCT_s_own_is_sent_back_on_any_chart_it_is_asked_on(conv, clean_env, model, lane):
-    """Every recipe, asked for by its own words, on a daily and on a 5 minute chart: one call, the recipe kept."""
-    judged = 0
+    """Every recipe, asked for by its own words, on a daily and on a 5 minute chart: one call, the recipe kept.
+    ⭐⭐ (2026-12-03, frontier F036) ONE EXCEPTION, and not this rule's: a recipe checked on a DAILY chart that reads the
+    prior day as `request.security(.., "D", x[1])` with look-ahead off reads two sessions back below a day, so on the
+    5 minute chart it gets the look-ahead hint's one soft repair (`pine_authoring.lookahead_problems`), never the
+    other-read repair; the recipe is kept wherever that hint does not fire."""
+    judged = hinted = 0
     for recipe in pa.recipes():
         for chart in (DAILY, FIVE_MIN):
-            client = model([writes(recipe["source"])])
+            stale = pa.lookahead_problems(recipe["source"], chart)
+            client = model([writes(recipe["source"]), writes(recipe["source"])])
             r = turn(conv, "Add " + recipe["asks"][0], chart)
-            assert r["ok"] is True and len(client.calls) == 1, (recipe["id"], chart["tf"], r.get("gate"))
+            want = 2 if stale else 1
+            assert r["ok"] is True and len(client.calls) == want, (recipe["id"], chart["tf"], r.get("gate"))
+            assert r["script"]["pine"] == recipe["source"]           # a soft hint: the second answer is kept as written
+            if stale:
+                hinted += 1
+                assert chart is FIVE_MIN
+                assert client.calls[1]["messages"][-1]["content"][0]["content"].startswith("[script:lookahead] ")
             judged += 1
     assert judged == 2 * len(pa.recipes()) and judged >= 20
+    assert hinted == 1                                               # prior-day-levels on the 5 minute chart (checked on a daily one)
 
 
 def test_a_read_the_member_asked_for_is_kept_with_no_second_call(conv, clean_env, model, lane):
@@ -323,10 +335,15 @@ def test_THE_REWRITE_IS_RIGHT_BY_VALUE_on_every_bar_and_has_no_value_where_there
 
 
 def test_CONTROL_on_a_five_minute_chart_yesterday_is_another_timeframe_and_the_script_is_kept(conv, clean_env, model, lane):
-    client = model([writes(OWN_DAILY)])
+    # ⭐⭐ (2026-12-03, frontier F036) the prior day below a day is written with look-ahead on (`[1]` kept), or the
+    # look-ahead hint sends it back once: this control holds the OTHER-READ rule, so it uses the right form
+    on = OWN_DAILY.replace("high[1])", "high[1], lookahead = barmerge.lookahead_on)").replace(
+        "low[1])", "low[1], lookahead = barmerge.lookahead_on)")
+    assert pa.lookahead_problems(on, FIVE_MIN) == [] and len(pa.lookahead_problems(OWN_DAILY, FIVE_MIN)) == 2
+    client = model([writes(on)])
     r = ask(conv, YESTERDAY_WORDS, chart=FIVE_MIN)
-    assert pa.other_read_asked(YESTERDAY_WORDS, OWN_DAILY, FIVE_MIN) == (pa.OTHER_READ_ASKED, [])
-    assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == OWN_DAILY          # asked for, kept, no second call
+    assert pa.other_read_asked(YESTERDAY_WORDS, on, FIVE_MIN) == (pa.OTHER_READ_ASKED, [])
+    assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == on                # asked for, kept, no second call
     assert r["script"]["waits_for_the_bar"] is True
 
 
