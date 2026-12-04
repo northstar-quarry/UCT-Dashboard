@@ -1792,42 +1792,9 @@
         "refusal": false
       },
       "phrasings": [
-        {
-          "text": "put QQQ on the same scale",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"put QQQ on the same scale\" → chartSetup.compareDisplay"
-            }
-          }
-        },
-        {
-          "text": "move QQQ to the main price scale",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1+v2",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay"
-            }
-          }
-        },
-        {
-          "text": "make QQQ share the price scale",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"make QQQ share the price scale\" → chartSetup.compareDisplay"
-            }
-          }
-        }
+        "put QQQ on the same scale",
+        "move QQQ to the main price scale",
+        "make QQQ share the price scale"
       ]
     },
     {
@@ -1891,18 +1858,7 @@
       "phrasings": [
         "hide the base symbol",
         "group only",
-        {
-          "text": "show only the comparisons",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"show only the comparisons\" → chartSetup.compareDisplay"
-            }
-          }
-        }
+        "show only the comparisons"
       ]
     },
     {

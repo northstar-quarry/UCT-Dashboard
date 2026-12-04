@@ -66,12 +66,21 @@ const EVENT_STUDY_WORDS = Object.freeze([
 ])
 /** Action groups, keyed by capability DOMAIN (the name prefix). Titles are shown to the model. */
 export const GROUPS = [
-  { id: 'charts', title: 'Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume', domains: ['chart', 'volume'],
+  { id: 'charts', title: 'Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)', domains: ['chart', 'volume'],
+    // GAP-COMPARE-DISPLAY-ROUTE (12-03): the comparison FAMILY travels together. chart.compare (add / remove overlays) lives
+    // here; how those overlays are SHOWN (each one's scale, show / hide, Group only) is the same Compare Symbols panel, so its
+    // action joins it by name (moved from chartSetup, with its words). Any paraphrase that reaches the chart's controls —
+    // by v1's words, v2's index, a ticker, or the unrecognised-message fill, which always carries charts — reaches the
+    // overlay display too: no word list. Size-neutral: chart.applyTemplate left for its own family (chartSetup's chart
+    // templates), so the per-request budget sees the same charts group (v1 packs it smallest-first; one more action cut it).
+    actions: ['chartSetup.compareDisplay'],
     // Gate B vocabulary (soft): an overlay or a symbol swap said without "compare" / "chart"
     vocab: [/\b(next to (this|it)|on top of (this|it)|swap \$?[a-z]{1,5} (for|with)|instead of \$?[a-z]{1,5})\b/],
     words: [/\bcharts?\b/, /\b(timeframe|daily|weekly|monthly|hourly|intraday|\d+ ?(min|minute|hour|hr)s?|1h|4h)\b/, /\b(candles?|candlesticks?|hollow|bars|hlc|line chart|area chart|heikin)\b/,
       /\b(log|logarithmic|percent|linear) scale\b|\bscale\b/, /\b(extended|pre-?market|post-?market|regular hours|rth)\b/, /\b(colou?rs?|background|grid|crosshair|legend|watermark|labels?|markers?|countdown|thin bars|invert|template|tabs?|compar(?:e|es|ing|isons?)|versus|against|overlays?|go to|scroll|as it looked|custom (time ?frame|interval))\b/,
       /\bvolume\b/,
+      // the overlay display's own panel words (moved with chartSetup.compareDisplay from chartSetup, 12-03)
+      /\b(same|new|own) (%|percent|price) scale\b|\bgroup only\b|\bhide (the )?base\b/,
       // execution family L (pl-exec): the strips Chart Settings → Header names, whose fields chart.setSetting picks
       /\b(?:info row|bar info|header)\b/,
       // CG-25 (corpus #774): "theme" is the CHART's look — never the app's ("light / dark / app / UCT theme")
@@ -87,14 +96,15 @@ export const GROUPS = [
       /\bon the (left|right|top|bottom|first|second|third|fourth|last|middle)\b/] },
   // Charts operator P1 (2026-10-27): the rest of a chart's own controls, in their OWN group so the NL-1 core
   // (charts + indicators + screener + agent ≤ 45) keeps its size — templates (save / delete), one chart's
-  // look copied onto another, custom-timeframe removal and ★ favourites, comparison display.
-  { id: 'chartSetup', title: 'Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once', domains: ['chartSetup'], fillLast: true,
+  // look copied onto another, custom-timeframe removal and ★ favourites. (12-03, families together: comparison display
+  // joined chart.compare in charts; chart.applyTemplate joined chart-template save / delete here — both groups keep their size.)
+  { id: 'chartSetup', title: 'Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once', domains: ['chartSetup'], fillLast: true,
     // W1-B B-06: Replay Mode is a chart control too — here by action name, so the NL-1 core (charts group) keeps its size
     // W2-B3: chart.describeSetup here by action name too (a grounded setup description; the charts group keeps its size),
     // named by "describe / summarise / walk me through … setup"
     // Phase 1: indicator templates here by action name — the group's own `templates?` word already names them, and a
     // member's saved template NAME brings the group (NAME_GROUPS), so no new phrase rule
-    actions: ['chart.replay', 'chart.describeSetup', 'indicatorTemplate.list', 'indicatorTemplate.apply', 'indicatorTemplate.save', 'indicatorTemplate.delete'],
+    actions: ['chart.replay', 'chart.describeSetup', 'chart.applyTemplate', 'indicatorTemplate.list', 'indicatorTemplate.apply', 'indicatorTemplate.save', 'indicatorTemplate.delete'],
     // CG-33 (corpus #774, live LT-7): Replay Mode had no words of its own — "replay", "bar replay", "as of <date>", "hide
     // what came after", "step through", "exit / stop replay" (routing only ADDS this group) — the first words below
     // W2 (CG-5): "what's the setup here" names chart.describeSetup too (not only describe / summarise / walk me through)
@@ -104,7 +114,6 @@ export const GROUPS = [
       // market look like as of …"
       /\btemplates?\b/, /\b(?:make|making|made)\b.*\blooks? (just )?like\b|\blooks? (just )?like (?:the|that|my|this) (?:\w+ )?(?:chart|one)\b/,/\b(describe|summari[sz]e|walk me through)\b.*\bset-?ups?\b/, /\bwhat(?:'s|’s|s| is) (?:the |this |my )?(?:chart'?s? )?set-?up\b/,/\bsame (look|style|colou?rs|settings|setup) as\b/, /\bcopy (the |its |this |that )?(look|style|colou?rs|settings|setup)\b/,
       /\b(custom|favou?rite|starred?|star) (time ?frames?|intervals?)\b|\b(remove|delete|drop|un-?star|star)\b.*\b(time ?frames?|intervals?)\b/,
-      /\b(same|new|own) (%|percent|price) scale\b|\bgroup only\b|\bhide (the )?base\b/,
       // chart range bar, Reset view, hide-all: chartSetup's own capabilities, by the words a member uses for the buttons
       // temporary reachability; replace with description-driven discovery
       /\b(?:range|show|frame|zoom)\b.*\b(?:3m|6m|ytd|1y|5y|year to date|(?:one|1|last|past|five|5) years?|(?:three|3|six|6) months)\b|\bsince (?:the )?ipo\b/,
