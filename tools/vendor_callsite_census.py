@@ -107,6 +107,11 @@ PROVIDERS: dict[str, Provider] = {p.name: p for p in (
                       "fc." + "yahoo.com"),
              sdk_modules=("yfinance",),
              adapter_files=("api/services/yf_util.py",)),
+    # 2026-12-03: CoinGecko (Basic API plan, register T-110); its one adapter is coingecko.py.
+    Provider("coingecko",
+             domains=("api." + "coingecko.com", "pro-api." + "coingecko.com"),
+             credentials=("COINGECKO" + "_API_KEY",),
+             adapter_files=("api/services/coingecko.py",)),
     Provider("forexfactory",
              domains=("faireconomy" + ".media", "forexfactory" + ".com")),
 )}
