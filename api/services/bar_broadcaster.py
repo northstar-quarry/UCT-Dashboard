@@ -941,6 +941,14 @@ class BarBroadcaster:
             return None
         tf, sess = _KEY_SPEC[k]
         _, end = tv_bucket_bounds(start, tf, sess)
+        # A BUCKET THE MINUTE MAP CANNOT HOLD WHOLE IS NEVER BUILT (2026-12-04, production wire: IWM's closed 11:30 ET
+        # hour went out `final` at 15:07 ET with open 277.48 and volume 475,381; /api/bars holds open 276.88 and
+        # volume 1,666,081. Charts drew the cut candle for the rest of the day). The map keeps _RETAIN_MS of minutes
+        # behind the high-water mark and refuses older ones (_accept_minute, _bump_hwm), so a bucket that starts before
+        # that floor has lost its first minutes: what is left of it is not the bucket. The client holds it from REST.
+        hwm0 = self._hwm.get(sym)
+        if hwm0 is not None and start < hwm0 - _RETAIN_MS:
+            return None
         o = h = l = c = None
         v = 0
         trade_ts = None
