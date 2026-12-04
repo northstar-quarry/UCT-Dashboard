@@ -146,7 +146,8 @@ def test_E_a_period_and_a_window_in_one_request_are_each_read_for_what_they_are(
     ("mark 4 days straight of gains", MONTHLY),            # a count
     ("a 20 day thing I made up", WEEKLY),                  # no window or period word: nothing guessed
     ("the 200 day on my weekly", WEEKLY),                  # no window word after it: the instructions decide
-    ("add an RSI. Then the 200 day on my weekly", WEEKLY),  # a period word in ANOTHER clause makes no period])
+    ("add an RSI. Then the 200 day on my weekly", WEEKLY),  # a period word in ANOTHER clause makes no period
+])
 def test_E_CONTROL_nothing_is_handed_where_no_window_or_period_in_days_meets_a_weekly_or_monthly_chart(words, chart):
     assert comp.day_lengths_above_a_day(words, chart) == {}
 
