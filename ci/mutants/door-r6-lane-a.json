@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Round 6 lane A (2026-12-04 re-measure): T077's assumption named no output, so the prior-value gate now reads the whole change's colour states, and an assumption's sentence is soft (cut on the last attempt; a label stays hard); a missing reply is written by the door from the build's own facts, an empty one is sent back while a call is left (T042 / T149). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "R6A-1",
+      "mutant": "the change's colour-state conditions are never read (T077)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out += [s.get(\"when\") for s in op.get(\"states\") or [] if isinstance(s, Mapping)]\n        if op.get(\"op\") == \"set_color_rule\"",
+      "to": "        if op.get(\"op\") == \"set_color_rule\"",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_previous_close_in_the_colour_states",
+      "expectRed": "test_THE_FINDING_a_previous_close_in_the_colour_states"
+    },
+    {
+      "id": "R6A-2",
+      "mutant": "an assumption's sentence is hard on the last attempt (a lost build)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            soft={\"cut\": [text]})\n        if _soft_refusal(refused):",
+      "to": "            soft=None)\n        if _soft_refusal(refused):",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_build_ships",
+      "expectRed": "test_on_the_last_attempt_the_build_ships"
+    },
+    {
+      "id": "R6A-3",
+      "mutant": "the prior-value gate is not among the soft gates",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"prior-as-current\"))",
+      "to": "                                               ))",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_build_ships",
+      "expectRed": "test_on_the_last_attempt_the_build_ships"
+    },
+    {
+      "id": "R6A-4",
+      "mutant": "a label that names an earlier value ships on the last attempt (T117 lost)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        raise _Refused(\"envelope:prior-as-current\", problem)\n",
+      "to": "        raise _Refused(\"envelope:prior-as-current\", problem, soft={\"note\": \"x\"})\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_a_label_that_names_an_earlier_value_stays_hard",
+      "expectRed": "test_CONTROL_a_label_that_names_an_earlier_value_stays_hard"
+    },
+    {
+      "id": "R6A-5",
+      "mutant": "an empty reply is never sent back",
+      "file": "api/services/definition_conversation.py",
+      "from": "            and not reply.strip()):\n        raise _Refused(\n            REPLY_PLACEHOLDER_GATE,",
+      "to": "            and False):\n        raise _Refused(\n            REPLY_PLACEHOLDER_GATE,",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
+      "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"
+    },
+    {
+      "id": "R6A-6",
+      "mutant": "a missing reply is never written by the door (T042 / T149)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not ops or not (missing or (blank and final)):",
+      "to": "        if not ops or not (blank and final):",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_missing_reply",
+      "expectRed": "test_THE_FINDING_a_missing_reply"
+    },
+    {
+      "id": "R6A-7",
+      "mutant": "an empty reply is written by the door before the model can repair it",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not ops or not (missing or (blank and final)):",
+      "to": "        if not ops or not (missing or blank):",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
+      "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"
+    },
+    {
+      "id": "R6A-8",
+      "mutant": "the door's reply never says what the build marks",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if marks:\n            said.append(",
+      "to": "        if False:\n            said.append(",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_door_writes_only_facts",
+      "expectRed": "test_CONTROL_the_door_writes_only_facts"
+    },
+    {
+      "id": "R6A-9",
+      "mutant": "every attempt is treated as the last for an empty reply",
+      "file": "api/services/definition_conversation.py",
+      "from": "            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits())",
+      "to": "            candidate, final=True)",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
+      "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"
+    }
+  ]
+}

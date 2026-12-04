@@ -73,8 +73,9 @@ def test_CONTROL_an_assumption_of_the_previous_close_over_trees_of_the_current_b
 
 
 def test_CONTROL_REVIEW_S2_an_assumption_about_the_whole_change_still_reads_only_the_labelled_lines():
-    """(T117) "the last finished day's values" with no output named is held to the lines, never to a colour state."""
-    answer = volume_coloured(op(">", CLOSE, back(CLOSE)), op("<", CLOSE, back(CLOSE)))
+    """(T117) "the last finished day's values" with no output named, over a change where NOTHING reads an earlier value
+    (its lines nor its colours: 2026-12-04, T077's colour states are read for the whole change too), is refused."""
+    answer = volume_coloured(op(">", CLOSE, OPEN), op("<", CLOSE, OPEN))
     answer["assumptions"] = [{"text": "Pivots use the last finished day's high and low."}]
     answer["ops"][0]["outputs"][1]["tree"] = op(">", VOLUME, num(1000))    # every LINE reads only the current bar
     with pytest.raises(dc._Refused) as got:

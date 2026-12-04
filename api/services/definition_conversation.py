@@ -2834,6 +2834,22 @@ def _trees_about(envelope: Mapping[str, Any], key: str, by_key: Mapping[str, Any
     return [t for t in out if t is not None]
 
 
+PRIOR_AS_CURRENT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":prior-as-current"))
+REPLY_PLACEHOLDER_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":reply-placeholder"))
+
+
+def _colour_trees(envelope: Mapping[str, Any], by_key: Mapping[str, Any]) -> List[Any]:
+    """Every colour-state condition of the change, and the yes/no output each colour rule follows."""
+    out: List[Any] = []
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        out += [s.get("when") for s in op.get("states") or [] if isinstance(s, Mapping)]
+        if op.get("op") == "set_color_rule" and isinstance(op.get("when"), str):
+            out.append(by_key.get(op["when"]))
+    return [t for t in out if t is not None]
+
+
 def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
     """A LINE LABELLED AS AN EARLIER VALUE READS ONE (S253 "Prev Day High" = `high`; S257 "Yesterday's close" = `close`).
     A tree that reads only the current bar draws today's value under yesterday's name.
@@ -2866,27 +2882,35 @@ def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
                    f"this bar's value under an earlier one's name. Read the earlier value: {_prior_how(below)}. Compare "
                    "today's bars with that line, never with themselves.")
         break
-    # ⛔ (review of #3791, H1) HARD on every attempt, the last included: cutting the sentence would ship pivots drawn
-    # from today's bar (T117). T081's false refusal is the reading's (`says_a_prior_value`), never the gate's strength
-    for output, text in ([] if problem else _assumption_texts(envelope)):
+    if problem is not None:                                     # a LABEL that names an earlier value: HARD (T117)
+        raise _Refused("envelope:prior-as-current", problem)
+    # ⭐⭐ (2026-12-04 re-measure, T077, coordinator's ruling) AN ASSUMPTION'S SENTENCE IS SOFT: sent back while a call is
+    # left, and on the last attempt the build ships with that sentence cut (`fail_soft`): a wrong assumption sentence is
+    # never worth a lost build. (The label branch above stays hard: there the name on the chart is the claim.)
+    for output, text in _assumption_texts(envelope):
         if not _prior_claim_sentences(text):                      # (T081) a value as of an earlier bar, not a count
             continue
         # ⭐⭐ (2026-12-04 verify, T077) EVERY TREE OF THE CHANGE ABOUT THAT OUTPUT, its colours included: "volume bars
         # coloured up / down, measured against the previous close" keeps close[1] in the colour states of the plain
         # volume output, never in its own tree, and reading only that tree refused a right build
         # (review of #3869, S2) an assumption about the whole change keeps the labelled outputs it always read (T117)
+        # ⭐⭐ (2026-12-04 re-measure, T077) and an assumption about the WHOLE change also reads the change's colour states
+        # (T077's attempt 2 named no output, and every comparison lived in `set_color_states` on the volume)
         trees = (_trees_about(envelope, output, by_key) if output in by_key
-                 else [t for _w, _x, t in outputs])
+                 else [t for _w, _x, t in outputs] + _colour_trees(envelope, by_key))
         trees = [t for t in trees if t is not None]
         if not trees or any(reads_an_earlier_value(t) for t in trees):
             continue
-        problem = (f"an assumption says {text[:120]!r}, an earlier day's or bar's value, and "
-                   + (f"the formula of {output!r} reads" if output in by_key else "every formula in this change reads")
-                   + f" only the CURRENT bar. Read the earlier value: {_prior_how(below)}. Compare today's bars with "
-                   "that line, never with themselves; or, if the current bar is what is meant, say so instead.")
-        break
-    if problem is not None:
-        raise _Refused("envelope:prior-as-current", problem)
+        refused = _Refused(
+            PRIOR_AS_CURRENT_GATE,                     # (one literal per gate: the label branch above holds it)
+            f"an assumption says {text[:120]!r}, an earlier day's or bar's value, and "
+            + (f"the formula of {output!r} reads" if output in by_key else "every formula in this change reads")
+            + f" only the CURRENT bar. Read the earlier value: {_prior_how(below)}. Compare today's bars with "
+            "that line, never with themselves; or, if the current bar is what is meant, say so instead.",
+            soft={"cut": [text]})
+        if _soft_refusal(refused):                     # the last attempt: the sentence goes, the build ships
+            continue
+        raise refused
 
 
 def _constant(node: Any) -> Optional[float]:
@@ -5933,7 +5957,10 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                # (2026-12-04 verify) a removal the reply claims and the patch never made
                                                "removal-unmade",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
-                                               "stub-answer"))
+                                               "stub-answer",
+                                               # (2026-12-04 re-measure, T077) an assumption's sentence only: the
+                                               # label branch carries no `soft` and stays hard
+                                               "prior-as-current"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -7715,16 +7742,22 @@ def _said_label(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
+def mend_empty_reply(candidate: Any, final: bool = True) -> Tuple[Any, bool]:
     """``(answer, mended)``: a change with ops and an empty reply is given one, naming what each op builds (a new
-    indicator, its lines and where it is drawn; a change to the indicator on the bench). Never raises."""
+    indicator, its lines and where it is drawn, what it marks; a change to the indicator on the bench). Never raises.
+
+    ⭐⭐ (2026-12-04 re-measure, T042 / T149: both shipped with NO reply at all) A MISSING reply is the door's to write
+    on every attempt, from the build's own facts (its name, its visible lines and the conditions it marks: never a claim
+    of its own). A reply the model wrote EMPTY ("" or spaces) is sent back while a call is left
+    (`_refuse_a_placeholder_reply`) and written here only on the last attempt (``final``)."""
     try:
         if not isinstance(candidate, Mapping) or candidate.get("disposition") != "change":
             return candidate, False
         ops = [o for o in candidate.get("ops") or [] if isinstance(o, Mapping)]
         reply = candidate.get("reply")
-        # an EMPTY reply only: an answer with no `reply` at all is told by the door's own words, as before
-        if not ops or not isinstance(reply, str) or reply.strip():
+        missing = reply is None
+        blank = isinstance(reply, str) and not reply.strip()
+        if not ops or not (missing or (blank and final)):
             return candidate, False
         said: List[str] = []
         changed = 0
@@ -7748,6 +7781,15 @@ def mend_empty_reply(candidate: Any) -> Tuple[Any, bool]:
             said.append(f"Built “{name}”{' ' + where if where else ''}"
                         + (f", drawing {', '.join(lines[:-1]) + ' and ' + lines[-1] if len(lines) > 1 else lines[0]}"
                            if lines else "") + ".")
+        # (T149) what it MARKS, by the marked output's own label: a fact of the build, never a claim about its rule
+        labels = {str(r.get("key")): (_said_label(r.get("label")) or str(r.get("key")))
+                  for o in ops if o.get("op") == "create" for r in o.get("outputs") or []
+                  if isinstance(r, Mapping) and r.get("key")}
+        marks = [labels[str(o.get("output"))] for o in ops
+                 if o.get("op") == "set_marker" and str(o.get("output")) in labels]
+        marks = [m for m in dict.fromkeys(marks) if not _FIRST_ONLY.search(m)]
+        if marks:
+            said.append(f"It marks the bars where {', '.join(f'“{m}”' for m in marks)} is true.")
         if changed:
             said.append(f"Changed {changed} part{'s' if changed > 1 else ''} of the indicator.")
         # (re-review of 2026-12-02, L3) said only when every line drawn has an assumption of its own
@@ -11138,8 +11180,17 @@ def _refuse_a_stub_answer(envelope: Mapping[str, Any], message: Any = None) -> N
 def _refuse_a_placeholder_reply(envelope: Mapping[str, Any]) -> None:
     """2026-11-22 -- THE SAME ANSWER SAID "Placeholder" TO THE MEMBER. A change whose `reply` is a placeholder
     word is refused, so the model gets its one repair and writes the sentence. A reply is never checked for what
-    it claims here (the engine writes what was built); only that it IS one. An empty reply is left as it was."""
+    it claims here (the engine writes what was built); only that it IS one.
+
+    ⭐⭐ (2026-12-04 re-measure, T042 / T149) AND AN EMPTY ONE ("" or spaces) on a change is sent back too, while a call
+    is left; on the last attempt the door writes it from the build's own facts before this check (`mend_empty_reply`)."""
     reply = envelope.get("reply")
+    if (envelope.get("ops") and envelope.get("disposition") == "change" and isinstance(reply, str)
+            and not reply.strip()):
+        raise _Refused(
+            REPLY_PLACEHOLDER_GATE,                    # (one literal per gate: the placeholder raise below holds it)
+            "`reply` is empty: the member is told nothing about what was built. Write one or two plain sentences "
+            "saying what the indicator draws and what each condition marks.")
     if envelope.get("ops") and isinstance(reply, str) and _PLACEHOLDER_REPLY.match(reply):
         parts = stub_parts(envelope)                   # (T149) and the draft's own parts, each with what finishes it
         raise _Refused(
@@ -15849,7 +15900,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             logger.warning("[converse] the answer was refused for its inlined size on attempt=%d", attempts)
             return _refusal(SIZE_GATE, inlined.detail, **extra)
         # AFTER `mend` (review of 2026-12-02, L3): the reply says what the answer as mended builds (T237)
-        candidate, replied = mend_empty_reply(candidate)
+        # (T042 / T149) an empty reply is sent back while a call is left; on the last call the door writes it
+        candidate, replied = mend_empty_reply(
+            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits())
         candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary
         if reprimaried:
             mended = list(mended) + [MEND_CONSTANT_PRIMARY]

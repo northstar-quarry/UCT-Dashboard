@@ -194,7 +194,7 @@ def test_make_it_21_with_the_label_following_its_number_is_one_call(conv, model)
     client = model([emits(good)])
     r = conv.converse("make it 21", user_id="u1", view=_rsi14())
     assert r["ok"] is True and r["attempts"] == 1 and len(client.calls) == 1
-    assert r["envelope"] == good
+    assert {k: v for k, v in r["envelope"].items() if k != "reply" or "reply" in good} == good  # (T042/T149) the door writes a missing reply
 
 
 def test_the_pure_rule_numbers_change_and_nothing_else_does(conv):
