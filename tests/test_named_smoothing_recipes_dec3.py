@@ -485,6 +485,8 @@ def _alligator_view(keys):
     ("add the williams alligator, just the jaw and teeth lines", ("jaw", "teeth"), "Only its Jaw and Teeth lines are drawn."),
     ("williams alligator, only the teeth line", ("teeth",), "Only its Teeth line is drawn."),
     ("alligator with only the lips and the jaw", ("lips", "jaw"), "Only its Jaw and Lips lines are drawn."),
+    ("williams alligator, just the lips", ("lips",), "Only its Lips line is drawn."),
+    ("williams alligator without the lips", ("jaw", "teeth"), "Only its Jaw and Teeth lines are drawn."),
 ])
 def test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built_and_said_as_part(conv, words, keys, said):
     """"Just the jaw and teeth": the member's words name the lines, and each line keyed for one of them IS that line,
@@ -523,6 +525,41 @@ def test_FOLLOWUP_REVIEW_B3_the_whole_alligator_asked_for_is_never_one_line(conv
     assert "Only its" not in note["text"]
 
 
+@pytest.mark.parametrize("words,built", [
+    ("add the williams alligator with the jaw at 21", ("jaw",)),                       # a setting
+    ("add the williams alligator with a jaw length of 21", ("jaw",)),
+    ("add the williams alligator and alert when the lips cross the jaw", ("jaw", "lips")),   # a condition
+    ("add the williams alligator (jaw, teeth and lips)", ("jaw",)),                    # a list of every line
+    ("add the williams alligator, only the jaw, teeth and lips", ("jaw",)),            # "only" every line: the whole
+])
+def test_FOLLOWUP_REREVIEW_B3_a_line_named_without_a_restricting_cue_asks_for_nothing_alone(conv, words, built):
+    """(re-review of #3833, B3) A line counts as asked for alone ONLY right after "only / just" (or before "only"), or
+    as the rest after "without / except / no / hide / minus". Named in a setting, a condition or a list of every line,
+    the member still asked for the whole Alligator: the part is refused, and the repair asks for every line."""
+    e = _alligator_named(words)
+    assert "lines_asked" not in e
+    with pytest.raises(conv._Refused) as caught:
+        conv.check_named(patch(create(_alligator_lines(built))), None, [e])
+    assert "build every one of its lines ('jaw', 'teeth', 'lips')" in caught.value.detail
+
+
+def test_FOLLOWUP_REREVIEW_B3_guppys_short_term_emas_only_is_part_of_it(conv):
+    (e,) = [x for x in conv_named("add the guppy multiple moving average, only the short-term EMAs")
+            if x["id"] == "guppy_multiple_moving_average"]
+    shorts = [o for o in e["outputs"] if o["key"].startswith("short")]
+    assert e["lines_asked"] == [o["key"] for o in shorts]
+    built = patch(create([{"key": o["key"], "label": o["label"], "tree": o["tree"]} for o in shorts]))
+    conv.check_named(built, None, [e])
+    (note,) = conv.named_notes(built, None, [e])
+    assert note["text"].endswith("Only its Short-term EMA 1, Short-term EMA 2, Short-term EMA 3, Short-term EMA 4, "
+                                 "Short-term EMA 5 and Short-term EMA 6 lines are drawn."), note
+    # CONTROL: the same six lines for the whole name are refused
+    (whole,) = [x for x in conv_named("add the guppy multiple moving average")
+                if x["id"] == "guppy_multiple_moving_average"]
+    with pytest.raises(conv._Refused):
+        conv.check_named(built, None, [whole])
+
+
 def test_FOLLOWUP_REVIEW_B2_the_read_back_counts_the_lines_already_on_the_chart(conv):
     """(review of #3833, B2) With the whole Alligator on the chart, an edit of the jaw to length 21 still draws all three
     (no "Only its Jaw line"); with only the jaw on the chart, adding the teeth draws the jaw AND the teeth."""
@@ -535,7 +572,7 @@ def test_FOLLOWUP_REVIEW_B2_the_read_back_counts_the_lines_already_on_the_chart(
     (note,) = conv.named_notes(edit, whole, [e])
     assert "jaw length 21" in note["text"] and "Only its" not in note["text"], note
     jaw_only = _alligator_view(("jaw",))
-    e = _alligator_named("add the alligator's teeth line")
+    e = _alligator_named("only the alligator's jaw and teeth lines, add the teeth")
     (teeth,) = _alligator_lines(("teeth",))
     add = patch({"op": "add_output", **teeth})
     conv.check_named(add, jaw_only, [e])

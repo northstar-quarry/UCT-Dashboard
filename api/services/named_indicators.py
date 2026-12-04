@@ -893,23 +893,44 @@ def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[st
     return bool(named) and set(named.values()) <= set(asked)
 
 
+#: (re-review of #3833, B3) the words that RESTRICT a build to some of a ribbon's lines, right before the lines they name:
+#: "only / just the jaw and teeth" asks for those; "without / except / no / hide / minus the lips" asks for the rest
+_ONLY_CUE = r"\b(?:only|just)\s+(?:(?:show|draw|plot|keep|add)\s+)?"
+_LEAVE_CUE = r"\b(?:without|except(?:\s+for)?|no|hide|minus)\s+"
+
+
 def lines_named_in(words: Any, e: Mapping[str, Any]) -> List[str]:
-    """(review of #3833, B3) The keys of the entry's lines of one shape that the member's words NAME, by that line's own
-    key or label (or the label without its trailing number: Guppy's "short-term EMAs"), as whole words. A name followed
-    by a number or by its setting's word ("jaw 21", "jaw length 21", "teeth shift 3") is a SETTING the member gave, not
-    a line asked for alone. Empty for an entry whose lines differ in shape."""
-    keys = twin_keys(e)
+    """(review of #3833, B3) The keys of the entry's lines of one shape that the member's words ask for ALONE, or [] for
+    the whole indicator. A line counts only with a restricting cue right next to it (`_ONLY_CUE`: "only the jaw and
+    teeth", "just the lips", "the short-term EMAs only"; `_LEAVE_CUE`: "without the lips" asks for every OTHER line).
+    A line named anywhere else (a setting, "the jaw at 21"; a condition, "when the lips cross the jaw"; a list, "(jaw,
+    teeth and lips)") asks for nothing alone. A line is named by its own key or label, or the label without its
+    trailing number (Guppy's "short-term EMAs"). When the lines asked cover every line, it is the whole indicator."""
+    keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
+    if not keys:
+        return []
     text = str(words or "")
-    out: List[str] = []
+    names: Dict[str, List[str]] = {}
     for o in e["outputs"]:
-        if o["key"] not in keys:
-            continue
-        label = str(o.get("label") or "")
-        names = {n.strip() for n in (o["key"], label, re.sub(r"\s*\d+$", "", label)) if len(n.strip()) >= 3}
-        if any(re.search(rf"(?<![\w-]){re.escape(n)}s?(?![\w-])(?!\s*(?:length|shift|period|smoothing)?\s*[:=]?\s*\d)",
-                         text, re.I) for n in names):
-            out.append(o["key"])
-    return out
+        if o["key"] in keys:
+            label = str(o.get("label") or "")
+            names[o["key"]] = sorted({n.strip() for n in (o["key"], label, re.sub(r"\s*\d+$", "", label))
+                                      if len(n.strip()) >= 3}, key=len, reverse=True)
+    alt = "|".join(re.escape(n) for n in sorted({n for ns in names.values() for n in ns}, key=len, reverse=True))
+    one = rf"(?:(?:the|its)\s+)?(?:[\w-]+['\u2019]s\s+)?(?:{alt})s?(?:\s+lines?)?(?![\w-])"
+    run = rf"{one}(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|\s*&\s*){one})*"
+
+    def keys_in(span: str) -> set:
+        return {k for k, ns in names.items()
+                if any(re.search(rf"(?<![\w-]){re.escape(n)}s?(?![\w-])", span, re.I) for n in ns)}
+
+    only, leave = set(), set()
+    for m in re.finditer(rf"{_ONLY_CUE}{run}|(?<![\w-]){run}\s+only\b", text, re.I):
+        only |= keys_in(m.group(0))
+    for m in re.finditer(rf"{_LEAVE_CUE}{run}", text, re.I):
+        leave |= keys_in(m.group(0))
+    asked = (only or set(keys)) - leave if (only or leave) else set()
+    return [] if not asked or asked == set(keys) else [k for k in keys if k in asked]
 
 
 def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:

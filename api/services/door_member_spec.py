@@ -85,12 +85,18 @@ _FLIP_DENIED = re.compile(
 #: (follow-up of #3814, F2) a curly apostrophe is an apostrophe: "I don’t short"
 _DENIER = r"\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\s+"
 #: (follow-up of #3814, F1) the only words that may sit between a denier and the side: trading verbs and quantifiers
-#: ("I never trade shorts", "never go short", "won't turn short", "don't want any shorts"). Any other word makes the
-#: negation one of something else ("no different on shorts", "never mind shorts", "should not differ on shorts")
-_DENIAL_GAP = (r"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|do|does|doing|go|goes|going|play(?:s|ing)?|"
-               r"wants?|needs?|turns?|turning|any|ever|really|to|a|an)\s+){0,2}?")
+#: ("I never trade shorts", "never go short", "won't turn short", "never take any shorts"). Any other word makes the
+#: negation one of something else ("no different on shorts", "never mind shorts", "should not differ on shorts"); so do
+#: want / need / do ("I don't want shorts treated differently", "I don't do shorts any differently": re-review of #3833)
+_DENIAL_GAP = (r"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|go|goes|going|play(?:s|ing)?|"
+               r"turns?|turning|any|ever|really|to|a|an)\s+){0,2}?")
 _OTHER = {"long": r"shorts?", "short": r"longs?"}
-_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
+#: (re-review of #3833) the denied side ENDS its phrase: a word it modifies after it ("without any shorts logic
+#: changes") makes the denial one of that thing, not of the side
+_DENIAL_END = (r"(?=\s*(?:$|[.,;:!?)]|(?:and|or|but|either|ever|too|also|at|here|with|in|on|for|then|so|because|"
+               r"anyway|myself|please|positions?|trades?|side|setups?|entries)\b))")
+_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b" + _DENIAL_END, re.I)
+                 for side, word in _OTHER.items()}
 _OTHER_NAMED = {side: re.compile(r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
 _SIDE_WORDS = {
     "long": re.compile(

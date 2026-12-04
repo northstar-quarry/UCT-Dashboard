@@ -133,7 +133,8 @@ def test_ITEM2_one_side_with_the_other_named_only_inside_a_denial_is_fixed_and_t
     "a trailing stop for longs that never switches to short",
     "a stop for longs that does not reverse to short",
     "a stop for longs that won't turn short",
-    "a stop for longs, I don't want any shorts",
+    "a stop for longs, never short",
+    "a stop for my longs, no shorts",
 ])
 def test_FOLLOWUP_F1_F2_a_denial_by_a_trading_verb_or_a_curly_apostrophe_still_fixes_the_side(words):
     assert spec.stop_side(words) == "long"
@@ -145,6 +146,10 @@ def test_FOLLOWUP_F1_F2_a_denial_by_a_trading_verb_or_a_curly_apostrophe_still_f
     "a stop for longs, used without changes on shorts",
     "a stop for longs, it should not differ on shorts",
     "a stop for longs, never mind shorts too",
+    # (re-review of #3833) want / need / do are no trading words here
+    "a stop for longs, I don't want shorts treated differently",
+    "a stop for longs, I don't do shorts any differently",
+    "a stop for longs, without any shorts logic changes",
 ])
 def test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side(words):
     """(follow-up of #3814, F1) Only trading verbs and quantifiers may sit between the denier and the side: any other
