@@ -12,6 +12,15 @@
       "expectRed": "test_THE_RULE_T042"
     },
     {
+      "id": "R6-11",
+      "mutant": "the formula lane hears 'drawn from the confirmation' beside its pivot-bar recipe",
+      "file": "api/services/door_build_rules.py",
+      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "to": "OWN_IN = {\"formula\": (up_day_rule(),), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_AGREES_B2_the_formula_block\"",
+      "expectRed": "test_AGREES_B2_the_formula_block"
+    },
+    {
       "id": "R6-2",
       "mutant": "the pivot recipe leaks into the script lanes",
       "file": "api/services/door_build_rules.py",

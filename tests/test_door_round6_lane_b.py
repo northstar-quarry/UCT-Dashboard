@@ -105,7 +105,7 @@ def test_THE_RULE_T042_the_formula_lane_reads_its_own_recipe_and_the_script_lane
     for text in (sjs.system_blocks()[0]["text"], pine_lane.system_blocks()[0]["text"]):
         assert rules.ANCHORED_SUM_FORMULA not in text
     for words in ("valuewhenOccurrence(c, offset 1 of cum(p * volume), k)", "Build ONE output per anchor",
-                  "never a condition that cannot be true (barssince(x, n) < 0)", "known R bars after it"):
+                  "never a condition that cannot be true (barssince(x, n) < 0)", "once it is known, R bars after it prints"):
         assert words in rules.ANCHORED_SUM_FORMULA, words
 
 
@@ -181,3 +181,33 @@ def test_AGREES_UNCOLOURED_with_the_formula_lanes_one_colour_rule():
     assert "is binding" in rules.UNCOLOURED_STATE_RULE and "not even a second colour said in the reply" in rules.UNCOLOURED_STATE_RULE
     # and no build rule permits colouring a state the member asked to leave plain
     assert "never a two-colour fill or paint that colours the state asked to be left plain" in rules.UNCOLOURED_STATE_RULE
+
+
+# ── review of #3887: the formula lane never hears two stories about a pivot ──────────────────────────────────────
+
+def test_AGREES_B2_the_formula_block_never_says_drawn_from_the_confirmation_beside_the_pivot_bar_recipe():
+    prompt = dc.system_prompt()
+    assert rules.ANCHORED_SUM_FORMULA in prompt and rules.ANCHORED_SUM_RULE not in prompt
+    assert "drawn from the confirmation" not in prompt and "drawn from the bar it is confirmed" not in prompt
+    assert "newest R bars are redrawn (a preview that repaints)" in rules.ANCHORED_SUM_FORMULA
+    # the script lanes keep the script mechanics (the JS lane in its contract, Pine in the shared rule)
+    assert rules.ANCHORED_SUM_RULE in pine_lane.system_blocks()[0]["text"]
+
+
+def test_AGREES_B2_the_same_line_twice_repair_uses_the_one_bar_offset_from_the_pivot_bar():
+    import inspect
+    src = inspect.getsource(dc)
+    at = src.index('"envelope:same-line-twice",\n')
+    repair = src[at:at + 1800]
+    assert "written on the pivot bar itself" in repair and "never [n + 1]" in repair
+    assert "read the sums n + 1 bars back" not in src
+
+
+def test_NIT_an_uncoloured_state_of_a_line_or_histogram_keeps_its_default_colour():
+    assert "A LINE OR HISTOGRAM keeps its own default colour in the plain state, never transparent" in \
+        rules.UNCOLOURED_STATE_RULE
+    assert "a paint or fill that must be given a colour for the plain state gets transparent" in rules.UNCOLOURED_STATE_RULE
+
+
+def test_NIT_the_t257_example_is_a_named_indicator_only():
+    assert '"a smooth moving average"' not in dc.system_prompt()

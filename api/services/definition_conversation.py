@@ -1578,7 +1578,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "average), optionally with 2-4 `choices`. Never pick the number yourself. "
     # ⭐⭐ (round 6, T257) that is a CHANGE to an indicator that exists; a new named build has its standard settings
     "That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard "
-    "default (\"kalman filter on close, smooth it out\", \"a smooth moving average\"), the words say what the "
+    "default (\"kalman filter on close, smooth it out\"), the words say what the "
     "indicator is for: build it at its standard settings, state them in `assumptions`, and offer the tuning in one "
     "sentence of `reply`. Ask only when no reasonable default exists.\n"
     "  * unsupported: the request needs something not offered here. Emit `ops: []` and "
@@ -5434,9 +5434,10 @@ def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
                     "two labels name one line. Give each output the formula its label says, or build one output and "
                     "say so. An average anchored at the k-th latest event (k = 0 for the latest) is the running sums "
                     "since that event: with P the event, (cum(hlc3 * volume) - valuewhenOccurrence(P, cum(hlc3 * "
-                    "volume)[1], k)) / (cum(volume) - valuewhenOccurrence(P, cum(volume)[1], k)); for a pivot "
-                    "confirmed n bars after its bar (pivotlow(low, n, n)), read the sums n + 1 bars back ([n + 1]) so "
-                    "the line runs from the pivot bar, drawn from the bar it is confirmed.")
+                    "volume)[1], k)) / (cum(volume) - valuewhenOccurrence(P, cum(volume)[1], k)). pivotlow(low, n, "
+                    "n) is written on the pivot bar itself, so with P = !na(pivotlow(low, n, n)) the same one-bar "
+                    "offset ([1]) starts each line AT its pivot bar (round 6: never [n + 1]); the line is drawn back "
+                    "to the pivot once it is known, n bars later, so its newest n bars are redrawn.")
 
 
 #: ⭐⭐ (2026-12-02 final sweep, T042) A REPLY THAT DISOWNS WHAT IT SHIPS. "...all three lines would be the same VWAP.
