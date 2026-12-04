@@ -68,6 +68,7 @@ from jsonschema import Draft202012Validator
 from api.services import ast_interpret, ast_lint, call_expansions, conversation_preflight, user_definitions
 from api.services import definition_concierge as dc
 from api.services import chart_twins
+from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
 from api.services import code_paste
 from api.services import named_indicators
@@ -157,6 +158,13 @@ def formula_data_reads() -> Dict[str, Dict[str, Any]]:
     for path in (FORMULA_DATA_READS_PATH, FORMULA_DATA_READS_PATH.with_name("formulaDataReadsUct.json")):
         out.update({r["ticker"]: r for r in json.loads(path.read_text(encoding="utf-8")).get("reads") or []})
     return out
+
+
+def days_since_fields() -> frozenset:
+    """⭐⭐ (2026-12-04, F024) the catalogue's financial fields that count days since an event (``derive: daysSince``)."""
+    from api.services import pine_data_catalog as cat
+    fields = ((cat.families().get("financial") or {}).get("fields") or {})
+    return frozenset(f for f, spec in fields.items() if isinstance(spec, Mapping) and spec.get("derive") == "daysSince")
 
 
 def other_symbol_read_refusal(value: Any) -> Optional[str]:
@@ -1792,7 +1800,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "on every bar of this month. Do NOT put an offset around it: an offset outside a `tf` read counts bars of "
     "the CHART, so offset 1 of tf(high, M) is one daily bar late and still shows the month before last on the "
     "first bar of each month. Only when the member asks for a period further back (\"the month before last\") "
-    "put the offset INSIDE the read, where it counts periods: tf(offset 1 of high, M).\n"
+    "put the offset INSIDE the read, where it counts periods: tf(offset 1 of high, M). "
+    # ⭐⭐ (2026-12-04, frontier F023) an offset inside tf counts from the last CLOSED period, never the forming one
+    "An offset inside a `tf` read counts CLOSED periods back from the last closed one, never from the period still "
+    "forming: during this month, tf(close, M) is LAST month's close, so the close of THIS calendar month a year ago "
+    "is tf(offset 11 of close, M) and the month before it tf(offset 12 of close, M); the same calendar month N years "
+    "back is offset 12N - 1 (its prior month 12N). The period still forming is never "
+    "read by `tf`.\n"
     "  A VALUE THAT RESTARTS WITH THE CALENDAR on every year, quarter, month or week (\"year to date "
     "percent change\", \"month to date\", \"this year's high\", \"the high so far this month\", \"since the "
     "start of each month\") is built from the bar's OWN calendar and NEVER from a date, so it is right on "
@@ -1930,11 +1944,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "counter reset by another counter) is unsupported: say so and offer the nearest thing ONE "
     "accum can do. A named indicator built with running values is built to its PUBLISHED formula "
     "or not at all.\n"
-    "  AN UP DAY is a close above the PREVIOUS close (close > offset 1 of close), a down day a "
-    "close below it; the same for an up or down week or month. That is what up/down volume, "
-    "accumulation and distribution days, and \"up on volume\" count. A close above its own OPEN "
-    "is an up BAR (a green candle): use that only when the member says candle, an up or down "
-    "bar, or \"above its open\". A colour alone (\"green shading\") says nothing about which.\n"
+    "  " + door_build_rules.up_day_rule(" (close > offset 1 of close)") + "\n"   # one text, every lane (#3870 B3)
     # ⭐⭐ (2026-11-29, hidden set H30) a market count says WHICH market it counted
     "  A COUNT TRADERS TAKE FROM THE MARKET (distribution days, follow-through days, accumulation days, a market "
     "health or breadth-style count) is computed on the CHART'S OWN SYMBOL unless the member names an index or ETF "
@@ -1956,7 +1966,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "A DIVERGENCE between price and an oscillator is read from swing to swing (pivot lows or pivot highs of each). A formula here cannot hold that: say so (unsupported). Never substitute \"price at an N-bar low while the oscillator is above its own\". "
     "TIGHT CLOSES: THE MEMBER'S OWN WORDS DECIDE WHICH TEST. \"Within X% OF EACH OTHER\" (or \"of one another\", \"in a X% range\", \"spread\", \"all within X%\") is a SPREAD: the highest of the last N closes less the lowest, divided by the lowest, at most X% (highest(close, N) / lowest(close, N) - 1 <= X / 100). \"Each within X% of the close BEFORE it\" (or \"of the prior close\") is the step test: every one of the last N closes within X% of the close before it (N - 1 comparisons). Only the BARE term (\"three tight closes\", \"tight weekly closes\" with no comparison named) takes UCT's own reader (three weeks tight), which is the step test; say in `assumptions` which test you used. With no percent named use 1.5%, the Screener's own tolerance, and say so. "
     "kcUpper / kcLower are the EMA plus and minus the multiple times the EMA OF TRUE RANGE over the same length (Pine's ta.kc). Describe them as that, not as \"ATR\": Wilder's ATR is a different number. "
-    "A correlation between two symbols is of their closes over N bars, as TradingView's Correlation Coefficient is; say so. "
+    "A correlation between two symbols is of their closes over N bars, as TradingView's Correlation Coefficient is; say so, "
+    "unless the member asks for the correlation of returns (then it is of their returns: RETURNS MEAN RETURNS). "
     "A TRAILING STOP measured from \"the highest close\" (or the highest high) with no window and no start date: ASK \"the highest close over how many bars, or since what date?\". Never pick a window silently.\n"
     "  A `sym` goes OUTSIDE a timeframe read, never under one: SPY's weekly close is "
     "sym(SPY, tf(close, W)). Wrap only what is read from the other symbol: "
@@ -2043,7 +2054,7 @@ CONVERSE_SYSTEM_PROMPT = (
 def system_prompt() -> str:
     """The whole system prompt. ⛔ A CONSTANT: no argument, no request data. ⭐⭐ (2026-12-01) It ends with the ONE data
     catalogue every lane reads (`data_catalogue.index_text`, derived from the vocabulary): each read as sym(<id>, close)."""
-    from api.services import data_catalogue
+    from api.services import data_catalogue, door_build_rules
     stop = named_indicators.entry(ATR_STOP_ENTRY)
     prompt = CONVERSE_SYSTEM_PROMPT.replace(
         "{atr_trailing_stop}", named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop)))
@@ -2053,7 +2064,8 @@ def system_prompt() -> str:
         prompt = prompt[:-len(head)] + RUNNING_EXTREME_RULE + "\n\n" + head
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
             + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE
-            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + door_build_rules.text("formula"))        # ⭐⭐ (2026-12-04) the build rules every lane reads
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -7174,6 +7186,38 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
 _DAYS_ON_A_HIGHER_CHART = ("a length in days is never a question (see day_lengths_above_a_day): a window is about the "
                            "same span in these bars (about N days / {per}), named in {unit}s; an indicator's period "
                            "keeps its number on these bars, with the daily chart offered")
+
+
+#: ⭐⭐ (2026-12-04, frontier F105) facts about THIS indicator, read off its view (never the member's words)
+OWN_BARS_RULE = (
+    "this indicator draws bars of its own ({outputs}, a histogram). \"The bars\", \"colour the bars\" and \"bar "
+    "colour\" on this indicator are those columns: colour them on that output (set_color_states with an `otherwise`, "
+    "or set_color_rule). barcolor paints the PRICE candles: only when the member says candles or price bars")
+KEEP_COLOURING_RULE = (
+    "{outputs} already colour the chart. An ALERT asked for on this turn is its OWN output (add_output, then "
+    "request_alert on it) built from the conditions it names, such as that output's tree AND the new condition, so "
+    "the colouring stays as it is. A condition added to one of these outputs without an alert still narrows it "
+    "(add_clause on it)")
+
+
+def view_turn_notes(view: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-04, frontier F105) What a turn on an EXISTING indicator is told about it, as facts from its view:
+    ``own_bars`` when it draws a visible histogram of its own, ``colouring`` when outputs already drive a paint or a
+    colour rule (an ALERT on a later turn is its own output; a condition added stays add_clause). {} for an empty
+    view."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    outputs = [o for o in ((d or {}).get("outputs") or []) if isinstance(o, Mapping) and isinstance(o.get("key"), str)]
+    out: Dict[str, Any] = {}
+    bars = [o["key"] for o in outputs if isinstance(o.get("presentation"), Mapping)
+            and o["presentation"].get("style") == "histogram" and not o["presentation"].get("hidden")]
+    if bars:
+        out["own_bars"] = {"outputs": bars, "rule": OWN_BARS_RULE.format(outputs=", ".join(f"`{k}`" for k in bars))}
+    colouring = [o["key"] for o in outputs if isinstance(o.get("presentation"), Mapping)
+                 and (o["presentation"].get("paints") or o["presentation"].get("colorRule"))]
+    if colouring:
+        out["colouring"] = {"outputs": colouring,
+                            "rule": KEEP_COLOURING_RULE.format(outputs=", ".join(f"`{k}`" for k in colouring))}
+    return out
 
 
 def chart_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -13467,7 +13511,9 @@ def running_total_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
                         stack.extend(node["args"])
             if total and isinstance(key, str):
                 notes.append({"output": key, "text": RUNNING_TOTAL_NOTE})
-    return notes
+    # ⭐⭐ (2026-12-04) said ONCE for the patch: the sentence names no output, so an indicator with two running totals
+    # (the Negative Volume Index and its signal) is told it once, on the first of them
+    return notes[:1]
 
 
 def with_running_value_notes(envelope: Dict[str, Any]) -> Dict[str, Any]:
@@ -15615,6 +15661,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     notes = {**notes, **_catalogue.markets_not_served_notes(message)}   # ⭐⭐ (T265 / T277) a market UCT serves no
                                                                         # bars for: a FACT and its rule, never a refusal
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
+    notes = {**notes, **view_turn_notes(view)}                      # ⭐⭐ (F105) its own bars and colouring, as facts
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
