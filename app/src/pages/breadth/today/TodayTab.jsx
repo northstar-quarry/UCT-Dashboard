@@ -89,7 +89,7 @@ export default function TodayTab({ rows, live, cols, loading = false, headerSlot
   // The feeds cover the charts AND a custom scoreboard's rows (a row may read a universe no chart uses).
   const railItems = panelsApi.rail.mode === 'custom' ? panelsApi.rail.items : null
   const feedPanels = useMemo(() => (railItems ? [...panelsApi.panels, ...railItems] : panelsApi.panels), [panelsApi.panels, railItems])
-  // the live tip: lines and numbers move every 5 s, and a page opened before the bell goes live at it
+  // the live tip: lines and numbers move every 2 s, and a page opened before the bell goes live at it
   const tip = useBreadthTip(marketOpen, intraday.live ? intraday.date : null)
   const feedsCtx = usePanelFeeds(feedPanels, intraday, safeRows, marketOpen, tip)
   // A card and its meter row light up together.

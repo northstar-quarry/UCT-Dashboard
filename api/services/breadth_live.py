@@ -1927,7 +1927,7 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
         return _compute_fresh(now)
 
 
-#: How old a shared whole-market snapshot the 5-second tip accepts (the live scanners refresh it every ~2 s).
+#: How old a shared whole-market snapshot the 2-second tip accepts (the live scanners refresh it every ~2 s).
 TIP_SNAPSHOT_TTL_S = 4.0
 
 

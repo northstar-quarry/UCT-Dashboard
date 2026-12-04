@@ -5,7 +5,7 @@ import useMarketOpen from '../../../hooks/useMarketOpen'
 import jsonFetcher from '../../../utils/jsonFetcher'
 
 /**
- * The live tip (owner 2026-12-04: breadth that moves like a ticker). The server re-reads breadth every 5 s in the
+ * The live tip (owner 2026-12-04: breadth that moves like a ticker). The server re-reads breadth every 2 s in the
  * regular session (api/services/breadth_tip.py); this asks for it as often while the market is open and returns
  * `{ ok, session_date, t, row: {metric: v}, custom: {'custom:…': v} }` or null.
  *
@@ -16,13 +16,19 @@ import jsonFetcher from '../../../utils/jsonFetcher'
  * bell) revalidates the live read and the session paths at once, instead of at their next 60 s poll.
  */
 export const TIP_URL = '/api/breadth-monitor/live/tip'
-export const TIP_POLL_MS = 5_000
+export const TIP_POLL_MS = 2_000
+/** Undoes useMobileSWR's touch-screen multiplier (it passes it in for exactly this). */
+const tipInterval = (_data, factor = 1) => TIP_POLL_MS / factor
 
 export default function useBreadthTip(serverOpen, drawingDate) {
   const { isOpen } = useMarketOpen()
   const wanted = !!(serverOpen || isOpen)
   const { data } = useMobileSWR(wanted ? TIP_URL : null, jsonFetcher, {
-    refreshInterval: TIP_POLL_MS,
+    // ⭐ (2026-12-04) the tick is the point of this request, so it keeps its pace everywhere: a touch screen (useMobileSWR
+    // doubles intervals there — every touch-screen laptop included) and SWR's 2 s dedupe would each have halved it
+    // (measured on localhost: one poll per ~8 s instead of 2).
+    refreshInterval: tipInterval,
+    dedupingInterval: 500,
     revalidateOnFocus: true,
     keepPreviousData: true,
     shouldRetryOnError: false,
