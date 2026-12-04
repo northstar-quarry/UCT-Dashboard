@@ -172,8 +172,10 @@ describe('a press on a watchlist row', () => {
 
   it('P1 a left mouse press on another row names it the next symbol of the symbol the charts show', async () => {
     const view = await mount()
-    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
-    // P6: never inside the press's own task (Event Timing counts the press): in a task of its own
+    // P6: never inside the press's own task (Event Timing counts the press): in a task of its own.
+    // ⛔ read SYNCHRONOUSLY after the press: an async act() may let a 0 ms timer run before it returns (it did in CI), so
+    // the check would read the name the press's own task never published, and fail on correct code
+    act(() => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
     expect(hoisted.named, 'not in the pointerdown task').toEqual([])
     await act(async () => { await sleep(5) })
     expect(hoisted.named).toEqual([['D0', 'D3']])

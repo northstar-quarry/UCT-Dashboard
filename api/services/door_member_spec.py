@@ -72,7 +72,8 @@ _OWN_SIDE_RESTART = {
     "short": re.compile(_RESTART + r"(?:above|over)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I)}
 #: a flip the words DENY ("never flips", "does not flip", "without flipping", "never switches to short") is no flip ask
 _FLIP_DENIED = re.compile(
-    r"\b(?:never|not|no|without|don'?t|doesn'?t|does\s+not|do\s+not|won'?t|shouldn'?t|must\s+not|instead\s+of)\s+"
+    r"\b(?:never|not|no|without|don['’]?t|doesn['’]?t|does\s+not|do\s+not|won['’]?t|shouldn['’]?t|"
+    r"must\s+not|instead\s+of)\s+"
     r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b"
     r"(?:\s+sides?|\s+(?:to|into)\s+(?:an?\s+)?(?:longs?|shorts?)\b)?", re.I)
 #: ⭐⭐ (coordinator's ruling on #3814) ONE RULE, NO SELF-STATEMENT READING. Every reading of words about the member
@@ -81,11 +82,21 @@ _FLIP_DENIED = re.compile(
 #: word ("short", "shorts", "short side", "short positions", ...; the long mirror) appears NOWHERE in the message except
 #: inside a denial ("never short", "no shorts", "I don't trade shorts"). Named anywhere else, it is None: the house
 #: flip, as before any self-statement reading (fail-open is the safe direction).
-_DENIER = r"\b(?:never|no|not|don'?t|doesn'?t|won'?t|without)\s+"
-#: words between a denier and the side that make it no denial of that side ("not just longs but shorts")
-_DENIAL_GAP = r"(?:(?!(?:but|also|and|or|only|just|longs?|shorts?|both|plus)\b)[\w']+\s+){0,2}?"
+#: (follow-up of #3814, F2) a curly apostrophe is an apostrophe: "I don’t short"
+_DENIER = r"\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\s+"
+#: (follow-up of #3814, F1) the only words that may sit between a denier and the side: trading verbs and quantifiers
+#: ("I never trade shorts", "never go short", "won't turn short", "never take any shorts"). Any other word makes the
+#: negation one of something else ("no different on shorts", "never mind shorts", "should not differ on shorts"); so do
+#: want / need / do ("I don't want shorts treated differently", "I don't do shorts any differently": re-review of #3833)
+_DENIAL_GAP = (r"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|go|goes|going|play(?:s|ing)?|"
+               r"turns?|turning|any|ever|really|to|a|an)\s+){0,2}?")
 _OTHER = {"long": r"shorts?", "short": r"longs?"}
-_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
+#: (re-review of #3833) the denied side ENDS its phrase: a word it modifies after it ("without any shorts logic
+#: changes") makes the denial one of that thing, not of the side
+_DENIAL_END = (r"(?=\s*(?:$|[.,;:!?)]|(?:and|or|but|either|ever|too|also|at|here|with|in|on|for|then|so|because|"
+               r"anyway|myself|please|positions?|trades?|side|setups?|entries)\b))")
+_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b" + _DENIAL_END, re.I)
+                 for side, word in _OTHER.items()}
 _OTHER_NAMED = {side: re.compile(r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
 _SIDE_WORDS = {
     "long": re.compile(

@@ -1,0 +1,267 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Regression re-check 3 classes (2026-12-03, prod 9f4eac781e): a model call that failed before any token (a connection never made, a 502/503/529) is made once more, a read timeout never (T165); a repair shares the turn's clock: with no room it is not started (a wording gate ships with its disclosure, any other gate answers with its reason), and a repair that runs out its share answers with the first attempt's gate, never 'took too long' (T199); a bar k back compared strictly with a window ending on that same bar never fires and is refused by the breakout-window check, the one authority (T096); a script's flag tested but never set gets a repair hint, never a refusal (T042); a timeframe the request names and a choice with a standard default are never asked (T129, prompt rule and turn note). Five mutants re-point manifests whose text this change moved. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RC3-1",
+   "mutant": "T165: a 502/503/529 is never retried",
+   "file": "api/services/definition_concierge.py",
+   "from": "            return int(getattr(exc, \"status_code\", 0) or 0) in _RETRY_STATUSES\n",
+   "to": "            return False\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_a_call_that_failed_before\"",
+   "expectRed": "overloaded"
+  },
+  {
+   "id": "RC3-2",
+   "mutant": "T165: every connection failure is retried, a read timeout and a dropped answer included",
+   "file": "api/services/definition_concierge.py",
+   "from": "            return isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout))\n",
+   "to": "            return True\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_CONTROL\"",
+   "expectRed": "read-timeout"
+  },
+  {
+   "id": "RC3-3",
+   "mutant": "T165: the one retry is never made",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not dc.transport_retryable(exc) or not another_call_fits() or (",
+   "to": "        if True or not another_call_fits() or (",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_a_call_that_failed_before\"",
+   "expectRed": "connect-refused"
+  },
+  {
+   "id": "RC3-4",
+   "mutant": "T165: a retry is made with no room left in the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not dc.transport_retryable(exc) or not another_call_fits() or (",
+   "to": "        if not dc.transport_retryable(exc) or (",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_ONE_retry\"",
+   "expectRed": "test_RECHECK3_T165_ONE_retry"
+  },
+  {
+   "id": "RC3-5",
+   "mutant": "T165: the retry retries again (a loop)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return _call_model(messages)\n\n\ndef _request_for",
+   "to": "    return _call_model_retrying(messages, cancelled)\n\n\ndef _request_for",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_ONE_retry\"",
+   "expectRed": "test_RECHECK3_T165_ONE_retry"
+  },
+  {
+   "id": "RC3-6",
+   "mutant": "T165: the connect phase keeps the read timeout's whole minute",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))\n",
+   "to": "    return httpx.Timeout(float(read))\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"connect_phase_is_short or call_timeout_is_what\"",
+   "expectRed": "connect_phase_is_short"
+  },
+  {
+   "id": "RC3-7",
+   "mutant": "T199: a repair is started whatever is left of the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)\n",
+   "to": "        final = attempts >= MAX_MODEL_CALLS\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_no_room\"",
+   "expectRed": "no_room_for_a_repair_answers"
+  },
+  {
+   "id": "RC3-8",
+   "mutant": "T199: a repair that ran out of time reads as the platform's failure",
+   "file": "api/services/definition_conversation.py",
+   "from": "            elif last is not None and _timed_out(exc):\n",
+   "to": "            elif False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_THE_FINDING\"",
+   "expectRed": "test_RECHECK3_T199_THE_FINDING"
+  },
+  {
+   "id": "RC3-9",
+   "mutant": "T199: a call is never cut to what is left of the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        read = max(1.0, min(float(read), left - TURN_MARGIN_S))\n",
+   "to": "        read = float(read)\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_THE_FINDING or call_timeout_is_what\"",
+   "expectRed": "call_timeout_is_what"
+  },
+  {
+   "id": "RC3-10",
+   "mutant": "T199: the turn's deadline is never set",
+   "file": "api/services/definition_conversation.py",
+   "from": "        _TURN_DEADLINE.set(started + ceiling)",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_no_room\"",
+   "expectRed": "no_room_for_a_repair_answers"
+  },
+  {
+   "id": "RC3-11",
+   "mutant": "T199: a read timeout is taken for a connect-phase one",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return isinstance(exc, anthropic.APITimeoutError) and not dc.transport_retryable(exc)\n",
+   "to": "        return False\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_THE_FINDING\"",
+   "expectRed": "test_RECHECK3_T199_THE_FINDING"
+  },
+  {
+   "id": "RC3-12",
+   "mutant": "T096: only a price read on this bar is held (the shape k bars back passes)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if at == ends:\n        return True\n",
+   "to": "    if at == ends:\n        return at == 0\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T096_a_bar_k_back\"",
+   "expectRed": "test_RECHECK3_T096_a_bar_k_back"
+  },
+  {
+   "id": "RC3-13",
+   "mutant": "T096: a price's offset is not read",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return node[\"name\"], back\n",
+   "to": "        return node[\"name\"], 0\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T096_a_bar_k_back\"",
+   "expectRed": "test_RECHECK3_T096_a_bar_k_back"
+  },
+  {
+   "id": "RC3-14",
+   "mutant": "T096: a k-back comparison is taken for a breakout test (a second reading of the drawn level)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if at == 0 and got and not got[3]",
+   "to": "            if got and not got[3]",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T096_ONE_AUTHORITY\"",
+   "expectRed": "ONE_AUTHORITY"
+  },
+  {
+   "id": "RC3-15",
+   "mutant": "T096: the repair names the same window",
+   "file": "api/services/definition_conversation.py",
+   "from": "offset {at + 1} of {fn}",
+   "to": "offset {at} of {fn}",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T096_THE_REPAIR\"",
+   "expectRed": "THE_REPAIR"
+  },
+  {
+   "id": "RC3-16",
+   "mutant": "T042: a property set true from a test is taken for a constant flag",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if not writes or falsy != writes:\n",
+   "to": "        if not writes:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_CONTROL\"",
+   "expectRed": "set-from-a-test"
+  },
+  {
+   "id": "RC3-17",
+   "mutant": "T042: a flag made true where the object is made is taken for a constant",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if re.search(r\"(?<![\\w$.])\" + n + r\"(?![\\w$])\", code) or re.search(r\"\"\"(['\"`])\"\"\" + n + r\"\\1\", no_comments):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_CONTROL\"",
+   "expectRed": "made-true"
+  },
+  {
+   "id": "RC3-18",
+   "mutant": "T042: a flag never tested gets the hint",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if tested is None:\n            continue\n",
+   "to": "        if False:\n            continue\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_CONTROL\"",
+   "expectRed": "never-tested"
+  },
+  {
+   "id": "RC3-19",
+   "mutant": "T042: the hint is never sent",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits():\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_AT_THE_LANE\"",
+   "expectRed": "AT_THE_LANE"
+  },
+  {
+   "id": "RC3-20",
+   "mutant": "T042: a repair after the hint that declines loses the program",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                fallback = (answer, reply, source)\n                trace[\"js\"][\"constant_flag\"] = True\n",
+   "to": "                trace[\"js\"][\"constant_flag\"] = True\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_AT_THE_LANE\"",
+   "expectRed": "AT_THE_LANE"
+  },
+  {
+   "id": "RC3-21",
+   "mutant": "T042: a let flag that is reassigned gets the hint",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if any(_JS_ANY_WRITE.match(code, u.end()) or re.search(r\"(?:\\+\\+|--)\\s*$\", code[:u.start()]) for u in uses):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_a_let_flag\"",
+   "expectRed": "let_flag"
+  },
+  {
+   "id": "RC3-22",
+   "mutant": "T129: the named timeframe never reaches the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if tf_named:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T129_AT_THE_DOOR\"",
+   "expectRed": "T129_AT_THE_DOOR"
+  },
+  {
+   "id": "RC3-23",
+   "mutant": "T129: the note is said on a chart already below a day",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if tf is None or ast_interpret.is_below_a_day(tf) or not names_a_chart_below_a_day(message):\n",
+   "to": "    if tf is None or not names_a_chart_below_a_day(message):\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T129_the_turn_is_told\"",
+   "expectRed": "told_the_words_named"
+  },
+  {
+   "id": "RC3-24",
+   "mutant": "T129: the prompt loses the named-timeframe rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"A TIMEFRAME THE REQUEST NAMES WINS OVER THE CHART'S: when the words name the bars it is for",
+   "to": "    \"When the words name the bars it is for",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T129_THE_PROMPT\"",
+   "expectRed": "T129_THE_PROMPT"
+  },
+  {
+   "id": "RC3-AE36",
+   "mutant": "(re-pointed AE-36) H2: a JavaScript repair that breaks, declines or returns the original loses the valid first edit",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if fallback is not None and (declined or problem is not None\n",
+   "to": "if False and (declined or problem is not None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
+   "expectRed": "javascript_repair_that_fails"
+  },
+  {
+   "id": "RC3-FU1",
+   "mutant": "(re-pointed FU1) the last attempt is never the last at the door (fail soft)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                          final=final)   # (T143...T189); the last attempt fails soft",
+   "to": "                                          final=False)   # (T143...T189); the last attempt fails soft",
+   "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR"
+  },
+  {
+   "id": "RC3-VR3",
+   "mutant": "(re-pointed VR-3) a window one bar back is read as holding this bar",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return side, source[\"name\"], length, back + inner\n",
+   "to": "    return side, source[\"name\"], length, 0\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_CONTROL_a_window_before_this_bar\"",
+   "expectRed": "test_CONTROL_a_window_before_this_bar"
+  },
+  {
+   "id": "RC3-RR2",
+   "mutant": "(re-pointed RR-2) the last attempt is never the last",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                            final=final, softened=softened)",
+   "to": "                                            final=False, softened=softened)",
+   "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_a_first_claim_on_both",
+   "expectRed": "test_AT_THE_DOOR_a_first_claim_on_both"
+  },
+  {
+   "id": "RC3-RR3",
+   "mutant": "(re-pointed RR-3) every attempt is the last: a gate that could be repaired is softened",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                            final=final, softened=softened)",
+   "to": "                                            final=True, softened=softened)",
+   "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_CONTROL",
+   "expectRed": "test_AT_THE_DOOR_CONTROL"
+  }
+ ]
+}
