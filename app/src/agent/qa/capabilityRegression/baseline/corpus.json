@@ -2909,6 +2909,67 @@
       ]
     },
     {
+      "id": "screener.runSavedAsOf",
+      "source": "SC-8 (12-04): a saved screen as of a past session (screener.runSaved date), read-only; the session is the server's, the answer says AS OF it",
+      "capabilities": [
+        "screener.runSaved"
+      ],
+      "board": "ONE",
+      "seed": {
+        "screens": [
+          {
+            "id": 7,
+            "name": "Momentum Screen",
+            "spec": {
+              "filters": [
+                {
+                  "key": "adr_pct",
+                  "op": "gt",
+                  "min": 5
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "needs": [
+        "screener.runSaved"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.runSaved",
+            "target": "$screener",
+            "args": {
+              "screen": "7",
+              "show": null,
+              "as": null,
+              "date": "oct 30"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/screener/asof .*\"date\":\"2026-10-30\""
+        ],
+        "noCalls": [
+          "^POST /api/screener/scan"
+        ],
+        "says": [
+          "“Momentum Screen” as of the close of Fri, Oct 30: 14 stocks matched",
+          "not today's"
+        ],
+        "unchanged": true
+      },
+      "phrasings": [
+        "what did my Momentum Screen show on Oct 30",
+        "run my Momentum Screen as of Oct 30",
+        "which stocks were in my Momentum Screen on October 30",
+        "show me my Momentum Screen results from Oct 30"
+      ]
+    },
+    {
       "id": "breadth.history.nhnl",
       "source": "Batch C3 (11-04): saved screens, breadth history, layouts, watchlists (live P-07 / J-01 'when did nh/nl last go negative')",
       "capabilities": [

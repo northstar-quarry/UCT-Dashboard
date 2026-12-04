@@ -9296,28 +9296,35 @@
     "multiStep": false,
     "phrasings": true
    },
-   "phrasings": 4,
+   "phrasings": 8,
    "evidence": {
     "nl": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
-     "screener.runSaved: \"open my saved Momentum Screen and run it\""
+     "screener.runSaved: \"open my saved Momentum Screen and run it\"",
+     "screener.runSavedAsOf: \"what did my Momentum Screen show on Oct 30\"",
+     "screener.runSavedAsOf: \"run my Momentum Screen as of Oct 30\""
     ],
     "routing": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
-     "screener.runSaved: \"open my saved Momentum Screen and run it\""
+     "screener.runSaved: \"open my saved Momentum Screen and run it\"",
+     "screener.runSavedAsOf: \"what did my Momentum Screen show on Oct 30\"",
+     "screener.runSavedAsOf: \"run my Momentum Screen as of Oct 30\""
     ],
     "args": [
-     "corpus screener.runSaved"
+     "corpus screener.runSaved",
+     "corpus screener.runSavedAsOf"
     ],
     "execution": [
-     "screener.runSaved (c)"
+     "screener.runSaved (c)",
+     "screener.runSavedAsOf (c)"
     ],
     "receipt": [
-     "screener.runSaved (c)"
+     "screener.runSaved (c)",
+     "screener.runSavedAsOf (c)"
     ],
     "refusal": [],
     "permission": [],

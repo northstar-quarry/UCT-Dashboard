@@ -1437,6 +1437,31 @@
     }
    }
   },
+  "screener.runSavedAsOf": {
+   "digest": "f2dce60a096b2b63",
+   "phrasings": {
+    "what did my Momentum Screen show on Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "run my Momentum Screen as of Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which stocks were in my Momentum Screen on October 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me my Momentum Screen results from Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "breadth.history.nhnl": {
    "digest": "4483d516d04490da",
    "phrasings": {
