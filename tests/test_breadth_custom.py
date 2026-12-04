@@ -245,3 +245,24 @@ def test_ask_answers_in_one_call(monkeypatch):
         assert not no["ok"]
     finally:
         main.app.dependency_overrides.pop(rm.require_paid, None)
+
+
+def test_starters_are_valid_and_answer_live_in_one_call(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.main as main
+    from api.routers import breadth_monitor as rm
+    assert len({s["id"] for s in bc.STARTERS}) == len(bc.STARTERS)
+    lv = _levels()
+    bc.record_frame("2026-12-04", _frame([101.0, 101.0, 100.0, 100.0], [101.0] * 4), lv, now=9_000)
+    main.app.dependency_overrides[rm.require_paid] = lambda: {"id": "member-3", "plan": "pro"}
+    try:
+        c = TestClient(main.app)
+        st = c.get("/api/breadth-monitor/custom/starters").json()
+        assert st["date"] == "2026-12-04"
+        hod = next(s for s in st["starters"] if s["id"] == "hod")
+        assert hod["value"] == 2 and hod["points"] == [[9_000, 2]] and "today's high" in hod["readback"]
+        a = c.post("/api/breadth-monitor/custom/ask", json={"starter": "hod"}).json()
+        assert a["ok"] and a["source"] == "starter" and a["now"]["value"] == 2 and a["members"]["total"] == 2
+        assert not c.post("/api/breadth-monitor/custom/ask", json={"starter": "nope"}).json()["ok"]
+    finally:
+        main.app.dependency_overrides.pop(rm.require_paid, None)

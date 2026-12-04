@@ -2425,10 +2425,17 @@ async def post_breadth_custom_ask(request: Request, user: dict = Depends(require
     from api.services import breadth_custom as bc
     from api.services import breadth_intraday
     body = await _json_body(request)
-    text = str(body.get("text") or "")
-    if not bc.template(text):
-        _custom_rate(str(user["id"]))
-    out = bc.compile_text(text)
+    if body.get("starter"):                         # a Lab starter: its rule is ours, nothing to compile
+        st = bc.STARTER_BY_ID.get(str(body["starter"]))
+        if not st:
+            return {"ok": False, "reason": "Unknown starter."}
+        out = {"ok": True, "rule": st["rule"], "name": st["name"], "readback": bc.readback(st["rule"]),
+               "source": "starter"}
+    else:
+        text = str(body.get("text") or "")
+        if not bc.template(text):
+            _custom_rate(str(user["id"]))
+        out = bc.compile_text(text)
     if not out.get("ok"):
         return out
     _custom_demo()
@@ -2443,3 +2450,11 @@ async def post_breadth_custom_ask(request: Request, user: dict = Depends(require
                 "points": breadth_intraday._downsample(pts, 120), "open": pts[0][1] if pts else None,
                 "members": who})
     return out
+
+
+@router.get("/api/breadth-monitor/custom/starters")
+def get_breadth_custom_starters(_user: dict = Depends(require_paid)):
+    """The Breadth Lab's live starters: ready-made metrics, each with its line and value now, in one call."""
+    from api.services import breadth_custom as bc
+    _custom_demo()
+    return bc.starters()

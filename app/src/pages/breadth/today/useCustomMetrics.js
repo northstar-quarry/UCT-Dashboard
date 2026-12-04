@@ -37,6 +37,16 @@ export const compileMetric = text => send(`${CUSTOM_URL}/compile`, 'POST', { tex
 export const previewMetric = rule => send(`${CUSTOM_URL}/preview`, 'POST', { rule })
 /** The Breadth Lab: a question → { ok, rule, name, readback, now, points, open, members } in one call. */
 export const askBreadth = text => send(`${CUSTOM_URL}/ask`, 'POST', { text })
+/** A Lab starter, previewed the same way (its rule is the server's own: nothing to compile). */
+export const askStarter = id => send(`${CUSTOM_URL}/ask`, 'POST', { starter: id })
+
+/** The Breadth Lab's live starters, one call: { date, starters: [{ id, name, rule, measure, readback, points, value }] }. */
+export function useStarters(poll) {
+  const { data } = useMobileSWR(`${CUSTOM_URL}/starters`, jsonFetcher, {
+    refreshInterval: poll ? 60_000 : 0, revalidateOnFocus: poll, keepPreviousData: true, shouldRetryOnError: false,
+  })
+  return Array.isArray(data?.starters) ? data.starters : EMPTY
+}
 
 export default function useCustomMetrics() {
   const { data, error, mutate } = useSWR(CUSTOM_URL, jsonFetcher, {

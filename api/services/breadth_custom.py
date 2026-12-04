@@ -732,3 +732,47 @@ def delete_metric(owner: str, mid: str) -> bool:
         n = c.execute("DELETE FROM metric WHERE owner=? AND id=?", (owner, mid)).rowcount
         c.commit()
     return n > 0
+
+
+# ── starters (the Breadth Lab's live ideas, owner 2026-12-04) ─────────────────────────────────────
+
+def _c(left, op, right):
+    return {"cmp": [left, op, right]}
+
+
+STARTERS = [
+    {"id": "hod", "name": "At the high of the day", "rule": {"measure": "count", "when": _c(
+        {"field": "price"}, ">=", {"field": "day_high", "pct": -AT_EXTREME_PCT})}},
+    {"id": "lod", "name": "At the low of the day", "rule": {"measure": "count", "when": _c(
+        {"field": "price"}, "<=", {"field": "day_low", "pct": AT_EXTREME_PCT})}},
+    {"id": "up3open", "name": "Up 3% from the open", "rule": {"measure": "count", "when": _c(
+        {"change_pct": ["day_open", "price"]}, ">=", {"num": 3})}},
+    {"id": "dn3open", "name": "Down 3% from the open", "rule": {"measure": "count", "when": _c(
+        {"change_pct": ["day_open", "price"]}, "<=", {"num": -3})}},
+    {"id": "vol", "name": "Volume above its 20-day average", "rule": {"measure": "count", "when": _c(
+        {"field": "volume"}, ">", {"field": "avg_volume_20d"})}},
+    {"id": "gapheld", "name": "Gapped up 1% and holding", "rule": {"measure": "count", "when": {"all": [
+        _c({"field": "day_open"}, ">=", {"field": "prev_close", "pct": 1}),
+        _c({"field": "price"}, ">", {"field": "day_open"})]}}},
+    {"id": "near52", "name": "Within 5% of the 52-week high", "rule": {"measure": "count", "when": _c(
+        {"field": "price"}, ">=", {"field": "high_52w", "pct": -5})}},
+    {"id": "above50", "name": "% above the 50-day", "rule": {"measure": "pct", "when": _c(
+        {"field": "price"}, ">", {"field": "sma_50"})}},
+]
+for _s in STARTERS:
+    _s["rule"] = validate(_s["rule"])
+STARTER_BY_ID = {s["id"]: s for s in STARTERS}
+
+
+def starters(session_date: Optional[str] = None, limit: int = 60) -> dict:
+    """Every starter over the latest session: its line (thinned to `limit`) and its value now."""
+    from api.services.breadth_intraday import _downsample
+    session_date = session_date or latest_session()
+    out = []
+    for s in STARTERS:
+        p = path(s["rule"], session_date) if session_date else {"points": [], "last": None}
+        pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+        out.append({"id": s["id"], "name": s["name"], "rule": s["rule"], "measure": s["rule"]["measure"],
+                    "readback": readback(s["rule"]), "points": _downsample(pts, limit),
+                    "value": (p.get("last") or {}).get("value"), "of": (p.get("last") or {}).get("of")})
+    return {"date": session_date, "starters": out}
