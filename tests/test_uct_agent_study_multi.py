@@ -486,6 +486,11 @@ def test_a_next_close_entry_is_after_the_event_but_an_event_close_entry_is_not(f
         assert (rec.get("code") == "split_after_event") is refused, (entry, rec)
         if not refused:
             assert rec["status"] == "ok", rec
+        # forward's entry session declares the same timing
+        fwd = {"v": 1, "nodes": [PROBE["nodes"][0], {**PROBE["nodes"][1], "args": {**PROBE["nodes"][1]["args"], "entry": entry}}],
+               "show": {"tables": ["$n2"], "summary": "tables.v1"}}
+        _norm, res = _run(fwd)
+        assert O.after_event(res["tables"]["n2"].column("entry")) is refused, entry
 
 
 def test_the_guide_split_example_runs_and_states_the_split_alignment(fworld):
