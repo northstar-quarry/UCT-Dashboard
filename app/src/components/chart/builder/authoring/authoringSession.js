@@ -688,6 +688,21 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
         lines: [...(turn.reply ? [turn.reply] : []), ...gaps, ...out.state.questions.map((q) => q.text)] }] }
   }
   logStudioAction(out.state.lineage, 'preview', { surface: 'studio' })
+  // ⭐⭐ (2026-12-03, review of #3851) A SECOND INDICATOR BESIDE THE CHANGE: the part of the request that draws in the other
+  // place, written by the door as a Pine script of its own (`converseClient.secondIndicatorOf`). Checked and repaired
+  // on THIS chart like any script answer, after the change is applied, and offered on its own entry ("Draw it on my
+  // chart"); its repair is asked against the changed indicator and is written from the script's own request.
+  const second = res && res.secondIndicator && !(signal && signal.aborted) ? res.secondIndicator : null
+  let secondEntry = null
+  if (second) {
+    const onChart = typeof chartOf === 'function'
+      ? (pine, script, { cancelled } = {}) => (checkScript || defaultCheckScript)(pine, { chart: chartOf(), admission: script && script.admission, cancelled })
+      : checkScript
+    const settled = await settleScript(second,
+      (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, scriptRefusal: refusal }),
+      { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
+    if (!(signal && signal.aborted)) secondEntry = settled.entry
+  }
   // ⛔ P3S: a CHANGE shows the deterministic readback of the RESULT and nothing the model wrote.
   return { ok: true, state: out.state, changed: true, outcome: turn.outcome, changes: result.changes || [],
     entries: [{ role: 'uct', kind: before.working ? 'patched' : 'created', revision: out.state.revision, updated: true,
@@ -704,7 +719,8 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       // ⭐ 2026-11-21: the door's own notes and the assistant's stated assumptions, each under its own label
       ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}),
       // ⭐ G5 (2026-12-01, into the dock): each choice the door made for the member, as the request that changes it
-      ...(res && Array.isArray(res.flips) && res.flips.length ? { flips: res.flips } : {}) }] }
+      ...(res && Array.isArray(res.flips) && res.flips.length ? { flips: res.flips } : {}) },
+    ...(secondEntry ? [secondEntry] : [])] }
 }
 
 /**

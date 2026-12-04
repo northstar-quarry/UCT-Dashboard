@@ -1,0 +1,276 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Formula composition from the frontier set (2026-12-03, revised on the review of #3848): a length in days on a weekly or monthly chart is read as a window (this chart's bar count, never under two bars), an indicator's period (its number kept) or nothing, and said never to be a question (E); an event in two steps is held as an event, two levels the same way are tiers of a state, and the instructions say which way a cross in a zone goes (F); every listed condition is built and a flat bar is held out of a candle shape (J); an edit that flips an output between a state and an event names every visible two-colour reader it left as it was (K); a named formula that follows one form hands that form, never for a member's variant (I); a UCT read measures its own window (H2). Every rule, broken once, must turn its rail red; the controls must stay green. History: run 47259737262 found FC-K9 (set_slot, equivalent) and FC-K10 (fixture read nothing) surviving; run 47262405327 killed 24/24 of the first manifest.",
+ "mutants": [
+  {
+   "id": "FC-E1",
+   "mutant": "a week is counted as 4 trading days (the weekly count is wrong)",
+   "file": "api/services/definition_composition.py",
+   "from": "DAYS_PER_BAR: Mapping[str, int] = {\"W\": 5, \"M\": 21}",
+   "to": "DAYS_PER_BAR: Mapping[str, int] = {\"W\": 4, \"M\": 21}",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_THE_FINDING\"",
+   "expectRed": "test_E_THE_FINDING"
+  },
+  {
+   "id": "FC-E2",
+   "mutant": "a daily chart is handed a weekly count too (the timeframe is not checked)",
+   "file": "api/services/definition_composition.py",
+   "from": "    per = DAYS_PER_BAR.get(tf)\n    if per is None:\n        return {}\n",
+   "to": "    per = DAYS_PER_BAR.get(tf, 5)\n    if per is None:\n        return {}\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
+   "expectRed": "test_E_CONTROL_nothing_is_handed"
+  },
+  {
+   "id": "FC-E3",
+   "mutant": "the turn never carries the weekly count",
+   "file": "api/services/definition_conversation.py",
+   "from": "    notes = {**notes, **definition_composition.day_lengths_above_a_day(message, chart)}   # (F115) W / M: settled\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_AT_THE_DOOR_the_turn\"",
+   "expectRed": "test_E_AT_THE_DOOR_the_turn"
+  },
+  {
+   "id": "FC-E4",
+   "mutant": "the weekly chart's fact says nothing of a length in days",
+   "file": "api/services/definition_conversation.py",
+   "from": "                \"a_day\": _DAYS_ON_A_HIGHER_CHART.format(per=5, unit=\"week\")}\n",
+   "to": "                }\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_the_charts_own_fact\"",
+   "expectRed": "test_E_the_charts_own_fact"
+  },
+  {
+   "id": "FC-E5",
+   "mutant": "the instructions never settle days on a weekly chart",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + definition_composition.DAYS_ABOVE_A_DAY_RULE)\n",
+   "to": "    )\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_the_instructions_settle\"",
+   "expectRed": "test_E_the_instructions_settle"
+  },
+  {
+   "id": "FC-E6",
+   "mutant": "a window that rounds to one bar is handed as a one-bar count (the under-two-bars clamp is gone)",
+   "file": "api/services/definition_composition.py",
+   "from": "        if n < per or bars < MIN_WINDOW_BARS:",
+   "to": "        if n < per:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_a_length_under_two_bars\"",
+   "expectRed": "two bars"
+  },
+  {
+   "id": "FC-E7",
+   "mutant": "the fact hands the member's number as this chart's bar count (\"2 ATR above the 50 day\": a 50-week line)",
+   "file": "api/services/definition_composition.py",
+   "from": "        bars = round(n / per)\n",
+   "to": "        bars = n\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_C1\"",
+   "expectRed": "2 ATR above the 50 day"
+  },
+  {
+   "id": "FC-F1",
+   "mutant": "\"then back below\" is no event word",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\bthen\\s+back\\s+(?:below|above|under|over)\\b\"\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_THE_FINDING\"",
+   "expectRed": "reversal bulge"
+  },
+  {
+   "id": "FC-F2",
+   "mutant": "\"falls back below\" is no event word",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\b(?:falls?|drops?|dips?|slips?|rises?|climbs?|moves?|comes?|goes?|gets?)\\s+back\\s+(?:below|above|under|over)\\b\",\n",
+   "to": "    \"\",\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_THE_FINDING\"",
+   "expectRed": "drops back under"
+  },
+  {
+   "id": "FC-F3",
+   "mutant": "a step the opposite way after a level is no event word",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\b(?:above|over)\\b[^.;!?\\n]{0,40}?\\bthen\\s+(?:below|under)\\b\"\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_THE_FINDING\"",
+   "expectRed": "then below"
+  },
+  {
+   "id": "FC-F4",
+   "mutant": "a bare \"then below\" is an event word again (tiers of a state are held as two steps)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"|\\bthen\\s+back\\s+(?:below|above|under|over)\\b\"\n",
+   "to": "    r\"|\\bthen\\s+(?:back\\s+)?(?:below|above|under|over)\\b\"\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_CONTROL_words_that_ask\"",
+   "expectRed": "bigger dot"
+  },
+  {
+   "id": "FC-F5",
+   "mutant": "\", then\" always ends a clause (the two steps of a level are read apart)",
+   "file": "api/services/definition_conversation.py",
+   "from": "r\"[.;!?\\n]+|,(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d\"\n                           r\"|\\s*then\\s+back\\s+(?:below|above|under|over)\\s+(?:it|that|the\\s+line)\\b)\"\n",
+   "to": "r\"[.;!?\\n]+|,\"\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_THE_FINDING\"",
+   "expectRed": "then below"
+  },
+  {
+   "id": "FC-F6",
+   "mutant": "the instructions never say how an event in two steps or a cross in a zone is written",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + definition_composition.EVENT_SHAPES_RULE +\n",
+   "to": "    +\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_the_instructions\"",
+   "expectRed": "test_F_the_instructions"
+  },
+  {
+   "id": "FC-J1",
+   "mutant": "the instructions never keep every listed condition",
+   "file": "api/services/definition_conversation.py",
+   "from": "    definition_composition.LISTED_CONDITIONS_RULE + definition_composition.CONSUMERS_RULE +\n",
+   "to": "    definition_composition.CONSUMERS_RULE +\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_J_the_instructions\"",
+   "expectRed": "test_J_the_instructions"
+  },
+  {
+   "id": "FC-K1",
+   "mutant": "the instructions never say to settle an edited output's readers",
+   "file": "api/services/definition_conversation.py",
+   "from": "    definition_composition.LISTED_CONDITIONS_RULE + definition_composition.CONSUMERS_RULE +\n",
+   "to": "    definition_composition.LISTED_CONDITIONS_RULE +\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_the_instructions\"",
+   "expectRed": "test_K_the_instructions"
+  },
+  {
+   "id": "FC-K2",
+   "mutant": "a fill coloured by the output is never a reader",
+   "file": "api/services/definition_composition.py",
+   "from": "                if fill.get(\"when\") == x and (\"fill\", k) not in done:",
+   "to": "                if False and (\"fill\", k) not in done:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_THE_FINDING\"",
+   "expectRed": "test_K_THE_FINDING"
+  },
+  {
+   "id": "FC-K3",
+   "mutant": "a line coloured by the output is never a reader",
+   "file": "api/services/definition_composition.py",
+   "from": "                if rule.get(\"rule\") == \"condition\" and rule.get(\"when\") == x and (\"colour\", k) not in done:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_a_line_coloured\"",
+   "expectRed": "test_K_a_line_coloured"
+  },
+  {
+   "id": "FC-K4",
+   "mutant": "a one-colour paint is said as a reader too",
+   "file": "api/services/definition_composition.py",
+   "from": "                if (ch in _CHANNEL_WORDS and not p.get(\"own\") and (\"paint\", x, ch) not in done",
+   "to": "                if (ch in _CHANNEL_WORDS and (\"paint\", x, ch) not in done",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
+   "expectRed": "patch2"
+  },
+  {
+   "id": "FC-K5",
+   "mutant": "any change of kind, or none, is said (the state-made-an-event test is gone)",
+   "file": "api/services/definition_composition.py",
+   "from": "            if not (_kind(trees.get(x), x, trees, settings) is True and _kind(new, x, authored, settings) is False):",
+   "to": "            if not (_kind(trees.get(x), x, trees, settings) is not None and _kind(new, x, authored, settings) is not None):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
+   "expectRed": "patch1"
+  },
+  {
+   "id": "FC-K6",
+   "mutant": "a hidden reader is said too",
+   "file": "api/services/definition_composition.py",
+   "from": "                if k == x or o.get(\"role\") or (\"gone\", k) in done or pres.get(\"hidden\"):",
+   "to": "                if k == x or o.get(\"role\") or (\"gone\", k) in done:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
+   "expectRed": "patch3"
+  },
+  {
+   "id": "FC-K7",
+   "mutant": "a reader this change removes is said anyway",
+   "file": "api/services/definition_composition.py",
+   "from": "                if k == x or o.get(\"role\") or (\"gone\", k) in done or pres.get(\"hidden\"):",
+   "to": "                if k == x or o.get(\"role\") or pres.get(\"hidden\"):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_a_reader_that_goes_away\"",
+   "expectRed": "test_K_a_reader_that_goes_away"
+  },
+  {
+   "id": "FC-K8",
+   "mutant": "what the change itself settles is said anyway (a set_fill never settles the fill)",
+   "file": "api/services/definition_composition.py",
+   "from": "            out.add((\"fill\", key))",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_what_the_change\"",
+   "expectRed": "test_K_CONTROL_what_the_change"
+  },
+  {
+   "id": "FC-K9",
+   "mutant": "an added clause rewrites nothing",
+   "file": "api/services/definition_composition.py",
+   "from": "    if name == \"add_clause\" and o.get(\"join\") in _JOIN_OPS and isinstance(old, Mapping):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_a_clause_added\"",
+   "expectRed": "test_K_a_clause_added"
+  },
+  {
+   "id": "FC-K10",
+   "mutant": "remove_clause is read by an `output` it never carries (the clause id is ignored)",
+   "file": "api/services/definition_composition.py",
+   "from": "    return clause_output(o.get(\"clause\")) if o.get(\"op\") == \"remove_clause\" else o.get(\"output\")",
+   "to": "    return o.get(\"output\")",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_a_clause_removed\"",
+   "expectRed": "test_K_a_clause_removed"
+  },
+  {
+   "id": "FC-K11",
+   "mutant": "a helper column counts as a rewritten output",
+   "file": "api/services/definition_composition.py",
+   "from": "            if key not in by_key or by_key[key].get(\"role\"):",
+   "to": "            if key not in by_key:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_a_helper_column\"",
+   "expectRed": "test_K_CONTROL_a_helper_column"
+  },
+  {
+   "id": "FC-K12",
+   "mutant": "the door never says what reads an output whose kind changed",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if read_by:\n                envelope = _with_soft_notes(envelope, read_by)\n",
+   "to": "            if False:\n                envelope = _with_soft_notes(envelope, read_by)\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_AT_THE_DOOR_the_reply\"",
+   "expectRed": "test_K_AT_THE_DOOR_the_reply"
+  },
+  {
+   "id": "FC-I1",
+   "mutant": "a named formula never hands its form",
+   "file": "api/services/definition_conversation.py",
+   "from": "        **definition_composition.named_form(e),          # ⭐⭐ (2026-12-03, frontier F005) whose form, and its scale\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_I_THE_FINDING\"",
+   "expectRed": "test_I_THE_FINDING"
+  },
+  {
+   "id": "FC-I2",
+   "mutant": "a form not graded equal is handed too",
+   "file": "api/services/definition_composition.py",
+   "from": "    follows = named_indicators.follows_a_capture(e)",
+   "to": "    follows = (e.get(\"evidence\") or {}).get(\"follows\")",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_I_CONTROL_a_form_not_graded\"",
+   "expectRed": "test_I_CONTROL_a_form_not_graded"
+  },
+  {
+   "id": "FC-I3",
+   "mutant": "a member's variant is described as the captured form",
+   "file": "api/services/definition_composition.py",
+   "from": "    if e.get(\"variant\"):\n        return {}\n",
+   "to": "    if False:\n        return {}\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_I_CONTROL_a_members_variant\"",
+   "expectRed": "test_I_CONTROL_a_members_variant"
+  },
+  {
+   "id": "FC-H1",
+   "mutant": "the catalogue never says a read measures its own window",
+   "file": "api/services/data_catalogue.py",
+   "from": "            \"serves it. \" + WINDOW_RULE)",
+   "to": "            \"serves it. \")",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_H2_every_lane\"",
+   "expectRed": "test_H2_every_lane"
+  }
+ ]
+}
