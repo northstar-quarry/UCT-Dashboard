@@ -175,33 +175,58 @@ describe('the set noun decides which exclusions remove a chart', () => {
   })
 })
 
-// ── PINNED ON PURPOSE: today a NON-chart set on a board of 2+ charts is read by master's readers, which set the daily chart aside
-// ("…every timeframe except the daily"): a NEEDLESS ask (or a card for the rest) — never a wrong write. The set-noun follow-up
-// (2+ charts) is expected to flip these rows to "applied"; until then they hold the safety half: nothing applied before the member
-// answers, and the chart the misreading excludes (the daily one) is NEVER written, before or after any Apply is pressed.
-const NEEDLESS = [
-  ['hide it on every timeframe except the daily', 'log'],
-  ['add RSI to every indicator except the daily one', 'rsi'],
-  ...['line', 'pane', 'level'].map(n => [`put it on a log scale on every ${n} except the daily`, 'log']),
+// ── EVERY BOARD (2026-12-04, the set-noun follow-up to #3706; the pin "2+ chart boards: PRESENT needless ask" flipped on purpose).
+// An exclusion over a set that is NOT charts ("…every timeframe except the daily") excludes no chart on a board of ANY size, so the
+// daily chart is never set aside by it and nothing asks needlessly. The same reader as #3706 (gateExcludedCharts /
+// withoutNonChartSetCues: the set noun before the cue), now on every board; no new word list.
+const BOARDS = {
+  one: [['NVDA', 'D']],
+  two: [['NVDA', 'D'], ['SPY', 'W']],
+  three: [['NVDA', 'D'], ['SPY', 'W'], ['QQQ', 'M']],
+}
+const NON_CHART_SET = [
+  ['put it on a log scale on every timeframe except the daily', 'log'],
+  ...['interval', 'line', 'pane', 'level', 'indicator', 'drawing'].map(n => [`put it on a log scale on every ${n} except the daily`, 'log']),
+  ['put it on a log scale on all timeframes other than the daily', 'log'],
 ]
-describe('2+ chart boards: PRESENT needless ask for a non-chart set (pinned on purpose; the set-noun follow-up flips it)', () => {
+const allRefs = (m) => m.board.state.widgets.map(w => w.id)
+describe('every board: a NON-chart set excludes no chart — applied, no needless ask (1, 2 and 3 charts)', () => {
   for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
     beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel() })
     afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
-    it.each(NEEDLESS.flatMap(([t, k]) => [['the daily chart only', t, k], ['both charts', t, k]]))('daily NVDA + weekly SPY, the plan writes %s: "%s" → an ask or a card, nothing applied; the daily chart never written', async (which, text, k) => {
+    it.each(Object.keys(BOARDS).flatMap(b => NON_CHART_SET.map(([t, k]) => [b, t, k])))('%s chart(s), the daily one CLICKED: "%s" → applied on the daily chart, nothing asked', async (board, text, k) => {
+      const m = mount(BOARDS[board], 'w0')
+      await say(m, text, { disp: 'apply', ops: (b) => [OP[k](b, 'NVDA')] })
+      expect(written[k](m.board, 'w0'), transcript()).toBe(true)
+      expect(reply(text).includes('?'), `no question · ${transcript()}`).toBe(false)
+    }, 60000)
+    it.each(['two', 'three'])('%s charts: "put every chart on a log scale on every timeframe except the daily" → every chart logged, nothing asked', async (board) => {
+      const text = 'put every chart on a log scale on every timeframe except the daily'
+      const m = mount(BOARDS[board])
+      await say(m, text, { disp: 'apply', ops: (b) => BOARDS[board].map(([s0]) => OP.log(b, s0)) })
+      for (const id of allRefs(m)) expect(written.log(m.board, id), `${id} · ${transcript()}`).toBe(true)
+      expect(reply(text).includes('?'), transcript()).toBe(false)
+    }, 60000)
+
+    // ── GENUINE AMBIGUITY still asks (the controls): a set of CHARTS still excludes; "it" with nothing clicked on several charts
+    it.each(['two', 'three'])('%s charts: "switch every chart except the daily one to bars", the plan writes all → the daily chart is never written', async (board) => {
       for (const disp of ['apply', 'propose']) {
         cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel()
-        const m = mount([['NVDA', 'D'], ['SPY', 'W']])
-        const before = [widgetOf(m.board, 'w0'), widgetOf(m.board, 'w1')]
-        const syms = which === 'both charts' ? ['NVDA', 'SPY'] : ['NVDA']
-        await say(m, text, { disp, ops: (b) => syms.map(s0 => OP[k](b, s0)) })
-        const why = `[${disp}] ${transcript()}`
-        expect([widgetOf(m.board, 'w0'), widgetOf(m.board, 'w1')], `nothing applied · ${why}`).toEqual(before)
-        const asked = reply(text).includes('?') || screen.queryAllByTestId('agent-proposal').length > 0
-        expect(asked, `an ask or a card · ${why}`).toBe(true)
+        const m = mount(BOARDS[board])
+        const d0 = widgetOf(m.board, 'w0')
+        await say(m, CHART_FORM, { disp, ops: (b) => BOARDS[board].map(([s0]) => OP.bars(b, s0)) })
         await pressApplies()
-        expect(widgetOf(m.board, 'w0'), `the daily chart never written · ${why}`).toBe(before[0])
+        expect(widgetOf(m.board, 'w0'), `[${disp}] the daily chart never written · ${transcript()}`).toBe(d0)
       }
+    }, 60000)
+    it.each(['two', 'three'])('%s charts, NOTHING clicked: "put it on a log scale on every timeframe except the daily" → "it" is asked; nothing written before the answer', async (board) => {
+      const text = 'put it on a log scale on every timeframe except the daily'
+      const m = mount(BOARDS[board])
+      const before = allRefs(m).map(id => widgetOf(m.board, id))
+      await say(m, text, { disp: 'apply', ops: (b) => [OP.log(b, 'NVDA')] })
+      expect(allRefs(m).map(id => widgetOf(m.board, id)), transcript()).toEqual(before)
+      const offered = screen.queryAllByRole('button').map(x => x.textContent.trim())
+      expect(offered, transcript()).toEqual(expect.arrayContaining(['Chart (NVDA)', 'Chart (SPY)']))
     }, 60000)
   })
 })
