@@ -114,17 +114,17 @@
       "id": "FC-13",
       "mutant": "a joined event keeps the bare built-in (B2)",
       "file": "api/services/definition_conversation.py",
-      "from": "            or bool(_CONDITION_EVENT_PART.search(message))",
-      "to": "            or False",
+      "from": "            or bool(_event_part_for(",
+      "to": "            or False and bool(_event_part_for(",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_joined_part_or_condition",
       "expectRed": "test_THE_FINDING_a_joined_part_or_condition"
     },
     {
       "id": "FC-14",
-      "mutant": "a 'when' / 'where' / 'once' with no event is a condition (N1)",
+      "mutant": "any word after the subject reads as an event (a 'where the volume is' with no event) (N1, #3876)",
       "file": "api/services/definition_conversation.py",
-      "from": "_CONDITION_EVENT_PART = re.compile(\n",
-      "to": "_CONDITION_EVENT_PART = re.compile(r\"\\b(?:when|where|once)\\b\") or re.compile(\n",
+      "from": "_CONDITION_EVENT = (r\"(?:cross(?:es|ed|ing)?|",
+      "to": "_CONDITION_EVENT = (r\"(?:\\w+|cross(?:es|ed|ing)?|",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_REVIEW_B2",
       "expectRed": "test_CONTROL_REVIEW_B2"
     },
@@ -166,12 +166,12 @@
     },
     {
       "id": "FC-19",
-      "mutant": "a bare capitalised name (DAX, the US ticker) is read as the index (N2)",
+      "mutant": "any bare capitalised index name is exempt, served as a US ticker or not (#3869 follow-up)",
       "file": "api/services/data_catalogue.py",
-      "from": "        bare_caps = m.group(0).isupper() and not re.match(",
-      "to": "        bare_caps = False and not re.match(",
-      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_fund_that_tracks",
-      "expectRed": "test_CONTROL_a_fund_that_tracks"
+      "from": "\" \" not in m.group(0) and _served_us_ticker(m.group(0))",
+      "to": "\" \" not in m.group(0)",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_FOLLOWUP_a_capitalised",
+      "expectRed": "test_FOLLOWUP_a_capitalised"
     },
     {
       "id": "FC-20",

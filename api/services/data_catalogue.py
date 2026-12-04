@@ -680,6 +680,18 @@ MARKETS_NOT_SERVED_RULE = (
     "chart); a US-listed ETF that tracks an index is a US fund UCT serves.")
 
 
+def _served_us_ticker(word: str) -> bool:
+    """Is ``word`` a US symbol UCT serves? Read from the symbol universe (the cap universe, its ETF list, and the ticker
+    search index once built), never listed here. ⛔ FAILS TOWARD THE FACT: when the universe cannot be read (or the index
+    is not built yet), nothing is exempt, so the market fact is still handed to the lanes. Never raises (False)."""
+    try:
+        from api.services import cap_universe, ticker_search_index
+        sym = word.strip().upper()
+        return sym in cap_universe.symbols() or sym in cap_universe.etf_symbols() or ticker_search_index.contains(sym)
+    except Exception:                              # noqa: BLE001 -- unknown: the fact is handed on
+        return False
+
+
 def markets_not_served(text: Any) -> List[Dict[str, str]]:
     """``[{what, kind}]``: each market the words NAME that UCT serves no bars for (an index outside the US, by its own
     level; an exchange's own crypto feed). FACTS for the lanes, never a refusal (`MARKETS_NOT_SERVED_RULE`)."""
@@ -688,7 +700,9 @@ def markets_not_served(text: Any) -> List[Dict[str, str]]:
     for m in _NON_US_INDEX.finditer(s):
         near = s[max(0, m.start() - 30):m.end() + 40]
         # (re-review of #3869, N2) a bare capitalised name ("DAX") is also a US ticker: an index only with its word
-        bare_caps = m.group(0).isupper() and not re.match(r"\s+(?:index|average|composite)\b", s[m.end():], re.I)
+        # (#3869 follow-up) ... and only when that bare word IS a US ticker UCT serves (from the symbol universe)
+        bare_caps = (m.group(0).isupper() and " " not in m.group(0) and _served_us_ticker(m.group(0))
+                     and not re.match(r"\s+(?:index|average|composite)\b", s[m.end():], re.I))
         if not _INDEX_FUND_NEAR.search(near) and not bare_caps:
             out.append({"what": m.group(0).strip(), "kind": "an index outside the US (its own level)"})
     if _EXCHANGE_FEED_WORD.search(s):
