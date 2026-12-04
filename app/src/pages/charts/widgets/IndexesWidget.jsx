@@ -25,6 +25,7 @@ import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalT
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import { INDEX_SYMBOLS, INDEX_LABELS, chgDirection, rowsFromSnapshot } from './indexesModel'
+import CoinGeckoCredit, { COINGECKO_SOURCE } from '../../../components/attribution/CoinGeckoCredit'
 import { INDEXES_URL, indexesUpdated, buildIndexesCapture } from './captures/indexesCapture'
 import styles from './IndexesWidget.module.css'
 
@@ -176,6 +177,7 @@ export default function IndexesWidget({
 
       <div className={styles.footer}>
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
+        <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
       </div>
     </div>
   )

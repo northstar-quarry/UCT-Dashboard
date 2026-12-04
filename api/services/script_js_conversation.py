@@ -737,9 +737,7 @@ def shape_problem(source: Any) -> Optional[str]:
 
 
 def _request_text(message: str, chart: Any) -> str:
-    sym = chart.get("sym") if isinstance(chart, Mapping) else None
-    tf = chart.get("tf") if isinstance(chart, Mapping) else None
-    on = (f" The member's chart shows {sym}" + (f" on the {tf} timeframe." if tf else ".")) if sym else ""
+    on = dconv.chart_symbol_line(chart)          # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")

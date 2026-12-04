@@ -24,7 +24,7 @@ const pick = (data, sym) => (sym === 'BTC' ? data.futures?.BTC : data.etfs?.[sym
 function cell(data, sym) {
   const d = pick(data, sym)
   if (!d) return null
-  return <Cell key={sym} sym={sym} price={d.price} chg={d.chg} css={d.css} />
+  return <Cell key={sym} sym={sym} price={d.price} chg={d.chg} css={d.css} source={d.source} />
 }
 
 function Group({ data, syms }) {

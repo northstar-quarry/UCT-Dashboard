@@ -335,6 +335,10 @@ def other_read_repair(unasked: List[str], chart: Any = None) -> str:
 _OFFSET = re.compile(r"\[\s*([1-9]\d*)\s*\]")
 _NAME_OFFSET = re.compile(r"\b[A-Za-z_][\w.]*\s*\[\s*([1-9]\d*)\s*\]")
 _BAR_SERIES = re.compile(r"(?<![\w.])(?:open|high|low|close|volume|hl2|hlc3|ohlc4|hlcc4|time)\b(?!\s*\()")
+#: (re-review of #3852, N1) a `ta.*` built-in that reads the bar WITHOUT naming a series (high, low, close, volume read
+#: inside it: true range, VWAP, the volume accumulations, the money flow, SuperTrend, DMI, SAR, Keltner) is a bar's own
+#: value too: `close[1] + ta.atr(14)` is never hinted, while `ta.atr(14)[1]` (taken back as a whole) still is
+_IMPLICIT_BAR = re.compile(r"\bta\.(?:atr|tr|vwap|obv|accdist|pvt|mfi|wad|wvad|nvi|pvi|iii|supertrend|dmi|sar|kc|kcw)\b")
 _LOOKAHEAD_ON_VALUES = ("barmerge.lookahead_on", "true")
 LOOKAHEAD_REPAIR_LINE = (
     "[script:lookahead] A past day's value read with look-ahead off: {calls}. On historical bars such a read answers "
@@ -396,6 +400,8 @@ def _past_only(expr: str) -> Optional[List[int]]:
     offsets += [int(k) for k in _NAME_OFFSET.findall(text)]
     text = _NAME_OFFSET.sub(" 0 ", text)
     if not offsets or _BAR_SERIES.search(text):
+        return None
+    if _IMPLICIT_BAR.search(text):                             # a built-in reading this bar unnamed (N1)
         return None
     return offsets
 

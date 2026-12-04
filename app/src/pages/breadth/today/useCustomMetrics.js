@@ -35,7 +35,8 @@ async function send(url, method, body) {
 
 export const compileMetric = text => send(`${CUSTOM_URL}/compile`, 'POST', { text })
 export const previewMetric = rule => send(`${CUSTOM_URL}/preview`, 'POST', { rule })
-
+/** The Breadth Lab: a question → { ok, rule, name, readback, now, points, open, members } in one call. */
+export const askBreadth = text => send(`${CUSTOM_URL}/ask`, 'POST', { text })
 export default function useCustomMetrics() {
   const { data, error, mutate } = useSWR(CUSTOM_URL, jsonFetcher, {
     revalidateOnFocus: false, shouldRetryOnError: false,
@@ -48,11 +49,16 @@ export default function useCustomMetrics() {
     await mutate()
     return m
   }, [mutate])
+  const update = useCallback(async (id, payload) => {
+    const m = await send(`${CUSTOM_URL}/${id}`, 'PUT', payload)
+    await mutate()
+    return m
+  }, [mutate])
   const remove = useCallback(async id => {
     await send(`${CUSTOM_URL}/${id}`, 'DELETE')
     await mutate()
   }, [mutate])
-  return { metrics, max: data?.max ?? 12, loaded: data !== undefined || error !== undefined, create, remove }
+  return { metrics, max: data?.max ?? 12, loaded: data !== undefined || error !== undefined, create, update, remove }
 }
 
 const pathUrl = key => `${CUSTOM_URL}/${key.slice('custom:'.length)}/path?limit=${PANEL_POINT_LIMIT}`
