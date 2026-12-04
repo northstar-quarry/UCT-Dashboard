@@ -60,6 +60,13 @@ describe('a screen\'s top N on an explicit grid (chartGrid.set fed by {from, top
     }] }, 'nine')
   }, 40000)
 
+  it('G5: a board with no room for the grid is refused BEFORE any card — nothing run, nothing written', async () => {
+    await replay({ board: 'SCAN_FULL', seed, steps: [{
+      say: 'run my momentum scan and open the top 4 that are within 5% of their highs on a 2x2', model: { disposition: 'propose', ops: [SCREEN, GRID(4)] },
+      expect: { proposal: false, unchanged: true, noCalls: NO_SCAN, says: ['no empty space for 4 charts'] },
+    }] }, 'no room')
+  }, 40000)
+
   it('two grids in one request: refused before any card, nothing run', async () => {
     await replay({ board: 'SCAN', seed, steps: [{
       say: 'grid the top 4 of my momentum scan, and also the top 2', model: { disposition: 'propose', ops: [SCREEN, GRID(4), GRID(2)] },

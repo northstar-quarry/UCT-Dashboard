@@ -68,6 +68,9 @@ export const BOARDS = {
     { 'N:c1': 'NVDA' }, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w2', name: 'Earnings', symbols: ['AAPL'] }] }],
   // PKG2: a half-width chart (room for new charts) + the saved watchlists — a screen's results go to a list and onto new charts
   SCAN: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w2', name: 'Earnings', symbols: ['AAPL'] }] }],
+  // SC-6 (G5): the same lists, on a board with NO room for a chart grid — one news widget covers it all and there is no chart
+  // to reuse or re-tile, so the grid planner refuses ("no empty space for N charts and no chart on this board to rearrange")
+  SCAN_FULL: () => [[{ id: 'n1', type: 'tradeExchangeNews', x: 0, y: 0, w: 24, h: 20, color: 'A', opts: {} }], {}, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }] }],
   // P4 SCAN-E2E: the SCAN board plus a list of fixture-universe names, so a screen scoped to a list (`within`) is checkable
   SCAN_LISTS: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }, { watchlists: [{ id: 'w1', name: 'Momentum', symbols: ['NVDA', 'TSLA'] }, { id: 'w3', name: 'Swing', symbols: ['T02', 'T05', 'T07', 'T12'] }] }],
   // + the chart's drawings (the real drawings store through host.buildDrawingSource) and the indicator-alert library
