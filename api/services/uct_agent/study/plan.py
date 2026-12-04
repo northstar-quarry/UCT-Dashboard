@@ -5,7 +5,10 @@ nothing (the gateway's `validate` hook).
    "nodes": [{"id": "n1", "op": "<operator>", "in": {"<name>": "$nK"}, "args": {…}}],
    "show":  {"tables": ["$n3"], "summary": "<template id>"}}
 
-Checked: version; plan ≤ 8 KB; 1-12 nodes; ids `n1`..`n99`, unique; operators registered; input names match the
+  optional "dates": {"from"|"after": D, "to"|"before": D}: the member's time bound (study/bounds.py), enforced by exec
+  on every step's reported events and rows.
+
+Checked: version; plan ≤ 8 KB; dates well formed (and at least one step that reads history); 1-12 nodes; ids `n1`..`n99`, unique; operators registered; input names match the
 operator; every reference points to an EARLIER node (so the DAG is acyclic by construction) and its handle type is
 accepted; an inline series reference (study/series.py) names an ARMED catalog dataset, its own key and displayable
 fields; argument references (compare's `then: "$nK.selected"`) point to an earlier find; operator args well formed; ≤ 8 distinct dataset loads; ≤ 2 scan nodes; no hidden field (F-16 sentence)
@@ -84,8 +87,9 @@ def validate(plan: Any) -> tuple:
     from api.services.uct_agent.study import ops as O
     from api.services.uct_agent.study import present
     from api.services.uct_agent.study import series as S
-    if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show"}:
-        return _refusal("bad_plan", "a study plan is {v, nodes, show}")
+    from api.services.uct_agent.study import bounds as B
+    if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show", "dates"}:
+        return _refusal("bad_plan", "a study plan is {v, nodes, show, dates?}")
     if plan.get("v") != PLAN_VERSION:
         return _refusal("bad_version", "this plan version is not supported")
     try:
@@ -94,6 +98,10 @@ def validate(plan: Any) -> tuple:
         return _refusal("bad_plan", "the plan must be plain JSON")
     if size > MAX_PLAN_BYTES:
         return _refusal("too_big", "the plan is too large")
+    if "dates" in plan:                             # the member's time bound (study/bounds.py), enforced by exec
+        why = B.check(plan["dates"])
+        if why:
+            return _refusal("bad_dates", why)
     nodes = plan.get("nodes")
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         return _refusal("too_many_nodes", f"a plan has one to {MAX_NODES} steps")
@@ -158,6 +166,8 @@ def validate(plan: Any) -> tuple:
             src = ins.get(spec.same_type_as)
             m = REF_RE.match(src) if isinstance(src, str) else None
             out_type[nid] = out_type[m.group(1)] if m else "series" if isinstance(src, dict) else spec.out_type
+    if "dates" in plan and not any(O.OPS[n["op"]].dated for n in nodes):
+        return _refusal("dates_unsupported", "these steps read today's snapshot only, so they can't be limited to dates")
     if len(loads) > MAX_LOADS:
         return _refusal("too_many_loads", f"a plan reads at most {MAX_LOADS} datasets")
     if scans > MAX_SCANS:
