@@ -1,0 +1,109 @@
+// Chart grid composition (inventory #7), the two remaining add cases, on EVERY path (instant reader and the model's plan):
+//  1. ADD + a count / grid shape ("add 4 charts for SPY QQQ IWM DIA") on a board with charts could mean the whole grid
+//     (GRID-REUSE, 11-04) or more charts (ADD NEVER REPLACES, 11-13): the instant reader ASKS (add beside / replace). The
+//     model's plan for the same words was silently re-tiled into a grid that reuses the member's chart — now it gets the
+//     SAME question (multiChart.js addQuestion, one helper for both paths), and nothing changes until a choice.
+//  2. ONE chart added to a full board ("add a chart with SPY", or the model's add plan) was refused ("no empty space") while
+//     two or more were re-tiled beside the board's charts (chartGrid.set new_charts). One screen for every path now: a
+//     single add that does not fit is re-tiled the same way — the member's chart kept, one change, one Undo.
+// Real planner, policy, runtime and Undo on the fixture board; the scripted plans are what the model returns for the words.
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { registerBuiltins } from './builtins'
+import { planOps, collectTargets, prepareOps } from './executor'
+import { commitPlan, undoEntry } from './runtime'
+import { screenChartGrid, gridChoiceFor, multiChartPlan } from './multiChart'
+import { chartRailRefusal } from './chartRail'
+import { makeBoard } from './__fixtures__/board'
+
+registerBuiltins()
+const CTX = { surface: 'charts' }
+const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
+beforeEach(() => {
+  globalThis.fetch = vi.fn(async (url) => {
+    const q = /ticker-search\?q=([^&]+)/.exec(String(url))
+    if (q) return json({ results: [{ ticker: decodeURIComponent(q[1]).toUpperCase() }] })
+    return json({})
+  })
+})
+const FULL = () => makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N' }], { 'N:c1': 'NVDA' })
+const QUAD = () => makeBoard([
+  { id: 'a', type: 'chart', x: 0, y: 0, w: 12, h: 10, color: 'N' }, { id: 'b', type: 'chart', x: 12, y: 0, w: 12, h: 10, color: 'N' },
+  { id: 'c', type: 'chart', x: 0, y: 10, w: 12, h: 10, color: 'N' }, { id: 'd', type: 'chart', x: 12, y: 10, w: 12, h: 10, color: 'N' }],
+{ 'N:a': 'SPY', 'N:b': 'QQQ', 'N:c': 'NVDA', 'N:d': 'TSLA' })
+const addCharts = (symbols) => [{ action: 'widget.addCharts', target: 'workspace', args: { symbols, timeframe: null, chart_type: null, exact: null } }]
+const reuseGrid = (symbols) => [{ action: 'chartGrid.set', target: 'board', args: { symbols, timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }]
+const charts = (b) => b.state.widgets.filter(w => w.type === 'chart')
+const syms = (b) => charts(b).map(w => b.host.charts.read(w.id).symbol).sort()
+const T4 = ['SPY', 'QQQ', 'IWM', 'DIA']
+
+// the model path exactly as useAgent runs it: screen, then the one replace-or-add question
+const modelAsk = (b, text, ops) => gridChoiceFor(screenChartGrid(ops, text, b.host).ops, text, b.host)
+
+describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED, like the instant reader', () => {
+  const instant = multiChartPlan('add four charts for SPY, QQQ, IWM and DIA', { host: FULL().host })
+  it('(the instant reader asks it: add beside / replace)', () => {
+    expect(instant.kind).toBe('ask')
+    expect(instant.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
+  })
+  for (const text of ['add 4 charts for SPY QQQ IWM DIA', 'add 4 charts: SPY QQQ IWM DIA', 'include four charts for SPY QQQ IWM and DIA']) {
+    for (const [pn, plan] of [['add plan', addCharts], ['reuse-grid plan', reuseGrid]]) {
+      it(`"${text}" (${pn}) → the same question: add beside (new charts) or replace; nothing changed`, () => {
+        const b = FULL()
+        const before = JSON.stringify(b.state)
+        const q = modelAsk(b, text, plan(T4))
+        expect(q?.kind, `"${text}" must be asked`).toBe('ask')
+        expect(q.text).toBe(instant.text)
+        expect(q.choices).toEqual(instant.choices)
+        expect(q.options.add[0].args.new_charts).toBe(true)
+        expect(q.options.replace[0].args.replace).toBe('charts')
+        expect(JSON.stringify(b.state)).toBe(before)
+      })
+    }
+  }
+  // the GRID-REUSE ruling without an add word stays the grid (no question); an add with no count stays a plain add
+  it('"make 4 charts for SPY QQQ IWM DIA" (no add word) → no question: the grid reuses the chart', () => {
+    const b = FULL()
+    expect(modelAsk(b, 'make 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
+  })
+  it('"add SPY QQQ IWM and DIA" (no count) → no question: added beside', () => {
+    const b = FULL()
+    const r = screenChartGrid(addCharts(T4), 'add SPY QQQ IWM and DIA', b.host)
+    expect(r.ops[0].args.new_charts).toBe(true)
+    expect(gridChoiceFor(r.ops, 'add SPY QQQ IWM and DIA', b.host)).toBe(null)
+  })
+  it('"replace my chart with 4 charts for SPY QQQ IWM DIA" → no add question (the member said replace)', () => {
+    const b = FULL()
+    expect(modelAsk(b, 'replace my chart with 4 charts for SPY QQQ IWM DIA', addCharts(T4))?.choices?.some(c => c.ref === 'grid:add') ?? false).toBe(false)
+  })
+})
+
+describe('2 · ONE chart added to a full board is re-tiled beside the board\'s charts, not refused', () => {
+  for (const [bn, mk, kept] of [['one full chart', FULL, ['NVDA']], ['a full 2×2', QUAD, ['NVDA', 'QQQ', 'SPY', 'TSLA']]]) {
+    for (const text of ['add a chart with AMD', 'add an AMD chart', 'give me another chart for AMD', 'open AMD on a new chart', 'could you squeeze one more chart in for AMD']) {
+      it(`${bn}: "${text}" → every chart kept, AMD added, re-tiled; one Undo restores the board`, async () => {
+        const b = mk()
+        const before = JSON.stringify(b.state.widgets)
+        const r = screenChartGrid(addCharts(['AMD']), text, b.host)
+        expect(r.corrected, `"${text}": a single add that does not fit is re-tiled`).toBe(true)
+        expect(r.ops[0].action).toBe('chartGrid.set')
+        expect(r.ops[0].args.new_charts).toBe(true)
+        const env = await prepareOps(r.ops)
+        const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), r.ops, env, CTX)
+        expect(p.ok, JSON.stringify(p.errors || p.lines)).toBe(true)
+        expect(chartRailRefusal(p, { words: text, host: b.host, mode: 'apply' })).toBe(null)
+        const res = await commitPlan(b.host, p, { env })
+        expect(res.ok).toBe(true)
+        expect(syms(b)).toEqual([...kept, 'AMD'].sort())
+        expect((await undoEntry(b.host, res.undo)).ok).toBe(true)
+        expect(JSON.stringify(b.state.widgets)).toBe(before)
+      })
+    }
+  }
+  it('a single add that FITS the empty space is left as planned (nothing re-tiled)', () => {
+    const b = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N' }], { 'N:c1': 'NVDA' })
+    expect(screenChartGrid(addCharts(['AMD']), 'add a chart with AMD', b.host).corrected).toBe(false)
+  })
+  it('an add with no ticker is never turned into a grid', () => {
+    expect(screenChartGrid(addCharts([]), 'add a chart', FULL().host).corrected).toBe(false)
+  })
+})
