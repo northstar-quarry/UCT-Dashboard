@@ -17,7 +17,7 @@
 
 import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtected, protectedRenameRefusal } from './protectedLayouts'
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
-import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers } from './chartRail'
+import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, symbolsSetAside } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
 import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
@@ -37,6 +37,7 @@ import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, c
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
+import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY, excludedFromResolved, setAsideLeaves, setAsideNoneLeft, SET_ASIDE_UNREAD, readSafely, setAsideOf, setAsideTookNext, writtenSymbols } from './symbolExclusion'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
@@ -49,7 +50,7 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, previewRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
@@ -1245,7 +1246,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null, refWords = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1410,7 +1411,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           }
         }
         mark('gate:capacity')
-        const r = await resolveRefs(allOps, host)
+        // SC-6: the symbols the card's words set aside are skipped BEFORE each `top` cut (the next ones take their places); the
+        // reading is #3802's (symbolExclusion.setAsideOf). A reading that throws skips nothing here: the gate below refuses on it.
+        const skip = readSafely(() => setAsideOf(Array.isArray(refWords) ? refWords : turnWords(member)))
+        const r = await resolveRefs(allOps, host, { skip })
         mark('sources:resolved')
         if (!r.ok) {
           const text = `I didn't change anything: ${r.reason}.`
@@ -1419,10 +1423,37 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return
         }
         if (r.empty) {
-          const text = `${r.lines.join(' · ')}, so I didn't create or change anything.`
+          // SC-6: emptied only because every row the cut could take was set aside → #3802's own sentence for it
+          const text = r.skipped?.length ? setAsideNoneLeft(r.skipped) : `${r.lines.join(' · ')}, so I didn't create or change anything.`
           push({ role: 'outcome', text })
           record({ member, outcome: text, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
           return
+        }
+        // ⛔ EXCLUDE-SYMBOL × references, at APPLY: a source's RESOLVED symbols (a screen's rows, a list's) are read against the words
+        // the card was proposed from — set aside → left out (said, with how many remain); all set aside → nothing written; unread → asked
+        {
+          const sx = readSafely(() => excludedFromResolved(r.ops, Array.isArray(refWords) ? refWords : turnWords(member), (o) => !!(o?.trusted && o?.asked)))
+          if (!sx) {
+            refusalPush(SET_ASIDE_UNREAD)
+            record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
+            return
+          }
+          if (sx.unread.length) {
+            push({ role: 'agent', text: setAsideAsk(sx.unread) })
+            record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
+            return
+          }
+          if (sx.dropped.length && !sx.kept) {
+            push({ role: 'outcome', text: setAsideNoneLeft(sx.dropped) })
+            record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
+            return
+          }
+          if (sx.dropped.length) { r.ops = sx.ops; push({ role: 'agent', text: setAsideLeaves(sx.dropped, sx.kept, sx.total) }) }
+          // SC-6: what the cut skipped is said too (the gate above then has nothing left to drop)
+          else if (r.skipped?.length) {
+            const kept = writtenSymbols(r.ops.filter(o => o?.trusted && o?.asked)).length
+            push({ role: 'agent', text: r.short ? setAsideLeaves(r.skipped, kept, kept + r.skipped.length) : setAsideTookNext(r.skipped) })
+          }
         }
         // The references are concrete now: macros fed by them expand here.
         const x = expandOps(r.ops)
@@ -1636,6 +1667,42 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
     }
     if (composing && !composed) {
+      // ⛔ EXCLUDE-SYMBOL × references, BEFORE the card: a STANDING source's symbols now (compose.previewRefs) read against the words —
+      // the card says what is left out and how many remain; all set aside → no card; unread → asked. A source that can't be read now
+      // (a producer in this plan, or unavailable) is read at Apply instead (above), never skipped
+      {
+        // (fail CLOSED: a preview that throws — a source's lookup, its available() — writes nothing and is said, like the reading)
+        let pv = null
+        try { pv = await previewRefs(allOps, host, { skip: readSafely(() => setAsideOf(Array.isArray(refWords) ? refWords : turnWords(member))) }) } catch { pv = null }
+        const sx = pv && readSafely(() => excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true))
+        if (!sx) {
+          refusalPush(SET_ASIDE_UNREAD)
+          record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions }, telemetry: { path, refused: true, voice } })
+          return
+        }
+        if (sx.unread.length) {
+          push({ role: 'agent', text: setAsideAsk(sx.unread) })
+          record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions }, telemetry: { path, disposition: 'clarify', voice } })
+          return
+        }
+        if (sx.dropped.length && !sx.kept && pv.complete) {
+          push({ role: 'outcome', text: setAsideNoneLeft(sx.dropped) })
+          record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', voice } })
+          return
+        }
+        if (sx.dropped.length) push({ role: 'agent', text: setAsideLeaves(sx.dropped, sx.kept, sx.total) })
+        // SC-6: a standing source's set-aside symbols skipped before the cut are said on the card, as at Apply
+        else if (pv.skipped?.length) {
+          const kept = writtenSymbols(pv.ops).length
+          // every row the cut could take was set aside (and the preview read every source): no card, #3802's sentence
+          if (!kept && pv.complete) {
+            push({ role: 'outcome', text: setAsideNoneLeft(pv.skipped) })
+            record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', voice } })
+            return
+          }
+          push({ role: 'agent', text: pv.short ? setAsideLeaves(pv.skipped, kept, kept + pv.skipped.length) : setAsideTookNext(pv.skipped) })
+        }
+      }
       const pid = nid()
       pendingRef.current = { kind: 'proposal', id: pid, ops: [...allOps, ...deferred], epoch: boardEpoch(host, [...allOps, ...deferred]),
         binding: approvalBinding(plan, host), expiresAt: Date.now() + PROPOSAL_TTL_MS, words: turnWords(member) }
@@ -1851,6 +1918,40 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         push({ role: 'agent', text: 'I left part of this out: it would have changed a chart your request leaves alone. Nothing has changed yet.' })
       }
     }
+    // ⛔ EXCLUDE-SYMBOL (symbolExclusion.js): a SYMBOL the member's words set aside is never written — the same words as the
+    // excluded-chart gate above (an approved card's are the words it was proposed from), every op that writes a symbol
+    {
+      const sx = readSafely(() => excludedSymbolPlan(opsIn, gateWords))
+      if (!sx) {
+        push({ role: 'refusal', text: SET_ASIDE_UNREAD })
+        record({ member, outcome: SET_ASIDE_UNREAD, outcomeData: { kind: 'refused-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, refused: true, voice } })
+        return undefined
+      }
+      // at APPLY: an approved card is re-checked — one that carries a set-aside symbol runs nothing of it
+      if (path === 'approved' && (sx.dropped.length || sx.unread.length)) {
+        const text = sx.unread.length ? setAsideAsk(sx.unread) : boundRefusal(SET_ASIDE_APPLY)
+        push({ role: sx.unread.length ? 'agent' : 'refusal', text })
+        record({ member, outcome: sx.unread.length ? SET_ASIDE_ASKED : boundRefusal(SET_ASIDE_APPLY), outcomeData: { kind: 'refused-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, refused: true, voice } })
+        return undefined
+      }
+      // before any card: a symbol named after a negation the reading can't place is ASKED about — nothing written
+      if (path !== 'approved' && sx.unread.length) {
+        push({ role: 'agent', text: setAsideAsk(sx.unread) })
+        record({ member, outcome: SET_ASIDE_ASKED, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
+        return undefined
+      }
+      // …and a set-aside symbol is DROPPED: the rest is only PROPOSED (#988's rule), the member told which; nothing left → said
+      if (path !== 'approved' && sx.dropped.length) {
+        if (!sx.ops.length) {
+          push({ role: 'agent', text: setAsideNothingLeft(sx.dropped) })
+          record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
+          return undefined
+        }
+        opsIn = sx.ops
+        if (suggested === 'apply') suggested = 'propose'
+        push({ role: 'agent', text: `${setAsideLine(sx.dropped)} Nothing has changed yet.` })
+      }
+    }
     // boardDetach.setMerged (AUDIT, D21): a capability that declares `askedBy` runs only when the member's OWN words ask for it —
     // never planned from additive words alone ("add a news widget"): such an op is dropped here, on every path
     {
@@ -2013,7 +2114,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, refWords: gateWords, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part
@@ -2032,7 +2133,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         try {
           traceStart(`${path}:part${i + 1}`)
           let o
-          try { o = await executeInner(parts[i].ops, { path, mode: 'apply', member: i ? null : member, voice, onTarget: i ? null : onTarget, namePart: true }) } finally { traceEnd('done') }
+          try { o = await executeInner(parts[i].ops, { path, mode: 'apply', member: i ? null : member, voice, onTarget: i ? null : onTarget, namePart: true, refWords: gateWords }) } finally { traceEnd('done') }
           await runFollowUps(o)
         } finally { tapRef.current = outer; if (outer) outer.push(...kinds) }
         const landed = kinds.includes('applied') || kinds.includes('noop')
@@ -2132,7 +2233,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const outerTap = tapRef.current
       const kinds = []
       tapRef.current = kinds
-      try { await executeInner([one], { path: 'followup', mode: approvedStep ? 'approved' : 'apply', member, voice, note: followNote || null, lead: held }) } finally { tapRef.current = outerTap; if (outerTap) outerTap.push(...kinds); railPickedRef.current = pickBefore; traceEnd('done') }
+      try { await executeInner([one], { path: 'followup', mode: approvedStep ? 'approved' : 'apply', member, voice, note: followNote || null, lead: held, refWords: gateWords }) } finally { tapRef.current = outerTap; if (outerTap) outerTap.push(...kinds); railPickedRef.current = pickBefore; traceEnd('done') }
       const left = steps.length - si - 1
       if (left > 0 && (kinds.includes('failed') || kinds.includes('applied-unsaved'))) {
         const text = followUpsStopped(left)
@@ -2592,7 +2693,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             await nameSearchAll(lower)
             for (const w of lower) { const v = groundingOf(w); if (v && (v.kind === 'ticker' || v.kind === 'name') && v.ticker) known.set(w, v.ticker) }
           }
-          return targetTickerConflict({ host, ops, text, pickedRefs, getTargetKind, getCapability, known, ordinary: lexiconFor(host).words })
+          // (the set-aside symbols only NARROW the targets; unread, the rail checks every named ticker — the stricter reading)
+          let setAside = null
+          try { setAside = symbolsSetAside(text) } catch { setAside = null }
+          return targetTickerConflict({ host, ops, text, pickedRefs, getTargetKind, getCapability, known, ordinary: lexiconFor(host).words, setAside })
         } catch {
           return { failed: true, ask: { text: TARGET_CHECK_FAILED } }        // ⛔ fail closed: an unread check never writes
         }

@@ -36,7 +36,7 @@
 // ⛔ Not here: floating / popping out / merging widgets (not persisted on the board), widget
 // TABS (WidgetHost reducers), adding widgets in general (widget.add), and the extra link groups E–H.
 
-import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, isRef, SYMBOLS } from '../capabilities'
 import { afterRender } from '../frames'
 import { lastCreatedList, resolveListByName } from './watchlist'
 import { namesAnotherKind } from '../nl/collisions'
@@ -982,34 +982,55 @@ export function registerBoardCapabilities() {
       + 'watchlist = true when they also ask for a watchlist beside the charts ("…, and a watchlist") and the board has none: a Watchlist widget is added in a cleared right column; else null. '
       + 'replace = true only when they chose to replace the board with this workspace, "charts" to replace only their charts, else null. Never widget.add + chart.setSymbol for this.',
     args: { type: 'object', properties: {
-      symbols: { type: 'array', items: { type: 'string' } },
+      // SC-6: the tickers, OR {from, top} — a screen's ("as") or a watchlist's ordered stocks, resolved fresh at Apply (compose.js)
+      symbols: { anyOf: [
+        { type: 'array', items: { type: 'string' } },
+        { type: 'object', properties: { from: { type: 'string' }, top: { type: ['integer', 'null'] } }, required: ['from', 'top'], additionalProperties: false },
+      ] },
       timeframe: { type: ['string', 'null'], enum: [...CHART_TIMEFRAMES, null] },
       layout: { type: ['string', 'null'], enum: [...GRID_PATTERNS, null] },
       new_charts: { type: ['boolean', 'null'] },
       watchlist: { type: ['boolean', 'null'] },
       replace: { type: ['boolean', 'string', 'null'], enum: [true, false, 'charts', null] },
     }, required: ['symbols', 'timeframe', 'layout', 'new_charts', 'watchlist', 'replace'], additionalProperties: false },
+    // SC-6: a typed SYMBOLS consumer, like widget.addCharts: "open the top 4 from my scan on a 2x2" is one composed plan
+    inputs: { symbols: SYMBOLS },
+    shape: '{"symbols":["SPY","QQQ"],"timeframe":null,"layout":"grid","new_charts":null,"watchlist":null,"replace":null}; to grid a screen\'s or '
+      + `a watchlist's stocks in their order: "symbols":{"from":"<a screener.run / runSaved as, lastScreen, or a watchlist ref>","top":4} (top required, at most ${MAX_GRID_CHARTS}).`,
     // ⭐ PHASE 3 acceptance: replacing the board removes widgets the member did not name one by one — always shown as a
     // proposal first (the same rule as removing two or more widgets), never applied on a pick alone
     // removing widgets (the board, or just the extra charts) is always shown first — approval-gated
     confirmIf: (st, args) => args?.replace === true || args?.replace === 'charts',
     async prepare(ops) {
-      const syms = [...new Set(ops.flatMap(o => (Array.isArray(o.args?.symbols) ? o.args.symbols : [])).map(s => String(s || '').trim().toUpperCase()).filter(Boolean))]
+      // (SC-6: symbols a screen or a saved list handed over — `trusted` — came from UCT itself and are not looked up again)
+      const syms = [...new Set(ops.filter(o => !o.trusted).flatMap(o => (Array.isArray(o.args?.symbols) ? o.args.symbols : [])).map(s => String(s || '').trim().toUpperCase()).filter(Boolean))]
       return syms.length ? { unknownSymbols: await unknownSymbols(syms) } : {}
     },
     check(st, { symbols, timeframe, layout, new_charts: newCharts, watchlist, replace }, env) {
       const s = env?.target
       if (!s) return 'The board is not available.'
+      // SC-6: a reference is checked BEFORE the card on its count and on the board's room for that many charts (stand-in
+      // tickers, never shown); its real tickers arrive at Apply, where this check runs again on them
+      if (isRef(symbols)) {
+        if (symbols.top == null) return `Say how many charts to put in the grid (up to ${MAX_GRID_CHARTS}).`
+        if (symbols.top > MAX_GRID_CHARTS) return `That's more than ${MAX_GRID_CHARTS} charts in one grid — ask for fewer.`
+        if (st.grid || st.gridPending) return 'One chart grid at a time.'
+        const stand = Array.from({ length: symbols.top }, (_, i) => `#${i + 1}`)
+        const p = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols: stand, timeframe, layout, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: null })
+        return p.ok ? null : p.reason
+      }
       if (!Array.isArray(symbols) || !symbols.length) return 'Which tickers?'
       if (symbols.length > MAX_GRID_CHARTS) return `That's more than ${MAX_GRID_CHARTS} charts in one grid — ask for fewer.`
       if (timeframe != null && !CHART_TIMEFRAMES.includes(timeframe)) return `“${timeframe}” is not a timeframe UCT charts.`
-      const unknown = symbols.map(x => String(x || '').trim().toUpperCase()).filter(x => env?.unknownSymbols?.has?.(x))
+      const unknown = env?.trusted ? [] : symbols.map(x => String(x || '').trim().toUpperCase()).filter(x => env?.unknownSymbols?.has?.(x))
       if (unknown.length) return `UCT has no symbol ${andList(unknown.map(u => `“${u}”`))}, so I didn't change the charts.`
       if (st.grid) return 'One chart grid at a time.'
       const plan = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols, timeframe, layout, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: env?.keepTickers || null })
       return plan.ok ? null : plan.reason
     },
     apply(st, { symbols, timeframe, layout, new_charts: newCharts, watchlist, replace }, env) {
+      // SC-6: before Apply a reference only says what will happen (describe); nothing is planned on stand-in tickers
+      if (isRef(symbols)) return { ...st, gridPending: { top: symbols.top, layout, timeframe } }
       const s = env.target
       const plan = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols, timeframe, layout, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: env?.keepTickers || null })
       if (!plan.ok) return st
@@ -1032,6 +1053,13 @@ export function registerBoardCapabilities() {
       return { ...st, board, grid: plan }
     },
     describe(b, a) {
+      // SC-6: the pending grid of a source's first N (the source itself is named by its own line on the card)
+      if (a.gridPending && !a.grid) {
+        const n = a.gridPending.top
+        const r = Math.ceil(Math.sqrt(n))
+        const shape = a.gridPending.layout === 'columns' ? 'side by side' : a.gridPending.layout === 'rows' ? 'stacked' : (r * Math.ceil(n / r) === n && n > 1 ? `in a ${Math.ceil(n / r)}×${r} grid` : 'in an even grid')
+        return `Show the top ${n} of those results as ${n} charts ${shape}, in their order — the charts already on the board are reused first`
+      }
       const g = a.grid
       if (!g || g.noop) return null
       const shape = g.tiled && g.shape && g.shape.rows > 1 && g.shape.cols > 1 && g.symbols.length === g.shape.rows * g.shape.cols ? ` in a ${g.shape.rows}×${g.shape.cols} grid`

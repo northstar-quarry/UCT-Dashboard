@@ -181,12 +181,29 @@ export function pendingLines(ops, host = null) {
 }
 
 /**
- * Run the producers (fresh), substitute their actual symbols into the consumers.
- * → { ok:false, reason } | { ok:true, empty:boolean, ops, lines, outputs }
- * `ops` no longer contains the producers; substituted ops carry `trusted: true`
- * (their symbols came from UCT, not from model text).
+ * SC-6: the first `top` of a source's ordered symbols, skipping the ones the member set aside BEFORE the cut ("the top 4 … but
+ * not T12" is four others). `skip` is a Set of upper-case symbols read by #3802's reader (useAgent), or null. Pure.
+ * → { picked, skipped: [the set-aside symbols the cut would otherwise have reached, upper case], short: fewer than `top` }
  */
-export async function resolveRefs(ops, host) {
+export function takeTop(symbols, top, skip = null) {
+  const all = symbols || []
+  const n = top ?? MAX_TOP
+  if (!skip || !skip.size) return { picked: all.slice(0, n), skipped: [], short: top != null && all.length < top }
+  const up = (s) => String(s || '').toUpperCase()
+  const picked = all.filter(s => !skip.has(up(s))).slice(0, n)
+  // the part of the list the cut reached: up to the last symbol taken, or all of it when it ran out
+  const reach = picked.length < n ? all : all.slice(0, all.indexOf(picked.at(-1)) + 1)
+  const skipped = [...new Set(reach.filter(s => skip.has(up(s))).map(up))]
+  return { picked, skipped, short: top != null && picked.length < top }
+}
+
+/**
+ * Run the producers (fresh), substitute their actual symbols into the consumers.
+ * → { ok:false, reason } | { ok:true, empty:boolean, ops, lines, outputs, skipped, short }
+ * `ops` no longer contains the producers; substituted ops carry `trusted: true`
+ * (their symbols came from UCT, not from model text). `skip` (SC-6): set-aside symbols left out BEFORE each `top` cut.
+ */
+export async function resolveRefs(ops, host, { skip = null } = {}) {
   const bad = checkRefs(ops, host)
   if (bad) return { ok: false, reason: bad }
   const producers = consumedProducers(ops)
@@ -213,6 +230,8 @@ export async function resolveRefs(ops, host) {
     lines.push(res.summary)
   }
   let empty = false
+  const skipped = []                                    // SC-6: set-aside symbols left out before a cut
+  let short = false                                     // …and a cut that then had fewer than asked
   const out = []
   for (const op of ops) {
     if (producers.includes(op)) continue
@@ -235,7 +254,10 @@ export async function resolveRefs(ops, host) {
         const { label, dir } = res.unranked
         return { ok: false, reason: `${label} data is unavailable for those results, so the ${dir === 'asc' ? 'lowest' : 'highest'} ${v.top} by ${label} can't be established from the available data — nothing was added` }
       }
-      const picked = (res?.symbols || []).slice(0, v.top ?? MAX_TOP)
+      const t = takeTop(res?.symbols, v.top, skip)
+      const picked = t.picked
+      for (const s of t.skipped) if (!skipped.includes(s)) skipped.push(s)
+      if (t.skipped.length && t.short) short = true
       if (!picked.length) empty = true
       args = { ...args, [arg]: picked }
       asked[arg] = v.top
@@ -243,7 +265,41 @@ export async function resolveRefs(ops, host) {
     }
     out.push(trusted ? { ...op, args, trusted: true, asked } : op)
   }
-  return { ok: true, empty, ops: out, lines, outputs }
+  return { ok: true, empty, ops: out, lines, outputs, skipped, short }
+}
+
+/**
+ * (exclude-symbol) BEFORE the card: the reference-fed ops with the symbols a STANDING source holds now (the last screen …), taken
+ * exactly as resolveRefs takes them at Apply (after `top`) — for the member's set-aside reading only; nothing runs, nothing is
+ * written. A reference to a producer in this plan (it runs at Apply), or to a source not available / not readable now, is not
+ * previewed (`complete: false`): the Apply-time reading still stands for it. → { ops: [substituted ops], complete }
+ */
+export async function previewRefs(ops, host, { skip = null } = {}) {
+  const produced = new Set(consumedProducers(ops).map(p => String(p.args?.as)))
+  const out = []
+  const skipped = []
+  let short = false
+  let complete = true
+  for (const op of ops || []) {
+    const cap = getCapability(op?.action)
+    let args = op.args
+    let fed = false
+    for (const [arg] of Object.entries(cap?.inputs || {})) {
+      const v = args?.[arg]
+      if (!isRef(v)) continue
+      const src = produced.has(v.from) ? null : getOutputSource(v.from)
+      let res = null
+      if (src && src.available?.() !== false) { try { res = await src.resolve(host) } catch { res = null } }
+      if (!res) { complete = false; fed = false; break }
+      const t = takeTop(res.symbols, v.top, skip)       // SC-6: as resolveRefs takes them at Apply, set-aside ones skipped first
+      for (const s of t.skipped) if (!skipped.includes(s)) skipped.push(s)
+      if (t.skipped.length && t.short) short = true
+      args = { ...args, [arg]: t.picked }
+      fed = true
+    }
+    if (fed) out.push({ ...op, args, trusted: true })
+  }
+  return { ops: out, complete, skipped, short }
 }
 
 /**

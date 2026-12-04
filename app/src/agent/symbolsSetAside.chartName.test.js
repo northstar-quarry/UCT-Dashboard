@@ -1,0 +1,213 @@
+// EXCLUDE-SYMBOL reader (chartRail.symbolsSetAside), AUDIT-1 #3802 E9: a word that names a CHART ("AMD's chart", "the AMD charts",
+// "the AMD one") is #988's excluded chart, never a symbol set aside; the same ticker as a bare item ("not AMD") IS set aside.
+// Pure; made-up / plain tickers only.
+import { describe, it, expect } from 'vitest'
+import { symbolsSetAside, symbolsNearExclusion } from './chartRail'
+import { excludedSymbolPlan, excludedFromResolved } from './symbolExclusion'
+import { registerBuiltins } from './builtins'
+
+registerBuiltins()
+
+const aside = (t) => [...symbolsSetAside(t)].sort()
+
+describe('symbolsSetAside: a chart named by its ticker is not a symbol set aside (E9)', () => {
+  it.each([
+    ["not AMD's chart"],
+    ['not AMD’s chart'],
+    ['except AMD charts please'],
+    ['every chart except AMD chart'],
+    ['all but ZQD panels'],
+  ])('%j sets no symbol aside', (t) => {
+    expect(aside(t)).toEqual([])
+  })
+  it.each([
+    ['not AMD', ['AMD']],
+    ['chart all except ZQD, ZQF', ['ZQD', 'ZQF']],
+    ['make it SPY, not ZQD', ['ZQD']],
+  ])('control: %j sets %j aside', (t, want) => {
+    expect(aside(t)).toEqual(want)
+  })
+})
+
+// #3802 separators / articles / chart nouns / a cue that is the plan's own ticker (PL fix, 12-04). `plan`: the symbols the plan writes.
+// A: a separator is never a token; B*: "NOR" typed in capitals is the plan's ticker, not the cue; C: "the AMD one" names a chart.
+const near = (t, plan) => [...symbolsNearExclusion(t, plan)].sort()
+const addCharts = (symbols) => [{ action: 'widget.addCharts', target: 'workspace', args: { symbols, timeframe: null, chart_type: null, exact: null } }]
+describe('symbolsSetAside: never a separator, article or chart noun; a capitalised cue the plan writes is its ticker', () => {
+  it.each([
+    ['A', 'chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD'], ['ZQF', 'ZQG']],
+    ['B', 'neither ZQD nor ZQF, chart NOR and ZQA', ['NOR', 'ZQA'], ['ZQD', 'ZQF']],
+    ['B2', 'chart NOR and ZQA, but neither ZQD nor ZQF', ['NOR', 'ZQA'], ['ZQD', 'ZQF']],
+    ['B3', 'neither ZQD nor ZQF. chart NOR and ZQA', ['NOR', 'ZQA'], ['ZQD', 'ZQF']],
+    ['pin: lowercase nor stays a cue', 'chart NOR, nor ZQF', ['NOR', 'ZQF'], ['ZQF']],
+    ['caps NOT', 'CHART ZQA AND ZQC, NOT ZQD', ['ZQA', 'ZQC', 'ZQD'], ['ZQD']],
+    ['caps EXCEPT', 'CHART ZQA AND ZQC EXCEPT ZQD', ['ZQA', 'ZQC', 'ZQD'], ['ZQD']],
+    ['control', 'chart ZQA and ZQD but not ZQD', ['ZQA', 'ZQD'], ['ZQD']],
+    ['a capitalised cue before a plain list', 'chart NOR ZQA but not ZQD', ['NOR', 'ZQA'], ['ZQD']],
+  ])('%s: %j (plan %j) sets %j aside; nothing the plan keeps is near a cue', (_k, t, plan, want) => {
+    expect([...symbolsSetAside(t, plan)].sort()).toEqual(want)
+    const kept = plan.filter(s => !want.includes(s))
+    expect(near(t, plan).filter(s => kept.includes(s))).toEqual([])
+    for (const w of ['AND', 'OR', 'NOR', 'THE', 'A', 'AN', 'CHART', 'ONE']) expect(near(t, plan)).not.toContain(w)
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([])
+    expect(sx.dropped.sort()).toEqual(plan.filter(s => want.includes(s)).sort())
+  })
+  it('control: "chart ZQA except maybe ZQD" still ASKS about ZQD', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart ZQA except maybe ZQD']).unread).toEqual(['ZQD'])
+  })
+  it('the reader without a plan still reads (the deixis call site): "NOT ZQD" / "EXCEPT ZQD" set ZQD aside', () => {
+    expect(aside('NOT ZQD')).toEqual(['ZQD'])
+    expect(aside('EXCEPT ZQD')).toEqual(['ZQD'])
+  })
+  it('every separator, article and chart noun, as a list item, is never set aside nor near a cue', () => {
+    const t = 'not ZQD, and, or, nor, the, a, an, chart, charts, panel, panels, graph, graphs, one, ones, ZQG'
+    expect(aside(t)).toEqual(['ZQD'])                                                  // the list ends at "and": ZQG is past it
+    expect(aside('not ORZQ or ZQAN')).toEqual(['ORZQ', 'ZQAN'])                       // a whole token only, never part of one
+    expect(aside('not orzq or zqan')).toEqual(['ORZQ', 'ZQAN'])                       // … typed in lowercase too
+    expect(near('NOT ZQF, CHART NOR', ['NOR'])).not.toContain('NOR')                  // a chart noun in capitals ends the window too
+    for (const w of ['and', 'or', 'nor', 'the', 'a', 'an', 'chart', 'charts', 'panel', 'panels', 'graph', 'graphs', 'one', 'ones']) {
+      expect(aside(`not ${w}`), w).toEqual([])
+      expect(near(`not ${w}`), w).toEqual([])
+    }
+  })
+  it('a resolved write reads the WHOLE plan: an unfed op writing NOR makes "NOR" its ticker for the fed op too', () => {
+    const ops = [
+      { action: 'widget.addCharts', target: 'workspace', args: { symbols: ['NOR'], timeframe: null, chart_type: null, exact: null } },
+      { action: 'widget.addCharts', target: 'workspace', fed: true, args: { symbols: ['ZQA', 'ZQD'], timeframe: null, chart_type: null, exact: null } },
+    ]
+    for (const said of ['neither ZQD nor ZQF, chart NOR and ZQA', 'chart NOR ZQA, but not ZQD']) {
+      const r = excludedFromResolved(ops, [said], (o) => !!o.fed)
+      expect(r.unread, said).toEqual([])
+      expect(r.dropped, said).toEqual(['ZQD'])
+      expect(r.ops.map(o => o.args.symbols), said).toEqual([['NOR'], ['ZQA']])
+    }
+  })
+})
+
+// #3802 AUDIT-2 NO-GO on 6c919bd0c1: a real ticker that SPELLS a stop word (A, AN, OR, NOR, THE) typed in capitals and written by the
+// plan IS that ticker — set aside in list position, ASKED in separator position ("not ZQF OR ZQG"), never charted silently. A lowercase
+// stop word stays a separator / article. Without a plan (the deixis call site) a capitalised stop word is read as a ticker, as before.
+describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, is the plan\'s ticker', () => {
+  it.each([
+    ['chart ZQD and A but not A', ['ZQD', 'A'], ['A']],
+    ['chart ZQD and AN, but not AN', ['ZQD', 'AN'], ['AN']],
+    ['chart ZQD and OR but not OR', ['ZQD', 'OR'], ['OR']],
+    ['chart my list except A', ['ZQA', 'A'], ['A']],
+    ['everything except AN', ['ZQA', 'AN'], ['AN']],
+    ['not OR', ['ZQA', 'OR'], ['OR']],
+    ['chart ZQD and NOR but not NOR', ['ZQD', 'NOR'], ['NOR']],
+    ['chart ZQD and THE but not THE', ['ZQD', 'THE'], ['THE']],
+    ['chart ZQA but not ZQF or OR', ['ZQA', 'OR'], ['OR', 'ZQF']],
+  ])('%j (plan %j) sets %j aside and the gate drops it', (t, plan, want) => {
+    expect([...symbolsSetAside(t, plan)].sort()).toEqual(want)
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([])
+    expect(sx.dropped.sort()).toEqual(plan.filter(s => want.includes(s)).sort())
+  })
+  it.each([
+    ['chart OR and ZQD but not ZQF OR ZQG', ['OR', 'ZQD'], 'OR'],
+    ['chart NOR and ZQD but not ZQF NOR ZQG', ['NOR', 'ZQD'], 'NOR'],
+    ['chart AND and ZQD but not ZQF, ZQH, ZQJ AND ZQG', ['AND', 'ZQD'], 'AND'],
+  ])('%j (plan %j): a capitalised separator the plan writes is ambiguous — near, not aside, the gate ASKS', (t, plan, w) => {
+    expect([...symbolsSetAside(t, plan)]).not.toContain(w)
+    expect(near(t, plan)).toContain(w)
+    expect(excludedSymbolPlan(addCharts(plan), [t]).unread).toEqual([w])
+  })
+  it('a lowercase separator stays a separator whatever the plan writes: "not ZQF or ZQG" with OR in the plan charts OR', () => {
+    expect([...symbolsSetAside('chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD'])].sort()).toEqual(['ZQF', 'ZQG'])
+    expect(near('chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD'])).not.toContain('OR')
+    const sx = excludedSymbolPlan(addCharts(['OR', 'ZQD']), ['chart OR and ZQD but not ZQF or ZQG'])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
+  })
+  it('a capitalised stop word the plan does NOT write stays a separator / article: "NOT THE ZQA ONE", "NOT ZQF OR ZQG"', () => {
+    expect([...symbolsSetAside('NOT ZQF OR ZQG', ['ZQA'])].sort()).toEqual(['ZQF', 'ZQG'])
+    expect(near('NOT ZQF OR ZQG', ['ZQA'])).not.toContain('OR')
+    expect([...symbolsSetAside('NOT A', ['ZQA'])]).toEqual([])
+  })
+  it('an article before a symbol still ASKS ("chart ZQA but not the ZQD"); a chart noun ends the near window ("nor ZQF, chart NOR")', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart ZQA but not the ZQD']).unread).toEqual(['ZQD'])
+    expect(near('neither ZQD nor ZQF, chart NOR and ZQA', ['NOR', 'ZQA'])).not.toContain('NOR')
+    expect(near('neither ZQD nor ZQF, add NOR and ZQA', ['NOR', 'ZQA'])).toContain('NOR')            // no chart noun: asked, never guessed
+    for (const n of ['charts', 'panel', 'panels', 'graph', 'graphs']) expect(near(`neither ZQD nor ZQF, ${n} NOR`, ['NOR']), n).not.toContain('NOR')
+    // a chart noun that IS the plan's ticker does not end the window: "except maybe CHART" still asks about CHART
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'CHART']), ['chart ZQA except maybe CHART']).unread).toEqual(['CHART'])
+  })
+  // AUDIT-2 NO-GO on c0db334753 / c4411460cb: a LOWERCASE stop word the PLAN writes, in ITEM position anywhere in the exclusion object
+  // (anything but a lowercase separator between two items), is ambiguous: ASKED unless set aside, whatever follows it. Never set aside.
+  it.each([
+    ['chart zqd and a but not a, thanks', ['ZQD', 'A'], 'A'],
+    ['chart zqd and a but not a please', ['ZQD', 'A'], 'A'],
+    ['chart zqd and a but not a for now', ['ZQD', 'A'], 'A'],
+    ['chart zqd and a but not a today', ['ZQD', 'A'], 'A'],
+    ['chart ZQD and A except a few', ['ZQD', 'A'], 'A'],
+    ['chart THE, not the AMD one', ['THE'], 'THE'],
+    ['chart ZQD and THE, not the AMD one', ['ZQD', 'THE'], 'THE'],
+    ['chart ZQD and A but not a ZQF', ['ZQD', 'A'], 'A'],
+    ['chart zqd and or but not or zqf', ['ZQD', 'OR'], 'OR'],                            // first: nothing before it, so no separator
+    ['chart zqd and or but not zqf or', ['ZQD', 'OR'], 'OR'],                            // last: nothing after it, so no separator
+    ['chart zqd and a but not a', ['ZQD', 'A'], 'A'],
+    ['chart zqd and or, but not or', ['ZQD', 'OR'], 'OR'],
+    ['chart my list except an', ['ZQD', 'AN'], 'AN'],
+    ['everything but the', ['ZQD', 'THE'], 'THE'],
+    ['chart zqd and a but not zqf or a', ['ZQD', 'A'], 'A'],                       // last in the list: nothing follows, no article
+    ['chart zqd and the, but not zqf, the', ['ZQD', 'THE'], 'THE'],
+  ])('%j (plan %j): a lowercase stop word the plan writes, in item position, is ASKED', (t, plan, w) => {
+    expect([...symbolsSetAside(t, plan)]).not.toContain(w)
+    expect(near(t, plan)).toContain(w)
+    expect(excludedSymbolPlan(addCharts(plan), [t]).unread).toEqual([w])
+  })
+  it('"chart zqd, zqf and a but not a and zqf" asks about A as well as ZQF — A is never charted silently', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'A']), ['chart zqd, zqf and a but not a and zqf']).unread.sort()).toEqual(['A', 'ZQF'])
+  })
+  it.each([
+    ['chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD']],                              // pin 3: a lowercase separator between two items
+    ['chart OR and ZQD but not zqf or zqg', ['OR', 'ZQD']],
+    ['chart AND and ZQD but not ZQF and ZQG', ['AND', 'ZQD']],
+    ['chart NOR and ZQD, but neither ZQF nor ZQG', ['NOR', 'ZQD']],
+    ['chart ZQD but not a few', ['ZQD']],                                              // a plan that does not write A: no ask
+    ['chart zqa and zqd except zqf, and put zqd first', ['ZQA', 'ZQD']],               // only a STOP word is read past the list
+    ['chart ZQD but not the AMD one, thanks', ['ZQD']],
+  ])('%j (plan %j): a separator between two items, or a stop word the plan does not write, is not asked', (t, plan) => {
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
+  })
+  it('a $-marked stop word is a ticker in any case: "not $or" (plan OR)', () => {
+    expect([...symbolsSetAside('chart ZQA but not $or', ['ZQA', 'OR'])]).toEqual(['OR'])
+  })
+  it('without a plan (the deixis call site) a capitalised stop word is a ticker, a lowercase one is not', () => {
+    expect(aside('not A')).toEqual(['A'])
+    expect(aside('not OR')).toEqual(['OR'])
+    expect(aside('not a')).toEqual([])
+  })
+})
+
+// #3802 AUDIT-2 NO-GO on 0260f2abc8: a symbol the PLAN WRITES, named by chart in the exclusion object ("the ZQF chart", "ZQF charts",
+// "the ZQF one", "ZQF's chart"), is SET ASIDE — a create plan has no existing chart for #988's reader to keep. Without a plan (E9) and
+// for a symbol the plan does not write ("not the AMD one"), nothing changes.
+describe('symbolsSetAside: a symbol the plan writes, named by chart, is set aside', () => {
+  it.each([
+    ['chart ZQD and ZQF but not the ZQF chart', ['ZQD', 'ZQF'], 'ZQF'],
+    ['chart ZQD and A but not the A chart', ['ZQD', 'A'], 'A'],
+    ['chart ZQD and ZQF except ZQF charts', ['ZQD', 'ZQF'], 'ZQF'],
+    ['chart my list except the ZQF chart', ['ZQD', 'ZQF'], 'ZQF'],
+    ['everything but the ZQF one', ['ZQD', 'ZQF'], 'ZQF'],
+    ['open all of them except ZQF’s chart', ['ZQD', 'ZQF'], 'ZQF'],
+    ["open all of them except ZQF's chart", ['ZQD', 'ZQF'], 'ZQF'],
+    ['chart ZQD and ZQF but not the ZQF panel', ['ZQD', 'ZQF'], 'ZQF'],
+  ])('%j (plan %j) sets %j aside and the gate drops it', (t, plan, w) => {
+    expect([...symbolsSetAside(t, plan)]).toContain(w)
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([w])
+  })
+  it('only the symbols the plan writes: "not the ZQF and AMD charts" (plan ZQD, ZQF) sets ZQF aside, never AMD', () => {
+    expect([...symbolsSetAside('chart ZQD and ZQF but not the ZQF and AMD charts', ['ZQD', 'ZQF'])]).toEqual(['ZQF'])
+  })
+  it('a symbol the plan does not write, named by chart, sets nothing aside: "not the AMD one", "except AMD’s chart"', () => {
+    expect([...symbolsSetAside('chart ZQD but not the AMD one', ['ZQD'])]).toEqual([])
+    expect([...symbolsSetAside('chart ZQD except AMD’s chart', ['ZQD'])]).toEqual([])
+  })
+  it('E9 without a plan is unchanged: a chart named by its ticker sets nothing aside', () => {
+    for (const t of ["not AMD's chart", 'except AMD charts please', 'every chart except AMD chart', 'all but ZQD panels', 'not the AMD one']) expect(aside(t), t).toEqual([])
+  })
+})

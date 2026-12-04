@@ -3493,10 +3493,33 @@
     "type": "object",
     "properties": {
      "symbols": {
-      "type": "array",
-      "items": {
-       "type": "string"
-      }
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "top": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "from",
+         "top"
+        ],
+        "additionalProperties": false
+       }
+      ]
      },
      "timeframe": {
       "type": [
@@ -3571,7 +3594,7 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": "{\"symbols\":[\"SPY\",\"QQQ\"],\"timeframe\":null,\"layout\":\"grid\",\"new_charts\":null,\"watchlist\":null,\"replace\":null}; to grid a screen's or a watchlist's stocks in their order: \"symbols\":{\"from\":\"<a screener.run / runSaved as, lastScreen, or a watchlist ref>\",\"top\":4} (top required, at most 9)."
   },
   {
    "name": "board.duplicateChart",
