@@ -1027,8 +1027,8 @@ function setExcepted(words, sym) {
     && ((/\bbut\s+$/i.test(m[0]) && m[0].trim().toLowerCase() !== 'but') || chartSetEnds(s.slice(0, m.index))))
 }
 // (AUDIT-1, 12-02) an exclusion whose SET is not charts ("every timeframe except the daily", "all indicators except RSI") excludes no
-// chart. First read for the one-chart gate (#3706); since 2026-12-04 at the entry of excludedCharts and spatialConstraints, on every
-// board (on two or more charts master's readers set the daily chart aside and asked needlessly).
+// chart. First read for the one-chart gate (#3706); since 2026-12-04 at the entry of excludedCharts, on every board (on two or more
+// charts master's readers set the daily chart aside and asked needlessly); spatialConstraints reads the set through it.
 // The set: the quantifier phrase right before an XO_PREFIX cue; its head noun not a chart noun (XO_NOUN less "panes") → the cue blanked.
 // (a chart set — EVERY_Q / determiner + XO_NOUN, "all of them" — is never a non-chart set; a PANE set is not charts)
 // (2026-12-04, every board) the SET is the quantifier and ONE noun right before the cue ("every timeframe except", "all the
@@ -2041,7 +2041,8 @@ export function spatialConstraints(text0, charts = [], sel = null, opts = {}) {
   const out = { allowed: null, excluded: new Set(), count: null, plural: false, why: [] }
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the chart under the top-right one") states no target and no
   // relation from the click: blanked for every reader here (its chart is excludedCharts' — read on the words as said, below)
-  const anchorRel = anchorRelExclusions((text0 = withoutNonChartSetCues(text0, charts)), charts, sel, opts?.subject || null)   // the set noun first
+  // (the set noun is read by excludedCharts, below: every other reader here keeps the words as said, master's reading)
+  const anchorRel = anchorRelExclusions(text0, charts, sel, opts?.subject || null)
   const text = anchorRel.length ? blankAnchorRel(text0, anchorRel) : text0
   const add = (refs, why) => { out.allowed = out.allowed || new Set(); for (const r of refs) out.allowed.add(r); out.why.push(why) }
   // (H-RDR-1) a negated chart clause names an EXCLUSION, never an allowed target ("hands off the top-left one" is no place to aim)

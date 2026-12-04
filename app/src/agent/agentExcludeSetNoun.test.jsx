@@ -17,6 +17,9 @@ import { setupPanel, bareSettings } from './testing/panelHarness'
 import { _setLedgerTestMode } from './ledger/flag'
 import { _resetLedger } from './ledger/ledger'
 import { repackAroundMoved, resolveResize } from '../pages/charts/ChartsWorkspace'
+import { makeBoard } from './__fixtures__/board'
+import { mergeChartSettings } from '../components/chart/chartDefaults'
+import { excludedCharts } from './spatialCheck'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -178,7 +181,7 @@ describe('the set noun decides which exclusions remove a chart', () => {
 // ── EVERY BOARD (2026-12-04, the set-noun follow-up to #3706; the pin "2+ chart boards: PRESENT needless ask" flipped on purpose).
 // An exclusion over a set that is NOT charts ("…every timeframe except the daily") excludes no chart on a board of ANY size, so the
 // daily chart is never set aside by it and nothing asks needlessly. The same reader as #3706 (withoutNonChartSetCues: the set noun
-// before the cue), now at the entry of excludedCharts and spatialConstraints on every board; no new word list.
+// before the cue), now at the entry of excludedCharts on every board (spatialConstraints reads the set through it); no new word list.
 const BOARDS = {
   one: [['NVDA', 'D']],
   two: [['NVDA', 'D'], ['SPY', 'W']],
@@ -314,5 +317,26 @@ describe('the board at each op — a size change through a board op (resize), tw
         expect(written[k](m.board, 'w0'), why).toBe(false)
       }
     }, 60000)
+  })
+})
+
+// ── THE READER on a three-chart board (self-mutant pins, 2026-12-04): what is NOT a non-chart set keeps master's exclusion ──
+describe('the set-noun reader: a chart set and a floating quantifier still exclude (three charts)', () => {
+  const live = (() => {
+    const rows = [['NVDA', 'D'], ['SPY', 'W'], ['QQQ', 'M']]
+    const fb = makeBoard(rows.map(([, tf], i) => ({ id: `c${i}`, type: 'chart', x: i * 8, y: 0, w: 8, h: 10, color: 'N', opts: { settings: mergeChartSettings(null), tf } })),
+      Object.fromEntries(rows.map(([s], i) => [`N:c${i}`, s])))
+    return fb.host.charts.list()
+  })()
+  const syms = (t) => [...excludedCharts(t, live, null)].map(r => (live.find(c => c.ref === r) || {}).symbol || 'UNPLACED').sort()
+  it.each([
+    // a CHART set (EVERY_Q "all three"): the left chart is set aside, as master
+    ['put a log scale on all three except the left one', ['NVDA']],
+    // a FLOATING quantifier ("them all"): it points back at the charts, so the left chart is set aside, as master
+    ['turn them all bars except the left one', ['NVDA']],
+    // a non-chart set: nothing set aside
+    ['put a log scale on every timeframe except the daily', []],
+  ])('"%s" → %j', (text, want) => {
+    expect(syms(text)).toEqual(want)
   })
 })
