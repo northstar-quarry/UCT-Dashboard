@@ -2845,6 +2845,80 @@
       ]
     },
     {
+      "id": "screener.compareSaved",
+      "source": "SC-7 (12-04): two saved screens compared (screener.runSaved compare): in both / only in one, read-only",
+      "capabilities": [
+        "screener.runSaved"
+      ],
+      "board": "ONE",
+      "seed": {
+        "screens": [
+          {
+            "id": 7,
+            "name": "Momentum Screen",
+            "spec": {
+              "filters": [
+                {
+                  "key": "adr_pct",
+                  "op": "gt",
+                  "min": 5
+                }
+              ]
+            }
+          },
+          {
+            "id": 8,
+            "name": "Pullback Screen",
+            "spec": {
+              "filters": [
+                {
+                  "key": "chg_pct",
+                  "op": "lt",
+                  "max": 5
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "needs": [
+        "screener.runSaved"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.runSaved",
+            "target": "$screener",
+            "args": {
+              "screen": "7",
+              "show": null,
+              "as": null,
+              "compare": {
+                "screen": "8",
+                "keep": "both"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/screener/scan .*\"key\":\"adr_pct\"",
+          "^POST /api/screener/scan .*\"key\":\"chg_pct\""
+        ],
+        "says": [
+          "In both “Momentum Screen” and “Pullback Screen”: 4 stocks"
+        ],
+        "unchanged": true
+      },
+      "phrasings": [
+        "which names are in both my Momentum Screen and my Pullback Screen",
+        "what do my Momentum Screen and Pullback Screen have in common",
+        "show me the stocks that are in my Momentum Screen and also in my Pullback Screen",
+        "overlap between my Momentum Screen and my Pullback Screen"
+      ]
+    },
+    {
       "id": "breadth.history.nhnl",
       "source": "Batch C3 (11-04): saved screens, breadth history, layouts, watchlists (live P-07 / J-01 'when did nh/nl last go negative')",
       "capabilities": [
