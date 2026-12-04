@@ -51,7 +51,7 @@
    "id": "RV-2",
    "mutant": "review 1: the replayed attempt is charged a second time",
    "file": "api/services/definition_conversation.py",
-   "from": "        if not replayed:\n",
+   "from": "        if not rechecked:\n",
    "to": "        if True:\n",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_wording_gates_repair\"",
    "expectRed": "REVIEW_a_wording_gates_repair"

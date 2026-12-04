@@ -14330,7 +14330,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             return _refusal("cost:user", **extra)
 
         attempts += 1
-        replayed = False                           # (review of #3838, 1) the refused attempt, checked again as the last
+        rechecked = False                          # (review of #3838, 1) the refused attempt, checked again as the last
         try:
             _TURN_BOUND_CALL.set(False)
             msg, in_tokens, out_tokens = _call_model_retrying(messages, cancelled)   # (T165) one transport retry
@@ -14348,7 +14348,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 # ⭐⭐ (T199; review of #3838, 1) the REPAIR of a WORDING gate ran out its share: the refused attempt is
                 # checked again as the last one, so it ships softened with its disclosure, as with no room for a repair
                 logger.info("[converse] the repair after gate=%s ran out of time; that attempt ships softened", last.gate)
-                msg, replayed = refused_msg, True
+                msg, rechecked = refused_msg, True
             elif last is not None and _timed_out(exc):
                 # ⭐⭐ (T199) the REPAIR ran out its share of the turn: the member hears what the first attempt was
                 # refused for (the gate worked), never "took too long"
@@ -14361,7 +14361,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             else:
                 return _refusal(gate, **extra)
 
-        if not replayed:
+        if not rechecked:
             in_tokens, out_tokens = _account_call(msg, in_tokens, out_tokens, user_id, market_date, messages,
                                                   tokens, calls)
             cost_usd += calls[-1]["usd"]
@@ -14523,7 +14523,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             refused_msg = msg
             if refused.gate in _TERMINAL_GATES:
                 break
-            if final and attempts < MAX_MODEL_CALLS and not replayed:
+            if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
                 logger.info("[converse] no repair after attempt=%d gate=%s: %.0f s of the turn left", attempts,
