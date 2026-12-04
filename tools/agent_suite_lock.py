@@ -317,7 +317,10 @@ def _quick(a) -> int:
 
 
 def _compared_uses() -> int:
-    """Earlier full shard-runs that passed --compare (AUDIT: the first 3 T2 uses each carry one)."""
+    """Earlier full SHARDED shard-runs that passed --compare (AUDIT: the first 3 T2 uses each carry one).
+
+    Only runs with shards > 1 count: the rule validates sharding, and a `--shards 1` run compared against another
+    `--shards 1` run proves nothing about it (AUDIT-1). A line without a shards count is never counted."""
     n = 0
     try:
         for line in (LOCK_DIR / "history.jsonl").read_text(encoding="utf-8").splitlines():
@@ -325,7 +328,12 @@ def _compared_uses() -> int:
                 d = json.loads(line)
             except ValueError:
                 continue
-            n += isinstance(d, dict) and bool(d.get("mode") == "shard-run" and d.get("full") and d.get("compare_ok") and d.get("rc") == 0)
+            if not isinstance(d, dict):
+                continue
+            shards = d.get("shards")
+            sharded = isinstance(shards, int) and not isinstance(shards, bool) and shards > 1
+            n += bool(d.get("mode") == "shard-run" and sharded and d.get("full") and d.get("compare_ok")
+                      and d.get("rc") == 0)
     except OSError:
         pass
     return n

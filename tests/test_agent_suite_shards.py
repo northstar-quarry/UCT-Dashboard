@@ -374,10 +374,28 @@ def test_compared_uses_count_missing_history_is_zero(tmp_path):
     try:
         assert lk._compared_uses() == 0
         (tmp_path / "history.jsonl").write_text(chr(10).join(json.dumps(d) for d in [
-            {"mode": "shard-run", "full": True, "compare_ok": True, "rc": 0},
-            {"mode": "shard-run", "full": True, "compare_ok": False, "rc": 0},
-            {"mode": "shard-run", "full": True, "compare_ok": True, "rc": 1}, "junk"]))
+            {"mode": "shard-run", "shards": 3, "full": True, "compare_ok": True, "rc": 0},
+            {"mode": "shard-run", "shards": 3, "full": True, "compare_ok": False, "rc": 0},
+            {"mode": "shard-run", "shards": 3, "full": True, "compare_ok": True, "rc": 1}, "junk"]))
         assert lk._compared_uses() == 1
+    finally:
+        os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
+
+
+def test_only_sharded_compared_runs_count_toward_the_first_uses(tmp_path):
+    """AUDIT-1: the first-uses rule validates SHARDING. Three `--shards 1` runs compared against another `--shards 1`
+    run prove nothing about a sharded run, so they never unlock T2=OK; three `--shards 3` compared runs do."""
+    lk = _lockmod(tmp_path)
+    try:
+        unsharded = {"mode": "shard-run", "shards": 1, "full": True, "compare_ok": True, "rc": 0}
+        no_shards = {"mode": "shard-run", "full": True, "compare_ok": True, "rc": 0}  # an old line: never counted
+        (tmp_path / "history.jsonl").write_text(chr(10).join(json.dumps(d) for d in [unsharded] * 3 + [no_shards]))
+        assert lk._compared_uses() == 0
+        assert sh.t2_verdict(True, False, lk._compared_uses()) == "NEEDS-COMPARE"
+        sharded = dict(unsharded, shards=3)
+        (tmp_path / "history.jsonl").write_text(chr(10).join(json.dumps(d) for d in [unsharded] * 3 + [sharded] * 3))
+        assert lk._compared_uses() == 3
+        assert sh.t2_verdict(True, False, lk._compared_uses()) == "OK"
     finally:
         os.environ.pop("UCT_AGENT_SUITE_LOCK_DIR", None)
 
