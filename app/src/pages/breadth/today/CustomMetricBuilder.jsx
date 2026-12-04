@@ -30,9 +30,10 @@ const fmtNow = (now, measure) => {
   return Number(now.value).toLocaleString()
 }
 
-export default function CustomMetricBuilder({ onClose, onCreated }) {
-  const { metrics, max, create, remove } = useCustomMetrics()
-  const [text, setText] = useState('')
+/** `editing` (a saved metric): rebuild it from its wording and save over it, same id (owner 2026-12-04). */
+export default function CustomMetricBuilder({ onClose, onCreated, editing = null }) {
+  const { metrics, max, create, update, remove } = useCustomMetrics()
+  const [text, setText] = useState(editing?.text || '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const [draft, setDraft] = useState(null)        // { rule, name, readback, now, text }
@@ -43,7 +44,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
   const errId = useId()
   const showId = useId()
   const [showOpen, setShowOpen] = useState(false)
-  const full = metrics.length >= max
+  const full = !editing && metrics.length >= max
 
   useEffect(() => {
     const opener = document.activeElement
@@ -61,7 +62,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
       const out = await compileMetric(q)
       if (!out?.ok) { setErr(out?.reason || 'That one could not be built. Try wording it differently.'); return }
       setDraft({ ...out, text: q })
-      setName(out.name || '')
+      setName(editing?.name || out.name || '')
     } catch (e) {
       setErr(e.message || 'The metric builder is unavailable right now.')
     } finally {
@@ -89,13 +90,14 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
     setBusy(true)
     setErr(null)
     try {
-      const m = await create({ name: name.trim() || draft.name, rule: draft.rule, text: draft.text })
+      const payload = { name: name.trim() || draft.name, rule: draft.rule, text: draft.text }
+      const m = editing ? await update(editing.id, payload) : await create(payload)
       onCreated?.(m.key)
     } catch (e) {
       setErr(e.message || 'The metric could not be saved.')
       setBusy(false)
     }
-  }, [draft, busy, create, name, onCreated])
+  }, [draft, busy, create, update, editing, name, onCreated])
 
   const onKeyDown = useCallback(e => {
     if (e.key === 'Escape') {
@@ -124,7 +126,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
            aria-label={draft ? 'Confirm your breadth metric' : 'New breadth metric'} onKeyDown={onKeyDown}
            data-testid="custom-metric-builder">
         <div className={styles.head}>
-          <h2 className={styles.title}>{draft ? 'Here is what we will count' : 'New breadth metric'}</h2>
+          <h2 className={styles.title}>{draft ? 'Here is what we will count' : editing ? 'Edit breadth metric' : 'New breadth metric'}</h2>
           {draft && (
             <button type="button" className={styles.link} onClick={() => { setDraft(null); setErr(null) }}>
               Edit wording
@@ -160,7 +162,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
                 {busy ? 'Building…' : 'Build metric'}
               </button>
             </div>
-            {metrics.length > 0 && (
+            {!editing && metrics.length > 0 && (
               <div className={styles.mine}>
                 <span className={styles.mineHead}>Your metrics</span>
                 <ul className={styles.mineList}>
@@ -228,7 +230,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
             <div className={styles.foot}>
               <span className={styles.note}>Updates every minute, today and every day after</span>
               <button type="button" className={styles.btn} onClick={add} disabled={busy}
-                      data-testid="custom-metric-add">{busy ? 'Adding…' : 'Add card'}</button>
+                      data-testid="custom-metric-add">{busy ? 'Saving…' : editing ? 'Save changes' : 'Add card'}</button>
             </div>
           </>
         )}

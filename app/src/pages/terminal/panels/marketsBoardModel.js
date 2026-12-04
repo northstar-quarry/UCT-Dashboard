@@ -62,7 +62,9 @@ export function snapshotRead(body) {
   const row = (sym, name) => ({ sym, name, ...legOf(pickEntry(body, sym)) })
   const funds = MKTS_FUNDS.map((sym) => row(sym, INDEX_LABELS[sym]))
   const vix = row('VIX', 'VIX, the volatility index')
-  const btc = row('BTC', 'Bitcoin')
+  // The server names where its Bitcoin price came from (CoinGecko, FMP or Yahoo); carried only when named.
+  const btcSource = pickEntry(body, 'BTC')?.source
+  const btc = typeof btcSource === 'string' && btcSource ? { ...row('BTC', 'Bitcoin'), source: btcSource } : row('BTC', 'Bitcoin')
   const all = [...funds, vix, btc]
   const missing = all.filter((r) => r.price == null).map((r) => (r.sym === 'BTC' ? 'Bitcoin' : r.sym))
   return { state: missing.length === all.length ? 'none' : 'ok', funds, vix, btc, missing }
@@ -105,6 +107,10 @@ export function ratesRows(view) {
 /** "as of Nov 19, 2026" from the curve's own date. */
 export const ratesAsOf = (view) => (view?.asOf ? `as of ${dayText(view.asOf)}` : 'undated')
 
+/** The snapshot Bitcoin price's source as the board names it. No name from the server = the old path, Yahoo. */
+const SNAPSHOT_BTC_SOURCES = { CoinGecko: 'CoinGecko', FMP: 'FMP', Yahoo: 'Yahoo Finance' }
+export const snapshotBtcSourceName = (source) => SNAPSHOT_BTC_SOURCES[source] || 'Yahoo Finance'
+
 /** A percent change with a plain sign: "+1.20%", "-0.45%", "0.00%"; null with no figure. */
 export function pctText(v) {
   const n = finite(v)
@@ -129,6 +135,9 @@ export function bitcoinRow(pairView, changePct, leg) {
     return { from: 'quote', price: pairView.price, chg, dir: n == null ? null : n > 0 ? 'up' : n < 0 ? 'down' : 'flat', linked: true, asked: false }
   }
   const asked = !!pairView
-  if (leg && leg.price != null) return { from: 'snapshot', price: leg.price, chg: leg.chg, dir: leg.dir, linked: false, asked }
+  if (leg && leg.price != null) {
+    const out = { from: 'snapshot', price: leg.price, chg: leg.chg, dir: leg.dir, linked: false, asked }
+    return leg.source ? { ...out, source: leg.source } : out
+  }
   return { from: 'none', price: null, chg: null, dir: null, linked: false, asked }
 }

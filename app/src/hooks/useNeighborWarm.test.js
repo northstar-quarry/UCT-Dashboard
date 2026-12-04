@@ -7,6 +7,9 @@ vi.mock('../utils/prefetchBars', () => ({
   prefetchBars: vi.fn(),
 }))
 vi.mock('./livePriceStore', () => ({ registerTickers: vi.fn(() => vi.fn()) }))
+// (2026-12-04) the warm runs after the switch's frame (utils/afterPaint). These cases check WHAT is warmed, so the frame is
+// stood in for by running at once; `useNeighborWarm.afterPaint.test.js` checks WHEN, with the real afterPaint.
+vi.mock('../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
 
 import { warmMemFromIDB, prefetchBarsToIDB, prefetchBars } from '../utils/prefetchBars'
 import { registerTickers } from './livePriceStore'

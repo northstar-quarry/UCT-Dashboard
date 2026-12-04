@@ -3,8 +3,9 @@ import { DEFAULT_MODULES, sanitizeModules, toggleModule, removeModule, addModule
 import { breadthFacts, ordinal, recordOf, RECORD_MEASURES, regimeModel, phaseTone } from './breadthFacts'
 
 describe('railModules', () => {
-  it('for now only the brief is on offer (owner 2026-12-02); every stored stack comes back to it', () => {
-    expect(DEFAULT_MODULES.map(m => m.id)).toEqual(['brief'])
+  it('the summary and the Breadth Lab are on offer (owner 2026-12-02, 12-04); every stored stack comes back to them', () => {
+    expect(DEFAULT_MODULES.map(m => m.id)).toEqual(['brief', 'lab'])
+    expect(sanitizeModules(['brief'])).toBe(DEFAULT_MODULES)          // the earlier default gains the Lab
     expect(sanitizeModules(null)).toBe(DEFAULT_MODULES)
     expect(sanitizeModules(['signals', 'streaks', 'regime'])).toBe(DEFAULT_MODULES)
     expect(sanitizeModules(['brief', 'signals', 'regime'])).toBe(DEFAULT_MODULES)
@@ -18,8 +19,8 @@ describe('railModules', () => {
     expect(addModule([], 'brief')).toEqual([{ id: 'brief' }])
     expect(addModule(m, 'signals')).toBe(m)
     expect(moveModule([{ id: 'brief' }, { id: 'x' }], 'x', -1).map(x => x.id)).toEqual(['x', 'brief'])
-    expect(addable(m)).toEqual([])
-    expect(addable([]).map(x => x.id)).toEqual(['brief'])
+    expect(addable(m).map(x => x.id)).toEqual(['lab'])
+    expect(addable([]).map(x => x.id)).toEqual(['brief', 'lab'])
   })
 })
 
