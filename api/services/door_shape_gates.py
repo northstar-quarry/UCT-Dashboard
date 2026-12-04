@@ -334,10 +334,11 @@ def read_name_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
 # ── T128: a session VWAP on a chart of whole sessions ────────────────────────────────────────────────────────────────
 
 SESSION_VWAP_FNS = ("vwap", "vwapOf")
+#: (2026-12-03, frontier F119) within the 300 characters a note may hold: at 314 the browser refused the whole change
 SESSION_VWAP_NOTE = (
-    "On this chart each bar is a whole session or more, and a formula reads no bars shorter than the chart's, so a "
-    "session VWAP here has no intraday trades to weigh: the most it can be is each bar's typical price, "
-    "(high + low + close) / 3, not the session's VWAP. Open it on an intraday chart for the real session VWAP.")
+    "On this chart each bar is a whole session or more, and a formula reads no shorter bars, so a session VWAP here "
+    "has no intraday trades to weigh: it can be at most each bar's typical price, (high + low + close) / 3. Open it on "
+    "an intraday chart for the real session VWAP.")
 
 
 def session_vwap_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
