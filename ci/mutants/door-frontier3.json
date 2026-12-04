@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red.",
+  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red. Local-rig round (same day): a cut answer is repaired as a cut (F022, F025), the rig rules reach their lanes (F052/F074/F049/F020, F116 formula only), a spread is never read as order flow (F044).",
   "mutants": [
     {
       "id": "F3-1",
@@ -208,6 +208,51 @@
       "to": "    if False:",
       "rail": "python -m pytest tests/test_forced_tool_choice_guard.py -q -p no:cacheprovider -k \"test_each_guarded_turn_asks_the_guard_before_it_reaches_its_call\"",
       "expectRed": "test_each_guarded_turn_asks_the_guard_before_it_reaches_its_call"
+    },
+    {
+      "id": "F3-R1",
+      "file": "api/services/definition_conversation.py",
+      "mutant": "the formula lane never notices an answer cut at the output limit (F022)",
+      "from": "            check_not_cut(msg)                                 # (F022)",
+      "to": "            pass                                               # (F022)",
+      "expectRed": "test_AT_THE_FORMULA_LANE_F022",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_FORMULA_LANE_F022\""
+    },
+    {
+      "id": "F3-R2",
+      "file": "api/services/script_conversation.py",
+      "mutant": "the Pine lane never notices an answer cut at the output limit (F025)",
+      "from": "        cut = cut_problem(msg)\n",
+      "to": "        cut = None\n",
+      "expectRed": "test_AT_THE_PINE_LANE_F025_a_cut_answer",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_PINE_LANE_F025_a_cut_answer\""
+    },
+    {
+      "id": "F3-R3",
+      "file": "api/services/door_build_rules.py",
+      "mutant": "the local-rig rules (Ichimoku, labels, vol units, weeks) never reach any lane",
+      "from": "    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE) if r)",
+      "to": "    ) if r)",
+      "expectRed": "test_THE_RULES_the_local_rig_rules_reach_their_lanes",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_local_rig_rules_reach_their_lanes\""
+    },
+    {
+      "id": "F3-R4",
+      "file": "api/services/door_build_rules.py",
+      "mutant": "the completed-period rule (F116) never reaches the formula lane",
+      "from": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}",
+      "to": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA,)}",
+      "expectRed": "test_THE_RULES_the_local_rig_rules_reach_their_lanes",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_local_rig_rules_reach_their_lanes\""
+    },
+    {
+      "id": "F3-R5",
+      "file": "api/services/data_catalogue.py",
+      "mutant": "spread words are read as order flow too, so the order-flow split is offered for a spread (F044)",
+      "from": "re.search(rx, rest if fid == \"order_flow\" else s, re.I))]",
+      "to": "re.search(rx, s, re.I))]",
+      "expectRed": "test_THE_CATALOGUE_F044",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CATALOGUE_F044\""
     }
   ]
 }
