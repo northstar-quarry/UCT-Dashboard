@@ -287,6 +287,13 @@ def test_a_year_with_no_closure_has_no_window_and_is_stated(world):
     assert rs["alignment"][2] == line
 
 
+def test_juneteenth_has_no_closure_before_2022(world):
+    """The NYSE first closed for Juneteenth in 2022: every earlier year in the history has no window, counted."""
+    norm, res = _run(_plan({"rule": "after_holiday", "n": 1, "holiday": "juneteenth"}))
+    assert _rec(res)["counts"]["no_closure_years"] == 2022 - int(FIRST[:4])
+    assert [r["period"][-4:] for r in res["tables"]["n1"].rows] == ["2022", "2023", "2024", "2025", "2026"]
+
+
 # ── 3. election and midterm years: a fixed rule, stated ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("years,keep", [("election", lambda y: y % 4 == 0),
@@ -365,6 +372,23 @@ def test_overlapping_windows_are_counted_never_claimed_disjoint(world):
     assert present.CAL_OVERLAP.format(n=f"{ov:,d}") in rs["alignment"][0]
 
 
+@pytest.mark.parametrize("rule", ["before_holiday", "after_holiday"])
+def test_windows_sharing_one_session_count_as_overlapping(world, rule):
+    """5 sessions before (or after) Christmas and New Year's Day: in some years the two windows meet on ONE session,
+    which both measure, so it is an overlap (hand count: a window starting on or before the latest end so far)."""
+    from api.services.uct_agent.study.ops import calendar as CA
+    norm, res = _run(_plan({"rule": rule, "n": 5, "holiday": "any"}))
+    sched = sorted(d for d, nm in _closed().items() if not CA.UNSCHEDULED.match(nm))
+    wins = sorted((_prev_n(d, 5) if rule == "before_holiday" else _next_n(d, 5)) for d in sched)
+    wins = [w for w in wins if w[-1] >= FIRST and w[0] <= TODAY]
+    want, end = 0, None
+    for w in wins:
+        if end is not None and w[0] <= end:
+            want += 1
+        end = max(end or w[-1], w[-1])
+    assert want > 0 and res["tables"]["n1"].meta["coverage"]["overlapping"] == want
+
+
 @pytest.mark.parametrize("skip", [False, True])
 def test_weekday_events_over_a_longer_horizon_use_forwards_overlap_handling(world, skip):
     plan = _plan({"rule": "weekday", "weekday": "mon"}, then=[
@@ -393,6 +417,9 @@ def test_weekday_events_are_sessions_and_closed_weekdays_are_counted(world):
     assert closed > 0 and _rec(res)["counts"]["closed_weekdays"] == closed
     assert [r["half_days"] for r in rows] == [int(r["date"] in _half()) for r in rows]
     assert "close.window" not in res["tables"]["n1"].keys()                 # no outcome of its own
+    k = sum(r["half_days"] for r in rows)
+    assert _research(norm, res)["alignment"][1] == present.CAL_HALF.format(k=f"{k:,d}", n=f"{len(rows):,d}",
+                                                                           what="events")
 
 
 # ── 5. the quality bar: dates, coverage, labels, summary, proxy ────────────────────────────────────────────────
