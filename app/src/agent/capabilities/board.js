@@ -38,7 +38,7 @@
 
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
 import { afterRender } from '../frames'
-import { withoutGroupOnly } from '../../components/chart/comparisonUtils'
+import { withoutGroupOnly } from '../groupOnly'
 import { lastCreatedList, resolveListByName } from './watchlist'
 import { namesAnotherKind } from '../nl/collisions'
 import { wordsSelect, namedBoardWidgets } from '../routing'

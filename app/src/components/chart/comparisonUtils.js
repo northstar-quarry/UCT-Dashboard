@@ -123,14 +123,3 @@ export function pickComparisonColor(idx, usedColors) {
   }
   return comparisonColorAt(Math.max(0, idx | 0));
 }
-
-/**
- * A NEW TICKER abandons the "Group only" compare view (Tools → Compare Symbols, the chart's own symbol hidden): the chart
- * settings a ticker change leaves — the hide-base flag off and the group's overlays cleared, so the new base is drawn.
- * The member's ticker box does this (ChartWidget handleSymbolChange); every Agent ticker change (chart.setSymbol, a grid's
- * re-symbol) shares this one rule. Not in Group only → the SAME object back (a plain comparison view keeps its overlays).
- */
-export function withoutGroupOnly(cs) {
-  if (!cs?.compareHideBase) return cs;
-  return { ...cs, compareHideBase: false, comparisonSymbols: [], preset: 'custom' };
-}
