@@ -1284,6 +1284,12 @@ function finalChecks(st, input, gateCtx) {
   }
   const { errors } = validateUserDefinitions([def])
   if (errors.length) throw err('definition:invalid', errors.join('\n'))
+  // ⭐⭐ E106 — THE VOUCH COMES BEFORE ANY VERDICT ON THE RESULT. A data read is admitted on a definition that carries it
+  // (`otherSymbols.js::formulaDataReadsOf` reads only the stamped reads). (2026-12-03, frontier F024) It was stamped
+  // AFTER the marker and paint verdicts below, so a marker on an output reading `sym('EV-FRD-D0', close)` was judged on an
+  // unstamped definition, the read fell through to the engine-spelling refusal ("not a symbol"), and a correct patch
+  // was refused: the repair then drifted to a script measuring something else. Stamped once, here, for every check.
+  stampFormulaDataReads(def)
 
   // ⭐ P3 — A BAND IS AREA BETWEEN TWO NUMBERS. Every fill this patch set, or
   // whose edge it changed, must join two SERIES outputs: a yes/no edge would
@@ -1327,8 +1333,8 @@ function finalChecks(st, input, gateCtx) {
   // ⭐ PHASE 5 — THE FAN-OUT BOUND, over the whole RESULT: at most N other symbols
   // (counted as the store loads them). An imported definition already over it is
   // left alone; a patch that ADDS one more is refused.
-  // ⭐⭐ E106 — a data read is no other symbol: it is stamped on the definition, never counted against the bound
-  stampFormulaDataReads(def)
+  // ⭐⭐ E106 — a data read is no other symbol: it is stamped on the definition (above, before every verdict), never
+  // counted against the bound
   // ⭐⭐ (2026-11-30) ...but a data read of ANOTHER symbol (`EV-FRA-D0@NVDA`) reads that symbol, and counts as it (the
   // server's `scope_tickers` the same way)
   const named = new Set(symTickersOf(def).map((t) => (isFormulaDataRead(t) ? formulaDataReadOf(t).symbol || null : t))
