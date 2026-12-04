@@ -438,7 +438,10 @@ def test_C_THE_FINDING_an_edit_reaches_the_chart_once_the_view_is_smaller(conv, 
     got, client = _over_the_cap(conv, model, monkeypatch, [emits(clause)])
     assert got.get("ok") and got.get("disposition") == "change" and len(client.calls) == 1, got
     sent = client.calls[0]["messages"][0]["content"]
-    assert "the long read-back of the line" not in sent and "rsi(close, 3) > 50" in sent
+    at = sent.find("the long read-back of the line")
+    assert at < 0, sent[max(0, at - 1500):at + 100]
+    # (the line's formula still reaches it; the data block escapes `>`, so the formula is matched up to it)
+    assert "rsi(close, 3)" in sent, sent[-3000:]
     # the assistant is told what was left out and how to change what it cannot see
     assert "view_compacted" in sent and "never use remove_clause" in sent and "set_slot" in sent
 
