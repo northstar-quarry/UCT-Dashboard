@@ -1459,6 +1459,31 @@ CHART_SYMBOL_RULE = (
     "Build it from its logic as asked and say in `reply` that on this chart's symbol it draws nothing (or what that "
     "symbol lacks) until it is opened on a symbol that has the data.\n")
 
+#: ⭐⭐ (2026-12-03, sealed variety runs, class A) THE CHART'S SYMBOL IS SAID WITH WHAT IT IS FOR, IN EVERY LANE THAT IS TOLD
+#: IT. The formula lane is never told the chart's symbol (its instructions carry `CHART_SYMBOL_RULE`). The two script lanes
+#: are ("The member's chart shows SPY"), and only the JavaScript lane's contract said a program is for every chart: the
+#: Pine lane read "the chart shows SPY" with no such rule and declined a reusable indicator for the fund's missing
+#: earnings, and `_with_script_lane` hands the member the Pine lane's own decline (`said_why`). Now the ONE sentence that
+#: names the symbol (`chart_symbol_line`) says, in the same breath, that it is where the indicator is opened, not what it
+#: is for, so no lane can be told the symbol without it. ⛔ A request about THIS symbol's own data ("plot the earnings
+#: of this ETF") is still judged on it: what does not exist for this symbol is said, never built to draw nothing.
+CHART_SYMBOL_LINE = ("That is only where the indicator is opened now: an indicator is saved and reused on any chart. If "
+                     "this symbol lacks the data the indicator reads (an ETF, a fund, an index or a coin has no earnings "
+                     "or company filings; a symbol may lack some data), build it anyway and say in `reply` what this "
+                     "symbol lacks. Only when the member asks about THIS symbol's own data and it does not exist for "
+                     "this symbol (\"plot this ETF's earnings\") decline, and say so.")
+
+
+def chart_symbol_line(chart: Any) -> str:
+    """" The member's chart shows <SYM> on the <TF> timeframe. <CHART_SYMBOL_LINE>" for a chart that names its symbol, ""
+    otherwise (a leading space, so a lane appends it to its request as it is)."""
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
+    if not isinstance(sym, str) or not sym.strip():
+        return ""
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    return f" The member's chart shows {sym.strip()}" + (f" on the {tf} timeframe." if tf else ".") + " " + CHART_SYMBOL_LINE
+
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -8856,7 +8881,10 @@ def asks_more_than_built_in(message: Any, entry: Any) -> bool:
     if not isinstance(message, str):
         return False
     parts = _built_in_parts(entry)
-    return (any(_beyond_built_in(m.group(1), parts) for m in _COMPOUND_PART.finditer(message))
+    # ((2026-12-03, class B) a part whose terms are all the built-in's own, "with a 50 day moving average" on an RS line
+    # that has its moving average, is the built-in's: `part_is_own`)
+    return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)
+                for m in _COMPOUND_PART.finditer(message))
             or _numbers_beyond_built_in(message, entry))
 
 
@@ -8869,6 +8897,152 @@ def customises_beyond_built_in(message: Any, entry: Any) -> bool:
     parts = _built_in_parts(entry)
     return (any(_beyond_built_in(m.group(0), parts) for m in _PRESENTATION_WORDS.finditer(message))
             or _numbers_beyond_built_in(message, entry))
+
+
+#: ⭐⭐ (2026-12-03, sealed variety runs, class B) WHAT THE TURN'S OWN UNDERSTANDING ASKS FOR, READ AGAINST WHAT THE
+#: BUILT-IN COMPUTES, BY TERM ID. The part words above are a closed list, and a compound ask in other words ("ATR Bands and
+#: the MACD", "RS Phases and the RSI", "Dollar Volume and its rate of change") kept the bare built-in. The planner already
+#: read every computation the request names as a term of the formula vocabulary, by its canonical NAME (`atr`, `stdev`,
+#: `rsi`, `vwap`, `true_range`, ...). Each one that is not among the built-in's OWN term ids (`built_in_own_terms`) is a
+#: part it does not draw, so the request is the member's own build. ⛔ Names, never the member's wording: "ATR Bands
+#: using the average true range" is `atr`, ATR Bands' own (review of #3841: reading `matched_as` flipped such requests).
+#: Only these sections compute something; a series ("of the close"), a scalar ("on price"), a timeframe or a calendar
+#: word is a setting or a placement, never a part. ANOTHER named indicator beside it ("ATR Bands and Keltner Channels",
+#: "the UCT RS line and the RS Rating") is a second study, unless it is one of the built-in's own components
+#: (`true_range` of ATR Bands). ⛔ A MOVING AVERAGE KIND ALONE IS NEVER A PART HERE: which average a built-in smooths with
+#: is a choice of how it is computed ("% From MA using a simple moving average"), never a second study; an average JOINED
+#: as a part ("and its 20 day EMA") is the part reader's, which holds it to what the built-in DRAWS (`part_is_own`): an
+#: average inside its formula (ATR Bands' RMA, %B's SMA) is no line on the chart, so "ATR Bands with an EMA line" is the
+#: member's own build (re-review of #3841).
+PART_TERM_SECTIONS = frozenset({"functions", GENERIC_SECTION})
+#: What each built-in COMPUTES that its own words (name, aliases, `what`) do not say, by entry id: the internals of its
+#: native formula (`nativeRegistry.js`). They keep `terms_beyond_built_in` quiet ("ATR Bands using the true range") and
+#: are never a line it draws. Written in the vocabulary's own words and read by the same planner as the request
+#: (`_term_names`), so each is held to a term id the vocabulary serves (ATR Bands: `atr`, `true_range`, `rma`), never
+#: a second spelling of one.
+BUILT_IN_COMPUTES: Mapping[str, str] = {
+    "builtin_atr_bands": "average true range, true range, smoothed moving average",
+    "builtin_historical_volatility": "standard deviation",
+    "builtin_bollinger_percent_b": "bollinger bands, simple moving average, standard deviation",
+    "builtin_bull_bear_power": "exponential moving average",
+    "builtin_chaikin_oscillator": "exponential moving average, accumulation distribution",
+    "mansfield_relative_strength": "simple moving average",
+    "builtin_uct_relative_strength": "exponential moving average, simple moving average",
+    "builtin_uct_rs_vs_21_ema": "exponential moving average",
+    "builtin_uct_rs_exit_warnings": "exponential moving average",
+    "rs_phases": "exponential moving average, simple moving average",
+    "session_vwap_bands": "volume weighted average price, standard deviation",
+}
+#: The lines each built-in DRAWS, by entry id, as term ids: the MA Envelope's basis and the UCT RS line's own moving
+#: average. % From MA reads an average and draws none of it, so it has no row.
+BUILT_IN_DRAWS: Mapping[str, Tuple[str, ...]] = {
+    "builtin_ma_envelope": ("moving_average",),
+    "builtin_uct_relative_strength": ("moving_average",),
+}
+#: The native registry, read for which definitions declare a moving-average TYPE input (`ma_type_indicators`).
+NATIVE_REGISTRY_PATH = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
+                        / "nativeRegistry.js")
+_NATIVE_DEF_START = re.compile(r"nativeDef\('([A-Za-z0-9]+)'|\n  id: '([A-Za-z0-9]+)'")
+
+
+@functools.lru_cache(maxsize=1)
+def ma_type_indicators() -> frozenset:
+    """The native definition ids whose definition declares a moving-average TYPE input (`maType`): every kind is a
+    setting of theirs. READ FROM THE REGISTRY, never listed here: each definition's block, from its `nativeDef('<id>'` or
+    `id: '<id>'` to the next one, is asked whether it declares `maType`. ⛔ Unreadable: empty, so no average counts as a
+    line a built-in draws and a joined average is the member's own build (the build, never the bare built-in)."""
+    try:
+        source = NATIVE_REGISTRY_PATH.read_text(encoding="utf-8")
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the native registry could not be read for its moving-average inputs")
+        return frozenset()
+    starts = [(m.start(), m.group(1) or m.group(2)) for m in _NATIVE_DEF_START.finditer(source)]
+    out = set()
+    for i, (at, ind) in enumerate(starts):
+        block = source[at:starts[i + 1][0] if i + 1 < len(starts) else len(source)]
+        if "'maType'" in block:
+            out.add(ind)
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=1)
+def moving_average_kinds() -> frozenset:
+    """Every term id the chart vocabulary spells "... moving average" (`sma`, `ema`, `wma`, `hma`, `rma`, the generic
+    phrase): derived from the lexicon, never listed here."""
+    out = set()
+    for words, rows in CHART_LEXICON["index"].items():
+        if tuple(words[-2:]) != ("mov", "averag"):
+            continue
+        for row in rows if isinstance(rows, list) else [rows]:
+            if isinstance(row, Mapping) and row.get("section") in PART_TERM_SECTIONS and row.get("key"):
+                out.add(row["key"])
+    return frozenset(out)
+
+
+def _term_names(text: str) -> set:
+    """The canonical term names the planner reads in some words."""
+    found = dc.plan(text, dc.INDICATOR_KIND, lexicon=CHART_LEXICON) if text.strip() else {}
+    return {t["name"] for t in found.get("terms") or [] if isinstance(t, Mapping) and isinstance(t.get("name"), str)}
+
+
+@functools.lru_cache(maxsize=64)
+def _own_terms_of(entry_id: str) -> frozenset:
+    e = named_indicators.entry(entry_id) or {}
+    b = named_indicators.built_in(e) or {}
+    setting = named_indicators.built_in_setting(e) or {}
+    words = " . ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), b.get("name"), b.get("what"),
+                                        setting.get("label")) if x)
+    # (its own name and aliases are read as its own named term: the built-in is always among its own terms)
+    return frozenset(_term_names(words) | _term_names(BUILT_IN_COMPUTES.get(entry_id, "")))
+
+
+def built_in_own_terms(entry: Any) -> frozenset:
+    """The term ids a built-in computes or draws: the terms its own words name and its native formula's internals
+    (`BUILT_IN_COMPUTES`); its own name and aliases are read as its own named term. (The averages it DRAWS are read by
+    `draws_a_selectable_average`: an average kind is never a part in `terms_beyond_built_in`.)"""
+    entry_id = entry.get("id") if isinstance(entry, Mapping) else None
+    return _own_terms_of(entry_id) if isinstance(entry_id, str) else frozenset()
+
+
+def draws_a_selectable_average(entry: Any) -> bool:
+    """Does the built-in DRAW a moving average whose kind is a setting (a `maType` input and an average among the lines
+    it draws: the MA Envelope's basis, the UCT RS line's average)?"""
+    b = named_indicators.built_in(entry) if isinstance(entry, Mapping) else None
+    drawn = set(BUILT_IN_DRAWS.get(entry.get("id"), ())) if isinstance(entry, Mapping) else set()
+    return bool(b) and b.get("indicator") in ma_type_indicators() and bool(drawn & moving_average_kinds())
+
+
+def part_is_own(words: Any, entry: Any) -> bool:
+    """Do the words of a JOINED part name only terms of the built-in's own? (False when they name no term.) An average
+    counts as its own only where the built-in draws a selectable one (`draws_a_selectable_average`): then any kind the
+    member names is that line; an average inside its formula is never a line it draws."""
+    names = _term_names(words) if isinstance(words, str) else set()
+    kinds = moving_average_kinds()
+    own = (built_in_own_terms(entry) - kinds) | (kinds if draws_a_selectable_average(entry) else frozenset())
+    return bool(names) and names <= own
+
+
+def terms_beyond_built_in(terms: Any, entry: Any) -> bool:
+    """Does any computation the planner read in the request (`PART_TERM_SECTIONS`, or another named indicator) lie
+    beyond what the built-in computes, compared by TERM ID (`built_in_own_terms`)?"""
+    own = built_in_own_terms(entry)
+    for t in terms or ():
+        if not isinstance(t, Mapping) or not isinstance(t.get("name"), str):
+            continue
+        name, section = t["name"], t.get("section")
+        if section == named_indicators.SECTION:
+            if name not in own:
+                return True
+        elif section in PART_TERM_SECTIONS and name not in own and name not in moving_average_kinds():
+            return True
+    return False
+
+
+def asks_beyond_built_in(message: Any, entry: Any, terms: Any = ()) -> bool:
+    """ONE answer to "does this request ask for more than the built-in draws?": a look it does not draw, a part joined to
+    its name, or a computation the turn's own understanding holds that the built-in does not (#3798 + class B)."""
+    return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)
+            or terms_beyond_built_in(terms, entry))
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:
@@ -13452,7 +13626,10 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
                 if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION and t.get("name") in lifted
                 else t for t in understanding.get("terms") or []]}
             first = housed[0]["entry"]
-            house_built_in = first if named_indicators.built_in(first) is not None else None
+            # ⭐⭐ (2026-12-03, class B) and offered only for a request the built-in covers WHOLE: "Mansfield RS with a
+            # signal line" was offered the bare built-in in one tap, the signal line dropped (`asks_beyond_built_in`)
+            house_built_in = (first if named_indicators.built_in(first) is not None
+                              and not asks_beyond_built_in(message, first, understanding.get("terms")) else None)
             named, unchecked = named_in(understanding.get("terms"))
     built_in_reads: List[Dict[str, Any]] = []
     if unchecked and not advisory and reads_a_built_ins_value(message, unchecked):
@@ -13467,8 +13644,8 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
             is_built_in = named_indicators.built_in(first) is not None
             # (a built-in asked for with its look changed is not offered: it is the member's own, built by the
             # script turn -- `customised_built_in`)
-            customised = is_built_in and (customises_beyond_built_in(message, first)   # (#3798 review) a look it lacks
-                                          or asks_more_than_built_in(message, first))   # (variety set) a compound ask
+            # ((#3798) a look it lacks or a part joined to it; (class B) a computation the planner read that it lacks)
+            customised = is_built_in and asks_beyond_built_in(message, first, understanding.get("terms"))
             return {"refusal": {"ok": False, "gate": NAMED_BUILT_IN_GATE if is_built_in else NAMED_UNCHECKED_GATE,
                                 "reason": named_indicators.their_number(message, first, False) or named_indicators.way_forward(first),
                                 "not_understood": not_understood, "unavailable": unavailable},
