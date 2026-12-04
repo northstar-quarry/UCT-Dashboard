@@ -906,6 +906,38 @@ def test_RECHECK3_T096_CONTROL_another_window_another_price_or_a_test_that_can_b
     assert refused_by(dc.check_breakout_windows, one("Harami after a downtrend", tree)) is None, tree
 
 
+@pytest.mark.parametrize("tree", [
+    op("<", back(1, S("close")), LLC10),                                # lowest(close, 10) holds the bars 0..9 back
+    op("<", back(2, S("close")), back(1, LLC10)),                       # the window ending a bar back holds bar 2
+    op("<", back(9, S("close")), LLC10),                                # the oldest bar the window holds
+    op(">", back(3, S("close")), back(1, call("highest", S("high"), N(20)))),
+], ids=["k1-in-window", "k2-ends-1", "k9-oldest", "close-under-high-window"])
+def test_RECHECK3_REVIEW_a_bar_inside_a_window_ending_later_never_fires_and_is_refused(tree):
+    """(review of #3838, 5) A window ending AFTER the bar still holds it when its whole-number length reaches back."""
+    got = refused_by(dc.check_breakout_windows, one("Harami after a downtrend", tree))
+    assert got is not None and got.gate == BREAKOUT_GATE, tree
+    assert "HOLDS that same bar" in got.detail and "the test never fires" in got.detail
+
+
+def test_RECHECK3_REVIEW_THE_REPAIR_for_a_bar_inside_a_later_window_is_the_window_before_it():
+    got = refused_by(dc.check_breakout_windows, one("x", op("<", back(1, S("close")), LLC10)))
+    assert "offset 1 of close < offset 2 of lowest(close, 10)" in got.detail
+    got = refused_by(dc.check_breakout_windows, one("x", op("<", back(2, S("close")), back(1, LLC10))))
+    assert "offset 2 of close < offset 3 of lowest(close, 10)" in got.detail
+
+
+@pytest.mark.parametrize("tree", [
+    op("<", back(10, S("close")), LLC10),                               # one bar older than the window reaches
+    op("<", back(3, S("close")), back(1, call("lowest", S("close"), N(2)))),   # a window too short to reach it
+    op("<", back(1, S("close")), call("lowest", S("close"), op("*", N(2), N(5)))),   # a length worked out: never assumed
+    op("<", back(1, S("close")), call("lowest", S("close"), S("len"))),  # a length read from a value: never assumed
+    op("<=", back(1, S("close")), LLC10),                               # "at the low": can be true
+    op("<", back(1, S("close")), call("lowest", S("open"), N(10))),      # another price's window
+])
+def test_RECHECK3_REVIEW_CONTROL_a_bar_outside_the_window_or_an_unknown_length_passes(tree):
+    assert refused_by(dc.check_breakout_windows, one("Harami after a downtrend", tree)) is None, tree
+
+
 def test_RECHECK3_T096_ONE_AUTHORITY_the_k_0_finding_and_its_words_are_unchanged():
     """The k = 0 form keeps its own sentence (the rails above it read it), and a drawn level is still judged against a
     break read on THIS bar only: a k-back comparison is never taken for a breakout test."""
@@ -1014,3 +1046,28 @@ def test_RECHECK3_T042_AT_THE_LANE_the_hint_is_sent_once_and_the_program_ships_e
                             {"disposition": "unsupported", "reply": "cannot"}]
     r = _js("anchored lines every 25 bars")
     assert r["ok"] and r["script"]["source"] == FLAG_BAD
+
+
+@pytest.mark.parametrize("source", [
+    FLAG_BAD.replace("!a.fresh", "!bar.fresh"),                                   # another object's flag
+    FLAG_BAD.replace("a.fresh = false", "a.fresh = false\n      const key = 'k'\n      a[key] = a.at === bar.index"),
+    FLAG_BAD.replace("a.fresh = false", "a.fresh = false\n      Object.assign(a, st.extra)"),
+    FLAG_BAD.replace("a.fresh = false", "a.fresh = false\n      ;[a.fresh] = [a.at === bar.index]"),   # destructuring
+], ids=["other-object", "computed-key", "object-assign", "destructuring"])
+def test_RECHECK3_REVIEW_CONTROL_a_flag_another_object_holds_or_one_set_another_way_gets_no_hint(source):
+    """(review of #3838, 3) the flag is matched on the object it is written to; a computed key, Object.assign or a
+    destructuring assignment may set it."""
+    assert js.constant_flag_problem(source) is None
+
+
+def test_RECHECK3_REVIEW_CONTROL_a_let_flag_set_by_destructuring_gets_no_hint():
+    source = LET_FLAG.replace("BODY", ";[fired] = [bar.close > bar.open]")
+    assert js.constant_flag_problem(source) is None
+
+
+def test_RECHECK3_REVIEW_the_hint_waits_for_room_in_the_turn(js_model, monkeypatch):
+    """(review of #3838, 3) never past the turn's ceiling where the program would have shipped as it stands."""
+    monkeypatch.setattr(dc, "another_call_fits", lambda: False)
+    js_model["answers"] += [{"disposition": "script", "source": FLAG_BAD, "reply": "Anchored lines."}]
+    r = _js("anchored lines every 25 bars")
+    assert r["ok"] and r["script"]["source"] == FLAG_BAD and len(js_model["messages"]) == 1

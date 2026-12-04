@@ -136,9 +136,12 @@ MAX_MODEL_CALLS: int = 2
 #: reason `tests/test_llm_timeout_census.py` exists. The shared client's 60 s
 #: stays; only the attempt COUNT moves.
 #:
-#: The trade: a transient 429/503 is no longer retried for free. It also is not
+#: The trade: the SDK no longer retries a transient 429/503 for free. It also is not
 #: BILLED (nothing generated), and a member's own retry is ledgered and
-#: cap-checked -- which an SDK retry is not.
+#: cap-checked -- which an SDK retry is not. ⭐⭐ (2026-12-03, T165) the Create
+#: Indicator door makes its own ONE retry, outside the SDK, of a call that failed
+#: before any token (`transport_retryable`: a 503 / 529, a connection never made),
+#: and only with room left in the turn; a timeout is never retried.
 MAX_HTTP_RETRIES: int = 0
 
 #: The per-user daily cap, ON TOP OF ``cost_guard``'s global one. The global cap
@@ -1886,12 +1889,13 @@ def model_failure_gate(exc: Optional[BaseException]) -> str:
 
 
 #: ⭐⭐ (2026-12-03 regression re-check, T165) provider statuses that say "not now" before a single token is generated:
-#: bad gateway, unavailable, overloaded.
-_RETRY_STATUSES = frozenset({502, 503, 529})
+#: unavailable, overloaded. (review of #3838, 7: never a 502, which a proxy can answer after the request reached the
+#: model)
+_RETRY_STATUSES = frozenset({503, 529})
 
 
 def transport_retryable(exc: Optional[BaseException]) -> bool:
-    """May a failed model call be made ONCE MORE at no cost? True when the provider answered 502 / 503 / 529 (an error
+    """May a failed model call be made ONCE MORE at no cost? True when the provider answered 503 / 529 (an error
     RESPONSE: nothing was generated and nothing is billed), or when the connection was never made (refused or reset
     while connecting, or the connect phase timed out: the request was never sent).
 

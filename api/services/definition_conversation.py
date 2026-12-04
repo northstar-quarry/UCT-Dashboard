@@ -877,12 +877,16 @@ TIMEOUT_GATE = "internal:timeout"
 # inside a bounded turn is given at most what is left of it (`_call_timeout`), a repair (or a transport retry) is started
 # only when `CALL_MIN_SECONDS` are left, and when it is not: a WORDING gate's last attempt ships with its disclosure
 # (`fail_soft`, the attempt is the last one), any other gate answers with ITS reason. A repair that runs out its share
-# answers with the first attempt's reason too, never "took too long".
+# ends the same way (review of #3838, 1): a WORDING gate's first attempt ships softened, exactly as with no room, and
+# any other gate answers with its reason, never "took too long". A first call cut short by the TURN's bound (never the
+# client's own minute) is the turn's timeout (`TIMEOUT_GATE`), never "could not be reached" (review of #3838, 2).
 #: The seconds the door keeps for its own checks after the last call of a turn.
 TURN_MARGIN_S = 3.0
-#: The least of the turn a model call after the first is started with (a repair, a transport retry). Live turns: median
-#: 8 s, 99th percentile 26.9 s for the whole turn.
-CALL_MIN_SECONDS = 20.0
+#: The least of the turn a model call after the first is started with (a repair, a transport retry): the margin and 5 s.
+#: A repair that then runs out its share ends as above (a wording gate's attempt ships softened), so starting one costs
+#: the member nothing. (review of #3838, 1: it was 20 s, and a wording gate shipped its build with less left but refused
+#: it with more.)
+CALL_MIN_SECONDS = TURN_MARGIN_S + 5.0
 #: ⭐⭐ (T165) the connect phase of a model call: a connection that is not made in this long is retried (once), never
 #: held for the read timeout's whole minute.
 CONNECT_TIMEOUT_S = 10.0
@@ -890,6 +894,9 @@ CONNECT_TIMEOUT_S = 10.0
 TRANSPORT_BACKOFF_S = 1.0
 #: When the bounded turn running on this thread passes its ceiling (a `time.monotonic()` value), or None outside one.
 _TURN_DEADLINE: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_turn_deadline", default=None)
+#: True when the last model call made on this thread was given the TURN's remaining time as its read bound (shorter than
+#: the client's own), set by `_call_timeout`.
+_TURN_BOUND_CALL: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_turn_bound_call", default=False)
 
 
 def turn_seconds_left() -> Optional[float]:
@@ -914,6 +921,8 @@ def _call_timeout(client: Any) -> Any:
     if isinstance(read, bool) or not isinstance(read, (int, float)) or read <= 0:
         return None
     left = turn_seconds_left()
+    capped = left is not None and left - TURN_MARGIN_S < float(read)
+    _TURN_BOUND_CALL.set(capped)
     if left is not None:
         read = max(1.0, min(float(read), left - TURN_MARGIN_S))
     return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
@@ -1925,8 +1934,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "15-minute chart\", \"weekly\") and this chart is on other bars, never ask which chart: build the rule as the words "
     "state it, and say in `reply` the timeframe the words named and what the build marks on this chart's own bars "
     "(they can ask again on a chart of that timeframe). A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A "
-    "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below), said in "
-    "`assumptions`, with trading through it intrabar (the high above it) offered in one sentence of `reply`.\n"
+    "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below) unless the member's "
+    "earlier choice says otherwise, said in `assumptions`, with trading through it intrabar (the high above it) offered "
+    "in one sentence of `reply`.\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -4278,6 +4288,18 @@ def _window_read(node: Any) -> Optional[Tuple[str, str, Any, int]]:
     return side, source["name"], length, back + inner
 
 
+def _window_holds(ends: int, length: Any, at: int) -> bool:
+    """Does a window whose newest bar is ``ends`` bars back hold the bar ``at`` bars back? Always when they are the same
+    bar; when the bar is older, only for a length written as a whole number (``lowest(close, 10)`` holds the bars 0..9
+    back; a setting or a formula for a length is never assumed long enough). (review of #3838, 5)"""
+    if at == ends:
+        return True
+    n = length.get("value") if isinstance(length, Mapping) and length.get("type") == "num" else None
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or n != int(n) or n < 1:
+        return False
+    return ends < at <= ends + int(n) - 1
+
+
 def _price_read(node: Any) -> Optional[Tuple[str, int]]:
     """``(name, bars back)`` of a bar value read bare (``close``: ("close", 0)) or k bars back (``offset 1 of close``:
     ("close", 1)), else None."""
@@ -4343,8 +4365,10 @@ def check_breakout_windows(envelope: Mapping[str, Any]) -> None:
       lowest(close, 10)`` ("the prior bar's close was the lowest of the 10 before it", for a harami after a downtrend)
       compares a bar with a window that ENDS ON that same bar, so it never fires either. Read on the parsed tree: the
       same price (or one the window's price bounds) on the bar k back, against a window whose newest bar is that same
-      bar. The repair is the window that ends one bar earlier: offset 1 of close < offset 2 of lowest(close, 10). A
-      window ending on another bar (offset 1 of close < offset 2 of ...), another price's window (close < offset 1 of
+      bar, or (review of #3838, 5) a window ending after it whose whole-number length still reaches back to it
+      (offset 1 of close < lowest(close, 10)). The repair is the window that ends one bar earlier: offset 1 of close <
+      offset 2 of lowest(close, 10). A window ending before the bar (offset 1 of close < offset 2 of ...), one too short
+      to reach it, one whose length is a setting, another price's window (close < offset 1 of
       lowest(low, 10)) and ``<=`` / ``>=`` ("AT the 10-bar low", which a bar can be) are never held.
 
     HARD (structural): a test that can never fire, and a level that is a different number from the one tested."""
@@ -4356,9 +4380,9 @@ def check_breakout_windows(envelope: Mapping[str, Any]) -> None:
         for node in _walk(tree):
             for price, window, way, at in _breaks_against(node):
                 got = _window_read(window)
-                if not got or got[3] != at:              # the window ends on the very bar the price is read on
+                if not got or not _window_holds(got[3], got[2], at):   # the window holds the bar the price is read on
                     continue
-                side, source, length, _ = got
+                side, source, length, ends = got
                 never = _NEVER_ABOVE if side == "high" else _NEVER_BELOW
                 # a value is never above the highest of a window holding it (volume > highest(volume, 10)), and no
                 # price of a bar is above its own high (close > highest(high, 20))
@@ -4366,6 +4390,18 @@ def check_breakout_windows(envelope: Mapping[str, Any]) -> None:
                     continue
                 said, n = _formula_said(window), _formula_said(length) if length is not None else "N"
                 fn = "highest" if side == "high" else "lowest"
+                if at and ends != at:
+                    # (review of #3838, 5) a window ending AFTER the bar, still long enough to hold it
+                    bars = f"{at} bar{'s' if at != 1 else ''}"
+                    problem = (
+                        f"{where}: `{_formula_said(node)}` compares the {price} of {bars} back with {said}, a window "
+                        f"of {n} bars "
+                        f"{'ending on this bar' if not ends else f'that ends {ends} bar' + ('s' if ends != 1 else '') + ' back'}"
+                        f" and so HOLDS that same bar: "
+                        f"that {price} is never {way} it and the test never fires. Compare it with the window that ends "
+                        f"one bar earlier: offset {at} of {price} {'>' if way == 'above' else '<'} offset {at + 1} of "
+                        f"{fn}({source}, {n}).")
+                    break
                 if at:
                     bars = f"{at} bar{'s' if at != 1 else ''}"
                     problem = (
@@ -6928,8 +6964,35 @@ def timeframe_named_notes(message: Any, chart: Any) -> Dict[str, Any]:
     tf = chart.get("tf") if isinstance(chart, Mapping) else None
     if tf is None or ast_interpret.is_below_a_day(tf) or not names_a_chart_below_a_day(message):
         return {}
-    said = _CHART_BELOW_A_DAY.search(message).group(0)
+    said = _chart_named(message)
+    if said is None:
+        return {}
     return {"timeframe_named": {"words": said, "chart_timeframe": str(tf), "rule": TIMEFRAME_NAMED_RULE}}
+
+
+#: (review of #3838, 4) what follows a bare "m" / "h" that makes it a CHART's bars ("5m chart", "the 1h candles")
+_CHART_NOUN_AFTER = re.compile(r"[\s-]*(?:charts?|bars?|candles?|timeframe|tf)\b", re.I)
+_BARE_UNIT = re.compile(r"\d{1,3}[\s-]*[mh]\b", re.I)
+#: "the 30 minute bar's high", "the 5 minute candle": one bar READ, not the chart the indicator is for
+_ONE_BAR_READ = re.compile(r"(?<!\bon\s)\bthe\s+$", re.I)
+_ONE_BAR_NOUN = re.compile(r"\b(?:bar|candle)\b", re.I)
+
+
+def _chart_named(message: str) -> Optional[str]:
+    """The words of the first place the member's words put the CHART on bars below a day, held stricter than
+    `names_a_chart_below_a_day` for the turn note: a bare "m" / "h" counts only before chart / bars / candles / tf
+    ("3m, 6m, 12m", "a 6m basis" and "1m returns" are periods), and "the 30 minute bar" read as one bar (a possessive,
+    or "the" with no "on") is no chart. None when no place qualifies."""
+    for m in _CHART_BELOW_A_DAY.finditer(message):
+        said = m.group(0)
+        unit = _BARE_UNIT.search(said)
+        if unit and not _CHART_NOUN_AFTER.match(message, m.start() + unit.end()):
+            continue                               # a bare unit with no chart noun after it: a period, not a chart
+        if _ONE_BAR_NOUN.search(said) and (message[m.end():m.end() + 2] in ("'s", "’s")
+                                           or _ONE_BAR_READ.search(message[max(0, m.start() - 8):m.start()])):
+            continue                               # one bar read ("the 30 minute bar's high"), not the chart
+        return said
+    return None
 
 
 def check_intraday_reads(envelope: Mapping[str, Any], chart: Any) -> None:
@@ -11912,9 +11975,33 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
         int(getattr(usage, "output_tokens", 0) or 0)
 
 
+def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, market_date: str, messages: List[dict],
+                  tokens: Dict[str, int], calls: List[Dict[str, Any]]) -> Tuple[int, int]:
+    """One answered call into the ledger and the turn's tallies (``tokens``, ``calls``: its ``usd`` is the spend).
+
+    ⭐ P3S -- with the cache breakpoint, `input_tokens` is only the UNCACHED part; the cached prefix arrives as these two
+    fields and must be charged too, or the ledger (and so every cap) would under-count each call."""
+    usage = getattr(msg, "usage", None)
+    cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+    cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    tokens["input"] += in_tokens
+    tokens["output"] += out_tokens
+    if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
+        spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
+    else:
+        spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL,
+                                  in_tokens, out_tokens,
+                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+        dc._record_spend(user_id, market_date, spent)
+    calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
+                  "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
+                  "usd": round(spent, 6)})
+    return in_tokens, out_tokens
+
+
 def _call_model_retrying(messages: List[dict], cancelled: Optional[threading.Event] = None) -> Tuple[Any, int, int]:
     """⭐⭐ (2026-12-03 regression re-check, T165) `_call_model`, made ONCE MORE after `TRANSPORT_BACKOFF_S` when the
-    first call failed before any token was generated (`dc.transport_retryable`: a connection never made, a 502 / 503 /
+    first call failed before any token was generated (`dc.transport_retryable`: a connection never made, a 503 /
     529) and the turn has room for another call. "average daily range in the 10 days after earnings vs normal ADR" got
     "the UCT Agent could not be reached" with no model call made and nothing spent. A read timeout, a dropped answer or
     any other failure raises as it always did; so does the retry's own failure (one retry, never a loop). The failed
@@ -13671,8 +13758,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (re-review of 2026-12-02) a stop the formula lane shipped as the standard one on its last attempt (the
     # member's event not applied, `fail_soft`) is the script lane's to build first; the formula build stands when it
     # cannot
-    if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open:
-        written = js()
+    if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
+        written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula:
         return result
@@ -14183,7 +14270,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     tf_named = timeframe_named_notes(message, chart)                # ⭐⭐ (T129) the words named the bars: never ask
     if tf_named:
         notes = {**notes, **tf_named}
-    term_notes =trader_terms.turn_notes(term_hits, message, dc.formula_for)   # ⭐⭐ G4: what each trader term means
+    term_notes = trader_terms.turn_notes(term_hits, message, dc.formula_for)   # ⭐⭐ G4: what each trader term means
     if term_notes:
         notes = {**notes, **term_notes}
         trace["trader_terms"] = [h["id"] for h in term_hits]
@@ -14218,6 +14305,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     cost_usd = 0.0
     attempts = 0
     last: Optional[_Refused] = None
+    refused_msg: Any = None                        # the answer `last` refused (T199: checked again as the last)
     refusals: List[Dict[str, Any]] = []
     # what each attempt was refused for: the outer door decides who may read it. Set here, not at
     # the refused exit alone, so a turn REPAIRED into a change carries its first attempt's reason.
@@ -14242,7 +14330,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             return _refusal("cost:user", **extra)
 
         attempts += 1
+        replayed = False                           # (review of #3838, 1) the refused attempt, checked again as the last
         try:
+            _TURN_BOUND_CALL.set(False)
             msg, in_tokens, out_tokens = _call_model_retrying(messages, cancelled)   # (T165) one transport retry
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -14253,33 +14343,28 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             else:
                 logger.warning("[converse] model call failed: %s", exc)
             dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
-            if last is not None and _timed_out(exc):
+            if last is not None and _timed_out(exc) and last.gate in SOFT_GATES and last.soft is not None \
+                    and refused_msg is not None:
+                # ⭐⭐ (T199; review of #3838, 1) the REPAIR of a WORDING gate ran out its share: the refused attempt is
+                # checked again as the last one, so it ships softened with its disclosure, as with no room for a repair
+                logger.info("[converse] the repair after gate=%s ran out of time; that attempt ships softened", last.gate)
+                msg, replayed = refused_msg, True
+            elif last is not None and _timed_out(exc):
                 # ⭐⭐ (T199) the REPAIR ran out its share of the turn: the member hears what the first attempt was
                 # refused for (the gate worked), never "took too long"
                 logger.info("[converse] the repair after gate=%s ran out of time; that gate answers", last.gate)
                 trace["refusals"] = refusals
                 return {"ok": False, "gate": last.gate, "reason": last.reason, "attempts": attempts, **extra}
-            return _refusal(gate, **extra)
+            elif _timed_out(exc) and _TURN_BOUND_CALL.get():
+                # (review of #3838, 2) cut short by the turn's own bound, never the provider's: the turn's timeout
+                return _refusal(TIMEOUT_GATE, **extra)
+            else:
+                return _refusal(gate, **extra)
 
-        # ⭐ P3S -- with the cache breakpoint, `input_tokens` is only the UNCACHED part;
-        # the cached prefix arrives as these two fields and must be charged too, or the
-        # ledger (and so every cap) would under-count each call.
-        usage = getattr(msg, "usage", None)
-        cache_read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
-        cache_write = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
-        tokens["input"] += in_tokens
-        tokens["output"] += out_tokens
-        if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
-            spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
-        else:
-            spent = cost_guard.record(market_date, f"concierge:{user_id}", dc.MODEL,
-                                      in_tokens, out_tokens,
-                                      cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
-            dc._record_spend(user_id, market_date, spent)
-        cost_usd += spent
-        calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
-                      "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
-                      "usd": round(spent, 6)})
+        if not replayed:
+            in_tokens, out_tokens = _account_call(msg, in_tokens, out_tokens, user_id, market_date, messages,
+                                                  tokens, calls)
+            cost_usd += calls[-1]["usd"]
 
         tool_input = _tool_input(msg)
         oversize = answer_size_problem(tool_input)             # ⭐ BEFORE anything walks the answer
@@ -14355,11 +14440,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # ⭐⭐ (2026-12-03 regression re-check, T199) THE LAST ATTEMPT is the last call allowed, or one with no room left
         # in the turn for a repair (`another_call_fits`): a wording gate then ships with its disclosure, any other gate
         # answers with its own reason, and no repair is started that would end in "took too long"
-        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()
-        if final and attempts < MAX_MODEL_CALLS:
-            trace["repair_unfit"] = True
-            logger.info("[converse] attempt=%d is the last: %.0f s of the turn left", attempts,
-                        turn_seconds_left() or 0.0)
+        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)
         try:
             envelope = check_envelope(candidate, revision, view)
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
@@ -14439,8 +14520,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # log, never the member; it can echo model output, so not at INFO
             logger.debug("[converse] attempt %d refused at %s: %s", attempts, refused.gate,
                         refused.detail[:500])
+            refused_msg = msg
             if refused.gate in _TERMINAL_GATES:
                 break
+            if final and attempts < MAX_MODEL_CALLS and not replayed:
+                # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
+                trace["repair_unfit"] = True
+                logger.info("[converse] no repair after attempt=%d gate=%s: %.0f s of the turn left", attempts,
+                            refused.gate, turn_seconds_left() or 0.0)
             if not final:
                 # ⭐ P3 COST DIAGNOSIS: WHY a turn paid for a repair -- the gate CODE
                 # and the attempt number only (no prompt, member text or model output).

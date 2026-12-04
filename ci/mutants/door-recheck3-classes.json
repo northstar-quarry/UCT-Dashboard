@@ -60,7 +60,7 @@
    "id": "RC3-7",
    "mutant": "T199: a repair is started whatever is left of the turn",
    "file": "api/services/definition_conversation.py",
-   "from": "        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()\n",
+   "from": "        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)\n",
    "to": "        final = attempts >= MAX_MODEL_CALLS\n",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_no_room\"",
    "expectRed": "no_room_for_a_repair_answers"
@@ -69,8 +69,8 @@
    "id": "RC3-8",
    "mutant": "T199: a repair that ran out of time reads as the platform's failure",
    "file": "api/services/definition_conversation.py",
-   "from": "            if last is not None and _timed_out(exc):\n",
-   "to": "            if False:\n",
+   "from": "            elif last is not None and _timed_out(exc):\n",
+   "to": "            elif False:\n",
    "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_THE_FINDING\"",
    "expectRed": "test_RECHECK3_T199_THE_FINDING"
   },
@@ -105,8 +105,8 @@
    "id": "RC3-12",
    "mutant": "T096: only a price read on this bar is held (the shape k bars back passes)",
    "file": "api/services/definition_conversation.py",
-   "from": "                if not got or got[3] != at:",
-   "to": "                if not got or got[3] != 0:",
+   "from": "    if at == ends:\n        return True\n",
+   "to": "    if at == ends:\n        return at == 0\n",
    "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T096_a_bar_k_back\"",
    "expectRed": "test_RECHECK3_T096_a_bar_k_back"
   },
@@ -168,7 +168,7 @@
    "id": "RC3-19",
    "mutant": "T042: the hint is never sent",
    "file": "api/services/script_js_conversation.py",
-   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS:\n",
+   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits():\n",
    "to": "            if False:\n",
    "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_AT_THE_LANE\"",
    "expectRed": "AT_THE_LANE"

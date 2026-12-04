@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Review of #3838 (re-check 3): a wording gate's repair that runs out its share ships the first attempt softened, as with no room (and is charged once); a repair starts with the margin and 5 s left; a first call cut short by the turn's own bound is the turn's timeout; a 502 is not retried; a bar inside a window ending later, with a whole-number length that reaches it, is refused; the named-timeframe note skips periods and one bar read; the constant-flag hint matches the written object, yields to a computed key, Object.assign or destructuring, and waits for room. Four mutants re-check RC3 mutants whose text moved.",
+ "mutants": [
+  {
+   "id": "RV-RC3-7",
+   "mutant": "T199: a repair is started whatever is left of the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)\n",
+   "to": "        final = attempts >= MAX_MODEL_CALLS\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_no_room\"",
+   "expectRed": "no_room_for_a_repair_answers"
+  },
+  {
+   "id": "RV-RC3-8",
+   "mutant": "T199: a repair that ran out of time reads as the platform's failure",
+   "file": "api/services/definition_conversation.py",
+   "from": "            elif last is not None and _timed_out(exc):\n",
+   "to": "            elif False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T199_THE_FINDING\"",
+   "expectRed": "test_RECHECK3_T199_THE_FINDING"
+  },
+  {
+   "id": "RV-RC3-12",
+   "mutant": "T096: only a price read on this bar is held (the shape k bars back passes)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if at == ends:\n        return True\n",
+   "to": "    if at == ends:\n        return at == 0\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T096_a_bar_k_back\"",
+   "expectRed": "test_RECHECK3_T096_a_bar_k_back"
+  },
+  {
+   "id": "RV-RC3-19",
+   "mutant": "T042: the hint is never sent",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits():\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_AT_THE_LANE\"",
+   "expectRed": "AT_THE_LANE"
+  },
+  {
+   "id": "RV-1",
+   "mutant": "review 1: a wording gate's repair that runs out answers with the refusal (more time, a worse answer)",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if last is not None and _timed_out(exc) and last.gate in SOFT_GATES and last.soft is not None \\\n",
+   "to": "            if False and last.gate in SOFT_GATES and last.soft is not None \\\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_wording_gates_repair\"",
+   "expectRed": "REVIEW_a_wording_gates_repair"
+  },
+  {
+   "id": "RV-2",
+   "mutant": "review 1: the replayed attempt is charged a second time",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not replayed:\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_wording_gates_repair\"",
+   "expectRed": "REVIEW_a_wording_gates_repair"
+  },
+  {
+   "id": "RV-3",
+   "mutant": "review 1: a repair needs 20 s again",
+   "file": "api/services/definition_conversation.py",
+   "from": "CALL_MIN_SECONDS = TURN_MARGIN_S + 5.0\n",
+   "to": "CALL_MIN_SECONDS = 20.0\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_repair_starts\"",
+   "expectRed": "REVIEW_a_repair_starts"
+  },
+  {
+   "id": "RV-4",
+   "mutant": "review 2: a first call cut short by the turn's bound reads as could-not-be-reached",
+   "file": "api/services/definition_conversation.py",
+   "from": "            elif _timed_out(exc) and _TURN_BOUND_CALL.get():\n",
+   "to": "            elif False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_first_call_cut_short\"",
+   "expectRed": "REVIEW_a_first_call_cut_short"
+  },
+  {
+   "id": "RV-5",
+   "mutant": "review 2: every call is taken as cut by the turn (the provider's own timeout too)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    capped = left is not None and left - TURN_MARGIN_S < float(read)\n",
+   "to": "    capped = True\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"CONTROL_a_first_call_that_times_out\"",
+   "expectRed": "CONTROL_a_first_call_that_times_out"
+  },
+  {
+   "id": "RV-6",
+   "mutant": "review 7: a 502 is retried again",
+   "file": "api/services/definition_concierge.py",
+   "from": "_RETRY_STATUSES = frozenset({503, 529})\n",
+   "to": "_RETRY_STATUSES = frozenset({502, 503, 529})\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"test_RECHECK3_T165_CONTROL\"",
+   "expectRed": "502"
+  },
+  {
+   "id": "RV-7",
+   "mutant": "review 5: a bar inside a window ending later is never held",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return ends < at <= ends + int(n) - 1\n",
+   "to": "    return False\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_a_bar_inside\"",
+   "expectRed": "REVIEW_a_bar_inside"
+  },
+  {
+   "id": "RV-8",
+   "mutant": "review 5: a length that is not a whole number is assumed long enough",
+   "file": "api/services/definition_conversation.py",
+   "from": "    n = length.get(\"value\") if isinstance(length, Mapping) and length.get(\"type\") == \"num\" else None\n",
+   "to": "    n = 10\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_CONTROL_a_bar_outside\"",
+   "expectRed": "tree2"
+  },
+  {
+   "id": "RV-9",
+   "mutant": "review 5: the window is held one bar older than it reaches",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return ends < at <= ends + int(n) - 1\n",
+   "to": "    return ends < at <= ends + int(n)\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_CONTROL_a_bar_outside\"",
+   "expectRed": "tree0"
+  },
+  {
+   "id": "RV-10",
+   "mutant": "review 4: a bare m with no chart noun after it is a chart again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if unit and not _CHART_NOUN_AFTER.match(message, m.start() + unit.end()):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_period_or_one_bar\"",
+   "expectRed": "6m basis"
+  },
+  {
+   "id": "RV-11",
+   "mutant": "review 4: one bar read is a chart again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if _ONE_BAR_NOUN.search(said) and (",
+   "to": "        if False and (",
+   "rail": "python -m pytest tests/test_door_sweep_final2_classes_dec3.py -q -p no:cacheprovider -k \"REVIEW_a_period_or_one_bar\"",
+   "expectRed": "30 minute bar"
+  },
+  {
+   "id": "RV-12",
+   "mutant": "review 3: a flag read on another object is matched by its name alone",
+   "file": "api/services/script_js_conversation.py",
+   "from": "for m, obj in reads if obj in written and not _computed_key_write(code, obj)",
+   "to": "for m, obj in reads if not _computed_key_write(code, obj)",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_CONTROL_a_flag_another_object\"",
+   "expectRed": "other-object"
+  },
+  {
+   "id": "RV-13",
+   "mutant": "review 3: a computed key or Object.assign is not taken as a way to set the flag",
+   "file": "api/services/script_js_conversation.py",
+   "from": "for m, obj in reads if obj in written and not _computed_key_write(code, obj)",
+   "to": "for m, obj in reads if obj in written",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_CONTROL_a_flag_another_object\"",
+   "expectRed": "computed-key"
+  },
+  {
+   "id": "RV-14",
+   "mutant": "review 3: a destructuring assignment to the property is not a write",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if re.search(r\"[\\[{][^\\[\\]{};]*\\.\\s*\" + n + r\"(?![\\w$])[^\\[\\]{};]*[\\]}]\\s*=(?![=>])\", code):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_CONTROL_a_flag_another_object\"",
+   "expectRed": "destructuring"
+  },
+  {
+   "id": "RV-15",
+   "mutant": "review 3: the hint is sent with no room left in the turn",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits():\n",
+   "to": "            if flag and extra_state[\"attempts\"] < MAX_CALLS:\n",
+   "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_the_hint_waits\"",
+   "expectRed": "REVIEW_the_hint_waits"
+  }
+ ]
+}

@@ -679,9 +679,9 @@ def provider(monkeypatch, conv):
 
 # ── 7. T165: a call that never reached the model is made once more ───────────────────────────────────────────────
 
-@pytest.mark.parametrize("failure", [status(529), status(503), status(502), unreached(httpx.ConnectError("refused")),
+@pytest.mark.parametrize("failure", [status(529), status(503), unreached(httpx.ConnectError("refused")),
                                      timed_out(httpx.ConnectTimeout("no connection"))],
-                         ids=["overloaded", "unavailable", "bad-gateway", "connect-refused", "connect-timeout"])
+                         ids=["overloaded", "unavailable", "connect-refused", "connect-timeout"])
 def test_RECHECK3_T165_a_call_that_failed_before_any_token_is_retried_once_and_builds(conv, clean_env, provider,
                                                                                      failure):
     client = provider([failure, emits(GOOD_BO)])
@@ -691,9 +691,9 @@ def test_RECHECK3_T165_a_call_that_failed_before_any_token_is_retried_once_and_b
 
 
 @pytest.mark.parametrize("failure", [timed_out(httpx.ReadTimeout("read")), unreached(httpx.ReadError("reset")),
-                                     unreached(httpx.RemoteProtocolError("dropped")), status(500), status(400),
-                                     RuntimeError("a defect")],
-                         ids=["read-timeout", "reset-mid-answer", "dropped-mid-answer", "500", "400", "other"])
+                                     unreached(httpx.RemoteProtocolError("dropped")), status(500), status(502),
+                                     status(400), RuntimeError("a defect")],
+                         ids=["read-timeout", "reset-mid-answer", "dropped-mid-answer", "500", "502", "400", "other"])
 def test_RECHECK3_T165_CONTROL_a_failure_after_the_request_was_sent_is_never_retried(conv, clean_env, provider,
                                                                                     failure):
     """A read timeout or a dropped answer may have generated (and billed) every token: a second try spends it twice."""
@@ -743,25 +743,51 @@ def test_RECHECK3_T199_no_room_for_a_repair_ships_a_wording_gates_build_with_its
     assert "envelope:reply-timeframe" in r.get("softened", []) and "built on this chart's own bars" in r["reply"]
 
 
+def slow_repair(bound):
+    """The fake slow repair: it would run far longer than the turn has left; the provider is handed the read bound the door
+    set, and (as the SDK does at that bound) the call raises its read timeout. No wall clock is waited on."""
+    def call(timeout):
+        assert timeout is not None and timeout.read <= bound                   # never more than the turn has left
+        raise timed_out(httpx.ReadTimeout("the repair ran out its share"))
+    return call
+
+
 def test_RECHECK3_T199_THE_FINDING_a_slow_repair_runs_out_its_share_and_the_gate_answers(conv, clean_env, provider,
                                                                                        monkeypatch):
-    """The fake slow repair: it would run 10 s; the call is bounded by what is left of the turn (less the margin), so it
-    times out inside the ceiling, and the member hears the first attempt's gate, never "took too long"."""
-    monkeypatch.setattr(conv, "TURN_CEILING_S", 4.0)
-    monkeypatch.setattr(conv, "TURN_MARGIN_S", 1.0)
-    monkeypatch.setattr(conv, "CALL_MIN_SECONDS", 0.5)
-
-    def slow_repair(timeout):
-        assert timeout is not None and timeout.read <= 3.0                     # never more than the turn has left
-        time.sleep(min(timeout.read, 10.0))
-        raise timed_out(httpx.ReadTimeout("the repair ran out its share"))
-    client = provider([emits(BAD_BO), slow_repair])
-    started = time.monotonic()
+    """A HARD gate's repair runs out its share: the member hears the first attempt's gate, never "took too long"."""
+    monkeypatch.setattr(conv, "TURN_CEILING_S", 30.0)
+    client = provider([emits(BAD_BO), slow_repair(30.0 - conv.TURN_MARGIN_S)])
     r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
-    took = time.monotonic() - started
-    assert len(client.calls) == 2 and took < 4.0, took
+    assert len(client.calls) == 2
     assert r["ok"] is False and r["gate"] == BREAKOUT_GATE, (r.get("gate"), r.get("reason"))
     assert r["reason"] == dc._member_tree_phrase(BREAKOUT_GATE)
+
+
+def test_RECHECK3_T199_REVIEW_a_wording_gates_repair_that_runs_out_ships_its_first_attempt_softened(
+        conv, clean_env, provider, monkeypatch):
+    """(review of #3838, 1) More time never gives a worse answer: a WORDING gate's repair that runs out its share ships the
+    first attempt softened with its disclosure, exactly as with no room for a repair."""
+    from tests.test_door_final_two_dec2 import ASK_WORDS, DAILY, inside_break
+    monkeypatch.setattr(conv, "TURN_CEILING_S", 30.0)
+    client = provider([emits(inside_break()), slow_repair(30.0 - conv.TURN_MARGIN_S)])
+    r = conv.converse(ASK_WORDS, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["note.by"])
+    assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("diagnostic"))
+    assert "envelope:reply-timeframe" in r.get("softened", []) and "built on this chart's own bars" in r["reply"]
+    assert len(r["envelope"]["ops"]) == len(inside_break()["ops"])          # the first attempt's build, not a decline
+    assert r["usage"]["calls"] == 1                         # the repair generated nothing kept
+
+
+def test_RECHECK3_T199_REVIEW_a_repair_starts_with_the_margin_and_five_seconds_left():
+    assert dc.CALL_MIN_SECONDS == dc.TURN_MARGIN_S + 5.0
+
+
+def test_RECHECK3_T199_REVIEW_a_first_call_cut_short_by_the_turns_bound_is_the_turns_timeout(conv, clean_env, provider,
+                                                                                            monkeypatch):
+    """(review of #3838, 2) It is our own budget that ran out, never "could not be reached"."""
+    monkeypatch.setattr(conv, "TURN_CEILING_S", 30.0)                     # 27 s of read bound, under the client's 60
+    client = provider([slow_repair(30.0 - conv.TURN_MARGIN_S)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False and r["gate"] == conv.TIMEOUT_GATE and len(client.calls) == 1
 
 
 def test_RECHECK3_T199_CONTROL_a_first_call_that_times_out_is_still_the_platforms_failure(conv, clean_env, provider):
@@ -793,6 +819,7 @@ def test_RECHECK3_T129_THE_PROMPT_says_the_named_timeframe_wins_and_a_standard_d
     assert "A TIMEFRAME THE REQUEST NAMES WINS OVER THE CHART'S" in text and "never ask which chart" in text
     assert "A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A QUESTION" in text
     assert "a break of a level is a CLOSE through it (crossOver(close, level)" in text
+    assert "unless the member's earlier choice says otherwise" in text
     assert any("A TIMEFRAME THE REQUEST NAMES WINS" in b.get("text", "") for b in dc.system_blocks())
 
 
@@ -802,6 +829,27 @@ def test_RECHECK3_T129_the_turn_is_told_the_words_named_the_bars():
     assert dc.timeframe_named_notes(T129_WORDS, {"sym": "AAPL", "tf": "5"}) == {}        # the chart IS that timeframe
     assert dc.timeframe_named_notes("an intraday reversal after an inside day", CHART) == {}   # no chart named
     assert dc.timeframe_named_notes(T129_WORDS, {"sym": "AAPL"}) == {}                    # the chart's not said
+
+
+@pytest.mark.parametrize("words", [
+    "momentum on a 6m basis",                              # a period, not a chart
+    "returns on 3m, 6m, 12m against SPY",                  # a list of periods
+    "show 1m returns on the 1m",                           # a bare unit with no chart noun after it
+    "draw the 30 minute bar's high as a line",             # one bar read
+    "the 5 minute candle that broke out, marked",          # one bar read
+])
+def test_RECHECK3_T129_REVIEW_a_period_or_one_bar_read_is_no_named_chart(words):
+    assert dc.timeframe_named_notes(words, CHART) == {}, words
+
+
+@pytest.mark.parametrize("words, said", [
+    ("arrow on the 5m chart when it breaks yesterday's high", "on the 5m"),
+    ("mark breakouts on 15m candles", "on 15m"),
+    ("an arrow on the 5 min when price breaks yesterday's high", "on the 5 min"),
+    ("vwap reclaim on 5 minute bars", "on 5 minute"),
+])
+def test_RECHECK3_T129_REVIEW_CONTROL_a_chart_named_is_still_said(words, said):
+    assert dc.timeframe_named_notes(words, CHART)["timeframe_named"]["words"] == said
 
 
 def test_RECHECK3_T129_the_doors_own_questions_do_not_fire_on_a_named_timeframe():

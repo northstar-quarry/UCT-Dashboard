@@ -638,16 +638,23 @@ def constant_flag_problem(source: Any) -> Optional[str]:
         n = re.escape(name)
         if re.search(r"(?<![\w$.])" + n + r"(?![\w$])", code) or re.search(r"""(['"`])""" + n + r"\1", no_comments):
             continue                               # named some other way: it may be set there
-        reads, writes, falsy = [], 0, 0
+        if re.search(r"[\[{][^\[\]{};]*\.\s*" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) set by a destructuring assignment
+        reads, written, writes, falsy = [], set(), 0, 0
         for m in re.finditer(r"\.\s*" + n + r"(?![\w$])", code):
+            obj = _object_of(code, m.start())
             if _JS_ANY_WRITE.match(code, m.end()):
                 writes += 1
+                written.add(obj)
                 falsy += bool(_JS_FALSY_WRITE.match(code, m.end()))
             else:
-                reads.append(m)
+                reads.append((m, obj))
         if not writes or falsy != writes:
             continue
-        tested = next((m for m in reads if _in_a_condition(code, m.start(), m.end())), None)
+        # (review of #3838, 3) the test reads the flag on an object that is written (`st.isFirst = false` says nothing of
+        # `bar.isFirst`), and that object takes no computed key (`st[k] = true` may be the flag)
+        tested = next((m for m, obj in reads if obj in written and not _computed_key_write(code, obj)
+                       and _in_a_condition(code, m.start(), m.end())), None)
         if tested is None:
             continue
         return (f"`.{name}` is tested as a condition but is only ever set to false / null (it is never made true "
@@ -664,6 +671,8 @@ def constant_flag_problem(source: Any) -> Optional[str]:
         uses = [u for u in re.finditer(r"(?<![\w$.])" + n + r"(?![\w$])", code) if u.start() != m.start(1)]
         if any(_JS_ANY_WRITE.match(code, u.end()) or re.search(r"(?:\+\+|--)\s*$", code[:u.start()]) for u in uses):
             continue                               # reassigned somewhere
+        if re.search(r"[\[{][^\[\]{};]*(?<![\w$.])" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) reassigned by a destructuring assignment
         if not any(_in_a_condition(code, u.start(), u.end()) for u in uses):
             continue
         return (f"`{name}` is declared with let as a flag and tested as a condition, but it is never assigned again, so "
@@ -671,6 +680,21 @@ def constant_flag_problem(source: Any) -> Optional[str]:
                 f"state it marks starts and ends (in bar.state when it must last from one bar to the next), or take it "
                 f"out; if it is meant to stay constant, make it a const")
     return None
+
+
+def _object_of(code: str, dot: int) -> str:
+    """The object a property is read on or written to (the expression before the dot at ``dot``), spaces taken out."""
+    m = re.search(_JS_OBJECT_PATH + r"$", code[:dot])
+    return re.sub(r"\s+", "", m.group(0)) if m else ""
+
+
+def _computed_key_write(code: str, obj: str) -> bool:
+    """Does ``obj`` take a computed key anywhere (``obj[k] = ...``, ``Object.assign(obj, ...)``)? A key written as a whole
+    number (an array slot) is not one."""
+    flat = re.sub(r"\s+", "", code)
+    o = re.escape(obj)
+    return bool(re.search(r"(?<![\w$.\]])" + o + r"\[(?!\d+\])[^\[\]]*\](?:=(?![=>])|[-+*/%&|^]=|\?\?=|\|\|=|&&=)", flat)
+                or re.search(r"Object\.assign\(" + o + r"[,)]", flat))
 
 
 def _js_shadowed_param(name: str, code: str) -> bool:
@@ -1034,7 +1058,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
             # ships it), and the last attempt ships whatever it holds
             flag = constant_flag_problem(source) if problem is None and fallback is None else None
-            if flag and extra_state["attempts"] < MAX_CALLS:
+            # (review of #3838, 3) only with room in the turn: never past the ceiling where the program would have shipped
+            if flag and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
                 fallback = (answer, reply, source)
                 trace["js"]["constant_flag"] = True
                 messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
