@@ -70,8 +70,12 @@ REASONS = {
 #: the formula turn first, and a script only if that declines (`_with_script_lane`, as every request not named here).
 #: Found live: "a trend table for the 1 hour, 4 hour, daily and weekly 20 EMA" went straight to a Pine script, whose
 #: intraday `request.security` the chart refused, while the same four reads as formula outputs built and drew.
+#: ⭐⭐ (2026-12-04, capability matrix dev slice 1 A1546, local rig) THE VERB "DRAW" LEFT THIS LIST: "can you draw
+#: nominal broad US dollar index" is a plot, the way "plot" or "chart" is, and it went JavaScript -> Pine -> JavaScript
+#: with the formula lane never asked, Pine saying a formula could do it. A drawing OBJECT is still named here (trend
+#: line, box, rectangle, zone, fib, zig zag), and so is the noun "drawings".
 _SCRIPT_WORDS = re.compile(
-    r"\b(?:labels?|text|trend ?lines?|draw(?:s|n|ing)?|box(?:es)?|rectangles?|zones?|"
+    r"\b(?:labels?|text|trend ?lines?|drawings|box(?:es)?|rectangles?|zones?|"
     r"fib(?:s|onacci)?|zig ?zags?|pivot points?|pine|scripts?)\b", re.I)
 
 #: ⭐ 2026-11-25 -- WHAT A FORMULA CAN DRAW, BUT NOT THE WAY THE MEMBER ASKED. Measured by the Deepvue parity probe

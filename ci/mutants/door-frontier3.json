@@ -370,6 +370,15 @@
       "to": "             r\"\")\n",
       "rail": "python -m pytest tests/test_door_vvix_own_name.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_vvix_named_by_its_official_name_is_not_refused"
+    },
+    {
+      "id": "F3-R19",
+      "mutant": "the verb 'draw' sends a plot to the script lane again (A1546)",
+      "file": "api/services/script_conversation.py",
+      "from": "trend ?lines?|drawings|box(?:es)?",
+      "to": "trend ?lines?|draw(?:s|n|ing)?|drawings|box(?:es)?",
+      "rail": "python -m pytest tests/test_door_draw_is_a_plot.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_verb_draw_takes_the_formula_lane_first"
     }
   ]
 }
