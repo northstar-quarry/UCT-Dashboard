@@ -284,6 +284,8 @@ def test_explain_places_a_stock_in_the_engines_ranked_order(snap, armed):
     assert a["rank_place"] == 1 and a["rank_of"] == len(order) and a["top_n_checked"] is True
     assert a["verdict"] == "in" and a["in_results"] is True and a["outside_top_n"] is False
     assert c["rank_place"] == 3 and c["outside_top_n"] is True
+    edge = _read({"symbol": order[1], "spec": spec}, kind=EXPLAIN)["data"]           # place == top N is IN
+    assert edge["rank_place"] == 2 and edge["outside_top_n"] is False and edge["verdict"] == "in"
     assert c["verdict"] == "out" and c["in_results"] is False and c["failed"] == 0
 
 
