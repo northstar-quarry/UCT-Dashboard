@@ -15,19 +15,19 @@
       "id": "FC-2",
       "mutant": "an output's colour states are not among the trees about it",
       "file": "api/services/definition_conversation.py",
-      "from": "        out += [s.get(\"when\") for s in op.get(\"states\") or [] if isinstance(s, Mapping)]\n",
-      "to": "        pass\n",
+      "from": "        out.append(op.get(\"tree\"))\n        out += [s.get(\"when\") for s in op.get(\"states\") or [] if isinstance(s, Mapping)]\n",
+      "to": "        out.append(op.get(\"tree\"))\n        pass\n",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_previous_close",
       "expectRed": "test_THE_FINDING_a_previous_close"
     },
     {
       "id": "FC-3",
-      "mutant": "an assumption about the whole change reads every tree, colours included (S2)",
+      "mutant": "an assumption about the whole change never reads the change's colour states (T077, 2026-12-04)",
       "file": "api/services/definition_conversation.py",
-      "from": "                 else [t for _w, _x, t in outputs])",
-      "to": "                 else [t for _w, t in _trees_of(envelope)])",
-      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_REVIEW_S2",
-      "expectRed": "test_CONTROL_REVIEW_S2"
+      "from": "                 else [t for _w, _x, t in outputs] + _colour_trees(envelope, by_key))",
+      "to": "                 else [t for _w, _x, t in outputs])",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_previous_close_in_the_colour_states",
+      "expectRed": "test_THE_FINDING_a_previous_close_in_the_colour_states"
     },
     {
       "id": "FC-4",
@@ -87,8 +87,8 @@
       "id": "FC-10",
       "mutant": "the stub gate is hard on the last attempt (a dead end) (S1)",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"stub-answer\"))\n",
-      "to": "                                               ))\n",
+      "from": "                                               \"stub-answer\",\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_REVIEW_S1_on_the_last_attempt",
       "expectRed": "test_REVIEW_S1_on_the_last_attempt"
     },
