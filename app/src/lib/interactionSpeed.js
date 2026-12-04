@@ -66,7 +66,7 @@ export const BOARD_GLOBAL = '__uctRumBoard'
 /** localStorage: '1' and this page's long-frame detail is always kept (the owner's own browser). */
 export const RUM_DETAIL_KEY = 'uct.rum.detail'
 /** = switchSpeed.SWITCH_BUCKET_EDGES_MS (pinned by the test); here a sample AT an edge is in the bucket below it. */
-export const RUM_BUCKET_EDGES_MS = [16, 25, 33, 40, 50, 66, 100, 150, 250, 500]
+export const RUM_BUCKET_EDGES_MS = [16, 25, 33, 40, 50, 60, 100, 150, 250, 500]
 export const RUM_UNDER_MS = 40
 export const RUM_MEASURES = ['input', 'content']
 export const RUM_TYPES = ['flip-key', 'flip-click', 'typed', 'tf', 'scroll', 'menu', 'other']

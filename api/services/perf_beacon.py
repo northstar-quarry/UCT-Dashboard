@@ -210,8 +210,11 @@ SWITCH_VERSION = 1
 SWITCH_TF = ("intraday-1m", "intraday-other", "daily-plus")
 SWITCH_TRIGGER = ("list-key", "click", "typed", "other")
 SWITCH_ROUTE = ("other", "decision", "now", "deferred", "daily-hold", "prepare")
-SWITCH_BUCKET_EDGES_MS = (16, 25, 33, 40, 50, 66, 100, 150, 250, 500)
+SWITCH_BUCKET_EDGES_MS = (16, 25, 33, 40, 50, 60, 100, 150, 250, 500)
 SWITCH_UNDER_MS = 40
+#: (owner ruling 2026-12-04) THE GOAL: press -> pixels <= 60 ms, every interaction. Both reports also carry the share at
+#: or under it (an edge of SWITCH_BUCKET_EDGES_MS, which moved 66 -> 60 for it: Event Timing's 56 passes, 64 fails).
+GOAL_MS = 60
 SWITCH_COUNTERS = ("superseded", "abandoned", "unpressed", "untracked", "unclocked", "overflow", "released")
 MAX_SWITCH_CELLS = 64
 MAX_SWITCH_COUNT = 100_000
@@ -224,6 +227,7 @@ SWITCH_RETENTION_DAYS = 90
 _SWITCH_DIMS = (len(SWITCH_TF), 2, len(SWITCH_TRIGGER), len(SWITCH_ROUTE), 2)
 _SWITCH_NB = len(SWITCH_BUCKET_EDGES_MS) + 1
 _SWITCH_UNDER = SWITCH_BUCKET_EDGES_MS.index(SWITCH_UNDER_MS) + 1   # the buckets wholly under SWITCH_UNDER_MS
+_SWITCH_GOAL = SWITCH_BUCKET_EDGES_MS.index(GOAL_MS) + 1             # ...and under GOAL_MS
 _SWITCH_B = tuple(f"b{i}" for i in range(_SWITCH_NB))
 _SWITCH_KEY = ("day", "client", "tf", "dev_store", "trig", "route", "rth")
 _ET = ZoneInfo("America/New_York")
@@ -274,6 +278,7 @@ _RUM_CELL_COLS = ("measure", "itype", "charts", "wmask", "groups", "maxg", "tf")
 _RUM_ENV_COLS = ("mem", "cores", "dpr", "vw", "cohort")
 _RUM_KEY = ("day", "client", *_RUM_CELL_COLS, *_RUM_ENV_COLS, "build")
 _RUM_UNDER = RUM_BUCKET_EDGES_MS.index(RUM_UNDER_MS) + 1     # buckets 0..3 hold samples <= 40 ms
+_RUM_GOAL = RUM_BUCKET_EDGES_MS.index(GOAL_MS) + 1            # buckets 0..5 hold samples <= 60 ms (the goal)
 _BUILD_RE = re.compile(r"(?:[A-Za-z0-9_-]{8})?")
 _CHUNK_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 _FN_RE = re.compile(r"(?:[A-Za-z_$][\w$.]{0,59})?", re.ASCII)
@@ -1324,6 +1329,12 @@ def _under(counts: list[int]) -> tuple[int, int, float | None]:
     return total, under, (round(100 * under / total, 1) if total else None)
 
 
+def _goal_share(counts: list[int]) -> dict[str, Any]:
+    """The goal's numbers for one histogram: switches at or under GOAL_MS, their share, and how many were over it."""
+    total, goal = sum(counts), sum(counts[:_SWITCH_GOAL])
+    return {"under_60": goal, "under_60_pct": round(100 * goal / total, 1) if total else None, "over_60": total - goal}
+
+
 def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
     """The chart-switch read: for each of the last `days` ET days (today included), the merged histogram of every
     combination with its share under SWITCH_UNDER_MS, and the day's totals and counters.
@@ -1354,7 +1365,8 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
         cells.append({
             "day": day, "client": client, "tf": SWITCH_TF[tf], "store": bool(dev_store), "trigger": SWITCH_TRIGGER[trig],
             "route": SWITCH_ROUTE[route], "rth": bool(rth), "n": counts, "switches": total, "under_40": under,
-            "under_40_pct": pct, "reports": reports, "reports_all_under_40": all_under, "senders": senders})
+            "under_40_pct": pct, **_goal_share(counts), "reports": reports, "reports_all_under_40": all_under,
+            "senders": senders})
         merged = day_counts.setdefault(day, [0] * _SWITCH_NB)
         for i, n in enumerate(counts):
             merged[i] += n
@@ -1365,8 +1377,9 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
     for day in sorted(set(day_counts) | set(counters), reverse=True):
         total, under, pct = _under(day_counts.get(day, [0] * _SWITCH_NB))
         by_day.append({"day": day, "switches": total, "under_40": under, "under_40_pct": pct,
+                       **_goal_share(day_counts.get(day, [0] * _SWITCH_NB)),
                        **{name: counters.get(day, {}).get(name, 0) for name in SWITCH_COUNTERS}})
-    return {"days": days, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS), "under_ms": SWITCH_UNDER_MS,
+    return {"days": days, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS), "under_ms": SWITCH_UNDER_MS, "goal_ms": GOAL_MS,
             "by_day": by_day, "cells": cells, "legend": SWITCH_LEGEND}
 
 
@@ -1429,8 +1442,10 @@ def _bits(mask: int, names: tuple[str, ...]) -> list[str]:
 def _rum_stats(counts: list[int], max_ms: int) -> dict[str, Any]:
     total = sum(counts)
     le = sum(counts[:_RUM_UNDER])
+    goal = sum(counts[:_RUM_GOAL])
     return {"samples": total, "p50": _hist_pct(counts, max_ms, 50), "p95": _hist_pct(counts, max_ms, 95),
             "p100": max_ms if total else None, "le_40": le, "le_40_pct": round(100 * le / total, 1) if total else None,
+            "le_60": goal, "le_60_pct": round(100 * goal / total, 1) if total else None, "over_60": total - goal,
             "n": counts}
 
 
@@ -1632,7 +1647,7 @@ def interaction_summary(days: int = 7, now: float | None = None, limit: int = 50
     for day, name, n in counter_rows:
         counters.setdefault(day, {})[name[len("rum:"):]] = n
     return {
-        "days": days, "bucket_edges_ms": list(RUM_BUCKET_EDGES_MS), "under_ms": RUM_UNDER_MS,
+        "days": days, "bucket_edges_ms": list(RUM_BUCKET_EDGES_MS), "under_ms": RUM_UNDER_MS, "goal_ms": GOAL_MS,
         "detail_pct": rum_detail_pct(), "serving_build": served,
         "by_type": [{"measure": RUM_MEASURES[m], "type": RUM_TYPES[t], **_rum_stats(c, mx)}
                     for (m, t), (c, mx) in sorted(rollup.items())],
