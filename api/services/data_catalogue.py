@@ -249,16 +249,35 @@ def _name_segments() -> frozenset:
     return frozenset(out)
 
 
-def holds_name(phrase: Any) -> bool:
-    """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` a WHOLE segment of a read's own name? "colour
-    the background blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build
-    landed: "Small Speculators" is Title Case, so the chart door's unknown-name rule read it as an indicator nobody here
-    knows (`definition_concierge._named_phrases`), though it is the catalogue's own name for a series UCT serves. A name
-    the catalogue holds is data, never an unknown indicator. Whole segments only (review of the first cut: any run of
-    words also held "Day Average" from a sentence, and "Composite Rating" from "the UCT Composite Rating", which is
-    IBD's number when the member names IBD)."""
-    p = re.sub(r"^the\s+", "", re.sub(r"\s+", " ", str(phrase or "")).strip().lower())
-    return len(p) >= 3 and p in _name_segments()
+def _plain(text: Any) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\s*·\s*", " · ", str(text or ""))).strip().lower()
+
+
+def holds_name(phrase: Any, text: Any = None) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` data the catalogue names? "colour the background
+    blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build landed: "Small
+    Speculators" is Title Case, so the chart door's unknown-name rule read it as an indicator nobody here knows
+    (`definition_concierge._named_phrases`), though it is the catalogue's own name for a series UCT serves.
+
+    True when ``phrase`` is a WHOLE segment of a read's own name, or (``text``: the member's words) when it is part of a
+    whole segment that the member's words contain ("Soybean Meal" in "Soybean Meal COT · Small Speculators", "Exposure
+    Index" in "NAAIM Exposure Index"). Never a run of words from inside a read's sentence that the member did not write
+    whole (review of the first cut: "Day Average" from "... above their 50-day average", and "Composite Rating" from
+    "the UCT Composite Rating", which is IBD's number when the member names IBD)."""
+    p = re.sub(r"^the\s+", "", _plain(phrase))
+    if len(p) < 3:
+        return False
+    segs = _name_segments()
+    if p in segs:
+        return True
+    if text is None:
+        return False
+    words = _plain(text)
+    rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+    for seg in segs:
+        if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
+            return True
+    return False
 
 
 def short_words(words: Any) -> str:

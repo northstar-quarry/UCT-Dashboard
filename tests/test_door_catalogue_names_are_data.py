@@ -57,6 +57,30 @@ def test_THE_CASE_the_planner_never_refuses_a_catalogue_name():
     assert not any("Speculators" in (p or "") or "Aluminum" in (p or "") for p in got), got
 
 
+#: the pilot's other refusals (matrix A1270 A1555 A2022 A2142 A2390 A2405 A2480 A2628): a Title-Case run of the
+#: member's words that is PART of a catalogue name they wrote whole
+PILOT = ["colour the background purple when Soybean Meal COT · Small Speculators is above its 10-bar average",
+         "colour the background teal when Empire State manufacturing survey is above its 10-bar average",
+         "colour the background blue when NYSE · Advance/Decline Percent is above its 30-bar average",
+         "colour the background orange when NAAIM Exposure Index is above its 50-bar average",
+         "colour the background teal when % of Stocks Above 10-Day MA is above its 30-bar average",
+         "put UCT Breadth Health Score",
+         "put US · Advance/Decline Ratio"]
+
+
+@pytest.mark.parametrize("request_text", PILOT)
+def test_THE_PILOT_a_part_of_a_catalogue_name_the_member_wrote_whole_is_data(request_text):
+    assert _not_understood(request_text) == [], request_text
+
+
+@pytest.mark.parametrize("request_text, phrase", [
+    ("Plot When Price Crosses Below The 50 Day Average", "Day Average"),     # a sentence's words, never written whole
+    ("show IBD's Composite Rating", "Composite Rating"),                    # IBD's number (UCT's is "UCT Composite Rating")
+])
+def test_CONTROL_part_of_a_name_the_member_did_not_write_whole_is_still_refused(request_text, phrase):
+    assert phrase in _not_understood(request_text)
+
+
 def test_CONTROL_the_planner_still_refuses_a_name_nobody_holds():
     # (a WITHHELD well-known name such as "Schaff Trend Cycle" is built with the name withheld, ruling 2026-11-18,
     # so the planner never refuses it either way; a name nobody knows at all is the control)

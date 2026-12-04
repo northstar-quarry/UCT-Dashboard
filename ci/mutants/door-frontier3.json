@@ -285,10 +285,19 @@
       "id": "F3-R9",
       "mutant": "a catalogue name is read as an unknown indicator again (matrix A0820)",
       "file": "api/services/definition_concierge.py",
-      "from": "            held = strict_lexicon is not None and _catalogue_holds(phrase)\n",
+      "from": "            held = strict_lexicon is not None and _catalogue_holds(phrase, text)\n",
       "to": "            held = False\n",
-      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_CASE or test_THE_PILOT\"",
       "expectRed": "test_THE_CASE"
+    },
+    {
+      "id": "F3-R10",
+      "mutant": "part of a catalogue name the member wrote whole is refused again (pilot)",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if text is None:\n        return False\n    words = _plain(text)\n",
+      "to": "    if True:\n        return False\n    words = _plain(text)\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_PILOT\"",
+      "expectRed": "test_THE_PILOT"
     }
   ]
 }
