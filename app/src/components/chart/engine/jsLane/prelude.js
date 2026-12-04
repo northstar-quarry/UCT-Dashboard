@@ -191,7 +191,34 @@ var __ta = {
     }
     return a[__i];
   },
-  barssince: function (name) { var a = __src(name); for (var j = __i; j >= 0; j--) { if (a[j]) return __i - j; } return null; }
+  barssince: function (name) { var a = __src(name); for (var j = __i; j >= 0; j--) { if (a[j]) return __i - j; } return null; },
+  // ⭐⭐ (2026-12-03, frontier F022) A PERIOD'S RETURN IS FROM THE PRIOR PERIOD'S LAST CLOSE: a seasonality table that
+  // measured each month from its first close to its last dropped the first session's move. The percent change from the
+  // last close of the previous New York week / month / quarter / year to this bar's close (on a period's last bar, the
+  // whole period's return); null in the chart's first period. Pure in the history: one forward pass, kept per unit.
+  periodReturn: function (unit) {
+    var keyOf = __PERIOD_KEYS[unit];
+    if (!keyOf) throw new Error("bar.ta.periodReturn(unit): unit is 'W', 'M', 'Q' or 'Y', not " + JSON.stringify(unit));
+    var m = __memo["__period|" + unit];
+    if (!m) { m = __memo["__period|" + unit] = { i: -1, key: null, ends: [] }; }
+    while (m.i < __i) {
+      var t = m.i + 1, s0 = __sessionAt ? __sessionAt(t) : null, k = s0 ? keyOf(s0.day) : null;
+      m.ends[t] = t === 0 ? -1 : (k !== null && m.key !== null && k !== m.key ? t - 1 : m.ends[t - 1]);
+      if (k !== null) m.key = k;
+      m.i = t;
+    }
+    var e = m.ends[__i], c0 = __at("close", __i), c1 = e >= 0 ? __at("close", e) : null;
+    return c0 === null || c1 === null || c1 === 0 ? null : (c0 / c1 - 1) * 100;
+  }
+};
+// the New York session of bar j (set by each run: `__session`), for a helper that splits periods
+var __sessionAt = null;
+// a period's key from a session's day ("2026-11-27"): the week is the one starting on its Monday
+var __PERIOD_KEYS = {
+  W: function (day) { var y = +day.slice(0, 4), mo = +day.slice(5, 7), d = +day.slice(8, 10); var ms = Date.UTC(y, mo - 1, d); var wd = new Date(ms).getUTCDay(); return new Date(ms - ((wd + 6) % 7) * 86400000).toISOString().slice(0, 10); },
+  M: function (day) { return day.slice(0, 7); },
+  Q: function (day) { return day.slice(0, 4) + "Q" + Math.floor((+day.slice(5, 7) - 1) / 3); },
+  Y: function (day) { return day.slice(0, 4); }
 };
 // a helper's own derived series, filled for every bar up to the current one (pure in j)
 function __series(name, f) {
@@ -403,6 +430,7 @@ function __run(IN) {
     }
     return __sess[i];
   }
+  __sessionAt = __session;
   var bar = {
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
