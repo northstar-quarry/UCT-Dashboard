@@ -53,17 +53,17 @@
    "file": "api/services/definition_composition.py",
    "from": "        if n < per or bars < MIN_WINDOW_BARS:",
    "to": "        if n < per:",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_a_window_under_two_bars\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_a_length_under_two_bars\"",
    "expectRed": "two bars"
   },
   {
    "id": "FC-E7",
-   "mutant": "a period phrase directly after the length is not read first (\"a 20 day average true range\" reads as a window: its \"average\" is taken for the window word)",
+   "mutant": "the fact hands the member's number as this chart's bar count (\"2 ATR above the 50 day\": a 50-week line)",
    "file": "api/services/definition_composition.py",
-   "from": "    if _PERIOD_AFTER.match(rest) or _PERIOD_AFTER_CHAIN.match(rest):",
-   "to": "    if _PERIOD_AFTER_CHAIN.match(rest):",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
-   "expectRed": "average true range"
+   "from": "        bars = round(n / per)\n",
+   "to": "        bars = n\n",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_C1\"",
+   "expectRed": "2 ATR above the 50 day"
   },
   {
    "id": "FC-F1",

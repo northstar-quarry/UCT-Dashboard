@@ -43,83 +43,35 @@ MIN_WINDOW_BARS = 2
 DAYS_ABOVE_A_DAY_RULE = (
     "  ON A WEEKLY OR MONTHLY CHART A LENGTH IN DAYS IS SETTLED BY ITS WORDS: never ask whether the member meant this "
     "chart's bars or days. A formula never reads a timeframe below the chart's. "
-    "`uct_language_notes.day_lengths_above_a_day` says, for each length, what to build. A WINDOW (an average, a highest "
-    "or lowest, a return or change: \"the 200 day average\", \"a 50 day high\") is about the same span in this chart's "
-    "bars (a week is about 5 trading days, a month about 21: the 200 day average on a weekly chart is sma(close, 40)); "
-    "name it for what it is (\"40-week SMA, about the 200-day\") and say the equivalence, with \"about\", in "
-    "`assumptions`. An indicator's PERIOD (\"the 14 day RSI\", \"a 10 day ATR\", a stochastic, CCI or ADX length) keeps "
-    "the member's number as its length on this chart's bars: say so in one sentence of `reply` and offer the daily "
-    "chart for the daily reading. A length SHORTER than two of this chart's bars is said to be too short for this chart, "
-    "with the daily chart offered. \"N days in a row\" is a count of bars, not a window. Only words that name BARS "
-    "(\"200 bars\", \"the 200 bar average\") are this chart's bars.\n")
+    "`uct_language_notes.day_lengths_above_a_day` gives, for each length in days, the FACT: about how many of this "
+    "chart's bars it spans (a week is about 5 trading days, a month about 21). YOU decide what each length is. A length "
+    "that is a WINDOW OVER TIME (an average, a highest or lowest, a return or change, a look-back, a holding span) uses "
+    "that bar count: the 200 day average on a weekly chart is sma(close, 40); name it for what it is (\"40-week SMA, "
+    "about the 200-day\") and say the equivalence, with \"about\", in `assumptions`. An indicator's OWN PERIOD (RSI, "
+    "ATR, a stochastic, CCI, ADX and the like) keeps the member's number as its length on this chart's bars: say so in "
+    "one sentence of `reply` and offer the daily chart for the daily reading. Examples on a weekly chart: \"the 14 day "
+    "RSI\" is rsi(close, 14) on weekly bars, said so; \"price above the 200 day and RSI above 50\": the 200 is a window, "
+    "close > sma(close, 40), and the RSI keeps its own period; \"2 ATR above the 50 day\": the 50 is a window, "
+    "sma(close, 10) + 2 * atr(14), and ATR's own period is separate; \"a 20 day high\" is highest(high, 4). A window "
+    "SHORTER than two of this chart's bars (the fact says so) is said to be too short for this chart, with the daily "
+    "chart offered. \"N days in a row\" is a count of bars, not a window. Only words that name BARS (\"200 bars\", "
+    "\"the 200 bar average\") are this chart's bars.\n")
 
-#: an indicator's PERIOD word: "RSI", "ATR", "average true range", a stochastic, CCI, ADX ...
-_PERIOD = (r"(?:rsi|atr|average\s+true\s+range|true\s+range|stoch\w*|cci|adx|dmi|mfi|money\s+flow|williams|%r|cmo|"
-           r"aroon|chop\w*|vortex|trix|ultimate\s+oscillator|mass\s+index|force\s+index|ppo|kst|coppock|ulcer)")
-_PERIOD_AFTER = re.compile(r"\s*" + _PERIOD + r"\b", re.I)
-_PERIOD_WORD = re.compile(r"(?<![\w%])" + _PERIOD + r"\b", re.I)
-#: ⭐⭐ (final delta of #3848) a period word AFTER the length across a chain of lengths or ", applied to": "a 14 day
-#: and 28 day RSI", "a 10 day, 20 day ATR", "the 14 day, applied to RSI"
-_PERIOD_AFTER_CHAIN = re.compile(
-    r"(?:\s*(?:,|/|&|\band\b|\bor\b)\s*(?:(?:a|the)\s+)?\d{1,3}[\s-]*(?:day|session)s?\b)+\s*" + _PERIOD + r"\b"
-    r"|\s*,?\s*applied\s+to\s+(?:(?:an?|the)\s+)?" + _PERIOD + r"\b", re.I)
-#: ⭐⭐ (re-review of #3848, R1) a WINDOW only on POSITIVE evidence, a window word DIRECTLY after the length: "200 day
-#: sma", "50-day moving average", "a 20 day high", "10 day return", "the 50 day average volume", "20 day volume sma",
-#: "the 200 day line". The end of the words, ")", "," and "and" are never evidence ("a 14 day and 28 day RSI").
-_WINDOW_AFTER = re.compile(
-    r"\s*(?:(?:simple|exponential|weighted)\s+)?(?:volume\s+)?(?:s?ma|ema|wma|moving\s+averages?|averages?|avg|"
-    r"lines?|highs?|lows?|highest|lowest|returns?|changes?|range)\b", re.I)
-#: ⭐⭐ (final delta of #3848, B1) the BARE moving-average line is a window: "the 200 day", "its 50 day", "above the
-#: 50 day" -- an article or possessive before the length, and after it only the end, punctuation, a joining word or a
-#: clause break ("price above the 200 day, RSI over 50" is the 40-week line, never sma(200) of weekly bars)
-_BARE_LINE_BEFORE = re.compile(r"\b(?:the|its|a|his|her|their|my)\s+$", re.I)
-_BARE_LINE_AFTER = re.compile(r"\s*(?:$|[,.;:!?)\n]|(?:and|or|while|with|on|then|but)\b)", re.I)
-#: the length's own phrase BEFORE it: at most this many words back, never across "," ";" or a joining word
-_BEFORE_WORDS = 4
-_BEFORE_STOP = re.compile(r"[,;]|\b(?:and|or|while|then|but|when|if)\b", re.I)
-#: a clause of the member's words: the length's own phrase never reaches back across one
-_CLAUSE_END = re.compile(r"(?<!\d)\.(?!\d)|[;!?\n]")
-
-
-def _period_before(message: str, m: "re.Match[str]") -> bool:
-    """A period word in the length's own phrase, at most `_BEFORE_WORDS` words before it, inside its clause and after
-    the last joining word: "rsi over 14 days", "ATR (14 day)", "ATR over the last 20 days", "stochastic of 14 days"."""
-    starts = [e.end() for e in _CLAUSE_END.finditer(message, 0, m.start())]
-    head = message[starts[-1] if starts else 0:m.start()]
-    stops = [e.end() for e in _BEFORE_STOP.finditer(head)]
-    head = head[stops[-1] if stops else 0:]
-    return bool(_PERIOD_WORD.search(" ".join(head.split()[-_BEFORE_WORDS:])))
-
-
-def _kind_of(message: str, m: "re.Match[str]") -> Optional[str]:
-    """The length's kind: "period", "window", or None (nothing is handed: the instructions' rule decides).
-      1. a period phrase directly after it ("14 day RSI", "a 20 day average true range"): a period;
-      2. a period word after it across a chain of lengths or ", applied to" ("a 14 day and 28 day RSI"): a period;
-      3. a window word directly after it ("200 day sma", "50 day sma of the rsi"): a window;
-      4. a period word in its own phrase before it ("rsi over 14 days", "ATR (14 day)", "rsi over the 14 day"): a
-         period -- checked before the bare line, so an indicator named in the length's own phrase is never converted;
-      5. the bare moving-average line ("the 200 day", "its 50 day, with RSI under 30"): a window;
-      6. else nothing: a count ("3 days in a row") and a bare length are never guessed to be windows. A period word
-         elsewhere in the clause ("price above the 200 day, RSI over 50") is no evidence about this length."""
-    rest = message[m.end():m.end() + 64]
-    if _PERIOD_AFTER.match(rest) or _PERIOD_AFTER_CHAIN.match(rest):
-        return "period"
-    if _WINDOW_AFTER.match(rest):
-        return "window"
-    if _period_before(message, m):
-        return "period"
-    if _BARE_LINE_BEFORE.search(message, 0, m.start()) and _BARE_LINE_AFTER.match(rest):
-        return "window"
-    return None
+#: ⭐⭐ (final delta of #3848, C1: SIMPLIFIED) the door hands FACTS, never a kind. Every round of per-word rules
+#: (a period word after the length, anywhere in its clause, in its own phrase, the bare line) uncovered another
+#: phrasing read the wrong way ("2 ATR above the 50 day" made the 50 a period: a 50-week line). The model reads the
+#: words and decides window or period by `DAYS_ABOVE_A_DAY_RULE`; the door says only what each length spans here.
+#: "N days in a row" / "straight" / "running" is a count of bars: no fact is handed for it
+_COUNT_AFTER = re.compile(r"\s*(?:in\s+a\s+row|straight|running)\b", re.I)
 
 
 def day_lengths_above_a_day(message: Any, chart: Any) -> Dict[str, Any]:
-    """What a turn on a WEEKLY or MONTHLY chart is told about each length in days the member wrote, as one row:
-      * a WINDOW: the count of this chart's bars that spans it (`days` / 5, / 21), "about" that many trading days;
-      * a window under `MIN_WINDOW_BARS` of this chart's bars: no count, the words that say it is too short;
-      * an indicator's PERIOD: no count, the member's number kept as the length on this chart's bars;
-    a count ("3 days in a row") and a length with no evidence of either (`_kind_of`) get no row. {} on any other chart,
-    on a chart that does not say its timeframe, and when no row is left."""
+    """What a turn on a WEEKLY or MONTHLY chart is told about each length in days the member wrote, as one FACT row
+    (never whether it is a window or an indicator's period: the model decides that by `DAYS_ABOVE_A_DAY_RULE`):
+      * {days, bars, say}: about how many of this chart's bars it spans (`days` / 5, / 21), said with "about";
+      * {days, too_short, say} when it is under one bar, or rounds to under `MIN_WINDOW_BARS`: no count is handed.
+    A count ("3 days in a row") gets no row. {} on any other chart, on a chart that does not say its timeframe, and
+    when no row is left."""
     from api.services import definition_conversation as dc   # noqa: PLC0415 -- the door imports this module
     raw = chart.get("tf") if isinstance(chart, Mapping) else None
     if raw is None or not str(raw).strip() or not isinstance(message, str):
@@ -133,23 +85,16 @@ def day_lengths_above_a_day(message: Any, chart: Any) -> Dict[str, Any]:
     rows, seen = [], set()
     for m in dc._DAY_LENGTH.finditer(message):
         n = int(m.group(1))
-        kind = _kind_of(message, m)
-        if n not in lengths or kind is None or (n, kind) in seen:
+        if n not in lengths or n in seen or _COUNT_AFTER.match(message, m.end()):
             continue
-        seen.add((n, kind))
-        if kind == "period":
-            rows.append({"days": n, "kind": "period",
-                         "say": f"an indicator's period: keep {n} as its length on this chart's {unit}ly bars, say so, "
-                                f"and offer the daily chart for the {n}-day reading"})
-            continue
+        seen.add(n)
         bars = round(n / per)
         if n < per or bars < MIN_WINDOW_BARS:
-            rows.append({"days": n, "kind": "too_short",
+            rows.append({"days": n, "too_short": True,
                          "say": f"shorter than {'one bar' if n < per else 'two bars'} of this chart (one {unit} is "
-                                f"about {per} trading days): say so and offer the daily chart"})
+                                f"about {per} trading days): as a window, say so and offer the daily chart"})
             continue
-        rows.append({"days": n, "kind": "window", "bars": bars,
-                     "say": f"{bars} {unit}s, about {n} trading days"})
+        rows.append({"days": n, "bars": bars, "say": f"about {n} trading days = about {bars} {unit}ly bars"})
     return {"day_lengths_above_a_day": rows} if rows else {}
 
 

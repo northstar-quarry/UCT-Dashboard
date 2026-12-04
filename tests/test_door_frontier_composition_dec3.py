@@ -66,16 +66,50 @@ def refused_by(fn, *args):
 ASK_W = "the 200 day simple average on this weekly chart"
 
 
-def test_E_THE_FINDING_the_door_hands_the_weekly_count_for_a_window_in_days():
+def test_E_THE_FINDING_the_door_hands_the_weekly_count_for_a_length_in_days():
     got = comp.day_lengths_above_a_day(ASK_W, WEEKLY)
-    assert got == {"day_lengths_above_a_day": [{"days": 200, "kind": "window", "bars": 40,
-                                                 "say": "40 weeks, about 200 trading days"}]}
+    assert got == {"day_lengths_above_a_day": [{"days": 200, "bars": 40,
+                                                 "say": "about 200 trading days = about 40 weekly bars"}]}
 
 
 def test_E_a_monthly_chart_counts_about_21_trading_days_a_month_and_says_about():
     got = comp.day_lengths_above_a_day("a 50 day high and a 200 day line", MONTHLY)["day_lengths_above_a_day"]
-    assert [(r["days"], r["kind"], r.get("bars")) for r in got] == [(50, "window", 2), (200, "window", 10)]
-    assert got[1]["say"] == "10 months, about 200 trading days"
+    assert [(r["days"], r.get("bars")) for r in got] == [(50, 2), (200, 10)]
+    assert got[1]["say"] == "about 200 trading days = about 10 monthly bars"
+
+
+#: ⭐⭐ (final delta of #3848, C1: SIMPLIFIED) the door no longer says window or period. Each round of word rules
+#: found another phrasing read the wrong way ("2 ATR above the 50 day" made the 50 a period: a 50-week line). An
+#: indicator's period and a window get the SAME fact; the model decides by `DAYS_ABOVE_A_DAY_RULE`
+@pytest.mark.parametrize("period_words, window_words", [
+    ("the 14 day RSI", "the 14 day sma"), ("a 14 day rsi", "a 14 day high"), ("rsi over 14 days", "14 day return"),
+    ("ATR (14 day)", "the 14 day, then back below it"),
+])
+def test_E_C1_a_period_and_a_window_get_the_same_fact_and_no_kind(period_words, window_words):
+    period = comp.day_lengths_above_a_day(period_words, WEEKLY)
+    window = comp.day_lengths_above_a_day(window_words, WEEKLY)
+    assert period == window == {"day_lengths_above_a_day": [
+        {"days": 14, "bars": 3, "say": "about 14 trading days = about 3 weekly bars"}]}
+
+
+C1_PHRASINGS = [
+    ("2 ATR above the 50 day", 50, 10), ("ATR stop under the 20 day", 20, 4),
+    ("price more than 3 ATR from the 50 day", 50, 10), ("atr multiple off the 21 day", 21, 4),
+    ("price above the 200 day, RSI over 50", 200, 40), ("the 50 day, with RSI under 30", 50, 10),
+    ("mark when RSI is above 70 and price is above its 50 day", 50, 10),
+]
+
+
+@pytest.mark.parametrize("words, days, bars", C1_PHRASINGS)
+def test_E_C1_each_length_beside_an_indicator_word_is_handed_its_bar_count_never_a_kind(words, days, bars):
+    row, = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
+    assert row == {"days": days, "bars": bars, "say": f"about {days} trading days = about {bars} weekly bars"}
+    assert "kind" not in row and "period" not in row["say"] and "keep" not in row["say"]
+
+
+def test_E_two_lengths_are_two_facts_each_once():
+    got = comp.day_lengths_above_a_day("a 14 day and 28 day RSI over the 14 day sma", WEEKLY)
+    assert [(r["days"], r["bars"]) for r in got["day_lengths_above_a_day"]] == [(14, 3), (28, 6)]
 
 
 @pytest.mark.parametrize("words, chart, n, under", [
@@ -84,92 +118,15 @@ def test_E_a_monthly_chart_counts_about_21_trading_days_a_month_and_says_about()
     ("a 10 day average", MONTHLY, 10, "one bar"),                   # under one month
     ("a 30 day average", MONTHLY, 30, "two bars"),                  # one month once rounded: under two
 ])
-def test_E_a_window_under_two_bars_of_this_chart_gets_no_count_and_is_said_to_be_too_short(words, chart, n, under):
+def test_E_a_length_under_two_bars_of_this_chart_gets_no_count_and_is_said_to_be_too_short(words, chart, n, under):
     row, = comp.day_lengths_above_a_day(words, chart)["day_lengths_above_a_day"]
-    assert row["days"] == n and row["kind"] == "too_short" and "bars" not in row
+    assert row["days"] == n and row["too_short"] is True and "bars" not in row
     assert row["say"].startswith(f"shorter than {under} of this chart (one ") and "offer the daily chart" in row["say"]
 
 
 @pytest.mark.parametrize("words, chart", [
-    ("the 14-day RSI", MONTHLY), ("a 14 day rsi", WEEKLY), ("10 day ATR", WEEKLY),
-    ("a 14 day stochastic", WEEKLY), ("the 20 day cci", MONTHLY),
-])
-def test_E_an_indicators_period_keeps_its_number_on_this_charts_bars(words, chart):
-    row, = comp.day_lengths_above_a_day(words, chart)["day_lengths_above_a_day"]
-    assert row["kind"] == "period" and "bars" not in row
-    assert f"keep {row['days']} as its length" in row["say"] and "offer the daily chart" in row["say"]
-
-
-#: (re-review of #3848, R1) each was read as a WINDOW and converted (an RSI of 3). (final delta, B1) the period word
-#: is read in the LENGTH'S OWN PHRASE: up to four words before it ("rsi over 14 days", "ATR (14 day)"), or after it
-#: across a chain of lengths ("a 14 day and 28 day RSI") or ", applied to" -- never anywhere in the clause
-PERIOD_OWN_PHRASE = [
-    ("rsi over 14 days", [14]), ("stochastic of 14 days", [14]), ("ATR over the last 20 days", [20]),
-    ("ATR (14 day)", [14]), ("a 14 day and 28 day RSI", [14, 28]), ("a 10 day and 20 day ATR", [10, 20]),
-    ("the 14 day, applied to RSI", [14]), ("a 20 day average true range", [20]),
-    ("rsi over the 14 day", [14]),                     # the indicator in its own phrase beats the bare-line form
-    ("plot RSI with a 14 day", [14]),                  # "with" joins the length to its own indicator
-    ("a 10 day, 20 day ATR", [10, 20]),                # a chain joined by a comma
-]
-
-
-@pytest.mark.parametrize("words, days", PERIOD_OWN_PHRASE)
-def test_E_R1_a_period_word_in_the_lengths_own_phrase_makes_the_length_a_period(words, days):
-    got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
-    assert [(r["days"], r["kind"]) for r in got] == [(n, "period") for n in days]
-    assert all("bars" not in r for r in got)
-
-
-#: ⭐⭐ (final delta of #3848, B1) the bare moving-average line with an RSI elsewhere in the clause was read as an
-#: RSI's period: "price above the 200 day, RSI over 50" -> (200, period) -> sma(200) of weekly bars (the F115 misbuild)
-BARE_LINE_WITH_A_PERIOD_WORD_ELSEWHERE = [
-    ("price above the 200 day, RSI over 50", 200, 40),
-    ("color bars when price is above the 200 day and rsi above 50", 200, 40),
-    ("price over the 50 day while rsi > 50", 50, 10),
-    ("mark when RSI is above 70 and price is above its 50 day", 50, 10),
-    ("the 50 day, with RSI under 30", 50, 10),
-]
-
-
-@pytest.mark.parametrize("words, days, bars", BARE_LINE_WITH_A_PERIOD_WORD_ELSEWHERE)
-def test_E_B1_a_bare_moving_average_line_is_a_window_whatever_else_the_clause_names(words, days, bars):
-    got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
-    assert [(r["days"], r["kind"], r.get("bars")) for r in got] == [(days, "window", bars)], got
-    assert got[0]["say"] == f"{bars} weeks, about {days} trading days"     # said with "about"
-
-
-@pytest.mark.parametrize("words, bars", [
-    ("the 200 day on my weekly", 40),                   # B1: the bare line, said before "on"
-    ("add an RSI. Then the 200 day on my weekly", 40),  # a period word in ANOTHER clause makes no period
-    ("close above the 50 day", 10), ("its 50 day", 10), ("above the 50 day.", 10),
-    ("above the 50 day, then back below it", 10),
-])
-def test_E_B1_the_bare_line_form_is_the_evidence_of_a_window(words, bars):
-    row, = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
-    assert row["kind"] == "window" and row["bars"] == bars
-
-
-@pytest.mark.parametrize("words, bars", [
-    ("a 20 day high", 4), ("the 50 day average volume", 10), ("20 day average volume", 4),
-    ("50 day sma of the rsi", 10),                      # the window's own word comes first: the RSI is its source
-    ("50 day volume average", 10), ("20 day volume sma", 4), ("the 200 day line", 40),
-])
-def test_E_R1_a_window_word_directly_after_the_length_is_the_evidence_of_a_window(words, bars):
-    row, = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
-    assert row["kind"] == "window" and row["bars"] == bars
-
-
-def test_E_a_period_and_a_window_in_one_request_are_each_read_for_what_they_are():
-    for words in ("the 14 day rsi and a 50 day sma", "200 day sma and 14 day rsi"):
-        got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
-        kinds = {(r["days"], r["kind"], r.get("bars")) for r in got}
-        assert (14, "period", None) in kinds and len(got) == 2, words
-    assert {(r["days"], r["kind"]) for r in comp.day_lengths_above_a_day(
-        "200 day sma and 14 day rsi", WEEKLY)["day_lengths_above_a_day"]} == {(200, "window"), (14, "period")}
-
-
-@pytest.mark.parametrize("words, chart", [
     (ASK_W, DAILY),                                        # a daily chart: N bars ARE N days
+    ("the 200 day", DAILY),                                # the bare line on a daily chart: no note
     (ASK_W, FIVE),                                         # below a day: the daily read's own notes
     (ASK_W, {"sym": "SPY"}),                               # a chart that does not say its timeframe
     ("the 200 bar average on this weekly chart", WEEKLY),  # bars named: this chart's bars
@@ -177,14 +134,9 @@ def test_E_a_period_and_a_window_in_one_request_are_each_read_for_what_they_are(
     ("what was the close 3 days ago", WEEKLY),             # a look-back, not a length
     ("up 3 days in a row", WEEKLY),                        # a count of bars, not a window
     ("mark 4 days straight of gains", MONTHLY),            # a count
-    ("a 20 day thing I made up", WEEKLY),                  # no window or period word: nothing guessed
-    ("200 day on my weekly", WEEKLY),                      # no article: not the bare-line form, nothing guessed
-    ("add an rsi. Plot 200 day on my weekly", WEEKLY),     # a period word in ANOTHER clause makes no period
-    ("price over 50 day while rsi > 50", WEEKLY),          # an RSI after the length is not its own phrase
-    ("RSI up, close above 50 day", WEEKLY),                # an RSI before a comma is not this length's phrase
-    ("rsi above 70 means price is above 50 day", WEEKLY),  # an RSI five words back is not this length's phrase
+    ("close higher 10 days running", WEEKLY),              # a count
 ])
-def test_E_CONTROL_nothing_is_handed_where_no_window_or_period_in_days_meets_a_weekly_or_monthly_chart(words, chart):
+def test_E_CONTROL_nothing_is_handed_where_no_length_in_days_meets_a_weekly_or_monthly_chart(words, chart):
     assert comp.day_lengths_above_a_day(words, chart) == {}
 
 
@@ -206,6 +158,15 @@ def test_E_the_instructions_settle_days_on_a_weekly_chart(conv):
     assert "the 200 day average on a weekly chart is sma(close, 40)" in prompt
     assert "keeps the member's number as its length on this chart's bars" in prompt
     assert "is a count of bars, not a window" in prompt and "SHORTER than two of this chart's bars" in prompt
+    # (C1) the MODEL decides window or period: the instruction and its examples
+    assert "YOU decide what each length is" in prompt
+    assert "A length that is a WINDOW OVER TIME (an average, a highest or lowest, a return or change, a look-back, " \
+           "a holding span) uses that bar count" in prompt
+    assert "An indicator's OWN PERIOD (RSI, ATR, a stochastic, CCI, ADX and the like) keeps" in prompt
+    assert "\"2 ATR above the 50 day\": the 50 is a window, sma(close, 10) + 2 * atr(14), and ATR's own period is " \
+           "separate" in prompt
+    assert "\"price above the 200 day and RSI above 50\": the 200 is a window, close > sma(close, 40)" in prompt
+    assert "\"the 14 day RSI\" is rsi(close, 14) on weekly bars" in prompt
 
 
 def test_E_AT_THE_DOOR_the_turn_carries_the_weekly_count_from_the_first_call(conv, clean_env, model):
