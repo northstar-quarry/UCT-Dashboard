@@ -1985,6 +1985,7 @@ import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, 
 import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
 import { RANGE_OPTS, RANGE_REST_MS, rangeWindow } from './chart/rangeOptions'
+import { afterPaint } from '../utils/afterPaint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
 import KeyboardHelpOverlay from './chart/KeyboardHelpOverlay'
@@ -20863,7 +20864,12 @@ function StockChartBody({
   const rangeRestRef = useRef(0)
   const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
   const armRangeRest = (val) => { cancelRangeRest(); rangeRestRef.current = setTimeout(() => { rangeRestRef.current = 0; prepareRange(val) }, RANGE_REST_MS) }
-  useEffect(() => cancelRangeRest, [])
+  // ⚡ (2026-12-04) ...AND A PRESS PREPARES ITS OWN RANGE (a touch, a pen, a mouse that never rested): after the paint of
+  // the pointerdown (utils/afterPaint, a task of its own), so the click ~100 ms later only moves the view.
+  const rangePressRef = useRef(null)
+  const cancelRangePress = () => { if (rangePressRef.current) { rangePressRef.current(); rangePressRef.current = null } }
+  const prepareRangeOnPress = (val) => { cancelRangeRest(); cancelRangePress(); rangePressRef.current = afterPaint(() => { rangePressRef.current = null; prepareRange(val) }) }
+  useEffect(() => () => { cancelRangeRest(); cancelRangePress() }, [])
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
@@ -23343,7 +23349,8 @@ function StockChartBody({
               title={`Show ${label} of price history`}
               onPointerEnter={(e) => { if (e.pointerType === 'mouse') armRangeRest(val) }}
               onPointerLeave={cancelRangeRest}
-              onClick={() => { cancelRangeRest(); applyRange(val) }}
+              onPointerDown={(e) => { if (e.button === 0) prepareRangeOnPress(val) }}
+              onClick={() => { cancelRangeRest(); cancelRangePress(); applyRange(val) }}
             >{label}</button>
           ))}
         </div>
