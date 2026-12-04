@@ -1,0 +1,83 @@
+// #3802 (PL fix, 12-04): the excluded-SYMBOL reader never reads a list SEPARATOR, an ARTICLE or a CHART NOUN as a symbol set aside,
+// and a cue word typed in capitals that the PLAN writes is that ticker, not the cue — through the REAL panel (AgentPanel + useAgent +
+// the board writer; testing/panelHarness), a scripted model. Made-up tickers ZQ*, apart from the words under test (OR, NOR, THE).
+//   A   "chart OR and ZQD but not ZQF or ZQG": OR and ZQD charted, no "Left out OR" (the separator "or" was a token)
+//   B   "neither ZQD nor ZQF, chart NOR and ZQA" (+ B2, B3 orders): NOR and ZQA charted, no question (NOR was read as the cue "nor")
+//   C   "chart THE, not the AMD one": THE charted, no "Left out" ("the" was the list's first item)
+//   P   the reviewer's pin: "chart NOR, nor ZQF" with a plan writing NOR and ZQF — NOR charted, ZQF left out (a lowercase nor is a cue)
+//   K   controls: "chart ZQA and ZQD but not ZQD" drops ZQD with the true line; "except maybe ZQD" asks; ALL-CAPS "NOT ZQD" sets it aside
+// Each × disposition (apply / propose) × ledger mode (off / shadow / on; shadow only under the census' UCT_TEST_LEDGER).
+// Evidence: LOCAL / SIMULATED (jsdom, scripted plans, no model call).
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import process from 'node:process'
+import { cleanup, screen, fireEvent } from '@testing-library/react'
+import { registerBuiltins } from './builtins'
+import { setupPanel, bareSettings } from './testing/panelHarness'
+import { _setLedgerTestMode } from './ledger/flag'
+import { _resetLedger } from './ledger/ledger'
+
+vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+registerBuiltins()
+
+const TICKERS = ['ZQA', 'ZQC', 'ZQD', 'ZQF', 'ZQG', 'OR', 'NOR', 'THE']
+const MODES = process.env.UCT_TEST_LEDGER ? ['shadow'] : ['off', 'shadow', 'on']
+const chart = (id, x) => ({ id, x, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } })
+const wsRef = (b) => b.context.workspace?.[0]?.ref || 'workspace'
+const applyButtons = () => screen.queryAllByRole('button').filter(b => /^(?:Apply|Approve)\b/i.test(b.textContent.trim()))
+const ASKED = /couldn['’]?t tell|which (?:one|symbol)/i
+
+// the plan the model writes (widget.addCharts, or chartGrid.set) — `plan`: its symbols; `charted`: what must land; `out`: what must not
+const OPS = {
+  'widget.addCharts': (b, syms) => ({ action: 'widget.addCharts', target: wsRef(b), args: { symbols: syms, timeframe: null, chart_type: null, exact: null } }),
+  'chartGrid.set': (_b, syms) => ({ action: 'chartGrid.set', target: 'board', args: { symbols: syms, timeframe: null, layout: null, new_charts: true, watchlist: null, replace: null } }),
+}
+const CASES = [
+  { k: 'A', say: 'chart OR and ZQD but not ZQF or ZQG', plan: ['OR', 'ZQD'], charted: ['OR', 'ZQD'], out: [], line: null },
+  { k: 'B', say: 'neither ZQD nor ZQF, chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
+  { k: 'B2', say: 'chart NOR and ZQA, but neither ZQD nor ZQF', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
+  { k: 'B3', say: 'neither ZQD nor ZQF. chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
+  { k: 'C', say: 'chart THE, not the AMD one', plan: ['THE'], charted: ['THE'], out: [], line: null },
+  { k: 'P', say: 'chart NOR, nor ZQF', plan: ['NOR', 'ZQF'], charted: ['NOR'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'K1', say: 'chart ZQA and ZQD but not ZQD', plan: ['ZQA', 'ZQD'], charted: ['ZQA'], out: ['ZQD'], line: 'Left out ZQD, as you asked.' },
+  { k: 'K2', say: 'chart ZQA except maybe ZQD', plan: ['ZQA', 'ZQD'], charted: [], out: ['ZQA', 'ZQD'], ask: true },
+  { k: 'K3', say: 'CHART ZQA AND ZQC, NOT ZQD', plan: ['ZQA', 'ZQC', 'ZQD'], charted: ['ZQA', 'ZQC'], out: ['ZQD'], line: 'Left out ZQD, as you asked.' },
+]
+
+let p
+async function pressApplies() {
+  for (let n = 0; n < 4; n++) {
+    const b = applyButtons()[0]
+    if (!b) return n
+    fireEvent.click(b)
+    await p.idle(); await new Promise(r => setTimeout(r, 0)); await p.idle()
+  }
+  return 4
+}
+// the symbols on the board's charts (exact, never a substring: "OR" is in many words)
+const charted = (m) => new Set(Object.values(m.board.state.groupSyms || {}).map(s => String(s || '').toUpperCase()))
+
+describe('#3802 separators, articles, chart nouns and a capitalised cue the plan writes — through the panel', () => {
+  for (const mode of MODES) describe(`[ledger ${mode}]`, () => {
+    beforeEach(() => { _resetLedger(); _setLedgerTestMode(mode); p = setupPanel({ tickers: TICKERS }) })
+    afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+    const fresh = () => { cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel({ tickers: TICKERS }) }
+
+    it.each(CASES.map(c => [c.k, c.say, c]))('%s: "%s"', async (_k, said, c) => {
+      for (const action of Object.keys(OPS)) for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = p.mount([chart('w0', 0)], { 'N:w0': 'QQQ' })
+        p.st.envelopes.push((body) => p.env(disp, [OPS[action](body, c.plan)]))
+        const reply = await m.say(said)
+        await pressApplies()
+        const why = () => `[${action} · ${disp}] ${p.transcript()}`
+        const on = charted(m)
+        for (const s of c.charted) expect(on.has(s), `${s} charted ${why()}`).toBe(true)
+        for (const s of c.out) expect(on.has(s), `${s} not charted ${why()}`).toBe(false)
+        if (c.ask) { expect(reply, why()).toMatch(ASKED); continue }
+        expect(reply, why()).not.toMatch(ASKED)
+        if (c.line) expect(reply, why()).toContain(c.line)
+        else expect(reply, why()).not.toMatch(/Left out/)
+      }
+    }, 120000)
+  })
+})
