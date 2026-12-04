@@ -314,3 +314,12 @@ def test_a_SOFT_hint_the_second_answer_is_kept_and_a_daily_chart_is_never_asked(
     client = model([_writes(ON)])
     r = _turn(conv, FIVE)
     assert r["ok"] is True and len(client.calls) == 1                                      # CONTROL: the idiom
+
+
+def test_the_hint_is_ONE_even_when_the_turn_could_afford_more(conv, clean_env, model, lane, monkeypatch):
+    """With two calls a turn the call limit alone stops a second hint, so the one-hint guard needs a third call to be
+    shown: a second answer that still reads two sessions back is KEPT, not sent back again."""
+    monkeypatch.setattr(sc, "MAX_SCRIPT_CALLS", 3)
+    client = model([_writes(OFF), _writes(OFF), _writes(ON)])
+    r = _turn(conv, FIVE)
+    assert r["ok"] is True and len(client.calls) == 2 and r["script"]["pine"] == OFF
