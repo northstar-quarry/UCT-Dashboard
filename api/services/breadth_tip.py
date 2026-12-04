@@ -170,14 +170,48 @@ def _first_point(session_date: str) -> None:
         _first_point_done.add(session_date)
 
 
+#: The last tick's cost in ms by stage (`uct` = the snapshot read + UCT compute, `universes` = US / NYSE / Nasdaq on
+#: the same snapshot, `minute` = the candle write). Served by /api/breadth-monitor/live/minute-status.
+LAST_TIMINGS: dict = {}
+
+
+def _universe_rows(payload: dict) -> dict:
+    """US / NYSE / Nasdaq anchored rows on THIS tick's snapshot (the frame `_compute_fresh` just kept), or {}."""
+    from api.services import breadth_live as live
+    from api.services import breadth_live_universes as blu
+    lf = live.LAST_FRAME
+    if not payload or not payload.get("ok") or not payload.get("session_live") or not lf:
+        return {}
+    return blu.tip_rows(lf["prices"], lf["vols"], lf["opens"], lf["highs"], lf["lows"])
+
+
 def tick(now: Optional[float] = None) -> Optional[dict]:
-    """One tip (the scheduler's job). Never raises; returns what it published, or None."""
+    """One tip (the scheduler's job). Never raises; returns what it published, or None.
+
+    (2026-12-04) Each tick also folds UCT's row and every reconciled US / NYSE / Nasdaq row into the forming minute
+    candle (`breadth_minute_bars`). The universes are gated on their OWN reconciliation, not on UCT's: a degraded
+    UCT read does not stop a US candle, and the other way round."""
     if not enabled() or not in_session():
         return None
     from api.services import breadth_live as live
+    from api.services import breadth_minute_bars as bmb
     try:
+        t0 = time.perf_counter()
         payload = live.refresh_from_shared_snapshot(now)
         tip = build(payload, _recent(), now=now)
+        t1 = time.perf_counter()
+        rows = {"uct": tip["row"]} if tip else {}
+        try:
+            rows.update(_universe_rows(payload))
+        except Exception as e:                       # noqa: BLE001 - UCT's candle still records
+            _log.warning("[breadth-tip] universe rows skipped: %s", e)
+        t2 = time.perf_counter()
+        if rows and payload.get("session_date"):
+            bmb.observe(rows, payload["session_date"], now)
+        t3 = time.perf_counter()
+        LAST_TIMINGS.update(uct=round((t1 - t0) * 1000, 1), universes=round((t2 - t1) * 1000, 1),
+                            minute=round((t3 - t2) * 1000, 1), total=round((t3 - t0) * 1000, 1),
+                            recorded=sorted(rows), at=time.time())
         if not tip:
             return None
         try:
