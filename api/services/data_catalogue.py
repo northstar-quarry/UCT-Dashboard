@@ -591,13 +591,15 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
     # ⭐⭐ (2026-12-04, frontier F044, local rig) A SPREAD IS A QUOTE, AND UCT HOLDS NO QUOTES. "bid ask spread in cents"
     # was answered with the order-flow stand-in (volume split by where each bar closed), offered as "the one stand-in"
-    # for the spread: it measures neither the bid, the ask nor the spread. A spread has NO stand-in here.
+    # for the spread: it measures neither the bid, the ask nor the spread. A spread's ONE stand-in is a spread ESTIMATE
+    # from each bar's high and low, named as an estimate (re-review N4b keeps "Bid/ask spread (est.)" from the bar's
+    # range); the order-flow split is never offered, named or labelled as a spread.
     ("quote_spread",
      r"\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+|to\s+)?ask[\s/-]*spreads?\b|\b(?:quoted|effective|inside|nbbo)\s+"
      r"spreads?\b|\bspreads?\s+(?:between|of)\s+(?:the\s+)?bid\b|\bnbbo\b",
      "quotes: the bid, the ask and the spread between them (UCT holds no quote data; the close-location estimate "
      "of order flow measures none of them)",
-     None),
+     "a spread estimate from each bar's high and low (the Corwin-Schultz high-low estimator), named as an estimate"),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -610,8 +612,9 @@ STAND_IN_RULE = (
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
     "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
     "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
-    "has none; a quote or a bid-ask spread has none (UCT holds no quotes, and the close-location split measures neither "
-    "a quote nor a spread: never offer it, name it or label it as one). Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
+    "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Corwin-Schultz "
+    "high-low estimator), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
+    "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
     "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
     "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
 

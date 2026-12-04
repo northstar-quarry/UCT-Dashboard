@@ -418,7 +418,7 @@ def test_THE_FACT_F049_the_implied_volatility_read_says_its_unit():
     assert "sqrt(252) times 100" in rules.VOLATILITY_UNITS_RULE and "EV-FIV-D0" in rules.VOLATILITY_UNITS_RULE
 
 
-# ── F044: a spread is a quote, and UCT holds none: no stand-in ──────────────────────────────────────────────────
+# ── F044: a spread is a quote, and UCT holds none: only a high-low ESTIMATE ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("words, families", [
     ("bid ask spread in cents every minute", ["quote_spread"]),
@@ -428,11 +428,13 @@ def test_THE_FACT_F049_the_implied_volatility_read_says_its_unit():
     ("bid ask spread and cumulative delta", ["order_flow", "quote_spread"]),
     ("a calendar spread of two funds", []),
 ])
-def test_THE_CATALOGUE_F044_a_spread_has_no_stand_in(words, families):
+def test_THE_CATALOGUE_F044_a_spread_stand_in_is_a_high_low_estimate(words, families):
     got = cat.impossible_asked(words)
     assert sorted(f["id"] for f in got) == families
     for f in got:
         if f["id"] == "quote_spread":
-            assert f["stand_in"] is None and "measures none of them" in f["real"]
-    assert "a quote or a bid-ask spread has none" in cat.STAND_IN_RULE
+            # its ONE stand-in is a high-low spread ESTIMATE (re-review N4b), never the order-flow split
+            assert "high and low" in f["stand_in"] and "estimate" in f["stand_in"]
+            assert "close-location" not in f["stand_in"] and "measures none of them" in f["real"]
+    assert "a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low" in cat.STAND_IN_RULE
     assert "never offer it, name it or label it as one" in cat.STAND_IN_RULE
