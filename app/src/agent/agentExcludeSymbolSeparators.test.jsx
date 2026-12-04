@@ -75,6 +75,14 @@ const CASES = [
   { k: 'N7', say: 'chart ZQD and ZQF except this ZQF one', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
   { k: 'N8', say: 'chart ZQD and ZQF except the chart for ZQF', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
   { k: 'N9', say: 'chart ZQD and ZQG except your ZQF panels', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
+  // AUDIT-2 NO-GO on ffe47bee62: an open determiner slot (H), a chain of charts named by symbol (CH), and the gate's BACKSTOP (BK): a
+  // symbol the plan writes, named in the exclusion's clause and not set aside, is ASKED, nothing created; BK2 / H3 must not ask
+  { k: 'H1', say: 'chart ZQD and ZQF except his ZQF chart', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'H2', say: 'chart ZQD and ZQF except their ZQF chart', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'H3', say: 'chart ZQD and ZQG except their ZQF chart', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
+  { k: 'CH', say: 'chart ZQD, ZQF and ZQG except the chart for ZQF and the one for ZQG', plan: ['ZQD', 'ZQF', 'ZQG'], charted: ['ZQD'], out: ['ZQF', 'ZQG'], line: 'Left out ZQF and ZQG, as you asked.' },
+  { k: 'BK1', say: 'chart ZQD and ZQF except the big old ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'BK2', say: 'chart ZQD and ZQG except the big old ZQF chart', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
 ]
 const chartRef = (b, s) => b.context.charts.find(c => c.label === `Chart (${s})`).ref
 

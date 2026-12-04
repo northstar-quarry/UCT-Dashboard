@@ -246,3 +246,68 @@ describe('symbolsSetAside: the chart-named class, generated (determiner × form 
     }
   })
 })
+
+// #3802 AUDIT-2 NO-GO on ffe47bee62: (a) the determiner slot is OPEN — any lowercase word before the chart-named symbol is a modifier,
+// never the item ("except his ZQF chart", "their", "some", a made-up word); (b) a CHAIN of charts named by symbol ("the chart for ZQF
+// and the one for ZQG") sets each aside; (c) the gate's BACKSTOP: a symbol the plan writes, named anywhere in an exclusion's clause and
+// not set aside, is ASKED — whatever the reader made of the words. The must-not sets (plan does not write it; no plan) ask nothing.
+const seeded = (n) => { let s = 3802; return Array.from({ length: n }, () => Array.from({ length: 6 }, () => 'bcdfghjklmpqrstvwxz'[(s = (s * 1103515245 + 12345) % 2147483648) % 19]).join('')) }
+const OPEN = ['his', 'her', 'its', 'their', 'some', 'each', ...seeded(3)]
+const OPENED = OPEN.flatMap(d => FORMS.flatMap(f => NOUNS.flatMap(n => CUES.map(c => `chart ZQD and ZQF ${c} ${d} ${f(n)}`))))
+describe('symbolsSetAside: the determiner slot is open (any lowercase word), generated', () => {
+  it(`${OPENED.length} phrasings on a plan that writes ZQF: ZQF is set aside and the gate drops it, no question`, () => {
+    const bad = OPENED.filter(t => {
+      const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t])
+      return !symbolsSetAside(t, ['ZQD', 'ZQF']).has('ZQF') || sx.unread.length || sx.dropped.join() !== 'ZQF'
+    })
+    expect(bad).toEqual([])
+  })
+  it(`the same ${OPENED.length} phrasings on a plan that does NOT write ZQF, and without a plan: nothing set aside, no question`, () => {
+    const bad = OPENED.filter(t => {
+      const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t])
+      return symbolsSetAside(t, ['ZQD', 'ZQG']).has('ZQF') || sx.unread.length || sx.dropped.length || aside(t).includes('ZQF')
+    })
+    expect(bad).toEqual([])
+  })
+})
+const G_FORMS = FORMS.map(f => (n) => f(n).replace('ZQF', 'ZQG'))
+const LINKS = [' and ', ' or ', ', and ', ', ']
+const CHAINS = FORMS.flatMap((f, i) => LINKS.map((l, j) => `chart ZQD, ZQF and ZQG except the ${f(NOUNS[i % 5])}${l}the ${G_FORMS[(i + j) % 6](NOUNS[(i + j + 1) % 5])}`))
+describe('symbolsSetAside: a chain of charts named by symbol sets each aside', () => {
+  it('AUDIT-2: "chart ZQD, ZQF and ZQG except the chart for ZQF and the one for ZQG" sets ZQF and ZQG aside; the gate drops both', () => {
+    const t = 'chart ZQD, ZQF and ZQG except the chart for ZQF and the one for ZQG'
+    expect([...symbolsSetAside(t, ['ZQD', 'ZQF', 'ZQG'])].sort()).toEqual(['ZQF', 'ZQG'])
+    const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped.sort()).toEqual(['ZQF', 'ZQG'])
+  })
+  it(`${CHAINS.length} generated chains (form × link): both set aside, ZQD never`, () => {
+    const bad = CHAINS.filter(t => { const s = symbolsSetAside(t, ['ZQD', 'ZQF', 'ZQG']); return !s.has('ZQF') || !s.has('ZQG') || s.has('ZQD') })
+    expect(bad).toEqual([])
+  })
+  it('the chains on a plan that writes neither, and without a plan: nothing set aside, no question', () => {
+    const bad = CHAINS.filter(t => { const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQA']), [t]); return sx.unread.length || sx.dropped.length || aside(t).some(s => /^ZQ[FG]$/.test(s)) })
+    expect(bad).toEqual([])
+  })
+})
+describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exclusion\'s clause and not set aside, is asked', () => {
+  // phrasings the reader deliberately does not read (two modifiers, a word between the cue and the chart)
+  const MISSED = ['chart ZQD and ZQF except the big old ZQF chart', 'chart ZQD and ZQF except for now the ZQF chart', 'chart ZQD and ZQF but not really the ZQF one', 'chart ZQD and ZQF except keep ZQF']
+  it.each(MISSED)('%j: ZQF is asked, nothing written', (t) => {
+    expect(symbolsSetAside(t, ['ZQD', 'ZQF']).has('ZQF')).toBe(false)
+    const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t])
+    expect(sx.unread).toEqual(['ZQF']); expect(sx.dropped).toEqual([])
+  })
+  it.each(MISSED)('%j on a plan that does not write ZQF: no question', (t) => {
+    const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
+  })
+  it('the clause ends at a comma that starts a new clause: "neither ZQD nor ZQF, chart NOR and ZQA" asks nothing', () => {
+    for (const t of ['neither ZQD nor ZQF, chart NOR and ZQA', 'chart ZQD and ZQG but not zqg, keep the chart for ZQD']) {
+      expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), [t]).unread, t).toEqual([])
+    }
+  })
+  it('the resolved-reference gate asks too', () => {
+    const sx = excludedFromResolved(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the big old ZQF chart'], () => true)
+    expect(sx.unread).toEqual(['ZQF'])
+  })
+})
