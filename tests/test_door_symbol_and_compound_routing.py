@@ -4,22 +4,27 @@ CLASS A -- A REUSABLE INDICATOR JUDGED BY THE CHART IT IS OPENED ON. The formula
 (its instructions carry `CHART_SYMBOL_RULE`). The two script lanes are ("The member's chart shows SPY"), and only the
 JavaScript lane's contract said a program is for every chart: the Pine lane read the symbol with no rule, and the door
 hands the member the Pine lane's own decline (`said_why`). Held here:
-  * every lane that is told the chart's symbol is told, in the same sentence, what it is for (`chart_symbol_line`);
-  * a script lane's decline whose reason names THE CHART'S OWN SYMBOL is asked again with the symbol left out, and a
-    build ships with the door's sentence about what the symbol may lack (`built_for_every_chart`);
-  * CONTROLS: a request about this symbol alone, and a decline about the request's own logic, are left as they were.
+  * every lane that is told the chart's symbol is told, in the same sentence, that the indicator is reused on any chart
+    and is built anyway where this symbol lacks the data, and that a request about THIS symbol's own missing data is
+    declined (`chart_symbol_line`);
+  * the door adds no call of its own: a lane's answer is the answer (review of #3841: a retry keyed on the decline's
+    words fired both ways and could run past the turn's ceiling, so there is none).
 
 CLASS B -- A COMPOUND ASK SENT TO A BUILT-IN THAT LACKS THE PARTS. #3798 read part words from a closed list. Held here:
-  * the turn's own understanding (the planner's terms: a function, a moving average, ANOTHER named indicator) is read
-    against what the built-in draws, so a compound ask in other words is the member's own build (`terms_beyond_built_in`);
+  * the planner's terms are compared BY TERM ID with what the built-in computes (`built_in_own_terms`: the terms its
+    own words name, its native formula's, every moving-average kind where it averages), so a second study or a
+    computation it lacks is the member's own build, and a member's words for the built-in's own maths never are;
   * the one-tap offer of a lifted house term's built-in (Mansfield RS) is for a request it covers whole;
-  * CONTROLS: every built-in's bare name, its aliases, a verb and a placement keep the offer.
+  * CONTROLS: every built-in's bare name and aliases, with a verb, a placement, a timeframe, its numbers or the average
+    it uses, keep the built-in.
 
 No paid calls: every model call is a scripted stub. Test texts are paraphrased.
 """
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -31,34 +36,22 @@ from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
     _B, conv, emits, empty_view, env, model,
 )
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
-from tests.test_ai_edit_script_indicators import RANGE_JS, ZIGZAG, lane  # noqa: F401 -- `lane` is a fixture by name
+from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 -- `lane` is a fixture by name
 
+ROOT = Path(__file__).resolve().parents[1]
 SPY = {"sym": "SPY", "tf": "D"}
 DAILY = {"sym": "CRWD", "tf": "D"}
 ACCEPTS_PINE = ["note.by", "offer", "script"]
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
 OFFERS = ["note.by", "offer"]
 FORMULA_DECLINES = env(0, [], disposition="unsupported", reply="A formula here cannot hold that.")
-FUND_DECLINE = "SPY is an exchange traded fund and reports no earnings, so this cannot be built on this chart."
-LOGIC_DECLINE = "Order book depth is not something any UCT script can read."
+FUND_DECLINE = "SPY is an exchange traded fund and reports no earnings, so its earnings cannot be plotted."
 ASK = "a line of quarterly eps growth, year over year, in its own pane"
 
 
 def js_writes(source=RANGE_JS, reply="Draws the bar's range as a percent of its close.", name="EPS growth"):
     answer = {"disposition": "script", "name": name, "source": source, "reply": reply, "not_built": []}
     return _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
-              usage=_B(input_tokens=900, output_tokens=400))
-
-
-def js_declines(reply):
-    answer = {"disposition": "unsupported", "reply": reply, "not_built": []}
-    return _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
-              usage=_B(input_tokens=900, output_tokens=100))
-
-
-def pine_writes(pine=ZIGZAG, reply="Draws a 5% zigzag.", name="ZigZag 5%"):
-    answer = {"disposition": "script", "reply": reply, "name": name, "pine": pine}
-    return _B(content=[_B(type="tool_use", id="tu_s", name=sc.TOOL_NAME, input=answer)], stop_reason="tool_use",
               usage=_B(input_tokens=900, output_tokens=400))
 
 
@@ -73,7 +66,11 @@ def lane_calls(client, tool):
 
 
 def first_text(call):
-    return json.dumps(call["messages"][0]["content"])
+    """The first message's text, whole (a string, or the text of its blocks)."""
+    content = call["messages"][0]["content"]
+    if isinstance(content, str):
+        return content
+    return " ".join(b.get("text", "") for b in content if isinstance(b, dict))
 
 
 # ══ CLASS A ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -82,7 +79,12 @@ def test_THE_FINDING_every_lane_told_the_charts_symbol_is_told_what_it_is_for():
     for text in (sc._request_text(ASK, SPY), sjs._request_text(ASK, SPY)):
         assert "The member's chart shows SPY on the D timeframe." in text
         assert dc.CHART_SYMBOL_LINE in text                                   # the rule rides WITH the symbol
-    assert "never decline it because of this symbol" in dc.CHART_SYMBOL_LINE
+
+
+def test_the_rule_builds_where_the_symbol_lacks_data_and_declines_this_symbols_own_missing_data():
+    line = dc.CHART_SYMBOL_LINE
+    assert "saved and reused on any chart" in line and "build it anyway and say in `reply` what this symbol lacks" in line
+    assert "Only when the member asks about THIS symbol's own data and it does not exist" in line and "decline" in line
 
 
 def test_CONTROL_a_chart_with_no_symbol_is_told_nothing_about_one():
@@ -91,67 +93,22 @@ def test_CONTROL_a_chart_with_no_symbol_is_told_nothing_about_one():
         assert "chart shows" not in text and dc.CHART_SYMBOL_LINE not in text
 
 
-@pytest.mark.parametrize("reason, chart", [
-    (FUND_DECLINE, SPY),
-    ("BTCUSD is a coin and files no financial statements.", {"sym": "CRYPTO:BTCUSD", "tf": "D"}),
-    ("SPX is an index: no company filings stand behind it.", {"sym": "^SPX", "tf": "W"}),
-    ("This symbol has no short interest report.", SPY),
-])
-def test_a_decline_about_the_charts_own_symbol_is_read_as_one(reason, chart):
-    declined = {"ok": False, "gate": sjs.DECLINED_GATE, "reason": reason}
-    assert dc.declined_for_the_chart(declined, ASK, chart) == dc._chart_ticker(chart)
-
-
-@pytest.mark.parametrize("result, words", [
-    ({"ok": False, "gate": sjs.DECLINED_GATE, "reason": LOGIC_DECLINE}, ASK),             # about the logic
-    ({"ok": False, "gate": sc.DECLINED_GATE, "reason": FUND_DECLINE}, "SPY's own eps growth line"),   # this symbol
-    ({"ok": False, "gate": sc.DECLINED_GATE, "reason": FUND_DECLINE}, "eps growth, for this chart only"),
-    ({"ok": False, "gate": "script:rounds", "reason": FUND_DECLINE}, ASK),               # not a decline
-    ({"ok": True, "reply": FUND_DECLINE}, ASK),                                           # a build
-])
-def test_CONTROL_what_is_never_read_as_a_decline_about_the_charts_symbol(result, words):
-    assert dc.declined_for_the_chart(result, words, SPY) is None
-
-
-def test_THE_RAIL_a_js_decline_for_the_charts_symbol_is_asked_again_without_it_and_built(conv, clean_env, model, lane):
-    client = model([emits(FORMULA_DECLINES), js_declines(FUND_DECLINE), js_writes()])
+def test_THE_RAIL_the_javascript_lane_builds_in_one_call_told_the_rule(conv, clean_env, model, lane):
+    client = model([emits(FORMULA_DECLINES), js_writes()])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True, accepts=ACCEPTS_JS)
     js = lane_calls(client, sjs.TOOL_NAME)
-    assert len(js) == 2 and r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("reason"))
-    assert "chart shows SPY" in first_text(js[0]) and "chart shows" not in first_text(js[1])
-    assert r["reply"].endswith(dc.CHART_SYMBOL_BUILT.format(sym="SPY")), r["reply"]
-    assert dc.CHART_SYMBOL_RETRY in str((r.get("usage") or {}).get("mended") or "")
+    assert len(js) == 1 and r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("reason"))
+    assert dc.CHART_SYMBOL_LINE in first_text(js[0])
 
 
-def test_THE_RAIL_a_pine_decline_for_the_charts_symbol_is_asked_again_without_it_and_built(conv, clean_env, model, lane):
-    client = model([emits(FORMULA_DECLINES), pine_declines(FUND_DECLINE), pine_writes()])
-    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True, accepts=ACCEPTS_PINE)
-    pine = lane_calls(client, sc.TOOL_NAME)
-    assert len(pine) == 2 and r["ok"] is True and r["turn"] == "script", (r.get("gate"), r.get("reason"))
-    assert "chart shows SPY" in first_text(pine[0]) and "chart shows" not in first_text(pine[1])
-    assert dc.CHART_SYMBOL_BUILT.format(sym="SPY") in r["reply"]
-
-
-def test_CONTROL_a_decline_about_the_logic_is_asked_once(conv, clean_env, model, lane):
-    client = model([emits(FORMULA_DECLINES), pine_declines(LOGIC_DECLINE)])
-    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True, accepts=ACCEPTS_PINE)
-    assert len(lane_calls(client, sc.TOOL_NAME)) == 1 and r["ok"] is False
-    assert LOGIC_DECLINE in json.dumps(r) and dc.CHART_SYMBOL_BUILT.format(sym="SPY") not in json.dumps(r)
-
-
-def test_CONTROL_a_request_about_this_symbol_alone_is_judged_on_it(conv, clean_env, model, lane):
+def test_THE_RAIL_a_pine_decline_is_the_answer_with_no_extra_call(conv, clean_env, model, lane):
     client = model([emits(FORMULA_DECLINES), pine_declines(FUND_DECLINE)])
-    r = conv.converse("SPY's own quarterly eps growth line", user_id="u1", view=empty_view(0), chart=SPY, admin=True,
+    r = conv.converse("plot the quarterly earnings of SPY", user_id="u1", view=empty_view(0), chart=SPY, admin=True,
                       accepts=ACCEPTS_PINE)
-    assert len(lane_calls(client, sc.TOOL_NAME)) == 1 and r["ok"] is False and FUND_DECLINE in json.dumps(r)
-
-
-def test_a_second_decline_with_no_symbol_to_blame_is_the_one_said(conv, clean_env, model, lane):
-    client = model([emits(FORMULA_DECLINES), pine_declines(FUND_DECLINE), pine_declines(LOGIC_DECLINE)])
-    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True, accepts=ACCEPTS_PINE)
-    said = json.dumps(r)
-    assert len(lane_calls(client, sc.TOOL_NAME)) == 2 and r["ok"] is False
-    assert LOGIC_DECLINE in said and FUND_DECLINE not in said
+    pine = lane_calls(client, sc.TOOL_NAME)
+    assert len(client.calls) == 2 and len(pine) == 1 and r["ok"] is False and FUND_DECLINE in json.dumps(r)
+    assert dc.CHART_SYMBOL_LINE in first_text(pine[0])
+    assert not hasattr(dc, "built_for_every_chart") and not hasattr(dc, "CHART_SYMBOL_BUILT")
 
 
 # ══ CLASS B ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -164,6 +121,10 @@ COMPOUND_IN_OTHER_WORDS = [
     "RS phases and mark each phase change",
     "add the dollar volume and the obv",
     "atr bands with the rsi",
+    "rs phases and the rsi",
+    "atr bands and the vwap",
+    "atr bands and keltner channels",
+    "uct rs line and the rs rating",
 ]
 
 
@@ -171,29 +132,52 @@ COMPOUND_IN_OTHER_WORDS = [
 def test_THE_FINDING_a_compound_ask_the_part_words_missed_is_the_members_own_build(words):
     u = dc.understand_turn(words, DAILY)
     entry = ni.entry(u["held"][0])
-    # (the class: #3798's word readers alone kept the bare built-in for every one of these)
-    assert not dc.customises_beyond_built_in(words, entry) and not dc.asks_more_than_built_in(words, entry)
     assert u.get("built_in") is None and u.get("customised_built_in") == entry["id"], u
 
 
-def test_the_term_reader_reads_only_computations_and_other_indicators_against_the_built_ins_own_words():
-    atr, rs = ni.entry("builtin_atr_bands"), ni.entry("builtin_uct_relative_strength")
-    term = lambda section, name, wrote: {"section": section, "name": name, "matched_as": wrote}   # noqa: E731
+def term(section, name, wrote):
+    return {"section": section, "name": name, "matched_as": wrote}
+
+
+def test_the_term_reader_compares_term_ids_never_the_members_words():
+    atr, rs, hv, phases = (ni.entry(i) for i in ("builtin_atr_bands", "builtin_uct_relative_strength",
+                                                  "builtin_historical_volatility", "rs_phases"))
     assert dc.terms_beyond_built_in([term("functions", "macd", "macd")], atr)
+    assert dc.terms_beyond_built_in([term("functions", "kcUpper", "keltner channels")], atr)
     assert dc.terms_beyond_built_in([term(ni.SECTION, "on_balance_volume", "obv")], atr)        # a second study
+    assert dc.terms_beyond_built_in([term("functions", "rsi", "rsi")], phases)
     assert not dc.terms_beyond_built_in([term(ni.SECTION, "builtin_atr_bands", "atr bands")], atr)   # itself
-    assert not dc.terms_beyond_built_in([term("functions", "atr", "ATR")], atr)                 # its own name's word
-    assert not dc.terms_beyond_built_in([term("generic_phrases", "moving_average", "moving average")], rs)  # its own MA
+    assert not dc.terms_beyond_built_in([term("functions", "atr", "average true range")], atr)  # its own maths, any words
+    assert not dc.terms_beyond_built_in([term(ni.SECTION, "true_range", "true range")], atr)    # its own component
+    assert not dc.terms_beyond_built_in([term("functions", "stdev", "standard deviation")], hv)
+    assert not dc.terms_beyond_built_in([term("generic_phrases", "moving_average", "moving average")], rs)
+    assert not dc.terms_beyond_built_in([term("functions", "ema", "ema")], atr)   # which average: never a study here
     assert not dc.terms_beyond_built_in([term("series", "close", "close"), term("scalars", "price", "price"),
                                          term("clock", "year", "year")], atr)               # settings and placements
+
+
+def test_the_own_terms_are_derived_from_the_vocabulary_and_the_native_registry():
+    kinds = dc.moving_average_kinds()
+    assert {"sma", "ema", "wma", "rma", "moving_average"} <= kinds and "atr" not in kinds and "stdev" not in kinds
+    assert kinds <= dc.built_in_own_terms(ni.entry("builtin_ma_envelope"))           # a maType input: every kind
+    assert not kinds & dc.built_in_own_terms(ni.entry("builtin_dollar_volume"))     # no average at all
+    # every native definition that declares a moving-average type input is in MA_TYPE_INDICATORS, and nothing else
+    source = (ROOT / "app/src/components/chart/engine/nativeRegistry.js").read_text(encoding="utf-8")
+    starts = [(m.start(), m.group(1) or m.group(2))
+              for m in re.finditer(r"nativeDef\('([A-Za-z0-9]+)'|\n  id: '([A-Za-z0-9]+)'", source)]
+    declares = set()
+    for i, (at, ind) in enumerate(starts):
+        block = source[at:starts[i + 1][0] if i + 1 < len(starts) else len(source)]
+        if "key: 'maType'" in block or "'maType'" in block:
+            declares.add(ind)
+    built_ins = {ni.built_in(e)["indicator"] for e in ni.built_ins()}
+    assert declares & built_ins == set(dc.MA_TYPE_INDICATORS), sorted(declares & built_ins)
 
 
 MANSFIELD_COMPOUND = [
     "Mansfield relative strength with a signal line",
     "mansfield relative strength and alert me when it crosses zero",
-    "mansfield relative strength plus a 10 week ema of it",
     "mansfield relative strength, green above zero and red below",
-    # (only the turn's own understanding reads these: no part word is in them)
     "mansfield relative strength and the macd",
     "mansfield relative strength and its rate of change",
 ]
@@ -206,8 +190,11 @@ def test_THE_FINDING_a_house_terms_built_in_is_offered_only_for_the_whole_reques
     assert not dc.door_answers_by_name(words, DAILY, frozenset({"rsMansfield"}))
 
 
-@pytest.mark.parametrize("words", ["Add the Mansfield Relative Strength", "plot mansfield relative strength in a pane below"])
-def test_CONTROL_the_house_terms_bare_name_and_a_placement_keep_the_offer(words):
+@pytest.mark.parametrize("words", [
+    "Add the Mansfield Relative Strength", "plot mansfield relative strength in a pane below",
+    "mansfield relative strength using simple moving average", "mansfield relative strength with a 50 day moving average",
+])
+def test_CONTROL_the_house_terms_bare_name_its_average_and_a_placement_keep_the_offer(words):
     assert dc.understand_turn(words, DAILY).get("house_built_in") is not None
     assert dc.door_answers_by_name(words, DAILY, frozenset({"rsMansfield"}))
 
@@ -223,12 +210,25 @@ def test_at_the_door_a_compound_mansfield_ask_reaches_the_model_and_the_bare_nam
     assert not client.calls and r["ok"] is True and r["offer"]["indicator"] == "rsMansfield"
 
 
+@pytest.mark.parametrize("words", [
+    "moving average envelope using an ema", "ma envelope using simple moving average",
+    "% from ma using simple moving average", "atr bands 2x average true range", "atr bands using the true range",
+    "historical volatility using the standard deviation of log returns",
+])
+def test_CONTROL_the_members_words_for_a_built_ins_own_maths_keep_it(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is not None and not u.get("customised_built_in"), u
+
+
 def test_CONTROL_every_built_ins_bare_name_aliases_verbs_and_a_placement_keep_the_built_in():
     kept_wrong = []
     for e in ni.built_ins():
         for name in [e["name"], *(e.get("aliases") or [])]:
-            for words in (name, f"add the {name}", f"show {name}", f"{name} in a lower pane"):
+            for words in (name, f"add the {name}", f"show {name}", f"{name} in a lower pane", f"{name} using an ema",
+                          f"{name} using simple moving average", f"{name} on the weekly", f"{name} 20 2"):
                 u = dc.understand_turn(words, DAILY)
                 if u.get("customised_built_in") or (u.get("refusal") is not None and u.get("built_in") is None):
+                    kept_wrong.append(words)
+                elif ni.house_term(e) and u.get("refusal") is None and u.get("house_built_in") is None:
                     kept_wrong.append(words)
     assert not kept_wrong, kept_wrong

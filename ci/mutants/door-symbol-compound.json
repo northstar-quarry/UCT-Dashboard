@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Two deterministic routing classes of the Create Indicator door (2026-12-03, sealed variety runs). Class A: every lane told the chart's symbol is told it is where the indicator is opened, not what it is for, and a script lane's decline naming the chart's own symbol is asked again without it (a request about this symbol alone, and a decline about the logic, are left as they were). Class B: the turn's own understanding (a function, a moving average, another named indicator) is read against what a built-in draws, and a lifted house term's built-in is offered only for a request it covers whole. Every rule, broken once, must turn its rail red.",
+  "about": "Two deterministic routing classes of the Create Indicator door (2026-12-03, sealed variety runs), as narrowed by the review of #3841. Class A: every lane told the chart's symbol is told, in the same sentence, that the indicator is reused on any chart, built anyway where the symbol lacks the data, and declined only when the member asks about this symbol's own missing data; the door adds no call. Class B: the planner's terms are compared BY TERM ID with what a built-in computes (its own words' terms, its native formula's, every average kind where it averages), and a lifted house term's built-in is offered only for a request it covers whole. Every rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "SC-1",
@@ -26,8 +26,8 @@
       "file": "api/services/definition_conversation.py",
       "from": "+ (f\" on the {tf} timeframe.\" if tf else \".\") + \" \" + CHART_SYMBOL_LINE",
       "to": "+ (f\" on the {tf} timeframe.\" if tf else \".\")",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_every_lane_told_the_charts_symbol",
-      "expectRed": "test_THE_FINDING_every_lane_told_the_charts_symbol"
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_the_javascript_lane_builds_in_one_call",
+      "expectRed": "test_THE_RAIL_the_javascript_lane_builds_in_one_call"
     },
     {
       "id": "SC-4",
@@ -40,111 +40,12 @@
     },
     {
       "id": "SC-5",
-      "mutant": "a decline for the chart's symbol is never asked again",
+      "mutant": "the rule no longer declines THIS symbol's own missing data",
       "file": "api/services/definition_conversation.py",
-      "from": "    if ticker is None or (cancelled is not None and cancelled.is_set()):\n        return first\n",
-      "to": "    if True:\n        return first\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_a_js_decline_for_the_charts_symbol",
-      "expectRed": "test_THE_RAIL_a_js_decline_for_the_charts_symbol"
-    },
-    {
-      "id": "SC-6",
-      "mutant": "the retry is told the symbol again",
-      "file": "api/services/definition_conversation.py",
-      "from": "    again = run({**chart, \"sym\": None})\n",
-      "to": "    again = run(chart)\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_a_pine_decline_for_the_charts_symbol",
-      "expectRed": "test_THE_RAIL_a_pine_decline_for_the_charts_symbol"
-    },
-    {
-      "id": "SC-7",
-      "mutant": "a build after the retry says nothing about the symbol",
-      "file": "api/services/definition_conversation.py",
-      "from": "        return with_chart_symbol_said(again, ticker)\n",
-      "to": "        return dict(again)\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_a_js_decline_for_the_charts_symbol",
-      "expectRed": "test_THE_RAIL_a_js_decline_for_the_charts_symbol"
-    },
-    {
-      "id": "SC-8",
-      "mutant": "a request about this symbol alone is asked again too",
-      "file": "api/services/definition_conversation.py",
-      "from": "    if ticker in words or _THIS_SYMBOL_ONLY.search(message):\n",
-      "to": "    if False:\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_a_request_about_this_symbol_alone",
-      "expectRed": "test_CONTROL_a_request_about_this_symbol_alone"
-    },
-    {
-      "id": "SC-9",
-      "mutant": "\"this chart only\" is not read",
-      "file": "api/services/definition_conversation.py",
-      "from": "    if ticker in words or _THIS_SYMBOL_ONLY.search(message):\n",
-      "to": "    if ticker in words:\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_what_is_never_read_as_a_decline",
-      "expectRed": "test_CONTROL_what_is_never_read_as_a_decline"
-    },
-    {
-      "id": "SC-10",
-      "mutant": "any decline is read as about the chart's symbol",
-      "file": "api/services/definition_conversation.py",
-      "from": "    if re.search(rf\"(?<![A-Za-z0-9]){re.escape(ticker)}(?![A-Za-z0-9])\", reason) or _THE_CHARTS_SYMBOL.search(reason):\n",
-      "to": "    if True:\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_a_decline_about_the_logic_is_asked_once",
-      "expectRed": "test_CONTROL_a_decline_about_the_logic_is_asked_once"
-    },
-    {
-      "id": "SC-11",
-      "mutant": "\"this symbol\" in a decline is not read",
-      "file": "api/services/definition_conversation.py",
-      "from": "reason) or _THE_CHARTS_SYMBOL.search(reason):\n",
-      "to": "reason):\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_a_decline_about_the_charts_own_symbol_is_read_as_one",
-      "expectRed": "test_a_decline_about_the_charts_own_symbol_is_read_as_one"
-    },
-    {
-      "id": "SC-12",
-      "mutant": "a crypto or index chart's ticker keeps its prefix",
-      "file": "api/services/definition_conversation.py",
-      "from": "    letters = sym.strip().split(\":\")[-1].lstrip(\"^$\").upper()\n",
-      "to": "    letters = sym.strip().upper()\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_a_decline_about_the_charts_own_symbol_is_read_as_one",
-      "expectRed": "test_a_decline_about_the_charts_own_symbol_is_read_as_one"
-    },
-    {
-      "id": "SC-13",
-      "mutant": "a second decline is replaced by the first",
-      "file": "api/services/definition_conversation.py",
-      "from": "    return dict(again) if isinstance(again, Mapping) and again.get(\"gate\") in SCRIPT_DECLINED_GATES else first\n",
-      "to": "    return first\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_a_second_decline_with_no_symbol_to_blame",
-      "expectRed": "test_a_second_decline_with_no_symbol_to_blame"
-    },
-    {
-      "id": "SC-14",
-      "mutant": "a build or a non-decline gate is read as a decline",
-      "file": "api/services/definition_conversation.py",
-      "from": "    if not isinstance(result, Mapping) or result.get(\"ok\") or result.get(\"gate\") not in SCRIPT_DECLINED_GATES:\n",
-      "to": "    if not isinstance(result, Mapping):\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_what_is_never_read_as_a_decline",
-      "expectRed": "test_CONTROL_what_is_never_read_as_a_decline"
-    },
-    {
-      "id": "SC-15",
-      "mutant": "the JavaScript lane is never asked again",
-      "file": "api/services/definition_conversation.py",
-      "from": "        fresh = refused_js is None and js_prior is None ",
-      "to": "        fresh = False ",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_a_js_decline_for_the_charts_symbol",
-      "expectRed": "test_THE_RAIL_a_js_decline_for_the_charts_symbol"
-    },
-    {
-      "id": "SC-16",
-      "mutant": "the Pine lane is never asked again",
-      "file": "api/services/definition_conversation.py",
-      "from": "        fresh = refused is None and pine_prior is None\n",
-      "to": "        fresh = False\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_a_pine_decline_for_the_charts_symbol",
-      "expectRed": "test_THE_RAIL_a_pine_decline_for_the_charts_symbol"
+      "from": "symbol lacks. Only when the member asks about THIS symbol's own data and it does not exist for \"\n                     \"this symbol (\\\"plot this ETF's earnings\\\") decline, and say so.\")",
+      "to": "symbol lacks.\")",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_rule_builds_where_the_symbol_lacks_data",
+      "expectRed": "test_the_rule_builds_where_the_symbol_lacks_data"
     },
     {
       "id": "CB-1",
@@ -168,46 +69,46 @@
       "id": "CB-3",
       "mutant": "another named indicator beside the built-in is not read",
       "file": "api/services/definition_conversation.py",
-      "from": "        if t.get(\"section\") == named_indicators.SECTION and t.get(\"name\") != own_id:\n            return True\n",
-      "to": "",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_reads_only_computations",
-      "expectRed": "test_the_term_reader_reads_only_computations"
+      "from": "            if name not in own:\n                return True\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
+      "expectRed": "test_the_term_reader_compares_term_ids"
     },
     {
       "id": "CB-4",
-      "mutant": "the built-in's own name is read as another indicator",
+      "mutant": "the built-in is not its own term",
       "file": "api/services/definition_conversation.py",
-      "from": "and t.get(\"name\") != own_id:\n",
-      "to": ":\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_every_built_ins_bare_name",
-      "expectRed": "test_CONTROL_every_built_ins_bare_name"
+      "from": " | set(BUILT_IN_TERMS.get(entry_id, ())) | {entry_id}\n",
+      "to": " | set(BUILT_IN_TERMS.get(entry_id, ()))\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
+      "expectRed": "test_the_term_reader_compares_term_ids"
     },
     {
       "id": "CB-5",
-      "mutant": "no computation term is read",
+      "mutant": "the native formula's terms are not read",
       "file": "api/services/definition_conversation.py",
-      "from": "        if t.get(\"section\") not in PART_TERM_SECTIONS:\n            continue\n",
-      "to": "        continue\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_reads_only_computations",
-      "expectRed": "test_the_term_reader_reads_only_computations"
+      "from": "    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ())) | {entry_id}\n",
+      "to": "    own = _term_names(words) | {entry_id}\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
+      "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
     },
     {
       "id": "CB-6",
-      "mutant": "every term is a part, settings and placements included",
+      "mutant": "a built-in that averages does not own every average kind",
       "file": "api/services/definition_conversation.py",
-      "from": "        if t.get(\"section\") not in PART_TERM_SECTIONS:\n            continue\n",
-      "to": "",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_reads_only_computations",
-      "expectRed": "test_the_term_reader_reads_only_computations"
+      "from": "        own |= moving_average_kinds()             #",
+      "to": "        pass             #",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_own_terms_are_derived",
+      "expectRed": "test_the_own_terms_are_derived"
     },
     {
       "id": "CB-7",
-      "mutant": "a computation the built-in's own words hold is a part",
+      "mutant": "a moving average kind alone is read as a second study",
       "file": "api/services/definition_conversation.py",
-      "from": "        if isinstance(wrote, str) and _beyond_built_in(wrote, parts):\n",
-      "to": "        if isinstance(wrote, str):\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_reads_only_computations",
-      "expectRed": "test_the_term_reader_reads_only_computations"
+      "from": " and name not in own and name not in moving_average_kinds():\n",
+      "to": " and name not in own:\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_every_built_ins_bare_name",
+      "expectRed": "test_CONTROL_every_built_ins_bare_name"
     },
     {
       "id": "CB-8",
@@ -215,6 +116,42 @@
       "file": "api/services/definition_conversation.py",
       "from": "                              and not asks_beyond_built_in(message, first, understanding.get(\"terms\")) else None)\n",
       "to": "                              and not asks_beyond_built_in(message, first) else None)\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
+      "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
+    },
+    {
+      "id": "CB-9",
+      "mutant": "a joined part made of the built-in's own terms is read as a new part",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)\n",
+      "to": "    return (any(_beyond_built_in(m.group(1), parts)\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_house_terms_bare_name_its_average",
+      "expectRed": "test_CONTROL_the_house_terms_bare_name_its_average"
+    },
+    {
+      "id": "CB-10",
+      "mutant": "a series, a scalar or a calendar word is read as a part",
+      "file": "api/services/definition_conversation.py",
+      "from": "        elif section in PART_TERM_SECTIONS and name not in own",
+      "to": "        elif name not in own",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
+      "expectRed": "test_the_term_reader_compares_term_ids"
+    },
+    {
+      "id": "CB-11",
+      "mutant": "the moving-average-type registry drifts from the native definitions",
+      "file": "api/services/definition_conversation.py",
+      "from": "MA_TYPE_INDICATORS = frozenset({\"envelope\", \"percentFromMa\", \"rsLine\"})",
+      "to": "MA_TYPE_INDICATORS = frozenset({\"percentFromMa\", \"rsLine\"})",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_own_terms_are_derived",
+      "expectRed": "test_the_own_terms_are_derived"
+    },
+    {
+      "id": "CB-12",
+      "mutant": "a part that names no term is read as the built-in's own",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return bool(names) and names <= built_in_own_terms(entry)\n",
+      "to": "    return names <= built_in_own_terms(entry)\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
       "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
     }

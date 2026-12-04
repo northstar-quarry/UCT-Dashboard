@@ -1398,11 +1398,13 @@ CHART_SYMBOL_RULE = (
 #: Pine lane read "the chart shows SPY" with no such rule and declined a reusable indicator for the fund's missing
 #: earnings, and `_with_script_lane` hands the member the Pine lane's own decline (`said_why`). Now the ONE sentence that
 #: names the symbol (`chart_symbol_line`) says, in the same breath, that it is where the indicator is opened, not what it
-#: is for, so no lane can be told the symbol without it.
-CHART_SYMBOL_LINE = ("That is only where the indicator is opened now: it is saved and reused on any chart, so never "
-                     "decline it because of this symbol (an ETF, a fund, an index or a coin has no earnings or company "
-                     "filings, and a symbol may lack some data). Build it from its logic and say in `reply` what this "
-                     "symbol lacks. Judge it on this symbol only when the member asks for this symbol alone.")
+#: is for, so no lane can be told the symbol without it. ⛔ A request about THIS symbol's own data ("plot the earnings
+#: of this ETF") is still judged on it: what does not exist for this symbol is said, never built to draw nothing.
+CHART_SYMBOL_LINE = ("That is only where the indicator is opened now: an indicator is saved and reused on any chart. If "
+                     "this symbol lacks the data the indicator reads (an ETF, a fund, an index or a coin has no earnings "
+                     "or company filings; a symbol may lack some data), build it anyway and say in `reply` what this "
+                     "symbol lacks. Only when the member asks about THIS symbol's own data and it does not exist for "
+                     "this symbol (\"plot this ETF's earnings\") decline, and say so.")
 
 
 def chart_symbol_line(chart: Any) -> str:
@@ -8645,7 +8647,10 @@ def asks_more_than_built_in(message: Any, entry: Any) -> bool:
     if not isinstance(message, str):
         return False
     parts = _built_in_parts(entry)
-    return (any(_beyond_built_in(m.group(1), parts) for m in _COMPOUND_PART.finditer(message))
+    # ((2026-12-03, class B) a part whose terms are all the built-in's own, "with a 50 day moving average" on an RS line
+    # that has its moving average, is the built-in's: `part_is_own`)
+    return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)
+                for m in _COMPOUND_PART.finditer(message))
             or _numbers_beyond_built_in(message, entry))
 
 
@@ -8661,30 +8666,97 @@ def customises_beyond_built_in(message: Any, entry: Any) -> bool:
 
 
 #: ⭐⭐ (2026-12-03, sealed variety runs, class B) WHAT THE TURN'S OWN UNDERSTANDING ASKS FOR, READ AGAINST WHAT THE
-#: BUILT-IN DRAWS. The part words above are a closed list, and a compound ask in other words ("... and alert me when it
-#: crosses its 21 ema", "... plus a zero-line colour change") kept the bare built-in. The planner already read every
-#: computation the request names, as terms of the formula vocabulary (`ema`, `crossOver`, `change`, a moving average):
-#: each one the built-in's own words do not hold (`_beyond_built_in`) is a part it does not draw, so the request is the
-#: member's own build. Only these sections compute something; a series ("of the close"), a scalar ("on price") or a
-#: calendar word is a setting or a placement, never a part. ANOTHER named indicator beside it ("ATR Bands and OBV") is a
-#: second study the built-in never draws.
+#: BUILT-IN COMPUTES, BY TERM ID. The part words above are a closed list, and a compound ask in other words ("ATR Bands and
+#: the MACD", "RS Phases and the RSI", "Dollar Volume and its rate of change") kept the bare built-in. The planner already
+#: read every computation the request names as a term of the formula vocabulary, by its canonical NAME (`atr`, `stdev`,
+#: `rsi`, `vwap`, `true_range`, ...). Each one that is not among the built-in's OWN term ids (`built_in_own_terms`) is a
+#: part it does not draw, so the request is the member's own build. ⛔ Names, never the member's wording: "ATR Bands
+#: using the average true range" is `atr`, ATR Bands' own (review of #3841: reading `matched_as` flipped such requests).
+#: Only these sections compute something; a series ("of the close"), a scalar ("on price"), a timeframe or a calendar
+#: word is a setting or a placement, never a part. ANOTHER named indicator beside it ("ATR Bands and Keltner Channels",
+#: "the UCT RS line and the RS Rating") is a second study, unless it is one of the built-in's own components
+#: (`true_range` of ATR Bands). ⛔ A MOVING AVERAGE KIND ALONE IS NEVER A PART HERE: which average a built-in smooths with
+#: is a choice of how it is computed ("% From MA using a simple moving average"), never a second study; an average JOINED
+#: as a part ("and its 20 day EMA") is the part reader's, which holds it to the built-in's own terms (`part_is_own`).
 PART_TERM_SECTIONS = frozenset({"functions", GENERIC_SECTION})
+#: The formula terms of each built-in that its own words (name, aliases, `what`) do not say, by entry id: its computation
+#: as its native definition (`nativeRegistry.js`) computes it. Term ids of the formula vocabulary, never member words.
+BUILT_IN_TERMS: Mapping[str, Tuple[str, ...]] = {
+    "builtin_atr_bands": ("atr", "true_range", "rma"),
+    "builtin_historical_volatility": ("stdev",),
+    "builtin_bollinger_percent_b": ("bbUpper", "sma", "stdev"),
+    "builtin_bull_bear_power": ("ema",),
+    "builtin_chaikin_oscillator": ("ema", "accumulation_distribution_line"),
+    "mansfield_relative_strength": ("sma",),
+    "builtin_uct_relative_strength": ("ema", "sma"),
+    "builtin_uct_rs_vs_21_ema": ("ema",),
+    "builtin_uct_rs_exit_warnings": ("ema",),
+    "rs_phases": ("ema", "sma"),
+    "session_vwap_bands": ("vwap", "stdev"),
+}
+#: The native indicators whose definition declares a moving-average TYPE input (`maType`): every kind is their own.
+#: Held equal to the native registry by `tests/test_door_symbol_and_compound_routing.py`.
+MA_TYPE_INDICATORS = frozenset({"envelope", "percentFromMa", "rsLine"})
+
+
+@functools.lru_cache(maxsize=1)
+def moving_average_kinds() -> frozenset:
+    """Every term id the chart vocabulary spells "... moving average" (`sma`, `ema`, `wma`, `hma`, `rma`, the generic
+    phrase): derived from the lexicon, never listed here."""
+    out = set()
+    for words, rows in CHART_LEXICON["index"].items():
+        if tuple(words[-2:]) != ("mov", "averag"):
+            continue
+        for row in rows if isinstance(rows, list) else [rows]:
+            if isinstance(row, Mapping) and row.get("section") in PART_TERM_SECTIONS and row.get("key"):
+                out.add(row["key"])
+    return frozenset(out)
+
+
+def _term_names(text: str) -> set:
+    """The canonical term names the planner reads in some words."""
+    found = dc.plan(text, dc.INDICATOR_KIND, lexicon=CHART_LEXICON) if text.strip() else {}
+    return {t["name"] for t in found.get("terms") or [] if isinstance(t, Mapping) and isinstance(t.get("name"), str)}
+
+
+@functools.lru_cache(maxsize=64)
+def _own_terms_of(entry_id: str) -> frozenset:
+    e = named_indicators.entry(entry_id) or {}
+    b = named_indicators.built_in(e) or {}
+    setting = named_indicators.built_in_setting(e) or {}
+    words = " . ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), b.get("name"), b.get("what"),
+                                        setting.get("label")) if x)
+    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ())) | {entry_id}
+    if b.get("indicator") in MA_TYPE_INDICATORS or own & moving_average_kinds():
+        own |= moving_average_kinds()             # a built-in that averages may average any way the member names
+    return frozenset(own)
+
+
+def built_in_own_terms(entry: Any) -> frozenset:
+    """The term ids a built-in computes or draws: the terms its own words name, its native formula's (`BUILT_IN_TERMS`),
+    every moving-average kind where it averages (`MA_TYPE_INDICATORS`, or an average among them), and itself."""
+    entry_id = entry.get("id") if isinstance(entry, Mapping) else None
+    return _own_terms_of(entry_id) if isinstance(entry_id, str) else frozenset()
+
+
+def part_is_own(words: Any, entry: Any) -> bool:
+    """Do the words of a joined part name only terms the built-in computes itself? (False when they name no term.)"""
+    names = _term_names(words) if isinstance(words, str) else set()
+    return bool(names) and names <= built_in_own_terms(entry)
 
 
 def terms_beyond_built_in(terms: Any, entry: Any) -> bool:
     """Does any computation the planner read in the request (`PART_TERM_SECTIONS`, or another named indicator) lie
-    beyond what the built-in draws?"""
-    parts = _built_in_parts(entry)
-    own_id = entry.get("id") if isinstance(entry, Mapping) else None
+    beyond what the built-in computes, compared by TERM ID (`built_in_own_terms`)?"""
+    own = built_in_own_terms(entry)
     for t in terms or ():
-        if not isinstance(t, Mapping):
+        if not isinstance(t, Mapping) or not isinstance(t.get("name"), str):
             continue
-        if t.get("section") == named_indicators.SECTION and t.get("name") != own_id:
-            return True
-        if t.get("section") not in PART_TERM_SECTIONS:
-            continue
-        wrote = t.get("matched_as") if isinstance(t.get("matched_as"), str) else t.get("name")
-        if isinstance(wrote, str) and _beyond_built_in(wrote, parts):
+        name, section = t["name"], t.get("section")
+        if section == named_indicators.SECTION:
+            if name not in own:
+                return True
+        elif section in PART_TERM_SECTIONS and name not in own and name not in moving_average_kinds():
             return True
     return False
 
@@ -13443,79 +13515,6 @@ def _script_lane_closed() -> Dict[str, Any]:
     return {"ok": False, "gate": CARRIED_CLOSED_GATE, "reason": CARRIED_CLOSED_REASON}
 
 
-#: ⭐⭐ (2026-12-03, sealed variety runs, class A) A SCRIPT LANE'S DECLINE THAT IS ABOUT THE CHART'S SYMBOL IS ASKED AGAIN
-#: WITHOUT IT. The formula lane is never told the chart's symbol, so it can only judge a request by its logic. The two
-#: script lanes are told it, and a decline of theirs whose reason names THE CHART'S OWN SYMBOL ("SPY is an ETF and has no
-#: earnings") judged a reusable indicator by where it happens to be opened. Such a decline is not the answer: the same
-#: lane is asked once more with the symbol left out (it then judges the logic, as the formula lane does), and a build is
-#: shipped with the door's own sentence saying what the symbol may lack (`CHART_SYMBOL_BUILT`). ⛔ The reason is read only
-#: for the chart's own ticker (or "this symbol"): a decline about the request's own logic or data is left as it was. ⛔ A
-#: request about this symbol alone (its words name the chart's ticker, or "this chart only") is judged on it, as asked.
-SCRIPT_DECLINED_GATES = frozenset({"script:unsupported", "unsupported:js-declined"})
-CHART_SYMBOL_RETRY = "chart-symbol-retry"
-CHART_SYMBOL_BUILT = ("This indicator works on any chart and is saved that way; on {sym} it draws only what {sym}'s own "
-                      "data holds.")
-_THIS_SYMBOL_ONLY = re.compile(
-    r"\bonly\s+(?:for|on|in)\s+(?:this|the\s+current)\s+(?:chart|symbol|ticker|stock|etf|fund|coin)\b"
-    r"|\b(?:this|the\s+current)\s+(?:chart|symbol|ticker|stock|etf|fund|coin)\s+only\b", re.I)
-_THE_CHARTS_SYMBOL = re.compile(r"\b(?:this|the)\s+chart(?:'|’)?s\s+(?:own\s+|current\s+)?symbol\b|\bthis\s+symbol\b",
-                                re.I)
-
-
-def _chart_ticker(chart: Any) -> Optional[str]:
-    """The chart's own ticker as its letters ("CRYPTO:BTCUSD" is BTCUSD, "^SPX" is SPX), or None."""
-    sym = chart.get("sym") if isinstance(chart, Mapping) else None
-    if not isinstance(sym, str) or not sym.strip():
-        return None
-    letters = sym.strip().split(":")[-1].lstrip("^$").upper()
-    return letters or None
-
-
-def declined_for_the_chart(result: Any, message: Any, chart: Any) -> Optional[str]:
-    """The chart's ticker when a script lane DECLINED and its reason is about the chart's own symbol, which the member's
-    words do not ask about alone; None for anything else (a build, a decline about the logic, a symbol-only request)."""
-    if not isinstance(result, Mapping) or result.get("ok") or result.get("gate") not in SCRIPT_DECLINED_GATES:
-        return None
-    ticker = _chart_ticker(chart)
-    reason = result.get("reason")
-    if ticker is None or not isinstance(reason, str) or not isinstance(message, str):
-        return None
-    words = {w.upper() for w in re.findall(r"[A-Za-z][A-Za-z0-9.\-]*", message)}
-    if ticker in words or _THIS_SYMBOL_ONLY.search(message):
-        return None                                # the member asked about this symbol: judged on it
-    if re.search(rf"(?<![A-Za-z0-9]){re.escape(ticker)}(?![A-Za-z0-9])", reason) or _THE_CHARTS_SYMBOL.search(reason):
-        return ticker
-    return None
-
-
-def with_chart_symbol_said(result: Mapping[str, Any], ticker: str) -> Dict[str, Any]:
-    """A NEW result whose reply (and envelope reply) ends with `CHART_SYMBOL_BUILT` for the chart's ticker."""
-    out = dict(result)
-    line = CHART_SYMBOL_BUILT.format(sym=ticker)
-    said = str(out.get("reply") or "").strip()
-    out["reply"] = f"{said} {line}".strip() if line not in said else said
-    if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
-        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
-    return out
-
-
-def built_for_every_chart(run: Any, message: Any, chart: Any, trace: Optional[Dict[str, Any]] = None,
-                          cancelled: Optional[threading.Event] = None) -> Dict[str, Any]:
-    """``run(chart)`` is one script-lane turn on that chart. Its answer, or (when it declined for the chart's own symbol:
-    `declined_for_the_chart`) the same lane's answer with the symbol left out of the chart it is told about."""
-    first = run(chart)
-    ticker = declined_for_the_chart(first, message, chart)
-    if ticker is None or (cancelled is not None and cancelled.is_set()):
-        return first
-    if trace is not None:                          # (`usage.mended`: the door's mends, comma-joined)
-        trace["mended"] = ",".join(x for x in (trace.get("mended"), CHART_SYMBOL_RETRY) if x)
-    again = run({**chart, "sym": None})
-    if isinstance(again, Mapping) and again.get("ok"):
-        return with_chart_symbol_said(again, ticker)
-    # (a decline about the logic, said with no symbol to blame, is the truthful one; anything else leaves the first)
-    return dict(again) if isinstance(again, Mapping) and again.get("gate") in SCRIPT_DECLINED_GATES else first
-
-
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -13567,26 +13566,19 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
 
     def script(refused=None):
         # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
-        def run(on):
-            return sc.script_turn(words, user_id=user_id, chart=on, cap_usd=cap_usd, calls=calls, revision=revision,
-                                  contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
-                                  strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
-                                  turns=turns, prior=pine_prior)
-        # ⭐⭐ (2026-12-03, class A) a new script declined for the chart's own symbol is asked again without it
-        fresh = refused is None and pine_prior is None
-        return built_for_every_chart(run, words, chart, trace, cancelled) if fresh else run(chart)
+        return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                              contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
+                              strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
+                              turns=turns, prior=pine_prior)
 
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
     from api.services import script_js_conversation as sjs
     js_open = sjs.accepts_js(accepts)
 
     def js(refused_js=None):
-        def run(on):
-            return sjs.js_turn(words, user_id=user_id, chart=on, cap_usd=cap_usd, calls=calls, revision=revision,
-                               contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                               turns=turns, prior=js_prior)
-        fresh = refused_js is None and js_prior is None                  # ⭐⭐ (2026-12-03, class A) as for Pine
-        return built_for_every_chart(run, words, chart, trace, cancelled) if fresh else run(chart)
+        return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
+                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
+                           turns=turns, prior=js_prior)
 
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
