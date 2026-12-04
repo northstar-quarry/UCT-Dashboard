@@ -17,6 +17,8 @@ import { vi, beforeEach, afterEach, test, expect } from 'vitest'
 
 // ── Heavy leaves ──
 vi.mock('../components/StockChart', () => ({ default: () => null }))
+// (2026-12-04) the warms run after the switch's frame (utils/afterPaint); here WHAT is warmed, so at once
+vi.mock('../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
 vi.mock('../components/CompanyLogo', () => ({ default: () => null }))
 vi.mock('../components/chart/pane/ChartPane', () => ({ default: () => null }))
 
