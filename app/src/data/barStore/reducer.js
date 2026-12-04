@@ -345,12 +345,22 @@ function addSpan(spans, a, c) {
   return same ? spans : Object.freeze(kept.map((x) => Object.freeze(x)))
 }
 
+const _STREAM_SRC = Object.freeze({ tick: true, push: true, final: true })
 /** Should `inc` replace `held` at the same t? */
 function _wins(inc, held, state) {
   // A server row always replaces a LOCAL copy (persisted rows are re-read, never trusted
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
+  // ⛔ (2026-12-04, production, the wire: the stream sent IWM's closed 11:30 ET hour as `final` with open 277.48 and volume
+  // 475,381; the server's /api/bars row of that hour, already held, said open 276.88 and volume 1,666,081. The frame
+  // carried a `rev`, the server row none, so the frame won and the chart drew a candle built from part of its hour for
+  // the rest of the day; a later /api/bars answer lost to it the same way) BETWEEN A STREAM ROW AND A SERVER ROW OF THE
+  // SAME CLOSED BUCKET, THE ONE HOLDING LESS VOLUME NEVER REPLACES THE OTHER: a bucket's volume only grows as its trades
+  // are counted, so the smaller one was built from part of it. Equal volumes, and two rows of the same kind, are
+  // decided below as before.
+  if (_STREAM_SRC[inc.src] && held.src === 'rest' && inc.v < held.v) return false
+  if (inc.src === 'rest' && _STREAM_SRC[held.src] && inc.v > held.v) return true
   if (inc._sealed) return true
   const ri = revOf(inc.rev), rh = Math.max(revOf(held.rev), revOf(_restatedRev.get(held)))
   if (ri !== rh) return ri > rh
