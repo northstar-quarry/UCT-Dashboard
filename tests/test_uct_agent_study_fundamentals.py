@@ -512,11 +512,16 @@ def test_the_read_is_bounded(world, monkeypatch):
     shut, so a bounded study returns `warming` while that one read is still in flight; an unbounded wait would sit until
     the gate times out (GATE_MAX_S) and return the finished read instead."""
     from api.services.uct_agent.study import series as S
+    from tests._study_fixtures import WaitSpyPool
     world.sec_gate = threading.Event()
     monkeypatch.setattr(S, "LOAD_TIMEOUT_S", 0.05)
+    pool = WaitSpyPool(S._pool)
+    monkeypatch.setattr(S, "_pool", pool)
     try:
         _n, res = _run(eight_quarters(SEC_FIELDS), "t-slow")
         assert res["nodes"][0]["code"] == "warming", res["nodes"][0]
+        # the wait HONOURS LOAD_TIMEOUT_S (read at call time): never no bound, never a fixed bound of its own (AUDIT-2 F3p)
+        assert pool.waits == [S.LOAD_TIMEOUT_S], pool.waits
         # the read WAS dispatched (however slowly the pool picked it up) and had NOT finished when the study answered
         assert world.sec_started.wait(GATE_MAX_S)
         assert not world.sec_finished.is_set()

@@ -31,7 +31,7 @@ from api.services.uct_agent.study import policy, present, series as S, today as 
 from api.services.uct_agent.study.store import STORE
 
 #: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
-from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+from tests._study_fixtures import WaitSpyPool, study_datasets_listed  # noqa: F401 — fixture used by name
 pytestmark = pytest.mark.usefixtures("study_datasets_listed")
 
 NOW = datetime(2026, 11, 25, 18, 0, tzinfo=T.ET)           # Wednesday, after the close
@@ -345,6 +345,8 @@ def test_freshness_honesty(world, monkeypatch, ds, rule):
         # store's read is GATED shut, so a bounded study answers `warming` while the read is still in flight; an
         # unbounded wait would sit until the gate times out (GATE_MAX_S) and answer with the finished read instead.
         monkeypatch.setattr(S, "LOAD_TIMEOUT_S", 0.05)
+        pool = WaitSpyPool(S._pool)
+        monkeypatch.setattr(S, "_pool", pool)
         world.gate = threading.Event()
         if ds != "breadth.daily":
             slow = price_reads._load_bars
@@ -353,6 +355,8 @@ def test_freshness_honesty(world, monkeypatch, ds, rule):
             norm, why = P.validate(_read_plan(d["ref"]))
             res = X.run(norm, user_id=7, turn_id=f"t-{ds}-{rule}")
             assert (res["nodes"][0]["status"], res["nodes"][0]["code"]) == ("unavailable", "warming"), res["nodes"][0]
+            # every field's wait HONOURS LOAD_TIMEOUT_S (read at call time): never no bound, never a fixed one (AUDIT-2 F3s)
+            assert pool.waits and all(w == S.LOAD_TIMEOUT_S for w in pool.waits), pool.waits
             # the read WAS dispatched (however slowly the pool picked it up) and had NOT finished when the study answered
             assert world.read_started.wait(GATE_MAX_S)
             assert not world.read_finished.is_set()
