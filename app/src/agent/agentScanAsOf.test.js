@@ -149,6 +149,16 @@ describe('honest refusals from the server and F-16', () => {
     expect(a.text).toMatch(/^I didn't run “Momentum Scan” as of Fri, Nov 20: /)
     expect(a.text).toContain(said)
   })
+  it('fail-closed: the past-day read throws (network) or answers unreadable JSON — refused, never "no stocks matched"', async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => (url === '/api/screener/asof' ? Promise.reject(new TypeError('Failed to fetch')) : real(url, init)))
+    expect((await answer({ date: 'nov 20' })).text).toBe("I didn't run “Momentum Scan” as of Fri, Nov 20: the Screener could not be reached.")
+    await expect(cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })).rejects.toThrow('the Screener could not be reached')
+    globalThis.fetch = vi.fn(async (url, init) => (url === '/api/screener/asof' ? new Response('<html>', { status: 200 }) : real(url, init)))
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toBe("I didn't run “Momentum Scan” as of Fri, Nov 20: the past-day scan could not be run.")
+    expect(a.text).not.toMatch(/matched/)
+  })
   it('a screen on a hidden rating (F-16) is refused by its name, nothing read', async () => {
     const a = await answer({ screen: '9', date: 'nov 20' })
     expect(a.text).toMatch(/RS Leaders/)
