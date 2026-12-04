@@ -20,6 +20,7 @@ export const STARTERS = [
   'Above the 50-day',
   'New 52-week highs',
 ]
+const SHOW_AS = [{ value: 'count', label: 'Count' }, { value: 'pct', label: '% of stocks' }]
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const fmtNow = (now, measure) => {
@@ -40,6 +41,8 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
   const textId = useId()
   const nameId = useId()
   const errId = useId()
+  const showId = useId()
+  const [showOpen, setShowOpen] = useState(false)
   const full = metrics.length >= max
 
   useEffect(() => {
@@ -95,7 +98,12 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
   }, [draft, busy, create, name, onCreated])
 
   const onKeyDown = useCallback(e => {
-    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); onClose?.(); return }
+    if (e.key === 'Escape') {
+      e.stopPropagation(); e.preventDefault()
+      if (showOpen) setShowOpen(false)            // the open dropdown closes first
+      else onClose?.()
+      return
+    }
     if (e.key !== 'Tab') return
     const root = dialogRef.current
     const nodes = root ? Array.from(root.querySelectorAll(FOCUSABLE)) : []
@@ -105,7 +113,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
     const here = root.ownerDocument.activeElement
     if (e.shiftKey && (here === first || here === root)) { e.preventDefault(); last.focus() }
     else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus() }
-  }, [onClose])
+  }, [onClose, showOpen])
 
   const measure = draft?.rule?.measure
   const nowText = fmtNow(draft?.now, measure)
@@ -147,7 +155,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
             {full && <p className={styles.note}>You have {max} custom metrics, the most you can keep. Delete one below to add another.</p>}
             <div className={styles.foot}>
               <span className={styles.note}>Counted across the UCT universe, every minute</span>
-              <button type="button" className={styles.primary} onClick={() => build()}
+              <button type="button" className={styles.btn} onClick={() => build()}
                       disabled={busy || full || !text.trim()} data-testid="custom-metric-build">
                 {busy ? 'Building…' : 'Build metric'}
               </button>
@@ -178,13 +186,27 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
               </div>
               {measure !== 'net' && (
                 <div className={styles.field}>
-                  <span className={styles.label}>Show as</span>
-                  <div className={styles.seg} role="group" aria-label="Show as">
-                    <button type="button" aria-pressed={measure === 'count'} disabled={busy}
-                            onClick={() => setMeasure('count')}>Count</button>
-                    <button type="button" aria-pressed={measure === 'pct'} disabled={busy}
-                            onClick={() => setMeasure('pct')}>% of stocks</button>
-                  </div>
+                  <span className={styles.label} id={showId}>Show as</span>
+                  <button type="button" className={styles.choice} aria-haspopup="listbox" aria-expanded={showOpen}
+                          aria-labelledby={showId} disabled={busy} onClick={() => setShowOpen(o => !o)}
+                          data-testid="custom-metric-show">
+                    <span>{SHOW_AS.find(o => o.value === measure)?.label}</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
+                         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  {showOpen && (
+                    <ul className={styles.choiceList} role="listbox" aria-labelledby={showId}>
+                      {SHOW_AS.map(o => (
+                        <li key={o.value}>
+                          <button type="button" role="option" aria-selected={o.value === measure} className={styles.option}
+                                  onClick={() => { setShowOpen(false); setMeasure(o.value) }}>
+                            <span className={styles.check} aria-hidden="true">{o.value === measure ? '✓' : ''}</span>
+                            {o.label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </div>
@@ -205,7 +227,7 @@ export default function CustomMetricBuilder({ onClose, onCreated }) {
             {err && <p className={styles.error} role="alert">{err}</p>}
             <div className={styles.foot}>
               <span className={styles.note}>Updates every minute, today and every day after</span>
-              <button type="button" className={styles.primary} onClick={add} disabled={busy}
+              <button type="button" className={styles.btn} onClick={add} disabled={busy}
                       data-testid="custom-metric-add">{busy ? 'Adding…' : 'Add card'}</button>
             </div>
           </>

@@ -69,7 +69,10 @@ describe('CustomMetricBuilder', () => {
     expect(screen.getByTestId('custom-metric-now')).toHaveTextContent('412')
     expect(screen.getByTestId('custom-metric-name')).toHaveValue('At high of day')
 
-    fireEvent.click(screen.getByRole('button', { name: '% of stocks' }))
+    // Signature: a dropdown, the chosen option carrying the ✓
+    fireEvent.click(screen.getByTestId('custom-metric-show'))
+    expect(screen.getByRole('option', { name: /Count/ })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('option', { name: /% of stocks/ }))
     await waitFor(() => expect(screen.getByTestId('custom-metric-now')).toHaveTextContent('17.2%'))
 
     fireEvent.change(screen.getByTestId('custom-metric-name'), { target: { value: 'HOD' } })
