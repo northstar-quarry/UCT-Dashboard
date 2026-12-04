@@ -194,7 +194,7 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`. */
@@ -213,7 +213,14 @@ export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hidde
 // in its own task, never the old frame.
 // (#3753) `sameAsShown`: does the data the shown chart last rendered equal the store's now in everything that is NOT bars
 // (useBarSnapshot: the snapshot's status fields)? Only with it, and only true, may a proved flip defer its catch-up.
-export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null } = {}) {
+// ⚡ (2026-12-04, the owner's board: row clicks refused 'stale' after the press had prepared the row; members' typed Enter:
+// 249 'stale' refusals in one day) `smallFromShown`: is the store's change since the data the chart last rendered SMALL
+// (useBarSnapshot: the same history, at most a few newest rows added or the newest rows re-stated)? A HOT hidden layer's
+// small catch-up runs in a task of its own AT ONCE, never waiting for input quiet or its gap: the press that prepared the
+// row (or the keystroke that named it) is followed ~100 ms later by the click (or the Enter), and an input-quiet wait
+// (HIDDEN_QUIET_MS) left the layer one bar behind exactly then, so the click took a full switch instead of the flip.
+// A small catch-up costs an append; anything larger keeps every rule above (input quiet, the gap).
+export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null, smallFromShown = null } = {}) {
   if (!vis || !vis.current) return forwardWhileShown(vis, notify, catchUp)
   let cancel = null
   // when this feed's last RATE-LIMITED re-render started. ⛔ (review of #3744, F3) a prompt run and a press's flush do
@@ -236,6 +243,12 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (vis.state === 'disposed') return
     if (!boardHiddenNow(vis)) { notify(...args); return }
     const promptNow = Number.isFinite(vis.promptUntil) && _hiddenNow() < vis.promptUntil
+    let smallNow = false
+    if (vis.hot === true && typeof smallFromShown === 'function' && !awayNow(vis) && !keptCurrentNow(vis)) {
+      try { smallNow = smallFromShown() === true } catch { smallNow = false }
+    }
+    // (a small catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
+    if (cancel && slow && smallNow) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
     // ...and one that became HOT while it waits out the long gap takes the short one
     if (cancel && slow && !awayNow(vis) && !keptCurrentNow(vis)
@@ -267,7 +280,12 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     let taskCancel
     // (2026-11-29) ...and never in front of a press (whenInputQuiet)
     if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
-    else {
+    else if (smallNow) {
+      slow = false
+      const runSmall = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.small += 1; if (vis.state !== 'disposed') notify() }
+      const t = setTimeout(runSmall, 0)
+      taskCancel = () => clearTimeout(t)
+    } else {
       // ⭐⭐ (2026-12-02, the owner's board at rest: idle 1% of the time, long frames 761 ms of every second, 150 hidden
       // canvases) A HIDDEN LAYER'S RE-RENDER IS RATE LIMITED, AND NEVER WAITS FOR IDLE TIME. It was asked of an idle
       // callback with a 500 ms timeout: a board that is never idle ran it AT the timeout, in whatever frame that was,
