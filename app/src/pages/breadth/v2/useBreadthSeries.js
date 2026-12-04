@@ -130,6 +130,11 @@ export default function useBreadthSeries(keys, from, to, { keepPrevious = false 
 
   // An abort is this hook cancelling itself, not a failure to report.
   const realError = error && error.name !== 'AbortError' ? error : null
+  // ⛔ (2026-12-04) …but an abort that left NOTHING on screen must ask again. A mount → unmount → mount inside SWR's
+  // dedupe window (StrictMode in dev; a quick tab flip in prod) aborted the only request, SWR kept the AbortError for
+  // the key, and the chart stayed blank with no error and no spinner until the range changed.
+  const aborted = error?.name === 'AbortError' && !data
+  useEffect(() => { if (aborted && req.url) mutate() }, [aborted, req.url, mutate])
 
   return {
     // ⭐ `missing` and `reconstructed` are PASSED THROUGH, never filtered out. A key the
