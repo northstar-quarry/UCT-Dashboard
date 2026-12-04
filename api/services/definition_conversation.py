@@ -12345,8 +12345,9 @@ REFUSED_RULE_MAX_CHARS = 900
 
 def refused_patch_rule(raw: Any) -> Optional[str]:
     """⭐⭐ (2026-12-03, frontier F024) What the patch the app refused MEASURED, in its own words, for a script lane that
-    answers the turn after the formula lane's repair declined: ``"<the patch's reply> (outputs: <labels>)"`` bounded,
-    or None when ``raw`` is not a refusal block that carries one. SHAPE ONLY: never validated as a patch (the formula
+    answers the turn after the formula lane's repair declined: ``"<the patch's reply> (outputs: <labels>) The app
+    refused it for: <its error lines>"`` bounded, or None when ``raw`` is not a refusal block that carries one. (review of
+    #3852) The refusal's own words ride along, so a script fixes a REAL defect the app named rather than keep it. SHAPE ONLY: never validated as a patch (the formula
     lane's own replay does that); the text rides the script request as DATA (escaped there). Never raises."""
     try:
         if not isinstance(raw, Mapping) or not isinstance(raw.get("envelope"), Mapping):
@@ -12362,7 +12363,12 @@ def refused_patch_rule(raw: Any) -> Optional[str]:
         if not said and not labels:
             return None
         text = said + (f" (outputs: {', '.join(labels[:8])})" if labels else "")
-        return text[:REFUSED_RULE_MAX_CHARS]
+        errors = raw.get("errors") if isinstance(raw.get("errors"), list) else []
+        why = [" ".join(e.split())[:BROWSER_REFUSAL_MAX_CHARS] for e in errors[:BROWSER_REFUSAL_MAX_ERRORS]
+               if isinstance(e, str) and e.strip()]
+        if why:
+            text = text[:REFUSED_RULE_MAX_CHARS] + " The app refused it for: " + "; ".join(why)
+        return text[:REFUSED_RULE_MAX_CHARS + BROWSER_REFUSAL_MAX_ERRORS * BROWSER_REFUSAL_MAX_CHARS]
     except Exception:                              # noqa: BLE001 -- nothing to keep: the script lane as always
         return None
 
@@ -12371,7 +12377,8 @@ def refused_patch_rule(raw: Any) -> Optional[str]:
 KEEP_REFUSED_RULE = (
     "UCT's first answer to this request was a formula the app could not apply. It measured: <refused_answer>{rule}"
     "</refused_answer>. Build exactly that measured quantity and rule in this script (the same comparison, the same "
-    "reads, the same event): only the form changes. Never measure a different quantity than it did.")
+    "reads, the same event): only the form changes. Never measure a different quantity than it did. Where the app's "
+    "refusal names a real defect in it, fix that defect and only that.")
 
 
 #: A running value's own share of its starting point, below which the door calls it settled.

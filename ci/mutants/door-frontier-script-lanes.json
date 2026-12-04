@@ -6,18 +6,18 @@
       "id": "H1a",
       "mutant": "a request for pre-market bars is never read",
       "file": "api/services/data_catalogue.py",
-      "from": "            out.append({\"id\": fid, \"served\": served, \"real\": real})\n            break",
-      "to": "            break",
-      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k extended_hours_bars_is_read",
+      "from": "for fid, rx, served, real in CONDITIONAL_DATA if re.search(rx, s, re.I)]",
+      "to": "for fid, rx, served, real in CONDITIONAL_DATA if False]",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k naming_extended_hours_is_read",
       "expectRed": "extended_hours"
     },
     {
       "id": "H1b",
-      "mutant": "a dismissed mention ('ignore premarket') reads as a request",
+      "mutant": "overnight reads as the extended session (it is never served)",
       "file": "api/services/data_catalogue.py",
-      "from": "            if _NOT_ASKED_BEFORE.search(s[max(0, m.start() - 40):m.start()]) or _NOT_ASKED_AFTER.match(s[m.end():]):",
-      "to": "            if False:",
-      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k CONTROL_a_dismissed",
+      "from": "r\"\\boutside\\s+(?:of\\s+)?regular\\s+(?:trading\\s+)?(?:hours|session)\\b\",",
+      "to": "r\"\\boutside\\s+(?:of\\s+)?regular\\s+(?:trading\\s+)?(?:hours|session)\\b|\\bovernight\\b\",",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k CONTROL_words_that_do_not_name",
       "expectRed": "assert"
     },
     {
@@ -168,17 +168,17 @@
       "id": "G3b",
       "mutant": "look-ahead on no longer clears a read",
       "file": "api/services/pine_authoring.py",
-      "from": "        if not _PAST_VALUE.search(expr) or _LOOKAHEAD_ON.search(blanked[m.start():end]):",
-      "to": "        if not _PAST_VALUE.search(expr):",
+      "from": "            if said is None or said in _LOOKAHEAD_ON_VALUES:       # on, or a value this cannot read: never hinted",
+      "to": "            if said is None:",
       "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
       "expectRed": "assert"
     },
     {
       "id": "G3c",
-      "mutant": "a read with no past value is flagged too",
+      "mutant": "an expression that also reads a bar's own value is hinted (B1)",
       "file": "api/services/pine_authoring.py",
-      "from": "        if not _PAST_VALUE.search(expr) or _LOOKAHEAD_ON.search(blanked[m.start():end]):",
-      "to": "        if _LOOKAHEAD_ON.search(blanked[m.start():end]):",
+      "from": "    if not offsets or _BAR_SERIES.search(text):",
+      "to": "    if not offsets:",
       "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
       "expectRed": "assert"
     },
@@ -204,7 +204,7 @@
       "id": "G3f",
       "mutant": "the script lane never asks for the prior-day idiom",
       "file": "api/services/script_conversation.py",
-      "from": "            stale = pine_authoring.lookahead_problems(pine, chart)",
+      "from": "            stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p[\"call\"] not in held]",
       "to": "            stale = []",
       "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k AT_THE_LANE_the_read_is_sent_back",
       "expectRed": "assert"
@@ -213,9 +213,63 @@
       "id": "G3g",
       "mutant": "the hint is sent more than once",
       "file": "api/services/script_conversation.py",
-      "from": "        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            stale",
-      "to": "        if problem is None and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            stale",
+      "from": "        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            held",
+      "to": "        if problem is None and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            held",
       "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k hint_is_ONE",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G1e",
+      "mutant": "a prior period's bar with no close is read as the period's last close",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    while (e >= 0 && c1 === null) { c1 = __at(\"close\", e); e -= 1; }",
+      "to": "    if (e >= 0) c1 = __at(\"close\", e);",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k no_close_is_walked_past",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G2g",
+      "mutant": "the kept rule drops the app's own refusal words",
+      "file": "api/services/definition_conversation.py",
+      "from": "            text = text[:REFUSED_RULE_MAX_CHARS] + \" The app refused it for: \" + \"; \".join(why)",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k what_the_refused_patch_measured",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3h",
+      "mutant": "a look-ahead given through a plain name is not read through it",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES or _CONSTANT.fullmatch(value):",
+      "to": "    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES:",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3i",
+      "mutant": "an edit is hinted for a read the member's script already held",
+      "file": "api/services/script_conversation.py",
+      "from": "            stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p[\"call\"] not in held]",
+      "to": "            stale = pine_authoring.lookahead_problems(pine, chart)",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k edit_never_hints",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3j",
+      "mutant": "a failed hint repair loses the valid first script",
+      "file": "api/services/script_conversation.py",
+      "from": "                fallback = fallback or (answer, reply, pine)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k declines_ships_the_valid_first",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3k",
+      "mutant": "the repair hard-codes one offset",
+      "file": "api/services/pine_authoring.py",
+      "from": "examples = \"; \".join(f\"`[{k}]` reads {k + 1} days back, not {k}\" for k in ks)",
+      "to": "examples = \"; \".join(f\"`[1]` reads 2 days back, not 1\" for k in ks)",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k repair_names_the_read",
       "expectRed": "assert"
     }
   ]

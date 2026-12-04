@@ -724,11 +724,15 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 ]
                 continue
         # ⭐⭐ (2026-12-03, frontier F036) A PRIOR DAY READ WITH LOOK-AHEAD OFF (`pine_authoring.lookahead_problems`, rule
-        # 17): ONE soft repair inside this turn's call limit, never a refusal; a second answer that keeps it is shipped
+        # 17): ONE soft repair inside this turn's call limit, never a refusal; a second answer that keeps it is shipped.
+        # (review of #3852) Only a read THIS answer introduced: an edit never hints a request the member's script already
+        # held. And the valid first script is the FALLBACK: a repair that declines, breaks, hits a cap or fails ships it
         if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
-            stale = pine_authoring.lookahead_problems(pine, chart)
+            held = {p["call"] for p in pine_authoring.lookahead_problems((prior or {}).get("source"), chart)}
+            stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p["call"] not in held]
             if stale:
                 lookahead_repaired = True
+                fallback = fallback or (answer, reply, pine)
                 trace["script"]["lookahead"] = {"repaired": True, "reads": len(stale)}
                 messages = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,

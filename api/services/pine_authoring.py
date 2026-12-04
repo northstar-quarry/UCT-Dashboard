@@ -228,11 +228,15 @@ def _literal(text: str) -> Optional[str]:
     return text[1:-1] if len(text) >= 2 and text[0] in "\"'" and text[-1] == text[0] else None
 
 
+#: a `barmerge.*` constant or a bool literal (a request's `gaps` / `lookahead`), as written
+_CONSTANT = re.compile(r"barmerge\.\w+|true|false")
+
+
 def _resolved(arg: str, code: str) -> Optional[str]:
     """What a request's argument IS: a chart name as written, a literal's text, or what a plain name was given
     (`sym = input.symbol("SPY", ...)`, `tf = "W"`). None when this cannot say for certain."""
     arg = arg.strip()
-    if arg in _CHART_SYMBOLS or arg in _CHART_TIMEFRAMES:
+    if arg in _CHART_SYMBOLS or arg in _CHART_TIMEFRAMES or _CONSTANT.fullmatch(arg):
         return arg
     lit = _literal(arg)
     if lit is not None:
@@ -243,7 +247,7 @@ def _resolved(arg: str, code: str) -> Optional[str]:
     if len(given) != 1:                                            # never assigned, or assigned more than once
         return None
     value = given[0].strip()
-    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES:
+    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES or _CONSTANT.fullmatch(value):
         return value
     lit = _literal(value)
     if lit is not None:
@@ -319,21 +323,26 @@ def other_read_repair(unasked: List[str], chart: Any = None) -> str:
 
 # ⭐⭐ (2026-12-03, frontier F036) A PRIOR DAY READ WITH LOOK-AHEAD OFF (rule 17). STRUCTURAL, never a word list: a
 # `request.security` of the DAY above an intraday chart (or a chart that does not say its timeframe), whose expression
-# reads a past value (`x[k]`, k a literal of at least 1), and whose call holds no look-ahead on (`barmerge.lookahead_on`,
-# or `lookahead = true`). On a daily chart the request is the identity (the other-read repair's case), so it is not this
-# one. ⛔ Weekly and monthly reads are left alone: look-ahead on at W / M is withheld on a forming newest bar until its
-# capture is graded (`docs/pine/evidence/2026-11-16-req-request-security/EVIDENCE.md`, Q-REQ1), so the hint would trade
-# a stale value for a blank one. A SOFT hint: one repair inside the turn's call limit; a second answer that keeps it is
-# shipped (the author may mean two back).
-_PAST_VALUE = re.compile(r"[\w)\]]\s*\[\s*[1-9]\d*\s*\]")
-_LOOKAHEAD_ON = re.compile(r"\bbarmerge\.lookahead_on\b|\blookahead\s*=\s*true\b")
+# reads ONLY past values (every series read in it is `x[k]`, k a literal of at least 1, or a call or bracket taken
+# `[k]` as a whole), and whose `lookahead` is not on (`barmerge.lookahead_on` or `true`, written in the call or given to
+# a plain name: `_resolved`). (review of #3852, B1) An expression that also reads a bar's own value (`close - close[1]`,
+# a `ta.*` over a bare series) is NOT this: look-ahead on would read today's forming bar for that part, so it is never
+# hinted. On a daily chart the request is the identity (the other-read repair's case). ⛔ Weekly and monthly reads are left
+# alone: look-ahead on at W / M is withheld on a forming newest bar until its capture is graded
+# (`docs/pine/evidence/2026-11-16-req-request-security/EVIDENCE.md`, Q-REQ1), so the hint would trade a stale value for a
+# blank one. A SOFT hint: one repair inside the turn's call limit; a second answer that keeps it is shipped (the author
+# may mean the earlier day), and so is the first answer when the repair fails (`script_turn`'s fallback).
+_OFFSET = re.compile(r"\[\s*([1-9]\d*)\s*\]")
+_NAME_OFFSET = re.compile(r"\b[A-Za-z_][\w.]*\s*\[\s*([1-9]\d*)\s*\]")
+_BAR_SERIES = re.compile(r"(?<![\w.])(?:open|high|low|close|volume|hl2|hlc3|ohlc4|hlcc4|time)\b(?!\s*\()")
+_LOOKAHEAD_ON_VALUES = ("barmerge.lookahead_on", "true")
 LOOKAHEAD_REPAIR_LINE = (
-    "[script:lookahead] A past {period}'s value read with look-ahead off: {calls}. On historical bars such a read "
-    "answers the {period} BEFORE the last finished one ({back}), not the prior {period}. The prior {period}'s value is `x[1]` with "
-    "look-ahead on: `request.security(syminfo.tickerid, \"{code}\", high[1], lookahead = barmerge.lookahead_on)`. "
-    "Return the WHOLE script with `lookahead = barmerge.lookahead_on` added to {those}, the `[1]` kept. If you meant "
-    "the {period} before the prior one, return the script unchanged. Change nothing else.")
-_PERIOD_WORDS = {"D": ("day", "two sessions back")}
+    "[script:lookahead] A past day's value read with look-ahead off: {calls}. On historical bars such a read answers "
+    "one day further back than written ({examples}), not the day the offset names. With look-ahead on, `x[k]` is the "
+    "day k finished days back: `request.security(syminfo.tickerid, \"D\", high[1], lookahead = "
+    "barmerge.lookahead_on)` is the prior day's high. Return the WHOLE script with `lookahead = barmerge.lookahead_on` "
+    "added to {those}, each offset kept. If you meant the earlier day, return the script unchanged. Change nothing "
+    "else.")
 
 
 def _call_args(code: str, start: int) -> Optional[Tuple[List[str], int]]:
@@ -364,15 +373,42 @@ def _call_args(code: str, start: int) -> Optional[Tuple[List[str], int]]:
     return None
 
 
-def lookahead_problems(script: Any, chart: Any = None) -> List[Dict[str, str]]:
-    """``[{call, code}]``: each `request.security` that reads a PAST value of a day, week or month above the chart with
+def _past_only(expr: str) -> Optional[List[int]]:
+    """The offsets of an expression whose every series read is a PAST value, or None (no offset at all, or a bar's own
+    value read beside them). A call or a bracket taken `[k]` as a whole (`ta.sma(close, 3)[1]`) is one past value."""
+    text, offsets = expr, []
+    while True:                                                # a whole `( ... )[k]`, innermost-last: its call name too
+        m = re.search(r"\)\s*\[\s*([1-9]\d*)\s*\]", text)
+        if not m:
+            break
+        depth, i = 0, m.start()
+        while i >= 0:
+            depth += (text[i] == ")") - (text[i] == "(")
+            if depth == 0:
+                break
+            i -= 1
+        if i < 0:
+            return None
+        head = re.search(r"[A-Za-z_][\w.]*\s*$", text[:i])
+        start = head.start() if head else i
+        offsets.append(int(m.group(1)))
+        text = text[:start] + " 0 " + text[m.end():]
+    offsets += [int(k) for k in _NAME_OFFSET.findall(text)]
+    text = _NAME_OFFSET.sub(" 0 ", text)
+    if not offsets or _BAR_SERIES.search(text):
+        return None
+    return offsets
+
+
+def lookahead_problems(script: Any, chart: Any = None) -> List[Dict[str, Any]]:
+    """``[{call, code, offsets}]``: each `request.security` that reads only PAST values of the day above the chart with
     look-ahead off (rule 17), its call as written (layout aside). [] for a script with none, or one unreadable."""
     if not isinstance(script, str) or not script.strip():
         return []
     code = _code_only(script)
     blanked = _strings_blanked(code)
     chart_kind = _timeframe_kind(chart.get("tf")) if isinstance(chart, Mapping) else None
-    out: List[Dict[str, str]] = []
+    out: List[Dict[str, Any]] = []
     for m in re.finditer(r"\brequest\.security\s*\(", blanked):     # the lower-timeframe form is not this rule's
         parsed = _call_args(code, m.end())                         # the same offsets: blanking keeps the length
         if parsed is None:
@@ -388,19 +424,25 @@ def lookahead_problems(script: Any, chart: Any = None) -> List[Dict[str, str]]:
         kind = _timeframe_kind(_resolved(tf_arg, code))
         if kind != "D" or chart_kind not in (None, "intraday"):
             continue
-        if not _PAST_VALUE.search(expr) or _LOOKAHEAD_ON.search(blanked[m.start():end]):
+        look = named.get("lookahead", positional[4] if len(positional) > 4 else None)
+        if look is not None:
+            said = _resolved(look, code)
+            if said is None or said in _LOOKAHEAD_ON_VALUES:       # on, or a value this cannot read: never hinted
+                continue
+        offsets = _past_only(_strings_blanked(expr))
+        if offsets is None:
             continue
-        out.append({"call": "".join(code[m.start():end].split()), "code": kind})
+        out.append({"call": "".join(code[m.start():end].split()), "code": kind, "offsets": sorted(set(offsets))})
     return out
 
 
-def lookahead_repair(problems: List[Mapping[str, str]]) -> str:
-    """What the assistant is told when its script reads a prior period with look-ahead off (one repair, soft)."""
-    code = problems[0]["code"] if problems else "D"
-    period, back = _PERIOD_WORDS.get(code, _PERIOD_WORDS["D"])
+def lookahead_repair(problems: List[Mapping[str, Any]]) -> str:
+    """What the assistant is told when its script reads a prior day with look-ahead off (one repair, soft): each
+    offset as written and the day it reads."""
     calls = ", ".join(f"`{p['call']}`" for p in problems[:3]) or "This script's requests"
-    return (LOOKAHEAD_REPAIR_LINE.replace("{calls}", calls)
-            .replace("{period}", period).replace("{back}", back).replace("{code}", code)
+    ks = sorted({k for p in problems for k in (p.get("offsets") or [1])})[:3]
+    examples = "; ".join(f"`[{k}]` reads {k + 1} days back, not {k}" for k in ks)
+    return (LOOKAHEAD_REPAIR_LINE.replace("{calls}", calls).replace("{examples}", examples)
             .replace("{those}", "each of them" if len(problems) > 1 else "it"))
 
 #: ⭐ ONE SENTENCE PER PITFALL, keyed by the generator's pitfall id (`PITFALL_PROBES`). Printed only
@@ -511,7 +553,7 @@ PRIOR_PERIOD_RULE = (
     "chart's own `high[1]`, with no `request.security`. This comes before rule 8: a recipe that writes `x[1]` without look-ahead was checked on a daily "
     "chart; below a day add the look-ahead.")
 
-#: ⭐ RULE 16: A FINANCIAL PERIOD IS A CONSTANT, OR A SETTING THAT OFFERS ONLY PERIODS THE ENGINE SERVES (coordinator's
+#: ⭐ RULE 18: A FINANCIAL PERIOD IS A CONSTANT, OR A SETTING THAT OFFERS ONLY PERIODS THE ENGINE SERVES (coordinator's
 #: ruling, 2026-11-25; the assistant half of finding 2 of the Deepvue import probe). A Deepvue EPS line with a
 #: quarterly/annual setting was written three times as `request.financial(..., period)` with `period` an input.string,
 #: which the engine refused then. ⭐ TRAIN e98 (E4 x master rule 16, coordinator ruling 2026-11-26): engine 98's E4
@@ -780,7 +822,7 @@ def _lines(title: str, rows: List[str]) -> List[str]:
 
 def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
     """The contract as the assistant reads it: the rules, with rule 10's examples taken from the reference.
-    Rule 16 names `request.financial`, so it is there only while the financial door answers every member
+    Rule 18 names `request.financial`, so it is there only while the financial door answers every member
     (`financial_open_to_members`): a read whose door is dark is never handed over, in a rule or anywhere else."""
     rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n18. {financial_period}", "")
     return (rules.replace("{own_functions}", _own_functions_said(ref)).replace("{last_bar}", _last_bar_said(ref))

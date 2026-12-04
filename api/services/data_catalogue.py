@@ -594,38 +594,29 @@ def impossible_notes(text: Any) -> List[Dict[str, str]]:
 #: build can be RIGHT and draws only on an intraday chart with Extended Hours on: every lane is told so
 #: (`script_lane_facts`, the formula turn's `served_only_where` note) and a built reply always says it
 #: (`served_where_asked` + `with_actions_line`: appended, never a refusal and never a cut).
-#: ⛔ A mention that asks for nothing ("ignore premarket", "no pre-market", "pre-market excluded") is not a request: a
-#: negating word up to two words before the name, or a dismissal right after it.
-_NOT_ASKED_BEFORE = re.compile(r"\b(?:ignor\w*|exclud\w*|without|no|not|skip\w*|except|minus|drop|remov\w*|leave\s+out)"
-                               r"(?:\s+[\w'’-]+){0,2}\s*$", re.I)
-_NOT_ASKED_AFTER = re.compile(r"^\s+(?:excluded|ignored|removed|not\s+included)\b", re.I)
-#: (id, the words that ask for it, what every lane is told, what a built reply says is not done)
+#: ⭐ (review of #3852) NO DISMISSAL WORDS. A per-word reading of "ignore premarket" misfired both ways ("don't use
+#: pre-market data" read as a request, "drop a premarket high line" as a dismissal). UCT's line is a TRUE CONDITIONAL
+#: statement, so it is said whenever the words name the session and the answer builds. Overnight (20:00 to 04:00) is
+#: not here: UCT serves no overnight bars at all, so no chart setting makes them appear.
+#: (id, the words that name it, what every lane is told, what a built reply says is not done)
 CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
     ("extended_hours",
      r"\bpre[\s-]?market\b|\bpost[\s-]?market\b|\bafter[\s-]?hours\b|\bextended[\s-]+(?:hours?|session|trading)\b|"
-     r"\bovernight\s+session\b|\boutside\s+(?:of\s+)?regular\s+(?:trading\s+)?(?:hours|session)\b",
+     r"\boutside\s+(?:of\s+)?regular\s+(?:trading\s+)?(?:hours|session)\b",
      "UCT's intraday bars carry pre-market prints from 04:00 and after-hours prints to 20:00 New York ONLY while the "
      "chart shows Extended Hours; a chart on Regular Hours only, and every daily or longer chart, holds no such bar. "
-     "Build what is asked from those bars (bar times before 09:30 or from 16:00 New York), never put regular-session "
-     "values under a pre-market or after-hours name, and say in the reply that it draws only on an intraday chart "
-     "with Extended Hours on",
+     "Build what is asked from those bars (bar times before 09:30 or from 16:00 New York), and never put "
+     "regular-session values under a pre-market or after-hours name (UCT adds where it does not draw to the reply)",
      "draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only "
      "(UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on)"),
 )
 
 
 def served_where_asked(text: Any) -> List[Dict[str, str]]:
-    """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words ask for (a
-    mention the words dismiss asks for nothing)."""
+    """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
     s = str(text or "")
-    out = []
-    for fid, rx, served, real in CONDITIONAL_DATA:
-        for m in re.finditer(rx, s, re.I):
-            if _NOT_ASKED_BEFORE.search(s[max(0, m.start() - 40):m.start()]) or _NOT_ASKED_AFTER.match(s[m.end():]):
-                continue
-            out.append({"id": fid, "served": served, "real": real})
-            break
-    return out
+    return [{"id": fid, "served": served, "real": real}
+            for fid, rx, served, real in CONDITIONAL_DATA if re.search(rx, s, re.I)]
 
 
 def served_where_notes(text: Any) -> List[str]:

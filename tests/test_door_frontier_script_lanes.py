@@ -56,21 +56,26 @@ WHERE = cat.CONDITIONAL_DATA[0][3]
 
 
 @pytest.mark.parametrize("words", [PRE, "pre-market volume over 100k flag", "draw the after hours range",
-                                   "extended hours vwap", "Post-market close line"])
-def test_a_request_for_extended_hours_bars_is_read_as_one(words):
+                                   "extended hours vwap", "Post-market close line",
+                                   # (review of #3852) no dismissal words: UCT's line is a true conditional statement,
+                                   # said whenever the session is named ("drop a ... line" is a request, not a dismissal)
+                                   "drop a premarket high line", "opening range, ignore premarket",
+                                   "don't use pre-market data"])
+def test_a_request_naming_extended_hours_is_read_as_one(words):
     assert [f["id"] for f in cat.served_where_asked(words)] == ["extended_hours"]
 
 
-@pytest.mark.parametrize("words", ["opening range, ignore premarket", "regular hours only, no pre market",
-                                   "the premarket excluded", "skip the pre-market bars and mark the open",
-                                   "RSI 14 with a 70 line", "pm high"])
-def test_CONTROL_a_dismissed_or_absent_mention_asks_for_nothing(words):
+@pytest.mark.parametrize("words", ["RSI 14 with a 70 line", "pm high", "overnight session high",
+                                   "the regular session's opening range"])
+def test_CONTROL_words_that_do_not_name_the_extended_session_ask_for_nothing(words):
+    # overnight (20:00 to 04:00) is never served, so no chart setting makes it appear: it is not this conditional
     assert cat.served_where_asked(words) == []
 
 
 def test_the_script_lanes_are_told_the_catalogues_own_facts():
     facts = cat.script_lane_facts(PRE)
     assert cat.CONDITIONAL_DATA[0][2] in facts and "Extended Hours" in facts
+    assert "say in the reply" not in facts                  # UCT's own line says it: never two "This does not:" lines
     for request_text in (sjs._request_text, sc._request_text):
         assert facts in request_text(PRE, FIVE)
         assert "UCT DATA FOR THIS REQUEST" not in request_text("RSI 14 with a 70 line", FIVE)       # CONTROL
@@ -157,12 +162,13 @@ DAYS = ["2026-01-28", "2026-01-29", "2026-01-30", "2026-02-02", "2026-02-03", "2
 CLOSES = [100.0, 101.0, 102.0, 110.0, 111.0, 120.0, 108.0]
 
 
-def run_prelude(source):
+def run_prelude(source, closes=CLOSES):
     """The chart's own prelude (``prelude.js``, read verbatim: `script_server_lane.prelude`) run in node's vm, as the
     sandbox runs it, over daily bars stamped as the server lane stamps them (`script_server_lane._ms`)."""
     if shutil.which("node") is None:
         pytest.skip("node is not on this host")
-    bars = [[c, c + 1, c - 1, c, 1, ssl._ms(d)] for d, c in zip(DAYS, CLOSES)]
+    bars = [[c, None if c is None else c + 1, None if c is None else c - 1, c, 1, ssl._ms(d)]
+            for d, c in zip(DAYS, closes)]
     payload = json.dumps({"bars": bars, "inputs": {}, "caps": ssl.drawing_caps(), "data": {}})
     done = subprocess.run(["node", "-e", _NODE_RUN], input=json.dumps([ssl.prelude(), source, payload]),
                           capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -189,6 +195,15 @@ def test_the_helper_answers_the_same_called_only_on_some_bars():
     got = run_prelude("indicator({ outputs: { m: {} }, compute(bar) { return { m: bar.isLast ? bar.ta.periodReturn('M') "
                       ": null } } })")
     assert got["ok"] is True and got["out"]["columns"]["m"][-1] == pytest.approx((108 / 120 - 1) * 100)
+
+
+def test_a_prior_period_bar_with_no_close_is_walked_past_to_its_last_close():
+    # (review of #3852) January's last bar has no close: February is measured from January's last bar that has one
+    closes = [100.0, 101.0, None, 110.0, 111.0, 120.0, 108.0]
+    got = run_prelude("indicator({ outputs: { m: {} }, compute(bar) { return { m: bar.ta.periodReturn('M') } } })", closes)
+    assert got["ok"] is True, got
+    m = got["out"]["columns"]["m"]
+    assert m[3] == pytest.approx((110 / 101 - 1) * 100) and m[5] == pytest.approx((120 / 101 - 1) * 100)
 
 
 def test_an_unknown_period_is_refused_by_name():
@@ -223,11 +238,14 @@ def _js_answer(source=JS):
 
 def test_what_the_refused_patch_measured_is_read_off_its_own_words():
     raw = {"envelope": env(0, REACTION, reply=RULE_REPLY), "errors": ["marker:refused: up: no"]}
-    assert dconv.refused_patch_rule(raw) == f"{RULE_REPLY} (outputs: Close above prior close)"
+    # (review of #3852) the refusal's own words ride along, so a script fixes a real defect rather than keep it
+    assert dconv.refused_patch_rule(raw) == (f"{RULE_REPLY} (outputs: Close above prior close) The app refused it for: "
+                                             "marker:refused: up: no")
     for bad in (None, "x", {"envelope": "x"}, {"envelope": {"ops": []}}):
         assert dconv.refused_patch_rule(bad) is None
     assert sc.kept_text(None) == "" and sc.kept_text("  ") == ""
     assert RULE_REPLY in sc.kept_text(RULE_REPLY) and "Never measure a different quantity" in sc.kept_text(RULE_REPLY)
+    assert "fix that defect and only that" in sc.kept_text(RULE_REPLY)
 
 
 def test_AT_THE_DOOR_a_script_answering_after_the_refused_patch_builds_its_rule(conv, clean_env, model, lane):
@@ -275,6 +293,21 @@ def test_the_pine_contract_teaches_the_prior_day_idiom_before_the_recipes():
     (OFF.replace('"D"', '"W"'), FIVE, 0),                               # weekly and monthly reads are left alone
     (OFF.replace('"D"', '"60"'), FIVE, 0),
     (HEAD + '// pdh = request.security(syminfo.tickerid, "D", high[1])\nplot(close)\n', FIVE, 0),   # a comment
+    # (review of #3852, B1) an expression that also reads a bar's own value is never hinted: look-ahead on would read
+    # today's forming bar for that part
+    (OFF.replace("high[1]", "close - close[1]"), FIVE, 0),
+    (OFF.replace("high[1]", "open - close[1]"), FIVE, 0),
+    (OFF.replace("high[1]", "(close - close[1]) / close[1] * 100"), FIVE, 0),
+    (OFF.replace("high[1]", "ta.sma(close, 3)"), FIVE, 0),
+    (OFF.replace("high[1]", "ta.sma(close, 3)[1]"), FIVE, 1),           # a call taken [1] as a whole is a past value
+    (OFF.replace("high[1]", "(high[1] + low[1]) / 2"), FIVE, 1),
+    # (review of #3852, 8) a look-ahead given through a plain name is read through it
+    (HEAD + 'la = barmerge.lookahead_on\npdh = request.security(syminfo.tickerid, "D", high[1], lookahead = la)\nplot(pdh)\n',
+     FIVE, 0),
+    (HEAD + 'lk = barmerge.lookahead_off\npdh = request.security(syminfo.tickerid, "D", high[1], lookahead = lk)\nplot(pdh)\n',
+     FIVE, 1),
+    (HEAD + 'pdh = request.security(syminfo.tickerid, "D", high[1], barmerge.gaps_off, la)\nla = barmerge.lookahead_on\nplot(pdh)\n',
+     FIVE, 0),                                                          # the positional look-ahead, through a name
 ])
 def test_a_past_daily_value_read_with_look_ahead_off_is_found_by_its_shape(script, chart, found):
     assert len(pa.lookahead_problems(script, chart)) == found
@@ -283,9 +316,13 @@ def test_a_past_daily_value_read_with_look_ahead_off_is_found_by_its_shape(scrip
 def test_the_repair_names_the_read_and_the_idiom():
     said = pa.lookahead_repair(pa.lookahead_problems(OFF, FIVE))
     assert said.startswith("[script:lookahead] ") and 'request.security(syminfo.tickerid,"D",high[1])' in said
-    for piece in ("two sessions back", "lookahead = barmerge.lookahead_on", "return the script unchanged",
-                  "Change nothing else"):
+    for piece in ("`[1]` reads 2 days back, not 1", "lookahead = barmerge.lookahead_on", "each offset kept",
+                  "return the script unchanged", "Change nothing else"):
         assert piece in said, piece
+    # (review of #3852, 7) the offset as written, never a hard-coded one
+    two = pa.lookahead_problems(OFF.replace("high[1]", "close[2]"), FIVE)
+    assert two[0]["offsets"] == [2] and "`[2]` reads 3 days back, not 2" in pa.lookahead_repair(two)
+    assert "reads 2 days back" not in pa.lookahead_repair(two)
 
 
 def _writes(pine):
@@ -314,6 +351,36 @@ def test_a_SOFT_hint_the_second_answer_is_kept_and_a_daily_chart_is_never_asked(
     client = model([_writes(ON)])
     r = _turn(conv, FIVE)
     assert r["ok"] is True and len(client.calls) == 1                                      # CONTROL: the idiom
+
+
+def test_a_repair_that_declines_ships_the_valid_first_script(conv, clean_env, model, lane):
+    # (review of #3852, B2) the hint's repair failing never costs the member the script they were about to get
+    declined = {"disposition": "unsupported", "reply": "I cannot do that."}
+    client = model([_writes(OFF), _B(content=[_B(type="tool_use", id="tu_s", name=sc.TOOL_NAME, input=declined)],
+                                     stop_reason="tool_use", usage=_B(input_tokens=900, output_tokens=400))])
+    r = _turn(conv, FIVE)
+    assert r["ok"] is True and len(client.calls) == 2 and r["script"]["pine"] == OFF
+    # and a broken second answer ships it too
+    client = model([_writes(OFF), _writes(OFF.replace("version=5", "version=6"))])
+    r = _turn(conv, FIVE)
+    assert r["ok"] is True and r["script"]["pine"] == OFF
+
+
+def test_an_edit_never_hints_a_read_the_members_script_already_held(conv, clean_env, model, lane):
+    # (review of #3852, 5) only a read the answer INTRODUCED is hinted
+    prior = {"lane": "pine", "source": OFF, "name": "Prior day"}
+    retitled = OFF.replace('"Prior day high"', '"PDH"')
+    client = model([_writes(retitled)])
+    r = sc.script_turn("call the line PDH", user_id="u1", chart=FIVE, cap_usd=5.0, calls=[], revision=0,
+                       contract=conv.PATCH_CONTRACT, prior=prior)
+    assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == retitled
+    # CONTROL: the same edit that ADDS such a read is hinted once
+    added = retitled + 'pdl = request.security(syminfo.tickerid, "D", low[1])\nplot(pdl, "PDL")\n'
+    client = model([_writes(added), _writes(added)])
+    r = sc.script_turn("add the prior day low", user_id="u1", chart=FIVE, cap_usd=5.0, calls=[], revision=0,
+                       contract=conv.PATCH_CONTRACT, prior=prior)
+    assert r["ok"] is True and len(client.calls) == 2
+    assert client.calls[1]["messages"][-1]["content"][0]["content"].startswith("[script:lookahead] ")
 
 
 def test_the_hint_is_ONE_even_when_the_turn_could_afford_more(conv, clean_env, model, lane, monkeypatch):

@@ -207,7 +207,9 @@ var __ta = {
       if (k !== null) m.key = k;
       m.i = t;
     }
-    var e = m.ends[__i], c0 = __at("close", __i), c1 = e >= 0 ? __at("close", e) : null;
+    // the prior period's LAST close: its last bar that has one (a bar with no close is walked past, never read as 0)
+    var e = m.ends[__i], c0 = __at("close", __i), c1 = null;
+    while (e >= 0 && c1 === null) { c1 = __at("close", e); e -= 1; }
     return c0 === null || c1 === null || c1 === 0 ? null : (c0 / c1 - 1) * 100;
   }
 };
