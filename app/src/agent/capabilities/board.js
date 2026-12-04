@@ -38,6 +38,7 @@
 
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
 import { afterRender } from '../frames'
+import { withoutGroupOnly } from '../../components/chart/comparisonUtils'
 import { lastCreatedList, resolveListByName } from './watchlist'
 import { namesAnotherKind } from '../nl/collisions'
 import { wordsSelect, namedBoardWidgets } from '../routing'
@@ -543,6 +544,16 @@ async function commitGrid(host, g) {
       const back = {}
       if (r.symbol) back.symbol = r.from?.symbol ?? null
       if (r.tf) back.tf = r.from?.tf ?? null
+      // G5: a NEW ticker abandons "Group only" (withoutGroupOnly — the ticker box's and chart.setSymbol's one rule), so the base
+      // the member asked for is drawn, not hidden behind the old group; Undo writes the view back. (`symbol` is also set for a
+      // chart re-committed on its OWN ticker when it is unlinked: that is no ticker change, and the view stays.)
+      if (r.symbol && String(r.symbol).toUpperCase() !== String(r.from?.symbol ?? '').toUpperCase()) {
+        const snap = host.charts?.read?.(r.ref)
+        const next = withoutGroupOnly(snap?.cs)
+        // Undo writes back the stored blob exactly as it was (chart.setSymbol's Undo does the same: before.stored). Group only
+        // is a STORED setting, so a chart in it always has a blob to write back.
+        if (next !== snap?.cs) { p.settings = next; back.settings = snap.stored }
+      }
       if (!host.charts?.commit?.(r.ref, p)) throw new Error('a chart did not take its new ticker')
       charts.push({ ref: r.ref, back })
     }
