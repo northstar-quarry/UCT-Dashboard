@@ -219,7 +219,7 @@ def test_even_absurd_labels_never_pass_the_cap_and_nothing_is_lost():
     assert any(D.CRITERIA_MOVED in x for x in lines)
     kept = " ".join(lines + moved)
     for x in m["measures"]:
-        assert x["label"] in kept
+        assert f"{x['label']} (weight {x['weight']:g})" in kept      # the measure WITH its weight (not just a reading)
     for r in m["reference"]:
         assert f"{r['label']} {r['value']}" in kept
 
@@ -231,12 +231,20 @@ def test_reference_readings_that_fit_stay_on_the_card():
     assert not any(D.CRITERIA_MOVED in x for x in lines)
 
 
-def test_the_research_block_carries_the_moved_readings_for_details():
+@pytest.mark.parametrize("with_outcome", [False, True])
+def test_the_research_block_carries_the_moved_readings_for_details(with_outcome):
     from api.services.uct_agent.study.ops import Table
     m = _worst()
-    t = Table(type="table", columns=[{"key": "date", "type": "date"}], rows=[], meta={"analogs": m})
+    cols = [{"key": "date", "type": "date"}]
+    rows = []
+    if with_outcome:      # an analog table with what followed (forward): the research block's outcome path
+        cols.append({"key": "close.20s", "type": "percent", "unit": "percent", "measure": "return", "of": "close",
+                     "horizon": "20 sessions", "direction": "after"})
+        rows = [{"date": "2020-01-02", "close.20s": 1.0}, {"date": "2021-01-04", "close.20s": -2.0}]
+    t = Table(type="table", columns=cols, rows=rows, meta={"analogs": m})
     plan = {"v": 1, "nodes": [{"id": "n1", "op": "similar", "in": {}, "args": {}}], "show": {"tables": ["$n1"]}}
     rs = present.research(plan, [{"id": "n1", "status": "ok"}], {"n1": t}, None)
+    assert (rs["summary"] is not None) is with_outcome
     assert len(rs["criteria"]) <= D.MAX_CRITERIA_LINES and rs["criteria_details"] == D.criteria_parts(m)[1] != []
 
 
