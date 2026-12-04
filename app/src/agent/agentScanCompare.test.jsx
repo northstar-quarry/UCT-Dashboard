@@ -35,6 +35,18 @@ describe('compare two saved screens, answered', () => {
     expect(m).toBeTruthy()
   }, 40000)
 
+  it('the table gives each name\'s place in BOTH screens, and a cut table says how many it shows', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'which names are in both my momentum scan and my pullback scan, top 3', model: { ops: [CMP('7', '8', 'both', { show: 3 })] },
+      expect: { unchanged: true, says: ['In both “Momentum Scan” and “Pullback Scan”: 4 stocks', 'Showing the first 3\\.'] },
+    }] }, 'places')
+    const rows = [...document.querySelectorAll('[data-testid="agent-transcript"] table tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent))
+    // T05 is the 1st of Momentum (T05..T18) and the 5th of Pullback (T01..T08)
+    expect(rows).toEqual([['T05', '1', '5'], ['T06', '2', '6'], ['T07', '3', '7']])
+    const head = [...document.querySelectorAll('[data-testid="agent-transcript"] table thead th')].map(th => th.textContent)
+    expect(head).toEqual(['Symbol', '# in Momentum Scan', '# in Pullback Scan'])
+  }, 40000)
+
   it('none in common is said, never an empty table', async () => {
     await replay({ board: 'SCAN', seed: { screens: [...SCREENS, { id: 10, name: 'Big ADR', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 15 }] } }] }, steps: [{
       say: 'which names are in both my pullback scan and my big ADR scan', model: { ops: [CMP('8', '10', 'both')] },
