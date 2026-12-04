@@ -9296,34 +9296,37 @@
     "multiStep": false,
     "phrasings": true
    },
-   "phrasings": 8,
+   "phrasings": 12,
    "evidence": {
     "nl": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
      "screener.runSaved: \"open my saved Momentum Screen and run it\"",
-     "screener.runSavedAsOf: \"what did my Momentum Screen show on Oct 30\"",
-     "screener.runSavedAsOf: \"run my Momentum Screen as of Oct 30\""
+     "screener.compareSaved: \"which names are in both my Momentum Screen and my Pullback Screen\"",
+     "screener.compareSaved: \"what do my Momentum Screen and Pullback Screen have in common\""
     ],
     "routing": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
      "screener.runSaved: \"open my saved Momentum Screen and run it\"",
-     "screener.runSavedAsOf: \"what did my Momentum Screen show on Oct 30\"",
-     "screener.runSavedAsOf: \"run my Momentum Screen as of Oct 30\""
+     "screener.compareSaved: \"which names are in both my Momentum Screen and my Pullback Screen\"",
+     "screener.compareSaved: \"what do my Momentum Screen and Pullback Screen have in common\""
     ],
     "args": [
      "corpus screener.runSaved",
+     "corpus screener.compareSaved",
      "corpus screener.runSavedAsOf"
     ],
     "execution": [
      "screener.runSaved (c)",
+     "screener.compareSaved (c)",
      "screener.runSavedAsOf (c)"
     ],
     "receipt": [
      "screener.runSaved (c)",
+     "screener.compareSaved (c)",
      "screener.runSavedAsOf (c)"
     ],
     "refusal": [],

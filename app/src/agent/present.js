@@ -29,6 +29,10 @@ export const VIEW_KINDS = ['value', 'comparison', 'metrics', 'range', 'table', '
 export const VIEW_VERSION = 1
 //: News shows this many headlines up front; the rest stay one tap away under Details.
 export const HEADLINES_SHOWN = 5
+//: a study view's disclosure facts (window, proxies, alignment rules): the server's bound (study/present.py
+//: STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS), so the card never drops one
+export const STUDY_MAX_FACTS = 16
+export const STUDY_MAX_FACT_CHARS = 600
 
 const str = (v, n = 400) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n))
 const items = (xs, n = 24) => (Array.isArray(xs) ? xs : []).filter(x => x && x.label != null && x.value != null).slice(0, n)
@@ -135,7 +139,9 @@ export function presentOf(answer, { message = '' } = {}) {
       // the research block is the ANSWER (never tucked away); the full table and every text line go under Details below
       const list = (xs, n, max) => (Array.isArray(xs) ? xs : []).filter(s => typeof s === 'string' && s.trim()).slice(0, n).map(s => str(s, max))
       const summary = table(p.summary, 12)
-      Object.assign(view, { facts: list(p.facts, 6, 300), interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}) })
+      // facts are DISCLOSURES (the window, every proxy, every alignment rule): never cut below what the server can send
+      // (study/present.py STUDY_MAX_FACTS, STUDY_MAX_FACT_CHARS; pinned there and in studyPresent.test.jsx)
+      Object.assign(view, { facts: list(p.facts, STUDY_MAX_FACTS, STUDY_MAX_FACT_CHARS), interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}) })
     }
     if (p.text) view.text = str(p.text, 4000)
     if (p.source) view.source = str(p.source, 160)

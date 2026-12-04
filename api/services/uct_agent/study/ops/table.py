@@ -16,8 +16,8 @@ import math
 from typing import Optional
 
 from api.services.uct_agent.study import where as W
-from api.services.uct_agent.study.ops import (IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result, Table,
-                                              reads_nothing, register_op)
+from api.services.uct_agent.study.ops import (AFTER_EVENT, IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result,
+                                              Table, after_event, reads_nothing, register_op)
 
 MAX_ROWS = 2000
 MAX_TOP = 1000
@@ -92,7 +92,8 @@ def _rank(inputs: dict, a: dict, ctx: dict) -> Result:
     # LINEAGE: the rank is computed from `by` alone, so it carries `by`'s source (unknown lineage when `by` has none)
     by_src = t.column(by).get("source")
     cols = [c for c in t.columns if c["key"] != "rank"] + [{"key": "rank", "type": "count",
-                                                            "source": tuple(by_src) if by_src else UNKNOWN_LINEAGE}]
+                                                            "source": tuple(by_src) if by_src else UNKNOWN_LINEAGE,
+                                                            **(AFTER_EVENT if after_event(t.column(by)) else {})}]
     placement = {"last": "listed last", "first": "listed first", "drop": "left out"}[nulls]
     return Result(_derived(t, rows, columns=cols, ordered=True, used=(by,)),
                   counts={"ranked": len(ranked), "null": len(unknown), "null_placement": placement,

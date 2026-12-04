@@ -143,6 +143,50 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
     return out
 
 
+#: ALIGNMENT (multi-dataset research, JAN1 12-14): UCT's fixed words for how datasets were lined up, stated whenever a
+#: plan reads two or more datasets. Rules only, never a value.
+ALIGN_SESSION = ("Daily series are matched session by session on the NYSE trading calendar; a session where any of "
+                 "them has no stored value is unknown, never filled, and is never an event.")
+ALIGN_AS_OF = ("{src} values count from the first session on or after their release, never before, and become unknown "
+               "once older than their staleness limit.")
+ALIGN_FILING = ("Company results are placed in time by the day their SEC filing became public, never by the period end; "
+                "each event is the first session after that filing day (a filing can land after the close), and a "
+                "restated figure counts only from the filing that restated it.")
+ALIGN_VALUES_AT = ("A value shown for an event is from that session, or the nearest earlier session with data, never a "
+                   "later one.")
+ALIGN_SPLIT = "Each event is grouped by the split condition as it stood on its own session, never by later data."
+#: the card's bound on disclosure facts (window + proxies + alignment rules) and on each one's length; the browser's
+#: present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the most a plan can produce
+#: fits under them (pinned), so no disclosure is ever cut
+STUDY_MAX_FACTS = 16
+STUDY_MAX_FACT_CHARS = 600
+
+
+def alignment_lines(plan: dict) -> list:
+    """The alignment rules a plan's joins follow, in UCT's fixed words; [] when it reads fewer than two datasets."""
+    from api.services.uct_agent.study import catalog
+    from api.services.uct_agent.study import plan as P
+    steps = (plan or {}).get("nodes") or []
+    ds = list(dict.fromkeys(d for n in steps for d in P.datasets_of(n)))
+    if len(ds) < 2:
+        return []
+    specs = [s for s in (catalog.resolve(d) for d in ds) if s is not None]
+    ops = {n.get("op") for n in steps}
+    out = []
+    if any(s.alignment == "session" and s.grain in ("series", "panel") for s in specs):
+        out.append(ALIGN_SESSION)
+    for s in specs:
+        if s.alignment == "as_of" and s.grain in ("series", "panel"):
+            out.append(ALIGN_AS_OF.format(src=s.member_source_name))
+    if "period_events" in ops:
+        out.append(ALIGN_FILING)
+    if "values_at" in ops:
+        out.append(ALIGN_VALUES_AT)
+    if any(n.get("op") == "stats" and "split" in (n.get("args") or {}) for n in steps):
+        out.append(ALIGN_SPLIT)
+    return out
+
+
 def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = None) -> Optional[dict]:
     """The research block at the top of the answer (owner live test 2026-12-03): the window, the proxies, a summary
     computed HERE (display.outcome_summary, never a model) of the FIRST shown table with outcome columns, the
@@ -152,9 +196,11 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     order = [ref[1:] for ref in plan["show"]["tables"]] + [n["id"] for n in nodes]
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
+    align = alignment_lines(plan)
     if src is None:
-        if proxies or (win and plan.get("dates")):
-            return {"window": win, "proxies": proxies, "summary": None, "interpretation": [], "caveats": []}
+        if proxies or align or (win and plan.get("dates")):
+            return {"window": win, "proxies": proxies, "alignment": align, "summary": None, "interpretation": [],
+                    "caveats": []}
         return None
     summ = D.outcome_summary(src)
     # COVERAGE (research-dates, #3820): the outcome step's table meta["coverage"] = {too_recent, before_history,
@@ -173,7 +219,7 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
     rows = D.summary_rows(summ)
-    return {"window": win, "proxies": proxies,
+    return {"window": win, "proxies": proxies, "alignment": align,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
             "interpretation": [x["text"] for x in D.interpret(summ, rows, win)

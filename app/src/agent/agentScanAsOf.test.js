@@ -215,4 +215,22 @@ describe('(d) date null — or absent, as in every plan before SC-8 and the fast
     expect(cap().fast({ raw: 'run my Momentum Scan screen' })).toEqual({ screen: '7', show: null, as: null })
     expect(cap().describeProduce({ screen: '7' })).toBe('Run your screen “Momentum Scan” — fresh when you apply')
   })
+  it('a plan with `compare` (SC-7) and no `date` validates too: the two optional args are independent', () => {
+    expect(shapeError('screener.runSaved', { screen: '7', show: null, as: null, compare: { screen: 's1', keep: 'both' } })).toBeNull()
+    expect(shapeError('screener.runSaved', { screen: '7', show: null, as: null, date: 'nov 20' })).toBeNull()
+  })
+})
+
+describe('SC-7 × SC-8: compare AND a past day in one op — refused together, nothing read', () => {
+  const BOTH = { screen: '7', show: null, as: null, compare: { screen: 's1', keep: 'both' }, date: 'nov 20' }
+  const SAID = "I can compare two screens on today's results, or run one screen as of a past day, but not both at once yet"
+  it('answered: the sentence, and no read (never today\'s compare said as of a past day)', async () => {
+    expect((await answer(BOTH)).text).toBe(`${SAID}.`)
+    expect(calls()).toEqual([])
+  })
+  it('as a producer: refused before any card, and at Apply', async () => {
+    expect(cap().validateProduce(BOTH)).toBe(SAID)
+    await expect(cap().produce({ ...BOTH, as: 's1' })).rejects.toThrow(SAID)
+    expect(calls()).toEqual([])
+  })
 })
