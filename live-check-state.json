@@ -1,5 +1,5 @@
 {
-  "fingerprint": "pipeline:master -> production=5 master commits not promoted yet (oldest landed 74 min ago): more than 60 min outside any hold and checks are still running|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-12-04T18:30:23.636439+00:00",
+  "fingerprint": "pipeline:master -> production=5 master commits not promoted yet (oldest landed 95 min ago): more than 60 min outside any hold and checks are still running|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-12-04T18:51:28.744089+00:00",
   "reason": "new stuck item"
 }
