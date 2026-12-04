@@ -15,6 +15,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { registerBuiltins } from './builtins'
 import { makeBoard } from './__fixtures__/board'
 import { NL1_KEY } from './nl1/interpreter'
+import { NL1_CORE_GROUPS, nl1GroupOf } from './nl1/selection'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -84,10 +85,13 @@ describe('each NL-1 request: the core first, ≤ 60 actions, every other group n
     expect(t.capabilities.length).toBeLessThanOrEqual(60)
     // the core, whole and first: every charts / indicators / screener / agent action this member may use HERE
     // (this board's charts do not manage indicators, so that group holds only what is available)
+    // (#3861: the core is defined by GROUP — routing.js GROUPS, as NL-1 assembles it (nl1/selection NL1_CORE_GROUPS,
+    // nl1GroupOf) — not by an action name's prefix: a group may claim an action of another domain by name
+    // (chartSetup.compareDisplay is a charts action, chart.applyTemplate a chartSetup one)
     const core = names(t).slice(0, t.routing.stable)
-    const coreDomains = new Set(['chart', 'volume', 'indicator', 'screener', 'agent'])
-    expect(core.every(n => coreDomains.has(n.split('.')[0]))).toBe(true)
-    expect(names(t).slice(t.routing.stable).some(n => coreDomains.has(n.split('.')[0]))).toBe(false)
+    const coreGroups = new Set(NL1_CORE_GROUPS)
+    expect(core.every(n => coreGroups.has(nl1GroupOf(n))), `not a core-group action in the core: ${core.filter(n => !coreGroups.has(nl1GroupOf(n)))}`).toBe(true)
+    expect(names(t).slice(t.routing.stable).filter(n => coreGroups.has(nl1GroupOf(n))), 'a core-group action after `stable`').toEqual([])
     expect(core.length).toBeLessThanOrEqual(45)
     expect(core.some(n => n.startsWith('screener.')) && core.some(n => n.startsWith('chart.')) && core.includes('agent.capabilities')).toBe(true)
     expect(t.routing.groups.map(g => g.id).filter(g => !t.routing.selected.includes(g)).length).toBeGreaterThan(0)
