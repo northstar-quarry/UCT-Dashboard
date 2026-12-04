@@ -123,8 +123,8 @@
       "id": "FR-14",
       "mutant": "a reply already written is overwritten",
       "file": "api/services/definition_conversation.py",
-      "from": "        if not ops or not isinstance(reply, str) or reply.strip():",
-      "to": "        if not ops or not isinstance(reply, str):",
+      "from": "        if not ops or (reply is not None and (not isinstance(reply, str) or reply.strip())):",
+      "to": "        if not ops or (reply is not None and not isinstance(reply, str)):",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_MEND_a_change_with_an_empty_reply",
       "expectRed": "test_THE_MEND_a_change_with_an_empty_reply"
     },
