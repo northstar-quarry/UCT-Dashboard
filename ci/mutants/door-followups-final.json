@@ -9,7 +9,7 @@
    "from": "    named = lines_by_name(names, shaped, e, partial=True) if shaped else None",
    "to": "    named = None",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
-   "expectRed": "test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built"
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
   },
   {
    "id": "DF-2",
@@ -18,7 +18,7 @@
    "from": "    if not (named_indicators.held([r for r, _n in reads], x, inputs, [n for _r, n in reads], asked)",
    "to": "    if not (named_indicators.held([r for r, _n in reads], x, inputs)",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
-   "expectRed": "test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built"
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
   },
   {
    "id": "DF-3",
@@ -36,7 +36,7 @@
    "from": "    if not drawn or len(drawn) >= len(lines):",
    "to": "    if True:",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
-   "expectRed": "test_FOLLOWUP_part_of_the_alligator_keyed_for_its_lines_is_built"
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
   },
   {
    "id": "DF-5",

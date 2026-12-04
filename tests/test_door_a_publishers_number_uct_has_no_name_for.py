@@ -192,19 +192,25 @@ def test_FOLLOWUP_CONTROL_an_unknown_name_the_chart_does_not_hold_is_still_refus
     assert part["refusal"] is not None and conv.refused_names(part["refusal"]["not_understood"]) == ["Swing Line Thing"]
 
 
-@pytest.mark.parametrize("words,unknown", [
-    ("add Swing Line Pro and alert when close crosses above Swing Line", ["Swing Line Pro"]),
-    ("alert when the Swing Line Thing crosses Swing Line", ["Swing Line Thing"]),
-    ("add Swing Line Pro and Ripster Cloud then alert when close crosses Swing Line", ["Swing Line Pro", "Ripster Cloud"]),
+@pytest.mark.parametrize("words,unknown,kept", [
+    ("add Swing Line Pro and alert when close crosses above Swing Line", ["Swing Line Pro"],
+     "alert when close crosses above Swing Line"),
+    ("alert when the Swing Line Thing crosses Swing Line", ["Swing Line Thing"], None),
+    ("add Swing Line Pro and Ripster Cloud then alert when close crosses Swing Line", ["Swing Line Pro", "Ripster Cloud"],
+     None),
 ])
-def test_FOLLOWUP_REVIEW_B1_a_chart_name_inside_a_longer_unknown_name_lets_nothing_through(conv, words, unknown):
+def test_FOLLOWUP_REVIEW_B1_a_chart_name_inside_a_longer_unknown_name_lets_nothing_through(conv, words, unknown, kept):
     """(review of #3833, B1) The chart's "Swing Line" is kept only where it stands WHOLE, and FAILS CLOSED: every other
-    refused phrase is still refused, and none of them reaches the model."""
+    refused phrase is still refused, and none of them reaches the model. Where the whole "Swing Line" stands in a clause
+    of its own, that clause still goes on (the longer name is not masked, so nothing has to fail closed)."""
     got = conv.understand_turn(words, CHART, ON_CHART)
     refused = conv.refused_names((got["refusal"] or got).get("not_understood"))
     assert all(u in refused for u in unknown), (refused, got.get("request_text"))
     assert not any(u in (got.get("request_text") or "") for u in unknown), got.get("request_text")
     assert "chartline" not in json.dumps(got, default=str)
+    if kept:
+        assert got["refusal"] is None and got["request_text"] == kept
+        assert [n["name"] for n in got["notes"]["chart_names"]] == ["Swing Line"]
 
 
 def test_FOLLOWUP_REVIEW_B1_it_fails_closed_when_the_second_reading_loses_another_refused_phrase(conv):
