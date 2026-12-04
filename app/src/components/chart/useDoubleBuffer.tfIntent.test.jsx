@@ -11,6 +11,8 @@
 //   I5 under a view lock, a press INTO D/W/M names nothing (its flip is refused 'view-dwm': the preparation only
 //      delayed the click), the hidden layer stays on the row ahead
 //   I6 under a view lock, a press from D into an intraday timeframe IS prepared (doubleBuffer.lockedFlipPair, R8)
+//   I7 (2026-12-04) the preparation runs in a task of its own, never in the press's (I1). Mutant: back in the press's
+//      task -> I1 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -73,6 +75,9 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
   it('I1 with a list: the press moves the hidden layer to the front symbol at that timeframe at once, and the click flips', async () => {
     const h = await listed()
     act(() => { h.result.current.prepareTf('60') })
+    // I7: never inside the press's own task: its own task, right after
+    expect(h.result.current.tfs, 'not in the press task').toEqual(['D', 'D'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(h.result.current.syms).toEqual(['AAA', 'AAA'])
     expect(h.result.current.tfs).toEqual(['D', '60'])
     report(h, 1, 'AAA', '60')
@@ -85,6 +90,7 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
   it('I2 a press with no click: after TF_INTENT_MS the hidden layer goes back to the row ahead', async () => {
     const h = await listed()
     act(() => { h.result.current.prepareTf('60') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(h.result.current.tfs).toEqual(['D', '60'])
     await act(async () => { await vi.advanceTimersByTimeAsync(TF_INTENT_MS + TYPED_EXPIRY_PAD_MS + 50) })
     await idle()
@@ -95,6 +101,7 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
   it('I3 a press of the front own timeframe names nothing', async () => {
     const h = await listed()
     act(() => { h.result.current.prepareTf('D') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     await idle()
     expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(h.result.current.tfs).toEqual(['D', 'D'])
@@ -118,6 +125,7 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     panes[1].restored = 0
     // the press: input NOW (the page's input clock), then the press names the timeframe
     act(() => { window.dispatchEvent(new Event('pointerdown')); h.result.current.prepareTf('15') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })   // (I7) the preparation's own task
     expect(h.result.current.tfs).toEqual(['5', '15'])
     // the layer's chart at the new timeframe draws at its own fresh frame, unlocked (what a new chart shows)
     panes[1].m = { ...meta(), plotWidthPx: PW, pinReserve: 0, rows: 100000 }
@@ -133,6 +141,7 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     const h = await listed()
     panes[0].m = { ...panes[0].m, frame: { ...panes[0].m.frame, locked: true, lock: { anchorFrac: 0.95, width: 160, tf: 'D', top: null, bottom: null } } }
     act(() => { h.result.current.prepareTf('W') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     await idle()
     expect(h.result.current.syms).toEqual(['AAA', 'BBB'])
     expect(h.result.current.tfs).toEqual(['D', 'D'])
@@ -142,6 +151,7 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     const h = await listed()
     panes[0].m = { ...panes[0].m, frame: { ...panes[0].m.frame, locked: true, lock: { anchorFrac: 0.95, width: 160, tf: 'D', top: null, bottom: null } } }
     act(() => { h.result.current.prepareTf('60') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(h.result.current.syms).toEqual(['AAA', 'AAA'])
     expect(h.result.current.tfs).toEqual(['D', '60'])
   })
