@@ -268,8 +268,10 @@ DAYS_SINCE_RULE = (
     "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
     "session and falls back to a small number on the session each report becomes known (the session after its report "
     "date). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
-    "the history, where the read is present and the bar before has none (not na(x) and na(x[1])); the read changes on "
-    "EVERY bar, so x != x[1] is true on every bar and never marks a report.")
+    "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
+    "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
+    "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
+    "a report.")
 
 
 def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:

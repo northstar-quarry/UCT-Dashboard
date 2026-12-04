@@ -67,8 +67,9 @@ STANDARD_ERROR_RULE = (
     "the residuals of the ONE N-bar line fitted on this bar: each of the last N closes minus that same line's value at "
     "its own bar, squared, summed, divided by N - 2, square-rooted. Never each bar's close minus ITS OWN regression "
     "endpoint (sum((close - linreg(close, N))^2, N): N different fits). In a formula it is "
-    "sqrt((pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12) * N / "
-    "(N - 2)) (stdev is the population form; linreg(close, N, 0) - linreg(close, N, 1) is the fit's slope); in a "
+    "sqrt(max(pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12, 0) * N / "
+    "(N - 2)) (stdev is the population form; linreg(close, N, 0) - linreg(close, N, 1) is the fit's slope; max(..., 0) "
+    "keeps a perfectly straight window at 0); in a "
     "script, fit the window and sum the squared gaps to that line.")
 
 #: (F002) the Parabolic SAR's own clamp: the two PRIOR bars only

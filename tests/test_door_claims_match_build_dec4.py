@@ -151,13 +151,13 @@ def _standard_error_tree(n):
     slope = op("-", call("linreg", S("close"), N(n), N(0)), call("linreg", S("close"), N(n), N(1)))
     var = op("-", call("pow", call("stdev", S("close"), N(n)), N(2)),
              op("/", op("*", call("pow", slope, N(2)), op("-", op("*", N(n), N(n)), N(1))), N(12)))
-    return call("sqrt", op("*", var, op("/", N(n), op("-", N(n), N(2)))))
+    return call("sqrt", op("*", call("max", var, N(0)), op("/", N(n), op("-", N(n), N(2)))))
 
 
 def test_THE_FORMULA_F012_the_rules_standard_error_is_the_current_fits():
     n = 21
-    assert ("sqrt((pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12) "
-            "* N / (N - 2))" in rules.STANDARD_ERROR_RULE)
+    assert ("sqrt(max(pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12, "
+            "0) * N / (N - 2))" in rules.STANDARD_ERROR_RULE)
     bars = dc._probe_bars()
     got = ast_interpret.interpret(call_expansions.expand_calls(_standard_error_tree(n)), bars, inputs={})
     closes = [b["c"] for b in bars]
@@ -213,8 +213,29 @@ def test_THE_READ_BACK_F024_each_days_since_reads_words_say_it_resets():
     reads = json.loads((ROOT / "app/src/components/chart/engine/ast/formulaDataReads.json").read_text(encoding="utf-8"))
     rows = [r for r in reads["reads"] if r["field"] == "UCT_EARNINGS_DAYS_SINCE"]
     assert len(rows) == 8                                         # the latest report and the 7 before it
-    assert all("only its fall (or its first value) marks a report" in r["words"] for r in rows)
+    assert all("only its fall (or its first value, when that is a few days at most) marks a report" in r["words"]
+               for r in rows)
     assert not any("x[1]" in r["words"] for r in rows)            # model-facing jargon stays out of member words
+
+
+def _reaction_marks(days):
+    """The days-since rule as written, on a column of the read (None before it has a value)."""
+    out = []
+    for i, x in enumerate(days):
+        prev = days[i - 1] if i else None
+        out.append(x is not None and ((prev is not None and x < prev) or (prev is None and x <= 4)))
+    return out
+
+
+def test_THE_RULE_N1_a_history_that_starts_mid_quarter_marks_no_first_bar():
+    # (re-review of #3870, N1) x[1] is always na on bar 0: without a size limit the first bar is marked on nearly
+    # every chart. The rule bounds the first report to a few days.
+    assert "not na(x) and na(x[1]) and x <= 4" in data_catalogue.DAYS_SINCE_RULE
+    mid_quarter = [40, 41, 42, 45, 46, 1, 2, 3]                   # the chart starts 40 days after a report
+    assert _reaction_marks(mid_quarter) == [False] * 5 + [True, False, False]
+    just_after = [1, 2, 3, 6]                                     # the chart starts on the report's session
+    assert _reaction_marks(just_after) == [True, False, False, False]
+    assert _reaction_marks([None, None, 3, 4]) == [False, False, True, False]   # the read's first value, small
 
 
 # ── 7. a volume pane's bars and a later alert (F105) ──────────────────────────
@@ -286,15 +307,27 @@ def test_THE_READ_BACK_T164_a_future_dates_drawing_says_it_stands_on_the_newest_
 @pytest.mark.parametrize("source", [
     FUTURE_SOURCE.replace("bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')",
                           "bar.state.seen = true"),                                  # no drawing
-    # (review of #3870, B4) the read only FILTERS; the drawing says nothing of the report
-    FUTURE_SOURCE.replace("bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')",
-                          "bar.label('bo' + bar.index, bar.index, bar.low, 'BO')"),
-    # the read's name inside a string is no read
-    FUTURE_SOURCE.replace("'Earnings in ' + days + 'd'", "'days'"),
     FUTURE_SOURCE.replace("'EV-FNE-D0', 'EV-FND-D0'", "'EV-FRD-D0'").replace("EV-FNE-D0", "EV-FRD-D0"),   # past read
 ])
 def test_CONTROL_T164_no_next_schedule_read_or_no_drawing_no_note(source):
     assert sjs.with_placement_note("x", source) == "x"
+
+
+# the ORIGINAL T164 shape: the line's own arguments never read the schedule, only its guard does
+T164_LINE = FUTURE_SOURCE.replace(
+    "bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')",
+    "bar.line('next', bar.index, bar.low, bar.index, bar.high, { extend: 'both' })")
+
+
+@pytest.mark.parametrize("source", [
+    T164_LINE,
+    # a program that only FILTERS on the read draws nothing for the report: the sentence ("anything this draws for
+    # the next scheduled report") stays true of it, so the broad trigger is kept (re-review of #3870, B4)
+    FUTURE_SOURCE.replace("bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')",
+                          "bar.label('bo' + bar.index, bar.index, bar.low, 'BO')"),
+])
+def test_THE_READ_BACK_T164_any_drawing_beside_a_next_schedule_read_carries_it(source):
+    assert sjs.with_placement_note("x", source).endswith(sjs.FUTURE_DATE_NOTE)
 
 
 def test_CONTROL_T164_a_drawing_only_in_a_comment_is_no_drawing():

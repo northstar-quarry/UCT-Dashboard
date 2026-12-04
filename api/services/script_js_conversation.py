@@ -155,15 +155,13 @@ def with_pane_note(reply: str, source: Any) -> str:
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
 # drawing placed after the bar being computed (`prelude.js`: script:object-future), so a line for the next earnings date
 # stands on the chart's newest bar however the reply puts it ("marks the day once the chart scrolls there" was false).
-# A FACT read off the program, never its words: a program with a drawing whose OWN arguments depend on a next-schedule
-# read (a catalogue field UCT_NEXT_*, followed through plain assignments) gets the door's sentence after its reply. A
-# program that only uses the read to filter ("skip breakouts within 10 days of earnings") draws nothing FOR the report
-# and gets no sentence (review of #3870, B4).
+# A FACT read off the program, never its words: a program that reads a next-schedule read (a catalogue field
+# UCT_NEXT_*) and draws gets the door's sentence after its reply. The sentence is true whatever the program draws
+# (re-review of #3870: a trigger that needed the read inside a drawing's own arguments missed T164's own line).
 FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled report stands on the chart's newest "
                     "bar, not on the report date itself (a drawing here is only ever placed on a bar the chart "
                     "already has).")
 _DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
-_ASSIGN_RX = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*([^;\n]+)")
 
 
 def future_schedule_reads(source: Any) -> List[str]:
@@ -174,49 +172,12 @@ def future_schedule_reads(source: Any) -> List[str]:
     return [t for t in declared_data(source) if str((reads.get(t) or {}).get("field") or "").startswith("UCT_NEXT_")]
 
 
-def _call_args(code: str, start: int) -> int:
-    """The index of the ``)`` that closes the call whose ``(`` ends at ``start`` (``len(code)`` when unclosed)."""
-    depth = 0
-    for j in range(start, len(code)):
-        if code[j] in "([{":
-            depth += 1
-        elif code[j] in ")]}":
-            if not depth:
-                return j
-            depth -= 1
-    return len(code)
-
-
-def drawing_reads_next_schedule(source: Any) -> bool:
-    """Does a drawing's OWN argument list (code, not a comment or a string) read a next-schedule read, directly
-    (``bar.data('EV-FNE-D0')``) or through a name assigned from one (followed through plain assignments)?"""
-    ids = future_schedule_reads(source)
-    if not ids:
-        return False
-    no_comments, code = _code_views(source)
-    direct = re.compile(r"\bbar\s*\.\s*data\s*\(\s*['\"](?:" + "|".join(re.escape(i) for i in ids) + r")['\"]")
-    names: set = set()
-    changed = True
-    while changed:
-        changed = False
-        for m in _ASSIGN_RX.finditer(no_comments):
-            if m.group(1) in names or not code[m.start(1):m.end(1)].strip():
-                continue
-            rhs, rhs_code = m.group(2), code[m.start(2):m.end(2)]       # names only in code, never in a string
-            if direct.search(rhs) or any(re.search(r"(?<![\w$.])" + re.escape(n) + r"(?![\w$])", rhs_code) for n in names):
-                names.add(m.group(1))
-                changed = True
-    for m in _DRAWING_CALL_RX.finditer(code):
-        end = _call_args(code, m.end())
-        args, args_code = no_comments[m.end():end], code[m.end():end]
-        if direct.search(args) or any(re.search(r"(?<![\w$.])" + re.escape(n) + r"(?![\w$])", args_code) for n in names):
-            return True
-    return False
-
-
 def with_placement_note(reply: str, source: Any) -> str:
-    """The reply, with `FUTURE_DATE_NOTE` added when a drawing's own arguments depend on a next-schedule read."""
-    if FUTURE_DATE_NOTE in (reply or "") or not drawing_reads_next_schedule(source):
+    """The reply, with `FUTURE_DATE_NOTE` added when the program reads a next-schedule read and draws (in code, not a
+    comment or a string)."""
+    if FUTURE_DATE_NOTE in (reply or "") or not future_schedule_reads(source):
+        return reply
+    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
         return reply
     return f"{reply} {FUTURE_DATE_NOTE}".strip()
 

@@ -130,30 +130,30 @@
     },
     {
       "id": "CM-14",
-      "mutant": "the read-back is added when the read only filters (no drawing depends on it)",
+      "mutant": "the read-back is added to a program that draws nothing",
       "file": "api/services/script_js_conversation.py",
-      "from": "        if direct.search(args) or any(re.search(r\"(?<![\\w$.])\" + re.escape(n) + r\"(?![\\w$])\", args_code) for n in names):\n",
-      "to": "        if True:\n",
+      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n        return reply\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
       "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
     },
     {
       "id": "CM-15",
-      "mutant": "the read's name inside a string counts as a read",
+      "mutant": "a drawing in a comment counts as a drawing",
       "file": "api/services/script_js_conversation.py",
-      "from": "r\"(?![\\w$])\", args_code) for n in names):\n",
-      "to": "r\"(?![\\w$])\", args) for n in names):\n",
-      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
-      "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
+      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n",
+      "to": "    if not _DRAWING_CALL_RX.search(source):\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_a_drawing_only_in_a_comment\"",
+      "expectRed": "test_CONTROL_T164_a_drawing_only_in_a_comment"
     },
     {
       "id": "CM-23",
-      "mutant": "a name assigned from the read is not followed",
-      "file": "api/services/script_js_conversation.py",
-      "from": "                names.add(m.group(1))\n                changed = True\n",
-      "to": "                pass\n",
-      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_READ_BACK_T164\"",
-      "expectRed": "test_THE_READ_BACK_T164"
+      "mutant": "a history that starts mid-quarter marks its first bar (no size limit on the first report)",
+      "file": "api/services/data_catalogue.py",
+      "from": "\"and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts \"",
+      "to": "\"and na(x[1]): a weekend or holiday after the report); without that limit a history that starts \"",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_N1\"",
+      "expectRed": "test_THE_RULE_N1"
     },
     {
       "id": "CM-16",
@@ -168,8 +168,8 @@
       "id": "CM-17",
       "mutant": "the read-back is said again on a reply that already carries it",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if FUTURE_DATE_NOTE in (reply or \"\") or not drawing_reads_next_schedule(source):\n",
-      "to": "    if not drawing_reads_next_schedule(source):\n",
+      "from": "    if FUTURE_DATE_NOTE in (reply or \"\") or not future_schedule_reads(source):\n",
+      "to": "    if not future_schedule_reads(source):\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_READ_BACK_T164\"",
       "expectRed": "test_THE_READ_BACK_T164"
     },
