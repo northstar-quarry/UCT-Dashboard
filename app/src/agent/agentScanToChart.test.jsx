@@ -36,7 +36,7 @@ describe('a screen\'s top N on an explicit grid (chartGrid.set fed by {from, top
     await replay({ board: 'SCAN', seed, steps: [{
       say, model: { disposition: 'propose', ops: [SCREEN, GRID(4)] },
       // the card: the saved screen named, the grid said; nothing has run, nothing changed
-      expect: { proposal: true, unchanged: true, proposalSays: ['Momentum Scan', 'top 4', 'grid'], noCalls: NO_SCAN },
+      expect: { proposal: true, unchanged: true, proposalSays: ['Momentum Scan', 'top 4', '4 charts in a 2×2 grid'], noCalls: NO_SCAN },
       approve: true,
       // Apply: ONE fresh scan; its first four, in order, fill an even 2×2 (the board's chart reused top-left)
       afterApprove: { receipt: true, reads: [READ], charts: { count: 4, symbols: ['T12', 'T11', 'T10', 'T09'], sameSize: true } },
@@ -48,6 +48,22 @@ describe('a screen\'s top N on an explicit grid (chartGrid.set fed by {from, top
       say: 'run my momentum scan and put the top 12 in a grid', model: { disposition: 'propose', ops: [SCREEN, GRID(12)] },
       expect: { proposal: false, unchanged: true, noCalls: NO_SCAN, says: ['more than 9 charts in one grid'] },
     }] }, 'too many')
+  }, 40000)
+
+  it('exactly the most one grid holds (9) is allowed', async () => {
+    const WIDE = RUN({ base: '7', sort_field: 'chg_pct_3m', sort_dir: 'desc', as: 'screen1' })        // ADR > 5% → T05..T18
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'run my momentum scan and put the top 9 in a grid', model: { disposition: 'propose', ops: [WIDE, GRID(9)] },
+      expect: { proposal: true, proposalSays: ['9 charts in a 3×3 grid'] }, approve: true,
+      afterApprove: { receipt: true, charts: { count: 9, symbols: ['T18', 'T17', 'T16', 'T15', 'T14', 'T13', 'T12', 'T11', 'T10'], sameSize: true } },
+    }] }, 'nine')
+  }, 40000)
+
+  it('two grids in one request: refused before any card, nothing run', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'grid the top 4 of my momentum scan, and also the top 2', model: { disposition: 'propose', ops: [SCREEN, GRID(4), GRID(2)] },
+      expect: { proposal: false, unchanged: true, noCalls: NO_SCAN, says: ['One chart grid at a time'] },
+    }] }, 'two grids')
   }, 40000)
 
   it('"all of them" on a grid: asked how many, nothing run', async () => {
@@ -99,7 +115,7 @@ describe('"…but not T12": the set-aside symbol is skipped BEFORE the top-N cut
     await replay({ board: 'SCAN', seed, steps: [{
       say: 'find stocks with ADR over 17% and chart the top 4, not T18', model: { disposition: 'propose', ops: [NARROW, CHARTS(4)] },
       expect: { proposal: true }, approve: true,
-      afterApprove: { receipt: true, charts: { count: 2, symbols: ['NVDA', 'T17'] }, says: ['Left out T18, as you asked'] },
+      afterApprove: { receipt: true, charts: { count: 2, symbols: ['NVDA', 'T17'] }, says: ['Left out T18, as you asked\\. That leaves 1 of the 2'] },
     }] }, 'short')
   }, 40000)
 
@@ -107,9 +123,18 @@ describe('"…but not T12": the set-aside symbol is skipped BEFORE the top-N cut
     await replay({ board: 'SCAN', seed, steps: [
       { say: 'run my momentum scan with only names within 5% of the high, by 3 month change', model: { ops: [RUN({ base: '7', filters: [F('dist_52w_high_pct', 'gte', -5)], sort_field: 'chg_pct_3m', sort_dir: 'desc' })] }, expect: { says: ['Momentum Scan'] } },
       { say: 'chart the top 4 of those but not T12', model: { disposition: 'propose', ops: [CHARTS(4, 'lastScreen')] },
-        expect: { proposal: true, says: ['Left out T12, as you asked'] }, approve: true,
+        expect: { proposal: true, says: ['Left out T12, as you asked\\. The next in its order took its place'] }, approve: true,
         afterApprove: { receipt: true, charts: { count: 5, symbols: ['NVDA', 'T11', 'T10', 'T09', 'T08'] } } },
     ] }, 'lastScreen')
+  }, 40000)
+
+  it('a set-aside symbol the cut never reaches changes nothing and is not claimed as left out', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'run my momentum scan and open the top 4 within 5% of their highs on a 2x2, not T05',
+      model: { disposition: 'propose', ops: [SCREEN, GRID(4)] },
+      expect: { proposal: true }, approve: true,
+      afterApprove: { charts: { count: 4, symbols: ['T12', 'T11', 'T10', 'T09'] }, saysNot: ['Left out'] },
+    }] }, 'beyond the cut')
   }, 40000)
 
   it('no exclusion words: exactly the top four, nothing said about leaving anything out', async () => {
