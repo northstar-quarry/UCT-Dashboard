@@ -27,7 +27,7 @@ const NOTES = [
   'Only stocks still listed today are included.',
 ]
 // the past-day result exactly as asof_scan.run shapes it — forward returns included, so "never shown" is a real pin
-const ROW = (t, close) => ({ ticker: t, close_then: close, entry_session: '2026-11-23', entry_move_pct: 1.5, price: close, chg_pct_1d: 2.25, company: `${t} Corp`,
+const ROW = (t, close) => ({ ticker: t, close_then: close, entry_session: '2026-11-23', entry_move_pct: 1.5, price: close * 4, chg_pct_1d: 2.25, company: `${t} Corp`,
   fwd_1w: 3.1, fwd_1m: -4.2, fwd_3m: null, fwd_6m: null, since_pct: 7.7, last_session: '2026-12-03' })
 let asof
 const RESULT = (over = {}) => ({ requested: '2026-11-20', session: '2026-11-20', market_closed: false, universe: 4000, source: 'nightly',
@@ -69,9 +69,9 @@ describe('(a) the member\'s date words resolve through the one resolver (dateWor
 })
 
 describe('(b) a future day is refused; a missing year that lands in the future is asked, never guessed', () => {
-  it.each(['dec 20 2026', '2026-12-05', '12/24/2026'])('“%s” (a year given, still ahead): refused, nothing read', async (w) => {
+  it.each([['dec 20 2026', 'Sun, Dec 20, 2026'], ['2026-12-05', 'Sat, Dec 5, 2026'], ['12/24/2026', 'Thu, Dec 24, 2026']])('“%s” (a year given, still ahead): refused, nothing read', async (w, day) => {
     const a = await answer({ date: w })
-    expect(a.text).toMatch(/hasn't happened yet/)
+    expect(a.text).toBe(`${day} hasn't happened yet. A past-day scan needs a session that has closed.`)
     expect(calls()).toEqual([])
   })
   it('“dec 20” (no year, this year\'s is ahead): asks with the year it would have used and the past one', async () => {
@@ -154,6 +154,16 @@ describe('honest refusals from the server and F-16', () => {
     expect(a.text).toMatch(/RS Leaders/)
     expect(a.text).toMatch(/proprietary/)
     expect(calls()).toEqual([])
+  })
+  it('the same as a producer: refused at Apply by the rating, nothing read', async () => {
+    await expect(cap().produce({ screen: '9', show: null, as: 's1', date: 'nov 20' })).rejects.toThrow(/proprietary/)
+    expect(calls()).toEqual([])
+  })
+  it('the answer shows at most SHOW_MAX (25) rows, and says how many of the total it shows', async () => {
+    asof.body = (b) => ({ state: 'done', result: RESULT({ requested: b.date, session: b.date, total: 40, rows: Array.from({ length: 40 }, (_, i) => ROW(`ZQ${i}`, 10 + i)) }) })
+    const a = await answer({ date: 'nov 20', show: 100 })
+    expect(a.table.rows).toHaveLength(25)
+    expect(a.text).toContain('Showing the first 25.')
   })
 })
 
