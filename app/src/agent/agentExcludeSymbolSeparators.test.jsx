@@ -124,7 +124,7 @@ describe('#3802 separators, articles, chart nouns and a capitalised cue the plan
         const zqf = Object.values(m.board.state.groupSyms || {}).filter(s => String(s).toUpperCase() === 'ZQF').length
         // ZQF is never charted again on a new chart without a word about it: asked, or left out with the true line
         if (zqf > 1) throw new Error(`a new ZQF chart was made ${why()}`)
-        expect(reply, why()).toMatch(new RegExp(`${ASKED.source}|Left out ZQF|ZQF`, 'i'))
+        expect(reply, why()).toMatch(new RegExp(`${ASKED.source}|which chart do you mean|Left out ZQF`, 'i'))
       }
     }, 120000)
   })
