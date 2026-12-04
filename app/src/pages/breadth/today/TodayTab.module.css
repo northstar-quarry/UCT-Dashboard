@@ -74,17 +74,15 @@
   .layout { grid-template-columns: minmax(0, 1fr) clamp(420px, 31vw, 620px); gap: 0; }
   .rail { position: relative; margin-left: 16px; padding-left: 16px; border-left: 1px solid var(--border); }
   .railInner {
-    /* (owner 2026-12-04, option 2) ONE panel the full height of the chart grid: its top and bottom meet the first
-       and last chart rows, so the page reads as one grid. It scrolls by itself past that height. */
-    position: absolute; inset: 0 0 0 16px; display: flex; flex-direction: column; gap: 0;
+    /* (owner 2026-12-03, again 12-04) ONE panel, its top on the first chart row; it ends where its content ends
+       (right under the last metric: no empty surface) and is capped at the grid's height, scrolling past that */
+    position: absolute; inset: 0 0 auto 16px; max-height: 100%; display: flex; flex-direction: column; gap: 0;
     align-items: stretch;   /* the stacked layout's 'start' shrank the meter card to its content */
     border-radius: 14px; background: var(--bg-surface);   /* the same surface as the chart cards (owner 2026-12-02) */
     overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   .rail.rail .railInner > * { flex: none; background: transparent; border-radius: 0; }
   .rail.rail .railInner > * + * { border-top: 1px solid var(--border); }
-  /* the last section (the module stack, ending in the Breadth Lab) takes the panel's remaining height */
-  .rail.rail .railInner > [data-testid='rail-modules'] { flex: 1 0 auto; }
 }
 @media (max-width: 1100px) { .railInner { grid-template-columns: minmax(0, 1fr); } }
 .empty {

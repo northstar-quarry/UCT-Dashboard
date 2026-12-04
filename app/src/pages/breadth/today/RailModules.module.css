@@ -2,8 +2,6 @@
    is a section of the rail panel split by a hairline; sentence case; up / down are the theme's chart colors; no gold. */
 
 .stack { display: flex; flex-direction: column; }
-/* (owner 2026-12-04) the last module (the Breadth Lab) runs to the bottom of the full-height rail panel */
-.stack > .module:last-child { flex: 1 0 auto; }
 .module { padding: 12px 18px 14px; border-top: 1px solid var(--border); }
 .stack > .module:first-child { border-top: 0; }
 /* a module with nothing to show (the summary switched off) takes no room */

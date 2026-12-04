@@ -52,8 +52,6 @@
 .tk:focus-visible, .btn:focus-visible, .more:focus-visible, .link:focus-visible, .tryBtn:focus-visible, .row:focus-visible {
   outline: 2px solid var(--br-ring); outline-offset: 1px;
 }
-/* the panel's last section fills the rest of the full-height rail */
-.root { display: flex; flex-direction: column; height: 100%; }
 .section { display: flex; flex-direction: column; gap: 8px; }
 .sectionHead { display: flex; align-items: center; justify-content: space-between; font: 500 11.5px/1.2 var(--font-sans); color: var(--ink-faint); }
 /* your metrics: a plain list (owner 2026-12-04): name, what it counts, when it was made; ✎ / × on hover */

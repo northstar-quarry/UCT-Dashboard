@@ -210,7 +210,7 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
   )
 
   return (
-    <div data-testid="lab" className={styles.root}>
+    <div data-testid="lab">
       {head(null, actions)}
       {open && (
         <div className={styles.body} ref={topRef}>
