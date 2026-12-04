@@ -379,6 +379,33 @@
       "to": "trend ?lines?|draw(?:s|n|ing)?|drawings|box(?:es)?",
       "rail": "python -m pytest tests/test_door_draw_is_a_plot.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_verb_draw_takes_the_formula_lane_first"
+    },
+    {
+      "id": "F3-R20",
+      "mutant": "the door's not-served sentence is never added (slice 1 unserved swaps)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name\n",
+      "to": "        pass                   # ⭐⭐ a named series not served now: said by name\n",
+      "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_silent_stand_in_gets_the_doors_sentence"
+    },
+    {
+      "id": "F3-R21",
+      "mutant": "a reply that already says the series is not served gets the sentence again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not missing or _SAYS_NOT_SERVED.search(reply):\n",
+      "to": "        if not missing:\n",
+      "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_a_reply_that_already_says_so_is_unchanged"
+    },
+    {
+      "id": "F3-R22",
+      "mutant": "the formula turn is not told the named series is not served",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if named_unserved:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_fact_reaches_the_formula_turn"
     }
   ]
 }

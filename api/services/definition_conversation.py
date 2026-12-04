@@ -14057,6 +14057,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
+        result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -15579,6 +15580,105 @@ def names_a_uct_series(message: Any) -> bool:
         return False
 
 
+def _name_key(text: str) -> str:
+    """A member-facing name as matched: lower case, every dash, hyphen and middle dot a space, spaces collapsed."""
+    return re.sub(r"\s+", " ", re.sub(r"[\u2014\u2013\u00b7\-]", " ", text.lower())).strip()
+
+
+@functools.lru_cache(maxsize=1)
+def _read_name_index() -> Tuple["re.Pattern[str]", Dict[str, str]]:
+    """(pattern, {name key: ticker}) over every formula data read's member-facing name (its catalogue words up to the
+    first bracket, 2+ words, 8+ characters). The pattern is longest-first, so "new 20 day highs over us" is US:NH20,
+    never UCTNH20 ("new 20 day highs") inside it."""
+    owners: Dict[str, set] = {}
+    for ticker, entry in formula_data_reads().items():
+        w = str(entry.get("words") or "")
+        while True:                                # explanations out, a qualifier AFTER a bracket kept ("... over NYSE")
+            w2 = re.sub(r"\s*\([^()]*\)", "", w)
+            if w2 == w:
+                break
+            w = w2
+        w = re.split(r", as |; |, ", w, maxsplit=1)[0]
+        n = _name_key(re.sub(r"^(?:the|uct's) ", "", w.strip(), flags=re.I))
+        if len(n) >= 8 and " " in n:
+            owners.setdefault(n, set()).add(ticker)
+    # a name two reads share names neither: never said "not served" while a served read carries the same name
+    names = {n: next(iter(t)) for n, t in owners.items() if len(t) == 1}
+    alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(r"(?<![\w])(?:" + alt + r")(?![\w])"), names
+
+
+def unserved_named(message: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-04, capability matrix dev slice 1: A1913, A2609, A2700, A2729) ``[{ticker, name, why}]``: each read
+    the member's words name BY ITS CATALOGUE NAME that is not served right now (`unserved_now`, `stale_feed`, the
+    Breadth Library's `_breadth_refusal`). Asked for "New 20-Day Highs over US" (US Breadth V2, not published), every
+    lane built UCT's own New 20-Day Highs and none said the series named is not served. Never raises ([])."""
+    try:
+        if not isinstance(message, str) or not message.strip():
+            return []
+        from api.services.formula_data_reads_uct import stale_feed, unserved_now
+        pattern, names = _read_name_index()
+        data = formula_data_reads()
+        out, seen = [], set()
+        for m in pattern.finditer(_name_key(message)):
+            ticker = names.get(m.group(0))
+            if not ticker or ticker in seen:
+                continue
+            seen.add(ticker)
+            entry = data.get(ticker) or {}
+            why = (unserved_now(ticker) or stale_feed(ticker)
+                   or (_breadth_refusal(ticker) if entry.get("family") == "breadth_library" else None))
+            if why:
+                out.append({"ticker": ticker, "name": str(entry.get("words") or ticker).split(" (")[0].strip(),
+                            "why": str(why)})
+        return out
+    except Exception:                              # noqa: BLE001 -- a fact we could not read is no fact
+        logger.exception("[converse] the unserved-named reading failed")
+        return []
+
+
+#: what the formula turn is told when the words name a read that is not served right now (`unserved_named`)
+UNSERVED_NAMED_RULE = (
+    "the member named, by its catalogue name, a series that is NOT served right now (listed). Say so by that name in "
+    "`reply`. Stand in only with a served series that counts the SAME thing, and say what it is instead (its own name "
+    "and universe); never call the stand-in by the name the member used")
+
+_SAYS_NOT_SERVED = re.compile(r"\bnot (?:served|published|available|offered)\b|\bisn['\u2019]t (?:served|published|"
+                              r"available)\b", re.I)
+
+
+def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-04, capability matrix dev slice 1) AN ANSWER TO A REQUEST NAMING A SERIES THAT IS NOT SERVED RIGHT
+    NOW ALWAYS SAYS SO BY NAME, whichever lane wrote it: unless it reads that series (never: the gates refuse it) or its
+    reply already says the series is not served, the door's sentence opens the reply. A DISCLOSURE: never a refusal and
+    never a cut. Anything else is unchanged. Returns a NEW result."""
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        if out.get("turn") == "patch" and out.get("disposition") != "change":
+            return out
+        named = unserved_named(message)
+        if not named:
+            return out
+        reply = str(out.get("reply") or "").strip()
+        built = json.dumps({k: out.get(k) for k in ("envelope", "script", "jsScript", "js")}, default=str)
+        missing = [n for n in named if n["ticker"] not in built]
+        if not missing or _SAYS_NOT_SERVED.search(reply):
+            return out
+        names = " and ".join(n["name"] for n in missing)
+        verb = "are" if len(missing) > 1 else "is"
+        said = f"{names} {verb} not served right now, so what is built here does not read {'them' if len(missing) > 1 else 'it'}."
+        said = f"{said} {reply}".strip()
+        out["reply"] = said
+        if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+            out["envelope"] = {**out["envelope"], "reply": said}
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the unserved-named line failed")
+        return dict(result)
+    return out
+
+
 def said_why(scripted: Mapping[str, Any]) -> bool:
     """Did the script turn DECLINE the request in its own words (not the default sentence, not another failure)?"""
     from api.services import script_conversation as sc
@@ -15823,6 +15923,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     served_where = _catalogue.served_where_notes(message)          # ⭐⭐ (2026-12-03, F046) data served on some charts only
     if served_where:
         notes = {**notes, "served_only_where": served_where}
+    named_unserved = unserved_named(message)                       # ⭐⭐ (2026-12-04, matrix slice 1) not served now
+    if named_unserved:
+        notes = {**notes, "not_served_named": {"series": [f"{n['name']} ({n['ticker']}): {n['why']}"
+                                                          for n in named_unserved], "rule": UNSERVED_NAMED_RULE}}
+        trace["unserved_named"] = len(named_unserved)
     notes = {**notes, **_catalogue.markets_not_served_notes(message)}   # ⭐⭐ (T265 / T277) a market UCT serves no
                                                                         # bars for: a FACT and its rule, never a refusal
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
