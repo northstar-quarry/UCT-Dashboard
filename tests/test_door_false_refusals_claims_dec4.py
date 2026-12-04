@@ -322,6 +322,9 @@ def test_CONTROL_a_real_removal_an_offer_or_no_claim_passes(ops, reply):
     "It marks where the close dropped below the 50-day.", "It marks bars that took out the prior high.",
     "It marks where price cleared the 52-week high.", "I dropped the RSI length to 10.",
     "I removed the volume condition.",
+    # (re-review of #3869, F1) "hidden divergence" is a trading term; "hidden when" is a rule; "nothing was removed"
+    "Added hidden divergence arrows.", "Arrows mark hidden divergences on the line.",
+    "Labels are hidden when the line is flat.", "The colours stay; nothing was removed from the line.",
 ])
 def test_CONTROL_REVIEW_B4_a_trading_verb_or_a_setting_is_no_removal_claim(reply):
     assert dc.removal_claims({"reply": reply}) == []

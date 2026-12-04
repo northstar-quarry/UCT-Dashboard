@@ -5455,12 +5455,16 @@ _DISOWNING_SAID = re.compile(
 _DISPLAY_NOUN = (r"(?:colou?rs?|colou?ring|line|lines|histogram|markers?|arrows?|dots?|background|shading|shade|"
                  r"levels?|fills?|cloud|labels?|bands?|display|highlights?|paint|table|candle\s+colou?rs)")
 _REMOVAL_CLAIM = re.compile(
-    r"\b(?:removed|took\s+off|taken\s+off|deleted|got\s+rid\s+of|stripped|hid|hidden|turned\s+off)\s+"
+    r"\b(?:removed|took\s+off|taken\s+off|deleted|got\s+rid\s+of|stripped|hid|turned\s+off)\s+"
     r"(?:[\w'-]+\s+){0,4}?" + _DISPLAY_NOUN + r"\b"
     r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are)\s+(?:now\s+)?gone\b"
+    # (re-review of #3869, F1) "hidden divergence" is a trading term and "hidden when the line is flat" a rule: only a
+    # display that IS now hidden, with no condition after it, is a claim
+    r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are|was|were)\s+(?:now\s+)?hidden\b(?!\s+(?:when|if|while|unless|until|on|for))"
     r"|\bno\s+longer\s+(?:shows?|draws?|paints?|shades?)\s+(?:[\w'-]+\s+){0,3}?" + _DISPLAY_NOUN + r"\b", re.I)
 #: an offer or a condition in the clause before the claim ("if you want them removed", "I can drop the colours")
-_REMOVAL_OFFER = re.compile(r"\b(?:if|would|could|can|want|wish|like|say\s+the\s+word|ask|should|may|might|or)\b"
+_REMOVAL_OFFER = re.compile(r"\b(?:if|would|could|can|want|wish|like|say\s+the\s+word|ask|should|may|might|or|"
+                            r"nothing|no|never|none)\b"
                             r"|n['\u2019]t\b|\bnot\b", re.I)
 REMOVAL_STILL_DRAWN = "Still drawn after this change: {what}. Nothing that is drawn was removed."
 
