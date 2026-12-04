@@ -1,0 +1,291 @@
+"""EVENT-ANCHORED date bounds (2026-12-04): "since the 2020 low", "since the March 2020 bottom", "after the 2022 peak",
+"since the last 10% correction".
+
+  plan["dates"][side] may be an ANCHOR instead of a date:
+    {"anchor": "low" | "high", "in": "YYYY" | "YYYY-MM", "symbol"?: T}          the lowest / highest CLOSE in that window
+    {"anchor": "correction", "depth": N, "point"?: "peak" | "low", "symbol"?: T}  the last decline of N% or more, close to close
+
+* RESOLVED FROM DATA, deterministically, by code (study/anchors.py) over the symbol's stored daily closes (price.daily,
+  the same held-only loader; default SPY, disclosed as the S&P 500 stand-in). The model never computes the date.
+* The answer STATES the resolved date ("Since the 2020 low on Mar 23, 2020 (SPY)").
+* AMBIGUOUS -> ASK WITH CHOICES (value-free choices: no date, no price): a correction with no `point`; a window whose
+  extreme close falls on more than one session.
+* FAIL CLOSED: a window outside, or not wholly inside, the stored history (or with a session missing from it), no such
+  correction, an unreadable symbol: every step is refused, nothing runs on a guessed date.
+* date_bounds.stated_in reads these phrases, and plan_problem sends a plan that ignores the anchor to the repair round.
+
+Fixtures: the series suite's INVENTED SPY walk (planted drops) and hand-built closes. No real market value appears here.
+"""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from api.services.market_intel import price_reads
+from api.services.uct_agent import date_bounds as DB
+from api.services.uct_agent.study import exec as X
+from api.services.uct_agent.study import plan as P
+from api.services.uct_agent.study import present
+from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.display import fmt_date
+from api.services.uct_agent.study.store import STORE
+
+from tests.test_uct_agent_study_series import DROPS, SPY_CLOSE, SPY_DAY, _cal, _spy_bars, world  # noqa: F401
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
+LOW20 = {"anchor": "low", "in": "2020"}
+HIGH22 = {"anchor": "high", "in": "2022"}
+CORR10 = {"anchor": "correction", "depth": 10}
+
+
+def drops_plan(dates=None):
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "episodes": "all"}},
+        {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"}, "args": {"horizons": [{"sessions": 20}]}}],
+        "show": {"tables": ["$n2"], "summary": "tables.v1"}}
+    if dates is not None:
+        plan["dates"] = dates
+    return plan
+
+
+def _run(plan, turn="t-anchor"):
+    norm, why = P.validate(plan)
+    assert why is None, why
+    return norm, X.run(norm, user_id=7, turn_id=turn)
+
+
+def _closes(bars=None):
+    return [(b["t"], b["c"]) for b in (bars or _spy_bars())]
+
+
+def _extreme(window: str, low=True, bars=None):
+    xs = [(d, c) for d, c in _closes(bars) if d.startswith(window)]
+    return (min if low else max)(xs, key=lambda x: (x[1], x[0] if not low else ""))[0]
+
+
+def _last_correction(depth, bars=None):
+    """Independent: running peak (a close at or above it is a new peak), a decline of depth% or more from it opens a
+    correction, its low is the lowest close until a close gets back to the peak."""
+    cs = _closes(bars)
+    peak, out, cur = 0, [], None
+    for i, (_d, c) in enumerate(cs):
+        if c >= cs[peak][1]:
+            cur, peak = None, i
+            continue
+        if cur is None and (c / cs[peak][1] - 1) * 100 <= -depth + 1e-9:
+            cur = [peak, i]
+            out.append(cur)
+        elif cur is not None and c < cs[cur[1]][1]:
+            cur[1] = i
+    p, t = out[-1]
+    return cs[p][0], cs[t][0], cur is not None
+
+
+# ── the grammar (pure) ──────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("dates", [
+    {"from": LOW20}, {"after": {**HIGH22, "symbol": "QQQ"}}, {"from": CORR10}, {"from": {**CORR10, "point": "low"}},
+    {"from": {"anchor": "low", "in": "2020-03"}, "to": "2023"}, {"before": HIGH22}, {"from": "2015", "to": {"anchor": "high", "in": "2022"}},
+])
+def test_an_anchor_is_a_well_formed_date(dates):
+    assert DB.check(dates) is None
+    assert DB.static(dates) == DB.static({k: v for k, v in dates.items() if isinstance(v, str)})
+
+
+@pytest.mark.parametrize("dates", [
+    {"from": {"anchor": "crash", "in": "2008"}}, {"from": {"anchor": "low"}}, {"from": {"anchor": "low", "in": "2020-03-15"}},
+    {"from": {"anchor": "low", "in": "-5Y"}}, {"from": {"anchor": "low", "in": "2020", "depth": 10}},
+    {"from": {**CORR10, "in": "2020"}}, {"from": {"anchor": "correction", "depth": 3}}, {"from": {"anchor": "correction", "depth": 60}},
+    {"from": {"anchor": "correction", "depth": True}}, {"from": {"anchor": "correction"}}, {"from": {**CORR10, "point": "middle"}},
+    {"from": {**LOW20, "symbol": "not a ticker"}}, {"from": {**LOW20, "extra": 1}}, {"from": {**LOW20, "point": "low"}},
+    {"from": {"anchor": "low", "in": "1850"}}, {"from": {"anchor": "low", "in": "2020-13"}},
+])
+def test_a_malformed_anchor_is_refused(dates):
+    assert DB.check(dates)
+
+
+# ── the member's words (pure) ───────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "breadth after 3% drops since the 2020 low", "SPY since the March 2020 bottom", "what happened after the 2022 peak",
+    "returns since the last 10% correction", "since the low in March 2020, how often did SPY fall 5%",
+    "before the 2022 top, what did breadth do",
+])
+def test_an_anchored_bound_is_detected(text):
+    assert DB.stated_in(text), text
+
+
+def test_the_crash_and_plain_events_are_still_not_bounds():
+    assert DB.stated_in("what happened after the 2008 crash") == []
+    assert DB.stated_in("the last time SPY fell 5%") == []
+
+
+def test_an_anchored_phrase_is_not_also_read_as_a_period():
+    assert DB.stated_in("since the low in March 2020") == ["since the low in march 2020"]
+
+
+@pytest.mark.parametrize("text,dates,ok", [
+    ("since the 2020 low", None, False),
+    ("since the 2020 low", {"from": "2020"}, False),                         # a year is not the low
+    ("since the 2020 low", {"from": LOW20}, True),
+    ("since the 2020 low", {"after": LOW20}, False),                         # since includes the low's session
+    ("since the 2020 low", {"from": {"anchor": "high", "in": "2020"}}, False),
+    ("since the 2020 low", {"from": {"anchor": "low", "in": "2021"}}, False),
+    ("since the 2020 low", {"from": {"anchor": "low", "in": "2020-03"}}, False),
+    ("since the 2020 low", {"to": LOW20}, False),                            # the wrong side
+    ("since the March 2020 bottom", {"from": {"anchor": "low", "in": "2020-03"}}, True),
+    ("since the March 2020 bottom", {"from": LOW20}, False),
+    ("since the low in March 2020", {"from": {"anchor": "low", "in": "2020-03"}}, True),
+    ("after the 2022 peak", {"after": HIGH22}, True),
+    ("after the 2022 peak", {"from": HIGH22}, False),
+    ("after the 2022 peak", {"after": {**HIGH22, "symbol": "QQQ"}}, True),   # the symbol is the plan's choice
+    ("before the 2022 top", {"before": HIGH22}, True),
+    ("before the 2022 top", {"to": HIGH22}, False),
+    ("since the last 10% correction", {"from": CORR10}, True),
+    ("since the last 10% correction", {"from": {**CORR10, "point": "low"}}, True),
+    ("since the last 10% correction", {"from": {"anchor": "correction", "depth": 5}}, False),
+    ("since the last 10% correction", {"from": "-1Y"}, False),
+    ("since the 2020 low, before 2023", {"from": LOW20, "before": "2023"}, True),
+    ("since the 2020 low, before 2023", {"from": LOW20}, False),
+    ("since 2015", {"from": LOW20}, False),                                  # an anchor never stands in for a stated date
+])
+def test_plan_problem_checks_an_anchored_bound(text, dates, ok):
+    plan = drops_plan(dates)
+    why = DB.plan_problem(plan, text)
+    assert (why is None) is ok, (text, dates, why)
+    if not ok:
+        assert '"anchor"' in why or "dates" in why
+
+
+# ── resolution from data, end to end ────────────────────────────────────────────────────────────────────────────
+
+def test_since_the_2020_low_resolves_from_spy_closes_and_is_stated(world):
+    low = _extreme("2020")
+    norm, res = _run(drops_plan({"from": LOW20}))
+    assert all(n["status"] == "ok" for n in res["nodes"]), res["nodes"]
+    assert [r["date"] for r in res["tables"]["n1"].rows] == [d for d in DROPS if d >= low]
+    assert res["window"]["asked"]["from"] == low
+    assert res["window"]["anchors"] == [{"side": "from", "anchor": "low", "in": "2020", "symbol": "SPY", "on": low,
+                                         "so_far": False}]
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert rs["window"]["text"].startswith(f"Since the 2020 low on {fmt_date(low)} (SPY): ")
+    assert "Using SPY (S&P 500 ETF) as the S&P 500 stand-in." in rs["proxies"]
+
+
+def test_after_excludes_the_anchor_session_and_a_month_window_works(world):
+    high = _extreme("2022", low=False)
+    _n, res = _run(drops_plan({"after": HIGH22}))
+    from datetime import date, timedelta
+    assert res["window"]["asked"]["from"] == (date.fromisoformat(high) + timedelta(days=1)).isoformat()
+    low = _extreme("2020-03")
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03"}}), turn="t-m")
+    assert res["window"]["asked"]["from"] == low
+    _n, res = _run(drops_plan({"from": "2015", "before": {"anchor": "low", "in": "2020-03"}}), turn="t-b")
+    assert res["window"]["asked"]["to"] == (date.fromisoformat(low) - timedelta(days=1)).isoformat()
+    assert [r["date"] for r in res["tables"]["n1"].rows] == [d for d in DROPS if "2015" <= d < low]
+
+
+def test_a_correction_with_its_point_resolves_like_an_independent_scan(world):
+    peak, low, ongoing = _last_correction(10)
+    _n, res = _run(drops_plan({"from": {**CORR10, "point": "peak"}}))
+    assert res["window"]["asked"]["from"] == peak
+    _n, res = _run(drops_plan({"from": {**CORR10, "point": "low"}}), turn="t-cl")
+    assert res["window"]["asked"]["from"] == low
+    assert res["window"]["anchors"][0]["so_far"] is ongoing
+
+
+def test_a_correction_without_its_point_asks_with_value_free_choices(world):
+    peak, low, _o = _last_correction(10)
+    norm, res = _run(drops_plan({"from": CORR10}))
+    assert res["nodes"][0]["status"] == "asked" and res["nodes"][0]["code"] == "anchor_ambiguous"
+    assert all(n["status"] in ("asked", "refused") for n in res["nodes"]) and res["tables"] == {}
+    ans = present.for_member(res, norm, res["tables"])["answer"]
+    assert fmt_date(peak) in ans["ask"]["text"] and fmt_date(low) in ans["ask"]["text"]
+    cands = ans["ask"]["candidates"]
+    assert len(cands) == 2
+    for c in cands:
+        assert not re.search(r"\b(19|20)\d\d\b|\d{4}-\d{2}|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b", c), c
+
+
+def _bars_with(closes: dict, first="2019-01-02", last="2021-12-31"):
+    out, c = [], 100.0
+    for d in _cal(first, last):
+        c = closes.get(d, c + 0.01)
+        out.append({"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1000})
+    return out
+
+
+def test_a_tied_extreme_asks_which_session(world, monkeypatch):
+    bars = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0, "2020-03-23": 50.0, "2020-03-24": 61.0})
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    norm, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03"}}))
+    assert res["nodes"][0]["status"] == "asked" and res["nodes"][0]["code"] == "anchor_ambiguous"
+    ans = present.for_member(res, norm, res["tables"])["answer"]
+    assert fmt_date("2020-03-16") in ans["ask"]["text"] and fmt_date("2020-03-23") in ans["ask"]["text"]
+    assert len(ans["ask"]["candidates"]) == 2
+    # one session lower by a hair: no tie, no ask
+    bars2 = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0, "2020-03-23": 49.99, "2020-03-24": 61.0})
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars2 if sym == "SPY" else [])
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03"}}), turn="t-t2")
+    assert res["window"]["asked"]["from"] == "2020-03-23"
+
+
+@pytest.mark.parametrize("anchor,why", [
+    ({"anchor": "low", "in": "1990"}, "before"),                 # before the stored history
+    ({"anchor": "low", "in": "2030"}, "no_sessions"),            # no sessions held there
+    ({"anchor": "low", "in": "2020", "symbol": "QQQ"}, "load"),  # a symbol not held
+    ({"anchor": "correction", "depth": 50}, "none"),             # no such correction in the history
+])
+def test_an_unresolvable_anchor_fails_closed(world, anchor, why):
+    _n, res = _run(drops_plan({"from": anchor}))
+    assert all(n["status"] in ("refused", "unavailable") for n in res["nodes"]), res["nodes"]
+    assert res["nodes"][0]["code"] == "anchor_unavailable"
+    assert res["tables"] == {}
+
+
+def test_a_window_only_partly_held_fails_closed(world):
+    world.price_first = "2020-02-03"
+    _n, res = _run(drops_plan({"from": LOW20}))
+    assert res["nodes"][0]["code"] == "anchor_unavailable" and res["tables"] == {}
+
+
+def test_a_window_with_a_missing_session_fails_closed(world):
+    world.skip = {"2020-06-15"}
+    _n, res = _run(drops_plan({"from": LOW20}))
+    assert res["nodes"][0]["code"] == "anchor_unavailable"
+    assert "missing" in res["nodes"][0]["detail"]
+
+
+def test_the_current_year_resolves_as_so_far(world):
+    low = _extreme("2026")
+    norm, res = _run(drops_plan({"from": {"anchor": "low", "in": "2026"}}))
+    assert res["window"]["asked"]["from"] == low and res["window"]["anchors"][0]["so_far"] is True
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert rs["window"]["text"].startswith(f"Since the 2026 low so far on {fmt_date(low)} (SPY): ")
+
+
+def test_validate_checks_the_anchor_series_access(world, monkeypatch):
+    from api.services.uct_agent.study import catalog
+    monkeypatch.setenv(catalog.DATASETS_ENV, "breadth.daily")
+    plan = {"v": 1, "dates": {"from": LOW20}, "nodes": [
+        {"id": "n1", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}},
+         "args": {"cond": {"s": "b", "op": "lt", "v": 25}}}], "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    _norm, why = P.validate(plan)
+    assert why and why["code"] == "dataset_unavailable"
+
+
+def test_the_model_sees_nothing_of_the_anchor(world):
+    norm, res = _run(drops_plan({"from": LOW20}))
+    note = P.request_note(norm)
+    assert not re.search(r"\d", note)
+    for n in res["nodes"]:
+        assert str(_extreme("2020")) not in str(n.get("handle"))
+    STORE.clear()
+
+
+def test_the_guide_teaches_anchors():
+    from api.services.uct_agent.study import guide
+    assert '"anchor"' in guide.DATES_RULE and "correction" in guide.DATES_RULE
+    assert "since the 2020 low" in guide.DATES_RULE

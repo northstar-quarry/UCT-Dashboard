@@ -126,6 +126,20 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(symbolsStudied({ nodes: [{ in: { s: { key: { symbol: 'not a ticker!' } } } }] })).toEqual([])
   })
 
+  it('a study that asks (an ambiguous anchor) shows the question and offers its value-free choices as next steps', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    delete env.data.answer.research
+    env.data.answer.tables = []
+    env.data.answer.text = []
+    env.data.answer.ask = { step: 'n1', kind: 'anchor', text: 'Which point of the last 10% correction in SPY: its peak on Feb 19, 2020, or its low on Mar 23, 2020?',
+      candidates: ['Since the peak of the last 10% correction', 'Since the low of the last 10% correction'] }
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.text).toContain('Which point of the last 10% correction in SPY')
+    expect(a.next).toEqual(env.data.answer.ask.candidates)
+    expect(a.studyRefs).toEqual([])
+  })
+
   it('an answer with no research block keeps the old shape (labels from the server, raw values when no cells)', async () => {
     const env = JSON.parse(JSON.stringify(ENV))
     delete env.data.answer.research
