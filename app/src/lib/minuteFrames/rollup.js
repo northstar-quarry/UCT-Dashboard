@@ -70,16 +70,18 @@ function newAgg(t, end) {
  * @param {object} opts
  * @param {object} opts.sink                see the header
  * @param {string[]} [opts.tfs]             timeframes to keep (default ROLLUP_TFS)
- * @param {'auto'|'av'|'all'|'rth'} [opts.dailyVolume]  D volume: the vendor's accumulated day
- *        volume when frames carry it ('av'), the sum of every 04:00-20:00 minute ('all': what
- *        the vendor's daily bar counts), or regular-session minutes only ('rth'). 'auto' = av
- *        when present, else all.
+ * @param {'auto'|'av'} [opts.dailyVolume]  D volume is ONLY the vendor's accumulated day volume
+ *        (`av`, carried by the frames). ⛔ NEVER a sum of minutes (2026-11-30, measured): the vendor's minute
+ *        bars do not add up to its daily bar (NVDA 2026-11-30: every minute 04:00-20:00 summed 213.2 M against
+ *        a day of 280.7 M; the minutes leave out the closing cross, the official open/close reports and some
+ *        Form T). A frame without `av` REFUSES the D bar's volume: the bar is marked `volRefused` and its `v` is
+ *        ABSENT when no `av` was ever seen, never filled with a sum that reads ~24% short. 'auto' and 'av' are the same.
  * @param {number} [opts.recentMinutes]     minutes of each symbol kept to settle corrections
  * @param {(sym:string) => boolean} [opts.accept]  symbols to roll up (default: every one). A symbol it
  *        refuses holds no state at all here, and reaches the sink not at all: the device store
  *        keeps only the symbols its seed holds, so the other several thousand cost nothing.
  */
-export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto', recentMinutes = 15, accept = null } = {}) {
+export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume: _dailyVolume = 'auto', recentMinutes = 15, accept = null } = {}) {
   if (!sink || typeof sink.upsert !== 'function') throw new Error('rollup needs a sink with upsert()')
   const higher = tfs.filter((tf) => tf !== '1')
   const emit1 = tfs.includes('1')
@@ -101,8 +103,11 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
 
   function emit(sym, tf, a) {
     if (tf === 'D' && !Number.isFinite(a.o)) return          // no regular-session minute yet
-    const bar = { t: a.t, o: a.o, h: a.h, l: a.l, c: a.c, v: a.v }
+    const bar = { t: a.t, o: a.o, h: a.h, l: a.l, c: a.c }
+    // A refused D volume (no av ever seen) is ABSENT, never NaN (review of #3516): NaN leaks into sums and formats badly
+    if (Number.isFinite(a.v)) bar.v = a.v
     if (a.partial) bar.partial = true
+    if (a.volRefused) bar.volRefused = true                    // D volume without the vendor's av: refused, never summed
     sink.upsert(sym, tf, bar, a.final)
   }
 
@@ -142,12 +147,16 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
     return null
   }
 
-  /** How a minute's volume reaches a bucket: 'sum' (every intraday tf), or for D one of
-   *  'av' | 'all' | 'rth' (see dailyVolume). */
+  /** How a minute's volume reaches a bucket: 'sum' (every intraday tf); for D 'av' (the vendor's accumulated day
+   *  volume) or 'refuse' (no `av`: a D volume is never a sum of minutes, see dailyVolume). */
   function volMode(tf, av) {
     if (tf !== 'D') return 'sum'
-    if (dailyVolume !== 'auto') return dailyVolume
-    return av != null && Number.isFinite(av) ? 'av' : 'all'
+    return av != null && Number.isFinite(av) ? 'av' : 'refuse'
+  }
+
+  function refuseDailyVolume(a) {
+    a.volRefused = true
+    if (!(a.v > 0)) a.v = NaN
   }
 
   function mergeNew(sym, s, tf, minute, row) {
@@ -162,8 +171,9 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       if (l < a.l) a.l = l
     }
     const mode = volMode(tf, av)
-    if (mode === 'av') { if (av > a.v) a.v = av }
-    else if (mode !== 'rth' || isRthBar(t)) a.v += v
+    if (mode === 'av') { if (!(av <= a.v)) a.v = av }
+    else if (mode === 'refuse') refuseDailyVolume(a)
+    else a.v += v
     emit(sym, tf, a)
   }
 
@@ -184,8 +194,9 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       if (minute === a.last) a.c = c
     }
     const mode = volMode(tf, av)
-    if (mode === 'av') { if (av > a.v) a.v = av }
-    else if (mode !== 'rth' || isRthBar(t)) a.v += v - old[4]
+    if (mode === 'av') { if (!(av <= a.v)) a.v = av }
+    else if (mode === 'refuse') refuseDailyVolume(a)
+    else a.v += v - old[4]
     if (!exact) {
       a.stale = true
       stats.stale++
