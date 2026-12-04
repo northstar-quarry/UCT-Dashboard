@@ -298,6 +298,24 @@
       "to": "    if True:\n        return False\n    words = _plain(text)\n",
       "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_PILOT\"",
       "expectRed": "test_THE_PILOT"
+    },
+    {
+      "id": "F3-R11",
+      "mutant": "the same-request pronoun rule never reaches a lane (matrix pilot)",
+      "file": "api/services/door_build_rules.py",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)",
+      "to": "    HELD_SERIES_RULE) if r)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_same_request_pronoun\"",
+      "expectRed": "test_THE_RULE_a_same_request_pronoun"
+    },
+    {
+      "id": "F3-R12",
+      "mutant": "the held-series rule never reaches a lane (matrix A1875)",
+      "file": "api/services/door_build_rules.py",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)",
+      "to": "    SAME_REQUEST_PRONOUN_RULE) if r)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_held_series\"",
+      "expectRed": "test_THE_RULE_a_held_series"
     }
   ]
 }

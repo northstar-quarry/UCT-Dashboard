@@ -218,6 +218,22 @@ COMPLETED_PERIOD_RULE = (
     "`tf_live` read is the forming period, and it repaints). A question about it is answered from this, plainly.")
 
 
+#: (capability matrix A0802 / A1127 / A1807 / A2558, local rig) "show <a series> and its 50-bar moving average" on an
+#: empty chart was answered with "nothing is built yet, so I can't tell what 'its' refers to"
+SAME_REQUEST_PRONOUN_RULE = (
+    "A PRONOUN WHOSE NOUN IS IN THE SAME REQUEST REFERS TO THAT NOUN, even on an empty chart: in \"show <a series> and "
+    "its 50-bar moving average\" or \"label each change in <a series> with its new value\", \"its\" is that series, so "
+    "build it. Ask what \"it\" means only when the request names nothing it could refer to and nothing is built yet.")
+
+#: (capability matrix A1875, local rig) "Nasdaq · McClellan Oscillator" was rebuilt from Nasdaq advancing and declining
+#: issues, though UCT serves its own published series (NASDAQ:MCO), which a rebuild may not match
+HELD_SERIES_RULE = (
+    "A SERIES UCT SERVES BY NAME IS READ, NEVER REBUILT FROM ITS INPUTS: when the member names a series the data list "
+    "holds (a McClellan oscillator or summation index, an advance/decline line or ratio, a high-low index, a percent "
+    "above a moving average, a sentiment or positioning figure), read that series itself. Build it from its inputs "
+    "only when the member asks for their own calculation or a setting the served series does not have, and then say "
+    "in the reply that it is computed here and may differ from UCT's published series.")
+
 # --------------------------------------------------------------------------- #
 # The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
 # --------------------------------------------------------------------------- #
@@ -226,7 +242,8 @@ RULES = tuple(r for r in (
     PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE, up_day_rule(),
     LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,
     SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,
-    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE) if r)
+    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
+    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}

@@ -438,3 +438,19 @@ def test_THE_CATALOGUE_F044_a_spread_stand_in_is_a_high_low_estimate(words, fami
             assert "close-location" not in f["stand_in"] and "measures none of them" in f["real"]
     assert "a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low" in cat.STAND_IN_RULE
     assert "never offer it, name it or label it as one" in cat.STAND_IN_RULE
+
+
+# ── matrix pilot: a pronoun whose noun is in the same request is that noun, even on an empty chart ─────────────────
+
+def test_THE_RULE_a_same_request_pronoun_is_its_noun_in_every_lane():
+    r = rules.SAME_REQUEST_PRONOUN_RULE
+    assert "even on an empty chart" in r and "build it" in r
+    assert "only when the request names nothing it could refer to" in r
+    assert all(r in rules.text(lane) for lane in ("formula", "js", "script"))
+
+
+def test_THE_RULE_a_held_series_is_read_never_rebuilt_in_every_lane():
+    r = rules.HELD_SERIES_RULE
+    assert "READ, NEVER REBUILT FROM ITS INPUTS" in r and "McClellan" in r
+    assert "only when the member asks for their own calculation" in r and "may differ from UCT's published series" in r
+    assert all(r in rules.text(lane) for lane in ("formula", "js", "script"))
