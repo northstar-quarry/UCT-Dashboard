@@ -1,200 +1,154 @@
 import { useMemo, useState } from 'react'
 import styles from './DailyOverview.module.css'
 import DayPath from '../../components/breadth/DayPath'
-import useSessionPath from '../../hooks/useSessionPath'
 import { drillTarget } from './liveDrill'
-import { formatNumber } from '../../lib/presentation/presentationPrimitives'
+import useDailySession from './today/useDailySession'
+import { Card, UnderlineTabs, sig } from './signature/sigKit'
+import { fmtDay, fmtShort, AXIS_TEXT } from './signature/sigFormat'
+import {
+  HERO_METRICS, TILE_KEYS, BEAR_KEYS, TONE_HUE,
+  fmtVal, fmtDelta, buildSession, buildTrend,
+} from './today/sessionGeometry'
 
 /**
- * The Daily tab: today's tape, readable in ten seconds.
+ * The Daily overview: today's tape, readable in ten seconds — and the pieces
+ * the Today tab (`today/TodayTab.jsx`) composes: `DailyHeader`, `SessionHero`
+ * and `TapeTiles`. UCT Signature: cards from `signature/sigKit`, values white,
+ * green/red only on signed changes.
  *
  * The hero is the session drawn as one line — the intraday path the live feed
- * records all day and, until this page, showed only as an 84px thumbnail.
- * While the day is provisional the path comes off the live payload; after the
- * 4:15 collector writes the row, `/api/breadth-monitor/session-path/{date}`
- * serves the finished shape (the path is history, not an estimate). No path
- * at all — a holiday, a store gap — falls back to the last 30 sessions of
- * Health, so the page never goes blank.
+ * records all day. While the day is provisional the path comes off the live
+ * payload; after the 4:15 collector writes the row,
+ * `/api/breadth-monitor/session-path/{date}` serves the finished shape (the
+ * path is history, not an estimate). No path at all — a holiday, a store gap —
+ * falls back to the last 30 sessions of Health, so the page never goes blank.
  */
 
-// The seven metrics the intraday store records (breadth_intraday.PATH_METRICS).
-// Labels here, formatting/color from the monitor's own column defs so this
-// page never becomes a second authority over a threshold.
-const HERO_METRICS = [
-  { key: 'pct_above_50sma', label: '% Above 50-Day', pct: true },
-  { key: 'breadth_score', label: 'Health' },
-  { key: 'pct_above_20sma', label: '% Above 20-Day', pct: true },
-  { key: 'up_4pct_today', label: 'Up 4%' },
-  { key: 'down_4pct_today', label: 'Dn 4%', bear: true },
-  { key: 'new_52w_highs', label: 'New 52w Highs' },
-  { key: 'adv_decline', label: 'Adv − Dec' },
-]
+const useColsByKey = cols =>
+  useMemo(() => Object.fromEntries((cols ?? []).map(c => [c.key, c])), [cols])
 
-const TILE_KEYS = [
-  'up_4pct_today', 'down_4pct_today', 'new_52w_highs', 'new_52w_lows',
-  'pct_above_20sma', 'pct_above_50sma', 'pct_above_200sma',
-  'ratio_5day', 'ratio_10day', 'mcclellan_osc',
-]
-// A rise in these is deterioration — deltas and mini paths must not read green.
-const BEAR_KEYS = new Set(['down_4pct_today', 'new_52w_lows'])
-
-// CSS custom-property values (the hero paints them through `--hero-hue` in CSS), so they
-// are the theme's own tokens and follow a theme switch.
-// The caution step reads in the theme's muted text, not gold (UCT Signature: gold is the current tab only).
-const TONE_HUE = { gain: 'var(--gain)', loss: 'var(--loss)', gold: 'var(--text-muted)' }
-
-function tierTone(tier) {
-  if (!tier) return null
-  if (tier.startsWith('g')) return 'gain'
-  if (tier.startsWith('r')) return 'loss'
-  if (tier === 'a') return 'gold'
-  return null
+/** Live / Provisional / Final — a closed market reads Final, never blank. */
+function stateOf(live) {
+  if (!live?.row) return { kind: 'final', text: 'Final' }
+  return live.marketOpen
+    ? { kind: 'live', text: `Live · ${live.clock} ET` }
+    : { kind: 'provisional', text: `Provisional · ${live.clock} ET` }
 }
 
-function toneOf(col, row, val) {
-  if (!col) return null
-  if (col.rowColorFn && row) return tierTone(col.rowColorFn(row))
-  if (col.colorFn && val != null) return tierTone(col.colorFn(val))
-  return null
+const sentenceCase = s => {
+  const t = String(s ?? '').trim()
+  return t ? t[0].toUpperCase() + t.slice(1).toLowerCase() : t
 }
 
-function fmtVal(col, v) {
-  if (col?.fmt) return col.fmt(v)
-  if (v === null || v === undefined) return '—'
-  const n = Number(v)
-  if (!Number.isFinite(n)) return String(v)
-  return Number.isInteger(n) ? formatNumber(n) : formatNumber(n, { decimals: 1, grouping: false })
-}
-
-function fmtDelta(d) {
-  if (d == null || !Number.isFinite(d)) return null
-  const a = Math.abs(d)
-  const body = a >= 10 ? String(Math.round(a))
-    : a >= 1 ? formatNumber(a, { decimals: 1, grouping: false }).replace(/\.0$/, '')
-    : formatNumber(a, { decimals: 2, grouping: false }).replace(/0$/, '').replace(/\.$/, '')
-  return `${d > 0 ? '+' : d < 0 ? '-' : ''}${body}`
-}
-
-function dateText(iso) {
-  if (!iso) return ''
-  // Noon anchors the label to the typed day regardless of the viewer's zone.
+const weekday = iso => {
   const d = new Date(`${iso}T12:00:00`)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
-    .replace(',', ' ·')
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { weekday: 'long' })
 }
 
-const ET = 'America/New_York'
-function etMinutes(epoch) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: ET, hour: 'numeric', minute: 'numeric', hour12: false,
-  }).formatToParts(new Date(epoch * 1000))
-  const h = +(parts.find(p => p.type === 'hour')?.value ?? 0)
-  const m = +(parts.find(p => p.type === 'minute')?.value ?? 0)
-  return h * 60 + m
-}
+const deltaTone = (d, bear = false) => (d == null || d === 0 ? null : (d > 0) !== bear ? 'gain' : 'loss')
 
-// Geometry for the hero canvas, in a fixed 1000×200 viewBox. The x-domain is
-// the WHOLE session (9:30–4:00 ET), not just the sampled span, so a live
-// morning reads as a line with the day still ahead of it.
-function buildSession(series, openVal) {
-  const pts = (series ?? []).filter(p => Number.isFinite(Number(p?.[1])))
-  if (pts.length < 2) return null
-  const first = pts[0][0]
-  const mins = etMinutes(first)
-  const openEpoch = mins > 570 ? first - (mins - 570) * 60 : first
-  const closeEpoch = Math.max(openEpoch + 390 * 60, pts[pts.length - 1][0])
-  const vals = pts.map(p => Number(p[1]))
-  const base = openVal != null ? [...vals, Number(openVal)] : vals
-  let lo = Math.min(...base), hi = Math.max(...base)
-  if (hi === lo) { hi += 1; lo -= 1 }
-  const pad = (hi - lo) * 0.12
-  hi += pad; lo -= pad
-  const X = e => ((e - openEpoch) / (closeEpoch - openEpoch)) * 1000
-  const Y = v => 200 - ((v - lo) / (hi - lo)) * 200
-  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(Number(p[1])).toFixed(1)}`).join('')
-  const area = `${d}L${X(pts[pts.length - 1][0]).toFixed(1)},200L${X(pts[0][0]).toFixed(1)},200Z`
-  let hiPt = pts[0], loPt = pts[0]
-  for (const p of pts) {
-    if (Number(p[1]) > Number(hiPt[1])) hiPt = p
-    if (Number(p[1]) < Number(loPt[1])) loPt = p
-  }
-  const hours = []
-  for (let e = Math.ceil(openEpoch / 3600) * 3600; e < closeEpoch; e += 3600) {
-    const hm = etMinutes(e)
-    if (hm % 60 !== 0) continue
-    const h = hm / 60
-    hours.push({ x: X(e), label: h > 12 ? `${h - 12}p` : h === 12 ? '12p' : `${h}a` })
-  }
-  return {
-    d, area, hours,
-    open: openVal != null ? { v: Number(openVal), y: Y(Number(openVal)) } : null,
-    tip: { x: X(pts[pts.length - 1][0]), y: Y(Number(pts[pts.length - 1][1])) },
-    hi: { v: Number(hiPt[1]), x: X(hiPt[0]) },
-    lo: { v: Number(loPt[1]), x: X(loPt[0]) },
-    now: Number(pts[pts.length - 1][1]),
-    openV: openVal != null ? Number(openVal) : Number(pts[0][1]),
-  }
-}
-
-// The quiet fallback: the last 30 stored sessions of Health, x by index.
-function buildTrend(rows) {
-  const vals = rows.map(r => r.breadth_score).filter(v => v != null).map(Number)
-  if (vals.length < 2) return null
-  let lo = Math.min(...vals), hi = Math.max(...vals)
-  if (hi === lo) { hi += 1; lo -= 1 }
-  const pad = (hi - lo) * 0.12
-  hi += pad; lo -= pad
-  const X = i => (i / (vals.length - 1)) * 1000
-  const Y = v => 200 - ((v - lo) / (hi - lo)) * 200
-  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('')
-  return {
-    d, area: `${d}L1000,200L0,200Z`, hours: [], open: null,
-    tip: { x: 1000, y: Y(vals[vals.length - 1]) },
-    hi: null, lo: null, now: vals[vals.length - 1], openV: vals[0],
-  }
-}
-
-export default function DailyOverview({ rows, live, cols, phaseClassFn, onDrill }) {
-  const colsByKey = useMemo(() => Object.fromEntries((cols ?? []).map(c => [c.key, c])), [cols])
+/** The header card: date, Live / Provisional / Final, the market phase, and
+ *  Health / UCT Exposure with the change vs the prior session — shown once.
+ *  The phase is a grey chip: it names the regime, it does not grade it.
+ *  `children` (The read) sit under a hairline in the same card. */
+export function DailyHeader({ rows, live, cols, children, slim = false }) {
+  const colsByKey = useColsByKey(cols)
   const today = rows?.[0] ?? null
   const prev = rows?.[1] ?? null
-  const isLive = !!live?.row
-  const livePathReady = isLive && Object.keys(live?.path ?? {}).length > 0
+  if (!today) return null
+  const phase = today.webster_phase ?? today.market_phase
+  const state = stateOf(live)
+  const day = weekday(today.date)
 
-  // Whose finished path to fetch: after the close, the top stored row's day;
-  // pre-open (a carried live row with no samples yet), the previous session.
-  const fetchDate = !today ? null
-    : livePathReady ? null
-    : isLive ? (prev?.date ?? null)
-    : today.date
-  const storedPath = useSessionPath(fetchDate)
-  // Second chance after the close: a degraded feed records nothing all day, so
-  // today's store can be honestly empty. The previous finished session, labeled
-  // as what it is, still beats a 30-day line.
-  const prevFallbackDate =
-    !isLive && fetchDate === today?.date && storedPath.loaded && !storedPath.ok
-      ? prev?.date ?? null
-      : null
-  const prevPath = useSessionPath(prevFallbackDate)
-  const session = livePathReady
-    ? { path: live.path, open: live.openValues ?? {}, date: today?.date, live: true }
-    : storedPath.ok
-      ? { path: storedPath.path, open: storedPath.open, date: fetchDate, live: false }
-      : prevPath.ok
-        ? { path: prevPath.path, open: prevPath.open, date: prevFallbackDate, live: false }
-        : { path: {}, open: {}, date: null, live: false }
+  const readout = (key, label) => {
+    const col = colsByKey[key]
+    const v = today[key]
+    const d = v != null && prev?.[key] != null ? v - prev[key] : null
+    return (
+      <div className={styles.readout} key={key}>
+        <span className={styles.readoutLabel}>{label}</span>
+        <span className={styles.readoutLine}>
+          <span className={`${sig.mid} ${styles.readoutValue}`}>{fmtVal(col, v)}</span>
+          {d != null && d !== 0 && (
+            <span className={styles.delta} data-tone={deltaTone(d)}
+                  title="Change vs the prior session">{fmtDelta(d)}</span>
+          )}
+        </span>
+      </div>
+    )
+  }
 
-  // The row that describes the session on the canvas — for a pre-open carried
-  // morning that is YESTERDAY's stored row, not today's carried one.
-  const sessionRow = useMemo(
-    () => rows?.find(r => !r._live && r.date === session.date) ?? today,
-    [rows, session.date, today],
+  // Slim (the Today tab, 2026-12-01): ONE row — date · state · phase, the read on one line, then
+  // Health and UCT Exposure inline — so the intraday panels below get the height.
+  if (slim) {
+    const inline = (key, label) => {
+      const col = colsByKey[key]
+      const v = today[key]
+      const d = v != null && prev?.[key] != null ? v - prev[key] : null
+      return (
+        <span className={styles.slimScore} key={key}>
+          <span className={styles.readoutLabel}>{label}</span>
+          <span className={styles.slimValue}>{fmtVal(col, v)}</span>
+          {d != null && d !== 0 && (
+            <span className={styles.delta} data-tone={deltaTone(d)} title="Change vs the prior session">{fmtDelta(d)}</span>
+          )}
+        </span>
+      )
+    }
+    return (
+      <Card as="header" className={`${styles.toned} ${styles.slimCard}`} data-testid="today-header">
+        <div className={styles.slimRow}>
+          <h2 className={styles.slimDate}>{day ? `${day}, ` : ''}{fmtDay(today.date)}</h2>
+          <span className={styles.stateText} data-kind={state.kind} data-testid="today-state">
+            {state.kind === 'live' && <span className={styles.pulse} aria-hidden="true" />}
+            {state.text}
+          </span>
+          {phase && <span className={sig.chip} data-testid="today-phase">{sentenceCase(phase)}</span>}
+          <div className={styles.slimRead}>{children}</div>
+          <div className={styles.slimScores}>
+            {inline('breadth_score', 'Health')}
+            {inline('uct_exposure', 'UCT Exposure')}
+          </div>
+        </div>
+      </Card>
+    )
+  }
+
+  return (
+    <Card as="header" className={styles.toned} data-testid="today-header">
+      <div className={styles.masthead}>
+        <div className={styles.mastLeft}>
+          <h2 className={styles.dateLine}>{day ? `${day}, ` : ''}{fmtDay(today.date)}</h2>
+          <div className={styles.stateRow}>
+            <span className={styles.stateText} data-kind={state.kind} data-testid="today-state">
+              {state.kind === 'live' && <span className={styles.pulse} aria-hidden="true" />}
+              {state.text}
+            </span>
+            {phase && (
+              <span className={sig.chip} data-testid="today-phase">
+                {sentenceCase(phase)}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className={styles.scores}>
+          {readout('breadth_score', 'Health')}
+          {readout('uct_exposure', 'UCT Exposure')}
+        </div>
+      </div>
+      {children ? <div className={styles.mastBody}>{children}</div> : null}
+    </Card>
   )
+}
 
-  // Memoized so `active` is a value the compiler can see is never mutated —
-  // `geom` below depends on it, and a freshly-filtered array read as "may be
-  // modified later", which made the whole component bail out of optimization.
+/** The session canvas with its metric switch. `session`/`sessionRow` come from
+ *  `useDailySession`; `pending` shows a quiet placeholder while the finished
+ *  path is still on its way, instead of flashing the 30-session fallback. */
+export function SessionHero({ rows, live, cols, session, pending = false }) {
+  const colsByKey = useColsByKey(cols)
+  const today = rows?.[0] ?? null
+
+  // Memoized so `active` is a value the compiler can see is never mutated.
   const heroChoices = useMemo(
     () => HERO_METRICS.filter(m => (session.path?.[m.key]?.length ?? 0) >= 2),
     [session.path],
@@ -211,193 +165,168 @@ export default function DailyOverview({ rows, live, cols, phaseClassFn, onDrill 
     return buildTrend(storedRows.slice(0, 30).reverse())
   }, [active, session.path, session.open, storedRows])
 
-  if (!today) {
+  if (!today) return null
+  if (pending && !active) {
+    return (
+      <Card title="The session" data-testid="session-pending" aria-busy="true">
+        <div className={styles.canvasSkeleton} />
+      </Card>
+    )
+  }
+  if (!geom) return null
+
+  const activeCol = active ? colsByKey[active.key] : null
+  const sinceOpen = active ? geom.now - geom.openV : null
+  // The line's color says the direction since the open (or across the 30
+  // sessions in the fallback) — never the level's tier.
+  const lineTone = active
+    ? deltaTone(sinceOpen, !!active.bear)
+    : deltaTone(geom.now - geom.openV)
+  const heroHue = TONE_HUE[lineTone] ?? 'var(--text-muted)'
+  const heroValue = active
+    ? `${fmtVal(activeCol, geom.now)}${active.pct ? '%' : ''}`
+    : fmtVal(colsByKey.breadth_score, geom.now)
+
+  const heroTitle = active
+    ? session.live
+      ? 'The session'
+      : session.date === today.date ? 'The session — final' : `Previous session · ${fmtShort(session.date)}`
+    : 'Last 30 sessions · Health'
+
+  const metricSwitch = heroChoices.length > 1 ? (
+    <UnderlineTabs small tabs ariaLabel="Session metric" value={active?.key}
+                   options={heroChoices.map(m => ({ value: m.key, label: m.label }))}
+                   onChange={setHeroKey} className={styles.metricSwitch} />
+  ) : null
+
+  return (
+    <Card title={heroTitle} right={metricSwitch} headClassName={styles.heroHead}
+          className={styles.toned}
+          style={{ '--hero-hue': heroHue, '--sig-grid': 'var(--border)', '--sig-axis': AXIS_TEXT }}>
+      <div className={styles.heroReadout}>
+        <span className={`${sig.big} ${styles.heroValue}`}>{heroValue}</span>
+        {active && sinceOpen != null && (
+          <span className={styles.sinceOpen} data-tone={deltaTone(sinceOpen, !!active.bear)}>
+            {fmtDelta(sinceOpen) ?? '0'}{active.pct ? ' pts' : ''} since open
+          </span>
+        )}
+      </div>
+      <div className={styles.canvas}>
+        {/* key remounts the canvas so the reveal replays on metric switch.
+            The reveal clips line AND fill together; the line carries no dash
+            (sessionGeometry.js says why a dash cut it short of the tip). */}
+        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" key={active?.key ?? 'trend'}
+             className={styles.heroSvg} data-testid="session-canvas">
+          {geom.hours.map(h => (
+            <line key={h.x} x1={h.x} y1="0" x2={h.x} y2="200" className={styles.hourLine} />
+          ))}
+          {geom.open && (
+            <line x1="0" y1={geom.open.y} x2="1000" y2={geom.open.y} className={styles.openLine} />
+          )}
+          <path d={geom.area} className={styles.heroArea} data-testid="session-area" />
+          <path d={geom.d} className={styles.heroLine} data-testid="session-line" />
+        </svg>
+        <span
+          className={`${styles.tipDot} ${session.live && live?.marketOpen ? styles.tipLive : ''}`}
+          style={{ left: `${geom.tip.x / 10}%`, top: `${geom.tip.y / 2}%` }}
+          aria-hidden="true"
+        />
+        {geom.open && (
+          <span className={styles.openLabel} style={{ top: `${geom.open.y / 2}%` }}>
+            Open {fmtVal(activeCol, geom.open.v)}
+          </span>
+        )}
+        {geom.hi && geom.hi.v !== geom.lo?.v && (
+          <span className={styles.hiLabel} style={{ left: `${geom.hi.x / 10}%` }}>
+            H {fmtVal(activeCol, geom.hi.v)}
+          </span>
+        )}
+        {geom.lo && geom.hi?.v !== geom.lo.v && (
+          <span className={styles.loLabel} style={{ left: `${geom.lo.x / 10}%` }}>
+            L {fmtVal(activeCol, geom.lo.v)}
+          </span>
+        )}
+      </div>
+      {geom.hours.length > 0 && (
+        <div className={styles.hourRow}>
+          {geom.hours.map(h => (
+            <span key={h.x} style={{ left: `${h.x / 10}%` }}>{h.label}</span>
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/** The ten tape readings: today's value (white), the change vs the prior
+ *  session (colored), and the day's mini path when the hero is drawing TODAY's
+ *  session. Cells inside one card, split by hairlines — not cards in a card. */
+export function TapeTiles({ rows, live, cols, session, onDrill }) {
+  const colsByKey = useColsByKey(cols)
+  const today = rows?.[0] ?? null
+  const prev = rows?.[1] ?? null
+  if (!today) return null
+  return (
+    <div className={`${styles.toned} ${styles.tapeGrid}`} data-testid="tape-tiles">
+      {TILE_KEYS.map(k => {
+        const col = colsByKey[k]
+        if (!col) return null
+        const v = today[k]
+        const pv = prev?.[k]
+        const d = v != null && pv != null ? v - pv : null
+        const bear = BEAR_KEYS.has(k)
+        const target = onDrill ? drillTarget(today, col, live) : null
+        // A mini path only belongs under TODAY's number — yesterday's
+        // shape beside today's value would caption the wrong session.
+        const pts = session?.date === today.date ? session.path?.[k] : null
+        const drillProps = target ? {
+          role: 'button', tabIndex: 0,
+          title: 'Click to see stocks',
+          onClick: () => onDrill(today, col, live),
+          onKeyDown: e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onDrill(today, col, live) }
+          },
+        } : {}
+        return (
+          <div key={k} className={`${styles.tile} ${target ? styles.tileDrill : ''}`} {...drillProps}>
+            <div className={styles.tileLabel}>{col.label}</div>
+            <div className={styles.tileMain}>
+              <span className={styles.tileValue}>{fmtVal(col, v)}</span>
+              {(pts?.length ?? 0) >= 2 && (
+                <DayPath points={pts} width={56} height={16} showDelta={false}
+                         polarity={bear ? 'bear' : 'bull'} />
+              )}
+            </div>
+            <div className={styles.tileFoot}>
+              {d != null && (
+                <span className={styles.delta} data-tone={deltaTone(d, bear)}>
+                  {fmtDelta(d) ?? '0'} vs prior day
+                </span>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+export default function DailyOverview({ rows, live, cols, phaseClassFn, onDrill }) {
+  const { session, sessionRow } = useDailySession(rows, live)
+  if (!rows?.[0]) {
     return (
       <div className={styles.empty}>
         No session recorded yet — the path starts at the open.
       </div>
     )
   }
-
-  const phase = today.webster_phase ?? today.market_phase
-  const state = isLive
-    ? live.marketOpen
-      ? { kind: 'live', text: `LIVE · ${live.clock} ET` }
-      : { kind: 'provisional', text: `PROVISIONAL · ${live.clock} ET` }
-    : { kind: 'final', text: 'FINAL' }
-
-  const activeCol = active ? colsByKey[active.key] : null
-  const sinceOpen = geom && active ? geom.now - geom.openV : null
-  const heroTone = active
-    ? (toneOf(activeCol, sessionRow, geom?.now)
-        ?? (sinceOpen == null || sinceOpen === 0 ? null
-          : (sinceOpen > 0) !== !!active.bear ? 'gain' : 'loss'))
-    : null
-  const sinceTone = sinceOpen == null || sinceOpen === 0 ? null
-    : (sinceOpen > 0) !== !!active?.bear ? 'gain' : 'loss'
-  const heroHue = TONE_HUE[heroTone] ?? 'var(--text-muted)'
-  const heroValue = active
-    ? `${fmtVal(activeCol, geom?.now)}${active.pct ? '%' : ''}`
-    : fmtVal(colsByKey.breadth_score, geom?.now)
-
-  const heroEyebrow = active
-    ? session.live
-      ? 'The session'
-      : session.date === today.date ? 'The session — final' : `Previous session · ${session.date}`
-    : 'Last 30 sessions · Health'
-
-  const scoreMini = (key, label) => {
-    const col = colsByKey[key]
-    const v = today[key]
-    const d = v != null && prev?.[key] != null ? v - prev[key] : null
-    return (
-      <div className={styles.scoreMini} key={key}>
-        <span className={styles.scoreLabel}>{label}</span>
-        <span className={styles.scoreValue} data-tone={toneOf(col, today, v)}>{fmtVal(col, v)}</span>
-        {d != null && d !== 0 && (
-          <span className={styles.delta} data-tone={d > 0 ? 'gain' : 'loss'}>{fmtDelta(d)}</span>
-        )}
-      </div>
-    )
-  }
-
   return (
-    <div className={styles.wrap}>
-      <header className={styles.masthead}>
-        <div>
-          <div className={styles.dateLine}>{dateText(today.date)}</div>
-          <div className={styles.stateRow}>
-            <span className={styles.stateBadge} data-kind={state.kind}>
-              {state.kind === 'live' && <span className={styles.pulse} aria-hidden="true" />}
-              {state.text}
-            </span>
-            {phase && (
-              <span className={`${styles.phaseChip} ${phaseClassFn ? phaseClassFn(phase, styles) : ''}`}>
-                {phase}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className={styles.scores}>
-          {scoreMini('breadth_score', 'Health')}
-          {scoreMini('uct_exposure', 'UCT Exposure')}
-        </div>
-      </header>
-
-      {geom && (
-        <section className={styles.hero} style={{ '--hero-hue': heroHue }}>
-          <div className={styles.heroHead}>
-            <span className={styles.eyebrow}>{heroEyebrow}</span>
-            {heroChoices.length > 1 && (
-              <div className={styles.chipRail} role="tablist" aria-label="Session metric">
-                {heroChoices.map(m => (
-                  <button
-                    key={m.key}
-                    role="tab"
-                    aria-selected={m.key === active?.key}
-                    className={`${styles.chip} ${m.key === active?.key ? styles.chipActive : ''}`}
-                    onClick={() => setHeroKey(m.key)}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className={styles.heroReadout}>
-            <span className={styles.heroValue} data-tone={heroTone}>{heroValue}</span>
-            {active && sinceOpen != null && (
-              <span className={styles.sinceOpen} data-tone={sinceTone}>
-                {fmtDelta(sinceOpen) ?? '0'}{active.pct ? ' pts' : ''} since open
-              </span>
-            )}
-          </div>
-          <div className={styles.canvas}>
-            {/* key remounts the path so the draw-in replays on metric switch */}
-            <svg viewBox="0 0 1000 200" preserveAspectRatio="none" key={active?.key ?? 'trend'}>
-              {geom.hours.map(h => (
-                <line key={h.x} x1={h.x} y1="0" x2={h.x} y2="200" className={styles.hourLine} />
-              ))}
-              {geom.open && (
-                <line x1="0" y1={geom.open.y} x2="1000" y2={geom.open.y} className={styles.openLine} />
-              )}
-              <path d={geom.area} className={styles.heroArea} />
-              <path d={geom.d} pathLength="1" className={styles.heroLine} />
-            </svg>
-            <span
-              className={`${styles.tipDot} ${session.live && live.marketOpen ? styles.tipLive : ''}`}
-              style={{ left: `${geom.tip.x / 10}%`, top: `${geom.tip.y / 2}%` }}
-              aria-hidden="true"
-            />
-            {geom.open && (
-              <span className={styles.openLabel} style={{ top: `${geom.open.y / 2}%` }}>
-                open {fmtVal(activeCol, geom.open.v)}
-              </span>
-            )}
-            {geom.hi && geom.hi.v !== geom.lo?.v && (
-              <span className={styles.hiLabel} style={{ left: `${geom.hi.x / 10}%` }}>
-                H {fmtVal(activeCol, geom.hi.v)}
-              </span>
-            )}
-            {geom.lo && geom.hi?.v !== geom.lo.v && (
-              <span className={styles.loLabel} style={{ left: `${geom.lo.x / 10}%` }}>
-                L {fmtVal(activeCol, geom.lo.v)}
-              </span>
-            )}
-          </div>
-          {geom.hours.length > 0 && (
-            <div className={styles.hourRow}>
-              {geom.hours.map(h => (
-                <span key={h.x} style={{ left: `${h.x / 10}%` }}>{h.label}</span>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      <section>
-        <div className={styles.eyebrow}>Today's tape</div>
-        <div className={styles.tapeGrid}>
-          {TILE_KEYS.map(k => {
-            const col = colsByKey[k]
-            if (!col) return null
-            const v = today[k]
-            const pv = prev?.[k]
-            const d = v != null && pv != null ? v - pv : null
-            const bear = BEAR_KEYS.has(k)
-            const deltaTone = d == null || d === 0 ? null : (d > 0) !== bear ? 'gain' : 'loss'
-            const target = onDrill ? drillTarget(today, col, live) : null
-            // A mini path only belongs under TODAY's number — yesterday's
-            // shape beside today's value would caption the wrong session.
-            const pts = session.date === today.date ? session.path?.[k] : null
-            const drillProps = target ? {
-              role: 'button', tabIndex: 0,
-              title: 'Click to see stocks',
-              onClick: () => onDrill(today, col, live),
-              onKeyDown: e => {
-                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onDrill(today, col, live) }
-              },
-            } : {}
-            return (
-              <div key={k} className={`${styles.tile} ${target ? styles.tileDrill : ''}`} {...drillProps}>
-                <div className={styles.tileLabel}>{col.label}</div>
-                <div className={styles.tileValue} data-tone={toneOf(col, today, v)}>{fmtVal(col, v)}</div>
-                <div className={styles.tileFoot}>
-                  {d != null && (
-                    <span className={styles.delta} data-tone={deltaTone}>
-                      {fmtDelta(d) ?? '0'} vs prior day
-                    </span>
-                  )}
-                  {(pts?.length ?? 0) >= 2 && (
-                    <DayPath points={pts} width={64} height={16} showDelta={false}
-                             polarity={bear ? 'bear' : 'bull'} />
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </section>
+    <div className={`${sig.stack} ${styles.wrap}`}>
+      <DailyHeader rows={rows} live={live} cols={cols} phaseClassFn={phaseClassFn} />
+      <SessionHero rows={rows} live={live} cols={cols} session={session} sessionRow={sessionRow} />
+      <Card title="Today's tape">
+        <TapeTiles rows={rows} live={live} cols={cols} session={session} onDrill={onDrill} />
+      </Card>
     </div>
   )
 }

@@ -1,0 +1,188 @@
+/* The breadth module stack under "Today's moves" (owner 2026-12-02), UCT Signature: no boxes in boxes — each module
+   is a section of the rail panel split by a hairline; sentence case; up / down are the theme's chart colors; no gold. */
+
+.stack { display: flex; flex-direction: column; }
+.module { padding: 12px 18px 14px; border-top: 1px solid var(--border); }
+.stack > .module:first-child { border-top: 0; }
+/* a module with nothing to show (the summary switched off) takes no room */
+.module:empty { display: none; }
+
+/* ── the header: ▾ title · meta · ⋯ (on hover) — one centered 26px line ── */
+.head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.toggle {
+  all: unset; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; min-width: 0; border-radius: 6px;
+}
+.toggle:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; }
+.chev { flex: none; color: var(--ink-faint); transform: rotate(-90deg); transition: transform .15s ease; }
+.chev[data-open] { transform: none; }
+.title { margin: 0; font: 600 13.5px/1.3 var(--font-sans); color: var(--text-bright); white-space: nowrap; }
+.toggle:hover .title { color: var(--text-bright); }
+.meta { margin-left: auto; font: 500 12px/1.3 var(--font-sans); color: var(--ink-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.actions { display: inline-flex; margin-right: -6px; opacity: 0; transition: opacity .12s ease; }
+.head > .toggle + .actions { margin-left: auto; }
+.module:hover .actions, .module:focus-within .actions, .actions:has([aria-expanded='true']) { opacity: 1; }
+@media (hover: none) { .actions { opacity: 1; } }
+.iconBtn {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--ink-faint); cursor: pointer;
+}
+.iconBtn:hover, .iconBtn[aria-expanded='true'] { background: color-mix(in srgb, var(--text-bright) 7%, transparent); color: var(--text); }
+.iconBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+
+.body { margin-top: 8px; }
+/* (owner 2026-12-03) a fixed module's header: name · date, then its own camera / ⋯ on the right, shown on hover */
+.titleRow { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.metaInline { font: 400 12px/1.3 var(--font-sans); color: var(--ink-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ownActions { margin-left: auto; margin-right: -6px; display: inline-flex; align-items: center; opacity: 0; transition: opacity .12s ease; }
+.module:hover .ownActions, .module:focus-within .ownActions, .ownActions:has([aria-expanded='true']) { opacity: 1; }
+@media (hover: none) { .ownActions { opacity: 1; } }
+.list { list-style: none; margin: 0; padding: 0; }
+.quiet { margin-top: 6px; font: 400 12.5px/1.4 var(--font-sans); color: var(--ink-faint); }
+.faint { color: var(--ink-faint); font-weight: 400; }
+.sub { margin: 10px 0 4px; font: 600 11.5px/1.3 var(--font-sans); color: var(--ink-faint); }
+
+/* ── Signals ── */
+.fired { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 4px 0 6px; }
+.firedDot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-bright); flex: none; }
+.sigName { font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); }
+.chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--br-soft); color: var(--text); font: 600 10.5px/1 var(--font-sans); }
+.reading { margin-left: auto; font: 600 12.5px/1.3 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.after { flex-basis: 100%; padding-left: 15px; font: 500 12px/1.4 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.after b { font-weight: 600; }
+.after b[data-tone='gain'] { color: var(--br-up); }
+.after b[data-tone='loss'] { color: var(--br-down); }
+
+.take { display: flex; flex-direction: column; gap: 4px; padding: 7px 0; }
+.take + .take { border-top: 1px solid color-mix(in srgb, var(--text-bright) 5%, transparent); }
+.takeHead { display: flex; align-items: center; gap: 4px; }
+.takeName { font: 500 13px/1.3 var(--font-sans); color: var(--text); }
+.takePct { margin-left: auto; font: 600 12.5px/1.3 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--text-bright) 7%, transparent); }
+.fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: color-mix(in srgb, var(--text-bright) 55%, transparent); }
+.need { font: 500 12px/1.4 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.arrow { color: var(--ink-faint); }
+.needs { color: var(--ink-faint); font-weight: 400; }
+.steps { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 500 12px/1.4 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.step { white-space: nowrap; }
+.check { display: inline-block; width: 13px; color: var(--ink-faint); }
+.step[data-met] .check { color: var(--text-bright); }
+.more { all: unset; cursor: pointer; margin-top: 4px; font: 600 12px/1.3 var(--font-sans); color: var(--text-muted); }
+.more:hover { color: var(--text-bright); }
+.more:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; border-radius: 4px; }
+
+/* ── Streaks & records ── */
+.fact { display: flex; align-items: baseline; gap: 9px; padding: 5px 0; font: 500 12.5px/1.45 var(--font-sans); color: var(--text); }
+.fact b { font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.factDot { flex: none; width: 6px; height: 6px; border-radius: 50%; position: relative; top: -1px; background: var(--ink-faint); }
+.fact[data-tone='gain'] .factDot { background: var(--br-up); }
+.fact[data-tone='loss'] .factDot { background: var(--br-down); }
+
+/* ── Breadth regime ── */
+.regimeNow { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font: 500 12.5px/1.4 var(--font-sans); color: var(--text); }
+.regimeNow b { font-weight: 600; color: var(--text-bright); }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.ribbon { display: flex; gap: 2px; height: 16px; margin-top: 9px; }
+.cell { flex: 1 1 0; border-radius: 2px; min-width: 3px; }
+.cell[data-live] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 40%, transparent); }
+.ribbonAxis { display: flex; justify-content: space-between; margin-top: 4px; font: 500 11px/1.2 var(--font-sans); color: var(--ink-faint); }
+/* (2026-12-03) the streak ribbon's tones, scoped to its cells: unscoped, 'flat' grayed every flat chip value */
+.cell[data-tone='up3'] { background: var(--br-up); }
+.cell[data-tone='up2'] { background: color-mix(in srgb, var(--br-up) 65%, transparent); }
+.cell[data-tone='up1'] { background: color-mix(in srgb, var(--br-up) 38%, transparent); }
+.cell[data-tone='flat'] { background: color-mix(in srgb, var(--text-bright) 16%, transparent); }
+.cell[data-tone='down1'] { background: color-mix(in srgb, var(--br-down) 50%, transparent); }
+.cell[data-tone='down2'] { background: var(--br-down); }
+/* the fact dots carry gain / loss, not the ribbon tones */
+.fact[data-tone] { background: none; }
+
+/* ── + Add module ── */
+.addRow { padding: 10px 18px 14px; border-top: 1px solid var(--border); }
+.stack > .addRow:first-child { border-top: 0; }
+.addBtn { all: unset; cursor: pointer; font: 600 12px/1.3 var(--font-sans); color: var(--text-muted); }
+.addBtn:hover { color: var(--text-bright); }
+.addBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; border-radius: 4px; }
+
+/* ── Signals as tiles (owner 2026-12-02: "overwhelming … a lot of numbers") — no number on a tile; the card on click ── */
+.tiles { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tileCell { display: flex; min-width: 0; }
+.tile {
+  all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 9px; border-radius: 9px;
+  background: color-mix(in srgb, var(--text-bright) 3.5%, transparent);
+  font: 500 12.5px/1.2 var(--font-sans); color: var(--text);
+  transition: background-color .12s ease, box-shadow .12s ease;
+}
+.tile:hover, .tile[data-open] { background: color-mix(in srgb, var(--text-bright) 7%, transparent); color: var(--text-bright); }
+.tile:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.tileName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tileCell[data-state='fired'] .tile {
+  background: color-mix(in srgb, var(--text-bright) 11%, transparent); color: var(--text-bright); font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 22%, transparent);
+}
+.tileCell[data-state='unavailable'] .tile { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 7%, transparent); color: var(--ink-faint); }
+.litDot { flex: none; width: 9px; height: 9px; margin: 0 3.5px; border-radius: 50%; background: var(--text-bright);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-bright) 16%, transparent); }
+.offDot { flex: none; width: 12px; height: 12px; margin: 0 2px; border-radius: 50%; border: 1.5px dashed color-mix(in srgb, var(--text-bright) 22%, transparent); box-sizing: border-box; }
+.ring { flex: none; }
+.ringTrack { fill: none; stroke: color-mix(in srgb, var(--text-bright) 13%, transparent); stroke-width: 2.4; }
+.ringFill { fill: none; stroke: color-mix(in srgb, var(--text-bright) 62%, transparent); stroke-width: 2.4; stroke-linecap: round; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cardSteps { display: flex; flex-direction: column; gap: 2px; }
+.cardSteps > [data-met] { color: var(--text-bright); }
+
+/* ── Today's brief (owner 2026-12-02) ── */
+.briefHead { margin: 0; font: 500 13.5px/1.5 var(--font-sans); color: var(--text); text-wrap: pretty; }
+.briefHead b { font-weight: 650; color: var(--text-bright); }
+.briefList { margin-top: 6px; }
+.briefList .fact { font-size: 12.5px; line-height: 1.5; padding: 4px 0; }
+.briefList .factDot { top: 6px; align-self: flex-start; }
+
+/* ── Today's brief, paragraph form (owner 2026-12-02: "more paragraph format") ── */
+/* (owner 2026-12-03) the verdict and the chips share the top line, wrapping as the rail narrows */
+.briefTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }   /* under the story (owner 12-04) */
+.briefTop .verdict { height: 26px; margin-right: 2px; }
+.briefTop .chips { margin: 0; display: contents; }
+.body > .backNow { display: block; margin: 0 0 8px; }
+.verdict {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
+  font: 650 12.5px/1 var(--font-sans); color: var(--text-bright); white-space: nowrap;   /* the capture re-lays the card out: never wrap inside a 24 px pill */
+  background: color-mix(in srgb, var(--text-bright) 9%, transparent);
+}
+.verdict[data-tone='gain'] { color: var(--br-up); background: color-mix(in srgb, var(--br-up) 14%, transparent); }
+.verdict[data-tone='loss'] { color: var(--br-down); background: color-mix(in srgb, var(--br-down) 14%, transparent); }
+.backNow { all: unset; cursor: pointer; margin-left: auto; font: 600 11.5px/1.2 var(--font-sans); color: var(--text-muted); }
+.backNow:hover { color: var(--text-bright); }
+.story { margin: 0; font: 400 13.5px/1.6 var(--font-sans); color: var(--text); text-wrap: pretty; }
+.watch {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; display: flex; gap: 8px;
+  background: color-mix(in srgb, var(--text-bright) 4%, transparent);
+  font: 500 12.5px/1.5 var(--font-sans); color: var(--text);
+}
+.watch b { flex: none; font-weight: 650; color: var(--text-bright); }
+.chips { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.numChip {
+  display: inline-flex; align-items: baseline; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--text-bright) 4.5%, transparent); font: 500 12px/26px var(--font-sans); white-space: nowrap;
+}
+.numLabel { color: var(--text); }   /* (owner 2026-12-03) brighter: the labels read clearly, the bold values still lead */
+.numChip b { font-weight: 650; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.numChip b[data-tone='gain'] { color: var(--br-up); }
+.numChip b[data-tone='loss'] { color: var(--br-down); }
+.history { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--text-bright) 6%, transparent); }
+.histChip {
+  all: unset; cursor: pointer; height: 22px; padding: 0 8px; border-radius: 6px; line-height: 22px;
+  font: 600 11.5px/22px var(--font-sans); color: var(--ink-faint); font-variant-numeric: tabular-nums;
+}
+.histChip:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
+.histChip[aria-pressed='true'] { color: var(--text-bright); background: color-mix(in srgb, var(--text-bright) 9%, transparent); }
+.histChip:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+
+/* (owner 2026-12-03) the brief's "Compact" text setting */
+[data-size='compact'] .story { font-size: 12.5px; line-height: 1.5; }
+[data-size='compact'] .watch { font-size: 11.5px; padding: 6px 9px; }
+[data-size='compact'] .numChip { height: 22px; font-size: 11px; line-height: 22px; padding: 0 8px; }
+[data-size='compact'] .briefTop .verdict { height: 22px; font-size: 11.5px; }
+/* the brief's camera and ⋯ — the same two 26px buttons as Today's moves (the hover reveal is .ownActions') */
+.briefActions { display: inline-flex; align-items: center; gap: 0; }
+.briefActions > * > button:first-child { width: 26px; height: 26px; margin: 0; }
+.briefActions > span { display: inline-flex; align-items: center; }

@@ -1,10 +1,11 @@
 // app/src/pages/cot/PositioningRail.jsx
 //
-// The right-hand "Positioning" rail on the COT tab: a table of every trader
+// The right-hand "Positioning" card on the COT view: a table of every trader
 // group for ONE report week plus the read of what it means — signals,
 // a written weekly read (latest report only; grounded + cached server-side),
 // the price check (positioning vs price), precedents (what happened the
 // last times this setup showed up), and what to watch.
+// UCT Signature (2026-11-30): ONE card, sections split by hairlines, no boxes inside.
 //
 // It tracks the chart's hover through an imperative handle — `setIndex(i)`
 // (absolute index into `rows`, null = latest). The parent calls it from a
@@ -17,6 +18,8 @@
 // returns; the index windows end at the week by construction).
 import { forwardRef, useImperativeHandle, useState, useMemo, useEffect } from 'react'
 import styles from './PositioningRail.module.css'
+import { sig } from '../breadth/signature/sigKit'
+import { fmtDay } from '../breadth/signature/sigFormat'
 import { GROUPS } from './cotRead'
 import { HORIZONS } from './cotAnalogs'
 import { composeWeek } from './cotCompose'
@@ -25,54 +28,54 @@ import { useCotNarrativeArchive } from './useCotNarrativeArchive'
 import { useIsPhone } from '../../hooks/useBreakpoint'
 import Provenance from '../../components/provenance/Provenance'
 import useCotPalette from './useCotPalette'
-import { fmtDate, fmtNum, fmtSignedCompact, fmtPct } from './cotFormat'
+import { fmtNum, fmtSignedCompact, fmtPct, sentenceCase } from './cotFormat'
 import SaveToNotebookButton from '../journal-2-0/components/SaveToNotebookButton'
 import { buildCotCapture } from './cotNotebookCapture'
 
-const TONE_CLASS  = { bull: 'toneBull', bear: 'toneBear', neutral: 'toneNeutral' }
-const CHIP_CLASS  = { bull: 'chipBull', bear: 'chipBear', neutral: 'chipNeutral' }
-const CHECK_CLASS = { bull: 'checkBull', bear: 'checkBear', caution: 'checkCaution', info: 'checkInfo' }
+// Colour by meaning only: bull = up ink, bear = down ink, neutral = white.
+const TONE_CLASS  = { bull: sig.up, bear: sig.down, neutral: '' }
+const FACT_CLASS  = { bull: 'dotUp', bear: 'dotDown', neutral: 'dotFlat' }
+const CHECK_CLASS = { bull: 'dotUp', bear: 'dotDown', caution: 'dotFlat', info: 'dotInfo' }
 
 // "via USO (ETF proxy — roll drag)" → "ETF proxy — roll drag"; "via SPY" → "".
 const proxyExtra = proxy => (proxy?.note || '').replace(/^via\s+\S+\s*/, '').replace(/^\(|\)$/g, '').trim()
 const signedPct = v => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`)
-const shortDate = iso => { const [y, m, d] = iso.split('-'); return `${parseInt(m)}/${parseInt(d)}/${y.slice(2)}` }
+const signCls = v => (v == null || v === 0 ? '' : v > 0 ? sig.up : sig.down)
 
-function Meter({ index, color }) {
+function Meter({ index }) {
   const pct = index == null ? null : Math.max(0, Math.min(100, index))
   return (
-    <div className={styles.meterCell}>
-      <div className={styles.meterTrack} style={{ '--c': color }} aria-hidden="true">
+    <span className={styles.meterCell}>
+      <span className={styles.meterTrack} aria-hidden="true">
         {pct != null && (
           <>
-            <div className={styles.meterFill} style={{ width: `${pct}%` }} />
-            <div className={styles.meterMark} style={{ left: `${pct}%` }} />
+            <span className={styles.meterFill} style={{ width: `${pct}%` }} />
+            <span className={styles.meterMark} style={{ left: `${pct}%` }} />
           </>
         )}
-      </div>
+      </span>
       <span className={styles.meterNum}>{pct == null ? '—' : Math.round(pct)}</span>
-    </div>
+    </span>
   )
 }
 
 function Row({ color, label, net, wow, pctOi, index }) {
   const dir = wow == null || wow === 0 ? null : wow > 0 ? 'up' : 'down'
   return (
-    <div className={styles.row} role="row">
-      <div className={styles.cellLabel} role="cell">
-        <span className={styles.dot} style={{ background: color }} />
-        <span>{label}</span>
-      </div>
-      <div className={`${styles.cell} ${styles.cellNum}`} role="cell">{fmtNum(net)}</div>
-      <div
-        className={`${styles.cell} ${styles.cellNum} ${dir === 'up' ? styles.up : dir === 'down' ? styles.down : styles.flat}`}
-        role="cell"
-      >
+    <tr>
+      <td>
+        <span className={styles.cellLabel}>
+          <span className={styles.dot} style={{ background: color }} />
+          <span>{label}</span>
+        </span>
+      </td>
+      <td className={sig.num}>{fmtNum(net)}</td>
+      <td className={`${sig.num} ${dir === 'up' ? sig.up : dir === 'down' ? sig.down : sig.muted}`}>
         {fmtSignedCompact(wow)}
-      </div>
-      <div className={`${styles.cell} ${styles.cellNum}`} role="cell">{fmtPct(pctOi)}</div>
-      <div className={styles.cell} role="cell"><Meter index={index} color={color} /></div>
-    </div>
+      </td>
+      <td className={sig.num}>{fmtPct(pctOi)}</td>
+      <td className={sig.num}><Meter index={index} /></td>
+    </tr>
   )
 }
 
@@ -109,44 +112,52 @@ function Precedents({ analogs, proxy, symbol }) {
   return (
     <>
       {firstYear && !empty && (
-        <div className={styles.sectionSub}>
+        <p className={styles.sub}>
           {n} prior episode{n === 1 ? '' : 's'} since {firstYear} · what {proxy?.ticker || 'price'} did next{proxyExtra(proxy) ? ` (${proxyExtra(proxy)})` : ''}
-          {matchedOn === 'commercials' && ' · matched on the hedgers\u2019 zone alone — the exact pairing with the trend money is rarer'}
-        </div>
+          {matchedOn === 'commercials' && ' · matched on the hedgers’ zone alone — the exact pairing with the trend money is rarer'}
+        </p>
       )}
-      {empty && <div className={styles.precEmpty}>{empty}</div>}
+      {empty && <p className={styles.text}>{empty}</p>}
       {!empty && (
-        <div className={styles.precGrid}>
-          {HORIZONS.map(h => {
-            const s = stats[h] || {}
-            const hitCls = s.hitRate == null ? '' : s.hitRate >= 60 ? styles.precHitBull : s.hitRate <= 40 ? styles.precHitBear : ''
-            return (
-              <div key={h} className={styles.precCell}>
-                <div className={styles.precH}>{h} wks</div>
-                <div className={`${styles.precHit} ${hitCls}`}>
-                  {!s.n ? '—' : s.hits == null ? `${s.n} case${s.n === 1 ? '' : 's'}` : `${verb} ${s.hits} of ${s.n}`}
-                </div>
-                <div className={styles.precSub}>
-                  {s.n ? `med ${signedPct(s.median)} · worst ${signedPct(direction === 'bear' ? s.best : s.worst)}` : 'no data yet'}
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        <table className={`${sig.table} ${styles.railTable}`} aria-label="Precedents">
+          <thead>
+            <tr>
+              <th scope="col">After</th>
+              <th scope="col">Went {verb}</th>
+              <th scope="col" className={sig.num}>Median</th>
+              <th scope="col" className={sig.num}>Worst</th>
+            </tr>
+          </thead>
+          <tbody>
+            {HORIZONS.map(h => {
+              const s = stats[h] || {}
+              const worst = direction === 'bear' ? s.best : s.worst
+              return (
+                <tr key={h}>
+                  <td>{h} wks</td>
+                  <td>{!s.n ? '—' : s.hits == null ? `${s.n} case${s.n === 1 ? '' : 's'}` : `${verb} ${s.hits} of ${s.n}`}</td>
+                  <td className={`${sig.num} ${s.n ? signCls(s.median) : ''}`}>{s.n ? signedPct(s.median) : '—'}</td>
+                  <td className={`${sig.num} ${s.n ? signCls(worst) : ''}`}>{s.n ? signedPct(worst) : '—'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       )}
       {dates.length > 0 && (
-        <div className={styles.precDates}>
-          {dates.map(e => {
+        <p className={styles.sub}>
+          <span>Recent episodes, 13 weeks later: </span>
+          {dates.map((e, i) => {
             const v = e.fwd?.[13]
-            const cls = v == null ? '' : v > 0 ? styles.precDateUp : v < 0 ? styles.precDateDown : ''
             return (
-              <span key={e.idx} className={`${styles.precDate} ${cls}`} title={v == null ? 'no 13-week outcome yet' : `13 wks later: ${signedPct(v)}`}>
-                {shortDate(e.date)}{v != null ? ` ${signedPct(v)}` : ''}
+              <span key={e.idx} title={v == null ? 'no 13-week outcome yet' : `13 wks later: ${signedPct(v)}`}>
+                {i > 0 ? ' · ' : ''}{fmtDay(e.date)}
+                {v != null && <span className={signCls(v)}> {signedPct(v)}</span>}
               </span>
             )
           })}
-          {episodes.length > dates.length && <span className={styles.precDate}>+{episodes.length - dates.length} more</span>}
-        </div>
+          {episodes.length > dates.length && <span> · +{episodes.length - dates.length} more</span>}
+        </p>
       )}
     </>
   )
@@ -155,9 +166,9 @@ function Precedents({ analogs, proxy, symbol }) {
 /** A rail section that folds on a phone (open on wider screens). */
 function Fold({ title, open, children }) {
   return (
-    <details className={styles.fold} open={open}>
-      <summary className={styles.eyebrow}>{title}</summary>
-      <div className={styles.section}>{children}</div>
+    <details className={`${styles.sec} ${styles.fold}`} open={open}>
+      <summary className={styles.secLabel}>{title}</summary>
+      <div className={styles.secBody}>{children}</div>
     </details>
   )
 }
@@ -217,123 +228,137 @@ const PositioningRail = forwardRef(function PositioningRail(
   const narrativeLoading = isLatest && narrative.status === 'loading'
 
   return (
-    <aside className={styles.rail} aria-label="COT positioning">
+    <aside className={`${sig.card} ${styles.rail}`} aria-label="COT positioning">
 
       {/* Which week */}
       <div className={styles.head}>
-        <div className={styles.eyebrow}>Positioning</div>
-        <div className={`${styles.when} ${isLatest ? '' : styles.whenScrub}`}>
-          <span className={styles.whenLabel}>{isLatest ? 'Latest report' : 'Week of'}</span>
-          <span className={styles.whenDate}>{fmtDate(snap.date)}</span>
-        </div>
+        <h3 className={sig.cardTitle}>Positioning</h3>
+        <span className={`${styles.when} ${isLatest ? '' : styles.whenScrub}`}>
+          <span>{isLatest ? 'Latest report' : 'Week of'}</span>
+          <span aria-hidden="true"> · </span>
+          <span className={styles.whenDate}>{fmtDay(snap.date)}</span>
+        </span>
         {/* G-040 ruling 2: freeze THIS week, as shown — the one the rail is on. */}
-        {renderToken == null && <SaveToNotebookButton widgetId="cot" label={`${symbol} COT positioning`}
-          ariaLabel={`Save ${symbol} COT positioning for the week of ${fmtDate(snap.date)} to Notebook`}
-          buildCapture={() => buildCotCapture({ symbol, name, snap, read })} />}
+        {renderToken == null && (
+          <span className={styles.save}>
+            <SaveToNotebookButton widgetId="cot" label={`${symbol} COT positioning`}
+              ariaLabel={`Save ${symbol} COT positioning for the week of ${fmtDay(snap.date)} to Notebook`}
+              buildCapture={() => buildCotCapture({ symbol, name, snap, read })} />
+          </span>
+        )}
       </div>
 
-      {/* Verdict tiles */}
-      <div className={styles.verdicts}>
-        <div className={styles.tile}>
-          <div className={styles.tileLabel}>Contrarian bias</div>
-          <div className={`${styles.tileValue} ${styles[TONE_CLASS[read.bias.tone]]}`}>
-            {read.bias.label}
-          </div>
-          <div className={styles.tileSub}>
-            {read.bias.strength ? `${read.bias.strength} signal · 3Y index` : 'no group at an extreme'}
-          </div>
+      {/* Bias + crowding: label left, value right */}
+      <div className={`${styles.sec} ${sig.rows}`}>
+        <div className={sig.row}>
+          <span className={styles.rowLabel}>
+            Contrarian bias
+            <span className={styles.rowSub}>
+              {read.bias.strength ? `${read.bias.strength} signal · 3Y index` : 'no group at an extreme'}
+            </span>
+          </span>
+          <span className={`${sig.rowValue} ${TONE_CLASS[read.bias.tone] || ''}`}>{sentenceCase(read.bias.label)}</span>
         </div>
-        <div className={styles.tile}>
-          <div className={styles.tileLabel}>Crowding</div>
-          <div className={`${styles.tileValue} ${styles[TONE_CLASS[read.crowding.tone]]}`}>
-            {read.crowding.label}
-          </div>
-          <div className={styles.tileSub}>large specs · 3Y index {read.crowding.index}</div>
+        <div className={sig.row}>
+          <span className={styles.rowLabel}>
+            Crowding
+            <span className={styles.rowSub}>large specs · 3Y index {read.crowding.index}</span>
+          </span>
+          <span className={`${sig.rowValue} ${TONE_CLASS[read.crowding.tone] || ''}`}>{sentenceCase(read.crowding.label)}</span>
         </div>
       </div>
 
       {/* The table */}
-      <div className={styles.table} role="table" aria-label="Net positioning by trader group">
-        <div className={`${styles.row} ${styles.rowHead}`} role="row">
-          <div className={styles.cellLabel} role="columnheader">Group</div>
-          <div className={`${styles.cell} ${styles.cellNum}`} role="columnheader">Net</div>
-          <div className={`${styles.cell} ${styles.cellNum}`} role="columnheader">WoW</div>
-          <div className={`${styles.cell} ${styles.cellNum}`} role="columnheader">% OI</div>
-          <div className={styles.cell} role="columnheader" title="Where this week sits inside the group's own 3-year range (0 = max short, 100 = max long)">3Y index</div>
-        </div>
-        {GROUPS.map(def => (
-          <Row
-            key={def.key}
-            color={SERIES_COLORS[def.key]}
-            label={def.short}
-            net={g[def.key].net}
-            wow={g[def.key].wow}
-            pctOi={g[def.key].pctOi}
-            index={g[def.key].index}
-          />
-        ))}
-        <Row
-          color={SERIES_COLORS.openInterest}
-          label="Open Interest"
-          net={snap.oi.value}
-          wow={snap.oi.wow}
-          pctOi={null}
-          index={snap.oi.index}
-        />
+      <div className={styles.sec}>
+        <table className={`${sig.table} ${styles.railTable}`} role="table" aria-label="Net positioning by trader group">
+          <thead>
+            <tr>
+              <th scope="col">Group</th>
+              <th scope="col" className={sig.num}>Net</th>
+              <th scope="col" className={sig.num}>WoW</th>
+              <th scope="col" className={sig.num}>% OI</th>
+              <th scope="col" className={sig.num} title="Where this week sits inside the group's own 3-year range (0 = max short, 100 = max long)">3Y index</th>
+            </tr>
+          </thead>
+          <tbody>
+            {GROUPS.map(def => (
+              <Row
+                key={def.key}
+                color={SERIES_COLORS[def.key]}
+                label={sentenceCase(def.short)}
+                net={g[def.key].net}
+                wow={g[def.key].wow}
+                pctOi={g[def.key].pctOi}
+                index={g[def.key].index}
+              />
+            ))}
+            <Row
+              color={SERIES_COLORS.openInterest}
+              label="Open interest"
+              net={snap.oi.value}
+              wow={snap.oi.wow}
+              pctOi={null}
+              index={snap.oi.index}
+            />
+          </tbody>
+        </table>
       </div>
 
-      {/* Signals */}
+      {/* Signals: plain lines with a small dot */}
       {signals.length > 0 && (
-        <div className={styles.chips} aria-label="Positioning signals">
+        <ul className={`${styles.sec} ${styles.facts}`} aria-label="Positioning signals">
           {signals.map(s => (
-            <span key={s.key} className={`${styles.chip} ${styles[CHIP_CLASS[s.tone]] || ''}`} title={s.text}>
-              {s.label}
-            </span>
+            <li key={s.key} className={styles.fact} title={s.text}>
+              <span className={`${styles.factDot} ${styles[FACT_CLASS[s.tone]] || styles.dotFlat}`} />
+              <span>{sentenceCase(s.label)}</span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       {/* The read */}
-      <div className={styles.section}>
-        <div className={styles.eyebrow}>
+      <div className={styles.sec}>
+        <div className={styles.secLabel}>
           {narrativeLoading || (showNarrative && isLatest) ? "This week's read" : showNarrative ? 'The read that week' : 'What this means'}
         </div>
-        <div className={styles.headline}>{read.headline}</div>
-        {narrativeLoading && (
-          <div className={styles.narrativeSkeleton} aria-label="Writing this week's read">
-            <span /><span /><span /><span /><span />
-          </div>
-        )}
-        {showNarrative && (
-          <>
-            <div className={styles.narrative}>
-              {narrativeText.split(/\n\s*\n/).map((p, i) => <p key={i}>{p.trim()}</p>)}
+        <div className={styles.secBody}>
+          <div className={styles.headline}>{read.headline}</div>
+          {narrativeLoading && (
+            <div className={styles.narrativeSkeleton} aria-label="Writing this week's read">
+              <span /><span /><span /><span /><span />
             </div>
-            {/* TERM-050: the read names what it was written from, through S8's
-                <Provenance>. No `timestamp` is passed: the report date is the
-                week the positions were held, not an observed-at time. */}
-            <div className={styles.narrativeMeta} data-testid="cot-read-source">
-              <Provenance
-                value="Written from this week's positioning figures"
-                provenance={{ sourceActivity: `CFTC Commitments of Traders · report dated ${fmtDate(snap.date)} · the figures in this rail` }}
-              />
-            </div>
-            <details className={styles.details}>
-              <summary>Group by group</summary>
-              <Points points={read.points} />
-            </details>
-          </>
-        )}
-        {!showNarrative && !narrativeLoading && <Points points={read.points} />}
+          )}
+          {showNarrative && (
+            <>
+              <div className={styles.narrative}>
+                {narrativeText.split(/\n\s*\n/).map((p, i) => <p key={i}>{p.trim()}</p>)}
+              </div>
+              {/* TERM-050: the read names what it was written from, through S8's
+                  <Provenance>. No `timestamp`: the report date is the week the
+                  positions were held, not an observed-at time. */}
+              <div className={styles.narrativeMeta} data-testid="cot-read-source">
+                <Provenance
+                  value="Written from this week's positioning figures"
+                  provenance={{ sourceActivity: `CFTC Commitments of Traders · report dated ${fmtDay(snap.date)} · the figures in this rail` }}
+                />
+              </div>
+              <details className={styles.details}>
+                <summary>Group by group</summary>
+                <Points points={read.points} />
+              </details>
+            </>
+          )}
+          {!showNarrative && !narrativeLoading && <Points points={read.points} />}
+        </div>
       </div>
 
       {/* Price check */}
       {divergences.length > 0 && (
         <Fold title="Price check" open={!isPhone}>
-          {proxy && <div className={styles.sectionSub}>{proxy.note}</div>}
+          {proxy && <p className={styles.sub}>{proxy.note}</p>}
           {divergences.map(d => (
             <div key={d.key} className={styles.checkItem}>
-              <span className={`${styles.checkDot} ${styles[CHECK_CLASS[d.tone]] || ''}`} />
+              <span className={`${styles.factDot} ${styles[CHECK_CLASS[d.tone]] || styles.dotFlat}`} />
               <span>
                 <span className={styles.checkLabel}>{d.label}</span>
                 {d.text}
@@ -351,14 +376,18 @@ const PositioningRail = forwardRef(function PositioningRail(
       )}
 
       {/* Action */}
-      <div className={styles.watch}>
-        <div className={styles.watchLabel}>What to watch</div>
-        <div className={styles.watchText}>{read.watch}</div>
+      <div className={styles.sec}>
+        <div className={styles.secLabel}>What to watch</div>
+        <p className={`${styles.text} ${styles.secBody}`}>{read.watch}</p>
       </div>
 
-      {read.classNote && <div className={styles.fine}>{read.classNote}</div>}
-      {read.caveat && <div className={styles.fine}>{read.caveat}</div>}
-      {read.note   && <div className={styles.fine}>{read.note}</div>}
+      {(read.classNote || read.caveat || read.note) && (
+        <div className={`${styles.sec} ${styles.notes}`}>
+          {read.classNote && <p className={sig.hint}>{read.classNote}</p>}
+          {read.caveat && <p className={sig.hint}>{read.caveat}</p>}
+          {read.note   && <p className={sig.hint}>{read.note}</p>}
+        </div>
+      )}
 
     </aside>
   )

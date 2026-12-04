@@ -43,6 +43,7 @@
 
 import { sideBySideBars, GROUP_PANE_HEIGHT } from './groupBars'
 import { COT_FOLLOW_TOKEN, COT_FOLLOW_DISPLAY, cotFollowSource } from './cotFollow'
+import { SERIES_COLORS as COT_SERIES_COLORS } from '../../pages/cot/cotPalette'
 
 // ⛔⛔ THIS MODULE IS IMPORTED BY `chartDefaults` — THE APP'S ENTRY BUNDLE — SO IT MAY
 // DEPEND ON NOTHING HEAVY. Importing `sourceRef` for `paneOfTarget` dragged the pool,
@@ -174,6 +175,19 @@ export function migrateLegacyCotGroups(cs) {
   return followCotGroups(threePaneToOnePane(cs))
 }
 
+// (2026-12-03) The COT palette moved to the UCT Signature hues (pages/cot/cotPalette.js). A legacy group
+// stored the OLD defaults as plain colours, which would now read as a member's recolour and survive. A stored
+// colour that IS the old default for its part takes the current one; any other colour is the member's own.
+const OLD_COT_DEFAULTS = { COMM: '#2d8c4e', LARGE: '#b18c33', SMALL: '#4a90c2' }
+const NOW_COT_DEFAULTS = {
+  COMM: COT_SERIES_COLORS.commercials, LARGE: COT_SERIES_COLORS.largeSpecs, SMALL: COT_SERIES_COLORS.smallSpecs,
+}
+
+function currentDefaultColour(part, inputs) {
+  const c = inputs && typeof inputs.color === 'string' ? inputs.color.toLowerCase() : null
+  return c && c === OLD_COT_DEFAULTS[part] ? { ...inputs, color: NOW_COT_DEFAULTS[part] } : inputs
+}
+
 function threePaneToOnePane(cs) {
   const byGroup = groupsOf(cs)
   const edits = new Map()          // instanceId → replacement instance
@@ -190,6 +204,7 @@ function threePaneToOnePane(cs) {
       const m = byPart[part]
       const next = {
         ...m,
+        inputs: currentDefaultColour(part, m.inputs),
         group: nextGroup,
         presentation: {
           ...(m.presentation || {}),

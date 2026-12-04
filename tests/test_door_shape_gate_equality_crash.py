@@ -8,7 +8,8 @@ frames only; the turn's own words are not used here):
 
 ``_bounds`` read the side of every two-argument op whose left operand is a price series with ``[op]``, so ANY conjunct of
 an ``&&`` that compared a series with ``==`` (or added to one, ``close + x``, or ``!=``) raised out of the gate, and the
-door's safety net answered internal:error to a turn it could have judged. Only an ordering bounds a price; every other op
+door's safety net answered internal:error to a turn it could have judged. Only an ordering bounds a price (and, since the
+follow-up review of #3808, ``==``: both non-strict sides, tests/test_door_wording_gaps_dec3.py); every other op
 is no bound. Every input below is synthetic.
 
 The rails:
@@ -58,8 +59,10 @@ def test_THE_ROOT_CAUSE_every_two_argument_op_beside_a_price_is_judged_without_r
     bounds = shapes._bounds(part)                                  # raised KeyError for `==` on the left before the fix
     if name in ORDERINGS:
         assert len(bounds) == 1 and bounds[0][0] == "close"
+    elif name == "==":                                              # (follow-up review of #3808) AT the level: both
+        assert [b[:3] for b in bounds] == [("close", "above", False), ("close", "below", False)]   # non-strict sides
     else:
-        assert bounds == []                                         # only an ordering bounds a price
+        assert bounds == []                                         # only an ordering (or `==`) bounds a price
     tree = AND(part, op(">", S("volume"), N(0)))
     assert shapes.never_together(tree) is None
     assert refused_by(shapes.check_never_together, _one(tree)) is None

@@ -123,8 +123,8 @@
       "id": "FJ-14",
       "mutant": "a keyword said drawn right after it is no claim",
       "file": "api/services/script_js_conversation.py",
-      "from": "    drawn = bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))\n",
-      "to": "    drawn = bool(_DRAW_VERB.search(whole))\n",
+      "from": "    drawn = (bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))\n",
+      "to": "    drawn = (bool(_DRAW_VERB.search(whole))\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k \"FOLLOWUP_a_line_said_drawn\"",
       "expectRed": "FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim"
     },

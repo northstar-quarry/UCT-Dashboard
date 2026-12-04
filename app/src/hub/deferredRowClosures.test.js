@@ -173,15 +173,17 @@ describe('D-06 (metric-group cycling) — CLOSED-BLOCKED: on the built-in the na
   })
 })
 
-describe('D-08 (compare prior cycle) — OWNER RULING: the gate is one client-side list', () => {
-  it('⛔ Analogues is admin-only in the TAB LIST, and nowhere else', () => {
-    // This case exists to keep the owner's decision cheap to make: it pins that the admin-only-ness
-    // is a single client-side append, so "a member-visible surface" costs one list move plus the
-    // non-admin bounce in `Breadth.jsx` — not a backend change.
-    expect(resolveBreadthTabs(false).map((t) => t.key),
-      'Analogues is no longer admin-gated in the tab list — D-08 may already be answered')
-      .not.toContain('analogues')
-    expect(resolveBreadthTabs(true).map((t) => t.key)).toContain('analogues')
+describe('D-08 (compare prior cycle) — ANSWERED 2026-11-30, then folded into Charts 2026-12-02', () => {
+  it('⛔ the tab list is the single authority; the analogues now live in Charts (members and admins alike)', () => {
+    // The ruling was cheap to carry out precisely because the gate was one client-side list: the
+    // answer was a single move from the admin append into the base list, no backend work. This
+    // pins the result — a member and an admin resolve the same list, and it holds Analogues.
+    expect(resolveBreadthTabs(false), 'the member list is no longer the base constant — a second '
+      + 'authority over "which tabs exist" has appeared').toBe(BREADTH_TAB_ITEMS)
+    // Owner 2026-12-02: the Analogues tab folded into Charts (its Regime map mode). Members keep it — inside Charts.
+    expect(resolveBreadthTabs(false).map((t) => t.key)).toContain('charts')
+    expect(resolveBreadthTabs(false).map((t) => t.key)).not.toContain('analogues')
+    expect(resolveBreadthTabs(true).map((t) => t.key)).toEqual(resolveBreadthTabs(false).map((t) => t.key))
   })
 
   it('⛔⛔ the DATA is paid-gated, NOT admin-gated — so no backend work is in the price', () => {

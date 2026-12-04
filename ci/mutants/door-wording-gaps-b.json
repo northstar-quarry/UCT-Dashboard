@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(follow-up review of #3804 / #3800 / #3808 / #3799, 2026-12-03) the Create Indicator door's wording and shape gaps, part b: one bar after an event (3), a removal of the previous one (4), an equality in the never-together gate (5), and a pane the member will see (6). Every rule, broken once, must turn its rail red (tests/test_door_wording_gaps_dec3.py).",
+ "mutants": [
+  {
+   "id": "WG-24",
+   "mutant": "(3) 'the bar right after it crossed' reads as a window again",
+   "file": "api/services/definition_conversation.py",
+   "from": "                          for adverb in (\"\", \"right \", \"just \", \"immediately \", \"directly \"))",
+   "to": "                          for adverb in (\"\",))",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_one_bar_after\"",
+   "expectRed": "test_ITEM3_one_bar_after"
+  },
+  {
+   "id": "WG-25",
+   "mutant": "(3) 'the session after it crossed' reads as a window again",
+   "file": "api/services/definition_conversation.py",
+   "from": "_ONE_BAR_BEFORE = \"\".join(f\"(?<!\\\\b{noun} {adverb})\" for noun in (\"bar\", \"day\", \"candle\", \"session\")",
+   "to": "_ONE_BAR_BEFORE = \"\".join(f\"(?<!\\\\b{noun} {adverb})\" for noun in (\"bar\", \"day\", \"candle\")",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_one_bar_after\"",
+   "expectRed": "test_ITEM3_one_bar_after"
+  },
+  {
+   "id": "WG-26",
+   "mutant": "(4) 'It deletes the previous one' is a claim again",
+   "file": "api/services/definition_conversation.py",
+   "from": "_PRIOR_NAMES_NOTHING = _PRIOR_EMPTY_LEAD | _PRIOR_REMOVAL_VERBS",
+   "to": "_PRIOR_NAMES_NOTHING = _PRIOR_EMPTY_LEAD",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_taking\"",
+   "expectRed": "test_ITEM4_taking"
+  },
+  {
+   "id": "WG-27",
+   "mutant": "(5) an equality bounds nothing (as it was): the impossible pair written with == passes",
+   "file": "api/services/door_shape_gates.py",
+   "from": "    if name == \"==\":                   # (follow-up review of #3808) AT the level: both sides, neither strict",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_an_impossible_pair\"",
+   "expectRed": "test_ITEM5_an_impossible_pair"
+  },
+  {
+   "id": "WG-28",
+   "mutant": "(5) an equality read as STRICT: close == X with high <= X (which can hold) is refused",
+   "file": "api/services/door_shape_gates.py",
+   "from": "        return [(price.get(\"name\"), side, False, level) for price, level in ((a, b), (b, a))",
+   "to": "        return [(price.get(\"name\"), side, True, level) for price, level in ((a, b), (b, a))",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_CONTROL\"",
+   "expectRed": "test_ITEM5_CONTROL"
+  },
+  {
+   "id": "WG-29",
+   "mutant": "(5) an equality read in one operand order only (high[1] == close is no bound)",
+   "file": "api/services/door_shape_gates.py",
+   "from": "        return [(price.get(\"name\"), side, False, level) for price, level in ((a, b), (b, a))\n",
+   "to": "        return [(price.get(\"name\"), side, False, level) for price, level in ((a, b),)\n",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_an_impossible_pair\"",
+   "expectRed": "test_ITEM5_an_impossible_pair"
+  },
+  {
+   "id": "WG-30",
+   "mutant": "(5) the refusal quotes close >= for a close == the build wrote",
+   "file": "api/services/door_shape_gates.py",
+   "from": "                close = \"==\" if not strict and _equal_said(conjuncts, \"close\", level) else close",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_an_impossible_pair\"",
+   "expectRed": "test_ITEM5_an_impossible_pair"
+  },
+  {
+   "id": "WG-31",
+   "mutant": "(5) the refusal quotes high <= for a high == the build wrote",
+   "file": "api/services/door_shape_gates.py",
+   "from": "                bound = \"==\" if not strict2 and _equal_said(conjuncts, cap, level) else bound",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM5_an_impossible_pair\"",
+   "expectRed": "test_ITEM5_an_impossible_pair"
+  },
+  {
+   "id": "WG-32",
+   "mutant": "(6) 'You'll see RSI in a pane below' on a price-pane program is missed again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        if own and pane == \"price\" and _claimed(sentence, own.start(), also=_PANE_SEEN):\n",
+   "to": "        if own and pane == \"price\" and _claimed(sentence, own.start()):\n",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM6_a_pane\"",
+   "expectRed": "test_ITEM6_a_pane"
+  },
+  {
+   "id": "WG-33",
+   "mutant": "(6) 'see' counts as a draw verb for every claim, not a pane's alone",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                        r\"adds?|added|has|have|with|marks?|marked|sits?|appears?)\\b\", re.I)",
+   "to": "                        r\"adds?|added|has|have|with|marks?|marked|sits?|appears?|see)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM6_CONTROL\"",
+   "expectRed": "test_ITEM6_CONTROL"
+  },
+  {
+   "id": "WG-39",
+   "mutant": "(L2) 'To see it in its own pane, change pane ...' (an instruction) counts as a pane claim",
+   "file": "api/services/script_js_conversation.py",
+   "from": "_PANE_SEEN = re.compile(r\"(?<!\\bto\\s)\\b(?:see|sees|seen|appears?|appearing|shows?\\s+up|showing\\s+up)\\b\", re.I)",
+   "to": "_PANE_SEEN = re.compile(r\"\\b(?:see|sees|seen|appears?|appearing|shows?\\s+up|showing\\s+up)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM6_CONTROL\"",
+   "expectRed": "test_ITEM6_CONTROL"
+  }
+ ]
+}

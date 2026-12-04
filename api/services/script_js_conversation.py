@@ -208,6 +208,10 @@ _LIST_ITEM_WORDS = 8
 #: a clause says the program draws something
 _DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
                         r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
+#: (follow-up review of #3799) where a PANE is, said by what the member sees: "You'll see RSI in a pane below", "it
+#: shows up in its own pane". For a pane claim only: "you'll see the histogram flip" reads no drawn histogram
+#: (re-review L2) never "to see": "To see it in its own pane, change pane to 'own'" is an instruction, no claim
+_PANE_SEEN = re.compile(r"(?<!\bto\s)\b(?:see|sees|seen|appears?|appearing|shows?\s+up|showing\s+up)\b", re.I)
 #: an offer, a condition or a denial in the clause before a claim
 _NOT_A_CLAIM = re.compile(
     r"\b(?:if|would|could|can|may|might|want|wish|like|ask|prefer|not|never|no|without|instead|rather|drag|move|"
@@ -307,11 +311,13 @@ def _list_head(sentence: str, at: int) -> Optional[int]:
     return None
 
 
-def _claimed(sentence: str, at: int, end: Optional[int] = None) -> bool:
-    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?"""
+def _claimed(sentence: str, at: int, end: Optional[int] = None, also: Optional[re.Pattern] = None) -> bool:
+    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?
+    ``also``: more verbs that say so for this keyword alone (`_PANE_SEEN` for a pane)."""
     before, whole = _clause(sentence, at)
     after = whole[len(before):]
-    drawn = bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))
+    drawn = (bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))
+             or (also is not None and bool(also.search(whole))))
     if not drawn:
         head = _list_head(sentence, at)                 # the verb of a comma list carries to each of its items
         if head is not None:
@@ -353,7 +359,7 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
     for start, end, sentence in sentences_of(reply):
         whys: List[str] = []
         own = _OWN_PANE_CLAIM.search(sentence)
-        if own and pane == "price" and _claimed(sentence, own.start()):
+        if own and pane == "price" and _claimed(sentence, own.start(), also=_PANE_SEEN):
             whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
         hist = _HISTOGRAM.search(sentence)
         if (hist and "histogram" not in types and "histogram" not in name
@@ -594,6 +600,111 @@ def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-03 regression re-check, T042) A FLAG READ AS A CONDITION THAT NOTHING EVER SETS. Three anchored VWAPs
+#: seeded each anchor with the bars up to and including its confirmation bar, then rolled every anchor forward on each
+#: bar "unless it was just added", a property only ever written ``= false`` and never made true (not in the object the
+#: anchor was made with, nowhere else): the guard never fired and the confirmation bar was counted twice. A write of a
+#: flag's value, a property written to a falsy literal and nothing else, and a ``let`` flag that is never reassigned.
+_JS_IDENT = r"[A-Za-z_$][\w$]*"
+_JS_FLAG_LITERAL = r"(?:true|false|null|undefined)"
+_JS_FALSY_WRITE = re.compile(r"\s*=(?![=>])\s*(?:false|null|undefined)\s*(?=[;,)\n}]|$)")
+_JS_ANY_WRITE = re.compile(r"\s*(?:=(?![=>])|\+\+|--|[-+*/%&|^]=|\?\?=|\|\|=|&&=|<<=|>>>?=|\*\*=)")
+_JS_OBJECT_PATH = (r"(?:" + _JS_IDENT + r"(?:\s*\[[^\[\]]*\])*\s*\.\s*)*" + _JS_IDENT + r"(?:\s*\[[^\[\]]*\])*\s*")
+_JS_LET_FLAG = re.compile(r"\blet\s+(" + _JS_IDENT + r")\s*(?:=\s*" + _JS_FLAG_LITERAL + r"\s*)?(?=[;\n])")
+
+
+def _in_a_condition(code: str, start: int, end: int) -> bool:
+    """Is the read at ``code[start:end]`` part of a test: ``!x``, an ``if`` / ``while`` head, ``x && ...``, ``x ? ...``?"""
+    head = max(code.rfind(";", 0, start), code.rfind("{", 0, start), code.rfind("}", 0, start)) + 1
+    before, after = code[head:start], code[end:]
+    core = re.sub(_JS_OBJECT_PATH + r"$", "", before)       # the object the property is read on (`a`, `st.anchors[i]`)
+    return bool(re.search(r"(?:!|&&|\|\|)\s*$", core) or re.search(r"\b(?:if|while)\s*\(", before)
+                or re.match(r"\s*(?:&&|\|\||\?(?![?.]))", after))
+
+
+def constant_flag_problem(source: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-03 regression re-check, T042) The repair hint for a flag a program TESTS but never sets: a property
+    (``a.justAdded``) read as a condition whose every write is ``false`` / ``null`` / ``undefined`` and that nothing
+    else names (no ``justAdded: true`` where the object is made, no ``['justAdded']``, no variable of that name), or a
+    ``let`` flag (``let seen = false``) read as a condition and never reassigned. Either test always comes out the same,
+    so the guard it is part of never does its job. None when there is none.
+
+    ⛔ A HINT, NEVER A REFUSAL (a constant flag can be meant): `js_turn` sends it back once while a call is left, and the
+    program as written ships when the repair breaks or declines, or on the last attempt."""
+    if not isinstance(source, str) or not source.strip():
+        return None
+    no_comments, code = _code_views(source)
+    for name in sorted(set(re.findall(r"(?<=\.)\s*(" + _JS_IDENT + r")\b", code))):
+        n = re.escape(name)
+        if re.search(r"(?<![\w$.])" + n + r"(?![\w$])", code) or re.search(r"""(['"`])""" + n + r"\1", no_comments):
+            continue                               # named some other way: it may be set there
+        if re.search(r"[\[{][^\[\]{};]*\.\s*" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) set by a destructuring assignment
+        reads, written, writes, falsy = [], set(), 0, 0
+        for m in re.finditer(r"\.\s*" + n + r"(?![\w$])", code):
+            obj = _object_of(code, m.start())
+            if _JS_ANY_WRITE.match(code, m.end()):
+                writes += 1
+                written.add(obj)
+                falsy += bool(_JS_FALSY_WRITE.match(code, m.end()))
+            else:
+                reads.append((m, obj))
+        if not writes or falsy != writes:
+            continue
+        # (review of #3838, 3) the test reads the flag on an object that is written (`st.isFirst = false` says nothing of
+        # `bar.isFirst`), and that object takes no computed key (`st[k] = true` may be the flag)
+        tested = next((m for m, obj in reads if obj in written and not _computed_key_write(code, obj)
+                       and _in_a_condition(code, m.start(), m.end())), None)
+        if tested is None:
+            continue
+        return (f"`.{name}` is tested as a condition but is only ever set to false / null (it is never made true "
+                f"anywhere, not even in the object it belongs to), so that test always comes out the same and the guard "
+                f"it is part of never does its job. If it marks a state (an item just added, a signal already fired), "
+                f"set it true where that state starts (e.g. `{name}: true` in the object as it is made) and false where "
+                f"it ends; if it is not needed, take it out and handle that case directly. If it is meant to stay "
+                f"constant, keep it and say so in a comment")
+    for m in _JS_LET_FLAG.finditer(code):
+        name = m.group(1)
+        n = re.escape(name)
+        if len(re.findall(r"\b(?:let|var|const|function)\s+" + n + r"(?![\w$])", code)) != 1 or _js_shadowed_param(name, code):
+            continue
+        uses = [u for u in re.finditer(r"(?<![\w$.])" + n + r"(?![\w$])", code) if u.start() != m.start(1)]
+        if any(_JS_ANY_WRITE.match(code, u.end()) or re.search(r"(?:\+\+|--)\s*$", code[:u.start()]) for u in uses):
+            continue                               # reassigned somewhere
+        if re.search(r"[\[{][^\[\]{};]*(?<![\w$.])" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) reassigned by a destructuring assignment
+        if not any(_in_a_condition(code, u.start(), u.end()) for u in uses):
+            continue
+        return (f"`{name}` is declared with let as a flag and tested as a condition, but it is never assigned again, so "
+                f"that test always comes out the same and the guard it is part of never does its job. Set it where the "
+                f"state it marks starts and ends (in bar.state when it must last from one bar to the next), or take it "
+                f"out; if it is meant to stay constant, make it a const")
+    return None
+
+
+def _object_of(code: str, dot: int) -> str:
+    """The object a property is read on or written to (the expression before the dot at ``dot``), spaces taken out."""
+    m = re.search(_JS_OBJECT_PATH + r"$", code[:dot])
+    return re.sub(r"\s+", "", m.group(0)) if m else ""
+
+
+def _computed_key_write(code: str, obj: str) -> bool:
+    """Does ``obj`` take a computed key anywhere (``obj[k] = ...``, ``Object.assign(obj, ...)``)? A key written as a whole
+    number (an array slot) is not one."""
+    flat = re.sub(r"\s+", "", code)
+    o = re.escape(obj)
+    return bool(re.search(r"(?<![\w$.\]])" + o + r"\[(?!\d+\])[^\[\]]*\](?:=(?![=>])|[-+*/%&|^]=|\?\?=|\|\|=|&&=)", flat)
+                or re.search(r"Object\.assign\(" + o + r"[,)]", flat))
+
+
+def _js_shadowed_param(name: str, code: str) -> bool:
+    """Is ``name`` an arrow's or a ``function``'s parameter anywhere in ``code``?"""
+    n = re.escape(name)
+    return bool(re.search(r"\([^()]*(?<![\w$.])" + n + r"(?![\w$])[^()]*\)\s*=>"
+                          r"|\bfunction\b[\w$\s]*\([^()]*(?<![\w$.])" + n + r"(?![\w$])"
+                          r"|(?<![\w$.])" + n + r"\s*=>", code))
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -626,9 +737,7 @@ def shape_problem(source: Any) -> Optional[str]:
 
 
 def _request_text(message: str, chart: Any) -> str:
-    sym = chart.get("sym") if isinstance(chart, Mapping) else None
-    tf = chart.get("tf") if isinstance(chart, Mapping) else None
-    on = (f" The member's chart shows {sym}" + (f" on the {tf} timeframe." if tf else ".")) if sym else ""
+    on = dconv.chart_symbol_line(chart)          # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
@@ -664,16 +773,19 @@ def _request_text(message: str, chart: Any) -> str:
                     for r in own_notes["own_data_reads"])
     data += (f" The member's own journal series ({own}) may be read with bar.data, listed in data: they are "
              f"{own_notes['own_data_limits']}. {own_notes['own_data_not_prices']}")
+    # ⭐⭐ (2026-12-03, frontier F046) and what UCT's data catalogue says of THIS request's data: data nobody holds, and
+    # data served on some charts only (pre-market bars), the facts the formula turn is given (`data_catalogue`)
+    data += data_catalogue.script_lane_facts(message)
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
-              prior: Optional[Mapping[str, Any]] = None) -> List[dict]:
+              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
-                                                    + _sc.edit_text(prior, "js"))}]
+                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -799,7 +911,8 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
-            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
+            kept: Optional[str] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
@@ -818,7 +931,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused, turns, prior)
+        messages = _messages(message, chart, refused, turns, prior, kept)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -924,7 +1037,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             problem = shape_problem(source)
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
-            if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get("source"), source)):
+            if fallback is not None and (declined or problem is not None
+                                         or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
             if declined:
@@ -942,6 +1056,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["rewrite_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
+            # ⭐⭐ (2026-12-03 regression re-check, T042) a flag the program tests but never sets: a HINT, sent back once
+            # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
+            # ships it), and the last attempt ships whatever it holds
+            flag = constant_flag_problem(source) if problem is None and fallback is None else None
+            # (review of #3838, 3) only with room in the turn: never past the ceiling where the program would have shipped
+            if flag and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                fallback = (answer, reply, source)
+                trace["js"]["constant_flag"] = True
+                messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
+                continue
             if problem is None:
                 # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare
                 # is sent back while a call is left; the last attempt ships with the sentence cut (`ship`)
