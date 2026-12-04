@@ -2418,6 +2418,31 @@
     }
    }
   },
+  "screener.nearMisses": {
+   "digest": "e65cfb7819a28bcb",
+   "phrasings": {
+    "which stocks almost made my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "near misses for my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "what's closest to qualifying for my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me the stocks that just missed my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "watchlist.reorder": {
    "digest": "b13a556047bbcef6",
    "phrasings": {

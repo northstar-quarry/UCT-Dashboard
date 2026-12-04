@@ -263,7 +263,7 @@ def test_MIRROR_the_servers_local_only_set_is_every_localOnly_capability():
                                                      "stock.periodChange", "stock.ftdMarket", "stock.oiChangeMarket",
                                                      "stock.relatedPeers", "stock.optionsVolatility", "stock.edgarSearch",
                                                      "stock.edgarChanges", "stock.fundamentalsHistory",
-                                                     "screener.explain"}
+                                                     "screener.explain", "screener.nearMisses"}
 
 
 # ═══ 3. the one door: what a stored row may say to a model ══════════════════════════════════════════

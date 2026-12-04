@@ -103,6 +103,12 @@ function closeDay(iso) {
   return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }).format(d)
 }
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+/** 1 → "1st", 22 → "22nd", 113 → "113th". */
+export function ordinal(n) {
+  const k = Math.abs(n) % 100
+  const s = k >= 11 && k <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][k % 10] || 'th'
+  return `${Number(n).toLocaleString('en-US')}${s}`
+}
 
 /**
  * The member's answer from a `screen.explain` envelope (pure). `name` is the screen as the member knows it ("your last
@@ -126,7 +132,12 @@ export function explainAnswer(envl, { name = 'that screen', symbol = null, unche
     lines.push(`${sym} is left out of every screen: ${d.left_out === 'deal' ? 'it has a pending acquisition' : 'its price history stopped updating'}. So it is not in the results of ${name}.`)
   } else if (d.verdict === 'in') {
     lines.push(`${sym} is in the results of ${name}: it passes all ${plural(d.passed ?? total, 'condition')}.`)
-    if (finite(d.top_n)) lines.push(`Note: the screen also keeps only its top ${d.top_n} by rank; where ${sym} places in that rank was not checked.`)
+    if (d.top_n_checked && finite(d.rank_place)) lines.push(`It ranks ${ordinal(d.rank_place)}${finite(d.rank_of) ? ` of ${d.rank_of.toLocaleString('en-US')}` : ''} by the screen's weighted rank${finite(d.top_n) ? `; the screen keeps its top ${d.top_n}` : ''}.`)
+    else if (finite(d.top_n)) lines.push(`Note: the screen also keeps only its top ${d.top_n} by rank; where ${sym} places in that rank was not checked.`)
+  } else if (d.outside_top_n) {
+    // SC-4 Q4: every condition passes, and the engine's ranked order puts it past the top N the screen keeps
+    const where = finite(d.rank_place) ? `ranks ${ordinal(d.rank_place)}${finite(d.rank_of) ? ` of ${d.rank_of.toLocaleString('en-US')}` : ''}` : `is not within the first ${(d.rank_scanned || 0).toLocaleString('en-US')} of its ranked order`
+    lines.push(`${sym} is not in the results of ${name}: it passes all ${plural(d.passed ?? total, 'condition')}, but it ${where} by the screen's weighted rank, outside the top ${d.top_n} the screen keeps.`)
   } else {
     lines.push(`${sym} is not in the results of ${name}: it misses ${d.failed} of ${plural(total, 'condition')}.`)
     for (const c of top.filter(x => x.result === 'fail')) lines.push(missLine(c, sym))
@@ -201,9 +212,95 @@ export async function answerExplain(args) {
   return explainAnswer(envl, { name: which.name, symbol, unchecked: which.unchecked })
 }
 
+// ── SC-4 screener.nearMisses: the stocks that ALMOST made a screen (kind `screen.nearMisses`, model-isolated) ──────────
+export const NEAR_KIND = 'screen.nearMisses'
+const TEXT_PER_GROUP = 5
+/** The normalisation, stated in every answer that ranks anything (owner: never an unstated or blended score). */
+export const NORMALISATION = 'Closeness is ranked inside each condition only, never across conditions: by how far short a stock is as a share of '
+  + 'the threshold (for a field compared with another field, of that stock\'s own value of the other field). A condition whose threshold is 0 '
+  + 'is ranked by the raw shortfall, and a list, yes/no or grouped condition by ticker. No score mixes different conditions.'
+const pctShare = (r) => (!finite(r) ? null : r === 0 ? 'exactly at the line' : `${trim((r * 100).toFixed(r * 100 >= 10 ? 0 : 1))}% short`)
+function nearRow(c, r) {
+  const v = r.missing ? 'no value' : r.value == null ? '—' : typeof r.value === 'number' ? fmtNum(r.value, c.unit) : String(r.value)
+  const other = COL_OPS.has(c.op) && r.other_value != null ? ` vs ${c.other_label} ${fmtNum(r.other_value, c.unit) ?? r.other_value}` : ''
+  return { v: `${v}${other}`, short: finite(r.shortfall) ? (fmtGap(r.shortfall, c.unit) || '—') : '—', share: pctShare(r.shortfall_rel) || '—' }
+}
+
+/** The member's answer from a `screen.nearMisses` envelope (pure). Fixed words for every no-data case. */
+export function nearMissAnswer(envl, { name = 'that screen', unchecked = [] } = {}) {
+  if (!envl || !['ok', 'partial'].includes(envl.status) || !envl.data || typeof envl.data !== 'object') {
+    const why = envl?.status === 'refused' ? "that request wasn't allowed for this question, so nothing was read" : "the Screener couldn't answer just now"
+    return `I couldn't find the near misses for ${name}: ${why}. Nothing is stated.`
+  }
+  const d = envl.data
+  const k = d.max_missed || 1
+  const counts = d.counts && typeof d.counts === 'object' ? d.counts : {}
+  const n = (m) => Number(counts[String(m)]) || 0
+  const groups = Array.isArray(d.groups) ? d.groups : []
+  const multi = Array.isArray(d.multi) ? d.multi : []
+  const lines = []
+  const any = [1, 2, 3].slice(0, k).some(m => n(m))
+  if (!any) lines.push(`No stock misses ${k === 1 ? 'exactly one condition' : `between one and ${k} conditions`} of ${name}.`)
+  else {
+    const parts = [1, 2, 3].slice(0, k).filter(m => n(m)).map(m => `${plural(n(m), 'stock')} ${n(m) === 1 ? 'misses' : 'miss'} ${m === 1 ? 'exactly one condition' : m}`)
+    lines.push(`Near misses for ${name}: ${parts.join(', ')}.`)
+  }
+  if (groups.length) lines.push(NORMALISATION)
+  for (const g of groups) {
+    const shown = (g.rows || []).slice(0, TEXT_PER_GROUP).map(r => {
+      const x = nearRow(g, r)
+      return g.basis === 'none' ? `${r.symbol}${r.value != null ? ` (${x.v})` : ''}` : r.missing ? `${r.symbol} (no value)` : `${r.symbol} ${x.v} (${g.basis === 'share_of_threshold' ? x.share : `short by ${x.short}`})`
+    })
+    const more = (g.total || 0) - shown.length
+    lines.push(`Missed only “${g.text}” (${plural(g.total || 0, 'stock')}${g.basis === 'none' ? ', by ticker' : ', closest first'}): ${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}.`)
+  }
+  for (const m of multi.slice(0, TEXT_PER_GROUP)) lines.push(`${m.symbol} misses ${m.missed}: ${m.conditions.map(c => c.text).join('; ')}.`)
+  if ((d.multi_total || 0) > Math.min(multi.length, TEXT_PER_GROUP)) lines.push(`${d.multi_total - Math.min(multi.length, TEXT_PER_GROUP)} more miss two or more (listed by how many they miss, then by ticker).`)
+  if (finite(d.outside_top_n) && d.outside_top_n > 0) lines.push(`${plural(d.outside_top_n, 'more stock')} pass every condition but sit outside the top ${d.top_n} the screen keeps by its weighted rank.`)
+  if (unchecked.length) lines.push(`This screen's latest-session measures were not checked here (${unchecked.join('; ')}), so a stock listed may also miss one of those.`)
+  const day = closeDay(envl.as_of)
+  if (day) lines.push(`Values as of the ${day} close (nightly Screener snapshot).${envl.stale ? ' This snapshot is more than one session old.' : ''}`)
+  const rows = groups.flatMap(g => (g.rows || []).map(r => { const x = nearRow(g, r); return { symbol: r.symbol, missed: g.text, value: x.v, short: x.short, share: x.share } }))
+    .concat(multi.map(m => ({ symbol: m.symbol, missed: m.conditions.map(c => c.text).join('; '), value: m.conditions.map(c => nearRow(c, c).v).join('; '), short: '—', share: '—' })))
+  return {
+    text: lines.join('\n'),
+    ...(rows.length ? { table: { columns: [{ key: 'symbol', label: 'Symbol' }, { key: 'missed', label: 'Missed condition' }, { key: 'value', label: 'Value' }, { key: 'short', label: 'Short by' }, { key: 'share', label: 'Share of threshold' }], rows } } : {}),
+  }
+}
+
+/** screener.nearMisses: ONE isolated read, rendered for the member. */
+export async function answerNearMisses(args) {
+  const k = Number.isInteger(args?.max_missed) ? args.max_missed : null
+  if (k != null && (k < 1 || k > 3)) return 'I can list stocks that miss one, two or three conditions. How many misses should I allow?'
+  const show = Number.isInteger(args?.show) ? Math.min(25, Math.max(1, args.show)) : null
+  const which = await screenFor(args?.screen ?? null)
+  if (which.say) return which.say
+  const turnId = currentTurnId()
+  if (!turnId) return NO_TURN
+  const envl = await readData('screen.nearMisses', { ...which.params, ...(k != null ? { max_missed: k } : {}), ...(show != null ? { show } : {}) }, { purpose: 'answer', turnId })
+  return nearMissAnswer(envl, { name: which.name, unchecked: which.unchecked })
+}
+const nearServed = () => { try { return serverServesScan() === true && (serverDataKinds() || []).includes(NEAR_KIND) } catch { return false } }
+
 let unregister = null
-/** Idempotent; registers nothing unless the server serves Agent scans and lists `screen.explain`. */
+let unregisterNear = null
+/** Idempotent; registers each capability only while the server serves Agent scans and lists its own kind. */
 export function registerScanExplainCapability() {
+  if (!unregisterNear && nearServed()) {
+    unregisterNear = registerCapability({
+      name: 'screener.nearMisses',      // a LITERAL: the server's local-only mirror rail reads it
+      target: 'screener', query: true, surfaces: ['*'],
+      localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
+      summary: 'List the stocks that ALMOST made a screen: those missing exactly one of its conditions (or up to max_missed), grouped by the '
+        + 'condition they miss and ranked inside it by how far short they are. UCT computes it and shows the member; you see none of the values.',
+      hints: 'target = the screener entry ref. screen = null for the last screen run here (lastScreen), else an id from savedScreens. '
+        + 'max_missed: null (= 1) unless they allow more ("missing up to two"), at most 3. show: rows per condition (null = 10, max 25). '
+        + 'Use for "which stocks almost made my screen", "near misses", "closest to qualifying". reply: one short line, no figures.',
+      args: { type: 'object', properties: { screen: { type: ['string', 'null'] }, max_missed: { type: ['integer', 'null'] }, show: { type: ['integer', 'null'] } }, required: ['screen', 'max_missed', 'show'], additionalProperties: false },
+      absentAsNull: ['screen', 'max_missed', 'show'],
+      answer: (_snap, args) => answerNearMisses(args),
+    })
+  }
   if (unregister || !explainServed()) return false
   unregister = registerCapability({
     name: 'screener.explain',           // a LITERAL: the server's local-only mirror rail reads it
@@ -221,6 +318,7 @@ export function registerScanExplainCapability() {
 }
 
 export function _resetScanExplainForTest() {
-  if (unregister) { try { unregister() } catch { /* ignore */ } }
+  for (const u of [unregister, unregisterNear]) { if (u) { try { u() } catch { /* ignore */ } } }
   unregister = null
+  unregisterNear = null
 }

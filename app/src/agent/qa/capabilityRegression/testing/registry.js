@@ -65,7 +65,9 @@ export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'rese
   // Research S4-3 (dark; /config `study` for a listed admin only): the study catalog and the isolated study run
   'catalog.describe', 'study.run',
   // SC-3 (dark): one stock against a screen's conditions (model-isolated; screener.explain is local-only)
-  'screen.explain'])]
+  'screen.explain',
+  // SC-4 (dark): the stocks that almost made a screen (model-isolated; screener.nearMisses is local-only)
+  'screen.nearMisses'])]
 
 /** PKG2: the data kinds an entry runs under. `"kinds": "ALL"` marks an entry run only by corpus.dark.test.jsx with every
  *  gated kind on (written while its kind was not in production's list: the asset quotes, and before 2026-11-24

@@ -259,6 +259,33 @@ def _group_kind(node: dict) -> str:
     return next((k for k in ("all", "any", "none", "not") if k in node), "all")
 
 
+#: SC-4 Q4: how far down a ranked screen's order a stock is looked for (the engine's own pages). A rank's top_n is at
+#: most ranking.MAX_TOP_N (500), so a stock not found in the first PLACE_ROWS is outside any top N, and is said so.
+PLACE_PAGE = 500
+PLACE_ROWS = 2000
+
+
+def _rank_place(run_spec: dict, sym: str, user_id: Any) -> tuple:
+    """(1-based place of `sym` in the screen's ranked order, how many rows the rank orders), or (None, total) when it
+    is not within the first PLACE_ROWS. The order is `query.run_scan`'s own (rank score, then ticker); the top_n is
+    lifted only so the order past it can be read, which the rank's score does not depend on (a percentile over the
+    whole screened set)."""
+    from api.services.screener import query
+    rk = {k: v for k, v in (run_spec.get("rank") or {}).items() if k != "top_n"}
+    base = {**run_spec, "rank": rk, "columns": ["ticker"]}
+    total = None
+    for page in range(1, PLACE_ROWS // PLACE_PAGE + 1):
+        out = query.run_scan({**base, "page": page, "page_size": PLACE_PAGE}, user_id=user_id, user=None)
+        rows = out.get("rows") or []
+        total = int(out.get("total") or 0)
+        for i, r in enumerate(rows):
+            if str(r.get("ticker") or "").upper() == sym:
+                return (page - 1) * PLACE_PAGE + i + 1, total
+        if len(rows) < PLACE_PAGE:
+            break
+    return None, total
+
+
 def explain(params: dict, ctx: dict) -> dict:
     """`screen.explain` (see the module docstring)."""
     try:
@@ -324,8 +351,18 @@ def explain(params: dict, ctx: dict) -> dict:
                 elif not _plan_holds(row, base):
                     left_out = "stale"
                 in_results = left_out is None and _plan_holds(row, plan)
+            # SC-4 Q4: a stock that passes every condition of a RANKED screen is placed in the engine's own ranked order
+            # (run_scan, the rank's top_n lifted so the order beyond it is read too); outside the top N it is not in
+            # the results. A stock that fails a condition is not placed: it is not in the ranked set.
+            place, ranked_n = (None, None)
+            if rank and in_results:
+                place, ranked_n = _rank_place(run_spec, sym, user_id)
     except ValueError as e:  # the screener's own refusal, with its own sentence
         return screen._refused(KIND, params, f"the Screener refused this spec: {e}")
+    top_n = rank.get("top_n") if rank else None
+    placed = bool(rank and in_results)
+    outside_top_n = bool(placed and top_n is not None and (place is None or place > top_n))
+    in_results = bool(in_results and not outside_top_n)
     top = [i for i in items if i["depth"] == 0]
     passed = sum(1 for i in top if i["result"] == "pass")
     failed = sum(1 for i in top if i["result"] == "fail")
@@ -350,10 +387,10 @@ def explain(params: dict, ctx: dict) -> dict:
             notes.append("Every screen leaves this stock out: its own price history stopped updating.")
     if keep.get("mode") == "dropped":
         notes.append("A stock with no known earnings date fails this screen's earnings exclusion here, as the run drops it.")
-    top_n = rank.get("top_n") if rank else None
     data = {"symbol": sym, "origin": origin, "verdict": verdict, "in_results": bool(in_results), "left_out": left_out,
             "passed": passed, "failed": failed, "unknown": unknown, "conditions": scrub(items),
-            "top_n": top_n, "top_n_checked": False}
+            "top_n": top_n, "top_n_checked": placed, "rank_place": place, "rank_of": ranked_n,
+            "outside_top_n": outside_top_n, "rank_scanned": PLACE_ROWS if placed and place is None else None}
     cov = {"evaluated": len(top), "answered": passed + failed, "dropped": 0, "not_computable": unknown}
     return env.make_envelope(KIND, params, status="partial" if unknown else "ok", freshness="periodic", as_of=as_of,
                              source=SOURCE, data=data, stale=stale, coverage=cov, notes=notes, provider_calls=0)

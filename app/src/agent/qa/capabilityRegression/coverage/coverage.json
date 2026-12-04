@@ -1,41 +1,41 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 304,
+  "all": 305,
   "withProductionKinds": 267,
-  "darkGated": 37
+  "darkGated": 38
  },
  "totals": {
-  "capabilities": 304,
-  "withAnyRegressionCase": 253,
+  "capabilities": 305,
+  "withAnyRegressionCase": 254,
   "perProtection": {
    "nl": {
-    "covered": 250,
-    "applicable": 304
+    "covered": 251,
+    "applicable": 305
    },
    "routing": {
-    "covered": 245,
-    "applicable": 304
+    "covered": 246,
+    "applicable": 305
    },
    "args": {
-    "covered": 253,
-    "applicable": 304
+    "covered": 254,
+    "applicable": 305
    },
    "execution": {
-    "covered": 250,
-    "applicable": 304
+    "covered": 251,
+    "applicable": 305
    },
    "receipt": {
-    "covered": 219,
-    "applicable": 304
+    "covered": 220,
+    "applicable": 305
    },
    "refusal": {
     "covered": 35,
-    "applicable": 304
+    "applicable": 305
    },
    "permission": {
-    "covered": 296,
-    "applicable": 304
+    "covered": 297,
+    "applicable": 305
    },
    "undo": {
     "covered": 87,
@@ -43,11 +43,11 @@
    },
    "multiStep": {
     "covered": 46,
-    "applicable": 304
+    "applicable": 305
    },
    "phrasings": {
-    "covered": 240,
-    "applicable": 304
+    "covered": 241,
+    "applicable": 305
    }
   }
  },
@@ -9131,6 +9131,60 @@
      "screener.listSaved (c)"
     ],
     "receipt": [],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.nearMisses": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "screener.nearMisses: \"which stocks almost made my Momentum Screen\"",
+     "screener.nearMisses: \"near misses for my Momentum Screen\"",
+     "screener.nearMisses: \"what's closest to qualifying for my Momentum Screen\"",
+     "screener.nearMisses: \"show me the stocks that just missed my Momentum Screen\""
+    ],
+    "routing": [
+     "screener.nearMisses: \"which stocks almost made my Momentum Screen\"",
+     "screener.nearMisses: \"near misses for my Momentum Screen\"",
+     "screener.nearMisses: \"what's closest to qualifying for my Momentum Screen\"",
+     "screener.nearMisses: \"show me the stocks that just missed my Momentum Screen\""
+    ],
+    "args": [
+     "corpus screener.nearMisses"
+    ],
+    "execution": [
+     "screener.nearMisses (c)"
+    ],
+    "receipt": [
+     "screener.nearMisses (c)"
+    ],
     "refusal": [],
     "permission": [],
     "undo": [],

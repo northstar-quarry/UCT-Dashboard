@@ -5256,6 +5256,51 @@
       ]
     },
     {
+      "id": "screener.nearMisses",
+      "source": "SC-4 (12-04): the stocks that almost made a screen (screen.nearMisses, model-isolated; the capability is local-only). Dark: the kind is in no production list",
+      "kinds": "ALL",
+      "capabilities": [
+        "screener.nearMisses"
+      ],
+      "board": "ONE",
+      "needs": [
+        "screener.nearMisses"
+      ],
+      "ownWords": [
+        "screener"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.nearMisses",
+            "target": "$screener",
+            "args": {
+              "screen": "7",
+              "max_missed": null,
+              "show": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*screen\\.nearMisses.*\"saved_id\":7"
+        ],
+        "says": [
+          "Near misses for “Momentum Screen”: 1 stock misses exactly one condition."
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "which stocks almost made my Momentum Screen",
+        "near misses for my Momentum Screen",
+        "what's closest to qualifying for my Momentum Screen",
+        "show me the stocks that just missed my Momentum Screen"
+      ]
+    },
+    {
       "id": "watchlist.reorder",
       "source": "Batch E2 (11-04): watchlist management on the real-routes fixture (reorder, rename, clear, delete, note, list)",
       "capabilities": [
