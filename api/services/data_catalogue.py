@@ -624,6 +624,60 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
 )
 
 
+# ── MARKETS UCT SERVES NO BARS FOR, AS FACTS (2026-12-04 verify, T265 / T277; review of #3869, B3) ──────────────────
+#: ⭐⭐ "hang seng index" and "coinbase premium index btc" reached the script lanes, whose refusals blamed the ENGINE ("a
+#: script reads only its own chart's bars") and offered a study "on a Hang Seng chart" / "on a Coinbase BTC chart", charts
+#: UCT does not serve. What is TRUE is a catalogue fact: UCT serves no bars for the level of an index outside the US, and
+#: one price series per crypto pair (never an exchange's own feed, premium or funding). ⛔ FACTS, NEVER A REFUSAL: a
+#: mention ("FXI vs the Hang Seng", "I trade BTC on Coinbase, add a 20 EMA", "DAX" the US ETF) is no request for that
+#: market, and only the model reading the whole request can tell. So every lane is TOLD the fact with its rule (the
+#: formula turn's `markets_not_served` note, `script_lane_facts`), and nothing here refuses or cuts anything.
+_NON_US_INDEX = re.compile(
+    r"\b(?:hang\s+seng|nikkei(?:\s*225)?|n225|dax(?:\s*40)?|ftse(?:\s*100)?|cac\s*40|euro\s*stoxx(?:\s*50)?|stoxx\s*600|"
+    r"kospi|asx\s*200|sensex|nifty\s*50|shanghai\s+composite|csi\s*300|s&p/tsx|tsx\s+composite|ibovespa|ibex\s*35)\b",
+    re.I)
+#: a US-listed fund that tracks such an index, named beside it ("iShares Nikkei 225 ETF", "Hang Seng index fund")
+_INDEX_FUND_NEAR = re.compile(r"\b(?:etfs?|funds?|trackers?|ishares|spdr|vanguard|invesco|xtrackers|wisdomtree|"
+                              r"franklin|global\s+x|developed|emerging|all[\s-]world)\b", re.I)
+#: An exchange's own crypto feed (its price, premium, funding or book): UCT serves one price series per crypto pair.
+_CRYPTO_EXCHANGE = re.compile(
+    r"\b(?:coinbase|binance|kraken|bitfinex|bybit|okx|bitstamp|gemini|deribit|bitmex|kucoin|huobi|upbit)\b", re.I)
+_EXCHANGE_FEED_WORD = re.compile(r"\b(?:premium|funding|perps?|perpetuals?|order\s+book|basis|spread|feed)\b", re.I)
+MARKETS_NOT_SERVED_RULE = (
+    "UCT serves no bars for these markets. Only when the member asks to BUILD on one of them (its own level or feed, not "
+    "a mention beside a symbol UCT serves) answer unsupported: say UCT does not carry that market's data, never blame the "
+    "formula or script engine, and never offer to open or plot anything on a chart of that market (UCT has no such "
+    "chart); a US-listed ETF that tracks an index is a US fund UCT serves.")
+
+
+def markets_not_served(text: Any) -> List[Dict[str, str]]:
+    """``[{what, kind}]``: each market the words NAME that UCT serves no bars for (an index outside the US, by its own
+    level; an exchange's own crypto feed). FACTS for the lanes, never a refusal (`MARKETS_NOT_SERVED_RULE`)."""
+    s = str(text or "")
+    out: List[Dict[str, str]] = []
+    for m in _NON_US_INDEX.finditer(s):
+        near = s[max(0, m.start() - 30):m.end() + 40]
+        # (re-review of #3869, N2) a bare capitalised name ("DAX") is also a US ticker: an index only with its word
+        bare_caps = m.group(0).isupper() and not re.match(r"\s+(?:index|average|composite)\b", s[m.end():], re.I)
+        if not _INDEX_FUND_NEAR.search(near) and not bare_caps:
+            out.append({"what": m.group(0).strip(), "kind": "an index outside the US (its own level)"})
+    if _EXCHANGE_FEED_WORD.search(s):
+        for m in _CRYPTO_EXCHANGE.finditer(s):
+            out.append({"what": m.group(0).strip(), "kind": "an exchange's own crypto feed"})
+    seen, kept = set(), []
+    for o in out:
+        if o["what"].lower() not in seen:
+            seen.add(o["what"].lower())
+            kept.append(o)
+    return kept
+
+
+def markets_not_served_notes(text: Any) -> Dict[str, Any]:
+    """The formula turn's ``markets_not_served`` note ({markets, rule}), or {} when the words name none."""
+    found = markets_not_served(text)
+    return {"markets_not_served": {"markets": found, "rule": MARKETS_NOT_SERVED_RULE}} if found else {}
+
+
 def served_where_asked(text: Any) -> List[Dict[str, str]]:
     """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
     s = str(text or "")
@@ -645,6 +699,11 @@ def script_lane_facts(text: Any) -> str:
         parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
                      "rule says how one is named)")
     parts += served_where_notes(text)
+    # (T265 / T277; review of #3869, B3) a market UCT serves no bars for, named: a FACT with its rule, never a refusal
+    named = markets_not_served(text)
+    if named:
+        parts.append("it names " + ", ".join(f"{m['what']} ({m['kind']})" for m in named) + ". "
+                     + MARKETS_NOT_SERVED_RULE)
     if not parts:
         return ""
     return " UCT DATA FOR THIS REQUEST (UCT's data catalogue, a fact): " + "; ".join(parts) + "."

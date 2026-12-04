@@ -3,9 +3,12 @@
 Measured in production on 10-08: "make the RSI length 28 and call it Momentum Pulse"
 renamed the INDICATOR to "Momentum Pulse" (asked) and ALSO relabelled the RSI LINE to
 "Momentum" (never asked). Only the prompt forbade it. ``check_output_renames`` is the
-server-side gate: an unrequested ``rename_output`` of an existing line is refused at
-``envelope:rename-unrequested`` and costs the ONE bounded repair, like every envelope
-gate; it is never silently stripped.
+server-side rule: an unrequested ``rename_output`` of an existing line never reaches the member.
+
+⭐⭐ 2026-12-04 (verify run, a sealed follow-up): it used to be REFUSED, which cost the one repair and, when the model
+insisted, shipped nothing (a buildable edit lost, then two Undo turns cascaded). The rename is now TAKEN OUT by the door
+(``mend_output_renames``): the line keeps the label it has, the rest of the edit ships in one call, and the door says
+the name was kept. The gate stays for a patch that is NOTHING but such a rename (no edit to ship).
 """
 from __future__ import annotations
 
@@ -25,26 +28,24 @@ def _view():
     return view(1, [out("value", RSI_GT_70, label="RSI")])
 
 
-def test_the_measured_unrequested_line_rename_is_refused_and_repaired(conv, model):
-    """ASKED: does the 10-08 patch still reach the member? CLAIMED: no. DID: the
-    first answer (rename_definition + rename_output "Momentum") is refused at the
-    gate; the repair without the line rename is accepted; 2 calls."""
+def test_the_measured_unrequested_line_rename_is_taken_out_and_the_edit_ships_in_one_call(conv, model):
+    """ASKED: does the 10-08 patch still reach the member? CLAIMED: the edit does, the line rename never. DID: the
+    answer (set_slot + rename_definition + rename_output "Momentum") ships in ONE call without the line rename; the
+    line keeps "RSI" and the door says so."""
     bad = env(1, [SET_28, RENAME_DEF, {"op": "rename_output", "output": "value", "label": "Momentum"}])
-    good = env(1, [SET_28, RENAME_DEF])
-    client = model([emits(bad), emits(good)])
+    client = model([emits(bad)])
     r = conv.converse(MEASURED, user_id="u1", view=_view())
-    assert r["ok"] is True and r["envelope"] == good
-    assert r["attempts"] == 2 and len(client.calls) == 2
-    assert r["usage"]["repair_gate"] == GATE
-    last = client.calls[1]["messages"][-1]["content"][0]
-    assert last["type"] == "tool_result" and last["is_error"] is True
-    assert "rename_output" in str(last["content"])       # the model is told what to drop
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+    assert r["envelope"]["ops"] == [SET_28, RENAME_DEF]
+    assert conv.MEND_RENAME_UNREQUESTED in (r["usage"].get("mended") or "")
+    said = [a["text"] for a in r["envelope"].get("assumptions") or []]
+    assert conv.RENAME_KEPT_NOTE.format(old="rsi") in said or conv.RENAME_KEPT_NOTE.format(old="RSI") in said, said
 
 
-def test_a_model_that_insists_is_refused_with_member_words_only(conv, model):
-    bad = env(1, [SET_28, RENAME_DEF, {"op": "rename_output", "output": "value", "label": "Momentum"}])
+def test_a_patch_that_is_nothing_but_an_unasked_rename_is_still_refused_with_member_words_only(conv, model):
+    bad = env(1, [{"op": "rename_output", "output": "value", "label": "Momentum"}])
     model([emits(bad), emits(bad)])
-    r = conv.converse(MEASURED, user_id="u1", view=_view())
+    r = conv.converse("make the RSI length 28", user_id="u1", view=_view())
     assert r["ok"] is False and r["gate"] == GATE
     assert "rename_output" not in r["reason"] and "ops[" not in r["reason"]
     assert r["reason"].startswith(conv.REFUSALS[GATE])
@@ -225,15 +226,15 @@ def test_a_number_only_relabel_of_a_line_the_patch_does_not_touch_is_still_refus
     assert not _refused(conv, own, "make the signal 5", v)
 
 
-def test_new_WORDS_on_a_line_whose_number_changed_are_still_refused(conv, model):
-    """The measured 10-08 defect, with the number edit beside it: still two calls."""
+def test_new_WORDS_on_a_line_whose_number_changed_never_reach_the_member(conv, model):
+    """The measured 10-08 defect, with the number edit beside it: the number ships, the new words never (2026-12-04:
+    taken out by the door in one call, where it used to cost a second call)."""
     bad = env(1, [{"op": "set_slot", "slot": "value#1", "value": 21},
                   {"op": "rename_output", "output": "value", "label": "Momentum 21"}])
-    good = env(1, [{"op": "set_slot", "slot": "value#1", "value": 21}])
-    client = model([emits(bad), emits(good)])
+    client = model([emits(bad)])
     r = conv.converse("make it 21", user_id="u1", view=_rsi14())
-    assert r["ok"] is True and r["attempts"] == 2 and len(client.calls) == 2
-    assert r["usage"]["repair_gate"] == GATE
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+    assert r["envelope"]["ops"] == [{"op": "set_slot", "slot": "value#1", "value": 21}]
 
 
 def test_a_replaced_tree_counts_as_an_edit_of_that_line(conv):
