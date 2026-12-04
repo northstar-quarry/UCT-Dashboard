@@ -1,6 +1,6 @@
 """Wave 1 A-03 — the CUMULATIVE evaluation ledger (tools/agent_eval_ledger.py) and the owner's six proofs
 (2026-11-02): (1) every eval tool uses ONLY the separate eval key; (2) one durable ledger shared by every
-process; (3) the $21 cap holds under threads, processes, retries and separate runs; (4) the model is checked
+process; (3) the $50 cap holds under threads, processes, retries and separate runs; (4) the model is checked
 on the eval account before any spend; (5) no paid secondary provider; (6) production is untouched.
 Plus A-02: the effort switch is inert when unset. No model call, no network anywhere in this file."""
 from __future__ import annotations
@@ -30,7 +30,7 @@ PAID_TOOLS = ("agent_eval_run.py", "agent_live_batch.py", "agent_latency_probe.p
 def led(tmp_path, monkeypatch):
     path = str(tmp_path / "ledger.db")
     monkeypatch.setenv(L.LEDGER_ENV, path)
-    (tmp_path / L.CAP_FILE_NAME).write_text(json.dumps({"cap_usd": 21.0}), encoding="utf-8")
+    (tmp_path / L.CAP_FILE_NAME).write_text(json.dumps({"cap_usd": 50.0}), encoding="utf-8")
     return L.Ledger(path)
 
 
@@ -50,15 +50,38 @@ KW = {"model": "claude-haiku-5-5", "max_tokens": 4096, "system": [{"type": "text
 
 # ── the cap: min(code, the owner's file); the file alone can only lower it ─────────────────────────
 def test_cap_is_the_minimum_of_the_code_constant_and_the_owner_file(led):
-    assert L.CUMULATIVE_CAP_USD == 21.0
-    assert led.cap() == 21.0
+    assert L.CUMULATIVE_CAP_USD == 50.0
+    assert led.cap() == 50.0
     _write_cap(led, 500.0)                        # MUTATION: the file alone cannot raise it
-    assert led.cap() == 21.0
+    assert led.cap() == 50.0
     _write_cap(led, 1.5)                          # …but it can lower it, at once
     assert led.cap() == 1.5
     with pytest.raises(L.LedgerRefused) as e:
         led.reserve("r", 2.0)
     assert e.value.reason == "cap"
+
+
+def test_the_cap_is_clamped_to_the_code_constant_and_a_lower_file_wins(led):
+    """Owner 2026-11-29: the code cap is $50 (it includes what was already spent). THE CAP stays min(code, file): a cap
+    file ABOVE the code constant is clamped to 50.0, and a file BELOW it is the cap."""
+    _write_cap(led, 60.0)
+    assert L.read_cap(led.path) == 50.0 and led.cap() == 50.0
+    _write_cap(led, 50.0)
+    assert led.cap() == 50.0
+    _write_cap(led, 30.0)
+    assert L.read_cap(led.path) == 30.0 and led.cap() == 30.0
+    _write_cap(led, 21.0)                         # the previous cap, as a file, still lowers it
+    assert led.cap() == 21.0
+
+
+def test_the_effective_cap_is_min_of_code_and_file_in_both_directions(led, monkeypatch):
+    """AUDIT 11-29: min(code, file) both ways — a file above the code cap gives the code cap, a file below gives the file;
+    and the same when the CODE constant is the lower one (a max() would fail every branch here)."""
+    for code, file, want in [(50.0, 60.0, 50.0), (50.0, 40.0, 40.0), (10.0, 60.0, 10.0), (10.0, 5.0, 5.0)]:
+        monkeypatch.setattr(L, "CUMULATIVE_CAP_USD", code)
+        _write_cap(led, file)
+        assert L.read_cap(led.path) == want, (code, file)
+        assert led.cap() == want, (code, file)
 
 
 def test_a_missing_or_broken_cap_file_refuses_every_reservation(led):
@@ -77,7 +100,7 @@ def test_a_missing_or_broken_cap_file_refuses_every_reservation(led):
 
 def test_no_environment_variable_raises_the_cap(led, monkeypatch):
     src = open(L.__file__, encoding="utf-8").read()
-    assert "CUMULATIVE_CAP_USD = 21.0" in src
+    assert "CUMULATIVE_CAP_USD = 50.0" in src
     for name in ("UCT_AGENT_EVAL_CAP", "UCT_AGENT_EVAL_CAP_USD", "AGENT_EVAL_CAP"):
         assert name not in src
     tree = ast.parse(src)
@@ -177,11 +200,11 @@ def test_the_per_run_ceiling_is_checked_before_anything_is_reserved(led):
 
 def test_a_crashed_run_keeps_counting_until_the_owner_releases_it_by_hand(led, capsys):
     rid = led.reserve("crashed", 3.0)
-    assert led.remaining() == pytest.approx(18.0)
+    assert led.remaining() == pytest.approx(47.0)
     assert L.main(["release", str(rid)]) == 2                    # needs --confirm
     assert "refused" in capsys.readouterr().out
     assert L.main(["release", str(rid), "--confirm", "the run died at 10:41"]) == 0
-    assert led.remaining() == pytest.approx(21.0) and led.rows()[0]["outcome"] == "owner_release"
+    assert led.remaining() == pytest.approx(50.0) and led.rows()[0]["outcome"] == "owner_release"
     assert L.main(["release", str(rid), "--confirm", "again"]) == 1
 
 
@@ -277,7 +300,7 @@ def test_the_override_is_refused_outside_pytest_and_there_is_no_fallback_ledger(
     src = open(L.__file__, encoding="utf-8").read()
     assert not hasattr(L, "FALLBACK_LEDGER") and "HERE, \".agent" not in src and ".agent-eval-ledger" not in src
     monkeypatch.setenv(L.LEDGER_ENV, str(tmp_path / "elsewhere.db"))
-    (tmp_path / L.CAP_FILE_NAME).write_text('{"cap_usd": 21.0}', encoding="utf-8")
+    (tmp_path / L.CAP_FILE_NAME).write_text('{"cap_usd": 50.0}', encoding="utf-8")
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)         # a worker outside the test suite
     with pytest.raises(L.LedgerRefused) as e:
         L.ledger_path()
@@ -436,9 +459,9 @@ def test_preflight_refuses_a_run_ceiling_over_the_cap_or_over_what_is_left(led, 
     monkeypatch.setenv(L.EVAL_KEY_ENV, "sk-eval")
     L.stub_research(turn)
     with pytest.raises(L.LedgerRefused) as e:
-        L.preflight(turn, max_usd=25.0)
+        L.preflight(turn, max_usd=55.0)
     assert "over the cumulative cap" in str(e.value)
-    led.reserve("earlier", 20.5)
+    led.reserve("earlier", 49.5)
     with pytest.raises(L.LedgerRefused) as e:
         L.preflight(turn, max_usd=1.0)
     assert e.value.reason == "cap"
@@ -506,10 +529,10 @@ def test_status_prints_cumulative_reserved_settled_remaining_and_per_run_rows(le
     led.reserve("run-2", 2.0, tool="agent_live_batch", model="claude-haiku-4-5", key_fp="deadbeef")
     assert L.main(["status"]) == 0
     out = capsys.readouterr().out
-    assert "settled $0.1000   reserved (open) $2.0000   committed $2.1000   remaining $18.9000" in out
+    assert "settled $0.1000   reserved (open) $2.0000   committed $2.1000   remaining $47.9000" in out
     assert "run-1 | agent_eval_run | deadbeef | claude-haiku-5-5 | 1 | 0 | 0.0000 | 0.1000" in out
     assert "run-2 | agent_live_batch | deadbeef | claude-haiku-4-5 | 1 | 1 | 2.0000 | 0.0000" in out
-    assert "cap     $21.00 (code 21.00)" in out
+    assert "cap     $50.00 (code 50.00)" in out
 
 
 def test_report_prints_daily_dollars_and_counts_from_the_ledger_and_the_production_tables(led, tmp_path, capsys):
@@ -539,7 +562,7 @@ def test_report_prints_daily_dollars_and_counts_from_the_ledger_and_the_producti
         """)
     assert R.main(["--ledger", led.path, "--agent-db", agent_db, "--catalyst-db", cat_db, "--auth-db", auth_db]) == 0
     out = capsys.readouterr().out
-    assert "settled $0.1230 + open $0.0000 = $0.1230 of cap $21.00" in out
+    assert "settled $0.1230 + open $0.0000 = $0.1230 of cap $50.00" in out
     assert "2026-11-01 | 1 | 1 | 0 | $0.0200 | $0.0400" in out           # agent_spend
     assert "2026-11-01 | 2 | 1 | $0.0150" in out                         # telemetry: 2 turns, 1 model turn
     assert "2026-11-01 | 2 | 1 | $0.3000" in out                         # catalyst: 2 calls, 1 cached

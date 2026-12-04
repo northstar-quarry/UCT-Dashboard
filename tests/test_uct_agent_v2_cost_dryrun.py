@@ -64,7 +64,7 @@ def test_the_markdown_names_the_caps_and_the_no_run_rule(capsys):
     assert "no call was made" in out["about"]
     assert dry.main([]) == 0
     text = capsys.readouterr().out
-    assert "NO run" in text and "$21" in text and "| claude-haiku-4-5 | 4 |" in text
+    assert "NO run" in text and "$50" in text and "| claude-haiku-4-5 | 4 |" in text
 
 
 def test_a_round_two_reservation_on_the_default_cap_is_a_finding_not_a_crash():

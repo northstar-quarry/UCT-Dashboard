@@ -112,7 +112,7 @@ def test_LIVE_BATCH_the_ceiling_is_checked_before_EVERY_call_and_nothing_else_is
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-a-key")
     monkeypatch.setenv("UCT_AGENT_EVAL_API_KEY", "sk-eval-not-a-key")
     monkeypatch.setenv("UCT_AGENT_EVAL_LEDGER", str(tmp_path / "ledger.db"))
-    (tmp_path / "agent-eval-cap.json").write_text('{"cap_usd": 21.0}', encoding="utf-8")
+    (tmp_path / "agent-eval-cap.json").write_text('{"cap_usd": 50.0}', encoding="utf-8")
     import anthropic
     calls, ledger, research = [], [], []
     fake = types.SimpleNamespace(max_retries=0, models=types.SimpleNamespace(retrieve=lambda name: {"id": name}),

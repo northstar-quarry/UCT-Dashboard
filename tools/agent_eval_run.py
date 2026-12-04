@@ -21,7 +21,7 @@ logged or written to any output file.
     max_tokens of output, at the HIGHER of this file's price and the server's conservative estimator) is added to
     the spend so far; if that could pass the ceiling, the run stops;
   • the model exists on the eval account (a free models lookup, made first).
-  • the CUMULATIVE ledger (tools/agent_eval_ledger.py, owner's $21 across every run and session) admits the call:
+  • the CUMULATIVE ledger (tools/agent_eval_ledger.py, owner's $50 across every run and session, owner 2026-11-29) admits the call:
     its worst case is RESERVED there before the call and settled from usage after (A-03).
 ABORTS during a run (the run stops, results so far are written):
   • the ceiling (above);  • a call that cost more than its own pre-call worst case (the estimate is wrong);

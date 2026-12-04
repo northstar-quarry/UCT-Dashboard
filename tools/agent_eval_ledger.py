@@ -1,6 +1,7 @@
 """UCT Agent — the CUMULATIVE cross-run evaluation ledger (Wave 1 A-03; owner mandate 2026-11-02).
 
-The owner approved $21 of paid evaluation IN TOTAL, across every worker, session and tool. The per-run
+The owner approved $50 of paid evaluation IN TOTAL (raised from $21, owner 2026-11-29; it includes what was already
+spent), across every worker, session and tool. The per-run
 `--max-usd` ceilings do not sum across runs; this file does. Every paid tool (agent_eval_run,
 agent_live_batch, agent_latency_probe, agent_live_chain) RESERVES the worst case of a call here BEFORE
 the call and SETTLES it from the provider's usage after — the same protocol as the production ledger
@@ -13,8 +14,8 @@ THE LEDGER IS ONE FILE per machine: C:/UCT/agent-eval-ledger.db on Windows, /var
 on POSIX (the directory is created; if it cannot be, or is not writable, every reservation is refused — there is NO
 fallback path, not HOME, not the repo, so no worktree or session can start a ledger of its own). The
 UCT_AGENT_EVAL_LEDGER override exists for the test suite only: it is honoured under pytest (PYTEST_CURRENT_TEST) and
-refused anywhere else, so it can never relocate the cap file to a fresh $21.
-THE CAP = min(CUMULATIVE_CAP_USD, the owner-edited sibling file `agent-eval-cap.json` {"cap_usd": 21.0}).
+refused anywhere else, so it can never relocate the cap file to a fresh $50.
+THE CAP = min(CUMULATIVE_CAP_USD, the owner-edited sibling file `agent-eval-cap.json` {"cap_usd": 50.0}).
 Raising it needs BOTH a code change and the file; the file alone can only lower it. A missing or
 unreadable file, or an unreachable ledger, REFUSES every reservation (fail closed). No environment variable
 raises the cap.
@@ -48,7 +49,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 #: The mandate's number, in code. NOT an environment variable: an override is an increase waiting to happen.
-CUMULATIVE_CAP_USD = 21.0
+CUMULATIVE_CAP_USD = 50.0
 LEDGER_ENV = "UCT_AGENT_EVAL_LEDGER"                   # tests only (see under_pytest)
 WINDOWS_LEDGER = r"C:\UCT\agent-eval-ledger.db"                      # THE ledger, for every worker and session on this machine
 POSIX_LEDGER = "/var/lib/uct-agent-eval/agent-eval-ledger.db"        # the CI / Linux equivalent (writable or refused)

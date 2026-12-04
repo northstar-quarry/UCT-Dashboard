@@ -11,7 +11,7 @@ the request asked for. Nothing is executed: no browser, no database, no workspac
 ⛔ --run needs UCT_AGENT_EVAL_API_KEY (the SEPARATE eval key — never the production ANTHROPIC_API_KEY,
 refused when equal or unset) and an explicit --max-usd. Before EVERY call the worst case of that call
 (its whole request as a cache write + max_tokens output) is checked against this run's ceiling AND
-RESERVED in the cumulative ledger (tools/agent_eval_ledger.py, the owner's $21 across every run); it is
+RESERVED in the cumulative ledger (tools/agent_eval_ledger.py, the owner's $50 across every run, owner 2026-11-29); it is
 settled from usage after. Research (web search) is stubbed for the batch (a second provider).
 """
 from __future__ import annotations
