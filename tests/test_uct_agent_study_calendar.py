@@ -440,6 +440,43 @@ def test_a_window_cut_by_the_dates_is_counted_never_measured_in_part(world):
     assert present.CAL_CUT.format(n="1") in _research(norm, res)["alignment"][0]
 
 
+def test_a_window_straddling_the_start_date_is_cut_never_measured(world):
+    # AUDIT-2 W6: only the window's LAST session is inside the dates; its first is before dates.from
+    norm, res = _run(_plan({"rule": "month", "month": 12}, dates={"from": "2014-12-15", "to": "2016"}))
+    rec = _rec(res)
+    assert rec["status"] == "ok", rec
+    assert [r["period"] for r in res["tables"]["n1"].rows] == ["Dec 2015", "Dec 2016"]
+    assert rec["counts"]["cut_by_dates"] == 1
+
+
+def _edge_cal() -> tuple:
+    # a hand-built calendar: Jan 2030 cut to 3 sessions at its START, Mar 2030 to 2 sessions at its END
+    return ("2030-01-29", "2030-01-30", "2030-01-31",
+            "2030-02-01", "2030-02-04", "2030-02-05", "2030-02-06", "2030-02-07", "2030-02-08",
+            "2030-02-11", "2030-02-12", "2030-02-13", "2030-02-14", "2030-02-15", "2030-02-19", "2030-02-20",
+            "2030-02-21", "2030-02-22", "2030-02-25", "2030-02-26", "2030-02-27", "2030-02-28",
+            "2030-03-01", "2030-03-04")
+
+
+@pytest.mark.parametrize("rule", ["first_sessions", "last_sessions"])
+def test_a_period_with_fewer_than_n_sessions_at_the_calendars_edge_has_no_window(rule):
+    # AUDIT-2 W3: the cut-off January (3 sessions) and March (2) never yield a window of fewer than n = 5 sessions
+    from api.services.uct_agent.study.ops import calendar as CAL
+    got = CAL.windows({"rule": rule, "of": "month", "n": 5, "years": "all"}, _edge_cal())
+    assert [w["label"][:3] for w in got] == ["Feb"]
+    assert all(len(w["sessions"]) == 5 for w in got)
+
+
+def test_an_after_holiday_window_shorter_than_n_at_the_calendars_edge_has_no_window(monkeypatch):
+    # AUDIT-2 W5: the second holiday's following sessions run off the calendar's end: fewer than n, so no window
+    from api.services.uct_agent.study.ops import calendar as CAL
+    monkeypatch.setattr(CAL, "holiday_dates", lambda key: [("2030-02-18", "Washington's Birthday"),
+                                                           ("2030-03-01", "Washington's Birthday")])
+    cal = tuple(d for d in _edge_cal() if d != "2030-03-01")
+    got = CAL.windows({"rule": "after_holiday", "holiday": "presidents", "n": 3, "years": "all"}, cal)
+    assert [w["sessions"] for w in got] == [["2030-02-19", "2030-02-20", "2030-02-21"]]
+
+
 def test_a_window_holding_the_whole_date_range_is_cut_too(world):
     norm, res = _run(_plan({"rule": "quarter", "quarter": 4}, dates={"from": "2020-11", "to": "2020-11"}))
     assert res["tables"]["n1"].rows == [] and _rec(res)["counts"]["cut_by_dates"] == 1
