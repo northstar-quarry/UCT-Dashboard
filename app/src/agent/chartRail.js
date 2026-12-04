@@ -1187,20 +1187,24 @@ const ownOf = (plan) => plan ? new Set([...plan].map(up)) : null
 const capCue = (m, own) => m[0].trim() === up(m[0]) && !!own?.has(up(m[0]))
 const symObjects = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
 // (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
-const SYM_CHART = /^(?:['’]s\b|\s+(?:one|ones|charts?|panels?|graphs?)\b)/i
+const SYM_NOUNS = String.raw`(?:ones?|charts?|panels?|graphs?)`
+const SYM_CHART = new RegExp(String.raw`^(?:['’]s\b|\s+${SYM_NOUNS}\b)`, 'i')
 // (a separator, an article or a chart noun is never a symbol — "not ZQF or ZQG" never sets OR aside, "not the AMD one" never THE — unless
 //  it is a ticker: typed in CAPITALS and written by the plan (no plan: typed in capitals), or marked "$". "chart ZQD and A but not A"
 //  sets A aside. The list ends at its first word that is not a symbol: "neither ZQD nor ZQF, chart NOR and ZQA" ends before "chart")
-const SYM_STOP = /^(?:and|or|nor|the|an?|charts?|panels?|graphs?|ones?)$/i
+const SYM_STOP = new RegExp(String.raw`^(?:and|or|nor|the|an?|${SYM_NOUNS})$`, 'i')
 const SYM_NOUN = /^(?:charts?|panels?|graphs?)$/i
 const symToken = (raw, own) => { const S = up(raw.replace(/^\$/, '')); return !SYM_STOP.test(S) || raw[0] === '$' || (raw === up(raw) && (!own || own.has(S))) ? S : null }
 const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
 // → { items: the symbols the list names, ask: a separator typed in CAPITALS that the plan writes ("not ZQF OR ZQG") — ambiguous, ASKED }
-// (a list NAMING a chart — "not the ZQF chart", "except ZQF's chart", "but the ZQF one" — sets aside only the symbols the PLAN writes: a
-//  create has no such chart for #988's reader to keep. Without a plan, or for a symbol the plan does not write, it sets nothing aside)
-const symChartList = (t) => { const m = SYM_LIST.exec(t); return m && SYM_CHART.test(t.slice(m[0].length)) ? m : null }
+// (a list NAMING a chart — any determiner or none, then the symbols before a chart noun or after "<noun> for / of / with": "not the ZQF
+//  chart", "except my ZQF's one", "but not that chart for ZQF" — sets aside only the symbols the PLAN writes: a create has no such chart
+//  for #988's reader to keep. Without a plan, or for a symbol the plan does not write, it sets nothing aside)
+const SYM_DET = /^(?:the|an?|my|your|our|this|that|these|those)\s+/i
+const SYM_FOR = new RegExp(String.raw`^${SYM_NOUNS}\s+(?:for|of|with)\s+`, 'i')
+const symChartList = (t) => { const f = SYM_FOR.exec(t)?.[0] || '', r = t.slice(f.length), m = SYM_LIST.exec(r); return m && (f || SYM_CHART.test(r.slice(m[0].length))) ? m : null }
 function symParts(o, own) {
-  const res = { items: [], ask: [] }, byChart = symChartList(o) || symChartList(o.replace(/^(?:the|an?)\s+/i, '')), m = byChart || SYM_LIST.exec(o)
+  const res = { items: [], ask: [] }, byChart = symChartList(o.replace(SYM_DET, '')) || symChartList(o), m = byChart || SYM_LIST.exec(o)
   if (!m) return res
   for (const [, sep, item] of m[0].matchAll(SYM_PART)) {
     const S = symToken(item, own)
