@@ -31,6 +31,16 @@ describe('answered: that session\'s matches, said AS OF it', () => {
     }] }, 'nov 20')
     expect(table()).toEqual({ head: ['Symbol', 'Close on Fri, Nov 20'], first: ['T05', '$30.00'] })
   }, 40000)
+  it('the server\'s receipt notes: the card says where they are, and Details holds every one word for word (never the entry sentence)', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'what did my momentum scan show on nov 20', model: { ops: [RUN('nov 20')] },
+      expect: { unchanged: true, says: ['How a past day is read is under Details\\.'], saysNot: ['entered at', 'later return'] },
+    }] }, 'notes')
+    const details = [...document.querySelectorAll('[data-testid="agent-result-details"]')].map(d => d.textContent).join(' ')
+    for (const n of ["Screened values are at that day's close.", 'As the screener measured it that night.',
+      "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's.",
+      'Only stocks still listed today are included.']) expect(details).toContain(n)
+  }, 40000)
   it('"as of last friday": resolved on the ET calendar (Fri, Nov 27)', async () => {
     await replay({ board: 'SCAN', seed, steps: [{
       say: 'run my momentum scan as of last friday', model: { ops: [RUN('last friday')] },

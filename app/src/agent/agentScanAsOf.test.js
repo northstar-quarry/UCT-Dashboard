@@ -10,6 +10,7 @@ import { getCapability, shapeError } from './capabilities'
 import { _resetScreenerCache, loadMeta, loadSaved } from './capabilities/screener'
 import { resolveAsOfDate } from './capabilities/screenAsOf'
 import { selectGroups, wordsSelect } from './routing'
+import { presentOf } from './present'
 
 registerBuiltins()
 const NOW = '2026-12-04T17:00:00Z'                           // Fri Dec 4 2026, 12:00 ET
@@ -19,13 +20,27 @@ afterAll(() => { vi.useRealTimers() })
 const SAVED = { saved: [
   { id: 7, name: 'Momentum Scan', spec: { filters: [{ key: 'price', op: 'gt', min: 1 }], sort: { key: 'price', dir: 'desc' } } },
   { id: 9, name: 'RS Leaders', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 90 }] } },
+  { id: 11, name: 'Tech Names', spec: { filters: [{ key: 'sector', op: 'in', values: ['Technology'] }] } },
+  { id: 12, name: 'Optionable Movers', spec: { filters: [{ key: 'optionable', op: 'eq', value: true }] } },
+  { id: 13, name: 'Stage Two', spec: { filters: [{ key: 'stage2', op: 'eq', value: true }] } },
 ], starters: [{ id: 's1', name: 'Starter Gap', spec: { filters: [{ key: 'price', op: 'lt', max: 50 }] } }] }
-const NOTES = [
-  "Screened on 2026-11-20's data (published the next morning), entered at 2026-11-23's close; every later return is measured from that entry.",
-  'Screened values are at that day\'s close. Filters read prices and volumes as traded that day; the table shows them split-adjusted, like the chart.',
-  "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's.",
-  'Only stocks still listed today are included.',
-]
+// asof_scan.run's receipt sentences, word for word (api/services/screener/asof_scan.py)
+const ENTRY_NOTE = "Screened on 2026-11-20's data (published the next morning), entered at 2026-11-23's close; every later return is measured from that entry."
+const VALUES = 'Screened values are at that day\'s close. Filters read prices and volumes as traded that day; the table shows them split-adjusted, like the chart.'
+const FUND_BACKFILL = "Fundamentals are what SEC filings had made public by that day's close."
+const FUND_NIGHTLY = 'As the screener measured it that night.'
+const STATICS = "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's."
+const SURVIVORS = 'Only stocks still listed today are included.'
+const OPTIONS = "Optionable and shortable are today's flags, not that day's."
+const STAGES = 'Stage 2 and Stage 4 are worked out from that day\'s split-adjusted prices.'
+const ALWAYS = (source = 'nightly') => [VALUES, source === 'backfill' ? FUND_BACKFILL : FUND_NIGHTLY, STATICS, SURVIVORS]
+const NOTES = [ENTRY_NOTE, ...ALWAYS()]
+/** The notes as the server words them for this spec and source (always-on; rebuilt criteria on a backfilled day; today's flags). */
+const serverNotes = (spec, source = 'nightly') => {
+  const keys = (spec?.filters || []).map(f => f.key)
+  return [ENTRY_NOTE, ...ALWAYS(source), ...(source === 'backfill' && keys.some(k => ['stage2', 'stage4'].includes(k)) ? [STAGES] : []),
+    ...(keys.some(k => ['optionable', 'shortable'].includes(k)) ? [OPTIONS] : [])]
+}
 // the past-day result exactly as asof_scan.run shapes it — forward returns included, so "never shown" is a real pin
 const ROW = (t, close) => ({ ticker: t, close_then: close, entry_session: '2026-11-23', entry_move_pct: 1.5, price: close * 4, chg_pct_1d: 2.25, company: `${t} Corp`,
   fwd_1w: 3.1, fwd_1m: -4.2, fwd_3m: null, fwd_6m: null, since_pct: 7.7, last_session: '2026-12-03' })
@@ -34,7 +49,7 @@ const RESULT = (over = {}) => ({ requested: '2026-11-20', session: '2026-11-20',
   entry: '2026-11-23', entry_rule: 'next_session_close', notes: NOTES, total: 3, rows: [ROW('ZQA', 41.5), ROW('ZQB', 22), ROW('ZQC', 9.75)], ...over })
 beforeEach(async () => {
   _resetScreenerCache()
-  asof = { status: 200, body: (b) => ({ job: null, state: 'done', done: 1, total: 1, result: RESULT({ requested: b.date, session: b.date }) }) }
+  asof = { status: 200, source: 'nightly', body: (b) => ({ job: null, state: 'done', done: 1, total: 1, result: RESULT({ requested: b.date, session: b.date, source: asof.source, notes: serverNotes(b.spec, asof.source) }) }) }
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (String(url).startsWith('/api/screener/fields')) return json({ fields: [{ key: 'price', label: 'Price', type: 'range', unit: '$' }] })
@@ -113,7 +128,7 @@ describe('(c) AS OF that session, plainly — never today\'s quote or price colu
     const r = await cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })
     expect(r.symbols).toEqual(['ZQA', 'ZQB', 'ZQC'])
     expect(r.count).toBe(3)
-    expect(r.summary).toBe('“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)')
+    expect(r.summary).toBe(`“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session's, not today's). ${ALWAYS().join(' ')}`)
     expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
   })
   it('the screen\'s own spec is what is sent (filters, sort), for a starter too', async () => {
@@ -174,6 +189,69 @@ describe('honest refusals from the server and F-16', () => {
     const a = await answer({ date: 'nov 20', show: 100 })
     expect(a.table.rows).toHaveLength(25)
     expect(a.text).toContain('Showing the first 25.')
+  })
+})
+
+describe('the server\'s receipt notes: EVERY one that applies is said, word for word, on the answer AND the producer (owner research bar: proxy disclosure)', () => {
+  const NOTE_LINES = (text) => text.split('\n').slice(1)
+  const produce = (screen) => cap().produce({ screen, show: null, as: 's1', date: 'nov 20' })
+  it('a plain spec: only the always-on notes, each on its own line under the lead, which says where they are', async () => {
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text.split('\n')[0]).toMatch(/How a past day is read is under Details\.$/)
+    expect(NOTE_LINES(a.text)).toEqual(ALWAYS())
+    const r = await produce('7')
+    for (const n of ALWAYS()) expect(r.summary).toContain(n)
+    expect(r.summary).not.toContain(OPTIONS)
+    expect(r.summary).not.toContain(STAGES)
+  })
+  it('the entry / forward-return sentence is never said (the forward fields are never shown)', async () => {
+    const a = await answer({ date: 'nov 20' })
+    const r = await produce('7')
+    for (const s of [a.text, r.summary]) { expect(s).not.toContain('entered at'); expect(s).not.toMatch(/later return/) }
+  })
+  it('a sector screen: today\'s classification (STATICS) is said', async () => {
+    const a = await answer({ screen: '11', date: 'nov 20' })
+    expect(NOTE_LINES(a.text)).toContain(STATICS)
+    expect((await produce('11')).summary).toContain(STATICS)
+  })
+  it('an optionable screen: today\'s flags (OPTIONS) are said', async () => {
+    const a = await answer({ screen: '12', date: 'nov 20' })
+    expect(NOTE_LINES(a.text)).toEqual([...ALWAYS(), OPTIONS])
+    expect((await produce('12')).summary).toContain(OPTIONS)
+  })
+  it('a criterion rebuilt by rule on a backfilled day: its note is said, with the filings sentence', async () => {
+    asof.source = 'backfill'
+    const a = await answer({ screen: '13', date: 'nov 20' })
+    expect(NOTE_LINES(a.text)).toEqual([...ALWAYS('backfill'), STAGES])
+    const r = await produce('13')
+    for (const n of [FUND_BACKFILL, STAGES]) expect(r.summary).toContain(n)
+  })
+  it('a note the Agent has never seen is passed through as the server words it (never re-worded, never dropped)', async () => {
+    const odd = 'A made-up receipt sentence the server could add later.'
+    asof.body = (b) => ({ state: 'done', result: RESULT({ requested: b.date, session: b.date, notes: [...NOTES, odd] }) })
+    expect(NOTE_LINES((await answer({ date: 'nov 20' })).text)).toEqual([...ALWAYS(), odd])
+    expect((await produce('7')).summary).toContain(odd)
+  })
+  it('as presented: the card leads with the count and where the notes are; Details holds every note', async () => {
+    const v = presentOf(await answer({ screen: '12', date: 'nov 20' }))
+    expect(v.text).toMatch(/^“Optionable Movers” as of the close of Fri, Nov 20: 3 stocks matched\..*How a past day is read is under Details\.$/)
+    for (const n of [...ALWAYS(), OPTIONS]) expect(v.details.text).toContain(n)
+  })
+  it('a past day that matched nothing still says its notes', async () => {
+    asof.body = (b) => ({ state: 'done', result: RESULT({ requested: b.date, session: b.date, total: 0, rows: [] }) })
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toMatch(/no stocks matched/)
+    expect(NOTE_LINES(a.text)).toEqual(ALWAYS())
+  })
+})
+
+describe('fail closed on the job state: a body with a result but not "done" is never shown (Q9)', () => {
+  it.each([['running', 'the past-day scan could not be run'], ['error', 'the server failed']])('state "%s" with a result → refused, answer and producer', async (state, said) => {
+    asof.body = (b) => ({ state, ...(state === 'error' ? { error: 'the server failed' } : {}), result: RESULT({ requested: b.date, session: b.date }) })
+    const a = await answer({ date: 'nov 20' })
+    expect(a.text).toBe(`I didn't run “Momentum Scan” as of Fri, Nov 20: ${said}.`)
+    expect(a.table).toBeUndefined()
+    await expect(cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })).rejects.toThrow(said)
   })
 })
 

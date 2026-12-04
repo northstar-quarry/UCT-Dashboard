@@ -1105,7 +1105,15 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
       const rows = sortedRows(UNIVERSE.filter(r => (body.spec?.filters || []).every(f => ok(r, f))), seed.sortRows ? body.spec?.sort : null)
       return json({ job: null, state: 'done', done: 1, total: 1, result: {
         requested: body.date, session, market_closed: session !== body.date, universe: UNIVERSE.length, source: 'nightly', entry: session,
-        entry_rule: 'next_session_close', notes: ['Only stocks still listed today are included.'], total: rows.length,
+        // the receipt notes as asof_scan words them on a nightly day: the entry sentence, the always-on ones, today's flags
+        entry_rule: 'next_session_close', notes: [
+          `Screened on ${session}'s data (published the next morning), entered at ${session}'s close; every later return is measured from that entry.`,
+          'Screened values are at that day\'s close. Filters read prices and volumes as traded that day; the table shows them split-adjusted, like the chart.',
+          'As the screener measured it that night.',
+          "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's.",
+          'Only stocks still listed today are included.',
+          ...((body.spec?.filters || []).some(f => f.key === 'optionable' || f.key === 'shortable') ? ["Optionable and shortable are today's flags, not that day's."] : []),
+        ], total: rows.length,
         rows: rows.map(r => ({ ticker: r.ticker, close_then: r.price, price: r.price, chg_pct_1d: 1, fwd_1w: 1, fwd_1m: 2, fwd_3m: 3, fwd_6m: 4, since_pct: 5 })) } })
     }
     // every other read answers EMPTY / unavailable: the corpus asserts WHICH canonical read ran, never a figure
