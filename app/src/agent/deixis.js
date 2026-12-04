@@ -929,12 +929,14 @@ const valuesOf = (ops) => {
   return out
 }
 /** → { ask: { text }, ticker, shown } when a chart the plan writes shows a symbol other than the TARGET ticker the words name. */
-export function targetTickerConflict({ host, ops, text, pickedRefs = [], getTargetKind, getCapability, known = new Map(), ordinary = null }) {
+export function targetTickerConflict({ host, ops, text, pickedRefs = [], getTargetKind, getCapability, known = new Map(), ordinary = null, setAside = null }) {
   try {
     const charts = host?.charts?.list?.() || []
     if (!charts.length || (pickedRefs || []).some(Boolean)) return null
     const values = valuesOf(ops)
-    const targets = targetTickers(text, charts, known, ordinary).filter(t => !values.has(t))
+    // (exclude-symbol: a symbol the words SET ASIDE — chartRail.symbolsSetAside, passed by the caller — is never a target: "change this
+    //  chart to anything but ZQD" names no chart by ZQD)
+    const targets = targetTickers(text, charts, known, ordinary).filter(t => !values.has(t) && !setAside?.has?.(t))
     if (!targets.length) return null
     // a chart the words identify by place / order / relation (not by symbol) is named there in its own right
     const w = changeWords(text)
