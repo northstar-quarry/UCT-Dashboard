@@ -49,7 +49,7 @@
 // No provider (today, and with the flag off): the context is null and every chart behaves exactly as before.
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
-import { afterPaint } from '../../utils/afterPaint'
+import { afterPaint as afterPaintCancelable } from '../../utils/afterPaint'
 
 export const BoardVisibilityContext = createContext(null)
 
@@ -292,7 +292,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       slow = false
       const go = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }
       if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
-      else taskCancel = afterPaint(go)
+      else taskCancel = afterPaintCancelable(go)
     } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
