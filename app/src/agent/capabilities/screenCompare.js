@@ -8,12 +8,18 @@
 // its first page would call a name "not in it" that is merely further down.
 export const COMPARE_KEEPS = ['both', 'first_only', 'second_only']
 
-/** → { ok: true, symbols } | { ok: false, which: 'first' | 'second', total } | { ok: false, keep } */
+// ⛔ NEVER A SET READ BACK INCOMPLETE (AUDIT-2 #3898): `cut` only says the screen is wider than one request reads. The pages
+// read can still come back short, repeat a row or carry a blank ticker — the unique non-blank symbols read must be exactly the
+// screen's own `total`, else the side is refused (`incomplete`), never compared as if whole.
+/** → { ok: true, symbols } | { ok: false, which: 'first' | 'second', total[, incomplete: true] } | { ok: false, keep } */
 export function compareSymbols(a, b, keep) {
   if (!COMPARE_KEEPS.includes(keep)) return { ok: false, keep }
   if (a?.cut) return { ok: false, which: 'first', total: a.total }
   if (b?.cut) return { ok: false, which: 'second', total: b.total }
-  const up = (s) => String(s || '').toUpperCase()
+  const up = (s) => String(s || '').trim().toUpperCase()
+  const whole = (x) => (x?.symbols || []).length === Number(x?.total) && new Set((x?.symbols || []).map(up).filter(Boolean)).size === Number(x?.total)
+  if (!whole(a)) return { ok: false, which: 'first', total: a?.total, incomplete: true }
+  if (!whole(b)) return { ok: false, which: 'second', total: b?.total, incomplete: true }
   const inA = new Set((a?.symbols || []).map(up))
   const inB = new Set((b?.symbols || []).map(up))
   if (keep === 'both') return { ok: true, symbols: (a.symbols || []).filter(s => inB.has(up(s))) }
@@ -28,6 +34,9 @@ export function compareWords(keep, first, second) {
   if (keep === 'first_only') return { found: (n) => `In ${q(first)} but not in ${q(second)}: ${n} stock${n === 1 ? '' : 's'}`, none: `Every stock in ${q(first)} is also in ${q(second)}`, card: `Compare your screens ${q(first)} and ${q(second)}: the names only in ${q(first)}` }
   return { found: (n) => `In ${q(second)} but not in ${q(first)}: ${n} stock${n === 1 ? '' : 's'}`, none: `Every stock in ${q(second)} is also in ${q(first)}`, card: `Compare your screens ${q(first)} and ${q(second)}: the names only in ${q(second)}` }
 }
+
+/** The refusal for a screen whose matches came back incomplete (short, repeated or blank rows). */
+export const readIncomplete = (name) => `${q(name)}’s results came back incomplete, so I didn't compare part of it. Please try again`
 
 /** The refusal for a screen too wide to compare exactly. */
 export const tooWide = (name, total, max) => `${q(name)} matches ${Number(total).toLocaleString()} stocks — more than the ${Number(max).toLocaleString()} I compare at once, so I didn't compare part of it. Add a condition to narrow it`

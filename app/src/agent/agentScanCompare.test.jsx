@@ -105,4 +105,13 @@ describe('compareSymbols (pure): the set in the right order, never on a cut list
     expect(compareSymbols(A, { ...B, cut: true, total: 2000 }, 'both')).toEqual({ ok: false, which: 'second', total: 2000 })
   })
   it('an unknown keep is refused', () => { expect(compareSymbols(A, B, 'either').ok).toBe(false) })
+  it('AUDIT-2 #3898: a side read back short, repeated or blank (unique non-blank ≠ total) is refused, never compared', () => {
+    const NO = (which, total) => ({ ok: false, which, total, incomplete: true })
+    expect(compareSymbols({ ...A, symbols: ['ZQA', 'ZQB', 'ZQC'] }, B, 'first_only')).toEqual(NO('first', 4))           // short
+    expect(compareSymbols({ ...A, symbols: ['ZQA', 'ZQB', 'ZQC', 'ZQA'] }, B, 'first_only')).toEqual(NO('first', 4))    // repeated
+    expect(compareSymbols({ ...A, symbols: ['ZQA', 'ZQB', 'ZQC', 'zqa'] }, B, 'first_only')).toEqual(NO('first', 4))    // repeated, other case
+    expect(compareSymbols({ ...A, symbols: ['ZQA', 'ZQB', 'ZQC', ' '] }, B, 'first_only')).toEqual(NO('first', 4))      // blank
+    expect(compareSymbols(A, { ...B, symbols: ['ZQD', 'ZQX'] }, 'both')).toEqual(NO('second', 3))                        // the second side too
+    expect(compareSymbols(A, { ...B, symbols: ['ZQD', 'ZQX', 'ZQB', 'ZQY'] }, 'both')).toEqual(NO('second', 3))          // more rows than total
+  })
 })

@@ -57,7 +57,7 @@ import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
-import { COMPARE_KEEPS, compareSymbols, compareWords, tooWide } from './screenCompare'
+import { COMPARE_KEEPS, compareSymbols, compareWords, readIncomplete, tooWide } from './screenCompare'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -1056,7 +1056,8 @@ async function compareSaved(lib, first, compare) {
   const a = side(ra)
   const b = side(rb)
   const c = compareSymbols(a, b, compare.keep)
-  if (!c.ok) return { error: c.which ? tooWide(c.which === 'first' ? first.name : second.name, c.total, FILL_MAX) : 'say which names you want: the ones in both, or the ones in only one of them' }
+  const nameOf = (w) => (w === 'first' ? first.name : second.name)
+  if (!c.ok) return { error: c.incomplete ? readIncomplete(nameOf(c.which)) : c.which ? tooWide(nameOf(c.which), c.total, FILL_MAX) : 'say which names you want: the ones in both, or the ones in only one of them' }
   return { first, second, a, b, symbols: c.symbols, res: ra.res }
 }
 async function answerCompare(lib, first, compare, show) {
