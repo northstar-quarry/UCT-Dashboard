@@ -1181,21 +1181,27 @@ const SYM_CUE = () => (symCue = symCue || new RegExp(String.raw`${ANY_BUT}|${XO_
 const SYM_ITEM = String.raw`\$?[A-Za-z][A-Za-z0-9]{0,5}(?:\.[A-Za-z0-9]{1,2})?`
 const SYM_SEP = String.raw`(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s*&\s*|\s+(?:and|or|nor)\s+)`
 const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?![A-Za-z0-9.])`, 'i')
-const symObjects = (words) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
+// (`plan`, optional: the symbols the plan writes. A cue typed in CAPITALS that the plan writes is that ticker, not the cue — "chart NOR
+//  and ZQA" — while a lowercase "nor" stays a cue whatever the plan writes: "neither ZQD nor ZQF", "chart NOR, nor ZQF")
+const capCue = (m, own) => m[0].trim() === up(m[0]) && own.has(up(m[0]))
+const symObjects = (words, plan) => { const s = String(words || ''); const own = new Set([...(plan || [])].map(up)); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
 // (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
 const SYM_CHART = /^(?:['’]s\b|\s+(?:one|ones|charts?|panels?|graphs?)\b)/i
-const symTokens = (t) => String(t || '').split(/[\s,&]+/).map(x => up(x.replace(/^\$/, ''))).filter(Boolean)
-/** The symbols the words set aside (upper case). */
-export function symbolsSetAside(words) {
-  return new Set(symObjects(words).flatMap(o => {
+// (a token is never a list separator, an article or a chart noun: "not ZQF or ZQG" never sets OR aside; "not the AMD one", not THE)
+const SYM_STOP = /^(?:and|or|nor|the|an?|charts?|panels?|graphs?|ones?)$/i
+const notStop = (x) => !SYM_STOP.test(x)
+const symTokens = (t) => String(t || '').split(/[\s,&]+/).map(x => up(x.replace(/^\$/, ''))).filter(notStop)
+/** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
+export function symbolsSetAside(words, plan) {
+  return new Set(symObjects(words, plan).flatMap(o => {
     const m = SYM_LIST.exec(o)
     return m && !SYM_CHART.test(o.slice(m[0].length)) ? symTokens(m[0]) : []
   }))
 }
 /** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only. */
-export function symbolsNearExclusion(words) {
-  return new Set(symObjects(words).flatMap(o => {
+export function symbolsNearExclusion(words, plan) {
+  return new Set(symObjects(words, plan).flatMap(o => {
     const ws = [...o.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3)
-    return ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => up(w[0].replace(/^\$/, '').replace(/\.$/, '')))
+    return ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => up(w[0].replace(/^\$/, '').replace(/\.$/, ''))).filter(notStop)
   }))
 }

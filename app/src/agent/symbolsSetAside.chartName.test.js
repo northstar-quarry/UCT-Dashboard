@@ -3,7 +3,7 @@
 // Pure; made-up / plain tickers only.
 import { describe, it, expect } from 'vitest'
 import { symbolsSetAside, symbolsNearExclusion } from './chartRail'
-import { excludedSymbolPlan } from './symbolExclusion'
+import { excludedSymbolPlan, excludedFromResolved } from './symbolExclusion'
 import { registerBuiltins } from './builtins'
 
 registerBuiltins()
@@ -44,6 +44,7 @@ describe('symbolsSetAside: never a separator, article or chart noun; a capitalis
     ['caps NOT', 'CHART ZQA AND ZQC, NOT ZQD', ['ZQA', 'ZQC', 'ZQD'], ['ZQD']],
     ['caps EXCEPT', 'CHART ZQA AND ZQC EXCEPT ZQD', ['ZQA', 'ZQC', 'ZQD'], ['ZQD']],
     ['control', 'chart ZQA and ZQD but not ZQD', ['ZQA', 'ZQD'], ['ZQD']],
+    ['a capitalised cue before a plain list', 'chart NOR ZQA but not ZQD', ['NOR', 'ZQA'], ['ZQD']],
   ])('%s: %j (plan %j) sets %j aside; nothing the plan keeps is near a cue', (_k, t, plan, want) => {
     expect([...symbolsSetAside(t, plan)].sort()).toEqual(want)
     const kept = plan.filter(s => !want.includes(s))
@@ -59,5 +60,26 @@ describe('symbolsSetAside: never a separator, article or chart noun; a capitalis
   it('the reader without a plan still reads (the deixis call site): "NOT ZQD" / "EXCEPT ZQD" set ZQD aside', () => {
     expect(aside('NOT ZQD')).toEqual(['ZQD'])
     expect(aside('EXCEPT ZQD')).toEqual(['ZQD'])
+  })
+  it('every separator, article and chart noun, as a list item, is never set aside nor near a cue', () => {
+    const t = 'not ZQD, and, or, nor, the, a, an, chart, charts, panel, panels, graph, graphs, one, ones'
+    expect(aside(t)).toEqual(['ZQD'])
+    expect(aside('not ORZQ or ZQAN')).toEqual(['ORZQ', 'ZQAN'])                       // a whole token only, never part of one
+    for (const w of ['and', 'or', 'nor', 'the', 'a', 'an', 'chart', 'charts', 'panel', 'panels', 'graph', 'graphs', 'one', 'ones']) {
+      expect(aside(`not ${w}`), w).toEqual([])
+      expect(near(`not ${w}`), w).toEqual([])
+    }
+  })
+  it('a resolved write reads the WHOLE plan: an unfed op writing NOR makes "NOR" its ticker for the fed op too', () => {
+    const ops = [
+      { action: 'widget.addCharts', target: 'workspace', args: { symbols: ['NOR'], timeframe: null, chart_type: null, exact: null } },
+      { action: 'widget.addCharts', target: 'workspace', fed: true, args: { symbols: ['ZQA', 'ZQD'], timeframe: null, chart_type: null, exact: null } },
+    ]
+    for (const said of ['neither ZQD nor ZQF, chart NOR and ZQA', 'chart NOR ZQA, but not ZQD']) {
+      const r = excludedFromResolved(ops, [said], (o) => !!o.fed)
+      expect(r.unread, said).toEqual([])
+      expect(r.dropped, said).toEqual(['ZQD'])
+      expect(r.ops.map(o => o.args.symbols), said).toEqual([['NOR'], ['ZQA']])
+    }
   })
 })

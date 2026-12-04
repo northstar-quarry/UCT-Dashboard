@@ -55,15 +55,17 @@ export function writtenSymbols(ops) {
 /**
  * The plan with every symbol the words set aside taken out. `words`: the words the gate reads (a string or the turn's / a card's
  * list). → { ops, dropped: [symbols left out], unread: [symbols this plan writes that are named after a negation the reading can't
- * place — ASK] }. Pure; nothing about anything but the member's own words and the plan's own symbols.
+ * place — ASK] }. Pure; nothing about anything but the member's own words and the plan's own symbols. `plan` (optional): the symbols
+ * the WHOLE plan writes, when `ops` is only part of it (excludedFromResolved) — the reader's "a capitalised cue the plan writes is its
+ * ticker" reads the whole plan, never one op's share of it.
  */
-export function excludedSymbolPlan(ops, words) {
+export function excludedSymbolPlan(ops, words, plan = null) {
   const said = wordsOf(words)
   const res = { ops: ops || [], dropped: [], unread: [] }
   const written = writtenSymbols(ops)
   if (!said.length || !written.length) return res
-  const asideNow = new Set(said.flatMap(t => [...symbolsSetAside(t)]))
-  const near = new Set(said.flatMap(t => [...symbolsNearExclusion(t)]))
+  const asideNow = new Set(said.flatMap(t => [...symbolsSetAside(t, plan || written)]))
+  const near = new Set(said.flatMap(t => [...symbolsNearExclusion(t, plan || written)]))
   const aside = (S) => asideNow.has(S)
   const unread = written.filter(S => near.has(S) && !aside(S))
   if (unread.length) return { ...res, unread }
@@ -114,13 +116,14 @@ export const setAsideNoneLeft = (syms) => `${setAsideLine(syms)} That leaves not
  */
 export function excludedFromResolved(ops, words, fed) {
   const fedOps = (ops || []).filter(fed)
-  const sx = excludedSymbolPlan(fedOps, words)
+  const plan = writtenSymbols(ops)
+  const sx = excludedSymbolPlan(fedOps, words, plan)
   const total = writtenSymbols(fedOps).length
   if (sx.unread.length || !sx.dropped.length) return { ops: ops || [], dropped: [], unread: sx.unread, kept: total, total }
   const out = []
   for (const o of ops || []) {
     if (!fed(o)) { out.push(o); continue }
-    const one = excludedSymbolPlan([o], words)
+    const one = excludedSymbolPlan([o], words, plan)
     out.push(...one.ops)
   }
   return { ops: out, dropped: sx.dropped, unread: [], kept: writtenSymbols(out.filter(fed)).length, total }
