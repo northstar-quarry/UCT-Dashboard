@@ -373,6 +373,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (!cancel) return
     cancel(); cancel = null
     let same = false
+    // ⚡ (2026-12-04) a TAIL flip (useDoubleBuffer: the shown layer drew the store's bars but the developing one): its
+    // catch-up applies only that bar, after the paint; the developing bar's live channel paints it meanwhile
+    if (vis.showsCurrent === 'tail') { deferCatchUp(); return }
     if (vis.showsCurrent === true && typeof sameAsShown === 'function') { try { same = sameAsShown() === true } catch { same = false } }
     if (same) { deferCatchUp(); return }
     catchUp()
