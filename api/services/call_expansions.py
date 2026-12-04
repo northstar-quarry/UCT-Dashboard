@@ -519,6 +519,40 @@ TOO_LARGE = (f"this formula nests linreg, correlation, vwma, roc, mom, the Keltn
 TOO_DEEP = f"this formula is nested more than {MAX_EXPANSION_DEPTH} levels deep"
 
 
+def expansions_written(tree: Any, declared: Callable[[str], bool] = lambda _n: False) -> Dict[str, int]:
+    """``{name: how many times it is written}`` for every expansion call in ``tree`` (as the model wrote it, before
+    any expansion). A name the closed table declares is not one."""
+    counts: Dict[str, int] = {}
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Mapping):
+            continue
+        if n.get("type") == "call" and n.get("name") in CALL_EXPANSIONS and not declared(n["name"]):
+            counts[n["name"]] = counts.get(n["name"], 0) + 1
+        args = n.get("args")
+        if isinstance(args, list):
+            stack.extend(args)
+    return counts
+
+
+def size_refusal_words(tree: Any, declared: Callable[[str], bool] = lambda _n: False) -> str:
+    """⭐⭐ (2026-12-03, frontier F002 / F009) THE MEMBER'S CLAUSE FOR A FORMULA THAT IS TOO LARGE ONCE WRITTEN OUT, naming
+    the functions that made it so. ``TOO_LARGE`` is the browser's own sentence (pinned by the parity test) and lists
+    only the first functions offered: a Parabolic SAR flip (``sarDirection`` read now and a bar ago) or a Fisher cross
+    (``fisher`` read now and a bar ago) was told it nested "linreg, correlation, vwma, roc, mom, the Keltner bands or
+    supertrend", none of which it held. Said from the tree: which function, how many times."""
+    counts = expansions_written(tree, declared)
+    if not counts:
+        return (f"once its functions are written out in full, this formula would come to more than "
+                f"{MAX_EXPANDED_NODES} terms, more than one chart formula may hold")
+    named = sorted(counts, key=lambda k: (-counts[k], k))
+    said = [f"{CALL_EXPANSIONS[k][2]}" + (f" {counts[k]} times" if counts[k] > 1 else "") for k in named[:3]]
+    listing = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
+    return (f"this formula uses {listing}, and each use is written out in full, so "
+            f"it would come to more than {MAX_EXPANDED_NODES} terms, more than one chart formula may hold")
+
+
 def _scan(tree: Any, declared: Callable[[str], bool]) -> Tuple[bool, int]:
     found, depth = False, 0
     stack = [(tree, 1)]
