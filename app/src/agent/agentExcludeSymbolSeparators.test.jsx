@@ -83,6 +83,12 @@ const CASES = [
   { k: 'CH', say: 'chart ZQD, ZQF and ZQG except the chart for ZQF and the one for ZQG', plan: ['ZQD', 'ZQF', 'ZQG'], charted: ['ZQD'], out: ['ZQF', 'ZQG'], line: 'Left out ZQF and ZQG, as you asked.' },
   { k: 'BK1', say: 'chart ZQD and ZQF except the big old ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
   { k: 'BK2', say: 'chart ZQD and ZQG except the big old ZQF chart', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
+  // AUDIT-2 NO-GO on ec42f738fa: a cue with NO object before its clause break reads on to the sentence end — ASKED, nothing created
+  { k: 'E1', say: 'chart ZQD and ZQF except, honestly, the ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E2', say: 'chart ZQD and ZQF but not, like, ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E3', say: 'chart ZQD and ZQF except - you know - ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E4', say: 'chart ZQD and ZQF except — honestly — ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E5', say: 'chart ZQD and ZQG except, honestly, the ZQF chart', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
 ]
 const chartRef = (b, s) => b.context.charts.find(c => c.label === `Chart (${s})`).ref
 

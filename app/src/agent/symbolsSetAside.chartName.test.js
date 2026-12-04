@@ -326,4 +326,17 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     const sx = excludedFromResolved(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the big old ZQF chart'], () => true)
     expect(sx.unread).toEqual(['ZQF'])
   })
+  // AUDIT-2 NO-GO on ec42f738fa: a cue with NO object before its clause break ("except, honestly, …") reads on to the sentence end
+  const EMPTY = ['chart ZQD and ZQF except, honestly, the ZQF chart', 'chart ZQD and ZQF but not, like, ZQF', 'chart ZQD and ZQF except - you know - ZQF', 'chart ZQD and ZQF except — honestly — ZQF chart', 'chart ZQD and ZQF except, honestly, zqf']
+  it.each(EMPTY)('%j: an empty object before the break — ZQF set aside or asked, never written', (t) => {
+    const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t])
+    expect(sx.unread.includes('ZQF') || sx.dropped.includes('ZQF'), JSON.stringify(sx)).toBe(true)
+  })
+  it.each(EMPTY)('%j on a plan that does not write ZQF, and without a plan: nothing asked, nothing set aside', (t) => {
+    const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([]); expect(aside(t)).not.toContain('ZQF')
+  })
+  it('B keeps its own object before the break: "neither ZQD nor ZQF, chart NOR and ZQA" still asks nothing', () => {
+    expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA']), ['neither ZQD nor ZQF, chart NOR and ZQA'])).toMatchObject({ unread: [], dropped: [] })
+  })
 })
