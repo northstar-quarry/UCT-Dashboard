@@ -445,3 +445,142 @@ def test_run_still_takes_a_plain_list_for_an_exe():
     sys.path.insert(0, str(ROOT / "tools"))
     import agent_suite_lock as lk
     assert lk.command_line([sys.executable, "-c", "pass"]) == [sys.executable, "-c", "pass"]
+
+
+# ---- AUDIT-2 (5cfe9414b0) survivor pins: shard_run's own verdicts, driven with a faked vitest -----------------------
+
+def _fake_vitest(monkeypatch, mod, tmp_path, files, rc=0, trees=("a" * 40, "a" * 40)):
+    """mod.shard_run with vitest faked: `list` gives `files`; each shard writes a clean report of what it was given and
+    exits `rc`; tree_hash returns `trees` in order. Returns the list the log lines go to."""
+    lines, tr = [], iter(trees)
+    monkeypatch.setattr(mod, "list_files", lambda paths: list(files))
+    monkeypatch.setattr(mod, "tree_hash", lambda root=None: next(tr))
+    monkeypatch.setattr(mod, "cache_root", lambda who: tmp_path / "caches")
+
+    def run_shards(shard_args, forks, workdir, caches, log=None):
+        out = []
+        for i, args in enumerate(shard_args):
+            given = list(files) if len(shard_args) == 1 else args
+            d = workdir / f"shard-{i + 1}"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "report.json").write_text(json.dumps(_report(given)), encoding="utf-8")
+            out.append({"shard": i + 1, "rc": rc, "wall_s": 0.0, "report": str(d / "report.json"),
+                        "peak_commit_gb": None, "forks": forks[i], "min_free_gb": 99.0})
+        return out
+    monkeypatch.setattr(mod, "run_shards", run_shards)
+    return lines
+
+
+def test_R10_a_shard_exiting_non_zero_with_a_clean_report_fails(tmp_path, monkeypatch):
+    """vitest exits 1 on an unhandled error while its JSON still says numFailedTests == 0: the exit code alone must fail."""
+    lines = _fake_vitest(monkeypatch, sh, tmp_path, _files(40), rc=1)
+    rc, summ = sh.shard_run("t", 3, 6, workdir=tmp_path / "run", log=lines.append)
+    assert rc == 1 and any(l.startswith("RECONCILE=FAIL") for l in lines), lines[-3:]
+    assert any("shards exited non-zero" in e for e in summ["reconcile"]["errors"])
+    assert summ["full"] is False and summ["t2"] == "NO"
+
+
+def test_R11_a_tree_that_changes_during_the_run_fails(tmp_path, monkeypatch):
+    lines = _fake_vitest(monkeypatch, sh, tmp_path, _files(40), trees=("a" * 40, "b" * 40))
+    rc, summ = sh.shard_run("t", 3, 6, workdir=tmp_path / "run", log=lines.append)
+    assert rc == 1 and any(l.startswith("RECONCILE=FAIL") for l in lines), lines[-3:]
+    assert any("worktree changed" in e for e in summ["reconcile"]["errors"])
+
+
+def test_R12_the_default_set_below_the_floor_of_30_fails(tmp_path, monkeypatch):
+    lines = _fake_vitest(monkeypatch, sh, tmp_path, _files(29))
+    rc, summ = sh.shard_run("t", 3, 6, workdir=tmp_path / "run", log=lines.append)
+    assert rc == 1 and summ == {}
+    assert any("RECONCILE=FAIL" in l and "fewer than 30" in l for l in lines), lines
+
+
+def test_R13_an_explicit_paths_run_is_never_full_coverage(tmp_path, monkeypatch):
+    lines = _fake_vitest(monkeypatch, sh, tmp_path, _files(40))
+    rc, summ = sh.shard_run("t", 3, 6, paths=["src/agent"], workdir=tmp_path / "run", log=lines.append,
+                            compared_uses=sh.COMPARE_REQUIRED_USES)
+    assert rc == 0, lines[-3:]  # green, but only the named paths
+    assert summ["full"] is False and summ["t2"] == "NO"
+    assert any("COVERAGE=PATHS-ONLY" in l for l in lines)
+    # the control: the same run on the default set IS full (so the pin above is about --paths, not a red run)
+    lines2 = _fake_vitest(monkeypatch, sh, tmp_path, _files(40))
+    rc2, summ2 = sh.shard_run("t", 3, 6, workdir=tmp_path / "run2", log=lines2.append,
+                              compared_uses=sh.COMPARE_REQUIRED_USES)
+    assert rc2 == 0 and summ2["full"] is True and summ2["t2"] == "OK"
+
+
+def _lock_module(tmp_path, monkeypatch):
+    """agent_suite_lock reloaded on a private LOCK_DIR, and the agent_suite_shards module ITS _shard_run imports."""
+    import importlib
+    monkeypatch.setenv("UCT_AGENT_SUITE_LOCK_DIR", str(tmp_path / "lock"))
+    sys.path.insert(0, str(ROOT / "tools"))
+    import agent_suite_lock as lk
+    lk = importlib.reload(lk)
+    import agent_suite_shards as sh2
+    monkeypatch.setattr(sh2, "free_gb", lambda: 999.0)
+    return lk, sh2
+
+
+def test_C4_a_compare_that_differs_fails_and_never_counts_toward_the_first_uses(tmp_path, monkeypatch, capsys):
+    lk, sh2 = _lock_module(tmp_path, monkeypatch)
+    files = _files(40)
+    # the unsharded run of the SAME tree: same files and counts, but one test FAILED there
+    other = _report(files)
+    other["testResults"][0]["assertionResults"] = [{"status": "failed"}, {"status": "passed"}]
+    od = tmp_path / "single"
+    od.mkdir()
+    (od / "report.json").write_text(json.dumps(other), encoding="utf-8")
+    (od / "summary.json").write_text(json.dumps({"tree": "a" * 40, "shards": 1, "results": [
+        {"report": str(od / "report.json")}]}), encoding="utf-8")
+    _fake_vitest(monkeypatch, sh2, tmp_path, files)
+    rc = lk.main(["shard-run", "--who", "t", "--slots", "1", "--compare", str(od), "--workdir", str(tmp_path / "run")])
+    out = capsys.readouterr().out
+    assert rc == 1 and "RECONCILE=FAIL" in out and "differences" in out, out[-1500:]
+    summ = json.loads((tmp_path / "run" / "summary.json").read_text(encoding="utf-8"))
+    assert summ["compare_ok"] is False and summ["t2"] != "OK"
+    hist = json.loads((tmp_path / "lock" / "history.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert hist["mode"] == "shard-run" and hist["compare_ok"] is False and hist["rc"] == 1
+    assert lk._compared_uses() == 0
+
+
+def test_L2_a_live_waiter_means_exactly_one_slot(tmp_path, monkeypatch, capsys):
+    lk, sh2 = _lock_module(tmp_path, monkeypatch)
+    real_acquire = lk.acquire
+
+    def acquire_then_someone_queues(who, **extra):
+        p = real_acquire(who, **extra)
+        (lk.LOCK_DIR / "ticket-00000000000000000001-1.json").write_text(
+            json.dumps({"who": "waiter", "pid": os.getpid(), "at": __import__("time").time()}), encoding="utf-8")
+        return p
+    monkeypatch.setattr(lk, "acquire", acquire_then_someone_queues)
+    seen = {}
+
+    def shard_run(who, n, forks_total, **kw):
+        seen["forks"], seen["slots"] = forks_total, sorted(p.name for p in lk.LOCK_DIR.glob("slot-*.json"))
+        return 0, {}
+    monkeypatch.setattr(sh2, "shard_run", shard_run)
+    assert lk.main(["shard-run", "--who", "t", "--slots", "auto"]) == 0
+    assert seen == {"forks": sh2.RUN_FORKS, "slots": ["slot-0.json"]}, seen
+    assert "waiter(s) queued: not taking a second slot" in capsys.readouterr().out
+    assert not list(lk.LOCK_DIR.glob("slot-*.json"))  # released
+
+
+def test_default_paths_equal_the_union_rails_list():
+    """NIT (AUDIT-2): the default set is EXACTLY the workflow env value the CI union rail expands
+    (`npx vitest list $AGENT_VITEST_PATHS` in agent-ci.yml's `union` job), read as Actions reads it; a reflowed value
+    must never shrink it silently (the floor of 30 would not notice a few dropped paths)."""
+    import yaml
+    doc = yaml.safe_load((ROOT / ".github" / "workflows" / "agent-ci.yml").read_text(encoding="utf-8"))
+    union = doc["jobs"]["union"]
+    steps = [s for s in union["steps"] if "vitest list $AGENT_VITEST_PATHS" in (s.get("run") or "")]
+    assert len(steps) == 1, "the union rail no longer lists $AGENT_VITEST_PATHS"
+    assert "AGENT_VITEST_PATHS" not in (union.get("env") or {}) and "AGENT_VITEST_PATHS" not in (steps[0].get("env") or {})
+    assert sh.agent_paths() == doc["env"]["AGENT_VITEST_PATHS"].split()
+
+
+def test_a_reflowed_paths_value_keeps_every_path(tmp_path, monkeypatch):
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "agent-ci.yml").write_text("env:\n  AGENT_VITEST_PATHS: >-\n    src/agent\n    src/x/a.test.jsx\n"
+                                     "    src/y/b.test.jsx\njobs: {}\n", encoding="utf-8")
+    monkeypatch.setattr(sh, "TARGET", tmp_path)
+    assert sh.agent_paths() == ["src/agent", "src/x/a.test.jsx", "src/y/b.test.jsx"]

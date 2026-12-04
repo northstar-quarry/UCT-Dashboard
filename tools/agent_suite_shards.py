@@ -92,10 +92,17 @@ def set_target(root) -> None:
 def agent_paths() -> list:
     """AGENT_VITEST_PATHS from .github/workflows/agent-ci.yml: the one list the CI shards and union rail use."""
     text = (TARGET / ".github" / "workflows" / "agent-ci.yml").read_text(encoding="utf-8")
-    m = re.search(r"^\s+AGENT_VITEST_PATHS:\s*(.+)$", text, re.M)
-    if not m:
-        raise SystemExit("AGENT_VITEST_PATHS not found in agent-ci.yml")
-    return m.group(1).split()
+    try:  # the workflow-level env value exactly as Actions reads it, so a reflowed (multi-line) value keeps every path
+        import yaml
+        v = ((yaml.safe_load(text) or {}).get("env") or {}).get("AGENT_VITEST_PATHS")
+        if not isinstance(v, str) or not v.split():
+            raise SystemExit("AGENT_VITEST_PATHS not found in agent-ci.yml's workflow env")
+        return v.split()
+    except ImportError:  # no PyYAML: the one-line form only; a block scalar (| or >) is refused, never half-read
+        m = re.search(r"^\s+AGENT_VITEST_PATHS:\s*(.+)$", text, re.M)
+        if not m or m.group(1).strip()[:1] in ("|", ">", "'", '"'):
+            raise SystemExit("AGENT_VITEST_PATHS is not a one-line plain value in agent-ci.yml (install PyYAML)")
+        return m.group(1).split()
 
 
 def vitest_cmd() -> list:

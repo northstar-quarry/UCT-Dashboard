@@ -1,0 +1,16 @@
+[
+  {"id": "R10", "file": "tools/agent_suite_shards.py", "old": "    if nonzero:\n", "new": "    if False:\n",
+   "note": "a shard exiting non-zero with a clean report must fail (pin: test_R10_a_shard_exiting_non_zero_with_a_clean_report_fails)"},
+  {"id": "R11", "file": "tools/agent_suite_shards.py", "old": "    if tree1 != tree0:\n", "new": "    if False:\n",
+   "note": "a tree that changes during the run must fail (pin: test_R11_a_tree_that_changes_during_the_run_fails)"},
+  {"id": "R12", "file": "tools/agent_suite_shards.py", "old": "    if len(expected) < floor:\n", "new": "    if False:\n",
+   "note": "the default set below the floor of 30 must fail (pin: test_R12_the_default_set_below_the_floor_of_30_fails)"},
+  {"id": "R13", "file": "tools/agent_suite_shards.py", "old": "full = rec[\"ok\"] and floor == 30", "new": "full = rec[\"ok\"]",
+   "note": "an explicit --paths run is never full coverage (pin: test_R13_an_explicit_paths_run_is_never_full_coverage)"},
+  {"id": "C4", "file": "tools/agent_suite_shards.py", "old": "        if diffs:\n", "new": "        if False:\n",
+   "note": "a differing --compare fails and never counts toward the first uses (pin: test_C4_a_compare_that_differs_fails_and_never_counts_toward_the_first_uses)"},
+  {"id": "L2", "file": "tools/agent_suite_lock.py", "old": "if a.slots in (\"auto\", \"2\") and not waiting and sh.free_gb()", "new": "if a.slots in (\"auto\", \"2\") and sh.free_gb()",
+   "note": "a live waiter means exactly one slot (pin: test_L2_a_live_waiter_means_exactly_one_slot)"},
+  {"id": "N1", "file": "tools/agent_suite_shards.py", "old": "        import yaml\n", "new": "        import yaml_not_installed\n",
+   "note": "NIT: the default set is read as Actions reads the env value; a reflowed value keeps every path (pin: test_a_reflowed_paths_value_keeps_every_path)"}
+]
