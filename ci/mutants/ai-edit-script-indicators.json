@@ -69,8 +69,8 @@
    "id": "AE-8",
    "mutant": "where the script lane is closed, a follow-up about a script is rebuilt by the formula turn",
    "file": "api/services/definition_conversation.py",
-   "from": "return _script_lane_closed() if prior is not None else with_second_indicator(formula_turn(), script_open=False)",
-   "to": "return with_second_indicator(formula_turn(), script_open=False)",
+   "from": "return _script_lane_closed() if prior is not None else with_second_indicator(",
+   "to": "return with_second_indicator(",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "lane_is_closed"
   },

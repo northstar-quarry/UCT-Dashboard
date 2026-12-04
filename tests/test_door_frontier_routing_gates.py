@@ -493,7 +493,7 @@ def _pine(words, refused=None):
                          "reply": "An efficiency ratio in its own pane."}}
 
 
-def _bench(monkeypatch, formula_result, pine=_pine, lane=True, script_refusal=None, room=True):
+def _bench(monkeypatch, formula_result, pine=_pine, lane=True, script_refusal=None, room=True, view_=None, words=WORDS):
     order = []
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: lane)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
@@ -505,7 +505,7 @@ def _bench(monkeypatch, formula_result, pine=_pine, lane=True, script_refusal=No
     def formula():
         order.append(("formula", None, None))
         return copy.deepcopy(formula_result)
-    got = dconv._with_script_lane(formula, WORDS, user_id="u1", view=KAMA_VIEW, authoring=None, snippets=None,
+    got = dconv._with_script_lane(formula, words, user_id="u1", view=view_ or KAMA_VIEW, authoring=None, snippets=None,
                                   chart=CHART, cap_usd=1.0, calls=[], trace={}, admin=True, accepts=["script", "js"],
                                   script_refusal=script_refusal, cancelled=None)
     return got, order
@@ -575,10 +575,67 @@ def test_D_10_where_it_cannot_be_written_the_member_is_told_how_to_add_it(monkey
     kw = {"lane_closed": {"lane": False}, "not_written": {"pine": lambda w, r: {"ok": False, "gate": "script:declined"}},
           "no_room": {"room": False}}[why]
     got, order = _bench(monkeypatch, said, **kw)
-    assert got["disposition"] == "unsupported" and got["reply"] == f"{said['reply']} {_how()}"
+    # (review of #3851, 3) the door's line comes FIRST: the dock shows only the start of a reply
+    assert got["disposition"] == "unsupported" and got["reply"] == f"{_how()} {said['reply']}"
     assert got["envelope"]["reply"] == got["reply"]
     assert "ask for it" not in got["reply"].lower().replace("ask there for", "")
     assert [o[0] for o in order] == (["formula", "pine"] if why == "not_written" else ["formula"])
+
+
+SMA50 = {"op": "create", "name": "SMA 50", "placement": "price", "primary": "sma",
+         "outputs": [{"key": "sma", "label": "SMA 50", "tree": call("sma", S("close"), num(50))}]}
+RSI_ASK = "RSI of the close, length 14, in its own pane"
+EMPTY_WORDS = "a 50 day average with an rsi 14 under it"
+
+
+def _created(note):
+    e = env(0, [SMA50], disposition="change", reply="Built the 50-day average on the price chart.",
+            **({"note": note} if note is not None else {}))
+    return {"ok": True, "disposition": "change", "turn": "patch", "reply": e["reply"], "envelope": e}
+
+
+def test_D_2_on_an_empty_bench_a_change_builds_its_part_and_writes_the_second_indicator(monkeypatch):
+    got, order = _bench(monkeypatch, _created(f"{dconv.SECOND_INDICATOR_NOTE} {RSI_ASK}"), view_=empty_view(0),
+                        words=EMPTY_WORDS)
+    assert got["disposition"] == "change" and got["envelope"]["ops"] == [SMA50]          # the SMA is kept
+    assert got["second_indicator"]["script"]["request"] == RSI_ASK                         # the RSI is written
+    assert [o[:2] for o in order] == [("formula", None), ("pine", RSI_ASK)]
+
+
+def test_D_2_CONTROL_an_empty_bench_change_with_no_note_is_the_formula_turns(monkeypatch):
+    said = _created(None)
+    got, order = _bench(monkeypatch, said, view_=empty_view(0), words=EMPTY_WORDS)
+    assert got == said and [o[0] for o in order] == ["formula"]
+
+
+def test_D_3_on_a_change_the_how_to_line_comes_first_where_the_dock_shows_it(monkeypatch):
+    said = _created(f"{dconv.SECOND_INDICATOR_NOTE} {RSI_ASK}")
+    got, _order = _bench(monkeypatch, said, view_=empty_view(0), words=EMPTY_WORDS, lane=False)
+    how = dconv.SECOND_INDICATOR_HOW_LINE.format(ask=RSI_ASK)
+    assert got["reply"].startswith(how) and got["reply"].endswith(said["reply"])
+    assert got["envelope"]["ops"] == [SMA50]                                                # something was built: save it
+    # a long reply is cut, never the line, and the line stays inside what the dock shows first
+    long = {**said, "reply": "Built it. " * 200, "envelope": {**said["envelope"], "reply": "Built it. " * 200}}
+    cut, _ = _bench(monkeypatch, long, view_=empty_view(0), words=EMPTY_WORDS, lane=False)
+    assert cut["reply"].startswith(how) and len(cut["reply"]) <= dconv.REPLY_MAX_CHARS
+
+
+def test_D_nit5_where_nothing_was_built_the_how_to_does_not_say_save(monkeypatch):
+    said = _answer("unsupported", f"{dconv.SECOND_INDICATOR_NOTE} {RSI_ASK}")
+    got, _order = _bench(monkeypatch, said, view_=empty_view(0), words=EMPTY_WORDS, lane=False)
+    assert got["reply"].startswith(dconv.SECOND_INDICATOR_ALONE_LINE.format(ask=RSI_ASK))
+    assert "save" not in got["reply"].lower()
+    # control: on the bench, where an indicator is being built, it does say save
+    on_bench, _ = _bench(monkeypatch, said, lane=False)
+    assert on_bench["reply"].startswith(dconv.SECOND_INDICATOR_HOW_LINE.format(ask=RSI_ASK))
+
+
+def test_D_2_the_create_rule_and_the_bench_rule_say_the_same_thing():
+    prompt = dconv.system_prompt()
+    at = prompt.index("draws in ONE place")
+    create_rule = prompt[at:prompt.index(dconv.SAME_PANE_RULE)]
+    assert f'"{dconv.SECOND_INDICATOR_NOTE} ' in create_rule and "the member can ask for next" not in create_rule
+    assert "never tell the member to ask again" in create_rule
 
 
 def test_D_the_assistant_is_told_the_protocol():

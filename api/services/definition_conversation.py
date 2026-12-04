@@ -1566,8 +1566,10 @@ CONVERSE_SYSTEM_PROMPT = (
     "in price units belongs in \"pane\" unless the member says otherwise. An indicator "
     "draws in ONE place. When one request names outputs on two different scales (an "
     "oscillator such as RSI together with moving averages of price), never put them in "
-    "one placement: build the part named first, where it belongs, and say in `reply` "
-    "that the rest is a second indicator the member can ask for next.\n"
+    "one placement: build the part named first, where it belongs, and hand the rest on "
+    "as a second indicator in `note` (\"" + SECOND_INDICATOR_NOTE + " <its whole request, with every number "
+    "it needs>\"), which the door writes as an indicator of its own; say in `reply` that it is a second "
+    "indicator of its own (the door says how it is added; never tell the member to ask again).\n"
     + SAME_PANE_RULE +
     "  * Presentation: set_style (color, width, style, hidden, lineStyle "
     "solid/dashed/dotted/largeDashed, breaks true where a line has no value on some bars by "
@@ -14187,6 +14189,9 @@ SECOND_INDICATOR_LINE = ("The indicator you are building stays as it is: one ind
 #: to add it: never "ask for it", which would meet the same rule on this bench again.
 SECOND_INDICATOR_HOW_LINE = ("To add it, save this indicator, then start a new indicator from Create Indicator and ask "
                              "there for: “{ask}”.")
+#: (review of #3851, nit 5) ...and where nothing was built (an empty bench, an unsupported answer): nothing to save, and
+#: the bench is still empty, so asking for it alone here builds it.
+SECOND_INDICATOR_ALONE_LINE = "To add it, ask for it on its own: “{ask}”."
 #: The longest `reply` the contract allows (the patch schema's own).
 REPLY_MAX_CHARS: int = int(json.loads(_raw_schema_text())["properties"]["reply"]["maxLength"])
 #: The longest handed-on request the door reads back from the browser's echo of it (a member message's own cap).
@@ -14220,13 +14225,14 @@ def second_request_echoed(script_refusal: Any) -> Optional[str]:
 
 
 def _reply_with_line(reply: Any, line: str) -> str:
-    """``reply`` with the door's ``line`` after it, within the contract's limit (the reply is cut, never the line)."""
+    """``reply`` with the door's ``line`` FIRST, within the contract's limit (the reply is cut, never the line). (review
+    of #3851, 3) First, because the dock shows only the start of a change's reply (`saidOf`, `SAID_MAX`)."""
     text = reply.strip() if isinstance(reply, str) else ""
     if line in text:
         return text[:REPLY_MAX_CHARS]
     room = REPLY_MAX_CHARS - len(line) - 1
     text = _shortened(text, room) if len(text) > room else text
-    return (text + " " + line).strip()
+    return (line + " " + text).strip()
 
 
 def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, chart: Any, cap_usd: float,
@@ -14250,7 +14256,7 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id: Any = None, chart: Any = None,
                           cap_usd: float = 0.0, calls: Optional[List[Dict[str, Any]]] = None, revision: int = 0,
                           trace: Optional[Dict[str, Any]] = None, cancelled: Optional[threading.Event] = None,
-                          turns: Any = None) -> Dict[str, Any]:
+                          turns: Any = None, bench_empty: bool = False) -> Dict[str, Any]:
     """The formula turn's answer, and, when it handed on a second indicator (`second_indicator_ask`), that indicator
     written as a script of its own (the window draws it in one tap; the indicator on the bench is not touched):
       * after an `unsupported` answer, the script IS the answer;
@@ -14269,7 +14275,10 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         if not written.get("ok") or not isinstance(written.get("script"), Mapping):
             written = None
     if written is None:
-        said = _reply_with_line(result.get("reply"), SECOND_INDICATOR_HOW_LINE.format(ask=ask))
+        # (nit 5) nothing built on an empty bench: nothing to save, and asking for it alone here builds it
+        built_nothing = bench_empty and result.get("disposition") != "change"
+        how = SECOND_INDICATOR_ALONE_LINE if built_nothing else SECOND_INDICATOR_HOW_LINE
+        said = _reply_with_line(result.get("reply"), how.format(ask=ask))
         envelope = result.get("envelope")
         return {**result, "reply": said,
                 **({"envelope": {**envelope, "reply": said}} if isinstance(envelope, Mapping) else {})}
@@ -14316,7 +14325,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return prior_refusal
     if not sc.lane_open(accepts, admin):
         # (review of #3851, 10) a second indicator handed on is said with how to add it: the lane cannot write it
-        return _script_lane_closed() if prior is not None else with_second_indicator(formula_turn(), script_open=False)
+        return _script_lane_closed() if prior is not None else with_second_indicator(
+            formula_turn(), script_open=False, bench_empty=_view_is_empty(view))
     try:
         words, bounded_view, _state, turns = _bounded_inputs(message, view, authoring, snippets, code_cap=True)
     except _Refused as too_long:
@@ -14425,6 +14435,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
+    if second_indicator_ask(result) is not None:
+        # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
+        # is built as the SMA (the change) with the RSI written beside it, never dropped
+        return with_second_indicator(result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
+                                     bench_empty=True)
     if own:
         # the formula lane built it, or said by name which journal fact UCT does not serve. Only the JavaScript lane also
         # reads the journal (`script_data_read_known`); the Pine lane cannot, so it is never asked to stand one in

@@ -12,7 +12,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { parseFormula } from '../../engine/ast/parse'
 import { newAuthoringState } from './index'
 import { modelTurn } from './authoringSession'
-import { scriptOf, scriptRefusalBlock, secondIndicatorOf, CONVERSE_LIMITS } from './converseClient'
+import { scriptOf, scriptRefusalBlock, secondIndicatorOf } from './converseClient'
 import { settleScript } from './scriptAnswer'
 
 const P = (src) => {
@@ -27,10 +27,11 @@ const runs = { runs: true, attaches: true, state: 'runs', lane: 'host', headline
 const refused = (e) => ({ runs: false, attaches: false, state: 'not-yet', lane: 'host', headline: 'Not yet', withheld: [], notes: [], errors: [e] })
 
 describe('the request a second indicator was written from travels with it', () => {
-  it('kept on the script, bounded as a message is, and echoed on the wire with a refusal', () => {
+  it('kept on the script whole, and echoed on the wire with a refusal', () => {
     expect(scriptOf({ script: { pine: FIXED, request: `  ${ASK} ` } }).script.request).toBe(ASK)
     expect(scriptOf({ script: { pine: FIXED, request: 42 } }).script.request).toBeUndefined()
-    expect(scriptOf({ script: { pine: FIXED, request: 'x'.repeat(5000) } }).script.request).toHaveLength(CONVERSE_LIMITS.maxMessage)
+    // never shortened in the window (the door bounds what it reads back)
+    expect(scriptOf({ script: { pine: FIXED, request: 'x'.repeat(5000) } }).script.request).toHaveLength(5000)
     expect(scriptRefusalBlock({ pine: BROKEN, errors: ['line 3'], round: 1, request: ASK }).request).toBe(ASK)
     // control: an ordinary script's refusal carries no request
     expect(scriptRefusalBlock({ pine: BROKEN, errors: ['line 3'], round: 1 })).toEqual({ pine: BROKEN, errors: ['line 3'], round: 1 })

@@ -114,7 +114,7 @@
    "id": "FRR-13",
    "mutant": "where it cannot be written, the member is not told how to add it",
    "file": "api/services/definition_conversation.py",
-   "from": "        said = _reply_with_line(result.get(\"reply\"), SECOND_INDICATOR_HOW_LINE.format(ask=ask))",
+   "from": "        said = _reply_with_line(result.get(\"reply\"), how.format(ask=ask))",
    "to": "        said = result.get(\"reply\")",
    "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10\"",
    "expectRed": "test_D_10"
@@ -123,8 +123,8 @@
    "id": "FRR-14",
    "mutant": "with the script lane closed the formula answer is not read for a second indicator",
    "file": "api/services/definition_conversation.py",
-   "from": "return _script_lane_closed() if prior is not None else with_second_indicator(formula_turn(), script_open=False)",
-   "to": "return _script_lane_closed() if prior is not None else formula_turn()",
+   "from": "            formula_turn(), script_open=False, bench_empty=_view_is_empty(view))",
+   "to": "            formula_turn(), script_open=False, bench_empty=_view_is_empty(view)) if False else formula_turn()",
    "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10 and lane_closed\"",
    "expectRed": "test_D_10"
   },
@@ -181,6 +181,60 @@
    "to": "answer unsupported for the part that",
    "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_the_assistant_is_told\"",
    "expectRed": "test_D_the_assistant_is_told"
+  },
+  {
+   "id": "FRR-21",
+   "mutant": "a second indicator handed on from an empty bench is dropped (the change alone stands)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if second_indicator_ask(result) is not None:\n        # ⭐⭐ (review of #3851, 2)",
+   "to": "    if False:\n        # ⭐⭐ (review of #3851, 2)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_2_on_an_empty_bench\"",
+   "expectRed": "test_D_2_on_an_empty_bench"
+  },
+  {
+   "id": "FRR-22",
+   "mutant": "the door's line goes after the reply, past what the dock shows",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return (line + \" \" + text).strip()",
+   "to": "    return (text + \" \" + line).strip()",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_3 or test_D_10\"",
+   "expectRed": "test_D_3"
+  },
+  {
+   "id": "FRR-23",
+   "mutant": "where nothing was built the member is told to save it anyway",
+   "file": "api/services/definition_conversation.py",
+   "from": "        how = SECOND_INDICATOR_ALONE_LINE if built_nothing else SECOND_INDICATOR_HOW_LINE",
+   "to": "        how = SECOND_INDICATOR_HOW_LINE",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_nit5\"",
+   "expectRed": "test_D_nit5"
+  },
+  {
+   "id": "FRR-24",
+   "mutant": "a change on an empty bench is said as if nothing was built",
+   "file": "api/services/definition_conversation.py",
+   "from": "        built_nothing = bench_empty and result.get(\"disposition\") != \"change\"",
+   "to": "        built_nothing = bench_empty",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_3\"",
+   "expectRed": "test_D_3"
+  },
+  {
+   "id": "FRR-25",
+   "mutant": "the closed lane does not know the bench is empty",
+   "file": "api/services/definition_conversation.py",
+   "from": "            formula_turn(), script_open=False, bench_empty=_view_is_empty(view))",
+   "to": "            formula_turn(), script_open=False, bench_empty=False)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_nit5\"",
+   "expectRed": "test_D_nit5"
+  },
+  {
+   "id": "FRR-26",
+   "mutant": "the create rule tells the member to ask again for the rest",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"one placement: build the part named first, where it belongs, and hand the rest on \"",
+   "to": "    \"one placement: build the part named first, where it belongs, and the member can ask for next \"",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_2_the_create_rule\"",
+   "expectRed": "test_D_2_the_create_rule"
   }
  ]
 }

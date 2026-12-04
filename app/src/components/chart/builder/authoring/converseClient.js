@@ -352,10 +352,11 @@ export function scriptOf(body) {
   } }
 }
 
-/** The request a second indicator was written from, bounded as a member's message is, or nothing. */
+/** The request a second indicator was written from, or nothing. Never shortened here (the window shortens no message:
+ *  `messageNeverShortened.test.jsx`); the door bounds what it reads back (`SECOND_REQUEST_MAX_CHARS`). */
 function requestOf(raw) {
   if (typeof raw !== 'string') return {}
-  const text = raw.replace(/[ \t\r\n]+/g, ' ').trim().slice(0, CONVERSE_LIMITS.maxMessage)
+  const text = raw.replace(/[ \t\r\n]+/g, ' ').trim()
   return text ? { request: text } : {}
 }
 
