@@ -448,13 +448,38 @@ def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
             if re.search(r"(?<![A-Za-z0-9])" + re.escape(sym.upper()) + r"(?![A-Za-z0-9])", s)]   # (as written: "add" is a word)
 
 
+#: ⭐⭐ (2026-12-04 verify, T265 / T277) TWO MORE KINDS OF MARKET UCT SERVES NO BARS FOR, BY NAME (facts of the catalogue,
+#: like the currency pairs and futures above, never a reading of what a member means). "hang seng index" and "coinbase
+#: premium index btc" reached the script lanes, whose refusals blamed the ENGINE ("a script reads only its own chart's
+#: bars", "refuses a script that pulls in other symbols") and offered a study "on a Hang Seng chart" or "on a Coinbase BTC
+#: chart", charts UCT does not serve. The refusal is the DATA's, said by the door from these facts (`market_refusal`),
+#: with no model call. ⛔ An index outside the US is its own level: an ETF or a fund that tracks it ("FTSE developed
+#: markets ETF") is a US-listed fund UCT serves, and is never held by these words.
+_NON_US_INDEX = re.compile(
+    r"\b(?:hang\s+seng|nikkei(?:\s*225)?|n225|dax(?:\s*40)?|ftse(?:\s*100)?|cac\s*40|euro\s*stoxx(?:\s*50)?|stoxx\s*600|"
+    r"kospi|asx\s*200|sensex|nifty\s*50|shanghai\s+composite|csi\s*300|s&p/tsx|tsx\s+composite|ibovespa|ibex\s*35)"
+    r"(?:\s+index)?\b(?!\s+(?:etfs?|funds?|trackers?|developed|emerging|all[\s-]world))", re.I)
+#: An exchange's own crypto feed (its own price, premium, funding or book): UCT serves one price series per crypto pair.
+_CRYPTO_EXCHANGE = re.compile(
+    r"\b(?:coinbase|binance|kraken|bitfinex|bybit|okx|bitstamp|gemini|deribit|bitmex|kucoin|huobi|upbit)\b", re.I)
+_CRYPTO_WORD = re.compile(r"\b(?:btc|bitcoin|eth|ether(?:eum)?|crypto|premium|funding|perps?|perpetuals?|usdt)\b", re.I)
+#: the exchange's listed STOCK ("Coinbase stock", "COIN earnings") is a US stock UCT serves
+_EXCHANGE_AS_STOCK = re.compile(r"\b(?:stock|shares?|earnings|equity|share\s+price)\b|\bCOIN\b")
+
+
 def unheld_markets(text: Any) -> List[Dict[str, str]]:
     """``[{what, kind}]``: each market a request (or a question's choice) names whose PRICE UCT serves no bars for: a
-    currency pair or a futures contract. A request about the futures' COT positioning names none (UCT holds it)."""
+    currency pair, a futures contract, an index outside the US (its own level) or an exchange's own crypto feed. A
+    request about the futures' COT positioning names none (UCT holds it)."""
     s = str(text or "")
     if _POSITIONING.search(s):
         return []
     out: List[Dict[str, str]] = []
+    for m in _NON_US_INDEX.finditer(s):
+        out.append({"what": m.group(0).strip(), "kind": "an index outside the US"})
+    if _CRYPTO_WORD.search(s) and not _EXCHANGE_AS_STOCK.search(s):
+        for m in _CRYPTO_EXCHANGE.finditer(s):
+            out.append({"what": m.group(0).strip(), "kind": "an exchange's own crypto feed"})
     for m in _FOREX.finditer(s):
         if m.group(1).upper() != m.group(2).upper():
             out.append({"what": (m.group(1) + m.group(2)).upper(), "kind": "a currency pair"})
@@ -472,6 +497,12 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
     """UCT's sentence for a request whose market it serves no bars for: what, why, and what UCT does hold instead."""
     vocabulary = reads() if vocabulary is None else vocabulary
     named = ", ".join(f"{m['what']} ({m['kind']})" for m in markets[:3])
+    kinds = {m.get("kind") for m in markets}
+    # (T265 / T277) what a formula does not read, in the words of the kinds asked for: never a chart UCT does not serve
+    nots = [w for k, w in (("a currency pair", "currency prices"), ("a futures contract", "futures prices"),
+                           ("an index outside the US", "the levels of indexes outside the US"),
+                           ("an exchange's own crypto feed", "an exchange's own crypto feed (its own price, premium "
+                                                             "or funding)")) if k in kinds] or ["currency or futures prices"]
     cot = sum(1 for r in vocabulary.values() if r.get("family") == "mi_positioning")
     held = (f" UCT does hold the CFTC's weekly Commitments of Traders positioning for futures contracts ({cot} series, "
             "commercials and large and small speculators), if that is what you want to chart." if cot else "")
@@ -480,8 +511,16 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
     crypto = [t for t, r in vocabulary.items() if r.get("family") == "crypto" and unserved_now(t) is None]
     spot = (f" UCT does read Bitcoin's own daily price ({', '.join(sorted(crypto))}), not its futures." if crypto
             else "")
+    if "an exchange's own crypto feed" in kinds and crypto:
+        spot = (f" UCT reads one price series for each crypto pair it charts ({', '.join(sorted(crypto)[:3])}), never "
+                "one per exchange, and there is no chart of an exchange's own feed to open.")
+    elif "an index outside the US" in kinds:
+        spot = (" There is no chart of that index here to open: a US-listed ETF that tracks it is a US fund UCT "
+                "serves, if you name one.")
+    if not kinds & {"a currency pair", "a futures contract"}:
+        held = ""                                  # (the COT line is for a futures or currency ask, as before)
     return (f"UCT does not serve price bars for {named}: a formula reads US stocks and ETFs (and UCT's own data "
-            f"series), not currency or futures prices, so nothing was built.{held}{spot}")
+            f"series), not {' or '.join(nots)}, so nothing was built.{held}{spot}")
 
 
 # ── a stand-in for data nobody holds (2026-12-01, capability sweep cluster 10: S265, S266, S273, S274) ──────────────
@@ -645,6 +684,11 @@ def script_lane_facts(text: Any) -> str:
         parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
                      "rule says how one is named)")
     parts += served_where_notes(text)
+    # (T265 / T277) a market UCT serves no bars for: the refusal is the data's, and no chart of it is ever offered
+    for m in unheld_markets(text):
+        parts.append(f"it names {m['what']} ({m['kind']}), which UCT serves no bars for: if that is what it needs, say "
+                     "so as the reason (never a limit of the script engine), and never offer to open or plot it on a "
+                     "chart of that market: UCT has no such chart")
     if not parts:
         return ""
     return " UCT DATA FOR THIS REQUEST (UCT's data catalogue, a fact): " + "; ".join(parts) + "."

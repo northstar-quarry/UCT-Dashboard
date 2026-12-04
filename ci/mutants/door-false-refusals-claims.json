@@ -1,0 +1,195 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "False refusals and false claims measured on a verify run and a frontier run (prod 9e14a5412d): the prior-value gate reads every tree that draws the output (T077); an unasked rename is taken out and the edit ships; a draft is named part by part and an unknown name is answered with the indicator's own keys (T149); a compound ask fails toward building; an index outside the US and an exchange's own crypto feed are the data's refusal with no chart offered (T265 / T277); a removal the reply claims is one the patch makes, soft on the last attempt. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "FC-1",
+      "mutant": "the prior-value gate reads only the output's own tree again (T077)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        trees = (_trees_about(envelope, output, by_key) if output in by_key\n",
+      "to": "        trees = ([by_key[output]] if output in by_key\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_previous_close",
+      "expectRed": "test_THE_FINDING_a_previous_close"
+    },
+    {
+      "id": "FC-2",
+      "mutant": "an output's colour states are not among the trees about it",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out += [s.get(\"when\") for s in op.get(\"states\") or [] if isinstance(s, Mapping)]\n",
+      "to": "        pass\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_previous_close",
+      "expectRed": "test_THE_FINDING_a_previous_close"
+    },
+    {
+      "id": "FC-3",
+      "mutant": "an unasked rename refuses the edit again (no mend)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            envelope, renames_kept = mend_output_renames(envelope, message, view, turns)\n",
+      "to": "            renames_kept = []\n",
+      "rail": "python -m pytest tests/test_converse_output_rename_guard.py -q -p no:cacheprovider -k taken_out_and_the_edit_ships",
+      "expectRed": "taken_out_and_the_edit_ships"
+    },
+    {
+      "id": "FC-4",
+      "mutant": "a patch that is nothing but an unasked rename is mended to an empty patch",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not hits or len(hits) >= len([o for o in ops if isinstance(o, Mapping)]):\n",
+      "to": "        if not hits:\n",
+      "rail": "python -m pytest tests/test_converse_output_rename_guard.py -q -p no:cacheprovider -k nothing_but_an_unasked_rename",
+      "expectRed": "nothing_but_an_unasked_rename"
+    },
+    {
+      "id": "FC-5",
+      "mutant": "a draft with a real-sounding reply is never refused (T149)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    _refuse_a_stub_answer(envelope)                       # a draft is never the answer (T149)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_draft_with_a_real_sounding_reply",
+      "expectRed": "test_THE_FINDING_a_draft_with_a_real_sounding_reply"
+    },
+    {
+      "id": "FC-6",
+      "mutant": "a primary line left at a constant is not a draft part",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if primary in trees and _constant(trees[primary]) is not None and computed:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_placeholder_reply_is_told",
+      "expectRed": "test_THE_FINDING_a_placeholder_reply_is_told"
+    },
+    {
+      "id": "FC-7",
+      "mutant": "a constant that IS the request (a line at 100) is called a draft",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if primary in trees and _constant(trees[primary]) is not None and computed:\n",
+      "to": "        if primary in trees and _constant(trees[primary]) is not None:\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_constant_that_is_the_request",
+      "expectRed": "test_CONTROL_a_constant_that_is_the_request"
+    },
+    {
+      "id": "FC-8",
+      "mutant": "'Working draft.' is not a placeholder reply",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                r\"|(?:working\\s+|first\\s+|rough\\s+)?draft|stub|wip|work\\s+in\\s+progress|coming\\s+soon\"\n",
+      "to": "                                r\"|stub|work\\s+in\\s+progress|coming\\s+soon\"\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_placeholder_reply_is_told",
+      "expectRed": "test_THE_FINDING_a_placeholder_reply_is_told"
+    },
+    {
+      "id": "FC-9",
+      "mutant": "an unknown name is never matched to the indicator's own keys",
+      "file": "api/services/definition_conversation.py",
+      "from": "    near = difflib.get_close_matches(name, own, n=1, cutoff=0.6) if own else []\n",
+      "to": "    near = []\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_an_unknown_name",
+      "expectRed": "test_THE_FINDING_an_unknown_name"
+    },
+    {
+      "id": "FC-10",
+      "mutant": "the envelope check never says the indicator's own keys for an unknown name",
+      "file": "api/services/definition_conversation.py",
+      "from": "            said = unknown_name_repair(str(exc.reason), keys, inputs)\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_at_the_envelope_check_an_unknown_name",
+      "expectRed": "test_at_the_envelope_check_an_unknown_name"
+    },
+    {
+      "id": "FC-11",
+      "mutant": "a word the built-in does not own keeps the bare built-in again (class 4)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))",
+      "to": "            or terms_beyond_built_in(terms, entry))",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_word_the_built_in_does_not_own",
+      "expectRed": "test_THE_FINDING_a_word_the_built_in_does_not_own"
+    },
+    {
+      "id": "FC-12",
+      "mutant": "asking and placing words send the built-in away (the covered words never read)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if w and w not in _COVERED_WORDS and _part_stem(w) not in own and w not in out:\n",
+      "to": "        if w and _part_stem(w) not in own and w not in out:\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_asking_placing_and_its_own_words",
+      "expectRed": "test_CONTROL_asking_placing_and_its_own_words"
+    },
+    {
+      "id": "FC-13",
+      "mutant": "an index outside the US is never a market UCT does not serve (T277)",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for m in _NON_US_INDEX.finditer(s):\n",
+      "to": "    for m in []:\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_an_index_outside_the_us",
+      "expectRed": "test_THE_FINDING_an_index_outside_the_us"
+    },
+    {
+      "id": "FC-14",
+      "mutant": "an exchange's listed stock is read as its crypto feed",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if _CRYPTO_WORD.search(s) and not _EXCHANGE_AS_STOCK.search(s):\n",
+      "to": "    if _CRYPTO_WORD.search(s):\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_us_fund_or_stock",
+      "expectRed": "test_CONTROL_a_us_fund_or_stock"
+    },
+    {
+      "id": "FC-15",
+      "mutant": "a US-listed ETF that tracks a foreign index is held",
+      "file": "api/services/data_catalogue.py",
+      "from": "    r\"(?:\\s+index)?\\b(?!\\s+(?:etfs?|funds?|trackers?|developed|emerging|all[\\s-]world))\", re.I)",
+      "to": "    r\"(?:\\s+index)?\\b\", re.I)",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_us_fund_or_stock",
+      "expectRed": "test_CONTROL_a_us_fund_or_stock"
+    },
+    {
+      "id": "FC-16",
+      "mutant": "the script lanes are never told a market UCT does not serve",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for m in unheld_markets(text):\n",
+      "to": "    for m in []:\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_the_script_lanes_are_told_the_fact",
+      "expectRed": "test_the_script_lanes_are_told_the_fact"
+    },
+    {
+      "id": "FC-17",
+      "mutant": "the door never reads a removal the reply claims (no gate)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            envelope = fail_soft(envelope, check_removal_claims, view,",
+      "to": "            envelope = fail_soft(envelope, lambda *_a: None, view,",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_build_ships_and_the_reply_says",
+      "expectRed": "test_on_the_last_attempt_the_build_ships_and_the_reply_says"
+    },
+    {
+      "id": "FC-18",
+      "mutant": "removing a hidden helper counts as removing what is drawn",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if name == \"remove_output\" and key in visible:\n",
+      "to": "        if name == \"remove_output\":\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_removal_claimed",
+      "expectRed": "test_THE_FINDING_a_removal_claimed"
+    },
+    {
+      "id": "FC-19",
+      "mutant": "an offer to remove is read as a claim",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not _REMOVAL_OFFER.search(head[starts[-1]:] if starts else head):\n",
+      "to": "        if True:\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_real_removal_an_offer",
+      "expectRed": "test_CONTROL_a_real_removal_an_offer"
+    },
+    {
+      "id": "FC-20",
+      "mutant": "the removal read-back is hard on the last attempt (a dead end)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"removal-unmade\"))\n",
+      "to": "                                               ))\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_build_ships_and_the_reply_says",
+      "expectRed": "test_on_the_last_attempt_the_build_ships_and_the_reply_says"
+    },
+    {
+      "id": "FC-21",
+      "mutant": "the instructions never say how to remove what is drawn",
+      "file": "api/services/definition_conversation.py",
+      "from": "    + REMOVAL_RULE +\n",
+      "to": "    + \"\" +\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_the_instructions_say_how_to_remove",
+      "expectRed": "test_the_instructions_say_how_to_remove"
+    }
+  ]
+}

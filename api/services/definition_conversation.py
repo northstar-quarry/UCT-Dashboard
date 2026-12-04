@@ -50,6 +50,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import copy
+import difflib
 import functools
 import json
 import logging
@@ -566,6 +567,15 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "the assistant put a plain number where the value of a bar belongs, so nothing was offered to apply"),
     "envelope:reply-placeholder": (
         "the assistant left its reply as a placeholder instead of saying what it built, so nothing was offered to "
+        "apply"),
+    # ⭐⭐ (2026-12-04 verify, a sealed run) a reply that says something drawn was removed, over a patch that removes
+    # nothing drawn (a WORDING gate: soft on the last attempt, the build ships and the reply is corrected)
+    "envelope:removal-unmade": (
+        "the assistant said it removed something from the chart that its change leaves drawn, so nothing was offered "
+        "to apply"),
+    # ⭐⭐ (2026-12-04 verify, T149) a draft sent as the answer: a primary line left at a constant, a call left empty
+    "envelope:stub-answer": (
+        "the assistant sent an unfinished draft of the indicator instead of the indicator, so nothing was offered to "
         "apply"),
     "envelope:fill-in-drawn-bare": (
         "the assistant drew a figure you have not filled in yet as a line at 0, which squeezes the chart, so "
@@ -1519,6 +1529,16 @@ def chart_symbol_line(chart: Any) -> str:
     return f" The member's chart shows {sym.strip()}" + (f" on the {tf} timeframe." if tf else ".") + " " + CHART_SYMBOL_LINE
 
 
+#: ⭐⭐ (2026-12-04 verify, a sealed run) TO REMOVE WHAT IS DRAWN, REMOVE WHAT DRAWS IT. "Take the two colours off" removed
+#: only a hidden helper the colour states read, and the reply said the display was gone (`check_removal_claims`).
+REMOVAL_RULE = (
+    "  * TO REMOVE WHAT IS DRAWN, REMOVE WHAT DRAWS IT (the view says what each visible output draws): a line or "
+    "histogram is remove_output (or set_style hidden); its colours by state are set_color_states on that output with "
+    "states [] (or set_color_rule rule none); the candles' or background's colours by state are set_color_states with "
+    "that channel and states []; a candle or background paint is remove_paint, a marker remove_marker, a fill "
+    "remove_fill, the levels set_levels with values []. Removing only a hidden output that a display reads leaves the "
+    "display drawn: never say in `reply` that something was removed unless the patch removes it.\n")
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -1583,6 +1603,7 @@ CONVERSE_SYSTEM_PROMPT = (
     "Another condition -> add_clause (both sides must be yes/no). A new line -> "
     "add_output. One output's maths -> set_output_tree. Never re-create an output "
     "that exists; `create` only when the view is empty.\n"
+    + REMOVAL_RULE +
     "  * Address outputs by `key` and slots/clauses by the ids in the view; keys never "
     "change. Never write a type, id, version, semantics, description or repaint field.\n"
     "  * On `create`, give EVERY output its own short `key` (letters, digits, "
@@ -2787,6 +2808,20 @@ def _prior_how(below: bool) -> str:
             "close[1]")
 
 
+def _trees_about(envelope: Mapping[str, Any], key: str, by_key: Mapping[str, Any]) -> List[Any]:
+    """Every tree of the change that decides how output ``key`` is drawn: its own tree, a set_output_tree of it, its
+    colour states' conditions, and the yes/no output its colour rule follows (``when``)."""
+    out = [by_key.get(key)]
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping) or op.get("output") != key:
+            continue
+        out.append(op.get("tree"))
+        out += [s.get("when") for s in op.get("states") or [] if isinstance(s, Mapping)]
+        if isinstance(op.get("when"), str):
+            out.append(by_key.get(op["when"]))
+    return [t for t in out if t is not None]
+
+
 def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> None:
     """A LINE LABELLED AS AN EARLIER VALUE READS ONE (S253 "Prev Day High" = `high`; S257 "Yesterday's close" = `close`).
     A tree that reads only the current bar draws today's value under yesterday's name.
@@ -2824,7 +2859,11 @@ def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
     for output, text in ([] if problem else _assumption_texts(envelope)):
         if not _prior_claim_sentences(text):                      # (T081) a value as of an earlier bar, not a count
             continue
-        trees = [by_key[output]] if output in by_key else [t for _w, _x, t in outputs]
+        # ⭐⭐ (2026-12-04 verify, T077) EVERY TREE OF THE CHANGE ABOUT THAT OUTPUT, its colours included: "volume bars
+        # coloured up / down, measured against the previous close" keeps close[1] in the colour states of the plain
+        # volume output, never in its own tree, and reading only that tree refused a right build
+        trees = (_trees_about(envelope, output, by_key) if output in by_key
+                 else [t for _w, t in _trees_of(envelope)])
         trees = [t for t in trees if t is not None]
         if not trees or any(reads_an_earlier_value(t) for t in trees):
             continue
@@ -5402,6 +5441,126 @@ _DISOWNING_SAID = re.compile(
     r"(?!(?:\s+\w+){0,3}?\s*,?\s+(?:if|when|whenever|unless|once|in\s+case)\b)", re.I)
 
 
+#: ⭐⭐ (2026-12-04 verify, a sealed run) A REMOVAL THE REPLY CLAIMS IS ONE THE PATCH MAKES. A follow-up "take the two
+#: colours off" came back saying the two-colour display was removed while the patch removed only a HIDDEN helper the
+#: display read: the colours were still drawn. The words that claim a removal are read ONLY to know a claim was made;
+#: what is true is read off the patch and the view, never off the words: whether the patch removes or hides ANYTHING
+#: that is drawn (`removes_something_drawn`). When it removes nothing drawn, the model is told what is still drawn and
+#: how to remove it; on the last attempt (a WORDING gate) the build ships as it is and the claiming sentence gives way
+#: to the door's line of what is still drawn. Never a cut of the member's build.
+_REMOVAL_CLAIM = re.compile(
+    r"\b(?:removed|took\s+(?:out|off)|taken\s+(?:out|off)|dropped|deleted|got\s+rid\s+of|stripped|cleared)\b"
+    r"|\b(?:is|are)\s+(?:now\s+)?gone\b|\bno\s+longer\s+(?:shows?|draws?|colou?rs?|paints?|shades?|marks?)\b", re.I)
+#: an offer or a condition in the clause before the claim ("if you want them removed", "I can drop the colours")
+_REMOVAL_OFFER = re.compile(r"\b(?:if|would|could|can|want|wish|like|say\s+the\s+word|ask|should|may|might|or)\b"
+                            r"|n['\u2019]t\b|\bnot\b", re.I)
+REMOVAL_STILL_DRAWN = "Still drawn after this change: {what}. Nothing that is drawn was removed."
+
+
+def _visible_view_outputs(view: Any) -> Dict[str, Mapping[str, Any]]:
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    out: Dict[str, Mapping[str, Any]] = {}
+    for o in (d or {}).get("outputs") or []:
+        if not isinstance(o, Mapping) or not isinstance(o.get("key"), str) or o.get("role"):
+            continue
+        if not ((o.get("presentation") or {}).get("hidden") is True):
+            out[o["key"]] = o
+    return out
+
+
+def drawn_displays(view: Any) -> List[str]:
+    """What the view draws, in plain words: each visible line and its colour rule, paint, marker or fill, the candles' or
+    background's colour states, and the levels."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    out: List[str] = []
+    for key, o in _visible_view_outputs(view).items():
+        p = o.get("presentation") or {}
+        label = _label_text(o.get("label")) or key
+        extras = [w for w, on in (("its colours by state", (p.get("colorRule") or {}).get("rule") == "states"),
+                                  ("its colour rule", bool(p.get("colorRule"))
+                                   and (p.get("colorRule") or {}).get("rule") != "states"),
+                                  ("a marker", bool(p.get("marker"))), ("a fill", bool(p.get("fill"))),
+                                  ("candle or background colours", bool(p.get("paints")))) if on]
+        out.append(f"{label!r}" + (f" with {' and '.join(extras)}" if extras else ""))
+    for ps in (d or {}).get("paintStates") or []:
+        if isinstance(ps, Mapping):
+            out.append({"barcolor": "the candles' colours by state", "bgcolor": "the background's colours by state"}
+                       .get(ps.get("channel"), "colours by state"))
+    if (d or {}).get("levels"):
+        out.append("the levels at " + ", ".join(f"{v:g}" for v in d["levels"] if isinstance(v, (int, float))))
+    return out
+
+
+def removes_something_drawn(envelope: Mapping[str, Any], view: Any) -> bool:
+    """Does the patch remove or hide anything the view DRAWS? A removed or hidden visible line, colour states cleared
+    (`states []`) or a colour rule set to none, a paint, marker or fill removed, the levels or the table cleared."""
+    visible = _visible_view_outputs(view)
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        name, key = op.get("op"), op.get("output")
+        if name == "remove_output" and key in visible:
+            return True
+        if name == "set_style" and op.get("hidden") is True and key in visible:
+            return True
+        if name == "set_color_rule" and op.get("rule") == "none":
+            return True
+        if name == "set_color_states" and op.get("states") == []:
+            return True
+        if name in ("remove_paint", "remove_marker", "remove_fill", "remove_table"):
+            return True
+        if name == "set_levels" and op.get("values") == [] and (d or {}).get("levels"):
+            return True
+    return False
+
+
+def removal_claims(envelope: Mapping[str, Any]) -> List[str]:
+    """The reply's sentences that say something was removed (an offer or a condition before the words is no claim)."""
+    reply = envelope.get("reply")
+    reply = reply.get("untrusted_text") if isinstance(reply, Mapping) else reply
+    out = []
+    for m in re.finditer(r"[^.!?]*[.!?]+(?=\s|$)|[^.!?]+$", reply if isinstance(reply, str) else ""):
+        s = m.group(0).strip()
+        hit = _REMOVAL_CLAIM.search(s)
+        if not hit:
+            continue
+        head = s[:hit.start()]
+        starts = [c.end() for c in re.finditer(r"[,;:\u2014\u2013(]|\bbut\b|\bso\b", head)]
+        if not _REMOVAL_OFFER.search(head[starts[-1]:] if starts else head):
+            out.append(s)
+    return out
+
+
+def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
+    """⭐⭐ (2026-12-04 verify) A change whose reply says it removed something, over a patch that removes or hides
+    nothing the view draws (`removes_something_drawn`), is sent back with what is still drawn and how to remove it. A
+    WORDING gate (`SOFT_GATES`): on the last attempt the build ships as it is, the claiming sentence is cut and the door
+    says what is still drawn."""
+    if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
+        return
+    claims = removal_claims(envelope)
+    if not claims or removes_something_drawn(envelope, view):
+        return
+    drawn = drawn_displays(view)
+    hidden_only = [o.get("output") for o in envelope.get("ops") or []
+                   if isinstance(o, Mapping) and o.get("op") == "remove_output"]
+    what = "; ".join(drawn[:6]) or "every line it drew before"
+    refused = _Refused(
+        "envelope:removal-unmade",
+        f"the reply says {claims[0][:160]!r}, but this patch removes nothing that is drawn"
+        + (f": it removes only the hidden output(s) {', '.join(map(str, hidden_only))}, and what read them is still "
+           "drawn" if hidden_only else "") + f". Still drawn: {what}. To remove a display, remove what DRAWS it: a "
+        "line is remove_output (or set_style hidden); its colours by state are set_color_states on it with states [] (or "
+        "set_color_rule rule none); the candles' or background's colours are set_color_states with that channel and "
+        "states []; a marker is remove_marker, a fill remove_fill, the levels set_levels with values []. Then say what "
+        "was removed; or, if nothing should be, take the claim out of `reply`.",
+        soft={"cut": claims, "note": REMOVAL_STILL_DRAWN.format(what=what)})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
 def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
     """⭐⭐ (live verify 2026-12-02, T211; #3751 review, F6) A change that calls a difference of trailing-twelve-month
     reads a single quarter's value (``door_shape_gates.ttm_quarter_claims``) is refused with the honest build as its
@@ -5740,7 +5899,9 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "reply-disowns", "no-data-build", "ttm-quarter",
                                                # (2026-12-02 live re-check, T129) a reply's bars the chart has not
                                                "reply-timeframe",
-                                               "event-as-state"))
+                                               "event-as-state",
+                                               # (2026-12-04 verify) a removal the reply claims and the patch never made
+                                               "removal-unmade"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -9212,11 +9373,65 @@ def terms_beyond_built_in(terms: Any, entry: Any) -> bool:
     return False
 
 
+#: ⭐⭐ (2026-12-04 verify, class 4: a compound ask still offered the bare built-in in all four runs after #3841) THE
+#: WORDS A REQUEST FOR THE BUILT-IN ITSELF IS ALLOWED BESIDES THE BUILT-IN'S OWN: asking, placing, its settings' numbers.
+#: Every reader above recognises a PART (a closed list of nouns, the planner's terms) and offers the built-in when it
+#: recognises none, so a part said in words none of them knows was dropped with the built-in offered in its place. The
+#: route now FAILS TOWARD BUILDING: the built-in is offered only when every word of the request is one of these, a number,
+#: or the built-in's own (its names, aliases, `what`, setting, parts and internals). One word more and the member's own
+#: build is made from the built-in's formula. A closed-form reader, as `vwap_bands_ask` is: wrong one way only, by not
+#: offering (and the member still gets the build they described).
+_COVERED_WORDS = frozenset(
+    "add adds show shows plot plots draw draws put give display displays get load apply use using want need would like "
+    "please can could you i me my mine the a an this that these it its their to of for on in at onto into over under "
+    "below above beneath lower upper bottom top separate own new pane panel window subchart sub chart charts price "
+    "candle candles overlay indicator indicators study studies default defaults standard usual normal setting settings "
+    "value values length lengths period periods bar bars day days daily week weeks weekly month months monthly with "
+    "and also too just only same here there now version tool ok okay thanks thank hi hey using use via based "
+    # (re-review of #3841, kept) WHICH AVERAGE A BUILT-IN SMOOTHS WITH is how it is computed, never a part: an average
+    # JOINED as a line is the part readers' (`part_is_own`), which hold it to what the built-in draws
+    "ma mas sma smas ema emas wma hma rma simple exponential weighted smoothed hull moving average averages x".split())
+#: What a built-in computes in words its own text does not use, by entry id (how it is computed, never a line it draws)
+BUILT_IN_WORDS: Mapping[str, str] = {
+    "builtin_historical_volatility": "log returns annualised annualized close to close percent",
+    "builtin_atr_bands": "multiple multiplier atr true range",
+}
+
+
+def _own_words_of(entry: Any) -> frozenset:
+    """Every word stem the built-in owns: its names, aliases, `what`, setting, `BUILT_IN_PARTS` and its internals."""
+    e = entry if isinstance(entry, Mapping) else {}
+    b = named_indicators.built_in(e) or {}
+    setting = named_indicators.built_in_setting(e) or {}
+    words = " ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), *(e.get("acronyms") or ()),
+                                      b.get("name"), b.get("what"), setting.get("label"),
+                                      " ".join(setting.get("values") or ()), BUILT_IN_COMPUTES.get(e.get("id"), ""),
+                                      BUILT_IN_WORDS.get(e.get("id"), ""))
+                    if x)
+    return frozenset({_part_stem(w) for w in re.findall(r"[A-Za-z]+", words)}
+                     | set(BUILT_IN_PARTS.get(e.get("id"), ())))
+
+
+def words_beyond_built_in(message: Any, entry: Any) -> List[str]:
+    """The words of the request that are neither the built-in's own nor a way of asking for it (`_COVERED_WORDS`), in
+    order: empty when the request is the built-in itself. A number is a setting's value."""
+    if not isinstance(message, str):
+        return []
+    own = _own_words_of(entry)
+    out = []
+    for w in re.findall(r"[A-Za-z][A-Za-z']*", message.lower()):
+        w = w.replace("'s", "").replace("'", "")
+        if w and w not in _COVERED_WORDS and _part_stem(w) not in own and w not in out:
+            out.append(w)
+    return out
+
+
 def asks_beyond_built_in(message: Any, entry: Any, terms: Any = ()) -> bool:
     """ONE answer to "does this request ask for more than the built-in draws?": a look it does not draw, a part joined to
-    its name, or a computation the turn's own understanding holds that the built-in does not (#3798 + class B)."""
+    its name, a computation the turn's own understanding holds that the built-in does not (#3798 + class B), or ANY word
+    that is neither the built-in's own nor a way of asking for it (class 4: fail toward building)."""
     return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)
-            or terms_beyond_built_in(terms, entry))
+            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:
@@ -10730,7 +10945,57 @@ def _refuse_a_scope_read_of_nothing(trees: List[Tuple[str, Any]]) -> None:
 
 
 #: a reply that is a word left where the sentence should be
-_PLACEHOLDER_REPLY = re.compile(r"^\W*(?:placeholder|todo|tbd|n/?a|reply|text|string|lorem ipsum\b.*)\W*$", re.IGNORECASE)
+_PLACEHOLDER_REPLY = re.compile(r"^\W*(?:placeholder|todo|tbd|n/?a|reply|text|string|lorem ipsum\b.*"
+                                r"|(?:working\s+|first\s+|rough\s+)?draft|stub|wip|work\s+in\s+progress|coming\s+soon"
+                                r"|in\s+progress|to\s+be\s+(?:done|written|filled(?:\s+in)?))\W*$", re.IGNORECASE)
+
+
+def stub_parts(envelope: Mapping[str, Any]) -> List[str]:
+    """⭐⭐ (2026-12-04 verify, T149) THE PARTS OF A DRAFT, each as the instruction that finishes it, or []. Read off the
+    patch's STRUCTURE, never its words: (1) a `create` whose PRIMARY line is a bare number while the same create
+    computes something else (a line at 100 alone is a real request; an indicator that computes a gap and draws 0 as
+    its main line is a draft); (2) a function called with no arguments that takes some (`sym()` with nothing in it)."""
+    from api.services import ast_table
+    functions = ast_table.TABLE.get("functions") or {}
+    out: List[str] = []
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping) or op.get("op") != "create":
+            continue
+        outputs = [o for o in op.get("outputs") or [] if isinstance(o, Mapping)]
+        keys = _create_keys(op)
+        primary = op.get("primary") if op.get("primary") in keys else (keys[0] if keys else None)
+        trees = dict(zip(keys, (o.get("tree") for o in outputs)))
+        computed = [k for k, t in trees.items() if _constant(t) is None]
+        if primary in trees and _constant(trees[primary]) is not None and computed:
+            label = next((_label_text(o.get("label")) for k, o in zip(keys, outputs) if k == primary), "") or primary
+            out.append(f"output {primary!r} ({label!r}) is the indicator's PRIMARY line and is the constant "
+                       f"{_constant(trees[primary]):g}, a stand-in: write the formula that computes what its label "
+                       "says, from the member's request, reading the other outputs by their keys where it uses them "
+                       f"({', '.join(computed)})")
+    for where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            spec = functions.get(node.get("name")) if node.get("type") == "call" else None
+            if spec is not None and spec.get("args") and not node.get("args"):
+                out.append(f"{where}: {node.get('name')}() is called with no arguments and takes "
+                           f"{len(spec['args'])}: write them in")
+            elif node.get("type") == "call" and node.get("name") == "sym":
+                out.append(f"{where}: a data read is a sym node, never a call: "
+                           "{\"type\":\"sym\",\"value\":\"<id from UCT DATA>\",\"args\":[{\"type\":\"series\",\"name\":\"close\"}]}")
+    return list(dict.fromkeys(out))
+
+
+def _refuse_a_stub_answer(envelope: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-04 verify, T149) A DRAFT IS NEVER THE ANSWER. "Earnings gap ups that closed above the gap day's high"
+    came back twice as a draft: a primary line left at 0 and an empty call, the reply "placeholder" then "Working
+    draft.", and both calls were spent. Refused with each part's instruction (`stub_parts`), so the one repair
+    finishes the indicator. HARD: a draft drawn on a member's chart is a wrong build."""
+    parts = stub_parts(envelope) if envelope.get("disposition") in (None, "change") else []
+    if parts:
+        raise _Refused(
+            "envelope:stub-answer",
+            "this answer is an unfinished draft, and a patch is applied exactly as it is sent: "
+            + "; ".join(f"({i + 1}) {p}" for i, p in enumerate(parts))
+            + ". Send the finished indicator, with a reply of one or two plain sentences saying what it draws.")
 
 
 def _refuse_a_placeholder_reply(envelope: Mapping[str, Any]) -> None:
@@ -10739,10 +11004,13 @@ def _refuse_a_placeholder_reply(envelope: Mapping[str, Any]) -> None:
     it claims here (the engine writes what was built); only that it IS one. An empty reply is left as it was."""
     reply = envelope.get("reply")
     if envelope.get("ops") and isinstance(reply, str) and _PLACEHOLDER_REPLY.match(reply):
+        parts = stub_parts(envelope)                   # (T149) and the draft's own parts, each with what finishes it
         raise _Refused(
             "envelope:reply-placeholder",
             f"`reply` is {reply.strip()!r}: a placeholder, not what the member is told. Write one or two plain "
-            "sentences saying what was built; and check the formulas for a number left standing in for a value.")
+            "sentences saying what was built"
+            + ("; and finish the draft: " + "; ".join(f"({i + 1}) {p}" for i, p in enumerate(parts)) if parts else
+               "; and check the formulas for a number left standing in for a value") + ".")
 
 
 def _unfilled_settings(create: Mapping[str, Any]) -> set:
@@ -11404,7 +11672,28 @@ def _running_values_as_plain(tree: Any) -> Any:
     return root
 
 
-def _check_tree(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
+def unknown_name_repair(reason: str, keys: Any = (), inputs: Any = ()) -> str:
+    """⭐⭐ (2026-12-04 verify, T149) WHAT TO WRITE INSTEAD OF A NAME NOTHING DECLARES. A tree read `gapUpRef`, a name
+    of nothing (its outputs were gapUp, gapHigh and reclaim), and the repair listed the whole vocabulary. The repair
+    now says exactly what to write: the output or setting it is closest to, spelled as declared, or the formula."""
+    m = re.search(r"'([^']+)' is not one of", reason or "")      # (the vocabulary's reason, after its own prefix)
+    if not m:
+        return reason
+    name, own = m.group(1), sorted(set(keys) | set(inputs))
+    near = difflib.get_close_matches(name, own, n=1, cutoff=0.6) if own else []
+    if near:
+        how = (f"to read the output or setting {near[0]!r}, write {{\"type\":\"series\",\"name\":\"{near[0]}\"}}, its key "
+               "exactly as declared (the door puts an output's own formula in its place); or write the formula itself")
+    elif own:
+        how = (f"this indicator's own outputs and settings are {', '.join(own[:12])}: read one by its exact key, or write "
+               "the formula itself")
+    else:
+        how = "write the formula itself from the vocabulary"
+    # (the vocabulary's own list stays after it: the names a formula may read)
+    return f"{name!r} is not a series, a function, a setting or an output of this indicator: {how}. ({reason})"
+
+
+def _check_tree(where: str, tree: Any, inputs: frozenset = frozenset(), keys: frozenset = frozenset()) -> None:
     """The concierge's own tree gates, minus evaluation (the engine probes)."""
     # ⭐ BATCH 2 -- a model's linreg / correlation / vwma / roc / mom / Keltner call is
     # checked as the tree the browser will STORE (``call_expansions``, mirrored from
@@ -11436,6 +11725,8 @@ def _check_tree(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
         # the concierge's own gate; its located text is the model's diagnostic
         # (⭐⭐ T114: a `self` outside an accum's update is told what `self` is, never only the vocabulary's list)
         said = SELF_REPAIR if exc.gate == "schema:name" and f"{_SELF!r} is not one of" in str(exc.reason) else exc.reason
+        if exc.gate == "schema:name" and said is exc.reason:   # (T149) said with this indicator's own keys
+            said = unknown_name_repair(str(exc.reason), keys, inputs)
         raise _Refused(exc.gate, f"{said} ({where})") from exc
     try:
         user_definitions.assert_canonical(tree)
@@ -12291,6 +12582,90 @@ def _reads_other_symbol(tree: Any) -> bool:
     return False
 
 
+def unrequested_renames(envelope: Mapping[str, Any], message: Any, view: Any,
+                        turns: Any = ()) -> List[Tuple[int, Any, str, str]]:
+    """``[(op index, output key, the label it had, the label the patch gave)]`` for each ``rename_output`` the member's
+    words did not ask for (the rule is `check_output_renames`'s, below). Pure."""
+    out: List[Tuple[int, Any, str, str]] = []
+    if envelope.get("disposition") != "change":
+        return out
+    ops = [o for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
+    if not any(o.get("op") == "rename_output" for o in ops):
+        return out
+    new_keys: set = set()
+    for o in ops:
+        if o.get("op") == "create":
+            new_keys.update(k for k in _create_keys(o) if k)
+        elif o.get("op") == "add_output" and isinstance(o.get("key"), str):
+            new_keys.add(o["key"])
+    d = (view or {}).get("definition") if isinstance(view, Mapping) else None
+    current = {o["key"]: _label_text(o.get("label"))
+               for o in ((d or {}).get("outputs") or [])
+               if isinstance(o, Mapping) and isinstance(o.get("key"), str)}
+    current_trees = {o["key"]: o.get("tree") for o in ((d or {}).get("outputs") or [])
+                     if isinstance(o, Mapping) and isinstance(o.get("key"), str)}
+    new_trees = {o["output"]: o.get("tree") for o in ops
+                 if o.get("op") == "set_output_tree" and isinstance(o.get("output"), str)}
+    texts = [message if isinstance(message, str) else ""] + [
+        t["text"] for t in (turns or [])
+        if isinstance(t, Mapping) and t.get("role") == "member" and isinstance(t.get("text"), str)]
+    cue_names: set = set()
+    asked: List[str] = []
+    for text in texts:
+        names, rest = conversation_preflight.naming_split(text)
+        cue_names.update(_label_text(n) for n in names)
+        asked.append(_label_text(rest))
+    one_line = len(current) <= 1
+    edited = _outputs_edited(ops)
+    raw_ops = envelope.get("ops") or []
+    for i, o in enumerate(raw_ops):
+        if not isinstance(o, Mapping) or o.get("op") != "rename_output" or o.get("output") in new_keys:
+            continue
+        label = _label_text(o.get("label"))
+        if not label or label == current.get(o.get("output")):
+            continue
+        if o.get("output") in edited and _numbers_only_relabel(current.get(o.get("output")), label):
+            continue
+        if _type_only_relabel(current.get(o.get("output")), label, current_trees.get(o.get("output")),
+                              new_trees.get(o.get("output"))):
+            continue
+        if (one_line and label in cue_names) or any(_named_after_intent(label, a) for a in asked):
+            continue
+        out.append((i, o.get("output"), current.get(o.get("output")) or "", label))
+    return out
+
+
+#: ⭐⭐ (2026-12-04 verify, a sealed run) the mend's name in `usage.mended`, and the door's line for each label it kept
+MEND_RENAME_UNREQUESTED = "rename-unrequested"
+RENAME_KEPT_NOTE = "The line keeps its name \u201c{old}\u201d: renaming it was not part of the request."
+
+
+def mend_output_renames(envelope: Any, message: Any, view: Any, turns: Any = ()) -> Tuple[Any, List[str]]:
+    """⭐⭐ (2026-12-04 verify, a sealed run) AN UNASKED RENAME IS TAKEN OUT, AND THE EDIT SHIPS. A buildable follow-up edit
+    whose patch ALSO relabelled a line was refused whole (`envelope:rename-unrequested`): nothing shipped, and two Undo
+    turns cascaded after it. The rename the member did not ask for is a part of the patch the door can take out with
+    nothing lost: the line keeps the label it has (its label in the view), the rest of the edit ships, and the door
+    says the name was kept (a reply that announced the new name is corrected by that line). ``(envelope, labels
+    kept)``; a patch whose ONLY op is such a rename is left for the gate (there is no edit to ship). Never raises."""
+    try:
+        if not isinstance(envelope, Mapping):
+            return envelope, []
+        hits = unrequested_renames(envelope, message, view, turns)
+        ops = envelope.get("ops") or []
+        if not hits or len(hits) >= len([o for o in ops if isinstance(o, Mapping)]):
+            return envelope, []
+        drop = {i for i, *_ in hits}
+        out = dict(envelope)
+        out["ops"] = [o for i, o in enumerate(ops) if i not in drop]
+        notes = [{"text": RENAME_KEPT_NOTE.format(old=old)[:ASSUMPTION_MAX_CHARS], "output": key}
+                 for _i, key, old, _new in hits if old]
+        out = _with_door_notes(out, notes) if notes else out
+        return out, [old for *_x, old, _new in hits]
+    except Exception:                              # noqa: BLE001 -- the gate decides, as before
+        logger.exception("[converse] the rename mend failed")
+        return envelope, []
+
+
 def check_output_renames(envelope: Mapping[str, Any], message: Any, view: Any,
                          turns: Any = ()) -> None:
     """⭐ 2026-11-02 -- OPEN-FINDINGS-2026-10 §3. A LINE IS RENAMED ONLY IN THE MEMBER'S
@@ -12309,8 +12684,9 @@ def check_output_renames(envelope: Mapping[str, Any], message: Any, view: Any,
         follows the indicator's name anyway (``readback.outputNamer``). A fragment of
         it ("Momentum" out of "Momentum Pulse") never passes.
 
-    Refused like any envelope gate (never stripped -- ``check_envelope`` does not
-    edit a patch), so the model gets its ONE bounded repair with the reason.
+    ⭐⭐ 2026-12-04: the door first TAKES SUCH A RENAME OUT (`mend_output_renames`: the line keeps
+    its label, the edit ships, the door says so), so this gate holds only a patch that is nothing
+    but an unasked rename. ``check_envelope`` itself still never edits a patch.
     Passes: a rename of a line this same patch creates or adds (it has no name the
     member could have chosen yet), and a "rename" to the label it already has.
 
@@ -12322,56 +12698,15 @@ def check_output_renames(envelope: Mapping[str, Any], message: Any, view: Any,
     updated, on a line whose maths this same patch changes. It passes
     (``_numbers_only_relabel``). A label whose WORDS change is still refused, and so is a
     number-only relabel of a line this patch does not touch."""
-    if envelope.get("disposition") != "change":
+    hits = unrequested_renames(envelope, message, view, turns)
+    if not hits:
         return
-    ops = [o for o in (envelope.get("ops") or []) if isinstance(o, Mapping)]
-    if not any(o.get("op") == "rename_output" for o in ops):
-        return
-    new_keys: set = set()
-    for o in ops:
-        if o.get("op") == "create":
-            new_keys.update(k for k in _create_keys(o) if k)
-        elif o.get("op") == "add_output" and isinstance(o.get("key"), str):
-            new_keys.add(o["key"])
-    d = (view or {}).get("definition") if isinstance(view, Mapping) else None
-    current = {o["key"]: _label_text(o.get("label"))
-               for o in ((d or {}).get("outputs") or [])
-               if isinstance(o, Mapping) and isinstance(o.get("key"), str)}
-    current_trees = {o["key"]: o.get("tree") for o in ((d or {}).get("outputs") or [])
-                     if isinstance(o, Mapping) and isinstance(o.get("key"), str)}
-    # the tree each line is given by THIS patch (a replaced tree only: a number set on a slot keeps the function)
-    new_trees = {o["output"]: o.get("tree") for o in ops
-                 if o.get("op") == "set_output_tree" and isinstance(o.get("output"), str)}
-    texts = [message if isinstance(message, str) else ""] + [
-        t["text"] for t in (turns or [])
-        if isinstance(t, Mapping) and t.get("role") == "member" and isinstance(t.get("text"), str)]
-    cue_names: set = set()
-    asked: List[str] = []
-    for text in texts:
-        names, rest = conversation_preflight.naming_split(text)
-        cue_names.update(_label_text(n) for n in names)
-        asked.append(_label_text(rest))
-    one_line = len(current) <= 1
-    edited = _outputs_edited(ops)
-    for i, o in enumerate(ops):
-        if o.get("op") != "rename_output" or o.get("output") in new_keys:
-            continue
-        label = _label_text(o.get("label"))
-        if not label or label == current.get(o.get("output")):
-            continue
-        if o.get("output") in edited and _numbers_only_relabel(current.get(o.get("output")), label):
-            continue
-        # (F085) a label that only follows the type this same patch gives the line ("HMA 21" -> "ALMA 21")
-        if _type_only_relabel(current.get(o.get("output")), label, current_trees.get(o.get("output")),
-                              new_trees.get(o.get("output"))):
-            continue
-        if (one_line and label in cue_names) or any(_named_after_intent(label, a) for a in asked):
-            continue
-        raise _Refused(
-            "envelope:rename-unrequested",
-            f"ops[{i}] rename_output {o.get('output')!r} -> {o.get('label')!r}: the member did "
-            "not give this line a name this turn. Drop the rename_output and leave the "
-            "line's label as it is; the indicator's own name is rename_definition.")
+    i, key, _old, _new = hits[0]
+    raise _Refused(
+        "envelope:rename-unrequested",
+        f"ops[{i}] rename_output {key!r} -> {(envelope.get('ops') or [])[i].get('label')!r}: the member did "
+        "not give this line a name this turn. Drop the rename_output and leave the "
+        "line's label as it is; the indicator's own name is rename_definition.")
 
 
 def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, Any]:
@@ -12388,6 +12723,7 @@ def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, 
     _refuse_a_reading_compared_with_itself(_trees_of(envelope))
     _refuse_a_scope_read_of_nothing(_trees_of(envelope))
     _refuse_a_placeholder_reply(envelope)
+    _refuse_a_stub_answer(envelope)                       # a draft is never the answer (T149)
     _refuse_a_bare_fill_in_setting(envelope)
     _refuse_a_reply_silent_on_a_figure_only_the_member_has(envelope)
     _refuse_scalars(_trees_of(envelope))
@@ -12414,8 +12750,9 @@ def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, 
     if clash:
         raise _Refused("input:name", f"input key(s) {', '.join(clash)} shadow a formula name",
                        member=f"a setting may not be named {', '.join(clash)}")
+    keys = frozenset(_authored_trees(envelope, view))
     for where, tree in _trees_of(envelope):
-        _check_tree(where, tree, inputs)
+        _check_tree(where, tree, inputs, keys)
     _refuse_edits_inside_linked(envelope, view)
     _check_references(envelope, view)
     # ⭐ PHASE 5 -- THE FAN-OUT BOUND, over the whole turn (the browser gate holds
@@ -15428,7 +15765,18 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_adjustable_claims(envelope, view)            # a number called adjustable is a setting (hidden set)
             if picture:
                 check_picture_numbers(envelope, message)       # a number from the picture is said (G1)
+            # ⭐⭐ (2026-12-04 verify) an unasked rename is taken out and the edit ships (`mend_output_renames`); the
+            # gate after it holds only a patch that was nothing but such a rename
+            envelope, renames_kept = mend_output_renames(envelope, message, view, turns)
+            if renames_kept:
+                logger.info("[converse] mended %s on attempt=%d", MEND_RENAME_UNREQUESTED, attempts)
+                trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_RENAME_UNREQUESTED) if x)
             check_output_renames(envelope, message, view, turns)
+            removal_softened: List[str] = []                    # a removal the reply claims is one the patch makes
+            envelope = fail_soft(envelope, check_removal_claims, view,      # (a WORDING gate: the last attempt ships
+                                 final=final, softened=removal_softened)    # with the door's still-drawn line)
+            if removal_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart, view)       # an assumption's timeframe is one the tree reads (T198)

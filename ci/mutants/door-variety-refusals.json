@@ -123,8 +123,8 @@
       "id": "VR-14",
       "mutant": "a compound ask goes to the built-in again (class 4)",
       "file": "api/services/definition_conversation.py",
-      "from": "    return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry))",
-      "to": "    return (customises_beyond_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry))",
+      "from": "    return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))",
+      "to": "    return (customises_beyond_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_built_in_name_with_parts",
       "expectRed": "test_THE_FINDING_a_built_in_name_with_parts"
     },
@@ -141,8 +141,8 @@
       "id": "VR-16",
       "mutant": "the per-entry parts list is never read (exit warnings' markers, %B's levels)",
       "file": "api/services/definition_conversation.py",
-      "from": " | set(BUILT_IN_PARTS.get(e.get(\"id\"), ()))",
-      "to": "",
+      "from": "    return seq, set(seq) | set(BUILT_IN_PARTS.get(e.get(\"id\"), ()))",
+      "to": "    return seq, set(seq)",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name",
       "expectRed": "test_CONTROL_the_bare_name"
     },
