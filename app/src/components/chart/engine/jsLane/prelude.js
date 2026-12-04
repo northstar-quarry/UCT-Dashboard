@@ -211,7 +211,7 @@ var __ta = {
     return c0 === null || c1 === null || c1 === 0 ? null : (c0 / c1 - 1) * 100;
   }
 };
-// the New York session of bar j (set by each run: `__session`), for a helper that splits periods
+// the New York session of bar j (set by each run: __session), for a helper that splits periods
 var __sessionAt = null;
 // a period's key from a session's day ("2026-11-27"): the week is the one starting on its Monday
 var __PERIOD_KEYS = {
