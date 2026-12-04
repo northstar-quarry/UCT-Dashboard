@@ -42,7 +42,7 @@ import { setFlipProbe } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 
@@ -532,10 +532,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // (barsCurrentFor: the same rule as the decision, the newest rows covering the view included)
         let need = 0
         try { const n = viewNeed(member, r.tf); need = baseBarsFor(String(r.tf), n) === n ? n : 0 } catch { need = 0 }
-        proved = !!now && barsCurrentFor(now, r.bars, need)
+        // ⚡ (2026-12-04) a TAIL flip (doubleBuffer barsCurrentButTail): proved current but the developing bar
+        proved = !!now && (barsCurrentFor(now, r.bars, need) ? true : (p.d.tail && barsCurrentButTail(now, r.bars, need) ? 'tail' : false))
       } catch { proved = false }
     }
-    if (proved) handles[f].showsCurrent = true
+    if (proved) handles[f].showsCurrent = proved
     try { handles[f].flip('visible') } finally { handles[f].showsCurrent = false }
     if (!p) return
     pendingRef.current = null
