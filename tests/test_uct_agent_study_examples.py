@@ -370,7 +370,7 @@ def test_e3_most_similar_sessions_and_what_followed(world, monkeypatch):
     assert _node(out, "n1")["counts"]["ref"] == "2026-11-24"           # breadth's own today (one session behind)
     # the forward columns: SPY 20 sessions and one month after each analog; past the last close = too recent
     cal, close = _closes()
-    assert t["n1"].keys() == ["date", "distance", "entry", "close.20s", "close.1m"]
+    assert t["n1"].keys() == ["date", "distance", *BREADTH, "entry", "close.20s", "close.1m"]   # profile: the default
     for r in rows:
         for key, h in (("close.20s", {"sessions": 20}), ("close.1m", {"months": 1})):
             v = _ret(cal, close, r["date"], **h)

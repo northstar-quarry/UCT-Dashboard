@@ -107,10 +107,33 @@ def test_profile_shows_each_sessions_readings_and_the_references(world):
     line = next(x for x in ans["research"]["criteria"] if x.startswith(f"On {fmt_date(ref)}: "))
     for f in BREADTH:
         assert f"{LABELS[f]} {D.fmt(by[f][ref], D.fmt_kind(t.column(f)))}" in line
-    # without profile: no reading columns and no reference line
-    _norm, res2, ans2 = _run(analog_plan(), turn="t-np")
+    # profile turned OFF explicitly: no reading columns and no reference line
+    _norm, res2, ans2 = _run(analog_plan({"profile": False}), turn="t-np")
     assert res2["tables"]["n1"].column("pct_above_50sma") is None
     assert not any(x.startswith("On ") for x in ans2["research"]["criteria"])
+
+
+def test_profile_is_the_default_for_a_searched_analog_study(world):
+    """Owner 2026-12-04 (Q1): showing why a session matched is the point, so a plan that says nothing gets the profile."""
+    _norm, res, ans = _run(analog_plan(), turn="t-default")
+    t = res["tables"]["n1"]
+    assert [c["key"] for c in t.columns][:2 + len(BREADTH)] == ["date", "distance", *BREADTH]
+    ref = res["nodes"][0]["counts"]["ref"]
+    assert any(x.startswith(f"On {fmt_date(ref)}: ") for x in ans["research"]["criteria"])
+    assert t.meta["analogs"]["reference"]
+
+
+def test_the_held_preset_gets_no_default_profile(monkeypatch):
+    """The default never reaches the held preset (it holds dates only): no readings, no reference line."""
+    from api.services.uct_agent.study.datasets import analogs as AN
+    from api.services.uct_agent.study.ops import Result, Table
+    from api.services.uct_agent.study.ops import similar as SIM
+    held = Table(type="table", columns=[{"key": "date", "type": "date"}, {"key": "distance", "type": "number"}],
+                 rows=[{"date": "2020-03-16", "distance": 0.5}], ordered=True, meta={"ref": "2026-11-24"})
+    monkeypatch.setattr(AN, "held_table", lambda n: Result(held, counts={"ref": "2026-11-24"}, notes=[]))
+    res = SIM._similar({}, {"preset": "analogs.breadth"}, {})
+    assert res.table.keys() == ["date", "distance"]
+    assert "reference" not in res.table.meta["analogs"] and res.table.meta["analogs"]["preset"] is True
 
 
 def test_profile_is_refused_with_the_held_preset():

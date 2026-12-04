@@ -183,7 +183,8 @@ def _check_op(m):
     # forward columns over S2b's forward: 5 sessions after each analog, on closes 100 + i
     one = _feat({"x": x}, cal)
     res = _run({"a": one, "fwd": _close(cal)}, {"min_gap": "3S", "top_n": 3, "horizons": [{"sessions": 5}]}, m)
-    assert res.table.keys() == ["date", "distance", "entry", "close.5s"]
+    # (the profile readings are the default since 2026-12-04: the measure "x" sits after distance)
+    assert res.table.keys() == ["date", "distance", "x", "entry", "close.5s"]
     got = {r["date"]: r["close.5s"] for r in res.table.rows}
     assert got[cal[26]] is None                                          # 26 + 5 is past the last stored close
     assert got[cal[23]] == pytest.approx(((100 + 28) / (100 + 23) - 1) * 100)
@@ -289,7 +290,7 @@ def test_end_to_end_breadth_today_with_what_followed(world):
     n = res["nodes"][0]
     assert n["status"] == "ok", n
     t = res["tables"]["n1"]
-    assert t.keys() == ["date", "distance", "entry", "close.20s", "close.1m"]
+    assert t.keys() == ["date", "distance", *BREADTH, "entry", "close.20s", "close.1m"]   # profile: the default
     assert len(t.rows) == 5 and [r["distance"] for r in t.rows] == sorted(r["distance"] for r in t.rows)
     assert n["counts"]["ref"] == "2026-11-24"            # breadth's own today (one session behind)
     dates = [r["date"] for r in t.rows]
