@@ -536,21 +536,61 @@ def expansions_written(tree: Any, declared: Callable[[str], bool] = lambda _n: F
     return counts
 
 
+#: ⭐⭐ (2026-12-03, review of #3851) what a member calls each offered function: the refusal names THESE, never a
+#: signature ("sarDirection(step, maxStep)") the member never wrote. Every expansion name has one
+#: (`tests/test_door_frontier_routing_gates.py`).
+MEMBER_NAMES: Dict[str, str] = {
+    "roc": "rate of change", "mom": "momentum", "dpo": "detrended price oscillator", "vwma": "volume-weighted average",
+    "linreg": "linear regression", "correlation": "correlation",
+    "kcMiddle": "Keltner Channel middle", "kcUpper": "Keltner Channel upper band", "kcLower": "Keltner Channel lower band",
+    "bbMiddle": "Bollinger middle band", "bbUpper": "Bollinger upper band", "bbLower": "Bollinger lower band",
+    "supertrend": "SuperTrend", "supertrendDirection": "SuperTrend direction",
+    "sar": "Parabolic SAR", "sarDirection": "Parabolic SAR direction",
+    "fisher": "Fisher Transform", "laguerre": "Laguerre filter", "laguerreRsi": "Laguerre RSI",
+}
+
+
+def _uses(counts: Dict[str, int], name_of: Callable[[str], str]) -> str:
+    named = sorted(counts, key=lambda k: (-counts[k], k))
+    said = [name_of(k) + (f" {counts[k]} times" if counts[k] > 1 else "") for k in named[:3]]
+    return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
+
+
 def size_refusal_words(tree: Any, declared: Callable[[str], bool] = lambda _n: False) -> str:
     """⭐⭐ (2026-12-03, frontier F002 / F009) THE MEMBER'S CLAUSE FOR A FORMULA THAT IS TOO LARGE ONCE WRITTEN OUT, naming
-    the functions that made it so. ``TOO_LARGE`` is the browser's own sentence (pinned by the parity test) and lists
-    only the first functions offered: a Parabolic SAR flip (``sarDirection`` read now and a bar ago) or a Fisher cross
-    (``fisher`` read now and a bar ago) was told it nested "linreg, correlation, vwma, roc, mom, the Keltner bands or
-    supertrend", none of which it held. Said from the tree: which function, how many times."""
+    the functions that made it so, in the member's words (`MEMBER_NAMES`). ``TOO_LARGE`` is the browser's own sentence
+    (pinned by the parity test) and lists only the first functions offered: a Parabolic SAR flip (its direction read
+    now and a bar ago) or a Fisher cross (the line read now and a bar ago) was told it nested "linreg, correlation,
+    vwma, roc, mom, the Keltner bands or supertrend", none of which it held."""
     counts = expansions_written(tree, declared)
     if not counts:
         return (f"once its functions are written out in full, this formula would come to more than "
                 f"{MAX_EXPANDED_NODES} terms, more than one chart formula may hold")
-    named = sorted(counts, key=lambda k: (-counts[k], k))
-    said = [f"{CALL_EXPANSIONS[k][2]}" + (f" {counts[k]} times" if counts[k] > 1 else "") for k in named[:3]]
-    listing = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
-    return (f"this formula uses {listing}, and each use is written out in full, so "
-            f"it would come to more than {MAX_EXPANDED_NODES} terms, more than one chart formula may hold")
+    listing = _uses(counts, lambda k: MEMBER_NAMES.get(k, k))
+    return (f"this formula uses the {listing}, and each use is written out in full, so it would come to more than "
+            f"{MAX_EXPANDED_NODES} terms, more than one chart formula may hold")
+
+
+def size_diagnostic(tree: Any, declared: Callable[[str], bool] = lambda _n: False) -> str:
+    """The diagnostic (the model's, the log's) for the same refusal: which offered calls, how many times, and how large
+    each is written out. Never "nest fewer of them": a flip that reads one running calculation now and a bar ago
+    nests nothing."""
+    counts = expansions_written(tree, declared)
+    sizes: Dict[str, int] = {}
+    for k in counts:
+        stack, found = [tree], None
+        while stack and found is None:
+            n = stack.pop()
+            if isinstance(n, Mapping):
+                if n.get("type") == "call" and n.get("name") == k:
+                    found = n
+                stack.extend(a for a in (n.get("args") or []) if isinstance(a, Mapping))
+        out = expand_call(found) if found is not None else None
+        sizes[k] = expanded_size(out) if out is not None else 0
+    listing = _uses(counts, lambda k: f"{k} (about {sizes.get(k, 0)} terms each)") if counts else "its offered calls"
+    return (f"written out in full this formula comes to more than {MAX_EXPANDED_NODES} terms: it uses {listing}. "
+            "Each use of an offered running calculation is written out in full, so reading one now and a bar ago "
+            "counts it twice")
 
 
 def _scan(tree: Any, declared: Callable[[str], bool]) -> Tuple[bool, int]:

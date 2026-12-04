@@ -1,19 +1,22 @@
-"""THE DOOR'S OWN ROUTING AND GATES, AS THE FRONTIER SET FOUND THEM (2026-12-03).
+"""THE DOOR'S OWN ROUTING AND GATES, AS THE FRONTIER SET FOUND THEM (2026-12-03; review of #3851).
 
 Each class below is a door-side failure on a request the door could build, found by the frontier evaluation set. The
-item ids are examples of the class; nothing here special-cases a test item.
+item ids are examples of the class; nothing here special-cases a test item, and every request below is paraphrased.
 
-  A. A study the formula language cannot write out (a Parabolic SAR flip read now and a bar ago, a Fisher cross under
-     its trigger) was refused `resolve:expansion` and the member was told "a length it cannot use". The refusal now
-     says what happened, and the turn is handed to the script lanes as other formula-lane dead ends are.
-  B. Gates refusing the door's own reasonable output: a checked library formula read on another timeframe (`tf(M, ...)`)
-     is still that checked formula; a whole indicator under `set_calculation_timeframe M` may say "monthly"; a line's
-     label that only follows the type the member asked for (HMA -> ALMA) is not an unrequested rename; and the door's
-     own note is held to the schema's length.
+  A. A formula too large once its offered functions are written out (a Parabolic SAR flip reads its direction now and a
+     bar ago; a Fisher cross reads the line three times) was refused `resolve:expansion` and the member was told "a
+     length it cannot use". It is now its own gate (`resolve:expansion-size`), said in the member's words, ended after
+     the first refusal, and handed to the script lanes when the turn has room. Every other expansion refusal keeps its
+     old answer and its repair.
+  B. Gates refusing the door's own reasonable output: a checked library formula read on a timeframe the member ASKED
+     for is still that checked formula (and is said to be read there); a whole indicator under a calculation timeframe
+     may say so, and only that timeframe; a label that only follows the type the member asked for is not an
+     unrequested rename; the door's own note fits the schema, cut at a real sentence end.
   C. A follow-up on a saved library indicator was too large to send: the view the assistant reads is made smaller, in
-     the browser's own order, before the turn is refused for size.
-  D. The other placement is a second indicator, and the door writes it (on the script lane, as one of its own) instead
-     of telling the member to ask again.
+     the browser's own order; the assistant is told what was left out, and a gate keeps it from editing that blind.
+  D. The other placement is a second indicator, and the door writes it (on the script lane, as one of its own), after
+     an `unsupported` answer or beside a `change`; its repair is written from its own request; where it cannot be
+     written, the member is told how to add it.
 
 Every finding has a control that must stay as it was. No paid calls: the model is the scripted stub of
 ``test_p2_truth_server`` and the script lanes are stubbed.
@@ -55,50 +58,75 @@ def back(n, node):
 
 CHART = {"sym": "AAPL", "tf": "D"}
 SAR_DIR = call("sarDirection", num(0.02), num(0.2))
-#: "mark each flip" of a Parabolic SAR: the direction is up now and was not up a bar ago
+#: a marker where the SAR turns up: its direction is up now and was not up a bar ago
 SAR_FLIP = op("&&", op("==", SAR_DIR, num(1)), op("!", op("==", back(1, SAR_DIR), num(1))))
 FISHER = call("fisher", num(10))
-#: "fisher crosses below its trigger while above 1.5"
+#: the Fisher line falling under its one-bar trigger while high
 FISHER_CROSS = op("&&", op("<", FISHER, back(1, FISHER)), op(">", FISHER, num(1.5)))
 
 
 # ═══ A. a formula too large once written out ═════════════════════════════════════════════════════════════════════════
 
-@pytest.mark.parametrize("tree, said", [(SAR_FLIP, "sarDirection(step, maxStep) 2 times"),
-                                        (FISHER_CROSS, "fisher(length) 3 times")])
-def test_A_THE_FINDING_a_formula_too_large_once_written_out_says_so_and_names_its_functions(tree, said):
+@pytest.mark.parametrize("tree, said", [(SAR_FLIP, "the Parabolic SAR direction 2 times"),
+                                        (FISHER_CROSS, "the Fisher Transform 3 times")])
+def test_A_THE_FINDING_a_formula_too_large_once_written_out_is_its_own_gate_in_the_members_words(tree, said):
     with pytest.raises(dconv._Refused) as exc:
         dconv._check_tree("ops[0].outputs[1].tree", tree)
-    assert exc.value.gate == "resolve:expansion"
+    assert exc.value.gate == dconv.EXPANSION_SIZE_GATE == "resolve:expansion-size"
     reason = exc.value.reason
-    assert "length it cannot use" not in reason and "whole number" not in reason
-    assert said in reason and f"more than {ce.MAX_EXPANDED_NODES} terms" in reason
-    # (never the browser's list of functions this formula does not hold)
+    assert "length it cannot use" not in reason and said in reason and "more than 1000 terms" in reason
+    assert "(step, maxStep)" not in reason and "(length)" not in reason     # names, never signatures
     assert "linreg" not in reason and "Keltner" not in reason
-    # and the model's repair turn still reads the located diagnostic
-    assert "ops[0].outputs[1].tree" in exc.value.detail
+    # the diagnostic says how large each use is, and never "nest fewer" of a flip that nests nothing
+    assert "ops[0].outputs[1].tree" in exc.value.detail and "nest fewer" not in exc.value.detail
+    assert "terms each" in exc.value.detail
 
 
-def test_A_CONTROL_a_length_problem_is_still_said_as_one():
+@pytest.mark.parametrize("tree, words", [
+    (call("linreg", S("close"), S("close")), "linreg needs a whole-number length"),          # a length not a literal
+    (call("roc", S("close")), "roc takes 2 arguments"),                                      # an argument count
+    (call("sar", num(0.01), num(0.1)), "the chart's Parabolic SAR indicator runs from the first bar"),   # a slow SAR
+    (call("laguerre", S("close"), num(0.99)), "needs a gamma"),                              # a Laguerre gamma
+])
+def test_A_CONTROL_every_other_expansion_refusal_keeps_its_gate_and_its_sentence(tree, words):
     with pytest.raises(dconv._Refused) as exc:
-        dconv._check_tree("probe", call("linreg", S("close"), S("close")))
+        dconv._check_tree("probe", tree)
     assert exc.value.gate == "resolve:expansion"
-    assert "linreg needs a whole-number length" in exc.value.reason
+    assert exc.value.reason.startswith("a formula function was given a length it cannot use") and words in exc.value.reason
 
 
 def test_A_CONTROL_one_sar_direction_is_within_the_cap():
     dconv._check_tree("probe", op("==", SAR_DIR, num(1)))
 
 
-def test_A_the_size_words_name_each_function_by_its_signature():
-    words = ce.size_refusal_words(SAR_FLIP)
-    assert words.startswith("this formula uses sarDirection(step, maxStep) 2 times")
-    assert "more than one chart formula may hold" in ce.size_refusal_words(S("close"))   # (no function: still said)
+def test_A_every_offered_function_has_a_members_name():
+    assert set(ce.CALL_EXPANSIONS) == set(ce.MEMBER_NAMES)
+    assert ce.size_refusal_words(SAR_FLIP).startswith("this formula uses the Parabolic SAR direction 2 times")
+    assert "more than one chart formula may hold" in ce.size_refusal_words(S("close"))
 
 
-def _route(monkeypatch, order, formula_result, js_result, view_=None, words="kama minus 2 atr trailing stop that only ratchets up"):
+def test_A_THE_FINDING_the_first_size_refusal_ends_the_formula_turn_with_no_repair(conv, model):
+    flip = env(0, [{"op": "create", "name": "SAR flips", "placement": "price",
+                    "outputs": [{"key": "up", "label": "Turns up", "tree": SAR_FLIP}]}], disposition="change",
+               reply="Built.")
+    client = model([emits(flip), emits(copy.deepcopy(flip))])
+    got = conv.converse("dots that trail price and switch sides, a marker on each switch", user_id="u1", view=empty_view(0),
+                        chart=CHART)
+    assert got["gate"] == "resolve:expansion-size" and len(client.calls) == 1
+
+
+def test_A_CONTROL_a_length_refusal_still_gets_its_repair(conv, model):
+    bad = env(0, [{"op": "create", "name": "x", "outputs": [{"key": "v", "tree": call("linreg", S("close"), num(1))}]}],
+              disposition="change", reply="Built.")
+    client = model([emits(bad), emits(copy.deepcopy(bad))])
+    got = conv.converse("a one bar regression", user_id="u1", view=empty_view(0), chart=CHART)
+    assert got["gate"] == "resolve:expansion" and len(client.calls) == 2
+
+
+def _route(monkeypatch, order, formula_result, js_result, room=True):
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: True)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
+    monkeypatch.setattr(dconv, "another_call_fits", lambda: room)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append(("pine", a[0] if a else None))
                         or {"ok": False, "gate": "script:x"})
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append(("js", a[0] if a else None)) or dict(js_result))
@@ -106,28 +134,37 @@ def _route(monkeypatch, order, formula_result, js_result, view_=None, words="kam
     def formula():
         order.append(("formula", None))
         return dict(formula_result)
-    return dconv._with_script_lane(formula, words, user_id="u1", view=view_ or empty_view(0), authoring=None,
-                                   snippets=None, chart=CHART, cap_usd=1.0, calls=[], trace={}, admin=True,
-                                   accepts=["script", "js"], script_refusal=None, cancelled=None)
+    return dconv._with_script_lane(formula, "kama minus 2 atr trailing stop that only ratchets up", user_id="u1",
+                                   view=empty_view(0), authoring=None, snippets=None, chart=CHART, cap_usd=1.0,
+                                   calls=[], trace={}, admin=True, accepts=["script", "js"], script_refusal=None,
+                                   cancelled=None)
 
 
-def test_A_THE_FINDING_an_expansion_refusal_is_handed_to_the_script_lanes(monkeypatch):
+def test_A_THE_FINDING_a_size_refusal_is_handed_to_the_script_lanes(monkeypatch):
     order = []
-    refused = {"ok": False, "gate": "resolve:expansion", "reason": "too large"}
-    built = {"ok": True, "turn": "js", "disposition": "change", "reply": "A Parabolic SAR with its flips."}
+    refused = {"ok": False, "gate": dconv.EXPANSION_SIZE_GATE, "reason": "too large"}
+    built = {"ok": True, "turn": "js", "disposition": "change", "reply": "A Parabolic SAR with its turns marked."}
     assert _route(monkeypatch, order, refused, built) == built
     assert [o[0] for o in order] == ["formula", "js"]
-    assert dconv.EXPANSION_GATE == "resolve:expansion" and dconv.EXPANSION_GATE in dconv.SCRIPT_LANE_GATES
+    assert dconv.EXPANSION_SIZE_GATE in dconv.SCRIPT_LANE_GATES and dconv.EXPANSION_SIZE_GATE in dconv._TERMINAL_GATES
 
 
-def test_A_CONTROL_a_checked_formula_refusal_is_not_handed_on(monkeypatch):
+@pytest.mark.parametrize("gate", ["resolve:expansion", "named:formula"])
+def test_A_CONTROL_another_refusal_is_not_handed_on(monkeypatch, gate):
     order = []
-    refused = {"ok": False, "gate": "named:formula", "reason": "not the checked formula"}
+    refused = {"ok": False, "gate": gate, "reason": "no"}
     assert _route(monkeypatch, order, refused, {"ok": True}) == refused
     assert [o[0] for o in order] == ["formula"]
 
 
-# ═══ B1. a checked formula read on another timeframe ═════════════════════════════════════════════════════════════════
+def test_A_CONTROL_with_no_room_in_the_turn_a_size_refusal_stands(monkeypatch):
+    order = []
+    refused = {"ok": False, "gate": dconv.EXPANSION_SIZE_GATE, "reason": "too large"}
+    assert _route(monkeypatch, order, refused, {"ok": True}, room=False) == refused
+    assert [o[0] for o in order] == ["formula"]
+
+
+# ═══ B1. a checked formula read on a timeframe the member asked for ══════════════════════════════════════════════════
 
 COPPOCK = named_indicators.entry("coppock_curve")
 COPPOCK_TREE = copy.deepcopy(COPPOCK["outputs"][0]["tree"])
@@ -140,35 +177,59 @@ def _create(tree, *extra_ops, assumptions=()):
                disposition="change", reply="Built.", assumptions=list(assumptions))
 
 
-def _named_problem(envelope):
-    try:
-        dconv.check_named(envelope, EMPTY, [COPPOCK])
-    except dconv._Refused as exc:
-        return exc.detail
+def _named_problem(envelope, words="", view_=EMPTY):
+    with dconv.timeframes_in_words(words):
+        try:
+            dconv.check_named(envelope, view_, [COPPOCK])
+        except dconv._Refused as exc:
+            return exc.detail
     return None
 
 
-def test_B1_THE_FINDING_a_checked_formula_on_the_monthly_timeframe_is_the_checked_formula():
-    monthly = {"type": "tf", "value": "M", "args": [copy.deepcopy(COPPOCK_TREE)]}
-    assert _named_problem(_create(monthly)) is None
-    # and the door says it was built to the checked formula
-    (note,) = dconv.named_notes(_create(monthly), EMPTY, [COPPOCK])
-    assert note["text"].startswith("Built to UCT's checked formula for Coppock Curve")
+def _monthly(code="M"):
+    return {"type": "tf", "value": code, "args": [copy.deepcopy(COPPOCK_TREE)]}
+
+
+def test_B1_THE_FINDING_the_checked_formula_on_a_timeframe_the_words_name_is_the_checked_formula():
+    words = "the original coppock, computed on month bars, drawn on this chart"
+    assert dconv.words_timeframes(words) == frozenset({"M"})
+    assert _named_problem(_create(_monthly()), words) is None
+    with dconv.timeframes_in_words(words):
+        (note,) = dconv.named_notes(_create(_monthly()), EMPTY, [COPPOCK])
+    assert note["text"].startswith("Read on monthly bars. Built to UCT's checked formula for Coppock Curve")
+
+
+def test_B1_THE_FINDING_or_on_the_whole_indicators_calculation_timeframe():
+    calc = {"op": "set_calculation_timeframe", "timeframe": "M"}
+    assert _named_problem(_create(_monthly(), calc), "coppock curve") is None
+    on_monthly = {**EMPTY, "requests": {**EMPTY["requests"], "calculationTimeframe": "M"}}
+    assert _named_problem(_create(_monthly()), "coppock curve", on_monthly) is None
+
+
+def test_B1_CONTROL_an_unasked_timeframe_read_of_the_checked_formula_is_refused():
+    # a daily chart, nothing said about weeks: a weekly read is another line
+    assert _named_problem(_create(_monthly("W")), "coppock curve") is not None
+    # the words name months, the line reads weeks
+    assert _named_problem(_create(_monthly("W")), "coppock on month bars") is not None
+    with dconv.timeframes_in_words("coppock curve"):
+        assert dconv.named_notes(_create(_monthly("W")), EMPTY, [COPPOCK]) == []
 
 
 def test_B1_CONTROL_the_checked_formula_inside_something_else_is_still_refused():
-    assert "holds it inside" in (_named_problem(_create(call("ema", copy.deepcopy(COPPOCK_TREE), num(3)))) or "")
+    words = "coppock on month bars"
+    assert "holds it inside" in (_named_problem(_create(call("ema", copy.deepcopy(COPPOCK_TREE), num(3))), words) or "")
     # (one argument around it is not a timeframe read either: the negative of the line is not the line)
-    assert "holds it inside" in (_named_problem(_create(op("u-", copy.deepcopy(COPPOCK_TREE)))) or "")
+    assert "holds it inside" in (_named_problem(_create(op("u-", copy.deepcopy(COPPOCK_TREE))), words) or "")
 
 
 def test_B1_CONTROL_a_timeframe_read_inside_the_formula_is_another_formula():
     inner = copy.deepcopy(COPPOCK_TREE)
     inner["args"][0]["args"][0]["args"][0] = {"type": "tf", "value": "M", "args": [S("close")]}
-    assert _named_problem(_create(inner)) is not None
+    assert _named_problem(_create(inner), "coppock on month bars") is not None
 
 
 MONTHLY_SAID = {"text": "The whole indicator is calculated on monthly bars and drawn on this weekly chart."}
+DAILY_SAID = {"text": "Each value is calculated on daily bars."}
 
 
 def _claim_problem(envelope, chart, view_=None):
@@ -182,7 +243,6 @@ def _claim_problem(envelope, chart, view_=None):
 def test_B1_THE_FINDING_a_whole_indicator_on_monthly_bars_may_say_monthly():
     calc = {"op": "set_calculation_timeframe", "timeframe": "M"}
     assert _claim_problem(_create(COPPOCK_TREE, calc, assumptions=[MONTHLY_SAID]), {"sym": "XLE", "tf": "W"}) is None
-    # an indicator already calculated on monthly bars (the view says so) may say it too
     on_monthly = {**EMPTY, "requests": {**EMPTY["requests"], "calculationTimeframe": "M"}}
     assert _claim_problem(_create(COPPOCK_TREE, assumptions=[MONTHLY_SAID]), {"sym": "XLE", "tf": "W"}, on_monthly) is None
 
@@ -194,9 +254,14 @@ def test_B1_CONTROL_monthly_said_of_a_formula_on_the_charts_bars_is_still_refuse
     on_monthly = {**EMPTY, "requests": {**EMPTY["requests"], "calculationTimeframe": "M"}}
     assert _claim_problem(_create(COPPOCK_TREE, back_to_chart, assumptions=[MONTHLY_SAID]), weekly,
                           on_monthly) == "envelope:timeframe-claim"
+
+
+def test_B1_7_under_a_calculation_timeframe_the_charts_own_timeframe_no_longer_holds_a_claim():
     weekly_calc = {"op": "set_calculation_timeframe", "timeframe": "W"}
-    assert _claim_problem(_create(COPPOCK_TREE, weekly_calc, assumptions=[MONTHLY_SAID]),
+    assert _claim_problem(_create(COPPOCK_TREE, weekly_calc, assumptions=[DAILY_SAID]),
                           {"sym": "XLE", "tf": "D"}) == "envelope:timeframe-claim"
+    # control: with no calculation timeframe, a daily chart may say daily
+    assert _claim_problem(_create(COPPOCK_TREE, assumptions=[DAILY_SAID]), {"sym": "XLE", "tf": "D"}) is None
 
 
 def _monthly_bench(calculated_monthly):
@@ -223,6 +288,15 @@ def test_B1_CONTROL_at_the_door_monthly_said_of_an_indicator_on_the_charts_bars_
     assert got.get("gate") == "envelope:timeframe-claim", got
 
 
+def test_B1_THE_FINDING_at_the_door_the_words_reach_the_named_check(conv, model):
+    answer = _create(_monthly())
+    model([emits(answer)])
+    got = conv.converse("coppock curve computed on month bars", user_id="u1", view=empty_view(0),
+                        chart={"sym": "XLE", "tf": "W"})
+    assert got.get("ok") and got.get("disposition") == "change", got
+    assert any(a["text"].startswith("Read on monthly bars.") for a in got["envelope"]["assumptions"])
+
+
 # ═══ B2. a label that only follows the type the member asked for ═════════════════════════════════════════════════════
 
 HLC3 = op("/", op("+", op("+", S("high"), S("low")), S("close")), num(3))
@@ -230,7 +304,7 @@ HULL_VIEW = view(1, [out("hull", call("hma", HLC3, num(21)), label="HMA 21", typ
 ALMA = call("alma", HLC3, num(21), num(0.85), num(6))
 
 
-def _rename_problem(ops, words="make it an alma instead, same length, offset 0.85 sigma 6"):
+def _rename_problem(ops, words="switch it to an arnaud legoux average, keep the length"):
     try:
         dconv.check_output_renames(env(1, ops, disposition="change", reply="Switched."), words, HULL_VIEW, [])
     except dconv._Refused as exc:
@@ -276,6 +350,23 @@ def test_B3_CONTROL_a_note_within_the_limit_is_kept_word_for_word():
     assert got["text"] == note["text"] and got["output"] == "v"
 
 
+@pytest.mark.parametrize("text, limit, want", [
+    ("The window is approx. twenty bars long and keeps on going. " + "x" * 60, 90,
+     "The window is approx. twenty bars long and keeps on going."),
+    ("It reads data from the U.S. Treasury and the rest follows here. More text " + "y" * 60, 90,
+     "It reads data from the U.S. Treasury and the rest follows here."),
+    ("A line built by J. Smith over many bars, running on and on with no end", 40, "A line built by J. Smith over many…"),
+    # the only full stop past the middle is an abbreviation's: a word cut, never "... from the U.S."
+    ("The data is read for every session from the U.S. Treasury and many other places too", 60,
+     "The data is read for every session from the U.S. Treasury…"),
+    # no clean sentence end: a word cut that never leaves a number without its unit
+    ("No sentence ends anywhere in this one, which reads over 20 bars and more", 63,
+     "No sentence ends anywhere in this one, which reads over…"),
+])
+def test_B3_8_a_cut_never_lands_on_an_abbreviation_and_never_strands_a_number(text, limit, want):
+    assert dconv._shortened(text, limit) == want
+
+
 def test_B3_the_daily_vwap_note_fits_and_still_says_where_the_real_one_is():
     assert len(shapes.SESSION_VWAP_NOTE) <= dconv.ASSUMPTION_MAX_CHARS
     assert "(high + low + close) / 3" in shapes.SESSION_VWAP_NOTE and "intraday chart" in shapes.SESSION_VWAP_NOTE
@@ -283,13 +374,16 @@ def test_B3_the_daily_vwap_note_fits_and_still_says_where_the_real_one_is():
 
 # ═══ C. a follow-up too large to send ════════════════════════════════════════════════════════════════════════════════
 
+RSI_HIGH = op(">", call("rsi", S("close"), num(3)), num(50))
+
+
 def _big_view(readback_chars):
-    tree = call("rsi", S("close"), num(3))
-    v = view(1, [out("crsi", tree, label="CRSI", type_="series")], name="Connors RSI")
+    v = view(1, [out("crsi", copy.deepcopy(RSI_HIGH), label="CRSI high")], name="Connors RSI")
     o = v["definition"]["outputs"][0]
-    o["formula"] = "rsi(close, 3)"
-    o["readback"] = "the long read-back of the line " * (readback_chars // 31)
-    o["clauses"] = [{"id": "crsi#0", "join": "and", "readback": "a clause read-back"}]
+    o["formula"] = "rsi(close, 3) > 50"
+    o["readback"] = "the line's read-back"
+    # the bulk is in a clause's read-back, so the view fits only once its clauses are left out (every step taken)
+    o["clauses"] = [{"id": "crsi#0", "join": "and", "readback": "the long read-back of the line " * (readback_chars // 31)}]
     return v
 
 
@@ -299,25 +393,55 @@ def test_C_the_view_is_made_smaller_in_the_browsers_order_and_the_view_itself_is
     steps = dconv.compacted_views(v)
     assert [s for s, _ in steps] == list(dconv.VIEW_COMPACT_STEPS) == ["trees", "readbacks", "clauses"]
     trees, readbacks, clauses = (s[1]["definition"]["outputs"][0] for s in steps)
-    assert "tree" not in trees and "readback" in trees and trees["formula"] == "rsi(close, 3)"
+    assert "tree" not in trees and "readback" in trees and trees["formula"] == "rsi(close, 3) > 50"
+    assert trees["clauses"][0]["readback"].startswith("the long read-back")
     assert "tree" not in readbacks and "readback" not in readbacks and readbacks["clauses"]
-    assert clauses["clauses"] == [] and clauses["formula"] == "rsi(close, 3)" and clauses["key"] == "crsi"
+    assert clauses["clauses"] == [] and clauses["formula"] == "rsi(close, 3) > 50" and clauses["key"] == "crsi"
     assert all(s[1]["truncated"] is True for s in steps)
     assert v == before
     assert dconv.compacted_views(empty_view(0)) == []
 
 
-def test_C_THE_FINDING_a_turn_over_the_cap_reaches_the_assistant_once_its_view_is_smaller(conv, model, monkeypatch):
+def _over_the_cap(conv, model, monkeypatch, answers):
     small = model([emits(env(1, []))])
     conv.converse("make the line gold", user_id="u1", view=_big_view(0), chart=CHART)
     base = len(small.calls[0]["messages"][0]["content"])
     monkeypatch.setattr(conv, "MAX_INPUT_CHARS", base + 3000)
-    client = model([emits(env(1, []))])
-    got = conv.converse("make the line gold", user_id="u1", view=_big_view(12000),
-                        chart=CHART)
-    assert got.get("gate") != "converse:too-large" and len(client.calls) == 1
+    client = model(answers)
+    got = conv.converse("make the line gold", user_id="u1", view=_big_view(12000), chart=CHART)
+    return got, client
+
+
+ABOVE_200 = op(">", S("close"), call("sma", S("close"), num(200)))
+
+
+def test_C_THE_FINDING_an_edit_reaches_the_chart_once_the_view_is_smaller(conv, model, monkeypatch):
+    clause = env(1, [{"op": "add_clause", "output": "crsi", "join": "and", "tree": ABOVE_200}], disposition="change",
+                 reply="Only above the 200 SMA now.")
+    got, client = _over_the_cap(conv, model, monkeypatch, [emits(clause)])
+    assert got.get("ok") and got.get("disposition") == "change" and len(client.calls) == 1, got
     sent = client.calls[0]["messages"][0]["content"]
-    assert "the long read-back of the line" not in sent and "rsi(close, 3)" in sent
+    assert "the long read-back of the line" not in sent and "rsi(close, 3) > 50" in sent
+    # the assistant is told what was left out and how to change what it cannot see
+    assert "view_compacted" in sent and "never use remove_clause" in sent and "set_slot" in sent
+
+
+@pytest.mark.parametrize("edit", [
+    {"op": "remove_clause", "clause": "crsi#0"},
+    {"op": "set_output_tree", "output": "crsi", "tree": ABOVE_200},
+], ids=["remove_clause", "set_output_tree"])
+def test_C_THE_GATE_a_part_left_out_for_size_is_never_edited_blind(conv, model, monkeypatch, edit):
+    blind = env(1, [edit], disposition="change", reply="Changed it.")
+    got, client = _over_the_cap(conv, model, monkeypatch, [emits(blind), emits(copy.deepcopy(blind))])
+    assert got.get("gate") == "envelope:compacted-view-edit" and len(client.calls) == 2, got
+
+
+def test_C_CONTROL_the_gate_is_silent_on_a_view_sent_whole():
+    for edit in ({"op": "remove_clause", "clause": "crsi#0"}, {"op": "set_output_tree", "output": "crsi", "tree": ABOVE_200}):
+        dconv.check_compacted_edits(env(1, [edit], disposition="change"), None, _big_view(0))
+    # and with only the trees left out, a clause may still be removed
+    dconv.check_compacted_edits(env(1, [{"op": "remove_clause", "clause": "crsi#0"}], disposition="change"), "trees",
+                                _big_view(0))
 
 
 def test_C_CONTROL_a_turn_too_large_after_every_step_is_still_refused_before_any_call(conv, model, monkeypatch):
@@ -326,8 +450,7 @@ def test_C_CONTROL_a_turn_too_large_after_every_step_is_still_refused_before_any
     base = len(small.calls[0]["messages"][0]["content"])
     monkeypatch.setattr(conv, "MAX_INPUT_CHARS", base - 2000)
     client = model([])
-    got = conv.converse("make the line gold", user_id="u1", view=_big_view(12000),
-                        chart=CHART)
+    got = conv.converse("make the line gold", user_id="u1", view=_big_view(12000), chart=CHART)
     assert got["gate"] == "converse:too-large" and client.calls == []
 
 
@@ -335,57 +458,88 @@ def test_C_CONTROL_a_turn_too_large_after_every_step_is_still_refused_before_any
 
 KAMA_VIEW = view(2, [out("kama", call("ema", S("close"), num(10)), label="KAMA", type_="series")], name="KAMA")
 ASK = "efficiency ratio of the close, length 20, in its own pane"
+WORDS = "now show the efficiency ratio on its own underneath"
+PINE_SRC = '//@version=5\nindicator("Efficiency Ratio")\nplot(close)\n'
 
 
-def _unsupported(note):
-    e = env(2, [], disposition="unsupported", reply="That is a second indicator of its own.",
+def _answer(disposition, note, ops=()):
+    e = env(2, list(ops), disposition=disposition, reply="That one is a second indicator of its own.",
             **({"note": note} if note is not None else {}))
-    return {"ok": True, "disposition": "unsupported", "turn": "noop", "reply": e["reply"], "envelope": e}
+    return {"ok": True, "disposition": disposition, "turn": "patch" if ops else "noop", "reply": e["reply"], "envelope": e}
 
 
-PINE = {"ok": True, "disposition": "answer", "turn": "script", "reply": "An efficiency ratio in its own pane.",
-        "script": {"name": "Efficiency Ratio", "pine": "//@version=6\nindicator('ER')\nplot(1)", "round": 0},
-        "envelope": {"contract": "uct.authoring.patch/1", "baseRevision": 2, "ops": [], "disposition": "answer",
-                     "reply": "An efficiency ratio in its own pane."}}
+def _pine(words, refused=None):
+    return {"ok": True, "disposition": "answer", "turn": "script", "reply": "An efficiency ratio in its own pane.",
+            "script": {"name": "Efficiency Ratio", "pine": PINE_SRC, "round": 1 if refused else 0},
+            "envelope": {"contract": "uct.authoring.patch/1", "baseRevision": 2, "ops": [], "disposition": "answer",
+                         "reply": "An efficiency ratio in its own pane."}}
 
 
-def _bench(monkeypatch, formula_result, pine_result=PINE, lane=True, script_refusal=None):
+def _bench(monkeypatch, formula_result, pine=_pine, lane=True, script_refusal=None, room=True):
     order = []
     monkeypatch.setattr(sc, "lane_open", lambda accepts, admin: lane)
     monkeypatch.setattr(sjs, "accepts_js", lambda accepts: True)
+    monkeypatch.setattr(dconv, "another_call_fits", lambda: room)
     monkeypatch.setattr(sc, "script_turn", lambda *a, **k: order.append(("pine", a[0], k.get("refused")))
-                        or copy.deepcopy(pine_result))
+                        or copy.deepcopy(pine(a[0], k.get("refused"))))
     monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: order.append(("js", a[0], None)) or {"ok": False})
 
     def formula():
         order.append(("formula", None, None))
         return copy.deepcopy(formula_result)
-    got = dconv._with_script_lane(formula, "plot the efficiency ratio itself in a pane below", user_id="u1",
-                                  view=KAMA_VIEW, authoring=None, snippets=None, chart=CHART, cap_usd=1.0, calls=[],
-                                  trace={}, admin=True, accepts=["script", "js"], script_refusal=script_refusal,
-                                  cancelled=None)
+    got = dconv._with_script_lane(formula, WORDS, user_id="u1", view=KAMA_VIEW, authoring=None, snippets=None,
+                                  chart=CHART, cap_usd=1.0, calls=[], trace={}, admin=True, accepts=["script", "js"],
+                                  script_refusal=script_refusal, cancelled=None)
     return got, order
 
 
+NOTE = f"{dconv.SECOND_INDICATOR_NOTE} {ASK}"
+
+
 def test_D_THE_FINDING_the_other_placement_is_written_as_a_second_indicator(monkeypatch):
-    got, order = _bench(monkeypatch, _unsupported(f"{dconv.SECOND_INDICATOR_NOTE} {ASK}"))
+    got, order = _bench(monkeypatch, _answer("unsupported", NOTE))
     assert [o[:2] for o in order] == [("formula", None), ("pine", ASK)]
-    assert got["ok"] and got["turn"] == "script" and got["script"]["pine"] == PINE["script"]["pine"]
-    assert got["reply"].endswith(dconv.SECOND_INDICATOR_LINE) and got["reply"].startswith(PINE["reply"])
+    assert got["ok"] and got["turn"] == "script" and got["script"]["pine"] == PINE_SRC
+    assert got["script"]["request"] == ASK                                   # what the browser echoes on a refusal
+    assert got["reply"].endswith(dconv.SECOND_INDICATOR_LINE) and got["reply"].startswith("An efficiency ratio")
     assert got["envelope"]["reply"] == got["reply"] and got["envelope"]["ops"] == []
 
 
-def test_D_the_engine_refusing_that_second_indicator_is_repaired_on_the_script_lane(monkeypatch):
-    refusal = {"round": 1, "source": PINE["script"]["pine"], "errors": ["line 3: unknown"]}
-    monkeypatch.setattr(sc, "script_refusal", lambda raw: dict(raw) if isinstance(raw, dict) else None)
-    got, order = _bench(monkeypatch, _unsupported(None), script_refusal=refusal)
-    assert [o[0] for o in order] == ["pine"] and order[0][2] == refusal and got["turn"] == "script"
+def test_D_5_its_repair_is_written_from_its_own_request_on_the_real_refusal_path(monkeypatch):
+    refusal = {"pine": PINE_SRC, "errors": ["line 3: unknown"], "round": 1, "request": ASK}
+    assert sc.script_refusal(refusal) is not None                            # the door's own reading of it
+    got, order = _bench(monkeypatch, _answer("unsupported", None), script_refusal=refusal)
+    assert [o[0] for o in order] == ["pine"]
+    assert order[0][1] == ASK and order[0][1] != WORDS                       # the handed-on request, never the message
+    assert order[0][2]["errors"] == ["line 3: unknown"]
+    assert got["reply"].endswith(dconv.SECOND_INDICATOR_LINE) and got["script"]["request"] == ASK
+
+
+def test_D_5_CONTROL_an_ordinary_scripts_refusal_on_the_bench_is_repaired_from_the_message(monkeypatch):
+    refusal = {"pine": PINE_SRC, "errors": ["line 3: unknown"], "round": 1}
+    got, order = _bench(monkeypatch, _answer("unsupported", None), script_refusal=refusal)
+    assert [o[:2] for o in order] == [("pine", WORDS)] and "request" not in got["script"]
+
+
+def test_D_6_a_change_keeps_its_patch_and_carries_the_second_indicator_beside_it(monkeypatch):
+    sma = {"op": "add_output", "key": "sma50", "label": "SMA 50", "tree": call("sma", S("close"), num(50))}
+    said = _answer("change", NOTE, [sma])
+    got, order = _bench(monkeypatch, said)
+    assert got["disposition"] == "change" and got["envelope"]["ops"] == [sma] and got["reply"] == said["reply"]
+    assert got["second_indicator"]["script"]["request"] == ASK
+    assert got["second_indicator"]["reply"].endswith(dconv.SECOND_INDICATOR_LINE)
+    assert [o[:2] for o in order] == [("formula", None), ("pine", ASK)]
+
+
+def test_D_9_the_marker_is_read_in_any_case():
+    assert dconv.second_indicator_ask(_answer("unsupported", f"  second INDICATOR:   {ASK} ")) == ASK
+    assert dconv.second_indicator_ask(_answer("unsupported", dconv.SECOND_INDICATOR_NOTE)) is None
 
 
 @pytest.mark.parametrize("formula_result", [
-    _unsupported(None),                                                     # any other limit stands as said
-    _unsupported("UCT does not hold that data."),
-    {**_unsupported(f"{dconv.SECOND_INDICATOR_NOTE} {ASK}"), "disposition": "answer"},   # only an unsupported answer
+    _answer("unsupported", None),                                            # any other limit stands as said
+    _answer("unsupported", "UCT does not hold that data."),
+    {**_answer("answer", NOTE)},                                             # only an unsupported answer or a change
     {"ok": False, "gate": "named:formula", "reason": "not the checked formula"},
 ])
 def test_D_CONTROL_every_other_answer_on_the_bench_is_the_formula_turns(monkeypatch, formula_result):
@@ -393,20 +547,23 @@ def test_D_CONTROL_every_other_answer_on_the_bench_is_the_formula_turns(monkeypa
     assert got == formula_result and [o[0] for o in order] == ["formula"]
 
 
-def test_D_CONTROL_a_second_indicator_that_is_not_written_leaves_the_formula_answer(monkeypatch):
-    said = _unsupported(f"{dconv.SECOND_INDICATOR_NOTE} {ASK}")
-    got, order = _bench(monkeypatch, said, pine_result={"ok": False, "gate": "script:declined", "reason": "no"})
-    assert got == said and [o[0] for o in order] == ["formula", "pine"]
+def _how(ask=ASK):
+    return dconv.SECOND_INDICATOR_HOW_LINE.format(ask=ask)
 
 
-def test_D_CONTROL_with_the_script_lane_closed_the_formula_answer_stands(monkeypatch):
-    said = _unsupported(f"{dconv.SECOND_INDICATOR_NOTE} {ASK}")
-    got, order = _bench(monkeypatch, said, lane=False)
-    assert got == said and [o[0] for o in order] == ["formula"]
+@pytest.mark.parametrize("why", ["lane_closed", "not_written", "no_room"])
+def test_D_10_where_it_cannot_be_written_the_member_is_told_how_to_add_it(monkeypatch, why):
+    said = _answer("unsupported", NOTE)
+    kw = {"lane_closed": {"lane": False}, "not_written": {"pine": lambda w, r: {"ok": False, "gate": "script:declined"}},
+          "no_room": {"room": False}}[why]
+    got, order = _bench(monkeypatch, said, **kw)
+    assert got["disposition"] == "unsupported" and got["reply"] == f"{said['reply']} {_how()}"
+    assert got["envelope"]["reply"] == got["reply"]
+    assert "ask for it" not in got["reply"].lower().replace("ask there for", "")
+    assert [o[0] for o in order] == (["formula", "pine"] if why == "not_written" else ["formula"])
 
 
 def test_D_the_assistant_is_told_the_protocol():
     rule = dconv.SAME_PANE_RULE
     assert f'"{dconv.SECOND_INDICATOR_NOTE} "' in rule and "the door writes that second indicator" in rule
-    assert dconv.second_indicator_ask(_unsupported(f"  {dconv.SECOND_INDICATOR_NOTE}   {ASK} ")) == ASK
-    assert dconv.second_indicator_ask(_unsupported(dconv.SECOND_INDICATOR_NOTE)) is None
+    assert "make the CHANGE for the part that belongs here" in rule and "never tell the member to ask again" in rule

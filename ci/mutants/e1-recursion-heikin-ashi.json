@@ -24,8 +24,8 @@
    "id": "H3",
    "mutant": "door: a running-value refusal no longer handed to the script lane",
    "file": "api/services/definition_conversation.py",
-   "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_GATE})",
-   "to": "SCRIPT_LANE_GATES = frozenset({STOP_VARIANT_GATE, EXPANSION_GATE})",
+   "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+   "to": "SCRIPT_LANE_GATES = frozenset({STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
    "rail": "python -m pytest tests/test_recursion_heikin_ashi.py -q",
    "expectRed": "test_a_nested_running_value_is_refused_and_handed_to_the_script_lane"
   }

@@ -1,0 +1,186 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The review of #3851, second half (tests/test_door_frontier_routing_gates.py): the compacted view's steps, flag and copy; (D) a second indicator handed on in `note` after an unsupported answer or beside a change, read in any case, written on the script lane only when it is open and the turn has room, carrying its request so its repair is written from it, and, where it cannot be written, said with how to add it. Every rule, broken once, must turn its rail red; the controls must stay green.",
+ "mutants": [
+  {
+   "id": "FRR-1",
+   "mutant": "the steps run in another order than the browser's",
+   "file": "api/services/definition_conversation.py",
+   "from": "VIEW_COMPACT_STEPS = (\"trees\", \"readbacks\", \"clauses\")",
+   "to": "VIEW_COMPACT_STEPS = (\"readbacks\", \"trees\", \"clauses\")",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_the_view_is_made_smaller\"",
+   "expectRed": "test_C_the_view_is_made_smaller"
+  },
+  {
+   "id": "FRR-2",
+   "mutant": "a smaller view does not say it was truncated",
+   "file": "api/services/definition_conversation.py",
+   "from": "    work[\"truncated\"] = True",
+   "to": "    work[\"truncated\"] = False",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_the_view_is_made_smaller\"",
+   "expectRed": "test_C_the_view_is_made_smaller"
+  },
+  {
+   "id": "FRR-3",
+   "mutant": "making the view smaller edits the view every gate reads",
+   "file": "api/services/definition_conversation.py",
+   "from": "    work = copy.deepcopy(dict(view))",
+   "to": "    work = dict(view)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_the_view_is_made_smaller\"",
+   "expectRed": "test_C_the_view_is_made_smaller"
+  },
+  {
+   "id": "FRR-4",
+   "mutant": "the smaller view is built but the full view is still sent",
+   "file": "api/services/definition_conversation.py",
+   "from": "            content = user_turn(request_text, {**notes, **view_compact_note(step)}, smaller, state, turns)",
+   "to": "            content = user_turn(request_text, {**notes, **view_compact_note(step)}, view, state, turns)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_THE_FINDING\"",
+   "expectRed": "test_C_THE_FINDING"
+  },
+  {
+   "id": "FRR-5",
+   "mutant": "any note on an unsupported answer is taken as a second indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not isinstance(note, str) or not note.strip().casefold().startswith(marker):",
+   "to": "    if not isinstance(note, str):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_CONTROL_every_other_answer\"",
+   "expectRed": "test_D_CONTROL_every_other_answer"
+  },
+  {
+   "id": "FRR-6",
+   "mutant": "the marker is read in one case only",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not isinstance(note, str) or not note.strip().casefold().startswith(marker):",
+   "to": "    if not isinstance(note, str) or not note.strip().startswith(SECOND_INDICATOR_NOTE):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_9\"",
+   "expectRed": "test_D_9"
+  },
+  {
+   "id": "FRR-7",
+   "mutant": "a change never carries a second indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"unsupported\",\n                                                                                                      \"change\"):",
+   "to": "\"unsupported\",\n                                                                                                      \"unsupported\"):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_6\"",
+   "expectRed": "test_D_6"
+  },
+  {
+   "id": "FRR-8",
+   "mutant": "the second indicator's repair is written from the member's whole message",
+   "file": "api/services/definition_conversation.py",
+   "from": "            ask = second_request_echoed(script_refusal)",
+   "to": "            ask = None",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_5_its_repair\"",
+   "expectRed": "test_D_5_its_repair"
+  },
+  {
+   "id": "FRR-9",
+   "mutant": "the second indicator does not carry its request for the browser to echo",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"script\": {**written[\"script\"], \"request\": ask},",
+   "to": "\"script\": written[\"script\"],",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_THE_FINDING or test_D_5_its_repair\"",
+   "expectRed": "test_D_THE_FINDING"
+  },
+  {
+   "id": "FRR-10",
+   "mutant": "a second indicator is written with no room left in the turn",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():",
+   "to": "    if script_open and not (cancelled is not None and cancelled.is_set()):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10 and no_room\"",
+   "expectRed": "test_D_10"
+  },
+  {
+   "id": "FRR-11",
+   "mutant": "a second indicator is written with the script lane closed",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():",
+   "to": "    if not (cancelled is not None and cancelled.is_set()) and another_call_fits():",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10 and lane_closed\"",
+   "expectRed": "test_D_10"
+  },
+  {
+   "id": "FRR-12",
+   "mutant": "a change's patch is dropped for its second indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return {**result, \"second_indicator\": written}",
+   "to": "        return written",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_6\"",
+   "expectRed": "test_D_6"
+  },
+  {
+   "id": "FRR-13",
+   "mutant": "where it cannot be written, the member is not told how to add it",
+   "file": "api/services/definition_conversation.py",
+   "from": "        said = _reply_with_line(result.get(\"reply\"), SECOND_INDICATOR_HOW_LINE.format(ask=ask))",
+   "to": "        said = result.get(\"reply\")",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10\"",
+   "expectRed": "test_D_10"
+  },
+  {
+   "id": "FRR-14",
+   "mutant": "with the script lane closed the formula answer is not read for a second indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "return _script_lane_closed() if prior is not None else with_second_indicator(formula_turn(), script_open=False)",
+   "to": "return _script_lane_closed() if prior is not None else formula_turn()",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10 and lane_closed\"",
+   "expectRed": "test_D_10"
+  },
+  {
+   "id": "FRR-15",
+   "mutant": "the member is not told the indicator on the bench stays",
+   "file": "api/services/definition_conversation.py",
+   "from": "    said = sc.said_with_line(written.get(\"reply\"), SECOND_INDICATOR_LINE)",
+   "to": "    said = str(written.get(\"reply\"))",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_THE_FINDING\"",
+   "expectRed": "test_D_THE_FINDING"
+  },
+  {
+   "id": "FRR-16",
+   "mutant": "the engine's refusal of that second indicator goes to the formula turn instead of its repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if refused is not None:\n            # (review of #3851, 5)",
+   "to": "        if False:\n            # (review of #3851, 5)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_5_its_repair\"",
+   "expectRed": "test_D_5_its_repair"
+  },
+  {
+   "id": "FRR-17",
+   "mutant": "a second indicator handed on from the bench is not written",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return with_second_indicator(formula_turn(), script_open=True,",
+   "to": "        return formula_turn() or with_second_indicator(formula_turn(), script_open=True,",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_THE_FINDING\"",
+   "expectRed": "test_D_THE_FINDING"
+  },
+  {
+   "id": "FRR-18",
+   "mutant": "a second indicator that was not written replaces the formula answer anyway",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if not written.get(\"ok\") or not isinstance(written.get(\"script\"), Mapping):\n            written = None",
+   "to": "        if False:\n            written = None",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_10 and not_written\"",
+   "expectRed": "test_D_10"
+  },
+  {
+   "id": "FRR-19",
+   "mutant": "the assistant is no longer told how to hand a second indicator on",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"\\\"\" + SECOND_INDICATOR_NOTE + \" \\\" followed by",
+   "to": "    \"\\\"Second:\" + \" \\\" followed by",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_the_assistant_is_told\"",
+   "expectRed": "test_D_the_assistant_is_told"
+  },
+  {
+   "id": "FRR-20",
+   "mutant": "the assistant is not told to build the part that belongs here as a change",
+   "file": "api/services/definition_conversation.py",
+   "from": "make the CHANGE for the part that",
+   "to": "answer unsupported for the part that",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_the_assistant_is_told\"",
+   "expectRed": "test_D_the_assistant_is_told"
+  }
+ ]
+}
