@@ -260,12 +260,39 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
             "rule": VARIANT_RULE}
 
 
+#: ⭐⭐ (2026-12-04, frontier F024) A DAYS-SINCE READ COUNTS UP AND RESETS. "Earnings reaction day" was built as
+#: EV-FRD-D0 != EV-FRD-D0[1]: calendar days since the report changes on EVERY session, so every bar was marked. The
+#: index shows a read's words up to their first bracket, so the reset is said here, for the reads the catalogue derives
+#: as days since (`derive: daysSince`), never a list typed here.
+DAYS_SINCE_RULE = (
+    "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
+    "session and falls back to a small number on the session each report becomes known (the session after its report "
+    "date). That session is where the read is LOWER than on the bar before (x < x[1]); the read changes on EVERY bar, "
+    "so x != x[1] is true on every bar and never marks a report.")
+
+
+def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:
+    """The latest-report reads whose catalogue field counts days since an event (``derive: daysSince``), asked of the
+    vocabulary's owner (`definition_conversation.days_since_fields`, which reads the catalogue)."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    from api.services import definition_conversation as dc
+    counters = dc.days_since_fields()
+    return sorted(t for t, r in vocabulary.items() if r.get("field") in counters and not VARIANT.search(t))
+
+
+def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
+    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none)."""
+    tickers = days_since_reads(vocabulary)
+    return DAYS_SINCE_RULE.format(tickers=", ".join(tickers)) if tickers else ""
+
+
 def index_text(code: Optional[str] = None) -> str:
     """The index as one paragraph for a lane's instructions (a constant for a given vocabulary: it is cached with
     them). ``code`` None: every read, whatever chart it is served on (the turn's own notes say what this chart serves)."""
     got = index(code)
     listed = "; ".join(f"{r['ticker']}: {r['means']}" for r in got["reads"])
     more = (" Also " + ", ".join(got["counted"]) + ".") if got["counted"] else ""
+    more += (" " + days_since_rule()) if days_since_reads() else ""     # ⭐⭐ (F024) where a days-since read resets
     return (f"EVERY UCT DATA SERIES (id: what it is), whether or not a turn lists it for its request: {listed}.{more} "
             f"{got['rule']} Most are served on daily, weekly and monthly charts (below a day, as of the last finished "
             "day). Never say UCT does not have, hold, serve or read one of these: build with it, or say which chart "

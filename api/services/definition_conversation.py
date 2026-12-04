@@ -158,6 +158,13 @@ def formula_data_reads() -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def days_since_fields() -> frozenset:
+    """⭐⭐ (2026-12-04, F024) the catalogue's financial fields that count days since an event (``derive: daysSince``)."""
+    from api.services import pine_data_catalog as cat
+    fields = ((cat.families().get("financial") or {}).get("fields") or {})
+    return frozenset(f for f, spec in fields.items() if isinstance(spec, Mapping) and spec.get("derive") == "daysSince")
+
+
 def other_symbol_read_refusal(value: Any) -> Optional[str]:
     """⭐⭐ (2026-11-30) Why a ``<read>@<SYMBOL>`` spelling of a vocabulary read is NOT served for another symbol (a clause
     the member reads), or None (not such a spelling, or one the vocabulary serves: ``otherSymbol``). The words follow
@@ -1771,7 +1778,13 @@ CONVERSE_SYSTEM_PROMPT = (
     "on every bar of this month. Do NOT put an offset around it: an offset outside a `tf` read counts bars of "
     "the CHART, so offset 1 of tf(high, M) is one daily bar late and still shows the month before last on the "
     "first bar of each month. Only when the member asks for a period further back (\"the month before last\") "
-    "put the offset INSIDE the read, where it counts periods: tf(offset 1 of high, M).\n"
+    "put the offset INSIDE the read, where it counts periods: tf(offset 1 of high, M). "
+    # ⭐⭐ (2026-12-04, frontier F023) an offset inside tf counts from the last CLOSED period, never the forming one
+    "An offset inside a `tf` read counts CLOSED periods back from the last closed one, never from the period still "
+    "forming: during this month, tf(close, M) is LAST month's close, so the close of THIS calendar month a year ago "
+    "is tf(offset 11 of close, M) and the month before it tf(offset 12 of close, M); the same calendar month N years "
+    "back is offset 12N - 1 (its prior month 12N). Weeks count the same way. The period still forming is never "
+    "read by `tf`.\n"
     "  A VALUE THAT RESTARTS WITH THE CALENDAR on every year, quarter, month or week (\"year to date "
     "percent change\", \"month to date\", \"this year's high\", \"the high so far this month\", \"since the "
     "start of each month\") is built from the bar's OWN calendar and NEVER from a date, so it is right on "
@@ -2022,7 +2035,7 @@ CONVERSE_SYSTEM_PROMPT = (
 def system_prompt() -> str:
     """The whole system prompt. ⛔ A CONSTANT: no argument, no request data. ⭐⭐ (2026-12-01) It ends with the ONE data
     catalogue every lane reads (`data_catalogue.index_text`, derived from the vocabulary): each read as sym(<id>, close)."""
-    from api.services import data_catalogue
+    from api.services import data_catalogue, door_build_rules
     stop = named_indicators.entry(ATR_STOP_ENTRY)
     prompt = CONVERSE_SYSTEM_PROMPT.replace(
         "{atr_trailing_stop}", named_indicators.formula_at(stop["outputs"][0]["formula"], named_indicators.defaults(stop)))
@@ -2032,7 +2045,8 @@ def system_prompt() -> str:
         prompt = prompt[:-len(head)] + RUNNING_EXTREME_RULE + "\n\n" + head
     return (prompt + dc.vocabulary_text(chart_table()) + "\n\nUCT DATA (each read as sym(<id>, close))\n"
             + data_catalogue.index_text() + "\n\n" + data_catalogue.STAND_IN_RULE
-            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + door_build_rules.text("formula"))        # ⭐⭐ (2026-12-04) the build rules every lane reads
 
 
 def system_blocks() -> List[Dict[str, Any]]:
@@ -6994,6 +7008,38 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
 _DAYS_ON_A_HIGHER_CHART = ("a length in days is never a question (see day_lengths_above_a_day): a window is about the "
                            "same span in these bars (about N days / {per}), named in {unit}s; an indicator's period "
                            "keeps its number on these bars, with the daily chart offered")
+
+
+#: ⭐⭐ (2026-12-04, frontier F105) facts about THIS indicator, read off its view (never the member's words)
+OWN_BARS_RULE = (
+    "this indicator draws bars of its own ({outputs}, a histogram). \"The bars\", \"colour the bars\" and \"bar "
+    "colour\" on this indicator are those columns: colour them on that output (set_color_states with an `otherwise`, "
+    "or set_color_rule). barcolor paints the PRICE candles: only when the member says candles or price bars")
+KEEP_COLOURING_RULE = (
+    "{outputs} already colour, mark or shade the chart. A condition or alert asked for on this turn is its OWN output "
+    "(add_output, then request_alert on it) built from the conditions it names, such as that output's tree AND the new "
+    "condition; add_clause on one of these outputs changes what it colours, so only when the member asks to change "
+    "that colouring")
+
+
+def view_turn_notes(view: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-04, frontier F105) What a turn on an EXISTING indicator is told about it, as facts from its view:
+    ``own_bars`` when it draws a visible histogram of its own, ``colouring`` when outputs already drive a paint, a
+    colour rule or a marker. {} for an empty view."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    outputs = [o for o in ((d or {}).get("outputs") or []) if isinstance(o, Mapping) and isinstance(o.get("key"), str)]
+    out: Dict[str, Any] = {}
+    bars = [o["key"] for o in outputs if isinstance(o.get("presentation"), Mapping)
+            and o["presentation"].get("style") == "histogram" and not o["presentation"].get("hidden")]
+    if bars:
+        out["own_bars"] = {"outputs": bars, "rule": OWN_BARS_RULE.format(outputs=", ".join(f"`{k}`" for k in bars))}
+    colouring = [o["key"] for o in outputs if isinstance(o.get("presentation"), Mapping)
+                 and (o["presentation"].get("paints") or o["presentation"].get("colorRule")
+                      or o["presentation"].get("marker"))]
+    if colouring:
+        out["colouring"] = {"outputs": colouring,
+                            "rule": KEEP_COLOURING_RULE.format(outputs=", ".join(f"`{k}`" for k in colouring))}
+    return out
 
 
 def chart_turn_notes(chart: Any) -> Dict[str, Any]:
@@ -13066,7 +13112,9 @@ def running_total_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
                         stack.extend(node["args"])
             if total and isinstance(key, str):
                 notes.append({"output": key, "text": RUNNING_TOTAL_NOTE})
-    return notes
+    # ⭐⭐ (2026-12-04) said ONCE for the patch: the sentence names no output, so an indicator with two running totals
+    # (the Negative Volume Index and its signal) is told it once, on the first of them
+    return notes[:1]
 
 
 def with_running_value_notes(envelope: Dict[str, Any]) -> Dict[str, Any]:
@@ -15212,6 +15260,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if served_where:
         notes = {**notes, "served_only_where": served_where}
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
+    notes = {**notes, **view_turn_notes(view)}                      # ⭐⭐ (F105) its own bars and colouring, as facts
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}

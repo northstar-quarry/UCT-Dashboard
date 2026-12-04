@@ -1,0 +1,195 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Create Indicator claims that must match the build (2026-12-04, prod 9e14a5412d): the build rules every lane reads (placement said as built, anchored sums from the anchor, returns on returns, a regression channel's scatter around the current fit, a trailing level limited by prior bars, up/down days, a later turn adds), the tf offset fact, the catalogue's days-since reset, the view's own facts (own bars, colouring kept), a JavaScript future date's read-back, nvi, and the contract's anchor and placement rules. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "CM-1",
+      "mutant": "the formula lane never reads the build rules",
+      "file": "api/services/definition_conversation.py",
+      "from": "            + \"\\n\\n\" + door_build_rules.text(\"formula\"))        # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "to": "            )\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
+      "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
+    },
+    {
+      "id": "CM-2",
+      "mutant": "the JavaScript lane never reads the build rules",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            + \"\\n\\n\" + door_build_rules.text())                 # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "to": "            )\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
+      "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
+    },
+    {
+      "id": "CM-3",
+      "mutant": "the Pine lane never reads the build rules",
+      "file": "api/services/script_conversation.py",
+      "from": "            + \"\\n\\n\" + door_build_rules.text())                 # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "to": "            )\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
+      "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
+    },
+    {
+      "id": "CM-4",
+      "mutant": "the formula lane is told its up-day ruling twice",
+      "file": "api/services/door_build_rules.py",
+      "from": "OWN_IN = {\"formula\": (UP_DOWN_DAY_RULE,)}\n",
+      "to": "OWN_IN = {}\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_the_formula_lane_keeps_its_own_up_day\"",
+      "expectRed": "test_THE_RULES_the_formula_lane_keeps_its_own_up_day"
+    },
+    {
+      "id": "CM-5",
+      "mutant": "an offset inside tf is not said to count from the last closed period",
+      "file": "api/services/definition_conversation.py",
+      "from": "\"is tf(offset 11 of close, M) and the month before it tf(offset 12 of close, M); the same calendar month N years \"",
+      "to": "\"is tf(offset 12 of close, M) and the month before it tf(offset 13 of close, M); the same calendar month N years \"",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_FACT_F023\"",
+      "expectRed": "test_THE_FACT_F023"
+    },
+    {
+      "id": "CM-6",
+      "mutant": "the catalogue index never says where a days-since read resets",
+      "file": "api/services/data_catalogue.py",
+      "from": "    more += (\" \" + days_since_rule()) if days_since_reads() else \"\"     # \u2b50\u2b50 (F024) where a days-since read resets\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_F024\"",
+      "expectRed": "test_THE_RULE_F024"
+    },
+    {
+      "id": "CM-7",
+      "mutant": "the days-since reads are not the catalogue's daysSince fields",
+      "file": "api/services/definition_conversation.py",
+      "from": "isinstance(spec, Mapping) and spec.get(\"derive\") == \"daysSince\")",
+      "to": "isinstance(spec, Mapping) and spec.get(\"derive\") == \"gap\")",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_F024\"",
+      "expectRed": "test_THE_RULE_F024"
+    },
+    {
+      "id": "CM-8",
+      "mutant": "the days-since fields are a typed list, not the catalogue's",
+      "file": "api/services/data_catalogue.py",
+      "from": "    counters = dc.days_since_fields()\n",
+      "to": "    counters = {\"UCT_EARNINGS_DAYS_SINCE\"}\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_F024\"",
+      "expectRed": "test_CONTROL_F024"
+    },
+    {
+      "id": "CM-9",
+      "mutant": "any visible output is read as the indicator's own bars",
+      "file": "api/services/definition_conversation.py",
+      "from": "            and o[\"presentation\"].get(\"style\") == \"histogram\" and not o[\"presentation\"].get(\"hidden\")]\n",
+      "to": "            and not o[\"presentation\"].get(\"hidden\")]\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_F105_a_hidden_or_line\"",
+      "expectRed": "test_CONTROL_F105_a_hidden_or_line"
+    },
+    {
+      "id": "CM-10",
+      "mutant": "a hidden histogram is read as the indicator's own bars",
+      "file": "api/services/definition_conversation.py",
+      "from": "            and o[\"presentation\"].get(\"style\") == \"histogram\" and not o[\"presentation\"].get(\"hidden\")]\n",
+      "to": "            and o[\"presentation\"].get(\"style\") == \"histogram\"]\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_F105_a_hidden_or_line\"",
+      "expectRed": "test_CONTROL_F105_a_hidden_or_line"
+    },
+    {
+      "id": "CM-11",
+      "mutant": "an output that already colours is never said to keep its rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if colouring:\n        out[\"colouring\"]",
+      "to": "    if False:\n        out[\"colouring\"]",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_FACT_F105_an_output_that_colours\"",
+      "expectRed": "test_THE_FACT_F105_an_output_that_colours"
+    },
+    {
+      "id": "CM-12",
+      "mutant": "the view's facts never reach the turn",
+      "file": "api/services/definition_conversation.py",
+      "from": "    notes = {**notes, **view_turn_notes(view)}                      # \u2b50\u2b50 (F105) its own bars and colouring, as facts\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_AT_THE_DOOR_F105\"",
+      "expectRed": "test_AT_THE_DOOR_F105"
+    },
+    {
+      "id": "CM-13",
+      "mutant": "a JavaScript drawing for a future date ships without the read-back",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            said = with_placement_note(said, source)  # \u2b50\u2b50 (T164) a future date's drawing stands on the newest bar\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_AT_THE_SCRIPT_LANE_T164\"",
+      "expectRed": "test_AT_THE_SCRIPT_LANE_T164"
+    },
+    {
+      "id": "CM-14",
+      "mutant": "the read-back is added to a program that draws nothing",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n        return reply\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
+      "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
+    },
+    {
+      "id": "CM-15",
+      "mutant": "a drawing in a comment counts as a drawing",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n",
+      "to": "    if not _DRAWING_CALL_RX.search(source):\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_a_drawing_only_in_a_comment\"",
+      "expectRed": "test_CONTROL_T164_a_drawing_only_in_a_comment"
+    },
+    {
+      "id": "CM-16",
+      "mutant": "any UCT read counts as a next-schedule read",
+      "file": "api/services/script_js_conversation.py",
+      "from": ".startswith(\"UCT_NEXT_\")]",
+      "to": ".startswith(\"UCT_\")]",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
+      "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
+    },
+    {
+      "id": "CM-17",
+      "mutant": "the read-back is said again on a reply that already carries it",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if not future_schedule_reads(source) or FUTURE_DATE_NOTE in (reply or \"\"):\n",
+      "to": "    if not future_schedule_reads(source):\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_READ_BACK_T164\"",
+      "expectRed": "test_THE_READ_BACK_T164"
+    },
+    {
+      "id": "CM-18",
+      "mutant": "nvi is not a name of the checked Negative Volume Index",
+      "file": "api/data/named_indicators.json",
+      "from": "   \"acronyms\": [\n    \"nvi\"\n   ],\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_NAME_F015\"",
+      "expectRed": "test_THE_NAME_F015"
+    },
+    {
+      "id": "CM-19",
+      "mutant": "the JavaScript contract never says an anchor confirmed later is summed from the anchor",
+      "file": "api/data/script_lane_contract.md",
+      "from": "15. AN ANCHOR CONFIRMED LATER IS SUMMED FROM THE ANCHOR.",
+      "to": "15.",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_CONTRACT_T042\"",
+      "expectRed": "test_THE_CONTRACT_T042"
+    },
+    {
+      "id": "CM-20",
+      "mutant": "the JavaScript contract never says to place a known-after event's drawing back on its bar",
+      "file": "api/data/script_lane_contract.md",
+      "from": "16. AN EVENT KNOWN THE SESSION AFTER IS MARKED ON ITS OWN BAR BY PLACING THE DRAWING BACK.",
+      "to": "16.",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_CONTRACT_an_event_known_after\"",
+      "expectRed": "test_THE_CONTRACT_an_event_known_after"
+    },
+    {
+      "id": "CM-21",
+      "mutant": "two running totals are told where a total starts twice",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return notes[:1]\n",
+      "to": "    return notes\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_NOTE_F015\"",
+      "expectRed": "test_THE_NOTE_F015"
+    }
+  ]
+}
