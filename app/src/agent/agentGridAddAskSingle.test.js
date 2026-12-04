@@ -72,6 +72,22 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
     expect(q?.kind).toBe('ask')
     expect(q.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
   })
+  // ONE grid-shape reader (12-04, the "1x4" finding): asksNew read a shape only from GRID_LAYOUT (2x2 / 3x3 / quad / "in a grid"),
+  // the instant reader's question from GRID_SHAPE_WORDS (any 1-4 x 1-4) — so "add a 1x4 of …" was asked instantly but, from the
+  // model, read as "new charts" and added without the question. Both paths now read the shape the same way.
+  // (the instant reader leaves these wordings to the model — it claims a count, a GRID_LAYOUT shape or "charts for" — so the
+  // question the member gets comes from the model path; it must be the instant reader's own question for the same request)
+  const reference = multiChartPlan('add a 2x2 of SPY QQQ IWM DIA', { host: FULL().host })
+  for (const text of ['add a 1x4 of SPY QQQ IWM DIA', 'add a 4 by 1 of SPY QQQ IWM DIA', 'add SPY QQQ IWM DIA as a 2-by-2']) {
+    it(`"${text}" → asked, with the instant reader's own question (never added without it)`, () => {
+      const instant = multiChartPlan(text, { host: FULL().host })
+      expect(instant === null || instant.kind === 'ask', `"${text}": the instant reader never adds or reuses on its own`).toBe(true)
+      const q = modelAsk(FULL(), text, addCharts(T4))
+      expect(q?.kind, `"${text}" (model path)`).toBe('ask')
+      expect(q.text).toBe(reference.text)
+      expect(q.choices).toEqual(reference.choices)
+    })
+  }
   it('an EMPTY board ("add 4 charts for …") → no question on either path: there is nothing to replace', () => {
     expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
     expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', reuseGrid(T4))).toBe(null)            // the grid reaches the question
