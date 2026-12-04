@@ -1214,7 +1214,7 @@ export function symbolsSetAside(words, plan) {
   return new Set(symObjects(words, own).flatMap(o => symParts(o, own).items))
 }
 /** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only — and
- *  a capitalised separator the plan writes, anywhere in the list. */
+ *  a capitalised separator the plan writes, anywhere in the list, and a word the plan writes standing alone after the cue. */
 export function symbolsNearExclusion(words, plan) {
   const own = ownOf(plan)
   return new Set(symObjects(words, own).flatMap(o => {
@@ -1222,6 +1222,8 @@ export function symbolsNearExclusion(words, plan) {
     const all = [...o.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3), end = all.findIndex(w => SYM_NOUN.test(w[0]) && !symToken(w[0], own))
     const ws = end < 0 ? all : all.slice(0, end)
     const near = ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => symToken(w[0].replace(/\.$/, ''), own)).filter(Boolean)
-    return [...near, ...symParts(o, own).ask]
+    // (a word the plan writes ALONE after the cue — nothing follows it in its clause, so no article — is ASKED even in lowercase: "but not or")
+    const lone = /^\s*([A-Za-z]+)\s*$/.exec(o)?.[1]
+    return [...near, ...symParts(o, own).ask, ...(lone && own?.has(up(lone)) ? [up(lone)] : [])]
   }))
 }
