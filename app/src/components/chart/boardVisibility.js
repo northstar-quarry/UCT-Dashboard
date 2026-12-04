@@ -49,6 +49,7 @@
 // No provider (today, and with the flag off): the context is null and every chart behaves exactly as before.
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
+import { afterPaint } from '../../utils/afterPaint'
 
 export const BoardVisibilityContext = createContext(null)
 
@@ -284,9 +285,14 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (pressNow) {
       // the click (or the Enter) is ~100 ms away: rendered NOW in a task of its own (never in the feed's call, never behind
       // input quiet), synchronously, so its report is the store's before the press is decided. Only the aimed layers.
+      // ⚡ (2026-12-04, the owner's board: typing M-R-V-L, each letter that named a real ticker re-aimed the layer, and its
+      // setTimeout-0 pass, 55-125 ms, ran BEFORE the letter's own frame: keys of 176 and 360 ms) ...AFTER THE INPUT'S FRAME
+      // IS PAINTED (utils/afterPaint: the next frame, then a task), still synchronous and still long before the click or the
+      // Enter. A hidden page draws no frames: a task of its own, as before.
       slow = false
-      const t = setTimeout(() => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }, 0)
-      taskCancel = () => clearTimeout(t)
+      const go = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }
+      if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
+      else taskCancel = afterPaint(go)
     } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
