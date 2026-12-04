@@ -157,21 +157,21 @@
   },
   {
    "id": "FC-K9",
-   "mutant": "a moved number counts as a rewritten rule",
+   "mutant": "an added clause is no rewritten rule (run 47259737262: the set_slot mutant survived, a set_slot names a slot, never an output, so it was equivalent and is replaced)",
    "file": "api/services/definition_composition.py",
    "from": "_RULE_OPS = frozenset({\"set_output_tree\", \"add_clause\", \"remove_clause\"})",
-   "to": "_RULE_OPS = frozenset({\"set_output_tree\", \"add_clause\", \"remove_clause\", \"set_slot\"})",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
-   "expectRed": "patch1"
+   "to": "_RULE_OPS = frozenset({\"set_output_tree\", \"remove_clause\"})",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_a_clause_added\"",
+   "expectRed": "test_K_a_clause_added"
   },
   {
    "id": "FC-K10",
-   "mutant": "a helper column counts as a rewritten output",
+   "mutant": "a helper column counts as a rewritten output (run 47259737262: survived on a fixture where nothing read the helper; the rail now has a fill reading it)",
    "file": "api/services/definition_composition.py",
    "from": "            if (o.get(\"op\") in _RULE_OPS and key in by_key and not by_key[key].get(\"role\") and key not in changed):",
    "to": "            if (o.get(\"op\") in _RULE_OPS and key in by_key and key not in changed):",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
-   "expectRed": "patch3"
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_a_helper_column\"",
+   "expectRed": "test_K_CONTROL_a_helper_column"
   },
   {
    "id": "FC-K11",

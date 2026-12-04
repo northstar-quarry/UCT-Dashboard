@@ -262,12 +262,27 @@ def test_K_CONTROL_what_the_change_itself_settles_is_not_said():
     (env(1, [{"op": "set_slot", "slot": "bull#1.1", "value": 30}]), consumer_view()),
     # a NEW output, read by nothing yet
     (env(1, [{"op": "add_output", "key": "bear", "tree": EVENT}]), consumer_view()),
-    # a helper column is re-derived from its owner, never a rewritten output of its own
-    (env(1, [{"op": "set_output_tree", "output": "fast_fc", "tree": EVENT}]), consumer_view()),
     # nothing on the chart yet
     (retree(), empty_view(1)),
 ])
 def test_K_CONTROL_nothing_is_said_where_nothing_visible_reads_a_rewritten_rule(patch, v):
+    assert comp.consumer_lines(patch, v) == []
+
+
+def test_K_a_clause_added_or_removed_rewrites_the_rule_too():
+    for name in ("add_clause", "remove_clause"):
+        patch = env(1, [{"op": name, "output": "bull", "clause": "c0"}], reply="Done.")
+        assert comp.consumer_lines(patch, consumer_view(paint_own=True, alert=False)) == [
+            'The new rule for "Bull" also drives the fill between EMA 9 and EMA 21, left as it was.'], name
+
+
+def test_K_CONTROL_a_helper_column_is_never_a_rewritten_output_even_where_a_fill_reads_it():
+    # a helper column is re-derived from its owner (the view shows it with a `role`), so an op naming it rewrites
+    # nothing the member wrote: the browser re-derives it, and the door says nothing of it
+    v = consumer_view(paint_own=True, alert=False, fill_when=False)
+    slow = next(o for o in v["definition"]["outputs"] if o["key"] == "slow")
+    slow["presentation"]["fill"] = {"with": "fast", "when": "fast_fc", "colorAbove": "#089981", "colorBelow": "#F23645"}
+    patch = env(1, [{"op": "set_output_tree", "output": "fast_fc", "tree": EVENT}])
     assert comp.consumer_lines(patch, v) == []
 
 
