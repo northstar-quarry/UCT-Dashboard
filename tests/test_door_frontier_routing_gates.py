@@ -408,14 +408,24 @@ def _no_examples(monkeypatch):
     monkeypatch.setattr(worked_examples, "for_turn", lambda *a, **k: [])
 
 
-def _over_the_cap(conv, model, monkeypatch, answers):
+BULK = 12000
+
+
+def _whole_turn(conv, model, monkeypatch):
+    """The length of the turn carrying the WHOLE big view, measured on a warm door (the second of two identical turns:
+    a first turn may carry notes a later one does not), with nothing compacted."""
     _no_examples(monkeypatch)
-    small = model([emits(env(1, []))])
-    conv.converse("make the line gold", user_id="u1", view=_big_view(0), chart=CHART)
-    base = len(small.calls[0]["messages"][0]["content"])
-    monkeypatch.setattr(conv, "MAX_INPUT_CHARS", base + 3000)
+    warm = model([emits(env(1, [])), emits(env(1, []))])
+    for _ in range(2):
+        conv.converse("make the line gold", user_id="u1", view=_big_view(BULK), chart=CHART)
+    return len(warm.calls[-1]["messages"][0]["content"])
+
+
+def _over_the_cap(conv, model, monkeypatch, answers):
+    # over the cap by most of the clause read-back: only the last step (clauses) makes it fit
+    monkeypatch.setattr(conv, "MAX_INPUT_CHARS", _whole_turn(conv, model, monkeypatch) - BULK + 2000)
     client = model(answers)
-    got = conv.converse("make the line gold", user_id="u1", view=_big_view(12000), chart=CHART)
+    got = conv.converse("make the line gold", user_id="u1", view=_big_view(BULK), chart=CHART)
     return got, client
 
 
@@ -452,13 +462,10 @@ def test_C_CONTROL_the_gate_is_silent_on_a_view_sent_whole():
 
 
 def test_C_CONTROL_a_turn_too_large_after_every_step_is_still_refused_before_any_call(conv, model, monkeypatch):
-    _no_examples(monkeypatch)
-    small = model([emits(env(1, []))])
-    conv.converse("make the line gold", user_id="u1", view=_big_view(0), chart=CHART)
-    base = len(small.calls[0]["messages"][0]["content"])
-    monkeypatch.setattr(conv, "MAX_INPUT_CHARS", base - 2000)
+    # over the cap by more than every step can take out
+    monkeypatch.setattr(conv, "MAX_INPUT_CHARS", _whole_turn(conv, model, monkeypatch) - BULK - 3000)
     client = model([])
-    got = conv.converse("make the line gold", user_id="u1", view=_big_view(12000), chart=CHART)
+    got = conv.converse("make the line gold", user_id="u1", view=_big_view(BULK), chart=CHART)
     assert got["gate"] == "converse:too-large" and client.calls == []
 
 
