@@ -199,6 +199,13 @@ describe('2b · ONE ticker with NO add intent ("just show AMD") is asked, never 
     const one = modelAsk(QUAD(), 'just show AMD', addCharts(['AMD']))
     expect(two.choices.map(c => c.ref)).toEqual(one.choices.map(c => c.ref))
   })
+  it('a plan that RE-SYMBOLS the board\'s own chart ("just show AMD": the top-left chart set to AMD + an AMD add) is not asked by this rule — the board-re-symbol plan stays the rail\'s, as on master', () => {
+    const plan = [{ action: 'chart.setSymbol', target: 'a', args: { symbol: 'AMD' } }, { action: 'widget.add', target: 'workspace', args: { type: 'chart', as: 'n0' } }, { action: 'chart.setSymbol', target: 'n0', args: { symbol: 'AMD' } }]
+    const g = screenChartGrid(plan, 'just show AMD', QUAD().host)
+    expect(g.corrected).toBe(true)
+    expect(g.ask).toBeUndefined()
+    expect(g.ops[0].args.new_charts).toBeFalsy()
+  })
   it('one full chart: "just show AMD" with the model\'s add plan → not re-tiled into a 2nd chart (left as planned: refused, as on master)', () => {
     const r = screenChartGrid(addCharts(['AMD']), 'just show AMD', FULL().host)
     expect(r.corrected).toBe(false)
