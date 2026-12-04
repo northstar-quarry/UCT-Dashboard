@@ -141,6 +141,8 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     ['chart zqd and or, but not or', ['ZQD', 'OR'], 'OR'],
     ['chart my list except an', ['ZQD', 'AN'], 'AN'],
     ['everything but the', ['ZQD', 'THE'], 'THE'],
+    ['chart zqd and a but not zqf or a', ['ZQD', 'A'], 'A'],                       // last in the list: nothing follows, no article
+    ['chart zqd and the, but not zqf, the', ['ZQD', 'THE'], 'THE'],
   ])('%j (plan %j): a lone lowercase stop word the plan writes is ASKED', (t, plan, w) => {
     expect([...symbolsSetAside(t, plan)]).not.toContain(w)
     expect(near(t, plan)).toContain(w)
@@ -150,7 +152,9 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     ['chart ZQD and A except a few', ['ZQD', 'A']],
     ['chart ZQD and THE, not the AMD one', ['ZQD', 'THE']],
     ['chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD']],
+    ['chart ZQD and A but not a ZQF', ['ZQD', 'A']],
   ])('%j (plan %j): an article followed by a word, or a separator between items, is not asked', (t, plan) => {
+    expect(near('chart ZQD but not a', ['ZQD'])).not.toContain('A')                  // a lone word the plan does NOT write: not near
     const sx = excludedSymbolPlan(addCharts(plan), [t])
     expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
   })
