@@ -17,7 +17,7 @@ import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo, useId, useSyncExternalStore } from 'react'
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo, useId, useSyncExternalStore, startTransition } from 'react'
 import { createPortal } from 'react-dom'
 import isModalOpen from '../utils/modalOpen'
 import { uid } from '../utils/uid'
@@ -8849,9 +8849,12 @@ function StockChartBody({
   const persistedShowPatterns = !!cs.showPatterns
   const [showPatterns, setShowPatterns] = useState(persistedShowPatterns)
   useEffect(() => { setShowPatterns(persistedShowPatterns) }, [persistedShowPatterns])
+  // ⚡ (2026-12-04, the owner's board: the Patterns press 50-92 ms) THIS CHART SHOWS THE CHANGE AT ONCE (its own state drives
+  // its overlay and its button); the shared settings, which every other chart on the board re-renders for, follow in a
+  // transition after that frame is painted.
   const handleTogglePatterns = useCallback((next) => {
     setShowPatterns(next)
-    handleUpdateChartSettings({ ...cs, showPatterns: next, preset: 'custom' })
+    startTransition(() => { handleUpdateChartSettings({ ...cs, showPatterns: next, preset: 'custom' }) })
   }, [cs, handleUpdateChartSettings])
   const [activeDetection, setActiveDetection] = useState(null)
   // ── Chart IQ (pattern recognition drawn on the chart; api/routers/chart_iq.py) ── the toolbar switch persists in chart_settings

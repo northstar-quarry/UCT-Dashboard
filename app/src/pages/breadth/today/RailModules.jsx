@@ -8,10 +8,14 @@ import { PopList } from './MetricMenu'
 import { ACTIVE_MODULES, MODULE_BY_ID, addable } from './moduleStack'
 import SignalsModule from './SignalsModule'
 import BriefModule from './BriefModule'
+import LabModule from './LabModule'
 import { StreaksModule, RegimeModule } from './BreadthModules'
 import styles from './RailModules.module.css'
 
-const BODIES = { brief: BriefModule, signals: SignalsModule, streaks: StreaksModule, regime: RegimeModule }
+const BODIES = { brief: BriefModule, lab: LabModule, signals: SignalsModule, streaks: StreaksModule, regime: RegimeModule }
+/** (owner 2026-12-03: the summary is always open, no collapse arrow; 2026-12-04: the Breadth Lab joins it the same
+ *  way) the stack is fixed: every module open, nothing to collapse, move or remove. */
+const FIXED_STACK = true
 
 const Chevron = ({ open }) => (
   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className={styles.chev} data-open={open || undefined}>
@@ -37,7 +41,7 @@ function ModuleMenu({ id, index, count, api }) {
   )
 }
 
-function RailModules({ modules, api, data }) {
+function RailModules({ modules, api, data, onChart, canAddChart }) {
   const more = addable(modules)
   return (
     <div className={styles.stack} data-testid="rail-modules">
@@ -45,13 +49,12 @@ function RailModules({ modules, api, data }) {
         const Body = BODIES[m.id]
         const def = MODULE_BY_ID[m.id]
         if (!Body || !def) return null
-        // (owner 2026-12-03) with one module on offer (the brief) it is always open: no collapse arrow
-        const fixed = ACTIVE_MODULES.size === 1
+        const fixed = FIXED_STACK || ACTIVE_MODULES.size === 1
         const open = fixed || !m.collapsed
         return (
           <section key={m.id} className={styles.module} data-capture-root="" data-testid={`module-${m.id}`} data-collapsed={(!fixed && m.collapsed) || undefined}
                    aria-labelledby={`module-${m.id}-h`}>
-            <Body data={data} open={open}
+            <Body data={data} open={open} onChart={onChart} canAddChart={canAddChart}
                   head={(meta, actions) => (
                     <div className={styles.head}>
                       {fixed ? (
@@ -71,7 +74,7 @@ function RailModules({ modules, api, data }) {
                       {/* the module's own camera / ⋯, on hover like Today's moves */}
                       {actions && <span className={styles.ownActions}>{actions}</span>}
                       {/* one module on offer: nothing to move or remove, so no ⋯ */}
-                      {ACTIVE_MODULES.size > 1 && (
+                      {!fixed && ACTIVE_MODULES.size > 1 && (
                         <span className={styles.actions}><ModuleMenu id={m.id} index={i} count={modules.length} api={api} /></span>
                       )}
                     </div>

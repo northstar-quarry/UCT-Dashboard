@@ -16,6 +16,7 @@ import { useFlagged } from '../hooks/useFlagged'
 import useTickerTags from '../hooks/useTickerTags'
 import { TAG_BY_KEY } from '../constants/tagColors'
 import { prefetchBar, prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, prewarmVisibleList } from '../utils/barsWarm'
+import { afterPaint } from '../utils/afterPaint'
 import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
 import { useNeighborWarm } from '../hooks/useNeighborWarm'
 import { fetchTf } from '../components/chart/timeframes'
@@ -1373,13 +1374,18 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   }, [selectedSym, selectedNavKey, allStocks, activeRef, widgetKey])
 
   // Prefetch all timeframes for current ticker + adjacent tickers for active TF
+  // ⚡ (2026-12-04) after the frame the switch paints (utils/afterPaint), as the watchlist's warm; dropped if the selection
+  // moves on before it
   useEffect(() => {
-    if (!selectedSym || !allStocks.length) return
-    prefetchAllTimeframes(selectedSym)
-    const idx = allStocks.findIndex(s => s.sym === selectedSym)
-    if (idx < 0) return
-    const upcoming = allStocks.slice(idx + 1, idx + 6).map(s => s.sym)
-    prefetchBars(upcoming, warmTf)
+    if (!selectedSym || !allStocks.length) return undefined
+    const cancel = afterPaint(() => {
+      prefetchAllTimeframes(selectedSym)
+      const idx = allStocks.findIndex(s => s.sym === selectedSym)
+      if (idx < 0) return
+      const upcoming = allStocks.slice(idx + 1, idx + 6).map(s => s.sym)
+      prefetchBars(upcoming, warmTf)
+    })
+    return () => { cancel() }
   }, [selectedSym, allStocks, warmTf])
 
   // Same-frame scan paint: promote the ±6 arrow-nav neighbors into the synchronous

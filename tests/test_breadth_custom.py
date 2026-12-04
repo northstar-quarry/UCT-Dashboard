@@ -216,3 +216,51 @@ def test_the_routes_build_save_draw_and_delete_a_metric(monkeypatch):
         assert c.get("/api/breadth-monitor/custom").json()["metrics"] == []
     finally:
         main.app.dependency_overrides.pop(rm.require_paid, None)
+
+
+def test_members_are_the_stocks_behind_the_count_biggest_volume_first():
+    lv = _levels()
+    bc.record_frame("2026-12-04", _frame([101.0, 101.0, 100.0, 101.0], [101.0] * 4, vol=[10.0, 30.0, 99.0, 20.0]),
+                    lv, now=7_000)
+    who = bc.members(bc.validate(AT_HIGH))
+    assert who == {"tickers": ["BBB", "DDD", "AAA"], "total": 3}
+    assert bc.members(bc.validate(AT_HIGH), limit=1)["tickers"] == ["BBB"]
+
+
+def test_ask_answers_in_one_call(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.main as main
+    from api.routers import breadth_monitor as rm
+    lv = _levels()
+    bc.record_frame("2026-12-04", _frame([100.0] * 4, [101.0] * 4), lv, now=8_000)
+    bc.record_frame("2026-12-04", _frame([101.0, 101.0, 100.0, 100.0], [101.0] * 4), lv, now=8_060)
+    main.app.dependency_overrides[rm.require_paid] = lambda: {"id": "member-2", "plan": "pro"}
+    try:
+        a = TestClient(main.app).post("/api/breadth-monitor/custom/ask",
+                                      json={"text": "how many stocks are at their high of the day?"}).json()
+        assert a["ok"] and a["name"] == "At high of day" and a["date"] == "2026-12-04"
+        assert a["now"]["value"] == 2 and a["open"] == 0 and a["points"] == [[8_000, 0], [8_060, 2]]
+        assert sorted(a["members"]["tickers"]) == ["AAA", "BBB"] and a["members"]["total"] == 2
+        no = TestClient(main.app).post("/api/breadth-monitor/custom/ask", json={"text": ""}).json()
+        assert not no["ok"]
+    finally:
+        main.app.dependency_overrides.pop(rm.require_paid, None)
+
+
+def test_a_metric_is_edited_in_place_and_only_by_its_owner(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.main as main
+    from api.routers import breadth_monitor as rm
+    m = bc.save_metric("member-4", "At HOD", AT_HIGH, "at the high of the day")
+    low = {"measure": "pct", "when": {"cmp": [{"field": "price"}, "<=", {"field": "day_low", "pct": 0.25}]}}
+    main.app.dependency_overrides[rm.require_paid] = lambda: {"id": "member-4", "plan": "pro"}
+    try:
+        c = TestClient(main.app)
+        out = c.put(f"/api/breadth-monitor/custom/{m['id']}", json={"name": "At LOD", "rule": low,
+                                                                   "text": "at the low of the day"}).json()
+        assert out["id"] == m["id"] and out["key"] == m["key"] and out["name"] == "At LOD" and out["measure"] == "pct"
+        assert c.put(f"/api/breadth-monitor/custom/{m['id']}", json={"name": "x", "rule": {"bad": 1}}).status_code == 400
+        assert c.put("/api/breadth-monitor/custom/0123456789ab", json={"name": "x", "rule": low}).status_code == 404
+    finally:
+        main.app.dependency_overrides.pop(rm.require_paid, None)
+    assert bc.update_metric("someone-else", m["id"], "x", low) is None

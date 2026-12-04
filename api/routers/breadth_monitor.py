@@ -2386,6 +2386,23 @@ async def post_breadth_custom(request: Request, user: dict = Depends(require_pai
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.put("/api/breadth-monitor/custom/{mid}")
+async def put_breadth_custom(mid: str, request: Request, user: dict = Depends(require_paid)):
+    """Edit a custom metric in place (owner 2026-12-04: hover → edit)."""
+    from api.services import breadth_custom as bc
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    body = await _json_body(request)
+    try:
+        m = bc.update_metric(str(user["id"]), mid, str(body.get("name") or ""), body.get("rule"),
+                             str(body.get("text") or ""))
+    except bc.RuleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return m
+
+
 @router.delete("/api/breadth-monitor/custom/{mid}")
 def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
     from api.services import breadth_custom as bc
@@ -2415,3 +2432,31 @@ def get_breadth_custom_path(mid: str, limit: int = Query(400, ge=2, le=400), use
     return {"ok": True, "date": p["session"], "key": key,
             "path": {key: breadth_intraday._downsample(pts, limit)}, "open": {key: pts[0][1]},
             "last": p["last"]}
+
+
+@router.post("/api/breadth-monitor/custom/ask")
+async def post_breadth_custom_ask(request: Request, user: dict = Depends(require_paid)):
+    """The Breadth Lab (owner 2026-12-04): a plain-English question answered in one call — the rule and its
+    read-back, the value now, the line from the open, and the stocks behind it. "Keep as card" then saves the
+    returned rule with POST /api/breadth-monitor/custom."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_intraday
+    body = await _json_body(request)
+    text = str(body.get("text") or "")
+    if not bc.template(text):
+        _custom_rate(str(user["id"]))
+    out = bc.compile_text(text)
+    if not out.get("ok"):
+        return out
+    _custom_demo()
+    try:
+        p = bc.path(out["rule"])
+        pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+        who = bc.members(out["rule"], p["session"])
+    except Exception as e:      # noqa: BLE001 - the read-back still answers
+        print(f"[breadth_custom] ask failed: {e}")
+        p, pts, who = {"session": None, "last": None}, [], {"tickers": [], "total": 0}
+    out.update({"date": p["session"], "now": {"session": p["session"], **(p.get("last") or {})},
+                "points": breadth_intraday._downsample(pts, 120), "open": pts[0][1] if pts else None,
+                "members": who})
+    return out
