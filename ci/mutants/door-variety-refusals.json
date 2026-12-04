@@ -123,8 +123,8 @@
       "id": "VR-14",
       "mutant": "a compound ask goes to the built-in again (class 4)",
       "file": "api/services/definition_conversation.py",
-      "from": "    return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))",
-      "to": "    return (customises_beyond_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))",
+      "from": "    return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry))",
+      "to": "    return (customises_beyond_built_in(message, entry)\n            or terms_beyond_built_in(terms, entry))",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_built_in_name_with_parts",
       "expectRed": "test_THE_FINDING_a_built_in_name_with_parts"
     },

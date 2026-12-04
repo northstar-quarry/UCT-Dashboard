@@ -2862,8 +2862,9 @@ def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
         # ⭐⭐ (2026-12-04 verify, T077) EVERY TREE OF THE CHANGE ABOUT THAT OUTPUT, its colours included: "volume bars
         # coloured up / down, measured against the previous close" keeps close[1] in the colour states of the plain
         # volume output, never in its own tree, and reading only that tree refused a right build
+        # (review of #3869, S2) an assumption about the whole change keeps the labelled outputs it always read (T117)
         trees = (_trees_about(envelope, output, by_key) if output in by_key
-                 else [t for _w, t in _trees_of(envelope)])
+                 else [t for _w, _x, t in outputs])
         trees = [t for t in trees if t is not None]
         if not trees or any(reads_an_earlier_value(t) for t in trees):
             continue
@@ -5448,9 +5449,16 @@ _DISOWNING_SAID = re.compile(
 #: that is drawn (`removes_something_drawn`). When it removes nothing drawn, the model is told what is still drawn and
 #: how to remove it; on the last attempt (a WORDING gate) the build ships as it is and the claiming sentence gives way
 #: to the door's line of what is still drawn. Never a cut of the member's build.
+#: (review of #3869, B4) A CLAIM IS A REMOVAL VERB WITH A DISPLAY AS ITS OBJECT: "removed the two colours", "the
+#: background shading is gone". A trading verb ("close dropped below", "bars that took out the high", "price cleared the
+#: 52-week high"), a setting ("dropped the length to 10") or a condition ("removed the volume condition") is none.
+_DISPLAY_NOUN = (r"(?:colou?rs?|colou?ring|line|lines|histogram|markers?|arrows?|dots?|background|shading|shade|"
+                 r"levels?|fills?|cloud|labels?|bands?|display|highlights?|paint|table|candle\s+colou?rs)")
 _REMOVAL_CLAIM = re.compile(
-    r"\b(?:removed|took\s+(?:out|off)|taken\s+(?:out|off)|dropped|deleted|got\s+rid\s+of|stripped|cleared)\b"
-    r"|\b(?:is|are)\s+(?:now\s+)?gone\b|\bno\s+longer\s+(?:shows?|draws?|colou?rs?|paints?|shades?|marks?)\b", re.I)
+    r"\b(?:removed|took\s+off|taken\s+off|deleted|got\s+rid\s+of|stripped|hid|hidden|turned\s+off)\s+"
+    r"(?:[\w'-]+\s+){0,4}?" + _DISPLAY_NOUN + r"\b"
+    r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are)\s+(?:now\s+)?gone\b"
+    r"|\bno\s+longer\s+(?:shows?|draws?|paints?|shades?)\s+(?:[\w'-]+\s+){0,3}?" + _DISPLAY_NOUN + r"\b", re.I)
 #: an offer or a condition in the clause before the claim ("if you want them removed", "I can drop the colours")
 _REMOVAL_OFFER = re.compile(r"\b(?:if|would|could|can|want|wish|like|say\s+the\s+word|ask|should|may|might|or)\b"
                             r"|n['\u2019]t\b|\bnot\b", re.I)
@@ -5510,6 +5518,9 @@ def removes_something_drawn(envelope: Mapping[str, Any], view: Any) -> bool:
             return True
         if name in ("remove_paint", "remove_marker", "remove_fill", "remove_table"):
             return True
+        # (review of #3869, B4) a condition taken out, a line re-written, a setting toggled are honest removals too
+        if name in ("remove_clause", "set_output_tree", "set_input", "remove_input"):
+            return True
         if name == "set_levels" and op.get("values") == [] and (d or {}).get("levels"):
             return True
     return False
@@ -5539,10 +5550,12 @@ def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     says what is still drawn."""
     if envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
         return
+    drawn = drawn_displays(view)
+    if not drawn:                                   # (review of #3869, B4) nothing was drawn before: no removal to check
+        return
     claims = removal_claims(envelope)
     if not claims or removes_something_drawn(envelope, view):
         return
-    drawn = drawn_displays(view)
     hidden_only = [o.get("output") for o in envelope.get("ops") or []
                    if isinstance(o, Mapping) and o.get("op") == "remove_output"]
     what = "; ".join(drawn[:6]) or "every line it drew before"
@@ -5901,7 +5914,9 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "reply-timeframe",
                                                "event-as-state",
                                                # (2026-12-04 verify) a removal the reply claims and the patch never made
-                                               "removal-unmade"))
+                                               "removal-unmade",
+                                               # (review of #3869, S1) a draft: sent back, never a dead end
+                                               "stub-answer"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
 
@@ -9148,6 +9163,13 @@ _PART_NOUN = (r"(?:signal\s+lines?|signals?|arrows?|markers?|alerts?|labels?|cro
               r"backgrounds?|tables?|dots?|histograms?|divergences?|levels?|zones?|thresholds?|highlights?|"
               r"trend\s*lines?)")
 _COMPOUND_PART = re.compile(_PART_JOINER + r"(?:[\w.%/-]+\s+){0,3}?(" + _PART_NOUN + r")\b", re.I)
+#: ⭐⭐ (review of #3869, B2) A CONDITION JOINED TO THE NAME IS A PART TOO: "ATR Bands that flash when price pierces
+#: them", "ATR Bands with arrows when price closes outside", "Dollar Volume where it doubles". A positive reading of a
+#: requested part (a rule the built-in does not draw), never of the words around it: a benchmark ("vs QQQ"), a ticker,
+#: a timeframe, a length or a polite word is never one.
+_CONDITION_PART = re.compile(
+    r"\b(?:that|which)\s+(?:also\s+)?(?:flash|blink|mark|fire|turn|change|colou?r|highlight|alert|signal|light|paint)"
+    r"(?:s|es|ed|ing)?\b|\b(?:when|whenever|once|where)\s+(?:it|they|price|the|close|volume|its)\b", re.I)
 
 
 #: ⭐⭐ (review of #3798) WHAT A BUILT-IN DRAWS BEYOND THE WORDS OF ITS NAME AND ITS `what`, by entry id: a part named
@@ -9220,6 +9242,7 @@ def asks_more_than_built_in(message: Any, entry: Any) -> bool:
     # that has its moving average, is the built-in's: `part_is_own`)
     return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)
                 for m in _COMPOUND_PART.finditer(message))
+            or bool(_CONDITION_PART.search(message))          # (review of #3869, B2) a joined condition
             or _numbers_beyond_built_in(message, entry))
 
 
@@ -9373,65 +9396,13 @@ def terms_beyond_built_in(terms: Any, entry: Any) -> bool:
     return False
 
 
-#: ⭐⭐ (2026-12-04 verify, class 4: a compound ask still offered the bare built-in in all four runs after #3841) THE
-#: WORDS A REQUEST FOR THE BUILT-IN ITSELF IS ALLOWED BESIDES THE BUILT-IN'S OWN: asking, placing, its settings' numbers.
-#: Every reader above recognises a PART (a closed list of nouns, the planner's terms) and offers the built-in when it
-#: recognises none, so a part said in words none of them knows was dropped with the built-in offered in its place. The
-#: route now FAILS TOWARD BUILDING: the built-in is offered only when every word of the request is one of these, a number,
-#: or the built-in's own (its names, aliases, `what`, setting, parts and internals). One word more and the member's own
-#: build is made from the built-in's formula. A closed-form reader, as `vwap_bands_ask` is: wrong one way only, by not
-#: offering (and the member still gets the build they described).
-_COVERED_WORDS = frozenset(
-    "add adds show shows plot plots draw draws put give display displays get load apply use using want need would like "
-    "please can could you i me my mine the a an this that these it its their to of for on in at onto into over under "
-    "below above beneath lower upper bottom top separate own new pane panel window subchart sub chart charts price "
-    "candle candles overlay indicator indicators study studies default defaults standard usual normal setting settings "
-    "value values length lengths period periods bar bars day days daily week weeks weekly month months monthly with "
-    "and also too just only same here there now version tool ok okay thanks thank hi hey using use via based "
-    # (re-review of #3841, kept) WHICH AVERAGE A BUILT-IN SMOOTHS WITH is how it is computed, never a part: an average
-    # JOINED as a line is the part readers' (`part_is_own`), which hold it to what the built-in draws
-    "ma mas sma smas ema emas wma hma rma simple exponential weighted smoothed hull moving average averages x".split())
-#: What a built-in computes in words its own text does not use, by entry id (how it is computed, never a line it draws)
-BUILT_IN_WORDS: Mapping[str, str] = {
-    "builtin_historical_volatility": "log returns annualised annualized close to close percent",
-    "builtin_atr_bands": "multiple multiplier atr true range",
-}
-
-
-def _own_words_of(entry: Any) -> frozenset:
-    """Every word stem the built-in owns: its names, aliases, `what`, setting, `BUILT_IN_PARTS` and its internals."""
-    e = entry if isinstance(entry, Mapping) else {}
-    b = named_indicators.built_in(e) or {}
-    setting = named_indicators.built_in_setting(e) or {}
-    words = " ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), *(e.get("acronyms") or ()),
-                                      b.get("name"), b.get("what"), setting.get("label"),
-                                      " ".join(setting.get("values") or ()), BUILT_IN_COMPUTES.get(e.get("id"), ""),
-                                      BUILT_IN_WORDS.get(e.get("id"), ""))
-                    if x)
-    return frozenset({_part_stem(w) for w in re.findall(r"[A-Za-z]+", words)}
-                     | set(BUILT_IN_PARTS.get(e.get("id"), ())))
-
-
-def words_beyond_built_in(message: Any, entry: Any) -> List[str]:
-    """The words of the request that are neither the built-in's own nor a way of asking for it (`_COVERED_WORDS`), in
-    order: empty when the request is the built-in itself. A number is a setting's value."""
-    if not isinstance(message, str):
-        return []
-    own = _own_words_of(entry)
-    out = []
-    for w in re.findall(r"[A-Za-z][A-Za-z']*", message.lower()):
-        w = w.replace("'s", "").replace("'", "")
-        if w and w not in _COVERED_WORDS and _part_stem(w) not in own and w not in out:
-            out.append(w)
-    return out
-
-
 def asks_beyond_built_in(message: Any, entry: Any, terms: Any = ()) -> bool:
     """ONE answer to "does this request ask for more than the built-in draws?": a look it does not draw, a part joined to
-    its name, a computation the turn's own understanding holds that the built-in does not (#3798 + class B), or ANY word
-    that is neither the built-in's own nor a way of asking for it (class 4: fail toward building)."""
+    its name (a noun, or a condition: `_COMPOUND_PART`, `_CONDITION_PART`), or a computation the turn's own understanding
+    holds that the built-in does not (#3798 + class B). Each is a POSITIVE reading of a requested part; a benchmark, a
+    ticker, a timeframe, a number or a polite word is never one (review of #3869, B2)."""
     return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)
-            or terms_beyond_built_in(terms, entry) or bool(words_beyond_built_in(message, entry)))
+            or terms_beyond_built_in(terms, entry))
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:
@@ -10950,28 +10921,73 @@ _PLACEHOLDER_REPLY = re.compile(r"^\W*(?:placeholder|todo|tbd|n/?a|reply|text|st
                                 r"|in\s+progress|to\s+be\s+(?:done|written|filled(?:\s+in)?))\W*$", re.IGNORECASE)
 
 
-def stub_parts(envelope: Mapping[str, Any]) -> List[str]:
+def _constant_primary(op: Mapping[str, Any], message: Any = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-04 verify, T149; review of #3869, S1) A `create` whose PRIMARY line is a bare number that nothing
+    asked for: ``{key, label, value, visible, hidden}`` (the computed outputs, visible and hidden), or None. A constant
+    the member's words or its own label name ("a line at 150", "the 70 level") is the request, never a stand-in."""
+    outputs = [o for o in op.get("outputs") or [] if isinstance(o, Mapping)]
+    keys = _create_keys(op)
+    primary = op.get("primary") if op.get("primary") in keys else (keys[0] if keys else None)
+    rows = dict(zip(keys, outputs))
+    if primary not in rows or _constant(rows[primary].get("tree")) is None:
+        return None
+    value = _constant(rows[primary].get("tree"))
+    label = _label_text(rows[primary].get("label")) or str(primary)
+    said = f"{message if isinstance(message, str) else ''} {label}"
+    if re.search(r"(?<![\d.])" + re.escape(f"{value:g}") + r"(?![\d])", said):
+        return None
+    computed = [k for k in keys if k != primary and _constant(rows[k].get("tree")) is None]
+    return {"key": primary, "label": label, "value": value,
+            "visible": [k for k in computed if rows[k].get("hidden") is not True],
+            "hidden": [k for k in computed if rows[k].get("hidden") is True]}
+
+
+#: the mend's name in `usage.mended`: a create's primary that was an unasked constant beside a visible computed line
+MEND_CONSTANT_PRIMARY = "constant-primary"
+
+
+def mend_constant_primary(candidate: Any, message: Any = None) -> Tuple[Any, bool]:
+    """⭐⭐ (review of #3869, S1) A CONSTANT MADE THE PRIMARY BESIDE A VISIBLE COMPUTED LINE IS RE-POINTED, never refused:
+    "a line at 150 and mark where close crosses it" listed the level first, and a stub gate refused a right build. The
+    first VISIBLE computed output becomes the primary; the constant line stays, drawn as it was. ``(answer, mended)``.
+    Never raises."""
+    try:
+        if not isinstance(candidate, Mapping):
+            return candidate, False
+        out, mended = dict(candidate), False
+        ops = []
+        for op in candidate.get("ops") or []:
+            hit = _constant_primary(op, message) if isinstance(op, Mapping) and op.get("op") == "create" else None
+            if hit and hit["visible"]:
+                op = {**op, "primary": hit["visible"][0]}
+                mended = True
+            ops.append(op)
+        if mended:
+            out["ops"] = ops
+        return (out if mended else candidate), mended
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the constant-primary mend failed")
+        return candidate, False
+
+
+def stub_parts(envelope: Mapping[str, Any], message: Any = None) -> List[str]:
     """⭐⭐ (2026-12-04 verify, T149) THE PARTS OF A DRAFT, each as the instruction that finishes it, or []. Read off the
-    patch's STRUCTURE, never its words: (1) a `create` whose PRIMARY line is a bare number while the same create
-    computes something else (a line at 100 alone is a real request; an indicator that computes a gap and draws 0 as
-    its main line is a draft); (2) a function called with no arguments that takes some (`sym()` with nothing in it)."""
+    patch's STRUCTURE, never its words: (1) a `create` whose PRIMARY line is an unasked constant while every line it
+    computes is HIDDEN (an indicator that computes a gap and draws 0 as its only line is a draft; beside a VISIBLE
+    computed line the primary is re-pointed instead: `mend_constant_primary`); (2) a function called with no arguments
+    that takes some (`sym()` with nothing in it)."""
     from api.services import ast_table
     functions = ast_table.TABLE.get("functions") or {}
     out: List[str] = []
     for op in envelope.get("ops") or []:
         if not isinstance(op, Mapping) or op.get("op") != "create":
             continue
-        outputs = [o for o in op.get("outputs") or [] if isinstance(o, Mapping)]
-        keys = _create_keys(op)
-        primary = op.get("primary") if op.get("primary") in keys else (keys[0] if keys else None)
-        trees = dict(zip(keys, (o.get("tree") for o in outputs)))
-        computed = [k for k, t in trees.items() if _constant(t) is None]
-        if primary in trees and _constant(trees[primary]) is not None and computed:
-            label = next((_label_text(o.get("label")) for k, o in zip(keys, outputs) if k == primary), "") or primary
-            out.append(f"output {primary!r} ({label!r}) is the indicator's PRIMARY line and is the constant "
-                       f"{_constant(trees[primary]):g}, a stand-in: write the formula that computes what its label "
-                       "says, from the member's request, reading the other outputs by their keys where it uses them "
-                       f"({', '.join(computed)})")
+        hit = _constant_primary(op, message)
+        if hit and hit["hidden"] and not hit["visible"]:
+            out.append(f"output {hit['key']!r} ({hit['label']!r}) is the indicator's PRIMARY line and is the constant "
+                       f"{hit['value']:g}, a stand-in: write the formula that computes what its label says, from the "
+                       f"member's request, reading the other outputs by their keys where it uses them "
+                       f"({', '.join(hit['hidden'])})")
     for where, tree in _trees_of(envelope):
         for node in _walk(tree):
             spec = functions.get(node.get("name")) if node.get("type") == "call" else None
@@ -10984,18 +11000,28 @@ def stub_parts(envelope: Mapping[str, Any]) -> List[str]:
     return list(dict.fromkeys(out))
 
 
-def _refuse_a_stub_answer(envelope: Mapping[str, Any]) -> None:
-    """⭐⭐ (2026-12-04 verify, T149) A DRAFT IS NEVER THE ANSWER. "Earnings gap ups that closed above the gap day's high"
-    came back twice as a draft: a primary line left at 0 and an empty call, the reply "placeholder" then "Working
-    draft.", and both calls were spent. Refused with each part's instruction (`stub_parts`), so the one repair
-    finishes the indicator. HARD: a draft drawn on a member's chart is a wrong build."""
-    parts = stub_parts(envelope) if envelope.get("disposition") in (None, "change") else []
-    if parts:
-        raise _Refused(
-            "envelope:stub-answer",
-            "this answer is an unfinished draft, and a patch is applied exactly as it is sent: "
-            + "; ".join(f"({i + 1}) {p}" for i, p in enumerate(parts))
-            + ". Send the finished indicator, with a reply of one or two plain sentences saying what it draws.")
+#: what the member is told when a draft part still stands on the last attempt
+STUB_NOTE = "Part of this indicator may be unfinished: {what}. Ask for it again to have it written out."
+
+
+def _refuse_a_stub_answer(envelope: Mapping[str, Any], message: Any = None) -> None:
+    """⭐⭐ (2026-12-04 verify, T149) A DRAFT IS SENT BACK WITH WHAT FINISHES IT. "Earnings gap ups that closed above the
+    gap day's high" came back twice as a draft: a primary line left at 0 and an empty call, the reply "placeholder" then
+    "Working draft.", and both calls were spent. Sent back with each part's instruction (`stub_parts`), so the one
+    repair finishes the indicator. ⭐⭐ (review of #3869, S1) NOT HARD: a WORDING-class gate run through `fail_soft`, so
+    on the last attempt the build ships with the door's line saying what may be unfinished, never nothing."""
+    parts = stub_parts(envelope, message) if envelope.get("disposition") in (None, "change") else []
+    if not parts:
+        return
+    refused = _Refused(
+        "envelope:stub-answer",
+        "this answer is an unfinished draft, and a patch is applied exactly as it is sent: "
+        + "; ".join(f"({i + 1}) {p}" for i, p in enumerate(parts))
+        + ". Send the finished indicator, with a reply of one or two plain sentences saying what it draws.",
+        soft={"note": STUB_NOTE.format(what=parts[0].split(":", 1)[0])})
+    if _soft_refusal(refused):
+        return
+    raise refused
 
 
 def _refuse_a_placeholder_reply(envelope: Mapping[str, Any]) -> None:
@@ -12723,7 +12749,6 @@ def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, 
     _refuse_a_reading_compared_with_itself(_trees_of(envelope))
     _refuse_a_scope_read_of_nothing(_trees_of(envelope))
     _refuse_a_placeholder_reply(envelope)
-    _refuse_a_stub_answer(envelope)                       # a draft is never the answer (T149)
     _refuse_a_bare_fill_in_setting(envelope)
     _refuse_a_reply_silent_on_a_figure_only_the_member_has(envelope)
     _refuse_scalars(_trees_of(envelope))
@@ -15548,6 +15573,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     served_where = _catalogue.served_where_notes(message)          # ⭐⭐ (2026-12-03, F046) data served on some charts only
     if served_where:
         notes = {**notes, "served_only_where": served_where}
+    notes = {**notes, **_catalogue.markets_not_served_notes(message)}   # ⭐⭐ (T265 / T277) a market UCT serves no
+                                                                        # bars for: a FACT and its rule, never a refusal
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
@@ -15709,6 +15736,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             return _refusal(SIZE_GATE, inlined.detail, **extra)
         # AFTER `mend` (review of 2026-12-02, L3): the reply says what the answer as mended builds (T237)
         candidate, replied = mend_empty_reply(candidate)
+        candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary
+        if reprimaried:
+            mended = list(mended) + [MEND_CONSTANT_PRIMARY]
         if from_text:
             mended = [MEND_LIST_AS_TEXT] + list(mended)
         if shortened:
@@ -15772,6 +15802,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 logger.info("[converse] mended %s on attempt=%d", MEND_RENAME_UNREQUESTED, attempts)
                 trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_RENAME_UNREQUESTED) if x)
             check_output_renames(envelope, message, view, turns)
+            stub_softened: List[str] = []                       # a draft is sent back with what finishes it (T149)
+            envelope = fail_soft(envelope, _refuse_a_stub_answer, message, final=final, softened=stub_softened)
+            if stub_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *stub_softened) if x)
             removal_softened: List[str] = []                    # a removal the reply claims is one the patch makes
             envelope = fail_soft(envelope, check_removal_claims, view,      # (a WORDING gate: the last attempt ships
                                  final=final, softened=removal_softened)    # with the door's still-drawn line)

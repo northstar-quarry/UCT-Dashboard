@@ -9,16 +9,17 @@ Each fix gives the model facts and rules, repairs where it can, and never cuts a
    ships, and the door says the name was kept (`mend_output_renames`; railed in test_converse_output_rename_guard.py).
 3. (T149) A DRAFT SENT AS THE ANSWER, TWICE. A primary line left at 0, a call left empty, a reply "placeholder" then
    "Working draft.", and an unknown name read as a series. The draft's parts are now named with what finishes each
-   (`stub_parts`, `envelope:stub-answer`), and an unknown name is answered with the indicator's own keys
-   (`unknown_name_repair`).
-4. (a sealed run) A COMPOUND ASK OFFERED THE BARE BUILT-IN. The built-in route now fails toward building: one word that
-   is neither the built-in's own nor a way of asking for it is the member's own build (`words_beyond_built_in`).
+   (`stub_parts`, a soft `envelope:stub-answer`); a constant made the primary beside a VISIBLE computed line is re-pointed
+   (`mend_constant_primary`); an unknown name is answered with the indicator's own keys (`unknown_name_repair`).
+4. (a sealed run) A COMPOUND ASK OFFERED THE BARE BUILT-IN. A requested part read POSITIVELY (a joined noun, a joined
+   condition, a computation the planner reads) makes it the member's own build; a benchmark, a ticker, a timeframe, a
+   number or a polite word never does (review of #3869, B2: a closed word list over-reached).
 5. (T265 / T277) A REFUSAL BLAMED ON THE ENGINE, OFFERING A CHART UCT DOES NOT SERVE. An index outside the US and an
-   exchange's own crypto feed are catalogue facts now (`data_catalogue.unheld_markets`): refused by the door, with the
-   data's reason and no chart offered; the script lanes are told the same fact.
-6. (a sealed follow-up) A REMOVAL THE REPLY CLAIMED AND THE PATCH NEVER MADE. When the reply says something was removed
-   and the patch removes nothing drawn, the model is told what is still drawn and how to remove it; on the last attempt
-   the build ships and the reply is corrected (`check_removal_claims`, a soft wording gate; `REMOVAL_RULE`).
+   exchange's own crypto feed are catalogue FACTS handed to every lane with their rule (`markets_not_served`); nothing
+   refuses by regex (review of #3869, B3).
+6. (a sealed follow-up) A REMOVAL THE REPLY CLAIMED AND THE PATCH NEVER MADE. A removal verb with a DISPLAY as its
+   object, over a patch that removes nothing drawn from a view that drew something, is sent back with what is still
+   drawn; on the last attempt the build ships and the reply is corrected (`check_removal_claims`, soft; `REMOVAL_RULE`).
 
 No paid calls: every model call is a scripted stub.
 """
@@ -71,6 +72,16 @@ def test_CONTROL_an_assumption_of_the_previous_close_over_trees_of_the_current_b
     assert got.value.gate == "envelope:prior-as-current"
 
 
+def test_CONTROL_REVIEW_S2_an_assumption_about_the_whole_change_still_reads_only_the_labelled_lines():
+    """(T117) "the last finished day's values" with no output named is held to the lines, never to a colour state."""
+    answer = volume_coloured(op(">", CLOSE, back(CLOSE)), op("<", CLOSE, back(CLOSE)))
+    answer["assumptions"] = [{"text": "Pivots use the last finished day's high and low."}]
+    answer["ops"][0]["outputs"][1]["tree"] = op(">", VOLUME, num(1000))    # every LINE reads only the current bar
+    with pytest.raises(dc._Refused) as got:
+        dc.check_prior_reads(answer, "pivot points", DAILY)
+    assert got.value.gate == "envelope:prior-as-current"
+
+
 def test_the_trees_about_an_output_are_its_own_its_states_and_the_output_its_rule_follows():
     states = volume_coloured(op(">", CLOSE, back(CLOSE)), op("<", CLOSE, back(CLOSE)))
     by_key = {"vol": VOLUME, "spike": {"type": "num", "value": 1}}
@@ -99,12 +110,43 @@ def test_THE_FINDING_a_placeholder_reply_is_told_to_finish_each_part_of_the_draf
     assert "'reclaim'" in got.value.detail and "PRIMARY line" in got.value.detail and "constant 0" in got.value.detail
 
 
-def test_THE_FINDING_a_draft_with_a_real_sounding_reply_is_still_a_draft():
+def test_THE_FINDING_a_draft_with_a_real_sounding_reply_is_still_sent_back():
     with pytest.raises(dc._Refused) as got:
-        dc.check_envelope(draft("This marks gap ups that closed above the gap day's high within three days."), 0,
-                          empty_view(0))
-    assert got.value.gate == "envelope:stub-answer"
+        dc._refuse_a_stub_answer(draft("This marks gap ups that closed above the gap day's high within three days."),
+                                 "gap ups that closed above the gap day's high")
+    assert got.value.gate == "envelope:stub-answer" and got.value.gate in dc.SOFT_GATES
     assert "applied exactly as it is sent" in got.value.detail and "'reclaim'" in got.value.detail
+
+
+LEVEL = env(0, [{"op": "create", "name": "150 cross", "placement": "price", "primary": "lvl",
+                 "outputs": [{"key": "lvl", "label": "Level", "tree": num(150)},
+                             {"key": "x", "label": "Crosses above", "tree": op(">", CLOSE, num(150))}]}],
+            reply="A line at 150 with a mark where the close crosses it.")
+
+
+def test_CONTROL_REVIEW_S1_a_level_line_beside_its_crosses_is_never_a_draft():
+    assert dc.stub_parts(LEVEL, "a line at 150 and mark where close crosses it") == []
+    assert dc.stub_parts(LEVEL) == []                       # (a visible computed line: re-pointed, never a draft part)
+    mended, did = dc.mend_constant_primary(LEVEL, "draw a level and mark the crosses")
+    assert did and mended["ops"][0]["primary"] == "x" and mended["ops"][0]["outputs"] == LEVEL["ops"][0]["outputs"]
+    same, did = dc.mend_constant_primary(LEVEL, "a line at 150 and mark where close crosses it")
+    assert not did and same == LEVEL                        # the member named 150: the constant is the request
+
+
+def test_REVIEW_S1_at_the_door_a_level_made_primary_beside_its_crosses_is_re_pointed_in_one_call(conv, clean_env, model):
+    client = model([emits(LEVEL)])
+    r = conv.converse("draw a level and mark the crosses", user_id="u1", view=empty_view(0), chart=DAILY)
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("reason"))
+    assert r["envelope"]["ops"][0]["primary"] == "x" and dc.MEND_CONSTANT_PRIMARY in (r["usage"].get("mended") or "")
+
+
+def test_REVIEW_S1_on_the_last_attempt_a_draft_ships_with_the_doors_line(conv, clean_env, model):
+    stub = draft("This marks gap ups that closed above the gap day's high within three days.")
+    model([emits(stub), emits(stub)])
+    r = conv.converse("gap ups that closed above the gap day's high within 3 days", user_id="u1",
+                      view=empty_view(0), chart=DAILY)
+    assert r["ok"] is True and "envelope:stub-answer" in (r.get("softened") or []), (r.get("gate"), r.get("reason"))
+    assert "may be unfinished" in r["envelope"]["reply"]
 
 
 def test_an_empty_call_is_named_with_what_finishes_it():
@@ -122,6 +164,7 @@ def test_an_empty_call_is_named_with_what_finishes_it():
 ])
 def test_CONTROL_a_constant_that_is_the_request_is_no_draft(answer):
     dc.check_envelope(answer, 0, empty_view(0))
+    assert dc.stub_parts(answer) == []
 
 
 def test_THE_FINDING_an_unknown_name_is_answered_with_the_closest_output_and_how_to_read_it():
@@ -158,69 +201,81 @@ def test_at_the_door_the_draft_gets_its_precise_repair_and_the_finished_indicato
     assert "PRIMARY line" in json.dumps(client.calls[1]["messages"])
 
 
-# ── 4. a compound ask fails toward building (a sealed run) ────────────────────────────────────────────────────────
+# ── 4. a compound ask: a requested part, read positively, is the member's own build (a sealed run) ───────────────
 
 @pytest.mark.parametrize("words", [
-    "atr bands and the macd", "atr bands that flash when price pierces them", "historical volatility percentile rank",
-    "dollar volume colored by sector strength", "chaikin oscillator with divergence arrows",
+    "atr bands and the macd", "atr bands that flash when price pierces them", "dollar volume colored by sector strength",
+    "chaikin oscillator with divergence arrows", "dollar volume with a 50 day average",
 ])
-def test_THE_FINDING_a_word_the_built_in_does_not_own_is_the_members_own_build(words):
+def test_THE_FINDING_a_joined_part_or_condition_is_the_members_own_build(words):
     u = dc.understand_turn(words, DAILY)
     assert u.get("built_in") is None and u.get("customised_built_in"), (words, u.get("built_in"))
 
 
-@pytest.mark.parametrize("words", [
-    "atr bands", "add atr bands 14 2", "can you add the rs rating to my chart please", "plot historical volatility 20",
-    "put dollar volume on my chart", "uct rs rating in a lower pane", "% from ma using simple moving average",
-    "historical volatility using the standard deviation of log returns",
-])
-def test_CONTROL_asking_placing_and_its_own_words_keep_the_built_in(words):
+#: (review of #3869, B2) every phrasing the closed word list flipped to a custom build
+NEVER_A_PART = [
+    "uct rs line vs qqq", "uct relative strength versus the S&P 500", "ATR bands on NVDA", "atr bands for SPY",
+    "atr bands on the 1 hour", "atr bands 4h", "atr bands 15 min", "atr bands intraday", "I'd like ATR bands",
+    "atr bands thx", "give me some atr bands", "atr bands set to 21", "enable atr bands", "turn on atr bands",
+    "insert atr bands", "make me atr bands", "add two atr bands", "slap on atr bands", "atr bands overlaid on the candles",
+    "historical volatility 10 day lookback", "HV 20", "hist volatility", "dollar volume in millions",
+    "ma envelope 10 percent",
+]
+
+
+@pytest.mark.parametrize("words", NEVER_A_PART)
+def test_CONTROL_REVIEW_B2_a_benchmark_ticker_timeframe_number_or_polite_word_is_never_a_part(words):
     u = dc.understand_turn(words, DAILY)
-    assert u.get("built_in") is not None and not u.get("customised_built_in"), (words, u.get("customised_built_in"))
+    assert not u.get("customised_built_in"), (words, u.get("customised_built_in"))
 
 
-def test_the_words_beyond_are_the_ones_nothing_covers():
-    e = dc.named_indicators.entry("builtin_atr_bands")
-    assert dc.words_beyond_built_in("add the ATR bands 14 and 2 in a lower pane please", e) == []
-    assert dc.words_beyond_built_in("ATR bands that flash red", e) == ["flash", "red"]
+def test_CONTROL_the_closed_word_list_is_gone():
+    assert not hasattr(dc, "words_beyond_built_in") and not hasattr(dc, "_COVERED_WORDS")
 
 
-# ── 5. a market UCT serves no bars for is the data's refusal, with no chart offered (T265 / T277) ─────────────────
+# ── 5. a market UCT serves no bars for is a FACT for the lanes, never a refusal (T265 / T277) ─────────────────────
 
 @pytest.mark.parametrize("words, kind", [
-    ("hang seng index", "an index outside the US"),
-    ("plot the nikkei 225", "an index outside the US"),
-    ("dax index with its 200 day average", "an index outside the US"),
+    ("hang seng index", "an index outside the US (its own level)"),
+    ("plot the nikkei 225", "an index outside the US (its own level)"),
     ("coinbase premium index btc", "an exchange's own crypto feed"),
     ("binance btc funding rate", "an exchange's own crypto feed"),
 ])
-def test_THE_FINDING_an_index_outside_the_us_or_an_exchanges_feed_is_refused_by_the_door_with_the_datas_reason(
-        words, kind):
-    assert [m["kind"] for m in data_catalogue.unheld_markets(words)] == [kind]
-    r = dc.unheld_market_turn(words)
-    assert r is not None and r["ok"] is False and r["gate"] == dc.UNHELD_MARKET_GATE
-    reason = r["reason"]
-    assert reason.startswith("UCT does not serve price bars for") and "script" not in reason.lower()
-    assert "chart of that" not in reason or "no chart" in reason.lower()
+def test_THE_FINDING_the_market_is_a_fact_every_lane_is_handed_with_its_rule(words, kind):
+    assert [m["kind"] for m in data_catalogue.markets_not_served(words)] == [kind]
+    note = data_catalogue.markets_not_served_notes(words)["markets_not_served"]
+    assert note["rule"] == data_catalogue.MARKETS_NOT_SERVED_RULE and "never offer" in note["rule"]
+    facts = data_catalogue.script_lane_facts(words)
+    assert kind in facts and "never blame the formula or script engine" in facts
 
 
 @pytest.mark.parametrize("words", [
-    "VEA vanguard ftse developed markets etf", "coinbase stock vs btc", "plot COIN with a btc overlay", "bitcoin price",
-    "SPY vs the dax etf", "the 20 EMA",
+    "hang seng index", "coinbase premium index btc", "FXI relative strength vs the Hang Seng", "plot DAX",
+    "CAC 40 vs SPY", "I trade BTC on Coinbase, add a 20 EMA",
 ])
-def test_CONTROL_a_us_fund_or_stock_and_the_crypto_uct_serves_are_never_held(words):
-    assert data_catalogue.unheld_markets(words) == []
+def test_THE_REVIEW_B3_no_regex_refuses_a_market_the_model_decides(words):
+    assert dc.unheld_market_turn(words) is None
+    assert data_catalogue.unheld_markets(words) == []       # the door's own refusal is for currency pairs and futures
 
 
-def test_the_script_lanes_are_told_the_fact_and_never_to_offer_a_chart_of_it():
-    facts = data_catalogue.script_lane_facts("hang seng index")
-    assert "an index outside the US" in facts and "never offer to open or plot it on a chart" in facts
-    assert data_catalogue.script_lane_facts("the 20 EMA") == ""
+@pytest.mark.parametrize("words", [
+    "iShares nikkei 225 ETF", "ftse 100 etf", "hang seng index etf", "hang seng index fund", "euro stoxx 50 etf",
+    "VEA vanguard ftse developed markets etf", "I trade BTC on Coinbase, add a 20 EMA",
+    "I asked Gemini for a BTC indicator", "Coinbase Stock vs BTC", "bitcoin price", "the 20 EMA",
+])
+def test_CONTROL_a_fund_that_tracks_an_index_or_an_exchange_in_passing_names_no_market(words):
+    assert data_catalogue.markets_not_served(words) == []
 
 
-def test_CONTROL_the_futures_and_currency_refusal_keeps_its_positioning_line():
+def test_the_formula_turn_carries_the_fact_in_its_notes(conv, clean_env, model):
+    client = model([emits(env(0, [], disposition="unsupported",
+                              reply="UCT does not carry the Hang Seng's own level, so nothing was built."))])
+    conv.converse("hang seng index", user_id="u1", view=empty_view(0), chart=DAILY)
+    assert "markets_not_served" in json.dumps(client.calls[0]["messages"])
+
+
+def test_CONTROL_the_futures_and_currency_refusal_is_unchanged():
     assert "Commitments of Traders" in data_catalogue.market_refusal(data_catalogue.unheld_markets("ES futures"))
-    assert "Commitments of Traders" not in data_catalogue.market_refusal(data_catalogue.unheld_markets("hang seng index"))
 
 
 # ── 6. a removal the reply claims is one the patch makes (a sealed follow-up) ─────────────────────────────────────
@@ -258,6 +313,31 @@ def test_THE_FINDING_a_removal_claimed_over_a_patch_that_removes_nothing_drawn_i
 ])
 def test_CONTROL_a_real_removal_an_offer_or_no_claim_passes(ops, reply):
     dc.check_removal_claims(env(1, ops, reply=reply), two_colour_view())
+
+
+@pytest.mark.parametrize("reply", [
+    "It marks where the close dropped below the 50-day.", "It marks bars that took out the prior high.",
+    "It marks where price cleared the 52-week high.", "I dropped the RSI length to 10.",
+    "I removed the volume condition.",
+])
+def test_CONTROL_REVIEW_B4_a_trading_verb_or_a_setting_is_no_removal_claim(reply):
+    assert dc.removal_claims({"reply": reply}) == []
+    dc.check_removal_claims(env(1, [{"op": "set_style", "output": "line", "width": 2}], reply=reply),
+                            two_colour_view())
+
+
+@pytest.mark.parametrize("ops", [
+    [{"op": "remove_clause", "clause": "up#0"}],
+    [{"op": "set_output_tree", "output": "up", "tree": op(">", CLOSE, num(1))}],
+])
+def test_CONTROL_REVIEW_B4_a_condition_taken_out_or_a_line_rewritten_is_an_honest_removal(ops):
+    dc.check_removal_claims(env(1, ops, reply="I removed the colours from the volume condition."), two_colour_view())
+
+
+def test_CONTROL_REVIEW_B4_a_fresh_build_on_an_empty_view_is_never_judged():
+    build = env(0, [{"op": "create", "name": "x", "placement": "price", "outputs": [{"key": "a", "tree": CLOSE}]}],
+                reply="I removed the shading from the old version and drew the close line.")
+    dc.check_removal_claims(build, empty_view(0))
 
 
 def test_on_the_last_attempt_the_build_ships_and_the_reply_says_what_is_still_drawn(conv, clean_env, model):
