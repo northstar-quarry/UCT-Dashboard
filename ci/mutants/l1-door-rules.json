@@ -15,8 +15,8 @@
    "id": "L1-2",
    "mutant": "an assumption about one output is held to the whole change instead of that output",
    "file": "api/services/definition_conversation.py",
-   "from": "        trees = [by_key[output]] if output in by_key else [t for _w, _x, t in outputs]",
-   "to": "        trees = [t for _w, _x, t in outputs]",
+   "from": "        trees = (_trees_about(envelope, output, by_key) if output in by_key\n",
+   "to": "        trees = ([t for _w, t in _trees_of(envelope)] if output in by_key\n",
    "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
    "expectRed": "test_an_assumption_about_one_output_is_held_to_that_output"
   },

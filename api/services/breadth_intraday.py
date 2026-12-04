@@ -39,7 +39,7 @@ except Exception:  # pragma: no cover - zoneinfo always present on 3.9+
 
 # One sample a minute is finer than the data moves and still only ~390 rows a
 # session. Tighter would be noise; looser would miss the open.
-MIN_SAMPLE_SECONDS = 55
+MIN_SAMPLE_SECONDS = 45     # (2026-12-04) 45, not 55: a first point at ~9:30:05 must not push 9:31 to 9:32
 
 # A week keeps "how did today compare with Monday" answerable without the file
 # ever becoming something anyone has to think about.

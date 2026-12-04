@@ -38,7 +38,7 @@ _log = logging.getLogger(__name__)
 
 # ── the store ─────────────────────────────────────────────────────────────────────────────────────
 
-MIN_FRAME_SECONDS = 50          # one frame a minute (the sampler runs each minute; a cache hit re-offers)
+MIN_FRAME_SECONDS = 45          # 45: the open's fast first frame must not push 9:31 to 9:32; one frame a minute (the sampler runs each minute; a cache hit re-offers)
 RETENTION_SESSIONS = 5          # today plus a few: enough for "the session that just closed" and a weekend
 MAX_METRICS_PER_MEMBER = 12
 
@@ -463,6 +463,46 @@ def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS
     vol = np.nan_to_num(fr[_FI["volume"]][idx].astype(np.float64), nan=0.0)
     order = idx[np.argsort(-vol, kind="stable")][:max(0, limit)]
     return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
+
+
+#: Most distinct saved rules the 5-second tip evaluates (each is a few vector ops over the universe).
+TIP_RULES_MAX = 2000
+_tip_levels: dict = {}        # {"ref": levels, "lv": ndarray}: the levels change once a day, the frame every tick
+
+
+def all_rules() -> dict:
+    """{rule_key: rule} over every member's saved metrics, deduplicated (the tip evaluates each once)."""
+    out: dict = {}
+    try:
+        with _conn() as c:
+            for (rule,) in c.execute("SELECT DISTINCT rule FROM metric LIMIT ?", (TIP_RULES_MAX,)):
+                try:
+                    r = json.loads(rule)
+                    out[rule_key(r)] = r
+                except Exception:                # noqa: BLE001 - one bad row never stops the rest
+                    continue
+    except Exception:                            # noqa: BLE001
+        return {}
+    return out
+
+
+def live_values(rules: dict, frame: dict, levels: dict) -> dict:
+    """{rule_key: value} for an in-memory frame (`build_frame`), at float32 like a stored minute, so the
+    5-second tip and the minute it later becomes read the same number."""
+    if not rules or not frame or not levels:
+        return {}
+    fr = np.stack([np.asarray(frame[k], dtype=np.float32) for k in FRAME_KEYS])
+    if _tip_levels.get("ref") is not levels:
+        _tip_levels["ref"] = levels
+        _tip_levels["lv"] = np.stack([np.asarray(a, dtype=np.float32) for a in _level_arrays(levels)])
+    lv = _tip_levels["lv"]
+    out = {}
+    for k, r in rules.items():
+        try:
+            out[k] = evaluate(r, fr, lv)["value"]
+        except Exception:                        # noqa: BLE001 - a rule that cannot run reads as no value
+            out[k] = None
+    return out
 
 
 def now(rule: dict) -> dict:
