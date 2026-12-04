@@ -3292,6 +3292,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member: text, outcome: t, outcomeData: { kind: 'nothing-pending' }, telemetry: { path: 'fast', voice } })
         return
       }
+      // grid-2 (12-04): ONE screen for every path — an instant add that does not fit (a single "open AMD on a new chart" on a
+      // full board) is re-tiled beside the board's charts exactly as the model's plan is (screenChartGrid → chartGrid.set, new
+      // charts; the board's own grid writer: every existing widget keeps its settings and drawings, one change, one Undo)
+      if (fast?.kind === 'ops') { const g = screenChartGrid(fast.ops, text, host); if (g.corrected && !g.then?.length) fast = { ...fast, ops: g.ops } }
       // Ops whose capability already resolved the target (a named saved list) run as-is.
       if (fast?.kind === 'ops' && fast.ops.every(o => o.target)) {
         lastActionsRef.current = fast.ops.map(o => o.action)

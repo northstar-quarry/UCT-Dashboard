@@ -168,10 +168,8 @@ function gridRequest(raw0, lower0, charts, host) {
     // (D18 item 3: a ticker a chart already shows is reused — by the plan-level screen in useAgent.execute and planChartGrid)
     const onBoard = gridChartCount(host, charts.length)
     const layout = layoutHit ? layoutHit[1] : null
-    if (onBoard > 0) {
-      const q = addQuestion(syms, tf, layout, rail, onBoard, { shape: (GRID_SHAPE_WORDS.test(raw) || !!count) && !ASKS_NEW.test(raw), full: !roomFor(host, syms.length + (rail ? 1 : 0)), shown: shownOf(host, syms, tf) })
-      if (q) return q
-    }
+    const q = addAsk(syms, tf, layout, rail, host, raw, onBoard)
+    if (q) return q
     if (!layout && !rail && !EQUAL_SIZE_WORDS.test(raw) && fitsEmpty(host, syms.length)) {
       return { kind: 'ops', ops: [{ action: 'widget.addCharts', target: 'workspace', args: { symbols: syms, timeframe: tf || null, chart_type: null, exact: null } }], mode: 'apply' }
     }
@@ -256,7 +254,10 @@ export function gridChoiceFor(ops, text, host) {
   if (a.replace === true || a.replace === 'charts') return null
   if (explicitGridIntent(text) || isWorkspaceRequest(text)) return null
   const syms0 = (a.symbols || []).map(s => String(s || '').toUpperCase())
-  return gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
+  // grid-2 (12-04): a grid that REUSES the board's charts, asked with an ADD and a count / shape ("add 4 charts for …"), gets the
+  // instant reader's own question (addAsk) — ADD NEVER REPLACES — never a silent re-symbol of the member's charts
+  return (!a.new_charts && ADD_VERB.test(text) && !REPLACE_INTENT.test(text) ? addAsk(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, host, text, gridChartCount(host, 0)) : null)
+    || gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
 }
 const wantsNew = (text, n, onBoard) => asksNew(text) || n < onBoard
 // ⛔ ADD NEVER REPLACES (hotfix 2026-11-13): the verbs that ask for MORE charts, and a grid shape said in words
@@ -270,6 +271,9 @@ function roomFor(host, n) {
   try { s = host?.widgets?.snapshot?.() || null } catch { s = null }
   return !s || typeof s.max !== 'number' || s.count + n <= s.max
 }
+// ⛔ ADD NEVER REPLACES (+ GRID-REUSE): the ONE add question — a count / grid shape said with the add, or no room — for the
+// instant reader and for a plan from any path (gridChoiceFor); none on a board with no charts
+const addAsk = (syms, tf, layout, rail, host, raw, onBoard) => (onBoard > 0 ? addQuestion(syms, tf, layout, rail, onBoard, { shape: (GRID_SHAPE_WORDS.test(raw) || COUNT_RE.test(raw)) && !ASKS_NEW.test(raw), full: !roomFor(host, syms.length + (rail ? 1 : 0)), shown: shownOf(host, syms, tf) }) : null)
 /** ADD on a board with charts: a grid SHAPE asked with it → replace (shown first) or add beside; no room → replace or nothing. */
 export function addQuestion(syms, tf, layout, rail, onBoard, { shape = false, full = false, shown = [] } = {}) {
   const k = (syms || []).length
@@ -346,14 +350,15 @@ function screenGridOnly(ops, text, host, rail) {
     if (o.action === 'widget.addCharts') { symbols.push(...o.args.symbols.map(s => String(s || '').trim().toUpperCase())); if (o.args.timeframe) tfs.add(o.args.timeframe) }
     if (o.action === 'chart.setTimeframe') tfs.add(o.args?.timeframe)
   }
-  // every new chart has its ticker; one timeframe at most; at least two charts
+  // every new chart has its ticker; one timeframe at most; at least one chart (grid-2, 12-04: a SINGLE add that does not fit is
+  // re-tiled beside the board's charts exactly as two or more are — never refused for want of empty space)
   const aliases = new Set(adds.map(o => String(o.args.as)))
   const named = new Set(ops.filter(o => o.action === 'chart.setSymbol').map(o => String(o.target)))
   if ([...aliases].some(a => !named.has(a))) return { ops, corrected: false }
   if (symbols.some(s => !s) || tfs.size > 1) return { ops, corrected: false }
   // a ticker typed twice is ONE chart (widget.addCharts' own rule: the first keeps its place)
   const uniq = [...new Set(symbols)]
-  if (uniq.length < 2) return { ops, corrected: false }
+  if (!uniq.length) return { ops, corrected: false }
   symbols.splice(0, symbols.length, ...uniq)
   // a ticker the model put on an EXISTING chart: only the board's first charts in reading order, listed first
   // (exactly the charts the grid reuses) — else the plan is not this shape
