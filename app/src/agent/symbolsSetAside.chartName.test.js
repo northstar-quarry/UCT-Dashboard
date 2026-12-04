@@ -166,6 +166,7 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     ['chart AND and ZQD but not ZQF and ZQG', ['AND', 'ZQD']],
     ['chart NOR and ZQD, but neither ZQF nor ZQG', ['NOR', 'ZQD']],
     ['chart ZQD but not a few', ['ZQD']],                                              // a plan that does not write A: no ask
+    ['chart zqa and zqd except zqf, and put zqd first', ['ZQA', 'ZQD']],               // only a STOP word is read past the list
     ['chart ZQD but not the AMD one, thanks', ['ZQD']],
   ])('%j (plan %j): a separator between two items, or a stop word the plan does not write, is not asked', (t, plan) => {
     const sx = excludedSymbolPlan(addCharts(plan), [t])
