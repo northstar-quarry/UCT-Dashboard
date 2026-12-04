@@ -219,6 +219,16 @@ describe('every board: a NON-chart set excludes no chart — applied, no needles
         expect(widgetOf(m.board, 'w0'), `[${disp}] the daily chart never written · ${transcript()}`).toBe(d0)
       }
     }, 60000)
+    it.each(['two', 'three'])('%s charts: a non-chart set whose exception NAMES a board chart by ticker keeps the exclusion — "put every chart on a log scale on every timeframe except the SPY one" → SPY never written', async (board) => {
+      for (const disp of ['apply', 'propose']) {
+        cleanup(); _resetLedger(); _setLedgerTestMode(mode); p = setupPanel()
+        const m = mount(BOARDS[board])
+        const s0 = widgetOf(m.board, 'w1')
+        await say(m, 'put every chart on a log scale on every timeframe except the SPY one', { disp, ops: (b) => BOARDS[board].map(([s]) => OP.log(b, s)) })
+        await pressApplies()
+        expect(widgetOf(m.board, 'w1'), `[${disp}] SPY never written · ${transcript()}`).toBe(s0)
+      }
+    }, 60000)
     it.each(['two', 'three'])('%s charts, NOTHING clicked: "put it on a log scale on every timeframe except the daily" → "it" is asked; nothing written before the answer', async (board) => {
       const text = 'put it on a log scale on every timeframe except the daily'
       const m = mount(BOARDS[board])

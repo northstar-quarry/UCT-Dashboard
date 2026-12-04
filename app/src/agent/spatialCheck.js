@@ -20,6 +20,7 @@ import { CLICK_ACT_NP } from './clickRef'
 import { chartsLandedOn } from './chartLanding'
 import { tickerChanged, namedTickers } from './chartRail'
 import { planOps, collectTargets } from './executor'
+import { isPronounToken } from './nl/tickers'
 
 const INERT = /\b(?:fine|alone|already|leave|leaving|left alone|can stay|stays?|stay put|untouched|as (?:it|they) (?:is|are)|don'?t|do not|doesn'?t|not|never|ignore|skip|keep)\b/i
 const CLAUSES = /[,;.!?]|\b(?:and then|but|then|while|also|plus|although|though)\b/i
@@ -1032,15 +1033,32 @@ function setExcepted(words, sym) {
 // The set: the quantifier phrase right before an XO_PREFIX cue; its head noun not a chart noun (XO_NOUN less "panes") → the cue blanked.
 // (a chart set — EVERY_Q / determiner + XO_NOUN, "all of them" — is never a non-chart set; a PANE set is not charts)
 const nonChartSetHead = (before) => {
-  const head = (new RegExp(String.raw`\b(?:all|every|each|any)\s+${XO_DET}?(?:\w+\s+)?([a-z]+)\s*$`, 'i').exec(before) || [])[1] || null
-  return head && (/^panes?$/i.test(head) || !chartSetEnds(before)) ? head : null
+  // (2026-12-04, every board) the SET is the quantifier and ONE noun right before the cue ("every timeframe except", "all the
+  // indicators other than"). Not a set noun: a word after the quantifier that names a chart ATTRIBUTE ("make all weekly except SPY",
+  // tfOfWord), a longer phrase ("make each log scale apart from SPY", "make every chart weekly except this one"), or a FLOATING
+  // quantifier ("turn them all weekly except…": it points back at what the pronoun names) — each the bare quantifier = the charts
+  const m = new RegExp(String.raw`(\S+\s+)?\b(?:all|every|each|any)\s+${XO_DET}?([a-z]+)\s*$`, 'i').exec(before)
+  if (!m || (m[1] && isPronounToken(m[1].trim())) || tfOfWord(m[2])) return null
+  const head = m[2]
+  return /^panes?$/i.test(head) || !chartSetEnds(before) ? head : null
 }
-function withoutNonChartSetCues(text) {
+// (2026-12-04, every board) the exception right after a blanked cue, to the end of its clause: when it names a chart ON THE BOARD by
+// its ticker ("delete all drawings except the one on AMD") the cue is KEPT — master's reading, the safe direction (namedTickers, the
+// rail's own ticker reader; the board's symbols, no new list)
+const namesBoardTicker = (after, charts) => {
+  const syms = (charts || []).map(c => String(c?.symbol || '').toUpperCase()).filter(Boolean)
+  const clause = String(after || '').split(/[,.;!?]|\b(?:and|then)\b/i)[0]
+  return syms.length > 0 && namedTickers(clause, syms).some(t => syms.includes(String(t).toUpperCase()))
+}
+function withoutNonChartSetCues(text, charts = null) {
   const s = String(text || '')
   let out = s
   for (const m of s.matchAll(XO_PREFIX)) {
+    if (/\bbut\s*$/i.test(m[0]) && m[0].trim().toLowerCase() !== 'but') continue       // XO_PREFIX's "<set> but" form: the set is in the cue
     const head = nonChartSetHead(s.slice(0, m.index))
-    if (head && !new RegExp(`^(?!panes?$)${XO_NOUN}$`, 'i').test(head)) out = out.slice(0, m.index) + ' '.repeat(m[0].length) + out.slice(m.index + m[0].length)
+    if (!head || new RegExp(`^(?!panes?$)${XO_NOUN}$`, 'i').test(head)) continue
+    if (charts && namesBoardTicker(s.slice(m.index + m[0].length), charts)) continue
+    out = out.slice(0, m.index) + ' '.repeat(m[0].length) + out.slice(m.index + m[0].length)
   }
   return out
 }
@@ -1049,9 +1067,10 @@ function withoutNonChartSetCues(text) {
 export const gateExcludedCharts = (text, charts = [], sel = null, opts = {}) => excludedCharts(text, charts, sel, opts)
 /** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click).
  *  ⭐ THE SET NOUN DECIDES, ON EVERY BOARD (#3706's one-chart rule, extended 2026-12-04): an exclusion over a set that is not
- *  charts ("every timeframe except the daily") excludes no chart (withoutNonChartSetCues blanks its cue first). */
+ *  charts ("every timeframe except the daily") excludes no chart, unless its exception names a board chart by ticker
+ *  (withoutNonChartSetCues). */
 export function excludedCharts(said, charts = [], sel = null, opts = {}) {
-  const text0 = withoutNonChartSetCues(said)
+  const text0 = withoutNonChartSetCues(said, charts)
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the one left of AAPL") is read whole, first, and blanked for every
   // reader below — none of them may read its anchor as the exclusion or its relation as one from the click
   const anchorRel = anchorRelExclusions(text0, charts, sel, opts?.subject || null)
@@ -2034,7 +2053,7 @@ export function relationAnchor(text, charts = [], sel = null) {
  * `allowed` null = the words state no target set (the plan is left to the screens before this one).
  */
 export function spatialConstraints(said, charts = [], sel = null, opts = {}) {
-  const text0 = withoutNonChartSetCues(said)          // the set noun decides, on every board (excludedCharts)
+  const text0 = withoutNonChartSetCues(said, charts)          // the set noun decides, on every board (excludedCharts)
   const out = { allowed: null, excluded: new Set(), count: null, plural: false, why: [] }
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the chart under the top-right one") states no target and no
   // relation from the click: blanked for every reader here (its chart is excludedCharts' — read on the words as said, below)
