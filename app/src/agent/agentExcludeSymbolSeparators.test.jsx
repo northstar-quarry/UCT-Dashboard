@@ -51,6 +51,13 @@ const CASES = [
   { k: 'S5', say: 'everything except AN', plan: ['ZQA', 'AN'], charted: ['ZQA'], out: ['AN'], line: 'Left out AN, as you asked.' },
   { k: 'S6', say: 'not OR', plan: ['ZQA', 'OR'], charted: ['ZQA'], out: ['OR'], line: 'Left out OR, as you asked.' },
   { k: 'S7', say: 'chart OR and ZQD but not ZQF OR ZQG', plan: ['OR', 'ZQD'], charted: [], out: ['OR', 'ZQD'], ask: true },
+  // AUDIT-2 NO-GO on c0db334753: a lowercase stop word the plan writes, alone after the cue, is ASKED (L1-L4); an article followed by
+  // a word is not (L5, and C above)
+  { k: 'L1', say: 'chart zqd and a but not a', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
+  { k: 'L2', say: 'chart zqd and or, but not or', plan: ['ZQD', 'OR'], charted: [], out: ['ZQD', 'OR'], ask: true },
+  { k: 'L3', say: 'chart my list except an', plan: ['ZQD', 'AN'], charted: [], out: ['ZQD', 'AN'], ask: true },
+  { k: 'L4', say: 'everything but the', plan: ['ZQD', 'THE'], charted: [], out: ['ZQD', 'THE'], ask: true },
+  { k: 'L5', say: 'chart ZQD and A except a few', plan: ['ZQD', 'A'], charted: ['ZQD', 'A'], out: [], line: null },
 ]
 
 let p
