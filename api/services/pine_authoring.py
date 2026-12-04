@@ -42,6 +42,16 @@ RUNS_STATES = ("runs", "runs-with-notes")
 #: The longest script the assistant may write (characters). Far under the runtime document's own
 #: cap (`runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES`), which a test holds this below.
 SCRIPT_MAX_CHARS = 24_000
+#: ⭐⭐ (2026-12-04, frontier F066) WHERE A DRAWING SITS. A Renko script placed each brick at `bar_index + slot` with `slot`
+#: growing over the whole history: the bricks drifted right of the bars that formed them, past the 500-bar future limit
+#: (the engine stops a script there, as TradingView does: `objectRuntime.FUTURE_BAR_LIMIT`).
+DRAWING_X_RULE = (
+    "a drawing's x (xloc.bar_index) is the bar that formed it, `bar_index` or an earlier bar, and never more than 500 "
+    "bars past the bar being computed (the script stops there). Never `bar_index + a counter` that keeps growing over "
+    "the history: drawings laid out in a row drift right of their bars and stop the script. Bricks or boxes laid out "
+    "from the chart's closes (Renko, point and figure) sit at the bar each one formed on (several formed on one bar "
+    "step across that bar's own width, the step reset on every bar), and the reply says they are an approximation built "
+    "from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
 
@@ -866,7 +876,7 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
     limits = ref.get("limits") or {}
     out += _lines("LIMITS", [f"- {family}: {row['default']} kept by default, at most {row['most']} "
                              f"(declare with `{row['declare']}` in `indicator(...)`)" for family, row in limits.items()]
-                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters"])
+                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters", f"- {DRAWING_X_RULE}"])
 
     out += _lines("TEXT", [", ".join(f"`{t}`" for t in ref.get("text") or [])])
     out += _lines("ARRAYS", [", ".join(f"`{a}`" for a in ref.get("arrays") or [])])
