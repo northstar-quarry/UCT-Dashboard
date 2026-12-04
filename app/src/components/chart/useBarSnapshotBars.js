@@ -835,9 +835,7 @@ export function useBarSnapshotBars({
       // background lake join now leaves the decoder's task and waits for input-quiet (network.lakeSeed), 220 ms to 2 s late.
       // ...on a board that is SHOWN (the chart in front, a double buffer's shadow under it: the next flip paints it). A
       // chart on a board that is itself hidden (a kept board, the workspace behind another page) keeps the quiet join.
-      // ⚡ (2026-12-04) ...and the shadow (a hidden layer on a shown board) asks `flip`: no quiet wait either, but nothing paints
-      // it NOW, so its pieces decode off the main thread (network.lakeFlip) and never in an arrow's way
-      } else store.lakeSeed?.(_askDeepKey, _boardOffNow(_askBoard) ? undefined : hidden ? { flip: true } : { awaited: true })?.catch?.(() => {})
+      } else store.lakeSeed?.(_askDeepKey, _boardOffNow(_askBoard) ? undefined : { awaited: true })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])
