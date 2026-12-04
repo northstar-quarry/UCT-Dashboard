@@ -3534,10 +3534,23 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
   // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
   // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
+  // ⚡ (2026-12-04, the owner's board, real clicks: the pointerdown's own task ran 25-66 ms, the browser's interaction
+  // 64-128 ms however fast the click's flip) THE NAMING RUNS IN A TASK OF ITS OWN, right after the press: the hidden
+  // layer's urgent re-target (useDoubleBuffer: a typed name re-targets in the publishing task) drew the row INSIDE the
+  // pointerdown, so nothing could paint until it was done, and Event Timing counts the press. Now the press's task only
+  // schedules; the draw (~35 ms) is done well before a member's release (~100 ms). A press whose click already switched
+  // the charts names nothing (the centre moved: the name would be a stale one).
+  const pressNameRef = useRef(0)
+  useEffect(() => () => clearTimeout(pressNameRef.current), [])
   const onRowPress = useCallback((sym) => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const cur = rowStateRef.current.hubSym
-    if (sym && cur && sym !== cur) nameRowNext(cur, sym)
+    if (!sym || !cur || sym === cur) return
+    clearTimeout(pressNameRef.current)
+    pressNameRef.current = setTimeout(() => {
+      pressNameRef.current = 0
+      if (rowStateRef.current.hubSym === cur) nameRowNext(cur, sym)
+    }, 0)
   }, [])
   // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
   // hidden layer ~80-120 ms before the click) A MOUSE RESTING ON A ROW (ROW_HOVER_REST_MS) names it the next symbol, as the

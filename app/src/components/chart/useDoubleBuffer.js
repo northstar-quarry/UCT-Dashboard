@@ -948,6 +948,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   }, [nonces])   // eslint-disable-line react-hooks/exhaustive-deps -- reads the commit's own buf
 
   // (2026-12-03) `prepareTf(code)`: a mouse press on a timeframe button of THIS widget (ChartTfBar `onTfIntent`)
+  // ⚡ (2026-12-04, the owner's board: the press's own task drew the hidden layer, Event Timing counts the press) the
+  // preparation runs in a task of its own right after the press (see prepareTf)
+  const tfPrepTimerRef = useRef(0)
+  useEffect(() => () => clearTimeout(tfPrepTimerRef.current), [])
   const [prepareTf] = useState(() => (code) => {
     const b = bufRef.current
     const f = b.syms[b.front]
@@ -960,7 +964,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     try { const p = panesNowRef.current ? panesNowRef.current() : []; fm = p[b.front]?.getDateMeta?.() || null } catch { fm = null }
     if (fm && fm.frame && fm.frame.locked && fm.frame.lock && !lockedFlipPair({ tf: code, fromTf: b.tfs[b.front] })) return
     tfIntentRef.current = { sym: f, tf: String(code), at: _now() }
-    tfIntentRunRef.current?.()
+    // ⚡ (2026-12-04) NOT IN THE PRESS'S TASK: the urgent re-target draws the layer where it runs, and a draw inside the
+    // pointerdown held every paint until it finished (Event Timing counts the press). Its own task, right after: the draw is
+    // done well before the release (a click that came first finds the intent spent: the run re-plans as the front stands).
+    clearTimeout(tfPrepTimerRef.current)
+    tfPrepTimerRef.current = setTimeout(() => { tfPrepTimerRef.current = 0; tfIntentRunRef.current?.() }, 0)
   })
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
     [eligible, buf, nonces, handles, reporters, viewChanged, focusFront, prepareTf])
