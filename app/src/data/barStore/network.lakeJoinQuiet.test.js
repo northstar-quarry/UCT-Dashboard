@@ -63,6 +63,44 @@ async function world() {
   return { clock, registry, net, key, history, lakeDispatches, rows, arrive }
 }
 
+// ⚡ (2026-12-04, the owner's board: a Scanner walk's hidden layers decoded each row's whole depth INLINE, 59-252 ms
+// main-thread tasks between arrows) A LOAD A HIDDEN LAYER WAITS ON (`flip`): no quiet wait (the next flip paints it,
+// review of #3710 F1/F2), but nothing paints it NOW, so its pieces yield (decoded in the worker, one per task) and its
+// join is a task of its own; a display that starts waiting on it (`awaited`) makes it urgent at once.
+describe('a hidden layer lake load (`flip`): off the main thread, never held for quiet', () => {
+  it('F1 the member pressed 50 ms ago: the join is NOT held for quiet, and still not in the task its rows arrive in', async () => {
+    const w = await world()
+    w.net.lakeSeed(w.key, { flip: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.history.olderBars, 'NON-VACUITY: the load was asked').toHaveBeenCalledTimes(1)
+    w.clock.press = Date.now() - 50
+    await w.arrive()
+    expect(w.rows(), 'the join ran inside the task its rows arrived in').toBe(TAIL.length)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(w.rows(), 'held for input quiet like a background join').toBe(LAKE.length)
+  })
+
+  it('F2 its pieces yield (decoded off the main thread) and are not urgent', async () => {
+    const w = await world()
+    w.net.lakeSeed(w.key, { flip: true })
+    await vi.advanceTimersByTimeAsync(0)
+    const opts = w.history.olderBars.mock.calls[0][2]
+    const y = opts.yieldTask()
+    expect(y && typeof y.then === 'function', 'a piece decodes in a later task').toBe(true)
+    expect(opts.yieldTask.urgentNow(), 'never decoded inline as urgent').toBe(false)
+  })
+
+  it('F3 a display that starts waiting on it (awaited) makes the rest urgent at once', async () => {
+    const w = await world()
+    const first = w.net.lakeSeed(w.key, { flip: true })
+    await vi.advanceTimersByTimeAsync(0)
+    const opts = w.history.olderBars.mock.calls[0][2]
+    expect(w.net.lakeSeed(w.key, { awaited: true })).toBe(first)
+    expect(opts.yieldTask(), 'the pieces still to come decode at once').toBe(null)
+    expect(opts.yieldTask.urgentNow()).toBe(true)
+  })
+})
+
 describe('a background lake join is a task of its own, in input-quiet time', () => {
   it('Q1 the rows arrive: nothing is dispatched in that task; the next task dispatches them', async () => {
     const w = await world()
