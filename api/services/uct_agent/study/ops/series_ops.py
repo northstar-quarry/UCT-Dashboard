@@ -20,7 +20,7 @@ from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import conditions as C
 from api.services.uct_agent.study import series as S
 from api.services.uct_agent.study import today as T
-from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
+from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
                                               one_source, read_source, reads_nothing, register_op)
 
 SERIES_IN = (SERIES_REF, "series")
@@ -437,7 +437,8 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     # stopped short of its calendar makes a window ending (or an entry falling) in that gap INCOMPLETE, never MISSING
     last = {f: max((d for d, v in known[f].items() if v is not None), default="") for f in fields}
     from api.services.uct_agent.study import display as D
-    cols = [{"key": "date", "type": "date", "role": "event"}, {"key": "entry", "type": "date"}]
+    cols = [{"key": "date", "type": "date", "role": "event"},
+            {"key": "entry", "type": "date", **(AFTER_EVENT if a.get("entry", "event_close") == "next_close" else {})}]
     for f in fields:
         src = next((c for c in s.columns if c["key"] == f), {"key": f})
         for h in hs:
