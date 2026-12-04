@@ -64,6 +64,11 @@ describe('a saved chart template, named, reaches chart.applyTemplate', () => {
     const throws = { ...h, prefs: { read: () => { throw new Error('prefs down') } } }
     expect(routingNames(throws).templates).toEqual([])
   })
+  it('a saved template entry with no name gives no name (never an undefined / null name)', () => {
+    const h = panelHost('ONE')
+    const odd = { ...h, prefs: { read: () => ({ chart_templates: JSON.stringify([{ name: 'Swing' }, { settings: {} }, null]) }) } }
+    expect(routingNames(odd).templates).toEqual(['Swing'])
+  })
   it('one unreadable pref does not hide the other\'s names', () => {
     const h = panelHost('ONE')
     const half = { ...h, prefs: { read: () => ({ chart_templates: '{not json', indicator_templates: JSON.stringify([{ name: 'Momentum Pack' }]) }) } }
