@@ -1,0 +1,122 @@
+// Chart settings family (#17, gap list C1): Chart Settings → "Apply to all charts" — THIS chart's look onto every OTHER chart in
+// the open layout — had no Agent path (chartSettingsDescriptors `applyToAllCharts` is KNOWN only: the Agent could name it,
+// never do it). chartSetup.copyLookAll runs the button's OWN computation (pages/charts/chartAppearanceAll
+// applyAppearanceToOtherCharts over components/chart/chartAppearance): "look" is exactly what the button copies; each chart's
+// symbol, timeframe, indicators, drawings, panes, compare symbols and scales stay its own. One board change, one Undo,
+// proposed first (a whole-board write, as the button asks before it applies).
+// Real planner, policy, runtime and Undo on the fixture board.
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { registerBuiltins } from './builtins'
+import { planOps, collectTargets, prepareOps } from './executor'
+import { decideMode } from './policy'
+import { commitPlan, undoEntry } from './runtime'
+import { makeBoard } from './__fixtures__/board'
+import { applyAppearanceToOtherCharts } from '../pages/charts/chartAppearanceAll'
+import { mergeChartSettings } from '../components/chart/chartDefaults'
+import { routedNames } from './qa/capabilityRegression/testing/route'
+
+registerBuiltins()
+const CTX = { surface: 'charts' }
+beforeEach(() => { globalThis.fetch = vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })) })
+
+const LOOK = { chartType: 'line', bgMode: 'solid', background: '#101820', grid: { lines: 'none' }, theme: 'dark', preset: 'custom' }
+const OWN = (n) => ({ logScale: n % 2 === 1, indicatorInstances: [{ id: `i${n}`, defId: 'movingAverage', inputs: { period: 10 * n, maType: 'EMA' }, visible: true }],
+  comparisonSymbols: n === 2 ? [{ sym: 'SPY', enabled: true, color: '#f59e0b', scaleMode: 'new' }] : [] })
+const C = (id, x, settings, extra = {}) => ({ id, type: 'chart', x, y: 0, w: 8, h: 20, color: 'N', opts: { settings, tf: 'D', ...extra } })
+const THREE = () => makeBoard([C('c1', 0, { ...OWN(1), ...LOOK }), C('c2', 8, OWN(2)), C('c3', 16, OWN(3), { tf: 'W' })], { 'N:c1': 'NVDA', 'N:c2': 'AMD', 'N:c3': 'TSLA' })
+const op = (from) => ({ action: 'chartSetup.copyLookAll', target: 'board', args: { from } })
+async function plan(b, ops) {
+  const env = await prepareOps(ops)
+  return { p: planOps(collectTargets(b.host, ['board']), ops, env, CTX), env }
+}
+const settingsOf = (b, id) => b.state.widgets.find(w => w.id === id).opts.settings
+
+describe('chartSetup.copyLookAll: "make every chart look like this one" = Chart Settings → Apply to all charts', () => {
+  it('every OTHER chart wears the source\'s look — exactly the button\'s result — and keeps its own indicators, compare, scale, symbol and timeframe; one Undo restores the board', async () => {
+    const b = THREE()
+    const before = JSON.stringify(b.state.widgets)
+    // the button's own result on the same layout (source = c1's main tab, its look = what c1 draws now)
+    const oracle = applyAppearanceToOtherCharts(JSON.parse(before), { chartId: 'c1', tabId: null }, b.host.charts.read('c1').cs, null)
+    const { p, env } = await plan(b, [op('c1')])
+    expect(p.ok, JSON.stringify(p.errors || p)).toBe(true)
+    expect(decideMode('apply', p)).toBe('propose')                       // a whole-board change: proposed first
+    const res = await commitPlan(b.host, p, { env })
+    expect(res.ok).toBe(true)
+    expect(JSON.stringify(b.state.widgets.map(w => w.opts))).toBe(JSON.stringify(oracle.widgets.map(w => w.opts)))
+    for (const id of ['c2', 'c3']) {
+      const s = settingsOf(b, id)
+      expect(s.chartType).toBe('line')
+      expect(s.background).toBe('#101820')
+      expect(s.indicatorInstances).toEqual(OWN(Number(id[1])).indicatorInstances)
+      expect(s.logScale).toBe(OWN(Number(id[1])).logScale)
+      expect(s.comparisonSymbols).toEqual(OWN(Number(id[1])).comparisonSymbols)
+    }
+    expect(b.host.charts.read('c3').tf).toBe('W')
+    expect(['c1', 'c2', 'c3'].map(id => b.host.charts.read(id).symbol)).toEqual(['NVDA', 'AMD', 'TSLA'])
+    expect(JSON.stringify(b.state.widgets.find(w => w.id === 'c1'))).toBe(JSON.stringify(JSON.parse(before).find(w => w.id === 'c1')))   // source untouched
+    expect(p.lines.join(' ')).toMatch(/2 other charts/)
+    expect((await undoEntry(b.host, res.undo)).ok).toBe(true)
+    expect(JSON.stringify(b.state.widgets)).toBe(before)
+  })
+
+  it('a chart that was never edited starts from the member\'s chart settings (the seed), as the button does', async () => {
+    const b = makeBoard([C('c1', 0, { ...LOOK }), { id: 'c2', type: 'chart', x: 8, y: 0, w: 8, h: 20, color: 'N', opts: {} }], { 'N:c1': 'NVDA', 'N:c2': 'AMD' })
+    const seedPref = { chartType: 'candles', textSize: 13 }
+    b.host.prefs = { ...(b.host.prefs || {}), read: () => ({ chart_settings: JSON.stringify(seedPref) }) }
+    const oracle = applyAppearanceToOtherCharts(JSON.parse(JSON.stringify(b.state.widgets)), { chartId: 'c1', tabId: null }, b.host.charts.read('c1').cs, mergeChartSettings(seedPref))
+    const { p, env } = await plan(b, [op('c1')])
+    expect(p.ok, JSON.stringify(p.errors || p)).toBe(true)
+    expect((await commitPlan(b.host, p, { env })).ok).toBe(true)
+    expect(settingsOf(b, 'c2')).toEqual(oracle.widgets.find(w => w.id === 'c2').opts.settings)
+  })
+
+  it('a chart\'s extra chart tabs are charts too (the button walks every surface)', async () => {
+    const tabbed = { chartTabs: [{ id: 't1', symbol: 'MSFT', settings: OWN(4) }] }
+    const b = makeBoard([C('c1', 0, { ...LOOK }), C('c2', 8, OWN(2), tabbed)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' })
+    const { p, env } = await plan(b, [op('c1')])
+    expect(p.ok, JSON.stringify(p.errors || p)).toBe(true)
+    expect((await commitPlan(b.host, p, { env })).ok).toBe(true)
+    const tab = b.state.widgets.find(w => w.id === 'c2').opts.chartTabs[0]
+    expect(tab.settings.chartType).toBe('line')
+    expect(tab.settings.indicatorInstances).toEqual(OWN(4).indicatorInstances)
+    expect(p.lines.join(' ')).toMatch(/2 other charts/)
+  })
+
+  it('refused, nothing written: no other chart; an unknown source; a source the layout does not hold', async () => {
+    const one = makeBoard([C('c1', 0, { ...LOOK })], { 'N:c1': 'NVDA' })
+    const r1 = await plan(one, [op('c1')])
+    expect(r1.p.ok).toBe(false)
+    expect(JSON.stringify(r1.p.errors || r1.p)).toMatch(/no other chart/i)
+    const b = THREE()
+    const r2 = await plan(b, [op('zz')])
+    expect(r2.p.ok).toBe(false)
+    expect(JSON.stringify(r2.p.errors || r2.p)).toMatch(/which chart/i)
+  })
+
+  // (the source's look is what it DRAWS — its merged settings, as the button reads chartCs — so a chart whose sparse stored blob
+  // draws the same is still written once, exactly as the button writes it; a SECOND apply then changes nothing)
+  it('applied twice: the second time every other chart already wears that look → a no-op, said; nothing written', async () => {
+    const b = THREE()
+    const first = await plan(b, [op('c1')])
+    expect((await commitPlan(b.host, first.p, { env: first.env })).ok).toBe(true)
+    const after1 = JSON.stringify(b.state.widgets)
+    const { p } = await plan(b, [op('c1')])
+    expect(p.ok).toBe(true)
+    expect(p.changed).toBeFalsy()
+    expect(p.lines).toEqual([])
+    expect(p.noops.join(' ')).toMatch(/already has that look/)
+    expect(JSON.stringify(b.state.widgets)).toBe(after1)
+  })
+
+  // routing: reached through chartSetup's OWN words (it lives beside chartSetup.copyLook) — no new phrase reading. Routing v2
+  // (production) reaches every phrasing; v1 (the kill-switch fallback) only where chartSetup's existing words name it ("look
+  // like", "copy the look") — "apply this chart's look to all charts" names no chartSetup word for v1, and no word is added.
+  const PHRASES = ['make all my charts look like this one', 'make every chart look like the NVDA chart', 'copy the look of this chart to the other charts']
+  for (const [v2, list] of [[false, PHRASES], [true, [...PHRASES, 'apply this chart\'s look to all charts']]]) {
+    for (const text of list) {
+      it(`${v2 ? 'v2' : 'v1'} routing: "${text}" carries chartSetup.copyLookAll`, () => {
+        expect(routedNames(text, { host: THREE().host, v2 }).names).toContain('chartSetup.copyLookAll')
+      })
+    }
+  }
+})

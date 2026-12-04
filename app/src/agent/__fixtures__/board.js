@@ -58,6 +58,8 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
       ref: id, label: `Chart ${id}`, position: pos, alertScope: id, cell: { x: w.x, y: w.y, w: w.w, h: w.h }, group: w.color,
       symbol: state.groupSyms[keyOf(w)] || 'SPY', tf: w.opts.tf || 'D',
       stored: w.opts.settings ?? null, cs: mergeChartSettings(w.opts.settings || null),
+      // the chart's layout address, as the real host's chart snap gives it (host.js `surface`; a main tab here)
+      surface: { chartId: id, tabId: null },
       watermarkPos: w.opts.watermarkPos ?? null,
       // a board chart widget's dock (ChartWidget adapter: canDock, the RAW opts.dock, the chart tabs sharing it)
       canDock: true, dock: w.opts.dock ?? null, dockTabs: chartTabList(w.opts).length,
