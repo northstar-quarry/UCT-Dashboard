@@ -80,6 +80,33 @@ def test_a_total_that_is_not_the_sum_of_its_files_fails():
     assert not sh.reconcile(files, plan, reps)["ok"]
 
 
+def test_each_shards_total_is_checked_against_its_own_files_not_only_the_global_sum():
+    """AUDIT-1 S11: shard 1 says numTotalTests 10 over 9 assertion results, shard 2 says 10 over 11. The global sums
+    agree (20 == 20), so only the PER-SHARD check sees it; both shards must be named."""
+    plan = [_files(10)[:5], _files(10)[5:]]
+    reps = [_report(plan[0], tests_per_file=2), _report(plan[1], tests_per_file=2)]
+    reps[0]["testResults"][0]["assertionResults"] = [{"status": "passed"}]               # 9 results, says 10
+    reps[1]["testResults"][0]["assertionResults"] = [{"status": "passed"}] * 3           # 11 results, says 10
+    assert reps[0]["numTotalTests"] == reps[1]["numTotalTests"] == 10
+    rec = sh.reconcile(_files(10), plan, reps)
+    assert sum(rec["files"].values()) == rec["totals"]["tests"] == 20  # the global check alone would pass
+    assert not rec["ok"]
+    assert "shard 1: numTotalTests 10 != sum of per-file results 9" in rec["errors"], rec["errors"]
+    assert "shard 2: numTotalTests 10 != sum of per-file results 11" in rec["errors"], rec["errors"]
+
+
+def _forbid_launch(monkeypatch, mod, tmp_path=None):
+    """No test outside the _real_vitest pair may start a process through the runner: vitest_cmd is a sentinel and
+    subprocess.call/Popen/run raise (a test that wants `run` stubs it AFTER this). Run dirs go to tmp_path."""
+    def boom(*a, **k):
+        raise AssertionError(f"a test reached a real process launch: {str(a[:1])[:200]}")
+    monkeypatch.setattr(mod, "vitest_cmd", lambda: ["<no-real-vitest-in-tests>"])
+    for name in ("call", "Popen", "run"):
+        monkeypatch.setattr(mod.subprocess, name, boom)
+    if tmp_path is not None:
+        monkeypatch.setattr(mod, "RUNS_DIR", tmp_path / "runs")
+
+
 def test_a_failed_test_or_a_failed_file_fails():
     files = _files(40)
     plan = _plan(files)
@@ -203,7 +230,8 @@ def test_timeouts_are_found_for_the_rerun_hint():
     assert sh.timed_out([quoting]) == []     # source text that mentions a timeout is not a timeout
 
 
-def test_small_refuses_flags_and_non_test_paths():
+def test_small_refuses_flags_and_non_test_paths(monkeypatch, tmp_path):
+    _forbid_launch(monkeypatch, sh, tmp_path)
     with pytest.raises(SystemExit):
         sh.small("t", ["--maxWorkers=8", "src/agent/x.test.jsx"])
     with pytest.raises(SystemExit):
@@ -289,8 +317,9 @@ class _Done:
         self.returncode, self.stdout, self.stderr = rc, out, "boom"
 
 
-def test_small_refuses_when_vitest_list_fails_or_selects_nothing(monkeypatch):
+def test_small_refuses_when_vitest_list_fails_or_selects_nothing(monkeypatch, tmp_path):
     f = "src/agent/agentAfterEvent.test.jsx"
+    _forbid_launch(monkeypatch, sh, tmp_path)  # a mutant that gets past a refusal fails fast, never runs the app
     monkeypatch.setattr(sh.subprocess, "run", lambda *a, **k: _Done(1))
     with pytest.raises(SystemExit, match="vitest list"):
         sh.small("t", [f])
@@ -470,6 +499,7 @@ def test_run_still_takes_a_plain_list_for_an_exe():
 def _fake_vitest(monkeypatch, mod, tmp_path, files, rc=0, trees=("a" * 40, "a" * 40)):
     """mod.shard_run with vitest faked: `list` gives `files`; each shard writes a clean report of what it was given and
     exits `rc`; tree_hash returns `trees` in order. Returns the list the log lines go to."""
+    _forbid_launch(monkeypatch, mod, tmp_path)
     lines, tr = [], iter(trees)
     monkeypatch.setattr(mod, "list_files", lambda paths: list(files))
     monkeypatch.setattr(mod, "tree_hash", lambda root=None: next(tr))
@@ -534,6 +564,7 @@ def _lock_module(tmp_path, monkeypatch):
     import agent_suite_lock as lk
     lk = importlib.reload(lk)
     import agent_suite_shards as sh2
+    _forbid_launch(monkeypatch, sh2, tmp_path)
     monkeypatch.setattr(sh2, "free_gb", lambda: 999.0)
     return lk, sh2
 
