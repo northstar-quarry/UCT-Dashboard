@@ -32,6 +32,14 @@ MAX_MONTHS_H = 24
 COOLDOWN_RE = re.compile(r"^(\d{1,3})S$")
 SELECT_RE = re.compile(r"^nearest\((.+)\)$")
 REF_ARG_RE = re.compile(r"^\$(n[1-9][0-9]?)\.selected$")
+#: NAMED THRUSTS (P3 breadth thrust, 2026-12-04): a name the member uses, held to ONE definition the answer states
+#: word for word. The universe is the plan's own (Zweig's is classically NYSE); the answer names it.
+NAMED_THRUSTS = {
+    "zweig": {"words": "Zweig breadth thrust", "ds": "breadth.daily", "field": "adv_share_ema", "n": 10,
+              "v": (0.40, 0.615), "within": 10,
+              "rule": "the 10-session EMA of {universe} advancers / (advancers + decliners) rising from 0.40 or less "
+                      "to 0.615 or more within 10 sessions"},
+}
 
 
 # ── shared ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -103,6 +111,7 @@ def _read(inputs: dict, a: dict, ctx: dict) -> Result:
         notes.append(f"a live reading is not offered here; this is the final close of {info['today']}")
     out = Table(type="series", columns=list(t.columns), rows=[dict(r) for r in rows], sources=t.sources,
                 meta={**_merge_meta(t), "align": t.meta.get("align"), "notes": _merge_meta(t)["notes"] + notes,
+                      **({"warmup": t.meta["warmup"]} if t.meta.get("warmup") else {}),
                       "window_used": {"from": rows[0]["date"] if rows else None, "to": rows[-1]["date"] if rows else None}})
     return Result(out, counts={"rows": len(rows), "from": rows[0]["date"] if rows else None,
                                "to": rows[-1]["date"] if rows else None}, notes=notes)
@@ -111,8 +120,10 @@ def _read(inputs: dict, a: dict, ctx: dict) -> Result:
 # ── find ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _find_args(a: dict) -> Optional[str]:
-    if not set(a) <= {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty"}:
-        return "find takes cond, window, episodes, cooldown, last, first, select, on_empty"
+    if not set(a) <= {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty", "name"}:
+        return "find takes cond, window, episodes, cooldown, last, first, select, on_empty, name"
+    if "name" in a and a["name"] not in NAMED_THRUSTS:
+        return "name is one of " + ", ".join(NAMED_THRUSTS)
     if "window" in a and T.check_window(a["window"]):
         return T.check_window(a["window"])
     if a.get("episodes", "first") not in ("first", "all"):
@@ -135,8 +146,33 @@ def _find_args(a: dict) -> Optional[str]:
     return None
 
 
+def thrust_leaves(cond) -> list:
+    """Every thrust leaf of a condition, in order."""
+    if not isinstance(cond, dict):
+        return []
+    if "all" in cond or "any" in cond:
+        return [x for c in (cond.get("all") or cond.get("any") or []) for x in thrust_leaves(c)]
+    if "not" in cond:
+        return thrust_leaves(cond["not"])
+    return [cond] if cond.get("op") == "thrust" else []
+
+
 def _find_node(n: dict) -> Optional[str]:
-    return C.check((n.get("args") or {}).get("cond"), set(n.get("in") or {}))
+    a = n.get("args") or {}
+    why = C.check(a.get("cond"), set(n.get("in") or {}))
+    if why or "name" not in a:
+        return why
+    # A NAMED thrust is exactly its definition: one thrust leaf, the rule's field, period and thresholds (the universe is
+    # the plan's, and the answer states it)
+    d = NAMED_THRUSTS.get(a["name"])
+    if d is None:
+        return "name is one of " + ", ".join(NAMED_THRUSTS)
+    leaves = thrust_leaves(a["cond"])
+    ref = (n.get("in") or {}).get(leaves[0]["s"]) if len(leaves) == 1 else None
+    ok = (isinstance(ref, dict) and a["cond"] is leaves[0] and ref.get("ds") == d["ds"]
+          and ref.get("field") in (d["field"], [d["field"]]) and (ref.get("params") or {}).get("n") == d["n"]
+          and leaves[0]["v"] == list(d["v"]) and leaves[0]["within"] == d["within"])
+    return None if ok else f"a {d['words']} is exactly {d['rule'].format(universe='the chosen universe’s')}"
 
 
 def _find(inputs: dict, a: dict, ctx: dict) -> Result:
@@ -235,6 +271,18 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
     # #3819's field: the sessions actually searched (the series' common span, cut to find.window and the plan's dates)
     searched = [d for d in cal if ws <= d <= we]
     meta["window_used"] = {"from": searched[0], "to": searched[-1]} if searched else {"from": None, "to": None}
+    # BREADTH THRUST (P3): what the answer states about each thrust leaf (rule words only, counts, dates; never a value)
+    th = []
+    for leaf in thrust_leaves(a["cond"]):
+        t = inputs[leaf["s"]]
+        f = fields[leaf["s"]]
+        col = next((c for c in t.columns if c["key"] == f), {})
+        info = next(iter((t.meta.get("datasets") or {}).values()), {})
+        th.append({"v": list(leaf["v"]), "within": leaf["within"], "field": f, "label": col.get("label") or f,
+                   "ds": t.meta.get("ds"), "universe": t.meta.get("key_label"), "first": info.get("first"),
+                   "warmup": (t.meta.get("warmup") or {}).get(f)})
+    if th:
+        meta["thrust"] = {"name": a.get("name"), "leaves": th}
     out = Table(type="events", columns=cols, rows=rows, ordered=True,
                 sources=frozenset().union(*(t.sources for t in tabs)), meta=meta)
     return Result(out, counts=counts, notes=list(meta["notes"]))

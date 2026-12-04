@@ -354,10 +354,11 @@ def asked_words(dates) -> Optional[str]:
     return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
-def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> list:
+def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE) -> list:
+    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30)."""
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
-    if ns and min(ns) < SMALL_SAMPLE:
+    if ns and min(ns) < small_below:
         out.append(f"Small sample: only {min(ns)} completed cases for at least one measure. Read it as a description "
                    "of those episodes, not a dependable tendency.")
     elif ns and min(ns) < MODEST_SAMPLE:
