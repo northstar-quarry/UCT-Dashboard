@@ -236,23 +236,32 @@ def test_the_switch_read_gives_each_combination_its_histogram_and_share_under_40
     pb.record(_switch_report(cells=[_cell(tf=2, store=0, trig=2, route=5, rth=0, counts=[0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])],
                              counters=[0, 0, 0, 0, 0, 0, 0], client="browser"), ip="10.1.0.3", country_header="US", now=_T + 86400)
     s = pb.switch_summary(7, now=_T + 86400 + 60)
-    assert s["bucket_edges_ms"] == [16, 25, 33, 40, 50, 66, 100, 150, 250, 500] and s["under_ms"] == 40
+    assert s["bucket_edges_ms"] == [16, 25, 33, 40, 50, 60, 100, 150, 250, 500] and s["under_ms"] == 40 and s["goal_ms"] == 60
     assert s["cells"] == [
         {"day": "2026-11-19", "client": "browser", "tf": "daily-plus", "store": False, "trigger": "typed", "route": "prepare",
          "rth": False, "n": [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], "switches": 1, "under_40": 0, "under_40_pct": 0.0,
-         "reports": 1, "reports_all_under_40": 0, "senders": 1},
+         "under_60": 0, "under_60_pct": 0.0, "over_60": 1, "reports": 1, "reports_all_under_40": 0, "senders": 1},
         {"day": "2026-11-18", "client": "desktop", "tf": "intraday-1m", "store": True, "trigger": "list-key", "route": "decision",
          "rth": True, "n": [3, 14, 9, 3, 0, 0, 0, 0, 0, 0, 2], "switches": 31, "under_40": 29, "under_40_pct": 93.5,
-         "reports": 2, "reports_all_under_40": 1, "senders": 2},
+         "under_60": 29, "under_60_pct": 93.5, "over_60": 2, "reports": 2, "reports_all_under_40": 1, "senders": 2},
     ]
     assert s["by_day"] == [
-        {"day": "2026-11-19", "switches": 1, "under_40": 0, "under_40_pct": 0.0,
+        {"day": "2026-11-19", "switches": 1, "under_40": 0, "under_40_pct": 0.0, "under_60": 0, "under_60_pct": 0.0, "over_60": 1,
          "superseded": 0, "abandoned": 0, "unpressed": 0, "untracked": 0, "unclocked": 0, "overflow": 0, "released": 0},
-        {"day": "2026-11-18", "switches": 31, "under_40": 29, "under_40_pct": 93.5,
+        {"day": "2026-11-18", "switches": 31, "under_40": 29, "under_40_pct": 93.5, "under_60": 29, "under_60_pct": 93.5, "over_60": 2,
          "superseded": 5, "abandoned": 0, "unpressed": 2, "untracked": 0, "unclocked": 0, "overflow": 0, "released": 0},
     ]
     # the window is counted in ET days, today included
     assert [c["day"] for c in pb.switch_summary(1, now=_T + 86400 + 60)["cells"]] == ["2026-11-19"]
+
+
+def test_the_goal_edge_is_60_ms_a_switch_of_59_passes_and_one_of_60_or_more_fails(store):
+    # (owner ruling 2026-12-04) bucket 5 is 50-60 ms (under the goal), bucket 6 is 60-100 ms (over it)
+    pb.record(_switch_report(cells=[_cell(counts=[1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1])], counters=[0] * 7), ip="10.2.0.9", country_header="US", now=_T)
+    (cell,) = pb.switch_summary(1, now=_T)["cells"]
+    assert (cell["switches"], cell["under_60"], cell["over_60"], cell["under_60_pct"]) == (5, 3, 2, 60.0)
+    stats = pb._rum_stats([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0], 64)   # Event Timing's 56 (bucket 5) and 64 (bucket 6)
+    assert (stats["le_60"], stats["over_60"], stats["le_60_pct"]) == (1, 1, 50.0)
 
 
 def test_a_sample_of_exactly_40_ms_is_not_under_40(store):
