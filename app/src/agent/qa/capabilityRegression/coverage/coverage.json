@@ -26,7 +26,7 @@
     "applicable": 303
    },
    "receipt": {
-    "covered": 218,
+    "covered": 219,
     "applicable": 303
    },
    "refusal": {
@@ -9242,7 +9242,7 @@
     "multiStep": true,
     "phrasings": true
    },
-   "phrasings": 30,
+   "phrasings": 34,
    "evidence": {
     "nl": [
      "screener.adr: \"find stocks with ADR above 5%\"",
@@ -9250,7 +9250,7 @@
      "screener.adr: \"show me names with ADR greater than 5 percent\"",
      "screener.adr: \"scan for ADR > 5%\"",
      "screener.adr: \"which stocks have an ADR above 5%\"",
-     "earnings.this-week: \"what's on the calendar this week\""
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\""
     ],
     "routing": [
      "screener.adr: \"find stocks with ADR above 5%\"",
@@ -9258,31 +9258,31 @@
      "screener.adr: \"show me names with ADR greater than 5 percent\"",
      "screener.adr: \"scan for ADR > 5%\"",
      "screener.adr: \"which stocks have an ADR above 5%\"",
-     "earnings.this-week: \"what's on the calendar this week\""
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\""
     ],
     "args": [
      "corpus screener.adr",
+     "corpus screener.createFromWords",
      "corpus earnings.this-week",
      "corpus scan.owner-momentum",
      "corpus scan.refine.sector",
-     "corpus scan.refine.price",
-     "corpus scan.refine.sort"
+     "corpus scan.refine.price"
     ],
     "execution": [
      "screener.adr (c)",
+     "screener.createFromWords (c)",
      "earnings.this-week (c)",
      "scan.owner-momentum (c)",
      "scan.refine.sector (c)",
-     "scan.refine.price (c)",
-     "scan.refine.sort (c)"
+     "scan.refine.price (c)"
     ],
     "receipt": [
      "screener.adr (c)",
+     "screener.createFromWords (c)",
      "earnings.this-week (c)",
      "scan.owner-momentum (c)",
      "scan.refine.sector (c)",
-     "scan.refine.price (c)",
-     "scan.refine.sort (c)"
+     "scan.refine.price (c)"
     ],
     "refusal": [
      "refuse.rs-rank-hidden"
@@ -9292,12 +9292,12 @@
      "GW-25.scan-conversation"
     ],
     "multiStep": [
+     "screener.createFromWords: 2-op plan",
      "scan.refine.sector: after an earlier turn",
      "scan.refine.price: after an earlier turn",
      "scan.refine.sort: after an earlier turn",
      "scan.sector-word: after an earlier turn",
-     "GW-06.hidden-field-refused",
-     "GW-25.scan-conversation"
+     "GW-06.hidden-field-refused"
     ],
     "phrasings": []
    }
@@ -9374,44 +9374,54 @@
     "routing": true,
     "args": true,
     "execution": true,
-    "receipt": false,
+    "receipt": true,
     "refusal": true,
     "permission": true,
     "undo": false,
     "multiStep": true,
     "phrasings": true
    },
-   "phrasings": 4,
+   "phrasings": 8,
    "evidence": {
     "nl": [
      "screener.saveAs: \"save this screen as ADR Leaders\"",
      "screener.saveAs: \"save that scan as ADR Leaders\"",
      "screener.saveAs: \"save these results as a screen called ADR Leaders\"",
-     "screener.saveAs: \"keep this screen, call it ADR Leaders\""
+     "screener.saveAs: \"keep this screen, call it ADR Leaders\"",
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\"",
+     "screener.createFromWords: \"make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars\""
     ],
     "routing": [
      "screener.saveAs: \"save this screen as ADR Leaders\"",
      "screener.saveAs: \"save that scan as ADR Leaders\"",
      "screener.saveAs: \"save these results as a screen called ADR Leaders\"",
-     "screener.saveAs: \"keep this screen, call it ADR Leaders\""
+     "screener.saveAs: \"keep this screen, call it ADR Leaders\"",
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\"",
+     "screener.createFromWords: \"make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars\""
     ],
     "args": [
      "corpus screener.saveAs",
+     "corpus screener.createFromWords",
      "refuse.screener.saveAs.dismissed"
     ],
     "execution": [
-     "screener.saveAs (c)"
+     "screener.saveAs (c)",
+     "screener.createFromWords (c)"
     ],
-    "receipt": [],
+    "receipt": [
+     "screener.createFromWords (c)"
+    ],
     "refusal": [
      "refuse.screener.saveAs.dismissed"
     ],
     "permission": [
-     "screener.saveAs: waits for Apply"
+     "screener.saveAs: waits for Apply",
+     "screener.createFromWords: waits for Apply"
     ],
     "undo": [],
     "multiStep": [
-     "screener.saveAs: after an earlier turn"
+     "screener.saveAs: after an earlier turn",
+     "screener.createFromWords: 2-op plan"
     ],
     "phrasings": []
    }
