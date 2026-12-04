@@ -168,8 +168,9 @@ _PATTERNS = (
                           rf"(?P<ext>{_EXT})\b", re.I)),
     ("anchor", re.compile(rf"\b(?P<prep>{_ANCHOR_PREP})\s+the\s+(?:market\s+)?(?P<ext>{_EXT})\s+(?:in|of)\s+"
                           rf"(?:(?P<mon>{_MONTH})\.?\s+)?(?P<y>{_YEAR})\b", re.I)),
-    # "since the last 10% correction"
-    ("correction", re.compile(rf"\b(?P<prep>{_ANCHOR_PREP})\s+the\s+(?:last|latest|most\s+recent)\s+(?P<n>\d{{1,2}})\s?%\s+"
+    # "since the last 10% correction", "since the low of the last 10% correction" (a named point)
+    ("correction", re.compile(rf"\b(?P<prep>{_ANCHOR_PREP})\s+the\s+(?:(?P<point>{_EXT})\s+of\s+the\s+)?"
+                              rf"(?:last|latest|most\s+recent)\s+(?P<n>\d{{1,2}})\s?%\s+"
                               r"(?:correction|decline|drawdown|pullback|sell-?off)\b", re.I)),
     ("between", re.compile(rf"\bbetween\s+(?P<a>{_DATE})\s+and\s+(?P<b>{_DATE})\b{_NOT_EVENT}", re.I)),
     # two named periods compared ("2008 with 2022", "2008 and in 2022"): a PERIOD each, checked as one outer span
@@ -272,7 +273,10 @@ def _anchor_expect(kind: str, m) -> tuple:
     """(plan keys that may carry it, the anchor fields the plan must hold) for an anchored phrase."""
     keys = _ANCHOR_KEYS[re.sub(r"\s+", " ", m.group("prep").lower())]
     if kind == "correction":
-        return keys, {"anchor": "correction", "depth": int(m.group("n"))}
+        want = {"anchor": "correction", "depth": int(m.group("n"))}
+        if m.group("point"):                     # the member named it: the plan must carry that point
+            want["point"] = "low" if m.group("point").lower() in _LOW_WORDS else "peak"
+        return keys, want
     y = m.group("y")
     window = f"{y}-{_MONTHS[m.group('mon').lower()[:3]]:02d}" if m.group("mon") else y
     return keys, {"anchor": "low" if m.group("ext").lower() in _LOW_WORDS else "high", "in": window}
