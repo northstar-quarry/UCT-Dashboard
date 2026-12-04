@@ -1199,8 +1199,10 @@ const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
 function symParts(o, own) {
   const m = SYM_LIST.exec(o), res = { items: [], ask: [] }
   if (!m || SYM_CHART.test(o.slice(m[0].length))) return res
-  for (const [, sep, item] of m[0].matchAll(SYM_PART)) {
-    const S = symToken(item, own)
+  for (const p of m[0].matchAll(SYM_PART)) {
+    const [, sep, item] = p, S = symToken(item, own)
+    // (a stop word the plan writes with NOTHING after it in the clause is no article — "but not or", "but not zqf or a": ASKED)
+    if (!S && own?.has(up(item)) && !o.slice(p.index + p[0].length).trim()) res.ask.push(up(item))
     if (!S) break
     const w = /\b(?:and|or|nor)\b/i.exec(sep || '')?.[0]
     if (w && own?.has(w)) res.ask.push(w)                    // (`own` is upper case: a lowercase "or" is never the plan's OR)
@@ -1214,7 +1216,7 @@ export function symbolsSetAside(words, plan) {
   return new Set(symObjects(words, own).flatMap(o => symParts(o, own).items))
 }
 /** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only — and
- *  a capitalised separator the plan writes, anywhere in the list. */
+ *  a capitalised separator the plan writes, anywhere in the list, and a stop word the plan writes with nothing after it. */
 export function symbolsNearExclusion(words, plan) {
   const own = ownOf(plan)
   return new Set(symObjects(words, own).flatMap(o => {

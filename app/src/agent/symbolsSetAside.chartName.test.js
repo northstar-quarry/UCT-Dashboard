@@ -134,6 +134,30 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     // a chart noun that IS the plan's ticker does not end the window: "except maybe CHART" still asks about CHART
     expect(excludedSymbolPlan(addCharts(['ZQA', 'CHART']), ['chart ZQA except maybe CHART']).unread).toEqual(['CHART'])
   })
+  // AUDIT-2 NO-GO on c0db334753: a LOWERCASE stop word the plan writes, ALONE after the cue (nothing follows it in its clause — so no
+  // article), is ambiguous: ASKED, never set aside and never charted silently. Followed by a word it is an article: not asked.
+  it.each([
+    ['chart zqd and a but not a', ['ZQD', 'A'], 'A'],
+    ['chart zqd and or, but not or', ['ZQD', 'OR'], 'OR'],
+    ['chart my list except an', ['ZQD', 'AN'], 'AN'],
+    ['everything but the', ['ZQD', 'THE'], 'THE'],
+    ['chart zqd and a but not zqf or a', ['ZQD', 'A'], 'A'],                       // last in the list: nothing follows, no article
+    ['chart zqd and the, but not zqf, the', ['ZQD', 'THE'], 'THE'],
+  ])('%j (plan %j): a lone lowercase stop word the plan writes is ASKED', (t, plan, w) => {
+    expect([...symbolsSetAside(t, plan)]).not.toContain(w)
+    expect(near(t, plan)).toContain(w)
+    expect(excludedSymbolPlan(addCharts(plan), [t]).unread).toEqual([w])
+  })
+  it.each([
+    ['chart ZQD and A except a few', ['ZQD', 'A']],
+    ['chart ZQD and THE, not the AMD one', ['ZQD', 'THE']],
+    ['chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD']],
+    ['chart ZQD and A but not a ZQF', ['ZQD', 'A']],
+  ])('%j (plan %j): an article followed by a word, or a separator between items, is not asked', (t, plan) => {
+    expect(near('chart ZQD but not a', ['ZQD'])).not.toContain('A')                  // a lone word the plan does NOT write: not near
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
+  })
   it('a $-marked stop word is a ticker in any case: "not $or" (plan OR)', () => {
     expect([...symbolsSetAside('chart ZQA but not $or', ['ZQA', 'OR'])]).toEqual(['OR'])
   })
