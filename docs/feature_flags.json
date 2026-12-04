@@ -3642,7 +3642,7 @@
       "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
       "baked_measured_on": "not measured (declared 2026-12-01 with the read, #3624)",
       "last_changed": "never set",
-      "note": "Zoomed-out chart conflation (app/src/components/chart/conflationSwitch.js, read once at module load AFTER localStorage `uct.conflation`, which wins: '1' on, '0' off). '1' turns on lightweight-charts' timeScale.enableConflation with a 1 CSS px threshold: it acts only while bars are narrower than a pixel (zoomed out). Live A/B #3624 (rig 46721003521): zoomed-out SPY tick receive->paint p50 21 ms on vs 85 off, p100 88 vs 261. Unset or anything else: off (the library default)."
+      "note": "(2026-12-04) ON BY DEFAULT IN CODE: unset means on; '0' turns it off (owner delegated the call; measured on his board: zoomed-out flips 104-248 ms off vs 72-168 on). Zoomed-out chart conflation (app/src/components/chart/conflationSwitch.js, read once at module load AFTER localStorage `uct.conflation`, which wins: '1' on, '0' off). '1' turns on lightweight-charts' timeScale.enableConflation with a 1 CSS px threshold: it acts only while bars are narrower than a pixel (zoomed out). Live A/B #3624 (rig 46721003521): zoomed-out SPY tick receive->paint p50 21 ms on vs 85 off, p100 88 vs 261. Unset or anything else: off (the library default)."
     },
     "VITE_BOARD_KEEPALIVE": {
       "status": "dark",
