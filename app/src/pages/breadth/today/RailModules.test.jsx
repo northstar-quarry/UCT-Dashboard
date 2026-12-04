@@ -35,12 +35,13 @@ const rows = Array.from({ length: 40 }, (_, i) => ({
 const api = () => ({ toggleModule: vi.fn(), removeModule: vi.fn(), addModule: vi.fn(), moveModule: vi.fn() })
 
 describe('RailModules', () => {
-  it("for now the stack is Today's brief alone (owner 2026-12-02)", () => {
+  it('the stack is the Breadth summary then the Breadth Lab, both always open (owner 2026-12-02, 12-04)', () => {
     render(<SWRConfig value={{ provider: () => new Map(), fetcher: async () => ({ headline: 'Narrow rally. The S&P is +1.0%.', verdict: 'Narrow rally', live: false, bullets: [{ id: 'divergence', text: 'Under the surface.', tone: 'loss' }] }) }}>
       <RailModules modules={DEFAULT_MODULES} api={api()} data={{ signalRows: rows, windowRows: rows }} />
     </SWRConfig>)
-    expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(['Breadth summary'])
+    expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(['Breadth summary', 'Breadth Lab'])
     expect(screen.queryByTestId('module-add')).toBeNull()
+    expect(screen.queryByTestId('module-toggle-lab')).toBeNull()          // no collapse arrows
   })
 
   it('Signals: a tile per signal, no numbers on it — lit when fired, a ring for how close; the words open from the tile', () => {

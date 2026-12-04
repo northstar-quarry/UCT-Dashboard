@@ -616,8 +616,9 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
      r"\boutside\s+(?:of\s+)?regular\s+(?:trading\s+)?(?:hours|session)\b",
      "UCT's intraday bars carry pre-market prints from 04:00 and after-hours prints to 20:00 New York ONLY while the "
      "chart shows Extended Hours; a chart on Regular Hours only, and every daily or longer chart, holds no such bar. "
-     "Build what is asked from those bars (bar times before 09:30 or from 16:00 New York), and never put "
-     "regular-session values under a pre-market or after-hours name (UCT adds where it does not draw to the reply)",
+     "When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build "
+     "from them, and never put regular-session values under a pre-market or after-hours name (UCT adds where it "
+     "does not draw to the reply)",
      "draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only "
      "(UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on)"),
 )

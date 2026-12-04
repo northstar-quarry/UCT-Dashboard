@@ -29,6 +29,8 @@ _KEYS = {
         "FINNHUB_API_KEY",
         "FMP_API_KEY",
         "ALPHAVANTAGE_API_KEY",
+        # CoinGecko Basic API plan (2026-12-03, register T-110): the first Bitcoin/Ether quote source.
+        "COINGECKO_API_KEY",
     ],
     # Economic data (api/services/econ). FRED_API_KEY is gone on purpose: FRED is
     # retired as a source and api/services/fred_economic.py ignores the key.
