@@ -262,12 +262,22 @@ def test_the_current_correction_is_said_to_be_ongoing_since_its_peak(world, monk
         norm, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-o-{point}")
         a = res["window"]["anchors"][0]
         assert res["window"]["asked"]["from"] == on and a["ongoing"] is True and a["peak"] == "2020-01-02"
+        assert a["so_far"] is (point == "low")            # the peak of an open correction is known; its low is so far
         text = present.for_member(res, norm, res["tables"])["answer"]["research"]["window"]["text"]
         assert text.startswith(f"Since {words} {fmt_date('2020-01-02')}"), text
         assert f"on {fmt_date(on)} (SPY)" in text if point == "low" else "(SPY)" in text
     norm, res = _run(drops_plan({"from": CORR10}), turn="t-o-ask")
     ask = present.for_member(res, norm, res["tables"])["answer"]["ask"]["text"]
     assert ask.startswith(f"The current 10% correction in SPY, ongoing since its peak on {fmt_date('2020-01-02')}")
+
+
+def test_a_tie_in_an_open_window_is_first_reached_so_far(world, monkeypatch):
+    bars = _bars_with({"2026-03-16": 50.0, "2026-03-17": 60.0, "2026-06-15": 50.0, "2026-06-16": 61.0},
+                      "2025-12-01", "2026-11-25")
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    norm, res = _run(drops_plan({"from": {"anchor": "low", "in": "2026"}}))
+    text = present.for_member(res, norm, res["tables"])["answer"]["research"]["window"]["text"]
+    assert text.startswith(f"Since the 2026 low so far, first reached {fmt_date('2026-03-16')} (SPY)"), text
 
 
 def test_a_recovered_correction_is_the_last_not_the_current(world, monkeypatch):
