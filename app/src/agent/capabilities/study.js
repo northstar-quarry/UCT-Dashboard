@@ -99,7 +99,8 @@ export async function answerStudy(args) {
   }
   const a = env.data.answer
   const studied = symbolsStudied(plan)
-  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
+  // (the server's template lines are a LIST: present.summary; a string is kept for an older answer)
+  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), ...(Array.isArray(a.text) ? a.text : [a.text]), ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
   const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
   const table = tableOf((a.tables || [])[0])
   const present = researchView(a.research, studied.length ? `Study: ${studied.join(', ')}` : null)
