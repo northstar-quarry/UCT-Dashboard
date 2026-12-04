@@ -13,7 +13,7 @@
  *      paint the demo one.
  *   3. shows a fixed "Demo data" chip, so nobody mistakes these numbers for real ones.
  */
-import { handleDemoRequest, setReplay, replayInfo } from './handlers'
+import { handleDemoRequest, setReplay, replayInfo, setBreadthSymbols, breadthSymbolOf } from './handlers'
 
 const OFF_FLAG = 'uct.dev.breadthDemo.off'      // sessionStorage: this tab asked for real data
 const REPLAY_FLAG = 'uct.dev.breadthDemo.replay' // sessionStorage: this tab replays a captured day
@@ -51,9 +51,12 @@ function safeSession() {
   try { return window.sessionStorage } catch { return null }
 }
 
-/** Bars are faked only for the Positioning tab's price context, never for a chart elsewhere. */
+/** Bars are faked for the Positioning tab's price context and for a BREADTH symbol on /charts (2026-12-04: its
+ *  synthetic intraday + A/D candles), never for a stock's chart. */
 function barsInScope(url) {
   if (!/\/api\/bars\//.test(url)) return true
+  const m = String(url).match(/\/api\/bars\/([^/?#]+)/)
+  if (m && breadthSymbolOf(decodeURIComponent(m[1]))) return true
   try {
     const here = window.location
     return here.pathname.startsWith('/breadth') && new URLSearchParams(here.search).get('tab') === 'cot'
@@ -119,9 +122,15 @@ export function installBreadthDemo() {
       } else console.warn('[breadth demo] no replay capture at', REPLAY_URL, '— showing demo data')
     }).catch(() => console.warn('[breadth demo] replay capture could not be read — showing demo data'))
     : Promise.resolve()
+  // which /api/bars symbols are breadth (the real registry; its numbers are never read)
+  const symbols = realFetch('/api/breadth-symbols').then(r => (r.ok ? r.json() : null)).then(setBreadthSymbols).catch(() => {})
   window.fetch = function breadthDemoFetch(input, init) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url
     const method = init?.method || (typeof input === 'object' && input?.method) || 'GET'
+    if (url && /\/api\/bars\//.test(url)) {
+      // a bars read waits for the registry (once), so a breadth symbol is never answered by the real network first
+      return symbols.then(() => (barsInScope(url) ? replay.then(() => answerFor(url, method, input, init)) : realFetch(input, init)))
+    }
     if (url && barsInScope(url) && /\/api\/(breadth-monitor|positioning|cot|bars)/.test(url)) return replay.then(() => answerFor(url, method, input, init))
     return realFetch(input, init)
   }

@@ -120,13 +120,15 @@ def test_the_dormant_rows_name_their_gate_and_their_evidence_backed_starts():
 
 
 def test_canonical_identity_is_the_uct_id_and_the_member_ticker_is_the_conventional_one():
-    """⭐ (owner, 2026-10-07) The ticker a member READS is NYMO/NYSI/NYAD/NAMO/NASI/NAAD
+    """⭐ (owner, 2026-10-07) The ticker a member READS is NYMO/NYSI/NYADL/NAMO/NASI/NSADL
     (`display_symbol`); the canonical id AND submitted symbol stay `NYSE:MCO`… ⛔ the colon is
     load-bearing: the edge forwards bare words to the bars tier, where `NASI` is a delisted stock.
     EVERY spelling still resolves to the same row. The display stays `Universe · Metric` and the
     methodology keeps the census caveat."""
-    for ticker, canon in (("NYMO", "NYSE:MCO"), ("NYSI", "NYSE:MCS"), ("NYAD", "NYSE:AD"),
-                          ("NAMO", "NASDAQ:MCO"), ("NASI", "NASDAQ:MCS"), ("NAAD", "NASDAQ:AD")):
+    # (owner 2026-12-04) the cumulative A/D lines read NYADL / NSADL: NYAD / NSAD are the daily-resetting net
+    # advancers (the breadth library's NYSE:NA / NASDAQ:NA), never this row. NAAD still finds the Nasdaq line.
+    for ticker, canon in (("NYMO", "NYSE:MCO"), ("NYSI", "NYSE:MCS"), ("NYADL", "NYSE:AD"),
+                          ("NAMO", "NASDAQ:MCO"), ("NASI", "NASDAQ:MCS"), ("NSADL", "NASDAQ:AD")):
         for spelling in (ticker, "$" + ticker, canon, canon.lower()):
             row = reg.resolve(spelling, include_dormant=True)
             assert row is not None and row.id == canon, spelling
@@ -134,6 +136,10 @@ def test_canonical_identity_is_the_uct_id_and_the_member_ticker_is_the_conventio
             assert row.display_symbol == ticker and row.to_row()["display_symbol"] == ticker, spelling
         assert row.display.startswith(("NYSE · ", "Nasdaq · ")) and ticker not in row.display
         assert "NOT the vendor" in row.methodology
+    for old in ("NAAD", "$NAAD"):
+        assert reg.resolve(old, include_dormant=True).id == "NASDAQ:AD", old
+    for resetting in ("NYAD", "NSAD"):
+        assert reg.resolve(resetting, include_dormant=True) is None, resetting
     # ⛔ One row per series: no second identity was minted for the ticker.
     assert len({s.id for s in reg.all_rows()}) == len(reg.all_rows())
 

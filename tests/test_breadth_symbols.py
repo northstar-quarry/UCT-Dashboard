@@ -183,25 +183,31 @@ def test_latest_quotes_ignores_non_breadth():
     assert bs.latest_quotes(["AAPL", "UCTT"]) == {}
 
 
-def test_intraday_tf_collapses_to_daily():
+def test_an_intraday_tf_is_served_from_the_minute_record_and_an_unknown_tf_collapses_to_daily():
+    """(2026-12-04, owner) breadth has intraday candles now (`breadth_minute_bars`): a 1-60 minute tf stays that tf
+    (its bars are the minute record's, empty here); only a tf the bars contract does not know collapses to D."""
     from api.services import breadth_monitor
     with patch.object(breadth_monitor, "get_history", return_value=_fake_history([("2026-08-03", 40)])):
-        out = bs.build_breadth_bars("UCTA50", "5", 10)
-    assert out["tf"] == "D"
+        five = bs.build_breadth_bars("UCTA50", "5", 10)
+        odd = bs.build_breadth_bars("UCTA50", "7", 10)
+    assert five["tf"] == "5" and isinstance(five["bars"], list) and five["live"] in ("live", "stale", "closed")
+    assert odd["tf"] == "D"
 
 
 def test_uct_display_tickers_are_the_namespaced_alias_and_identity_is_unchanged():
     """⭐ (owner, 2026-10-07) UCT breadth SHOWS as `UCT:A50`; `UCTA50` stays canonical, and the
     display spelling is the existing explicit alias, so it resolves to the same row."""
     dm = bs.display_symbols()
-    assert set(dm) == set(bs.SYMBOLS), "every shipped UCT symbol has a UCT: display ticker"
+    # (2026-12-04) plus the conventional A/D tickers (presentation only): UCTNA shows as UCTAD, US:NA as USAD …
+    assert set(dm) == set(bs.SYMBOLS) | set(bs.AD_TICKERS), "every shipped UCT symbol has a display ticker"
+    assert dm["UCTNA"] == "UCTAD" and dm["UCTADL"] == "UCTADL" and dm["US:NA"] == "USAD"
     # (2026-10-10) shown with a hair space before the colon — the T kerned it into the colon
     for canon, shown in (("UCTA5", "UCT :A5"), ("UCTA50", "UCT :A50"), ("UCTA200", "UCT :A200"),
                          ("UCTU4", "UCT :U4"), ("UCTD4", "UCT :D4"), ("UCTAAII", "UCT :AAII")):
         assert dm[canon] == shown and bs.display_symbol(canon) == shown
         assert bs.resolve(shown)["symbol"] == canon
         assert bs.is_breadth_symbol(canon) and bs.is_breadth_symbol(shown)
-    assert len(set(dm.values())) == len(dm), "no two UCT symbols share a display ticker"
+    assert len(set(dm.values())) == len(dm), "no two breadth symbols share a display ticker"
     # The canonical projection is untouched: the rows still carry the legacy symbol only.
     assert [r["symbol"] for r in bs.legacy_symbol_rows()][:3] == ["UCTA5", "UCTA10", "UCTA20"]
     assert "display_symbol" not in bs.legacy_symbol_rows()[0]

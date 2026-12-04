@@ -4025,7 +4025,7 @@
       "field": "NASDAQ:AD",
       "period": null,
       "venue": "bars",
-      "words": "Nasdaq · Advance/Decline Line (NAAD) (UCT's own exchange breadth calculation)",
+      "words": "Nasdaq · Advance/Decline Line (NSADL) (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]
@@ -4564,7 +4564,7 @@
       "field": "NYSE:AD",
       "period": null,
       "venue": "bars",
-      "words": "NYSE · Advance/Decline Line (NYAD) (UCT's own exchange breadth calculation)",
+      "words": "NYSE · Advance/Decline Line (NYADL) (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]
@@ -5726,7 +5726,7 @@
       ]
     },
     {
-      "ticker": "UCTAD",
+      "ticker": "UCTADL",
       "family": "uct_breadth",
       "field": "adv_decline_cum",
       "period": null,
@@ -6226,7 +6226,7 @@
       "field": "US:AD",
       "period": null,
       "venue": "bars",
-      "words": "US · Advance/Decline Line (UCT's own exchange breadth calculation)",
+      "words": "US · Advance/Decline Line (USADL) (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]
