@@ -363,16 +363,35 @@ function _wins(inc, held, state) {
  * answer does not contain are removed (absence in the sealed region is the server's).
  * Returns the new bars array (the SAME array when nothing changed).
  */
-function mergeRows(state, rows, span = null) {
+function mergeRows(state, rows, span = null) { return _mergeRows(state, rows, span, true) }
+/** (rails) the same merge with the walk over every held row (`skip` false): the two must agree on every input */
+export const __mergeRowsForTests = (state, rows, span = null, skip = true) => _mergeRows(state, rows, span, skip)
+// ⚡ (2026-12-04, a 0.7 s list walk on the owner's board layout, CPU profile of production: a LIVE bar frame spent
+// 13-43 ms here, a lake piece 50) THE WALK COVERS ONLY THE ROWS AN ANSWER CAN TOUCH. One live bar merged into 20,000-50,000
+// held rows walked every one of them, row by row. A held row older than both the first incoming row and the span's
+// start is kept as it is (nothing below compares it), and so is every held row after the last incoming row once it is
+// past the span's end: those two runs are copied whole, and the loop walks what lies between.
+function _mergeRows(state, rows, span, skip) {
   const held = state.bars
   if (!rows.length && !span) return held
-  const out = []
+  let out = []
   let changed = false
   let i = 0, j = 0
   const room = _bucketRoom(state.tf)
   const inSpan = (t) => span && t >= span[0] && finite(span[1]) && _endsBy(t, span[1], state, room)
   const strip = (r) => { if (!('_sealed' in r)) return freezeBar(r); const { _sealed, ...b } = r; return freezeBar(b) }
+  if (skip) {
+    const firstT = rows.length ? rows[0].t : Infinity
+    const from = span ? Math.min(firstT, span[0]) : firstT
+    if (finite(from)) { const k = _idx(held, from); if (k > 0) { out = held.slice(0, k); i = k } }
+  }
   while (i < held.length || j < rows.length) {
+    // every incoming row is placed, and the held rows left start after the span's end: none of them can change
+    if (skip && j >= rows.length && (!span || !finite(span[1]) || held[i].t > span[1])) {
+      if (!changed) return held
+      for (; i < held.length; i++) out.push(held[i])
+      break
+    }
     const h = held[i], r = rows[j]
     if (r === undefined || (h !== undefined && h.t < r.t)) {
       if (inSpan(h.t) && h.src !== 'rest') { changed = true } else out.push(h)
