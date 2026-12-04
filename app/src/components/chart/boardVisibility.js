@@ -194,7 +194,7 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`. */
@@ -247,8 +247,10 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (vis.hot === true && typeof smallFromShown === 'function' && !awayNow(vis) && !keptCurrentNow(vis)) {
       try { smallNow = smallFromShown() === true } catch { smallNow = false }
     }
-    // (a small catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
-    if (cancel && slow && smallNow) { cancel(); cancel = null }
+    // ⚡ (2026-12-04) the layer a press / rest / typed name just aimed (useDoubleBuffer `pressUntil`): ANY change, at once
+    const pressNow = Number.isFinite(vis.pressUntil) && _hiddenNow() < vis.pressUntil && !awayNow(vis) && !keptCurrentNow(vis)
+    // (a small or press-target catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
+    if (cancel && slow && (smallNow || pressNow)) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
     // ...and one that became HOT while it waits out the long gap takes the short one
     if (cancel && slow && !awayNow(vis) && !keptCurrentNow(vis)
@@ -279,7 +281,13 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     }
     let taskCancel
     // (2026-11-29) ...and never in front of a press (whenInputQuiet)
-    if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
+    if (pressNow) {
+      // the click (or the Enter) is ~100 ms away: rendered NOW in a task of its own (never in the feed's call, never behind
+      // input quiet), synchronously, so its report is the store's before the press is decided. Only the aimed layers.
+      slow = false
+      const t = setTimeout(() => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }, 0)
+      taskCancel = () => clearTimeout(t)
+    } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
       // change (a bar closing at the minute is one for each of them at once), and a plain notify() rendered each in the

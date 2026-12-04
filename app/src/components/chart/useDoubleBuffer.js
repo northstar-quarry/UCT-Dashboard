@@ -200,6 +200,10 @@ export function doubleBufferEligible({ scope, color, parentVis }) {
 const _ric = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 50))
 const _cic = (h) => { try { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(h); else clearTimeout(h) } catch { /* gone */ } }
 const MIRROR_DEBOUNCE_MS = 120
+/** (2026-12-04) How long after a press, a resting mouse or a typed name re-targeted the hidden layers URGENTLY they stay
+ *  its PRESS TARGET (boardVisibility.forwardWhileCurrent `pressUntil`): every store change of theirs is applied at once, in
+ *  a task of its own. Covers a press's release (~100 ms), a rest then a click, and a typed name then Enter. */
+export const PRESS_TARGET_MS = 1500
 /** (lane C) How long after a retarget the hidden layer's feed re-renders in its own task, not idle time
  *  (boardVisibility.forwardWhileCurrent `promptUntil`), unless its chart reports first. */
 // (2026-12-02, 'shadow-unreported' 3-6 s after the re-target committed: B owner GNTX 2968 ms, ORGO 5875 ms) UNTIL THE LAYER
@@ -830,6 +834,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       pending = () => { painted(); if (quiet) quiet() }
     }
     retargetKickRef.current = schedule
+    // ⚡ (2026-12-04, the owner's board: a click's 5m layer refused 'stale', the server's answer having re-stated middle
+    // rows of the copy it drew while the catch-up waited for input quiet behind the press) THE HIDDEN LAYERS A PRESS, A
+    // RESTING MOUSE OR A TYPED NAME JUST AIMED ARE ITS TARGET for PRESS_TARGET_MS: their store changes are applied at once
+    // (boardVisibility `pressUntil`), so the click or the Enter finds them current. Only these, only that long: every other
+    // hidden layer keeps the input-quiet rule.
+    const markPressTarget = () => { const until = _now() + PRESS_TARGET_MS; for (const i of hiddenOf(bufRef.current)) handles[i].pressUntil = until }
     // (2026-12-03) a pressed timeframe button: at once, in the press's task (as a typed name), once the front has reported
     let tfIntentTimer = 0
     tfIntentRunRef.current = () => {
@@ -839,6 +849,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (pending) pending()
       pending = null
       if (!run(true)) schedule()
+      markPressTarget()
     }
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()
@@ -851,6 +862,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         if (pending) pending()
         pending = null
         if (!run(true)) schedule()
+        markPressTarget()
       } else schedule()
     })
     return () => {
