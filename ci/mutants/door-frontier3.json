@@ -328,30 +328,30 @@
     },
     {
       "id": "F3-R14",
-      "mutant": "a long release average keeps the old gate (repaired, never handed on)",
+      "mutant": "a long release average is repaired term by term (no unsupported hand-off)",
       "file": "api/services/definition_conversation.py",
-      "from": "            raise _Refused(RELEASE_AVERAGE_LONG_GATE if not far and n > RELEASE_TERMS_MAX\n                           else \"envelope:release-average\", detail)\n",
-      "to": "            raise _Refused(\"envelope:release-average\", detail)\n",
+      "from": "            if not far and n > RELEASE_TERMS_MAX:\n",
+      "to": "            if False:\n",
       "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_CASE_an_average_of_twenty_releases_is_the_long_gate"
+      "expectRed": "test_THE_CASE_an_average_of_twenty_releases_asks_for_unsupported"
     },
     {
       "id": "F3-R15",
-      "mutant": "the long release gate is not handed to the script lane",
+      "mutant": "the release term limit is raised past any member's number",
       "file": "api/services/definition_conversation.py",
-      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE,\n                               RELEASE_AVERAGE_LONG_GATE})",
-      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+      "from": "RELEASE_TERMS_MAX = 6\n",
+      "to": "RELEASE_TERMS_MAX = 600\n",
       "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_ROUTE_a_long_release_average_goes_to_the_javascript_lane"
+      "expectRed": "test_THE_BOUNDARY_six_terms_keep_the_formula_repair_seven_do_not"
     },
     {
       "id": "F3-R16",
-      "mutant": "the long release gate is repaired (not terminal)",
+      "mutant": "a named UCT series is not sent to the JavaScript lane first (matrix A0766)",
       "file": "api/services/definition_conversation.py",
-      "from": "\"unsupported:symbol-unasked\", EXPANSION_SIZE_GATE,\n                             RELEASE_AVERAGE_LONG_GATE})",
-      "to": "\"unsupported:symbol-unasked\", EXPANSION_SIZE_GATE})",
-      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_ROUTE_a_long_release_average_goes_to_the_javascript_lane"
+      "from": "            if js_open and names_a_uct_series(words) and another_call_fits():\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_uct_series_to_js.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_named_uct_series_goes_to_the_javascript_lane_first"
     }
   ]
 }

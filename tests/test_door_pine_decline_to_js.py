@@ -28,7 +28,9 @@ from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 --
 AAPL = {"sym": "AAPL", "tf": "D"}
 ACCEPTS_PINE = ["note.by", "offer", "script"]
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
-ASK = "label each change in quarterly revenue seven quarters before the latest one with its new value"
+#: (2026-12-04) a label request that names NO UCT series: one that does goes to the JavaScript lane first
+#: (`test_door_uct_series_to_js`), so the Pine decline hand-off is held on a request the Pine lane still gets
+ASK = "label every bar where the 10 EMA crosses the 30 EMA with the gap between them"
 STRATEGY_ASK = "a strategy that buys the 20 day high and sells the 10 day low, label each entry"
 PINE_REASON = ("A Pine script on this engine cannot read UCT's quarterly revenue series. A JavaScript indicator can read "
                "it and label each bar where it changes.")
@@ -57,7 +59,7 @@ def tools_called(client):
 
 
 def test_THE_PRECONDITION_the_case_goes_to_the_script_lane_first():
-    assert sc.wants_script(ASK) and not sc.names_a_method(ASK)
+    assert sc.wants_script(ASK) and not sc.names_a_method(ASK) and not dc.names_a_uct_series(ASK)
     assert dc.asks_for_strategy(STRATEGY_ASK) and not dc.asks_for_strategy(ASK)
 
 

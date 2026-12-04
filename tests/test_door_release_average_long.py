@@ -6,10 +6,10 @@ daily bars and `check_release_averages` refused it (right: one release counted 3
 average of the last 30 RELEASES written out term by term, each term carrying the release event in full; the answers ran
 8,700 to 23,000 output tokens, the chart could not read them (`envelope:schema`), and the member was told no.
 
-Held here:
-  * past RELEASE_TERMS_MAX terms the refusal is `envelope:release-average-long`: terminal (no repair call) and handed
-    to the script lane (`SCRIPT_LANE_GATES`), which counts releases in a loop (`script_release_rule`);
-  * at or under it the refusal and its formula repair are exactly as before (`envelope:release-average`);
+Held here (the gate keeps its one owner and its one repair: `test_door_each_guard_says_what_happened`):
+  * past RELEASE_TERMS_MAX terms the repair asks for a one-line `unsupported` instead of the terms, and the door hands
+    that answer to the script lane, which counts releases in a loop (`script_release_rule`);
+  * at or under it the repair asks for the terms exactly as before;
   * CONTROLS: on a chart whose one bar is one release nothing is refused; a series too far for the chart's reach keeps
     its own "put it on a slower chart" refusal.
 
@@ -56,29 +56,27 @@ def refused(n, chart=DAILY):
     return None
 
 
+LONG = "Answer with disposition `unsupported`"
+
+
 def test_THE_PRECONDITION_the_series_is_a_monthly_release():
     assert dc._release_cadences()[MONTHLY][0] == "M"
 
 
-def test_THE_CASE_an_average_of_twenty_releases_is_the_long_gate():
+def test_THE_CASE_an_average_of_twenty_releases_asks_for_unsupported_not_twenty_terms():
     got = refused(20)
-    assert got is not None and got.gate == dc.RELEASE_AVERAGE_LONG_GATE
+    assert got is not None and got.gate == "envelope:release-average"
+    assert LONG in got.detail and "more than a formula can write out" in got.detail
 
 
 def test_THE_BOUNDARY_six_terms_keep_the_formula_repair_seven_do_not():
     assert dc.RELEASE_TERMS_MAX == 6
-    assert refused(6).gate == "envelope:release-average"
-    assert refused(7).gate == dc.RELEASE_AVERAGE_LONG_GATE
+    assert LONG not in refused(6).detail and "Average RELEASES" in refused(6).detail
+    assert LONG in refused(7).detail
 
 
 def test_CONTROL_a_chart_whose_bar_is_one_release_refuses_nothing():
     assert refused(20, {"sym": "AAPL", "tf": "M"}) is None
-
-
-def test_THE_WIRING_terminal_handed_to_the_script_lane_and_said_to_the_member():
-    g = dc.RELEASE_AVERAGE_LONG_GATE
-    assert g in dc._TERMINAL_GATES and g in dc.SCRIPT_LANE_GATES
-    assert "more releases than a formula can write out" in dc.REFUSALS[g]
 
 
 def js_writes(reply="Shades the background where the latest release is above the average of its last 20 releases."):
@@ -92,17 +90,10 @@ def tools_called(client):
     return [c["tools"][0]["name"] for c in client.calls]
 
 
-def test_THE_ROUTE_a_long_release_average_goes_to_the_javascript_lane_with_no_repair_call(conv, clean_env, model,
-                                                                                          lane):
-    client = model([emits(env(0, patch(20)["ops"], reply="Built it.")), js_writes()])
+def test_THE_ROUTE_the_repairs_unsupported_answer_goes_to_the_javascript_lane(conv, clean_env, model, lane):
+    declined = env(0, [], disposition="unsupported", reply="It averages the last 20 releases; written as a script.")
+    client = model([emits(env(0, patch(20)["ops"], reply="Built it.")), emits(declined), js_writes()])
     r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
-    assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert tools_called(client) == [dc.TOOL_NAME, dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert LONG in str(client.calls[1]["messages"])                 # the repair asked for `unsupported`
     assert r["ok"] is True and r["turn"] == "js"
-
-
-def test_CONTROL_a_short_release_average_still_gets_the_formula_repair(conv, clean_env, model, lane):
-    short = env(0, patch(4)["ops"], reply="Built it.")
-    client = model([emits(short), emits(short)])
-    conv.converse(ASK.replace("20-bar", "4-bar"), user_id="u1", view=empty_view(0), chart=DAILY, admin=True,
-                  accepts=ACCEPTS_JS)
-    assert tools_called(client)[:2] == [dc.TOOL_NAME, dc.TOOL_NAME]
