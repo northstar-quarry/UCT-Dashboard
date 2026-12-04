@@ -1,0 +1,195 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+....s.........................................s......................... [  4%]
+........................................................................ [  9%]
+......F...x............................................................. [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 23%]
+........................................................................ [ 28%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 42%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 70%]
+........................................................................ [ 75%]
+........................................................................ [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 89%]
+..........FF..s.......s......s.......................................... [ 94%]
+........................................................................ [ 98%]
+.................                                                        [100%]
+=================================== FAILURES ===================================
+___________________ test_server_timing_literals_are_declared ___________________
+
+    def test_server_timing_literals_are_declared():
+        """Router responses that stamp Server-Timing directly (not via _mark_serve)."""
+        src = open(os.path.join(API, "routers", "bars.py"), encoding="utf-8").read()
+        lits = set(re.findall(r'bars;desc="([a-z][a-z0-9-]*)"', src))
+        assert lits, "expected at least one literal Server-Timing desc in routers/bars.py"
+>       assert sorted(lits - set(SERVE_LABELS)) == []
+E       AssertionError: assert ['history-unvouched'] == []
+E         
+E         Left contains one more item: 'history-unvouched'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'history-unvouched',
+E         + ]
+
+tests/test_serve_label_budget.py:144: AssertionError
+_________________ test_no_dev_shm_fails_closed_to_one_process __________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x75c1d430d730>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x75c1a407b440>
+
+    def test_no_dev_shm_fails_closed_to_one_process(monkeypatch, caplog):
+        """Review of #3353: never a table on the DATA_DIR volume (its salt would outlive every deploy and link ip labels
+        across them). With no RAM-backed home, several processes are refused and the reason is logged."""
+        import logging
+        from api.services import web_roles
+        real_isdir = os.path.isdir
+        monkeypatch.setattr(os.path, "isdir", lambda p: False if p == srs.SHM_DIR else real_isdir(p))
+        monkeypatch.delenv("WEB_RATE_STORE_PATH", raising=False)
+        assert srs.default_path() is None and not srs.available()
+        with pytest.raises(OSError):
+            srs.SharedWindowStorage()
+        monkeypatch.setenv("WEB_WORKERS", "4")
+        monkeypatch.setattr(web_roles, "MULTIPROCESS_READY", True)
+        monkeypatch.setattr(web_roles, "_warned", [])
+        monkeypatch.setattr(web_roles, "_read_container_memory_bytes", lambda: None)
+        web_roles._mem_limit_cache.clear()
+        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+            assert web_roles.workers() == 1
+>       assert "WEB_WORKERS=4 ignored: no /dev/shm" in caplog.text
+E       AssertionError: assert 'WEB_WORKERS=4 ignored: no /dev/shm' in ''
+E        +  where '' = <_pytest.logging.LogCaptureFixture object at 0x75c1a407b440>.text
+
+tests/test_shared_rate_store.py:210: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNING:  [web-roles] WEB_WORKERS=4 ignored: no /dev/shm for the shared route-policy table (a table on the volume would keep its IP salt across deploys and link ip labels between them); running the single process
+________________________ test_a_full_table_says_so_once ________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_a_full_table_says_so_once0')
+caplog = <_pytest.logging.LogCaptureFixture object at 0x75c1a40790a0>
+
+    def test_a_full_table_says_so_once(tmp_path, caplog):
+        import logging
+        s = _store(tmp_path, slots=1)
+        s.incr("a", 60)
+        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+            s.incr("b", 60)
+            s.incr("c", 60)
+>       assert caplog.text.count("shared table FULL") == 1
+E       AssertionError: assert 0 == 1
+E        +  where 0 = <built-in method count of str object at 0x75c1d742f5f0>('shared table FULL')
+E        +    where <built-in method count of str object at 0x75c1d742f5f0> = ''.count
+E        +      where '' = <_pytest.logging.LogCaptureFixture object at 0x75c1a40790a0>.text
+
+tests/test_shared_rate_store.py:225: AssertionError
+----------------------------- Captured stderr call -----------------------------
+WARNING:  [rate-limit-policy] shared table FULL (1 slots, probe 64): 1 hit(s) let through uncounted (fail open); raise WEB_RATE_STORE_SLOTS
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_semantics_consumers.py::test_backtest_by_def_id_runs_under_the_stored_semantics_and_keys_by_it
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_shared_data_root_guard.py::test_the_census_names_every_shared_root_literal_the_product_contains
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_wisdom_bans.py:627: SyntaxWarning: invalid escape sequence '\w'
+    `\w*journal`) would silently exempt every real reference that shares a line with a
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_alert_taxonomy_price_level_projection.py:968: SyntaxWarning: invalid escape sequence '\d'
+    incident reached `C:\data\auth.db` while reporting a clean start. A tool
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_record.py:262: SyntaxWarning: invalid escape sequence '\d'
+    the one thing in the run that touched it. On a box where `C:\data` exists
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_scan_run.py:1347: SyntaxWarning: invalid escape sequence '\d'
+    which leaves the carriage return inside the match, so a trailing ``(\d+)$``
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_repo_hygiene.py:150: SyntaxWarning: invalid escape sequence '\.'
+    ("a.mjs", b"const RE = /\x08[a-z]+\.outcome\x08/g\n"),
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_notebook_widgets_service.py:3: SyntaxWarning: invalid escape sequence '\d'
+    Every consumed function is monkeypatched: no network, no live data, no C:\data.
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_sharing.py:55: SyntaxWarning: invalid escape sequence '\d'
+    passed only because the shared `C:\data\auth.db` happened to hold a real
+
+tests/test_shared_state_landmines.py::test_no_test_module_binds_into_sys_modules_at_import_time
+tests/test_shared_state_landmines.py::test_no_collected_test_module_claims_AUTH_DB_PATH_at_import_time
+tests/test_shared_state_landmines.py::test_the_connection_the_product_opens_is_never_the_shared_store
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/api/test_ltr_call_request.py:186: SyntaxWarning: invalid escape sequence '\['
+    assert "\[click\](http://x.test) \*\*big\*\* @everyone" in content
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_secret_scrub.py:86: HEAD has no commits beyond origin/master: there is no branch history to scan
+SKIPPED [1] tests/test_seed_large_notebook_guard.py:72: mklink /J unavailable/failed on this host ([Errno 2] No such file or directory: 'cmd') -- this guard's resistance to an NTFS-junction bypass into the shared production root is UNVERIFIED on this host.
+SKIPPED [1] tests/test_shared_root_guard.py:81: junctions are a Windows reparse point
+SKIPPED [1] tests/test_shared_root_guard.py:157: device paths are a Windows spelling
+SKIPPED [1] tests/test_shared_root_guard.py:194: the NT prefix is a Windows spelling
+XFAIL tests/test_serve_label_budget.py::test_warmth_audit_tool_classifies_only_declared_labels_and_all_of_them - KNOWN ROT (P0 rails 2026-11-11): tools/bars_warmth_audit.py classifies by its own hand-copied sets; they name 'disk' (never emitted) and omit most deadline/delta labels. TODO(P1 monitor): import api.services.serve_labels.SERVE_LABELS there and delete the copies — then drop this xfail.
+FAILED tests/test_serve_label_budget.py::test_server_timing_literals_are_declared - AssertionError: assert ['history-unvouched'] == []
+  
+  Left contains one more item: 'history-unvouched'
+  
+  Full diff:
+  - []
+  + [
+  +     'history-unvouched',
+  + ]
+FAILED tests/test_shared_rate_store.py::test_no_dev_shm_fails_closed_to_one_process - AssertionError: assert 'WEB_WORKERS=4 ignored: no /dev/shm' in ''
+ +  where '' = <_pytest.logging.LogCaptureFixture object at 0x75c1a407b440>.text
+FAILED tests/test_shared_rate_store.py::test_a_full_table_says_so_once - AssertionError: assert 0 == 1
+ +  where 0 = <built-in method count of str object at 0x75c1d742f5f0>('shared table FULL')
+ +    where <built-in method count of str object at 0x75c1d742f5f0> = ''.count
+ +      where '' = <_pytest.logging.LogCaptureFixture object at 0x75c1a40790a0>.text
+3 failed, 1520 passed, 5 skipped, 1 xfailed, 30 warnings in 410.73s (0:06:50)

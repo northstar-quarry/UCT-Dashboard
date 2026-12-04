@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 1745,
+  "passed": 1740,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 528.03,
+  "failed_files": [
+    "tests/test_synthetic_session_signout.py",
+    "tests/test_term053_route_families.py",
+    "tests/test_terminal_seen.py",
+    "tests/test_terminal_speed_pass3.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 1740 passed, 1 skipped, 17 warnings in 528.03s (0:08:48)",
+  "ok": true
+}

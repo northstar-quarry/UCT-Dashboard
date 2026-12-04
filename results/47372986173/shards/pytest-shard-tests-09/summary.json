@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 5153,
+  "passed": 5152,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 350.92,
+  "failed_files": [
+    "tests/test_door_final_sweep_rereview_dec2.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 5152 passed, 105 warnings in 350.92s (0:05:50)",
+  "ok": true
+}

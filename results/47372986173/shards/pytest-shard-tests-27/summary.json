@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2558,
+  "passed": 2551,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 718.94,
+  "failed_files": [
+    "tests/test_ticker_resolver.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 2551 passed, 5 skipped, 1 xfailed, 82 warnings in 718.94s (0:11:58)",
+  "ok": true
+}

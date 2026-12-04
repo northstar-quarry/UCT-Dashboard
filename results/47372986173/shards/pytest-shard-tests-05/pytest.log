@@ -1,0 +1,180 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................F...F........................... [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+.............................sss...sss...ss....ss....s.....s.....s.....s [ 40%]
+.....ss....ss....s.....s................................................ [ 42%]
+........................................................................ [ 44%]
+.....................................................s.....s............ [ 46%]
+.............................sss...sss...s.....s........................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................F............... [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+..........................................x..
+[TERM-030] week-contract readers outside api.routers.calendar: 10
+    FROZEN    api.services.calendar_alerts._get_reporters_for_date_with_status
+    asserted  api.services.calendar_week_poster.build_payloads
+    asserted  api.services.earnings_calendar_audit._get_week
+    asserted  api.services.earnings_preview_warm._rank
+    asserted  api.services.earnings_season.read_week
+    asserted  api.services.fed_watch._calendar_payloads
+    asserted  api.services.journal_two.earnings_followup._board_names
+    asserted  api.services.research.earnings_ai_adapter._cross_check_live_window
+    asserted  api.services.uct_agent.marketdata.earnings_reactions.cached_day
+    asserted  api.services.wire.detector.todays_reporters
+[TERM-030] owner-internal readers (denominator, not in scope): 8 — asserted 1
+    asserted  api.routers.calendar._collect_reporters_for_ics
+    bare      api.routers.calendar._days_for_date
+    bare      api.routers.calendar.cached_report_session
+    bare      api.routers.calendar.get_month_calendar
+    bare      api.routers.calendar.most_anticipated_png
+    bare      api.routers.calendar.refresh_calendar
+    bare      api.routers.calendar.rewarm_current_week_once
+    bare      api.routers.calendar.sector_read
+........................... [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.......                                                                  [100%]
+=================================== FAILURES ===================================
+________ test_the_render_arguments_are_the_ones_starlette_actually_uses ________
+
+    def test_the_render_arguments_are_the_ones_starlette_actually_uses():
+        """The fixture above can only compare what it contains. This compares the CALL.
+    
+        ⭐ Read off the installed starlette rather than remembered: if a future version
+        changes `ensure_ascii` or `separators`, this fails and the body is re-checked,
+        instead of drifting silently for a release.
+        """
+        import inspect
+        src = inspect.getsource(JSONResponse.render)
+        for arg in ("ensure_ascii=False", "allow_nan=False", "indent=None",
+                    'separators=(",", ":")'):
+>           assert arg in src, f"starlette no longer renders with {arg}: {src}"
+E           AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+E                 if type(content) is _Prerendered:
+E                     return bytes(content)
+E                 return _ORIG_RENDER(self, content)
+E             
+E           assert 'ensure_ascii=False' in 'def _render(self, content: Any) -> bytes:\n    if type(content) is _Prerendered:\n        return bytes(content)\n    return _ORIG_RENDER(self, content)\n'
+
+tests/test_breadth_preserialised.py:57: AssertionError
+______ test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs ______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f1a8f430770>
+
+    def test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs(monkeypatch):
+        calls = _encoder_counter(monkeypatch)
+    
+        app = FastAPI()
+    
+        @app.get("/pre")
+        def pre():
+            return Response(content=rm._render_json(_payload()),
+                            media_type="application/json")
+    
+        # ⛔ NON-VACUITY: a probe that counts nothing anywhere also reports zero here.
+        @app.get("/plain")
+        def plain():
+            return _payload()
+    
+        c = TestClient(app)
+        r = c.get("/pre")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+        after_pre = calls["n"]
+        assert after_pre == 0, f"the pre-rendered route still ran the encoder {after_pre}x"
+    
+        c.get("/plain")
+>       assert calls["n"] > after_pre, (
+            "the control route did not run the encoder either — this probe cannot see a "
+            "call, so its zero above means nothing")
+E       AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+E       assert 0 > 0
+
+tests/test_breadth_preserialised.py:122: AssertionError
+_________ test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop _________
+
+    def test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop():
+        """Item 25 §4.6 method 3 — the wire, not only the logic. `_run_5min_check` must
+        carry the mark, `_loop` must call it, and `api/main.py` must start the loop."""
+        src = (_REPO / "api" / "services" / "bars_continuous_audit.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        assert _mark_calls(ast.unparse(fns["_run_5min_check"])) == ["bars-freshness-watchdog"]
+>       assert _calls_named(fns["_loop"], "_run_5min_check") == 1
+E       AssertionError: assert 0 == 1
+E        +  where 0 = _calls_named(<ast.FunctionDef object at 0x7f1a5cd66650>, '_run_5min_check')
+
+tests/test_cadence_heartbeat.py:425: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_cadence_heartbeat.py: 1 warning
+tests/test_calendar_week_contract.py: 3 warnings
+tests/test_canonical_address_book.py: 6 warnings
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_calendar_ics_token_v2.py::test_an_anonymous_scope_all_is_capped_and_says_so
+tests/test_calendar_ics_token_v2.py::test_under_the_cap_nothing_is_cut_and_no_notice_is_added
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [30] tests/test_bs_iv.py:49: price pinned to intrinsic floor; no recoverable vol
+XFAIL tests/test_calendar_week_contract.py::test_a_malformed_week_fails_calendar_alerts_by_name - calendar_alerts is frozen by S7 (see FROZEN)
+FAILED tests/test_breadth_preserialised.py::test_the_render_arguments_are_the_ones_starlette_actually_uses - AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+      if type(content) is _Prerendered:
+          return bytes(content)
+      return _ORIG_RENDER(self, content)
+  
+assert 'ensure_ascii=False' in 'def _render(self, content: Any) -> bytes:\n    if type(content) is _Prerendered:\n        return bytes(content)\n    return _ORIG_RENDER(self, content)\n'
+FAILED tests/test_breadth_preserialised.py::test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs - AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+assert 0 > 0
+FAILED tests/test_cadence_heartbeat.py::test_the_bars_freshness_heartbeat_is_WIRED_to_a_running_loop - AssertionError: assert 0 == 1
+ +  where 0 = _calls_named(<ast.FunctionDef object at 0x7f1a5cd66650>, '_run_5min_check')
+3 failed, 3501 passed, 30 skipped, 1 xfailed, 14 warnings in 518.37s (0:08:38)
