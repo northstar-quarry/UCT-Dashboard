@@ -352,6 +352,24 @@
       "to": "            if False:\n",
       "rail": "python -m pytest tests/test_door_uct_series_to_js.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_a_named_uct_series_goes_to_the_javascript_lane_first"
+    },
+    {
+      "id": "F3-R17",
+      "mutant": "a release average refused at the end is not handed to the script lane (A1555)",
+      "file": "api/services/definition_conversation.py",
+      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})",
+      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_FALLBACK_a_release_average_still_refused_after_the_repair"
+    },
+    {
+      "id": "F3-R18",
+      "mutant": "the VVIX's own name is not taken out of the reply (A0798)",
+      "file": "api/services/definition_conversation.py",
+      "from": "             r\"|\\bvix\\s+of\\s+(?:the\\s+)?vix\\b|\\bvol(?:atility)?\\s+of\\s+(?:the\\s+)?vix\\b\")\n",
+      "to": "             r\"\")\n",
+      "rail": "python -m pytest tests/test_door_vvix_own_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_vvix_named_by_its_official_name_is_not_refused"
     }
   ]
 }

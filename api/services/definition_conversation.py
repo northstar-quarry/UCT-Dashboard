@@ -8744,7 +8744,11 @@ def vix_names_left(reply: str) -> str:
     """The reply with every mention that names a neighbouring Cboe index (its own words before or after "VIX", or the
     index's read id) and every denial that a line is VIX spot taken out."""
     owns = "|".join(_VIX_NEIGHBOURS.values())
-    named = (rf"(?:cboe:)?vix[\s-]*(?:{owns})|(?<![\w-])(?:{owns})[\s-]*(?:cboe\s+)?vix\b|\bvvix\b")
+    # ⭐⭐ (2026-12-04, capability matrix dev slice 1 A0798, local rig) the VVIX's own name CONTAINS "VIX" ("Cboe's VIX
+    # of VIX Index"): it is taken out whole, or the index's official name reads as calling the line VIX spot (a right
+    # VVIX build was refused twice and the member told no)
+    named = (rf"(?:cboe:)?vix[\s-]*(?:{owns})|(?<![\w-])(?:{owns})[\s-]*(?:cboe\s+)?vix\b|\bvvix\b"
+             r"|\bvix\s+of\s+(?:the\s+)?vix\b|\bvol(?:atility)?\s+of\s+(?:the\s+)?vix\b")
     return _VIX_DENIED.sub(" ", re.sub(named, " ", reply, flags=re.I))
 
 
@@ -11676,7 +11680,11 @@ STOP_VARIANT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":stop-variant-
 #: (`EXPANSION_SIZE_GATE`): a Parabolic SAR whose flip reads its direction now and a bar ago, or a Fisher cross under its
 #: trigger, comes to more than the 1,000 terms one chart formula may hold. It was refused and the member was told no,
 #: while the script lanes hold such state directly (Pine's `ta.sar`, a JavaScript recursion).
-SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})
+#: ⭐⭐ (2026-12-04, capability matrix pilot rerun 2 A1555, local rig) a release average the formula lane could not
+#: write (its one repair spent on another gate first) is the script lane's, which counts releases in a loop. Read off
+#: the guard list, never a third literal (`test_door_each_guard_says_what_happened`)
+RELEASE_AVERAGE_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":release-average"))
+SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})
 #: The most bars a formula may reach back (the budget gate's own cap): a warm-up past it is refused there.
 RUNNING_VALUE_WINDOW_CAP = LOOKBACK_CAP[LOOKBACK_RECURRENCE]   # E1b: the recurrence class's cap, read
 

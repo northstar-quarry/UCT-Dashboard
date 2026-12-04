@@ -97,3 +97,15 @@ def test_THE_ROUTE_the_repairs_unsupported_answer_goes_to_the_javascript_lane(co
     assert tools_called(client) == [dc.TOOL_NAME, dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
     assert LONG in str(client.calls[1]["messages"])                 # the repair asked for `unsupported`
     assert r["ok"] is True and r["turn"] == "js"
+
+
+def test_THE_FALLBACK_a_release_average_still_refused_after_the_repair_goes_to_the_javascript_lane(conv, clean_env,
+                                                                                                    model, lane):
+    # (pilot rerun 2, A1555) the repair was spent on another gate, or the model wrote the average over bars again:
+    # the last refusal is the release average, and the script lane counts releases
+    again = env(0, patch(20)["ops"], reply="Built it.")
+    client = model([emits(again), emits(again), js_writes()])
+    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
+    assert dc.RELEASE_AVERAGE_GATE in dc.SCRIPT_LANE_GATES
+    assert tools_called(client) == [dc.TOOL_NAME, dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == "js"
