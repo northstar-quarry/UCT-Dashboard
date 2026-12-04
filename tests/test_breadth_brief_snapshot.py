@@ -34,4 +34,11 @@ def test_a_degraded_live_read_is_not_today(monkeypatch):
             "row": {"date": "2026-12-03", "pct_above_50sma": 41.0}}
     _patch(monkeypatch, live)
     s = r._brief_snapshot(None)
-    assert s["date"] == "2026-12-01" and s["live"] is False and s["as_of"] is None
+    assert s["date"] == "2026-12-02" and s["live"] is False and s["as_of"] is None   # the newest stored row
+
+
+def test_after_the_close_a_stalled_store_never_pulls_the_brief_back(monkeypatch):
+    # (2026-12-03, found live) the intraday store stuck on 12-01 turned the after-close brief into 12-01's
+    _patch(monkeypatch, {"session_live": False, "degraded": False, "superseded": False, "session_date": "2026-12-03"})
+    s = r._brief_snapshot(None)
+    assert s["date"] == "2026-12-02"                       # the newest stored row, not the store's 12-01

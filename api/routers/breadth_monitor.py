@@ -1341,8 +1341,10 @@ def _brief_snapshot(session_date: str | None) -> dict:
                 live_read = lp
         except Exception:
             live_read = None
-    date = session_date or (live_read or {}).get("session_date") or bi.latest_session() \
-        or (rows[0].get("date") if rows else None)
+    # no live session (after the close, or a degraded read): the LATER of the newest stored row and the intraday
+    # store's newest session — a stalled store (12-02/12-03) must never pull the brief back to an older day
+    fallback = max((d for d in ((rows[0].get("date") if rows else None), bi.latest_session()) if d), default=None)
+    date = session_date or (live_read or {}).get("session_date") or fallback
     today, prior, uct_path, spy_path = {}, {}, {}, []
     for u in ("uct",) + tuple(bi.UNIVERSE_IDS):
         try:
@@ -1437,8 +1439,13 @@ def brief_scheduler_tick() -> dict:
         return {"ran": False, "reason": "off"}
     snap = _brief_snapshot(None)
     out = writer.current(snap, may_write=True)
-    return {"ran": True, "date": snap.get("date"), "checkpoint": (out.get("checkpoint") or {}).get("cp"),
-            "source": out.get("source")}
+    res = {"ran": True, "date": snap.get("date"), "live": bool(snap.get("live")), "rows": len(snap.get("rows") or []),
+           "checkpoint": (out.get("checkpoint") or {}).get("cp"), "source": out.get("source"),
+           "versions": len(out.get("history") or []), "note": out.get("note")}
+    # (2026-12-03, found live) the tick "succeeded" in 0.05 s and wrote nothing: say what it decided, every time
+    import logging
+    logging.getLogger(__name__).info("[breadth-brief] tick %s", res)
+    return res
 
 
 @router.post("/api/breadth-monitor/brief/compose")
