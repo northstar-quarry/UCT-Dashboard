@@ -80,7 +80,7 @@ def test_CONTROL_a_strategy_decline_stands_with_no_javascript_call(conv, clean_e
     client = model([pine_declines("That strategy cannot be backtested here.")])
     r = conv.converse(STRATEGY_ASK, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert sjs.TOOL_NAME not in tools_called(client)
-    assert r["ok"] is False and "cannot be backtested" in json.dumps(r, ensure_ascii=False)
+    assert r["ok"] is False and r["gate"] == sc.DECLINED_GATE      # (the strategy lane words its own decline)
 
 
 def test_CONTROL_both_script_lanes_decline_the_pine_decline_stands(conv, clean_env, model, lane):
