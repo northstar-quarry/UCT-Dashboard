@@ -239,4 +239,9 @@ describe('symbolsSetAside: the chart-named class, generated (determiner × form 
   it('without a plan (E9) the class sets nothing aside', () => {
     expect(NAMED.filter(t => aside(t).includes('ZQF'))).toEqual([])
   })
+  it('"<noun> for" names a chart only at the head of the object: later in it, the list before it is read as usual', () => {
+    for (const t of ['chart ZQD and ZQG but not zqg, keep the chart for ZQD', 'chart ZQD and ZQG except zqg and the one for ZQD']) {
+      expect([...symbolsSetAside(t, ['ZQD', 'ZQG'])], t).toEqual(['ZQG'])
+    }
+  })
 })
