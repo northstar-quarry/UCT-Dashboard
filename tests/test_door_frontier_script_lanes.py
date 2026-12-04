@@ -76,6 +76,8 @@ def test_the_script_lanes_are_told_the_catalogues_own_facts():
     facts = cat.script_lane_facts(PRE)
     assert cat.CONDITIONAL_DATA[0][2] in facts and "Extended Hours" in facts
     assert "say in the reply" not in facts                  # UCT's own line says it: never two "This does not:" lines
+    # (re-review of #3852, N2) a conditional: a request that dismisses the session is never told to build from it
+    assert "When the request asks for those bars" in facts and "Build what is asked from those bars" not in facts
     for request_text in (sjs._request_text, sc._request_text):
         assert facts in request_text(PRE, FIVE)
         assert "UCT DATA FOR THIS REQUEST" not in request_text("RSI 14 with a 70 line", FIVE)       # CONTROL
@@ -301,6 +303,15 @@ def test_the_pine_contract_teaches_the_prior_day_idiom_before_the_recipes():
     (OFF.replace("high[1]", "ta.sma(close, 3)"), FIVE, 0),
     (OFF.replace("high[1]", "ta.sma(close, 3)[1]"), FIVE, 1),           # a call taken [1] as a whole is a past value
     (OFF.replace("high[1]", "(high[1] + low[1]) / 2"), FIVE, 1),
+    # (re-review of #3852, N1) a ta.* built-in that reads the bar unnamed is a bar's own value: never hinted beside a
+    # past value; taken back as a whole it is a past value
+    (OFF.replace("high[1]", "close[1] + ta.atr(14)"), FIVE, 0),
+    (OFF.replace("high[1]", "close[1] - ta.vwap"), FIVE, 0),
+    (OFF.replace("high[1]", "close[1] + ta.tr(true)"), FIVE, 0),
+    (OFF.replace("high[1]", "ta.obv - close[1]"), FIVE, 0),
+    (OFF.replace("high[1]", "ta.mfi(hlc3[1], 14)"), FIVE, 0),
+    (OFF.replace("high[1]", "ta.atr(14)[1]"), FIVE, 1),
+    (OFF.replace("high[1]", "close[1] + ta.atr(14)[1]"), FIVE, 1),
     # (review of #3852, 8) a look-ahead given through a plain name is read through it
     (HEAD + 'la = barmerge.lookahead_on\npdh = request.security(syminfo.tickerid, "D", high[1], lookahead = la)\nplot(pdh)\n',
      FIVE, 0),
