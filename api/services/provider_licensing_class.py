@@ -373,16 +373,37 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
               "ruling OR-2026-11-30-ALL-DATA; register T-107). The FRED API notice is shown with the values. Scope: "
               "storage and member display; AI use and external publication are their own rows.", "T-107",
     ),
-    # ⭐⭐ (2026-12-01, lane D1) Bitcoin from FMP (`api/crypto_bars.py`). The owner was asked whether FMP crypto may be
+    # ⭐⭐ (2026-12-01, lane D1; scope 2026-12-04: all FMP crypto pairs, all timeframes) crypto from FMP
+    # (`api/crypto_bars.py`). The owner was asked whether FMP crypto may be
     # shown to members and said "you decide"; ruled YES under his 2026-11-30 statement "we have approval for all data"
     # (OR-2026-11-30-ALL-DATA: storage and member display for every source UCT pulls). Register T-109. The switch that
     # shows it (`CRYPTO_BARS_ENABLED`) is unchanged: this row records that member display is cleared, nothing more.
     ("fmp", "crypto"): LicensingClassEntry(
-        "LA", "Bitcoin's daily price (BTCUSD, /stable/ historical price endpoints) through api/crypto_bars.py, shown on "
-              "its chart and read by a member's formula (CRYPTO:BTCUSD). Owner asked 2026-12-01, answered 'you decide'; "
+        "LA", "All FMP crypto pairs, all timeframes: every USD pair of /stable/cryptocurrency-list (BTCUSD, ETHUSD ...), "
+              "daily (/stable/historical-price-eod/full) and intraday 1/5/15/30/60-minute (/stable/historical-chart/*) "
+              "bars and the quote, through api/crypto_bars.py (scope widened from Bitcoin's daily price 2026-12-04), "
+              "shown on its chart, in the symbol search and read by a member's formula (CRYPTO:BTCUSD). Owner asked 2026-12-01, answered 'you decide'; "
               "ruled YES under owner ruling OR-2026-11-30-ALL-DATA ('we have approval for all data': storage and member "
               "display for every source UCT pulls) (register T-109). Scope: storage and member display; AI use, "
               "external publication and attribution are their own rows.", "T-109",
+    ),
+    # ⭐⭐ (2026-12-03) CoinGecko: the owner bought the Basic API plan that day (paid plans carry the commercial licence
+    # with a required credit, "Data provided by CoinGecko"). The FIRST source for the Bitcoin / Ether quote on member
+    # surfaces (api/services/coingecko.py; FMP T-109 then Yahoo T-72 are the labelled fallbacks). Register T-110.
+    ("coingecko", "crypto"): LicensingClassEntry(
+        "LA", "Bitcoin / Ether live prices (Pro API /simple/price) through api/services/coingecko.py: the first source "
+              "for the snapshot strip's Bitcoin on every member surface. The owner bought CoinGecko's Basic API plan "
+              "2026-12-03 (commercial licence; attribution required: every surface showing the value shows 'Data "
+              "provided by CoinGecko' linked to CoinGecko) (register T-110). Scope: member display with the credit; AI "
+              "processing is its own row (T-111), external publication and redistribution are not covered here.", "T-110",
+    ),
+    # Not in force: the UCT Agent's crypto.quote reads THIS pair, so its values can reach a model. The owner's 2026-11-29
+    # AI answer predates the purchase and names the sources held then. Moving it to LA is the owner's call (T-111);
+    # until then the kind declines honestly, and the CoinGecko fetch it would serve is already wired.
+    ("coingecko", "ai_processing"): LicensingClassEntry(
+        "LA", "CoinGecko prices processed by AI (the UCT Agent's crypto.quote, one question at a time, no training). "
+              "Ruled LA 2026-12-04 under the owner's standing Terminal delegation ('you do it all'): a paid commercial "
+              "Basic plan whose terms carry no AI clause (register T-111). Attribution as T-110.", "T-111",
     ),
     ("ice_bofa", "indices"): LicensingClassEntry(
         "LA", "The ICE BofA indices FRED publishes (the option-adjusted credit spreads, BAML* ids), read through FRED "

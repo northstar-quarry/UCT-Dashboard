@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The Create Indicator door after the hidden-set run of 2026-12-02 (H05 / H40): the member's explicit spec wins over a house recipe. A stop for one side never flips (check_stop_side, hard), a named checked flip stop asked for one side is a starting point (constrained_names), and a house RATIO condition added to the member's own list of rules is refused, then disclosed on the last attempt; nothing is ever cut (check_house_extras, soft). tests/test_door_member_spec_wins.py. Every rule, broken once, must turn its rail red. (2026-12-03, review of #3814) SW27 retired (pine-heavy run 47198777446: it survived): 'longs and shorts' names the other side, so the one rule in stop_side (door-wording-gaps-a WG-34) gives None and the copy in _FLIP_ASK was deleted. (2026-12-03, review of #3814: split in two, part a, because each mutant runs the whole rail file and 37 mutants passed pine-heavy's 30-minute mutant job: runs 47209564551 and 47220862662 were cancelled at the cap.)",
+ "mutants": [
+  {
+   "id": "SW1",
+   "mutant": "the one-sided stop gate never refuses (H05)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)\n        if why:",
+   "to": "        why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)\n        if False:",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "THE_FINDING_H05_a_flip_stop"
+  },
+  {
+   "id": "SW2",
+   "mutant": "a stop that ratchets the other way (min(self, ...) for a long) is not seen",
+   "file": "api/services/door_member_spec.py",
+   "from": "            if (n.get(\"type\") == \"call\" and n.get(\"name\") == wrong_fn and len(args) == 2",
+   "to": "            if (False and n.get(\"type\") == \"call\" and n.get(\"name\") == wrong_fn and len(args) == 2",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "ratchets-down"
+  },
+  {
+   "id": "SW3",
+   "mutant": "a stop put on the other side of price (price plus a distance for a long) is not seen",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if all(w > 0 for w in dist):\n        return \"above\"",
+   "to": "    if all(w > 0 for w in dist):\n        return None",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "jumps-above"
+  },
+  {
+   "id": "SW4",
+   "mutant": "a member who asks for the flip is held to a side anyway",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _FLIP_ASK.search(text):\n        return None",
+   "to": "    if False:\n        return None",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "CONTROL_a_member_who_asks_for_the_flip"
+  },
+  {
+   "id": "SW5",
+   "mutant": "a flip the member DENIES (\"never flips\") is read as a flip ask",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return _FLIP_DENIED.sub(\" \", str(message or \"\"))",
+   "to": "    return str(message or \"\")",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_side_is_read_only_from_words"
+  },
+  {
+   "id": "SW6",
+   "mutant": "a named checked flip stop asked for one side is still copied exactly",
+   "file": "api/services/definition_conversation.py",
+   "from": "    understanding, constrained = door_member_spec.constrained_names(understanding, plain)",
+   "to": "    constrained = []",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_a_named_atr_stop_for_longs"
+  },
+  {
+   "id": "SW7",
+   "mutant": "the one-sided stop gate is not run at the door",
+   "file": "api/services/definition_conversation.py",
+   "from": "              (check_stop_side, message), (check_house_extras, message, chart),",
+   "to": "              (check_house_extras, message, chart),",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_H05"
+  },
+  {
+   "id": "SW14",
+   "mutant": "a one-sided ask's never-reset ratchet is repaired toward UCT's flip stop",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if side:                                       # (H05) a one-sided stop's repair is never the flip stop",
+   "to": "    if False:                                      # (H05) a one-sided stop's repair is never the flip stop",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "never_repaired_into_the_flip_stop"
+  },
+  {
+   "id": "SW15",
+   "mutant": "the instructions lose the spec-wins rule",
+   "file": "api/services/definition_conversation.py",
+   "from": "    door_member_spec.SPEC_WINS_RULE +\n",
+   "to": "    \"\" +\n",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_instructions_say_how_a_one_sided_stop_restarts"
+  },
+  {
+   "id": "SW16",
+   "mutant": "the instructions lose the one-sided stop's restart",
+   "file": "api/services/definition_conversation.py",
+   "from": "below. \" + door_member_spec.ONE_SIDED_STOP_RULE +",
+   "to": "below. \" + \"\" +",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_instructions_say_how_a_one_sided_stop_restarts"
+  },
+  {
+   "id": "SW17",
+   "mutant": "the house-definition rule no longer says a member's list is theirs",
+   "file": "api/services/trader_terms.py",
+   "from": "\"rule: build exactly the rules they list, never one of UCT's they did not list (offer it in `reply` instead). \"",
+   "to": "\"rule. \"",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "the_instructions_say_how_a_one_sided_stop_restarts"
+  },
+  {
+   "id": "SW26",
+   "mutant": "a bare \"long\" is read as a side again (\"for the long haul\")",
+   "file": "api/services/door_member_spec.py",
+   "from": "        r\"\\bfor\\s+(?:my\\s+|the\\s+)?longs\\b|",
+   "to": "        r\"\\bfor\\s+(?:my\\s+|the\\s+|a\\s+)?longs?\\b|",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M1"
+  },
+  {
+   "id": "SW28",
+   "mutant": "\"reverses on a close\" is not read as the flip",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "REVIEW_M1"
+  },
+  {
+   "id": "SW29",
+   "mutant": "a test inside a choice is read as where the stop is put",
+   "file": "api/services/door_member_spec.py",
+   "from": "        stack.extend(args[1:] if n.get(\"type\") == \"op\" and n.get(\"name\") == \"?:\" else args)",
+   "to": "        stack.extend(args)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "condition_that_tests_price"
+  },
+  {
+   "id": "SW8",
+   "mutant": "the house-extra gate is not run at the door (H40)",
+   "file": "api/services/definition_conversation.py",
+   "from": "              (check_stop_side, message), (check_house_extras, message, chart),",
+   "to": "              (check_stop_side, message),",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "AT_THE_DOOR_H40"
+  },
+  {
+   "id": "SW9",
+   "mutant": "a ratio condition the member's list asks for (\"near its high\", \"off its lows\") is flagged anyway",
+   "file": "api/services/door_member_spec.py",
+   "from": "                 if _ratio_class(p, rule) and not _ratio_asked(rule, message)]",
+   "to": "                 if _ratio_class(p, rule)]",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "PAIR_worded_rules_naming_both"
+  },
+  {
+   "id": "SW9b",
+   "mutant": "any 30 or 0.3 is read as the ratio, with no extreme (\"RSI > 30\")",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return has_extreme and has_ratio",
+   "to": "    return has_ratio",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "rsi-oversold"
+  },
+  {
+   "id": "SW9c",
+   "mutant": "an extreme over any window is read as the year's (a month's low)",
+   "file": "api/services/door_member_spec.py",
+   "from": "                      and accept(float(n[\"args\"][1][\"value\"])) for n in nodes)",
+   "to": "                      and True for n in nodes)",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "month-lift"
+  },
+  {
+   "id": "SW9d",
+   "mutant": "a written ratio (\"30%\") no longer asks for the ratio condition",
+   "file": "api/services/door_member_spec.py",
+   "from": "    return any(round(float(n), 6) in said for n in _THRESHOLD.findall(items))",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
+   "expectRed": "thirty-pct"
+  }
+ ]
+}

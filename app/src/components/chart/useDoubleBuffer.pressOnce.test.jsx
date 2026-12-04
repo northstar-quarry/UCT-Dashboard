@@ -73,9 +73,8 @@ beforeEach(() => {
   panes = [0, 1, 2].map(() => { const p = { m: meta(), focus: () => {} }; p.getDateMeta = () => p.m; p.viewDo = () => {}; return p })
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
   db.__resetDoubleBufferStatsForTests()
-  db.__setThirdLayerForTests?.(false)
 })
-afterEach(() => { nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); db.__setThirdLayerForTests?.(null) })
+afterEach(() => { nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null) })
 
 /** Front AAA drawn, the hidden layer on BBB and reported; then the list names `ahead` as the row ahead and its re-target is
  *  issued (a transition). `ahead` SLOW: that transition never commits. */
@@ -187,11 +186,10 @@ describe('useDoubleBuffer: a press is decided once', () => {
     expect(holds[1].was, 'the stashed report stays with it').toBe(was)
     // run twice (React may): the same answer
     expect(takeHold(holds, 1, { sym: 'SLOW', tf: 'D' }, () => made)).toBe(false)
-    // CONTROLS: another row, another timeframe, another session, no hold: a new hold, and the caller clears the report
+    // CONTROLS: another row, another timeframe, no hold: a new hold, and the caller clears the report
     expect(takeHold(holds, 1, { sym: 'SLOW', tf: 'W' }, () => made)).toBe(true)
     expect(holds[1]).toBe(made)
     expect(takeHold(holds, 0, { sym: 'CCC', tf: 'D' }, () => made)).toBe(true)
-    expect(takeHold([{ sym: 'CCC', tf: 'D', ext: null }], 0, { sym: 'CCC', tf: 'D', ext: true }, () => made)).toBe(true)
     // the updater uses it (comments stripped, with a control)
     const src = fs.readFileSync(path.resolve(import.meta.dirname, 'useDoubleBuffer.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
     expect(src.match(/if \(takeHold\(issuedRef\.current, j, tg, \(\) => holdFor\(j, tg, x\)\)\)/g)).toHaveLength(1)
@@ -295,29 +293,39 @@ describe('useDoubleBuffer: a press is decided once', () => {
     expect(log[1].view).toBeUndefined()
   })
 
+  it('O8 (2026-12-03, owner ruling) two layers: the front and one hidden layer, holding the row ahead; the arrow onto it flips', () => {
+    const h = start('CCC')
+    expect(last.layers).toBe(2)
+    expect(last.handles).toHaveLength(2)
+    expect(last.syms).toEqual(['AAA', 'CCC'])
+    report(1, 'CCC')
+    h.rerender(<Widget sym="CCC" />)
+    expect(db.doubleBufferStats().flips).toBe(1)
+    expect(last.front).toBe(1)
+  })
+
   it('O6 the overlay is the press it was planned under, and never the front', () => {
-    const base = { syms: ['A', 'B', null], tfs: ['D', 'D', null], exts: [null, null, null], ext: null, pins: [false, true, true], front: 0, gen: 3 }
+    const base = { syms: ['A', 'B'], tfs: ['D', 'D'], front: 0, gen: 3 }
     const to = (sym) => (x) => ({ ...x, syms: x.syms.map((v, i) => (i === 1 ? sym : v)) })
-    const o1 = overlayWrite(base, to('C'))({ gen: -1, hid: null, pinsOff: false })
-    expect(o1).toEqual({ gen: 3, hid: { 1: { sym: 'C', tf: 'D', ext: null } }, pinsOff: false })
-    expect(withOverlay(base, o1).syms).toEqual(['A', 'C', null])
+    const o1 = overlayWrite(base, to('C'))({ gen: -1, hid: null })
+    expect(o1).toEqual({ gen: 3, hid: { 1: { sym: 'C', tf: 'D' } } })
+    expect(withOverlay(base, o1).syms).toEqual(['A', 'C'])
     expect(withOverlay(base, o1).front).toBe(0)
     // a second write of the same press reads the first
     const seen = []
-    const o2 = overlayWrite(base, (x) => { seen.push(x.syms[1]); return { ...x, pins: x.pins.map(() => false) } })(o1)
+    const o2 = overlayWrite(base, (x) => { seen.push(x.syms[1]); return { ...x, tfs: x.tfs.map((v, i) => (i === 1 ? 'W' : v)) } })(o1)
     expect(seen).toEqual(['C'])
-    expect(o2).toEqual({ gen: 3, hid: { 1: { sym: 'C', tf: 'D', ext: null } }, pinsOff: true })
-    expect(withOverlay(base, o2).pins).toEqual([false, false, false])
+    expect(o2).toEqual({ gen: 3, hid: { 1: { sym: 'C', tf: 'W' } } })
     // nothing changed: the same overlay object (no render)
     expect(overlayWrite(base, (x) => x)(o1)).toBe(o1)
     // a later press: the overlay of the press before is not applied, and a write planned under it changes nothing
-    const next = { ...base, syms: ['Z', 'B', null], gen: 4 }
+    const next = { ...base, syms: ['Z', 'B'], gen: 4 }
     expect(withOverlay(next, o1)).toBe(next)
-    const o4 = { gen: 4, hid: null, pinsOff: false }
+    const o4 = { gen: 4, hid: null }
     expect(overlayWrite(base, to('C'))(o4)).toBe(o4)
     // a write under the new press replaces the old overlay
-    expect(overlayWrite(next, to('Y'))(o1)).toEqual({ gen: 4, hid: { 1: { sym: 'Y', tf: 'D', ext: null } }, pinsOff: false })
+    expect(overlayWrite(next, to('Y'))(o1)).toEqual({ gen: 4, hid: { 1: { sym: 'Y', tf: 'D' } } })
     // the front is the press's alone
-    expect(withOverlay(base, { gen: 3, hid: { 0: { sym: 'X', tf: 'D', ext: null } }, pinsOff: false }).syms[0]).toBe('A')
+    expect(withOverlay(base, { gen: 3, hid: { 0: { sym: 'X', tf: 'D' } } }).syms[0]).toBe('A')
   })
 })

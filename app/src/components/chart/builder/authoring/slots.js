@@ -177,7 +177,7 @@ export function outputTrees(def) {
   const plots = Array.isArray(def && def.plots) ? def.plots : []
   return plots
     .filter((p) => p && typeof p.key === 'string' && p.style !== 'hlines')
-    .map((p) => ({ key: p.key, tree: outputTreeOf(def, p.key) }))
+    .map((p) => ({ key: p.key, label: p.label, tree: outputTreeOf(def, p.key) }))
     .filter((o) => isObj(o.tree))
 }
 

@@ -464,6 +464,9 @@ GATE_READ_PATHS = (
     # ⛔ READ BY app/src/components/chart/engine/__tests__/storeIntradayAgreement.test.js (train e98, #2769): it
     # pins the witness's price grain to `PRICE_DP` in this file. Exact path.
     "api/services/bars_fetch.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#3793): ledgered `keep`
+    # for its hand-listed price calls. Exact path.
+    "api/services/own_data_units.py",
     "docs/agent/CHARTS_COVERAGE_MATRIX.md",
     "docs/agent/CHARTS_TEACH_STATUS.md",
     "docs/economic-data/integration/tools/probe.mjs",

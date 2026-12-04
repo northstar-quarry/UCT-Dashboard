@@ -54,7 +54,7 @@ import { ScanRows } from './Watchlists'
 const ITEMS = Array.from({ length: 100 }, (_, i) => ({ id: `S${i}`, sym: `S${i}` }))
 /** The scroller's LIVE scrollTop is `V.live` (else the virtualizer's `V.offset`); with `head`, a sticky 32 px column
  *  header is the scroller's first child (the watchlist's `.gridHead`), and boxes are laid out as a browser would. */
-function List({ sym, noScroll = null, head = false, measureOffset = false, seen = null }) {
+function List({ sym, noScroll = null, head = false, measureOffset = false, seen = null, follow = true }) {
   const scrollRef = useRef(null)
   const noScrollRef = useRef(noScroll)
   noScrollRef.current = noScroll
@@ -66,7 +66,7 @@ function List({ sym, noScroll = null, head = false, measureOffset = false, seen 
     <div ref={scroller} data-scroller="" style={{ height: 300, overflowY: 'auto' }}>
       {head ? <div data-sticky-head="" style={{ position: 'sticky', top: 0, minHeight: 32 }}>Symbol</div> : null}
       <ScanRows scrollRef={scrollRef} items={ITEMS} renderRow={(it, meta) => { if (seen) seen[it.sym] = meta; return <span>{it.sym}</span> }} emptyText="none"
-        scrollToSym={sym} noScrollRef={noScrollRef} measureOffset={measureOffset} />
+        scrollToSym={sym} noScrollRef={noScrollRef} measureOffset={measureOffset} follow={follow} />
     </div>
   )
 }
@@ -115,6 +115,20 @@ describe('ScanRows: the selected row kept in view with the least scroll', () => 
     expect(V.calls).toEqual([{ index: 60, align: 'center' }])
     view.rerender(<List sym="S60" />)
     expect(V.calls, 'centred again on a re-render').toHaveLength(1)
+  })
+
+  // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the list he walks cost ~30 ms an arrow) R11 a list that is
+  // not the active one (`follow` false) never scrolls to the selection, far or near; made the active one again, the next
+  // selection scrolls as before. Mutation proof: the `!follow` early mark removed -> R11 red.
+  it('R11 (red first) a list that is not the active one never scrolls to the selection; active again, it does', () => {
+    V.offset = 0; V.height = 300
+    const view = render(<List sym="S5" follow={false} />)
+    V.calls.length = 0
+    view.rerender(<List sym="S60" follow={false} />)
+    view.rerender(<List sym="S10" follow={false} />)
+    expect(V.calls, 'an inactive list moved').toEqual([])
+    view.rerender(<List sym="S70" follow />)
+    expect(V.calls).toEqual([{ index: 70, align: 'center' }])
   })
 
   it('R4 nothing measured yet (a list opening on a symbol) centres, as before', () => {

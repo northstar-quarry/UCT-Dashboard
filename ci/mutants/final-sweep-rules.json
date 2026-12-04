@@ -24,8 +24,8 @@
       "id": "FR-3",
       "mutant": "the variant repair is dropped for the standard one",
       "file": "api/services/definition_conversation.py",
-      "from": "_variant_stop_repair(where, event, own, chart) if variant else\n                               _standard_stop_repair(where))",
-      "to": "_standard_stop_repair(where))",
+      "from": "_variant_stop_repair(where, event, own, chart) if variant else\n                               _standard_stop_repair(where, message))",
+      "to": "_standard_stop_repair(where, message))",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_FINDING_a_ratchet_that_neither_restarts",
       "expectRed": "test_THE_FINDING_a_ratchet_that_neither_restarts"
     },
@@ -42,8 +42,8 @@
       "id": "FR-5",
       "mutant": "a last answer refused for dropping the member's stop no longer goes to the script lane",
       "file": "api/services/definition_conversation.py",
-      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})",
-      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE})",
+      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, EXPANSION_SIZE_GATE})",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_LANE_a_last_answer",
       "expectRed": "test_THE_LANE_a_last_answer"
     },
@@ -114,8 +114,8 @@
       "id": "FR-13",
       "mutant": "a change with an empty reply is shown silent",
       "file": "api/services/definition_conversation.py",
-      "from": "        candidate, replied = mend_empty_reply(candidate)",
-      "to": "        replied = False",
+      "from": "        candidate, replied = mend_empty_reply(\n",
+      "to": "        replied = False and mend_empty_reply(\n",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_T237",
       "expectRed": "test_AT_THE_DOOR_T237"
     },
@@ -123,8 +123,8 @@
       "id": "FR-14",
       "mutant": "a reply already written is overwritten",
       "file": "api/services/definition_conversation.py",
-      "from": "        if not ops or not isinstance(reply, str) or reply.strip():",
-      "to": "        if not ops or not isinstance(reply, str):",
+      "from": "        if not ops or not (missing or (blank and final)):",
+      "to": "        if not ops:",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_MEND_a_change_with_an_empty_reply",
       "expectRed": "test_THE_MEND_a_change_with_an_empty_reply"
     },

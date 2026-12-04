@@ -45,7 +45,7 @@ import { inRegularSession } from '../data/deviceStore/fresh'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor, freshenWould, freshenForFlip } from '../components/chart/flipReady'
+import { flipReadyFor } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
@@ -400,9 +400,6 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       key: member,
       tf: () => viewRef.current.tf,
       prime: (sym) => primeRef.current(sym),
-      // (2026-11-28, the 'stale' refusal) this chart's double buffer: would a stale shadow flip once current; bring it current
-      freshenWould: (sym) => freshenWould(member, sym),
-      freshen: (sym) => freshenForFlip(member, sym),
       canShowNow: (sym, settleNow) => {
         const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
         gateRef.current = { sym, gate }

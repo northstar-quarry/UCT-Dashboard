@@ -21,7 +21,8 @@ const SCOPE = [
   'pages/calendar', 'pages/MorningWire.jsx', 'pages/UCT20.jsx', 'pages/Breadth.jsx', 'pages/breadth',
   'pages/FlowScoreboard.jsx', 'pages/CatalystsHistory.jsx', 'pages/PortfolioHeat.jsx',
 ]
-const SLIDER_SITES = ['pages/research/depth/CallReplayPanel.jsx', 'pages/breadth/BreadthScrubber.jsx']
+// (BreadthScrubber.jsx was the second site until the Breadth Views tab was retired, 2026-11-30.)
+const SLIDER_SITES = ['pages/research/depth/CallReplayPanel.jsx']
 
 function files(rel) {
   const abs = path.join(SRC, rel)

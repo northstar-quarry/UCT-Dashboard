@@ -1,0 +1,186 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Two deterministic routing classes of the Create Indicator door (2026-12-03, sealed variety runs), as narrowed by the review of #3841. Class A: every lane told the chart's symbol is told, in the same sentence, that the indicator is reused on any chart, built anyway where the symbol lacks the data, and declined only when the member asks about this symbol's own missing data; the door adds no call. Class B: the planner's terms are compared BY TERM ID with what a built-in computes (its own words' terms, its native formula's, every average kind where it averages), and a lifted house term's built-in is offered only for a request it covers whole. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SC-1",
+      "mutant": "the Pine lane is told the chart's symbol with no rule again",
+      "file": "api/services/script_conversation.py",
+      "from": "    on = dconv.chart_symbol_line(chart)\n",
+      "to": "    on = (f\" The member's chart shows {chart.get('sym')}.\" if isinstance(chart, Mapping) and chart.get('sym') else \"\")\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_every_lane_told_the_charts_symbol",
+      "expectRed": "test_THE_FINDING_every_lane_told_the_charts_symbol"
+    },
+    {
+      "id": "SC-2",
+      "mutant": "the JavaScript lane is told the chart's symbol with no rule again",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    on = dconv.chart_symbol_line(chart)          #",
+      "to": "    on = (f\" The member's chart shows {chart.get('sym')}.\" if isinstance(chart, Mapping) and chart.get('sym') else \"\")  #",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_every_lane_told_the_charts_symbol",
+      "expectRed": "test_THE_FINDING_every_lane_told_the_charts_symbol"
+    },
+    {
+      "id": "SC-3",
+      "mutant": "the symbol's sentence drops what it is for",
+      "file": "api/services/definition_conversation.py",
+      "from": "+ (f\" on the {tf} timeframe.\" if tf else \".\") + \" \" + CHART_SYMBOL_LINE",
+      "to": "+ (f\" on the {tf} timeframe.\" if tf else \".\")",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_RAIL_the_javascript_lane_builds_in_one_call",
+      "expectRed": "test_THE_RAIL_the_javascript_lane_builds_in_one_call"
+    },
+    {
+      "id": "SC-4",
+      "mutant": "a chart with no symbol is still told about one",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if not isinstance(sym, str) or not sym.strip():\n        return \"\"\n    tf = chart.get(\"tf\")",
+      "to": "    if not isinstance(sym, str) or not sym.strip():\n        sym = \"None\"\n    tf = chart.get(\"tf\")",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_a_chart_with_no_symbol_is_told_nothing",
+      "expectRed": "test_CONTROL_a_chart_with_no_symbol_is_told_nothing"
+    },
+    {
+      "id": "SC-5",
+      "mutant": "the rule no longer declines THIS symbol's own missing data",
+      "file": "api/services/definition_conversation.py",
+      "from": "symbol lacks. Only when the member asks about THIS symbol's own data and it does not exist for \"\n                     \"this symbol (\\\"plot this ETF's earnings\\\") decline, and say so.\")",
+      "to": "symbol lacks.\")",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_rule_builds_where_the_symbol_lacks_data",
+      "expectRed": "test_the_rule_builds_where_the_symbol_lacks_data"
+    },
+    {
+      "id": "CB-1",
+      "mutant": "the unchecked route reads the part words only, never the turn's understanding",
+      "file": "api/services/definition_conversation.py",
+      "from": "            beyond = is_built_in and asks_beyond_built_in(message, first, understanding.get(\"terms\"))\n",
+      "to": "            beyond = is_built_in and asks_beyond_built_in(message, first)\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_compound_ask_the_part_words_missed",
+      "expectRed": "test_THE_FINDING_a_compound_ask_the_part_words_missed"
+    },
+    {
+      "id": "CB-2",
+      "mutant": "the house term's built-in is offered for a compound ask",
+      "file": "api/services/definition_conversation.py",
+      "from": "                              and bare_built_in_request(message, first, housed[0].get(\"wrote\"))      # (round 6)\n                              and not asks_beyond_built_in(message, first, understanding.get(\"terms\")) else None)\n",
+      "to": "                              else None)\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
+      "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
+    },
+    {
+      "id": "CB-3",
+      "mutant": "another named indicator beside the built-in is not read",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if name not in own:\n                return True\n",
+      "to": "            pass\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
+      "expectRed": "test_the_term_reader_compares_term_ids"
+    },
+    {
+      "id": "CB-4",
+      "mutant": "the built-in's own name and aliases are not read, so it is not its own term",
+      "file": "api/services/definition_conversation.py",
+      "from": "    words = \" . \".join(str(x) for x in (e.get(\"name\"), *(e.get(\"aliases\") or ()), b.get(\"name\"), b.get(\"what\"),\n",
+      "to": "    words = \" . \".join(str(x) for x in (b.get(\"what\"),\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
+      "expectRed": "test_the_term_reader_compares_term_ids"
+    },
+    {
+      "id": "CB-5",
+      "mutant": "the native formula's internals are not read",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return frozenset(_term_names(words) | _term_names(BUILT_IN_COMPUTES.get(entry_id, \"\")))\n",
+      "to": "    return frozenset(_term_names(words))\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
+      "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
+    },
+    {
+      "id": "CB-6",
+      "mutant": "a maType input alone makes an average a drawn line (% From MA)",
+      "file": "api/services/definition_conversation.py",
+      "from": " and bool(drawn & moving_average_kinds())\n",
+      "to": "\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none",
+      "expectRed": "test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none"
+    },
+    {
+      "id": "CB-13",
+      "mutant": "an average inside the formula is read as a line it draws",
+      "file": "api/services/definition_conversation.py",
+      "from": "    own = (built_in_own_terms(entry) - kinds) | ",
+      "to": "    own = built_in_own_terms(entry) | ",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none",
+      "expectRed": "test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none"
+    },
+    {
+      "id": "CB-14",
+      "mutant": "a drawn average is never the built-in's own (the UCT RS line with an EMA)",
+      "file": "api/services/definition_conversation.py",
+      "from": "(kinds if draws_a_selectable_average(entry) else frozenset())",
+      "to": "frozenset()",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
+      "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
+    },
+    {
+      "id": "CB-15",
+      "mutant": "a drawn average counts without a maType input",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return bool(b) and b.get(\"indicator\") in ma_type_indicators() and bool(drawn",
+      "to": "    return bool(b) and bool(drawn",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting",
+      "expectRed": "test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting"
+    },
+    {
+      "id": "CB-7",
+      "mutant": "a moving average kind alone is read as a second study",
+      "file": "api/services/definition_conversation.py",
+      "from": " and name not in own and name not in moving_average_kinds():\n",
+      "to": " and name not in own:\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_every_built_ins_bare_name",
+      "expectRed": "test_CONTROL_every_built_ins_bare_name"
+    },
+    {
+      "id": "CB-8",
+      "mutant": "the house offer's check ignores the turn's understanding",
+      "file": "api/services/definition_conversation.py",
+      "from": "                              and not asks_beyond_built_in(message, first, understanding.get(\"terms\")) else None)\n",
+      "to": "                              and not asks_beyond_built_in(message, first) else None)\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
+      "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
+    },
+    {
+      "id": "CB-9",
+      "mutant": "a joined part made of the built-in's own terms is read as a new part",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)\n",
+      "to": "    return (any(_beyond_built_in(m.group(1), parts)\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
+      "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
+    },
+    {
+      "id": "CB-10",
+      "mutant": "a series, a scalar or a calendar word is read as a part",
+      "file": "api/services/definition_conversation.py",
+      "from": "        elif section in PART_TERM_SECTIONS and name not in own",
+      "to": "        elif name not in own",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_compares_term_ids",
+      "expectRed": "test_the_term_reader_compares_term_ids"
+    },
+    {
+      "id": "CB-11",
+      "mutant": "the moving-average type inputs are not read from the native registry",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if \"'maType'\" in block:\n",
+      "to": "        if \"'maTypeX'\" in block:\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_own_terms_are_derived",
+      "expectRed": "test_the_own_terms_are_derived"
+    },
+    {
+      "id": "CB-12",
+      "mutant": "a part that names no term is read as the built-in's own",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return bool(names) and names <= own\n",
+      "to": "    return names <= own\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
+      "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
+    }
+  ]
+}

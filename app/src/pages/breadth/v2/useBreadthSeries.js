@@ -98,7 +98,12 @@ export function seriesRequest(keys, from, to) {
 
 const EMPTY = Object.freeze([])
 
-export default function useBreadthSeries(keys, from, to) {
+/**
+ * @param opts.keepPrevious  keep the last answer on screen while a new window or key set
+ *   loads (Charts: a wider range eases in over the old one instead of blanking). The
+ *   kept answer is flagged `stale` so the caller can say it is loading.
+ */
+export default function useBreadthSeries(keys, from, to, { keepPrevious = false } = {}) {
   const req = useMemo(
     () => seriesRequest(keys, from, to),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the derived url IS the identity
@@ -120,10 +125,16 @@ export default function useBreadthSeries(keys, from, to) {
   const { data, error, isLoading, mutate } = useSWR(req.url, fetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,     // a dark endpoint 404s; retrying it is noise
+    keepPreviousData: keepPrevious,
   })
 
   // An abort is this hook cancelling itself, not a failure to report.
   const realError = error && error.name !== 'AbortError' ? error : null
+  // ⛔ (2026-12-04) …but an abort that left NOTHING on screen must ask again. A mount → unmount → mount inside SWR's
+  // dedupe window (StrictMode in dev; a quick tab flip in prod) aborted the only request, SWR kept the AbortError for
+  // the key, and the chart stayed blank with no error and no spinner until the range changed.
+  const aborted = error?.name === 'AbortError' && !data
+  useEffect(() => { if (aborted && req.url) mutate() }, [aborted, req.url, mutate])
 
   return {
     // ⭐ `missing` and `reconstructed` are PASSED THROUGH, never filtered out. A key the
@@ -145,6 +156,8 @@ export default function useBreadthSeries(keys, from, to) {
     maxSessions: MAX_SESSIONS,
     error: realError,
     isLoading: !!req.url && isLoading && !realError,
+    // The previous window's answer, shown while this one loads (only with `keepPrevious`).
+    stale: keepPrevious && !!req.url && isLoading && !realError && !!data,
     // The error state's Retry button. Retries never happen on their own (above), so
     // asking again is always the member's decision.
     retry: () => mutate(),

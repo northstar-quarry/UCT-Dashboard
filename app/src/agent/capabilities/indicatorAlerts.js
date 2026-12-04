@@ -209,7 +209,17 @@ const labelFor = (a) => {
   for (const e of cache.catalog || []) for (const p of plotsOf(e)) if (p.value === a.indicator) return p.label || e.label || a.indicator
   return a.indicator
 }
-const phrase = (a) => indicatorAlertPhrase(a, labelFor(a))
+// C2-094 review (1b): a chart-only alert reads apart from a global one wherever it is said (receipts, refusals, lists).
+// The chart is named by its board label when it is on this board (the host's `alertScope`), else as "one chart".
+function scopeLabel(scope) {
+  if (!scope) return 'every chart'
+  let charts = []
+  try { charts = hostRef?.charts?.list?.() || [] } catch { charts = [] }
+  const c = charts.find(x => x && x.alertScope != null && String(x.alertScope) === String(scope))
+  return c ? (c.label || 'that chart') : 'one chart'
+}
+const listedWords = (a) => (a.scope ? `listed only on ${scopeLabel(a.scope)}` : 'listed on every chart')
+const phrase = (a) => `${indicatorAlertPhrase(a, labelFor(a))}${a.scope ? `, ${listedWords(a)}` : ''}`
 const statusOf = (a) => (a.active ? 'active' : 'paused')
 
 /** The indicator half of "what alerts do I have" (alert.list), read as indicatorAlert.list reads it: { rows: [line] },
@@ -249,22 +259,46 @@ export const indicatorAlertLibraryKind = {
     // the CURRENT book (never the cache): a duplicate armed in another tab since the proposal is refused
     const cur = await loadIndicatorAlerts(host, { force: true })
     for (const c of patch.create) {
-      const dup = cur.find(a => a.active && sameAlert(a, c))
+      const dup = cur.find(a => a.active && coveredBy(a, c))
       if (dup) throw new Error(`you already have an active alert for ${phrase(dup)}`)
     }
     const created = {}
     for (const [i, c] of patch.create.entries()) {
       // the SAME SHAPE as the popover's payload (IndicatorAlertPopover.handleAdd): sym, indicator (the PLOT address), condition,
       // tf, params when the plot has inputs (the INSTANCE's own inputs for the plot's declared knobs — not the popover's
-      // catalog defaults), instance_id; threshold when the condition needs one; no scope = global
-      const payload = { sym: c.sym, indicator: c.indicator, condition: c.condition, tf: c.tf, ...(c.params ? { params: c.params } : {}), instance_id: c.instanceId, ...(c.threshold != null ? { threshold: c.threshold } : {}), ...(c.triggerPolicy ? { trigger_policy: c.triggerPolicy } : {}) }
+      // catalog defaults — or the settings the member asked for instead), instance_id (none when those settings are not the
+      // instance's: the alert is not that line), threshold when the condition needs one; scope only when they limited it to
+      // the chart (the popover's "this chart only" box: the chart's own id), else none = global
+      const payload = { sym: c.sym, indicator: c.indicator, condition: c.condition, tf: c.tf, ...(c.params ? { params: c.params } : {}), ...(c.instanceId ? { instance_id: c.instanceId } : {}), ...(c.threshold != null ? { threshold: c.threshold } : {}), ...(c.triggerPolicy ? { trigger_policy: c.triggerPolicy } : {}), ...(c.scope ? { scope: c.scope } : {}) }
       let res
       try { res = await src.create(payload) } catch (e) { res = { ok: false, error: e?.message || 'error' } }
       if (!res || !res.ok) { const e = new Error(res?.error || 'The server refused this alert.'); e.created = created; throw e }
       created[`#${i}`] = String(res.id)
     }
     // the receipt words what the server STORED (normalize_params may change a value), read back from the fresh list
-    const book = await loadIndicatorAlerts(host, { force: true })
+    let book = await loadIndicatorAlerts(host, { force: true })
+    // C2-094 review (2): a "this chart only" alert the server stored on EVERY chart is not what was asked. It is deleted
+    // here and the delete READ BACK; whatever happens, the member is told — never a silent global alert.
+    for (const [i, c] of patch.create.entries()) {
+      const id = created[`#${i}`]
+      const row = book.find(a => a.id === id)
+      if (!c.scope || !row || (row.scope || null) === c.scope) continue
+      const where = c.chartLabel || 'that chart'
+      const what = `${c.sym} ${c.label} ${c.condLabel.toLowerCase()}${c.threshold != null && !c.triggerPolicy ? ` ${money(c.threshold)}` : ''}`
+      delete created[`#${i}`]
+      let removed = false, why = null
+      try { await src.remove(id); book = await loadIndicatorAlerts(host, { force: true }); removed = !book.some(a => a.id === id); if (!removed) why = 'it is still in your list' } catch (err) { why = err?.message || 'the delete was refused' }
+      const e = new Error(removed ? 'did not take effect' : 'left a global alert')
+      e.created = created
+      e.complete = true
+      if (removed) {
+        e.message = `That alert didn't take effect: UCT saved ${what} for every chart instead of only ${where}, so I removed it again — nothing was left changed.`
+      } else {
+        e.keptNote = 'a global alert was left'
+        e.message = `That alert didn't take effect as asked: UCT saved ${what} for EVERY chart instead of only ${where}, and I couldn't remove it (${why}). A GLOBAL alert is now active on every chart. To remove it, say “delete my ${c.sym} ${c.plotName || c.label} alert” or delete it in the chart's Indicator Alerts list.`
+      }
+      throw e
+    }
     const lines = patch.create.map((c, i) => { const row = book.find(a => a.id === created[`#${i}`]); return createLine(c, row ? row.params : null) })
     return { created, lines }
   },
@@ -272,7 +306,8 @@ export const indicatorAlertLibraryKind = {
     if (!snap) return false
     const have = snap.alerts
     if (patch.deleteCreated) return patch.deleteCreated.every(id => !have.some(a => a.id === id))
-    return patch.create.every(c => have.some(a => a.active && sameAlert(a, c)))
+    // and on the chart set it was asked for: a "this chart only" alert the server stored as global has not landed
+    return patch.create.every(c => have.some(a => a.active && sameAlert(a, c) && (a.scope || null) === (c.scope || null)))
   },
   undoPatch: (item) => { const ids = Object.values(item.created || {}); return ids.length ? { deleteCreated: ids } : null },
   compensatePatch: (item) => { const ids = Object.values(item.created || item.partial || {}); return ids.length ? { deleteCreated: ids } : null },
@@ -303,6 +338,9 @@ function paramsKey(address, params) {
 }
 const sameAlert = (a, c) => a.sym === c.sym && a.indicator === c.indicator && a.condition === c.condition && (a.threshold ?? null) === (c.threshold ?? null) && a.tf === c.tf
   && (isCrossAddress(a.indicator) ? crossKey(a.params) === crossKey(c.params) : paramsKey(a.indicator, a.params) === paramsKey(a.indicator, c.params))
+// An alert already there that makes this one redundant: the same alert on every chart (global), or on the same chart set.
+// A "this chart only" alert on ANOTHER chart does not cover it, and a chart-only one does not cover a new global one.
+const coveredBy = (a, c) => sameAlert(a, c) && (a.scope == null || a.scope === (c.scope || null))
 
 export const indicatorAlertKind = {
   name: 'indicatorAlert',
@@ -341,17 +379,26 @@ export const indicatorAlertKind = {
 }
 
 /** What the settings claim may say. `stored` undefined = the plan (nothing is stored yet); null = the row could not be read back. */
+// C2-095: settings the member ASKED for instead of the chart's (`c.override`, knob → value; `c.ownParams` = what the chart draws)
+const knobList = (o) => Object.entries(o || {}).map(([k, v]) => `${k} ${v}`).join(', ')
 function settingsWords(c, stored) {
-  const own = "watched with that indicator's own settings"
+  const own = c.override
+    ? `watched with ${knobList(c.override)} — not the ${knobList(Object.fromEntries(Object.keys(c.override).map(k => [k, c.ownParams?.[k]])))} your chart draws`
+    : "watched with that indicator's own settings"
   if (stored === undefined || !c.params) return own
   if (stored === null) return "saved, but I couldn't read back the settings it watches"
   const off = Object.keys(c.params).filter(k => String(stored[k]) !== String(c.params[k]))
-  return off.length ? `saved with ${off.map(k => `${k} ${stored[k] ?? 'not set'} (your chart: ${c.params[k]})`).join(', ')}` : own
+  const asked = (k) => (c.override && k in c.override ? 'asked' : 'your chart')
+  return off.length ? `saved with ${off.map(k => `${k} ${stored[k] ?? 'not set'} (${asked(k)}: ${c.params[k]})`).join(', ')}` : own
 }
 function createLine(c, stored) {
   const level = c.threshold != null && !c.triggerPolicy ? ` ${money(c.threshold)}` : ''
   const where = c.tf === c.chartTf ? `on the ${c.tf} chart` : `on ${tfLabel(c.tf)} bars (the chart shows ${tfLabel(c.chartTf)})`
-  return `Indicator alert: ${c.sym} ${c.label} ${c.condLabel.toLowerCase()}${level} ${where} — ${settingsWords(c, stored)}`
+  // C2-094: where it is LISTED — only in that chart's alert set, or on every chart (the server still watches both the same way)
+  const shown = c.scope ? `, listed only on ${c.chartLabel || 'that chart'}` : c.twinScoped ? ', listed on every chart' : ''
+  // C2-094 review (1a): the same rule already listed only on a chart — said, so the two are never mistaken for one
+  const twin = c.twinScoped ? `. You also have the same alert listed only on ${c.twinScoped} — that one stays` : ''
+  return `Indicator alert: ${c.sym} ${c.label} ${c.condLabel.toLowerCase()}${level} ${where}${shown} — ${settingsWords(c, stored)}${twin}`
 }
 
 let registered = false
@@ -419,8 +466,8 @@ export function registerIndicatorAlertCapabilities() {
       return {
         text: `You have ${rowsNow.length} ${rowsNow.length === 1 ? what.replace('alerts', 'alert') : what}.`,
         table: {
-          columns: [{ key: 'symbol', label: 'Symbol' }, { key: 'indicator', label: 'Indicator' }, { key: 'when', label: 'When' }, { key: 'tf', label: 'Timeframe' }, { key: 'status', label: 'Status' }, { key: 'note', label: 'Note' }],
-          rows: rowsNow.map(a => ({ symbol: a.sym, indicator: labelFor(a), when: policyWords(a) || `${a.condition ? a.condition.replace(/_/g, ' ') : ''}${a.threshold != null ? ` ${a.threshold}` : ''}`.trim(), tf: a.tf, status: statusOf(a), note: note(a) })),
+          columns: [{ key: 'symbol', label: 'Symbol' }, { key: 'indicator', label: 'Indicator' }, { key: 'when', label: 'When' }, { key: 'tf', label: 'Timeframe' }, { key: 'status', label: 'Status' }, { key: 'listed', label: 'Listed on' }, { key: 'note', label: 'Note' }],
+          rows: rowsNow.map(a => ({ symbol: a.sym, indicator: labelFor(a), when: policyWords(a) || `${a.condition ? a.condition.replace(/_/g, ' ') : ''}${a.threshold != null ? ` ${a.threshold}` : ''}`.trim(), tf: a.tf, status: statusOf(a), listed: a.scope ? scopeLabel(a.scope) : 'every chart', note: note(a) })),
         },
       }
     },
@@ -434,21 +481,26 @@ export function registerIndicatorAlertCapabilities() {
     target: 'indicatorAlertLibrary',
     risk: 'confirm',
     createsResource: true,
-    summary: 'Create ONE indicator alert on an indicator that is ON a chart (RSI above 70, MACD crossing a level, price touching a band, the 9 EMA crossing the 20 EMA, the member\'s own yes/no signal turning on), as the Indicator Alerts popover does. It watches that chart\'s symbol with the instance\'s own settings, on the chart\'s timeframe or another native one. Undo deletes it.',
-    hints: 'target = the ref of the indicatorAlertLibrary entry; instance = the id of the indicator from that chart\'s indicators entry (never a name); chart = the ref of the chart it is on; '
-      + 'plot = null, or for several lines the address the catalog names (macd.signal) — not sure which line: ask. '
+    summary: 'Create ONE indicator alert on an indicator that is ON a chart (RSI above 70, MACD crossing a level, price touching a band, the 9 EMA crossing the 20 EMA, the member\'s own yes/no signal turning on), as the Indicator Alerts popover does: that chart\'s symbol, the instance\'s settings (or others asked for), its timeframe or another native one, listed on every chart or that one only. Undo deletes it.',
+    hints: 'target = the indicatorAlertLibrary ref; instance = the indicator id from its chart\'s indicators entry (never a name); chart = its chart\'s ref. '
+      + 'plot = null, or for several lines its address (macd.signal); unsure: ask. '
       + 'condition = above | below | cross_above | cross_below | cross_zero | touch_upper | touch_lower ("crosses above 70" = cross_above; "is over 70" = above); threshold = the level, else null. '
-      + 'MA cross: instance = the 9, crossWith = the 20 (ids), cross_above|cross_below, threshold null; crossWith = null otherwise. '
-      + 'The member\'s own yes/no signal: trigger = becomes_true ("turns on") | becomes_false ("turns off") | is_true, condition and threshold null; trigger = null otherwise. '
-      + 'timeframe = null for the chart\'s own, or 1 | 5 | 15 | 30 | 60 | D | W | M ("alert on the weekly RSI" = W). '
-      + 'A PRICE level ("when NVDA hits 150") is alert.create. Always proposed (disposition propose). Not on any chart: say to add it first.',
+      + 'MA cross: instance = the 9, crossWith = the 20 (ids), cross_above|cross_below, threshold null; else crossWith null. '
+      + 'Own yes/no signal: trigger = becomes_true ("turns on") | becomes_false ("turns off") | is_true, condition/threshold null; else trigger null. '
+      + 'timeframe = null (the chart\'s) or 1|5|15|30|60|D|W|M ("weekly RSI" = W). '
+      + 'chartOnly = true for "only on this chart"; else null. '
+      + 'settings = null, or [{key, value}] to watch other settings ("RSI 7" on an RSI 14 → [{key:"period",value:7}]). '
+      + 'A PRICE level ("NVDA hits 150") is alert.create. Always propose. Not on a chart: say add it first.',
     args: { type: 'object', properties: {
       instance: { type: 'string' }, plot: { type: ['string', 'null'] }, condition: { type: ['string', 'null'] }, threshold: { type: ['number', 'null'] },
       crossWith: { type: ['string', 'null'] }, chart: { type: ['string', 'null'] },
       trigger: { type: ['string', 'null'], enum: [...POLICY_OPTIONS.map(o => o.value), null] }, timeframe: { type: ['string', 'null'] },
-    }, required: ['instance', 'plot', 'condition', 'threshold', 'crossWith', 'chart', 'trigger', 'timeframe'], additionalProperties: false },
+      chartOnly: { type: ['boolean', 'null'] },
+      settings: { type: ['array', 'null'], items: { type: 'object', properties: { key: { type: 'string' }, value: { type: ['string', 'number', 'boolean'] } }, required: ['key', 'value'], additionalProperties: false } },
+    }, required: ['instance', 'plot', 'condition', 'threshold', 'crossWith', 'chart', 'trigger', 'timeframe', 'chartOnly', 'settings'], additionalProperties: false },
     // 2026-11-04 — `crossWith` and `chart` were ADDED, then `trigger` and `timeframe`; an arg shape from before them (key left out) reads as null.
-    absentAsNull: ['crossWith', 'chart', 'trigger', 'timeframe'],
+    // 2026-12-02 — `chartOnly` and `settings` (the popover's "this chart only" box and its settings fields: C2-094, C2-095), the same way.
+    absentAsNull: ['crossWith', 'chart', 'trigger', 'timeframe', 'chartOnly', 'settings'],
     // alertPhrases: "ping me if RSI drops below 30 on the daily", "alert me when the 9 ema crosses above the 20" — only on ONE certain chart
     fastWhole: true,
     fast: alertFast('indicatorAlert.create'),
@@ -467,11 +519,18 @@ export function registerIndicatorAlertCapabilities() {
       if (st.creates.length >= MAX_CREATES) return `That's more than ${MAX_CREATES} alerts in one request — ask for them in smaller groups.`
       const c = toCreate(r)
       // the list prepare() just re-read (an instant reading has no context refresh before it: the snapshot may be stale)
-      const dup = (env?.iaBookFresh ? rows() : st.alerts).find(a => a.active && sameAlert(a, c))
-      if (dup || st.creates.find(x => sameAlert(x, c))) return `You already have an active alert for ${phrase(dup || c)}.`
+      const dup = (env?.iaBookFresh ? rows() : st.alerts).find(a => a.active && coveredBy(a, c))
+      // C2-094 review (1a): a global one already there covers a chart-only ask — said as such
+      if (dup && dup.scope == null && c.scope) return `You already have an active alert for ${phrase(dup)}, listed on every chart — it already covers ${c.chartLabel || 'that chart'}, so nothing was created.`
+      if (dup || st.creates.find(x => coveredBy(x, c))) return `You already have an active alert for ${phrase(dup || c)}.`
       return null
     },
-    apply: (st, args, env) => ({ ...st, creates: [...st.creates, toCreate(resolveCreate(args, env))] }),
+    apply: (st, args, env) => {
+      const c = toCreate(resolveCreate(args, env))
+      // C2-094 review (1a): a NEW global alert whose rule already exists listed only on a chart: the card and receipt say so
+      const twin = c.scope ? null : (env?.iaBookFresh ? rows() : st.alerts).find(a => a.active && a.scope && sameAlert(a, c))
+      return { ...st, creates: [...st.creates, twin ? { ...c, twinScoped: scopeLabel(twin.scope) } : c] }
+    },
     describe(b, a) {
       if (a.creates.length <= b.creates.length) return null
       return createLine(a.creates[a.creates.length - 1])
@@ -641,7 +700,60 @@ function valueRangeOf(inst) {
   const s = d?.placement?.scale
   return s && Number.isFinite(s.min) && Number.isFinite(s.max) && s.min < s.max ? { min: s.min, max: s.max } : null
 }
-function resolveCreate({ instance, plot, condition, threshold, crossWith = null, chart = null, trigger = null, timeframe = null }, env) {
+// ── C2-094 / C2-095: THE POPOVER'S TWO OTHER FIELDS — "this chart only" and the settings the alert watches ──────────────
+// The chart's own id (`alertScope`, the one IndicatorAlertPopover is mounted with: a board chart's widget id, or widget:tab,
+// or a Multi Chart cell's id) is the only scope there is; a chart that publishes none cannot carry a chart-only alert.
+// Settings are the KNOBS the catalog's plot declares (`p.inputs`: period, fast, stddev…), named either way (the chart's
+// `fastPeriod` or the alert's `fast`), each checked against the definition's own input spec (int / float, min, max,
+// options) when it has one. Nothing here names an indicator.
+/** A value the knob takes, as the alert column stores it, or null. */
+function knobValueOf(spec, dflt, raw) {
+  if (spec && Array.isArray(spec.options) && spec.options.length) {
+    const opt = spec.options.find(o => String(o?.value ?? o).toLowerCase() === String(raw).toLowerCase())
+    return opt == null ? null : (opt?.value ?? opt)
+  }
+  const numeric = spec ? spec.type === 'int' || spec.type === 'float' || spec.type === 'number' : typeof dflt === 'number'
+  if (!numeric) return typeof raw === 'string' && raw.trim() ? raw.trim() : null
+  const n = typeof raw === 'number' ? raw : (typeof raw === 'string' && raw.trim() ? Number(raw) : NaN)
+  if (!Number.isFinite(n)) return null
+  const whole = spec ? spec.type === 'int' : Number.isInteger(dflt)
+  if (whole && !Number.isInteger(n)) return null
+  if (spec && Number.isFinite(spec.min) && n < spec.min) return null
+  if (spec && Number.isFinite(spec.max) && n > spec.max) return null
+  if (!spec && n <= 0) return null
+  return n
+}
+function alertOptions(found, p, { chartOnly = null, settings = null }) {
+  let scope = null
+  if (chartOnly === true) {
+    scope = found.chart.alertScope ? String(found.chart.alertScope) : null
+    if (!scope) return { why: `${found.chart.label || 'That chart'} has no alert list of its own, so an alert can't be limited to it — nothing was created. It can watch on every chart instead.` }
+  }
+  const asked = Array.isArray(settings) ? settings.filter(x => x && x.key != null) : []
+  if (!asked.length) return { scope, override: null }
+  const name = found.inst.name || plotLabel(p)
+  if (isCrossPlot(p)) return { why: `A moving-average cross alert takes its periods from the two averages on the chart — change those averages instead. Nothing was created.` }
+  const knobs = Object.keys(p.inputs || {})
+  const def = defOf(found.inst)
+  const named = (k) => { const sp = inputOfKnob(def, k); return sp?.label || k }
+  if (!knobs.length) return { why: `${plotLabel(p)} alerts have no settings to change — they watch ${name} as it is. Nothing was created.` }
+  const override = {}
+  for (const { key, value } of asked) {
+    const f = fold(key)
+    const knob = knobs.find(k => fold(k) === f || fold(inputOfKnob(def, k)?.key || '') === f || (fold(k) !== f && `${fold(k)}period` === f))
+    if (!knob) return { why: `${plotLabel(p)} alerts can be set by ${knobs.map(named).join(', ')} — not “${key}”. Nothing was created.` }
+    const spec = inputOfKnob(def, knob)
+    const v = knobValueOf(spec, p.inputs[knob], value)
+    if (v == null) {
+      const range = spec && Number.isFinite(spec.min) && Number.isFinite(spec.max) ? ` from ${spec.min} to ${spec.max}` : ''
+      const kind = spec && Array.isArray(spec.options) && spec.options.length ? ` one of ${spec.options.map(o => o?.value ?? o).join(', ')}` : `${(spec ? spec.type === 'int' : Number.isInteger(p.inputs[knob])) ? ' a whole number' : ' a number'}${range}`
+      return { why: `${named(knob)} can't be “${value}” for a ${plotLabel(p)} alert — it takes${kind}. Nothing was created.` }
+    }
+    override[knob] = v
+  }
+  return { scope, override }
+}
+function resolveCreate({ instance, plot, condition, threshold, crossWith = null, chart = null, trigger = null, timeframe = null, chartOnly = null, settings = null }, env) {
   const found = findInstance(hostRef, instance, chart)
   if (found?.noChart) return { why: 'That chart isn’t on this board any more, so nothing was created — ask again for the chart you mean.' }
   if (!found) return { why: `There's no indicator “${instance}” on your charts — use an id from the indicators entry, or add the indicator to a chart first.` }
@@ -657,6 +769,8 @@ function resolveCreate({ instance, plot, condition, threshold, crossWith = null,
   else if (plots.length === 1) p = plots[0]
   else return { why: `${found.inst.name} has several lines — which one? ${lines()}.` }
   const tf = alertTf(found, timeframe)
+  const opts = alertOptions(found, p, { chartOnly, settings })
+  if (opts.why) return { why: opts.why }
   const { signal, installed } = signalOf(p)
   if (signal) {
     if (!USER_ADDRESS.test(p.value)) return { why: `${plotLabel(p)} is a yes/no output I can't arm here: a trigger applies only to one of your own indicators.` }
@@ -669,7 +783,7 @@ function resolveCreate({ instance, plot, condition, threshold, crossWith = null,
       const gate = signalAlertGate(installed.def, installed.key, { tf })
       if (gate.status === 'refused') return { why: withoutGuardIds(gate.reason) }
     }
-    return { found, p, tf, policy: trigger, ...compileTriggerPolicy(trigger), cross: null }
+    return { found, p, tf, policy: trigger, ...compileTriggerPolicy(trigger), cross: null, scope: opts.scope, override: opts.override }
   }
   if (trigger != null) return { why: `${plotLabel(p)} is a number on every bar, not a yes/no — say a condition and a level instead.` }
   const cond = (p.conditions || []).find(c => c.value === condition)
@@ -690,12 +804,13 @@ function resolveCreate({ instance, plot, condition, threshold, crossWith = null,
   }
   const faithful = cannotWatchFaithfully(found, p, tf)
   if (faithful) return { why: faithful }
-  return { found, p, tf, policy: null, condition, threshold: cond.needs_threshold ? threshold : null, cross }
+  return { found, p, tf, policy: null, condition, threshold: cond.needs_threshold ? threshold : null, cross, scope: opts.scope, override: opts.override }
 }
 
 /** The alert to create, from the chart the instance is on and the catalog's plot — the popover's own fields. */
-function toCreate({ found, p, tf, policy, condition, threshold, cross }) {
-  const common = { sym: String(found.chart.symbol || '').toUpperCase(), tf, chartTf: String(found.chart.tf || 'D'), indicator: p.value }
+function toCreate({ found, p, tf, policy, condition, threshold, cross, scope = null, override = null }) {
+  const common = { sym: String(found.chart.symbol || '').toUpperCase(), tf, chartTf: String(found.chart.tf || 'D'), indicator: p.value, plotName: plotLabel(p),
+    ...(scope ? { scope, chartLabel: found.chart.label || null } : {}) }
   if (cross) {
     const t = cross.params.ma_type.toUpperCase()
     return {
@@ -707,10 +822,17 @@ function toCreate({ found, p, tf, policy, condition, threshold, cross }) {
   const keys = Object.keys(p.inputs || {})
   // the instance's own settings for the knobs the plot declares (the popover: the catalog's shape, the instance's values)
   const def = defOf(found.inst)
-  const params = keys.length ? Object.fromEntries(keys.map(k => [k, knobValue(found.inst, def, k, p.inputs[k])])) : null
+  const ownParams = keys.length ? Object.fromEntries(keys.map(k => [k, knobValue(found.inst, def, k, p.inputs[k])])) : null
+  // C2-095: the knobs the member asked for, where they differ from the chart's; an override that changes nothing is none.
+  // An alert on other settings is NOT the chart's line, so it is armed with no instance (the popover's "no chart instance").
+  const changed = override && ownParams ? Object.fromEntries(Object.entries(override).filter(([k, v]) => knobValueKey(v) !== knobValueKey(ownParams[k]))) : {}
+  const differs = Object.keys(changed).length > 0
+  const params = differs ? { ...ownParams, ...changed } : ownParams
   return {
     ...common, condition, ...(policy ? { triggerPolicy: policy } : {}),
-    threshold: threshold == null ? null : Number(threshold), params, instanceId: found.inst.instanceId,
-    label: `${plotLabel(p)}${found.inst.name && found.inst.name !== plotLabel(p) ? ` (${found.inst.name})` : ''}`, condLabel: policy ? policyLabel(policy) : condLabel(p, condition), base: addressBase(p.value),
+    threshold: threshold == null ? null : Number(threshold), params, instanceId: differs ? null : found.inst.instanceId,
+    ...(differs ? { override: changed, ownParams } : {}),
+    label: differs ? `${plotLabel(p)} (${knobList(changed)})` : `${plotLabel(p)}${found.inst.name && found.inst.name !== plotLabel(p) ? ` (${found.inst.name})` : ''}`,
+    condLabel: policy ? policyLabel(policy) : condLabel(p, condition), base: addressBase(p.value),
   }
 }

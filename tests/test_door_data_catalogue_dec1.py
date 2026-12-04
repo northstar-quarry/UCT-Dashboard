@@ -131,10 +131,10 @@ def test_the_correction_keeps_the_true_clauses_and_says_what_uct_holds():
 
 
 def test_AT_THE_DOOR_a_decline_and_an_answer_are_corrected_whichever_lane_wrote_them():
-    declined = dconv.with_held_data_said({"ok": False, "gate": "script:unsupported",
-                                          "reason": "Options data isn't served here: there's no open interest this "
-                                                    "engine can read."})
-    assert "UCT does hold" in declined["reason"] and "no open interest" not in declined["reason"]
+    # ⭐⭐ (2026-12-03, T287) a decline's reason is never CUT: it stays as written and UCT's line is added after it
+    reason = "Options data isn't served here: there's no open interest this engine can read."
+    declined = dconv.with_held_data_said({"ok": False, "gate": "script:unsupported", "reason": reason})
+    assert declined["reason"].startswith(reason + " UCT does hold") and "(EV-FOC-D0)" in declined["reason"]
     answered = dconv.with_held_data_said({"ok": True, "turn": "js", "reply": FALSE[2][0],
                                           "envelope": {"reply": FALSE[2][0], "ops": []}})
     assert "forward earnings calendar" not in answered["reply"] and answered["envelope"]["reply"] == answered["reply"]

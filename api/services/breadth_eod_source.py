@@ -602,6 +602,34 @@ def shadow_server_universe(date_iso: str) -> dict:
 
 # ── server mode: the row, and the push merge ─────────────────────────────────
 
+#: A pushed membership this much smaller than the previous session's is a collapse, not turnover
+#: (day-to-day turnover runs within ~4%; 2026-12-01's push was −15.5%).
+COLLAPSE_GUARD = 0.08
+
+
+def membership_collapse(date_iso: str, items: list) -> Optional[dict]:
+    """{collector, prior} when a pushed list is a collapse against the previous session's membership, else None."""
+    try:
+        prior, _lbl = _collector_universe_before(date_iso)
+    except Exception:                             # noqa: BLE001 - no prior list: nothing to compare against
+        return None
+    n = len({x.get("t") for x in items or [] if isinstance(x, dict) and x.get("t")})
+    p = len(prior or [])
+    if p >= _DEFECT_MIN_UNIVERSE and n < (1 - COLLAPSE_GUARD) * p:
+        return {"collector": n, "prior": p}
+    return None
+
+
+def _alert_collapse(date_iso: str, guard: dict, used: str) -> None:
+    try:
+        from api.services import breadth_alerts
+        breadth_alerts.send(f"membership-collapse:{date_iso}", f"Breadth membership collapse on {date_iso}",
+                            [f"The collector's list has {guard['collector']} names; the previous session had "
+                             f"{guard['prior']}.", f"Kept instead: {used.replace('_', ' ')}."])
+    except Exception as e:                        # noqa: BLE001 - the alert is best-effort
+        print(f"[breadth-eod] collapse alert failed: {e}")
+
+
 def build_server_row(result: dict, existing: Optional[dict]) -> dict:
     """The stored row `server` mode writes: the collector's keys (if its push
     already landed) with every server-owned metric and its drill list replaced."""
@@ -615,9 +643,15 @@ def build_server_row(result: dict, existing: Optional[dict]) -> dict:
     # (`bm.pit_membership`) and stops if a row it accepted changes. So the list that
     # landed first — the collector's on-time push — is kept in `pit_universe_list`.
     # (2026-10-12: this rewrite mutated an accepted row and blanked four sessions.)
+    guard = None
     if existing and not existing.get("pit_universe_list") and existing.get("universe_list"):
-        row["pit_universe_list"] = existing["universe_list"]
-        row["_pit_universe_from"] = "collector"
+        # ⛔ (2026-12-03) a collapsed push never becomes the membership: the partner PC's 12-01 push carried
+        # 2,172 names against ~2,570 a day, and that write-once list thinned V2's 12-01 publication, the 12-02
+        # row's population, and degraded the live read for two sessions (no intraday path recorded).
+        guard = membership_collapse(result["date"], existing["universe_list"])
+        if guard is None:
+            row["pit_universe_list"] = existing["universe_list"]
+            row["_pit_universe_from"] = "collector"
     gap_filled = []
     for k in owned:
         if k in COLLECTOR_CARRIED and (existing or {}).get(k) is not None:
@@ -641,6 +675,17 @@ def build_server_row(result: dict, existing: Optional[dict]) -> dict:
                 row["market_phase"] = phase
         except Exception:                         # noqa: BLE001
             pass
+    if guard is not None:
+        server_list = row.get("universe_list")
+        if server_list and server_list is not existing.get("universe_list"):
+            row["pit_universe_list"] = server_list            # the server's own priced list for the session
+            row["_pit_universe_from"] = "server_collapse_guard"
+        else:                                                 # no server list: the previous session's members
+            prior, _lbl = _collector_universe_before(result["date"])
+            row["pit_universe_list"] = [{"t": t} for t in prior]
+            row["_pit_universe_from"] = "prior_session_collapse_guard"
+        row["_pit_collapse_guard"] = guard
+        _alert_collapse(result["date"], guard, row["_pit_universe_from"])
     if not row.get("pit_universe_list") and row.get("universe_list"):
         # No collector row yet (the PC never pushed): the server's own list is the
         # session's membership from now on, and a late push will not replace it.

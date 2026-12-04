@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import SymbolSearch from '../SymbolSearch'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
 import FixedFigures, { SizerText } from '../../../pages/charts/widgets/FixedFigures'
@@ -9,14 +8,7 @@ import ChartMarketClock from '../../../pages/charts/widgets/ChartMarketClock'
  *  and — in the /charts integrated header — by the timeframe row instead, beside the
  *  timeframes, because it is a chart setting like the timeframe. */
 export function SessionToggle({ session, styles }) {
-  // (E1 review of #3295) the hover is told off once for every time it was told on: at the pointer's leave, or when the
-  // control goes (unmounted, or no longer the intraday one) with the pointer still over it, never a stuck "wanted"
-  const hoverRef = useRef(null)   // the onHover told `true` and not yet `false`
-  const intraday = session?.mode === 'intraday'
-  useEffect(() => () => { const h = hoverRef.current; hoverRef.current = null; if (h) h(false) }, [intraday])
   if (!session) return null
-  const enter = () => { if (session.onHover && !hoverRef.current) { hoverRef.current = session.onHover; session.onHover(true) } }
-  const leave = () => { const h = hoverRef.current; hoverRef.current = null; if (h) h(false) }
   return (
     <>
     {session?.mode === 'dwm' && (
@@ -37,10 +29,7 @@ export function SessionToggle({ session, styles }) {
       </div>
     )}
     {session?.mode === 'intraday' && (
-      // (E1 review F2) the pointer over the control: the double buffer prepares the other session (doubleBuffer.noteSessionHover)
-      <div className={styles.sessionToggle} role="group" aria-label="Chart extended hours" data-guide="chart.session"
-        onPointerEnter={session.onHover ? enter : undefined}
-        onPointerLeave={session.onHover ? leave : undefined}>
+      <div className={styles.sessionToggle} role="group" aria-label="Chart extended hours" data-guide="chart.session">
         <button
           type="button"
           className={`${styles.sessionBtn} ${!session.extHoursOn ? styles.sessionBtnActive : ''}`}

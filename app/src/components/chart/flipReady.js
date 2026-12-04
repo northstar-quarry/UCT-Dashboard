@@ -24,31 +24,3 @@ export function flipReadyFor(member, sym) {
   try { return fn(sym) === true } catch { return false }
 }
 
-// ⭐ (2026-11-28, the 'stale' refusal) BRING THE SHADOW CURRENT IN THE PRESS'S OWN TASK. A shadow whose chart reported a
-// pass of the row, and whose bars the store has since moved on from (a tick, a history page), was refused ('stale') and
-// the press took the normal switch (MEM50 NXJ 137 ms). The press asks the member first (handoffGroups.beginGroupSwitch):
-// its double buffer runs the shadow's waiting re-render synchronously, so the shadow reports the store's CURRENT bars
-// and the decision that follows is the unchanged flipDecision (the very array the normal switch would draw, or no flip).
-const _fresheners = new WeakMap()
-/** `member`'s double buffer: `{ would(sym), run(sym) }` (would: a pure question, "refused stale now, and flips once
- *  current?"; run: bring the shadow current now); null takes it away. */
-export function setFlipFreshener(member, f) {
-  if (!member || typeof member !== 'object') return
-  if (f && typeof f.would === 'function' && typeof f.run === 'function') _fresheners.set(member, f)
-  else _fresheners.delete(member)
-}
-/** Would a press to `sym` flip on `member`: 'flip' (as it is), 'freshen' (once its stale shadow is brought current), or
- *  false (no freshener, or no) */
-export function freshenWould(member, sym) {
-  if (!member || typeof member !== 'object' || !sym) return false
-  const f = _fresheners.get(member)
-  if (!f) return false
-  try { const w = f.would(sym); return w === 'flip' || w === 'freshen' ? w : false } catch { return false }
-}
-/** Bring `member`'s shadow current for a press to `sym` (only after freshenWould said yes). */
-export function freshenForFlip(member, sym) {
-  if (!member || typeof member !== 'object' || !sym) return false
-  const f = _fresheners.get(member)
-  if (!f) return false
-  try { return f.run(sym) === true } catch { return false }
-}

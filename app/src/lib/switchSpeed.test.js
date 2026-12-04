@@ -51,8 +51,10 @@ async function frame(at) {
 
 describe('the vocabulary', () => {
   it('eleven fixed buckets; an edge belongs to the bucket above it, so "under 40" is exactly the first four', () => {
-    expect(SWITCH_BUCKET_EDGES_MS).toEqual([16, 25, 33, 40, 50, 66, 100, 150, 250, 500])
+    expect(SWITCH_BUCKET_EDGES_MS).toEqual([16, 25, 33, 40, 50, 60, 100, 150, 250, 500])
     expect(SWITCH_BUCKET_EDGES_MS[3]).toBe(SWITCH_UNDER_MS)
+    // (owner ruling 2026-12-04) the goal is 60 ms press -> pixels: an edge of its own, so 56 (Event Timing) passes and 64 fails
+    expect([55.9, 59.9, 60, 64].map((ms) => switchBucketOf(ms))).toEqual([5, 5, 6, 6])
     const at = (ms) => switchBucketOf(ms)
     expect([0, 15.9, 16, 24.9, 25, 32.9, 33, 39.9].map(at)).toEqual([0, 0, 1, 1, 2, 2, 3, 3])
     expect([40, 49.9, 50, 66, 100, 150, 250, 499.9, 500, 59999].map(at)).toEqual([4, 4, 5, 6, 7, 8, 9, 9, 10, 10])

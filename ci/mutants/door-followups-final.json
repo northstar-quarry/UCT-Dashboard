@@ -1,0 +1,276 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother keeps its checked 300-bar restart up to the derived 109 and is restarted only as far back as a longer period (up to 203) needs, written by the door (DF-5, DF-15..18); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14). Review of #3833: the chart name kept only where it stands whole, failing closed (DF-7, DF-19, DF-24); part of a ribbon only for lines the words name (DF-20, DF-23); the read-back counts the lines already on the chart (DF-22). Follow-ups of #3814: a curly apostrophe in a denial (DF-25); only trading verbs and quantifiers between a denier and the other side (DF-26). Re-review of #3833: a line is asked for alone only beside a restricting cue (only / just; without / except / no / hide / minus), and every line asked is the whole (DF-23, DF-27, DF-28); want / do are no denial words and the denied side ends its phrase (DF-29, DF-30). Final review: a cue before a line's setting or look leaves no line out (DF-31).",
+ "mutants": [
+  {
+   "id": "DF-1",
+   "mutant": "a partial build is never bound by name (the jaw and teeth alone are refused again)",
+   "file": "api/services/named_indicators.py",
+   "from": "    named = lines_by_name(names, shaped, e, partial=True) if shaped else None",
+   "to": "    named = None",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
+  },
+  {
+   "id": "DF-2",
+   "mutant": "the door's held() is not handed the lines' keys",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not (named_indicators.held([r for r, _n in reads], x, inputs, [n for _r, n in reads], asked)",
+   "to": "    if not (named_indicators.held([r for r, _n in reads], x, inputs)",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
+  },
+  {
+   "id": "DF-3",
+   "mutant": "a partial binding may name one line twice",
+   "file": "api/services/named_indicators.py",
+   "from": "    return out if len(set(out.values())) == (len(shaped) if partial else len(keys)) else None",
+   "to": "    return out if len(set(out.values())) >= 1 else None",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_CONTROL_part_of_the_alligator_unkeyed_or_wrong_is_still_refused"
+  },
+  {
+   "id": "DF-4",
+   "mutant": "the read-back says a part of the Alligator as the whole of it",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not drawn or len(drawn) >= len(lines):",
+   "to": "    if True:",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
+  },
+  {
+   "id": "DF-5",
+   "mutant": "the door never writes the longer restart (a Super Smoother 200 is refused again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        candidate, restarted = mend_long_restarts(candidate)",
+   "to": "        candidate, restarted = candidate, 0",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_AT_THE_DOOR_a_super_smoother_200_is_built_in_one_call"
+  },
+  {
+   "id": "DF-6",
+   "mutant": "a name on the chart is never kept (the cross over Swing Line is refused again)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not own or not mine:\n        return understanding, []",
+   "to": "    if True:\n        return understanding, []",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_a_cross_over_a_line_the_member_named_on_the_chart_goes_on"
+  },
+  {
+   "id": "DF-7",
+   "mutant": "the chart name is masked inside a longer refused name (Swing Line Pro reaches the model)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                 if _stands_whole(masked, *m.span())]",
+   "to": "                 if True]",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REVIEW_B1_a_chart_name_inside_a_longer_unknown_name_lets_nothing_through"
+  },
+  {
+   "id": "DF-8",
+   "mutant": "the kept name is not written back into the request",
+   "file": "api/services/definition_conversation.py",
+   "from": "    again[\"understood\"] = back(str(again.get(\"understood\") or \"\"))",
+   "to": "    again[\"understood\"] = str(again.get(\"understood\") or \"\")",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_a_cross_over_a_line_the_member_named_on_the_chart_goes_on"
+  },
+  {
+   "id": "DF-9",
+   "mutant": "a This-does-not line opening its own paragraph is not joined (two lines)",
+   "file": "api/services/data_catalogue.py",
+   "from": "    opens = at == 0 or (at > 0 and (text[at - 1] == \"\\n\" or re.match(r\"[.!?]\\s\", text[at - 2:at])))",
+   "to": "    opens = at == 0 or (at > 0 and (re.match(r\"[.!?]\\s\", text[at - 2:at])))",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits"
+  },
+  {
+   "id": "DF-10",
+   "mutant": "a line written as a list gets the action after a space",
+   "file": "api/services/data_catalogue.py",
+   "from": "        return text[:end] + \"\".join(item(i + 1) + m for i, m in enumerate(missing)) + text[end:]",
+   "to": "        return text + \"\".join(item(i + 1) + m for i, m in enumerate(missing))",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_REVIEW_a_numbered_list_or_a_list_before_a_paragraph_gets_one_more_item"
+  },
+  {
+   "id": "DF-11",
+   "mutant": "a line with no closing stop is not joined",
+   "file": "api/services/data_catalogue.py",
+   "from": "            and (text.endswith(\".\") or text[-1].isalnum() or text.endswith(\")\"))):",
+   "to": "            and text.endswith(\".\")):",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits"
+  },
+  {
+   "id": "DF-12",
+   "mutant": "an abbreviation's stop ends the line's sentence",
+   "file": "api/services/data_catalogue.py",
+   "from": "_SENTENCE_END = re.compile(r\"(?<!\\be\\.g)(?<!\\bi\\.e)(?<!\\bvs)[.!?]\\s\", re.I)",
+   "to": "_SENTENCE_END = re.compile(r\"[.!?]\\s\", re.I)",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits"
+  },
+  {
+   "id": "DF-13",
+   "mutant": "a multi-line reply gets the line after a space",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return (text + (\"\\n\" if \"\\n\" in text else \" \") if text else \"\") + f\"This does not: {'; '.join(missing)}.\"",
+   "to": "    return (text + \" \" if text else \"\") + f\"This does not: {'; '.join(missing)}.\"",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own"
+  },
+  {
+   "id": "DF-14",
+   "mutant": "the phone line goes back to 'where they are on'",
+   "file": "api/services/data_catalogue.py",
+   "from": "                  \"where you have turned on push\")",
+   "to": "                  \"where they are on\")",
+   "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"FOLLOWUP or TRUTH_email\"",
+   "expectRed": "test_TRUTH_email_push_and_browser_notifications_ARE_alert_channels_so_they_are_never_declined"
+  },
+  {
+   "id": "DF-15",
+   "mutant": "a long period is restarted further back than it needs (every long one at 620)",
+   "file": "api/services/named_indicators.py",
+   "from": "    return max(int(base), int(needs)) if isinstance(needs, int) else None",
+   "to": "    return max(int(base), 620) if isinstance(needs, int) else None",
+   "rail": "python -m pytest tests/test_named_indicators.py -q -p no:cacheprovider -k \"super_smoothers_restart or validity_range\"",
+   "expectRed": "test_the_super_smoothers_restart_is_the_checked_one_up_to_its_reach_and_the_smallest_that_settles_above"
+  },
+  {
+   "id": "DF-16",
+   "mutant": "a short period gets the longer restart too",
+   "file": "api/services/named_indicators.py",
+   "from": "    if param[\"min\"] <= period <= param[\"max\"]:\n        return base",
+   "to": "    if False:\n        return base",
+   "rail": "python -m pytest tests/test_named_indicators.py -q -p no:cacheprovider -k \"super_smoothers_restart or validity_range\"",
+   "expectRed": "test_the_super_smoothers_restart_is_the_checked_one_up_to_its_reach_and_the_smallest_that_settles_above"
+  },
+  {
+   "id": "DF-17",
+   "mutant": "a long build restarted too short for its period is held as the checked formula",
+   "file": "api/services/named_indicators.py",
+   "from": "    if need is None or need == lib_restart[\"value\"] or not (need <= here[\"value\"] < top):",
+   "to": "    if need is None or need == lib_restart[\"value\"] or not (here[\"value\"] < top):",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_CONTROL_a_long_super_smoother_restarted_too_short_or_past_its_longest_period_is_refused"
+  },
+  {
+   "id": "DF-18",
+   "mutant": "the longest period offered is the checked one (no longer period builds)",
+   "file": "api/services/named_indicators.py",
+   "from": "    \"super_smoother\": {\"output\": \"filter\", \"param\": \"length\", \"at\": (1,), \"longest\": 203},",
+   "to": "    \"super_smoother\": {\"output\": \"filter\", \"param\": \"length\", \"at\": (1,), \"longest\": 109},",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_the_super_smoother_at_a_long_period_is_restarted_as_far_back_as_it_needs"
+  },
+  {
+   "id": "DF-19",
+   "mutant": "the chart-name reading does not fail closed (a lost refused phrase is let through)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if any(still.count(p) < left.count(p) for p in set(left)):\n        return understanding, []",
+   "to": "    if False:\n        return understanding, []",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REVIEW_B1_it_fails_closed_when_the_second_reading_loses_another_refused_phrase"
+  },
+  {
+   "id": "DF-20",
+   "mutant": "part of the Alligator passes for lines the words never named (the whole indicator named)",
+   "file": "api/services/named_indicators.py",
+   "from": "    return bool(named) and set(named.values()) <= set(asked)",
+   "to": "    return bool(named)",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REVIEW_B3_the_whole_alligator_asked_for_is_never_one_line"
+  },
+  {
+   "id": "DF-22",
+   "mutant": "the read-back counts the patch's lines only (an edit of the jaw says 'Only its Jaw line')",
+   "file": "api/services/definition_conversation.py",
+   "from": "    lines = _lines_after_patch(envelope, view)\n    on_tf = asked_timeframes(envelope, view)\n    reads = [",
+   "to": "    lines = _patch_output_lines(envelope, view)\n    on_tf = asked_timeframes(envelope, view)\n    reads = [",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REVIEW_B2_the_read_back_counts_the_lines_already_on_the_chart"
+  },
+  {
+   "id": "DF-23",
+   "mutant": "a line named anywhere, with no restricting cue, is a line asked for alone",
+   "file": "api/services/named_indicators.py",
+   "from": "    asked = (only or set(keys)) - leave if (only or leave) else set()",
+   "to": "    asked = keys_in(text)",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REREVIEW_B3_a_line_named_without_a_restricting_cue_asks_for_nothing_alone"
+  },
+  {
+   "id": "DF-24",
+   "mutant": "a trailing possessive is kept in the chart-name lookup",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return re.sub(r\"['’]s$\", \"\", _plain_name(phrase))",
+   "to": "    return _plain_name(phrase)",
+   "rail": "python -m pytest tests/test_door_a_publishers_number_uct_has_no_name_for.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_a_chart_name_read_with_a_possessive_is_found"
+  },
+  {
+   "id": "DF-25",
+   "mutant": "a curly apostrophe is no apostrophe (\"I don’t short\" gives no side)",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIER = r\"\\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\\s+\"",
+   "to": "_DENIER = r\"\\b(?:never|no|not|don'?t|doesn'?t|won'?t|without)\\s+\"",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
+   "expectRed": "test_FOLLOWUP_F1_F2_a_denial_by_a_trading_verb_or_a_curly_apostrophe_still_fixes_the_side"
+  },
+  {
+   "id": "DF-26",
+   "mutant": "any word may sit between the denier and the side (\"no different on shorts\" fixes 'long')",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIAL_GAP = (r\"(?:(?:trad(?:e|es|ed|ing)|",
+   "to": "_DENIAL_GAP = (r\"(?:(?:[\\w']+|trad(?:e|es|ed|ing)|",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
+   "expectRed": "test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side"
+  },
+  {
+   "id": "DF-27",
+   "mutant": "'without the lips' asks for no part (the other lines)",
+   "file": "api/services/named_indicators.py",
+   "from": "    for m in re.finditer(rf\"{_LEAVE_CUE}{run}\", text, re.I):",
+   "to": "    for m in re.finditer(r\"(?!)\", text, re.I):",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_part_of_the_alligator_the_member_asked_for_is_built"
+  },
+  {
+   "id": "DF-28",
+   "mutant": "'only' every line is still a part",
+   "file": "api/services/named_indicators.py",
+   "from": "    return [] if not asked or asked == set(keys) else [k for k in keys if k in asked]",
+   "to": "    return [] if not asked else [k for k in keys if k in asked]",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REREVIEW_B3_a_line_named_without_a_restricting_cue_asks_for_nothing_alone"
+  },
+  {
+   "id": "DF-29",
+   "mutant": "want / do sit inside a denial again (\"I don't want shorts treated differently\" fixes 'long')",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIAL_GAP = (r\"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|go|",
+   "to": "_DENIAL_GAP = (r\"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|wants?|do|go|",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
+   "expectRed": "test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side"
+  },
+  {
+   "id": "DF-30",
+   "mutant": "the denied side need not end its phrase (\"without any shorts logic\" fixes 'long')",
+   "file": "api/services/door_member_spec.py",
+   "from": "_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r\"\\b\" + word + r\"\\b\" + _DENIAL_END, re.I)",
+   "to": "_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r\"\\b\" + word + r\"\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
+   "expectRed": "test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side"
+  },
+  {
+   "id": "DF-31",
+   "mutant": "a cue before a line's setting or look ('no jaw shift') asks for a part",
+   "file": "api/services/named_indicators.py",
+   "from": "           r\"(?!\\s+(?:shift(?:ed|s)?|offsets?|length|period|labels?|colou?rs?|styles?|width)\\b)(?!\\s+(?:at|to|of)\\s+\\d)\")",
+   "to": "           r\"\")",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REREVIEW_B3_a_line_named_without_a_restricting_cue_asks_for_nothing_alone"
+  }
+ ]
+}

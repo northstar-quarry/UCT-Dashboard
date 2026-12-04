@@ -219,7 +219,9 @@ def test_the_instructions_say_an_indicator_draws_in_one_place():
     assert "An indicator draws in ONE place" in text
     assert "never put them in one placement" in text
     assert "build the part named first, where it belongs" in text
-    assert "the rest is a second indicator the member can ask for next" in text
+    # (review of #3851) the rest is handed on as a second indicator the door writes, never "ask for it next"
+    assert "hand the rest on as a second indicator in `note`" in text
+    assert "the member can ask for next" not in text
 
 
 def test_the_instructions_say_the_last_n_bars_are_the_n_before_this_one():

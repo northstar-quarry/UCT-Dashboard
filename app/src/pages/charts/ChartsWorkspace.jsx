@@ -1605,9 +1605,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const groupsScanTimerRef = useRef(null)     // armed by each change; a change while armed is a scan
   const groupsScanningRef = useRef(false)     // how the pending save was scheduled
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
-  // `fromEffect` (review of #3082): a write made from an effect (a deep link), not a press: the group's stale shadows are
-  // not freshened (a flushSync inside an effect is refused by React and would only cost)
-  const setGroupSym = useCallback((color, sym, { fromEffect = false } = {}) => {
+  const setGroupSym = useCallback((color, sym) => {
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
     // ⭐⭐ ONE SYNCHRONOUS PASS FROM THE KEYDOWN (2026-11-21): before the symbol is written, the group's charts are
@@ -1616,7 +1614,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // commit, one frame. Otherwise each chart takes today's path (its handoff, then the group round).
     // ⭐ (2026-11-21, the cold switch) and first, every chart's device read starts here, in the press
     // (beginGroupSwitch: primeGroup, then decideGroupShow)
-    if (!repeat && groupSymsStore.get()[color] !== sym) beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { freshen: !fromEffect })
+    if (!repeat && groupSymsStore.get()[color] !== sym) beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym)
     if (!repeat) {
       groupsScanningRef.current = groupsScanTimerRef.current != null
       if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
@@ -1956,6 +1954,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const applyThemeAllWidgetsRef = useRef(null)
   const applyAppearanceAllRef = useRef(null)
   const setMatchChartRef = useRef(null)
+  // Scanner "As of" → "Replay this day" (owner 12-03): the replay cutoff set from a widget (startReplay, below)
+  const startReplayAtRef = useRef(null)
   // The link as the controls read it: on (default) / off, and which chart leads right now.
   const matchChartOnNow = matchChartOn(layout)
   const matchChartLeadId = matchChartOnNow ? (leadChartWidget(layout.widgets, layout.matchChart?.chartId)?.id ?? null) : null
@@ -1977,6 +1977,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     countOtherCharts: (source) => countOtherCharts(layoutRef.current?.widgets, source),
     applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0,
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
+    startReplayAt: (iso) => startReplayAtRef.current?.(iso),
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
     () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
@@ -2635,7 +2636,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const link = readChartsLink(typeof window !== 'undefined' ? window.location.search : '')
     deepLinkAppliedRef.current = true
     if (!link) return
-    if (link.symbol) setGroupSym('A', link.symbol, { fromEffect: true })
+    if (link.symbol) setGroupSym('A', link.symbol)
     if (link.tf) applyTfToCharts(link.tf)
     try {
       const rest = stripChartsLink(window.location.search)
@@ -2944,6 +2945,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setReplayOpen(false)
   }, [applyTfToCharts])
   const exitReplayMode = useCallback(() => { setReplayCutoff(null); setStartMarker(null); setReplayOpen(false); setReplayArmPick(false) }, [])
+  startReplayAtRef.current = (iso) => startReplay(iso || null)
   // "Pick on chart": close the dialog + arm the drag so the chart is visible to click on.
   const armReplayPick = useCallback(() => { setReplayOpen(false); setReplayArmPick(true) }, [])
 

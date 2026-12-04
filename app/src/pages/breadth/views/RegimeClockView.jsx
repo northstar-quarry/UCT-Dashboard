@@ -61,8 +61,14 @@ const momTickLabel = (v) => {
 // HTML label can be placed with the SAME X()/Y() the trail is drawn with.
 const GUTTER_L = 34
 const GUTTER_B = 26
-const tickText = { position: 'absolute', font: '600 var(--text-xs) var(--font-sans)',
-                   color: 'var(--text-muted)', whiteSpace: 'nowrap' }
+const tickText = { position: 'absolute', font: '500 11px var(--font-sans)',
+                   color: 'var(--ink-faint, var(--text-muted))', whiteSpace: 'nowrap' }
+
+// Colour by MEANING (UCT Signature): Expansion is good, Contraction is bad, the two
+// turning quadrants are neither — they read in plain white.
+const regimeColor = (regime, colors) => (
+  regime === 'Expansion' ? colors.bull : regime === 'Contraction' ? colors.bear : 'var(--text-bright)'
+)
 
 // The trail dot under the pointer, found once per event instead of one handler
 // per dot. Each hit target names the session it stands for.
@@ -115,6 +121,7 @@ export default function RegimeClockView({
 
   const today = pts[0]
   const regime = quadrantOf(today.level, today.mom)
+  const tone = regimeColor(regime, colors)
   const maxMom = Math.max(10, ...pts.map(p => Math.abs(p.mom)))
 
   // viewBox 0..100 both axes; x = level, y inverted so positive momentum is up.
@@ -130,13 +137,13 @@ export default function RegimeClockView({
                   padding: '10px 18px 16px', position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <span data-testid="clock-regime"
-              style={{ fontWeight: 800, fontSize: 'var(--text-2xl)', fontFamily: 'var(--font-sans)', color: colors.bull }}>
+              style={{ fontWeight: 700, fontSize: 20, fontFamily: 'var(--font-sans)', color: tone }}>
           {regime}
         </span>
-        <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)' }}>
+        <span style={{ fontWeight: 500, fontSize: 12.5, fontFamily: 'var(--font-sans)', color: 'var(--text-muted)' }}>
           {QUADRANT_NOTE[regime]}
         </span>
-        <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+        <span style={{ fontWeight: 500, fontSize: 12.5, fontFamily: 'var(--font-sans)', color: 'var(--text-muted)', marginLeft: 'auto' }}>
           level <strong style={{ color: 'var(--text-bright)' }}>{today.level.toFixed(1)}</strong>
           {'  ·  '}{roc}d momentum{' '}
           <strong data-testid="clock-momentum" style={{ color: today.mom >= 0 ? colors.bull : colors.bear }}>
@@ -188,7 +195,7 @@ export default function RegimeClockView({
                     vectorEffect="non-scaling-stroke" />
             ))}
 
-            <path d={path} fill="none" stroke={colors.bull} strokeWidth="1.1" opacity="0.35"
+            <path d={path} fill="none" stroke="var(--text-muted)" strokeWidth="1.6" opacity="0.75"
                   vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
             {/* 🔴 A DOT DRAWN AS A `<circle>` IN THIS BOX IS AN ELLIPSE. The svg
                 is `preserveAspectRatio="none"` over a 100×100 viewBox, so at a
@@ -203,10 +210,10 @@ export default function RegimeClockView({
             {pts.map((p, k) => (
               <line key={p.date ?? k} data-testid={`clock-mark-${k}`}
                     x1={X(p.level)} y1={Y(p.mom)} x2={X(p.level)} y2={Y(p.mom) + 0.01}
-                    stroke={k === 0 ? colors.bull : 'var(--border-accent)'}
-                    strokeWidth={k === 0 ? 10 : 6} strokeLinecap="round"
+                    stroke={k === 0 ? tone : 'var(--text-muted)'}
+                    strokeWidth={k === 0 ? 13 : 6} strokeLinecap="round"
                     vectorEffect="non-scaling-stroke"
-                    opacity={k === 0 ? 1 : Math.max(0.15, 1 - k / pts.length)} />
+                    opacity={k === 0 ? 1 : Math.max(0.3, 1 - k / pts.length)} />
             ))}
             {/* A trail dot is a 3.6px mark — unhittable. The hit target is its
                 own invisible one, so the drawn trail keeps the fade that makes it
@@ -247,16 +254,14 @@ export default function RegimeClockView({
               </span>
             ))}
             <span style={{ ...tickText, left: '50%', top: '100%',
-                           letterSpacing: '.7px', color: 'var(--text-muted)',
                            transform: 'translate(-50%, 16px)' }}>
-              PARTICIPATION LEVEL %
+              Participation level, %
             </span>
             {QUADRANT_CORNERS.map(q => (
               <span key={q.name}
-                    style={{ position: 'absolute', [q.x]: 4, [q.y]: 4,
-                             font: '800 var(--text-xs) var(--font-sans)',
-                             letterSpacing: '.7px', textTransform: 'uppercase',
-                             color: q.name === regime ? 'var(--text-muted)' : 'color-mix(in srgb, var(--text-muted) 60%, transparent)' }}>
+                    style={{ position: 'absolute', [q.x]: 6, [q.y]: 4,
+                             font: `${q.name === regime ? 600 : 500} 12px var(--font-sans)`,
+                             color: q.name === regime ? 'var(--text)' : 'var(--ink-faint, var(--text-muted))' }}>
                 {q.name}
               </span>
             ))}
@@ -269,7 +274,7 @@ export default function RegimeClockView({
           compare two screenshots of this lens and read a change in the SHAPE as
           a change in the market. */}
       <div data-testid="clock-basis"
-           style={{ fontWeight: 600, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)', marginTop: 6 }}>
+           style={{ fontWeight: 400, fontSize: 12, fontFamily: 'var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))', marginTop: 8 }}>
         {pts.length} sessions plotted · since {pts[pts.length - 1].date}
         {' · x-axis level 0–100 · y-axis '}{roc}d momentum ±{maxMom.toFixed(0)}
       </div>

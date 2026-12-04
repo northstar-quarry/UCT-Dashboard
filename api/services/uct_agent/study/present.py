@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from api.services.uct_agent.study import display as D  # noqa: F401 — member display (labels, formats)
+
 TEMPLATES_PATH = Path(__file__).resolve().parent / "templates.json"
 DEFAULT_TEMPLATE = "tables.v1"
 SHOWN_ROWS = {"events": 60}
@@ -69,11 +71,16 @@ def summary(tid: str, nodes: list, tables: dict) -> list:
 
 
 def page(table, node_id: str, ref: str) -> dict:
+    """One shown table: its columns (with the member LABEL and display kind, display.py), its raw rows and the same
+    rows as formatted CELLS (what the member reads: rounded by measure type, dates in words)."""
+    from api.services.uct_agent.study import display as D
     cap = SHOWN_ROWS.get(table.type, DEFAULT_SHOWN)
     rows = table.rows[:cap]
     return {"id": node_id, "ref": ref, "type": table.type,
-            "columns": [{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None} for c in table.columns],
+            "columns": [{**{k: c[k] for k in ("key", "type", "unit") if c.get(k) is not None},
+                         "label": D.label(c), "fmt": D.fmt_kind(c)} for c in table.columns],
             "rows": [{c["key"]: r.get(c["key"]) for c in table.columns} for r in rows],
+            "cells": D.cells(table, table.columns, rows),
             "page": {"rows": len(rows), "of": len(table.rows)},
             # research-to-execution (AUDIT-2 L3): the result's MODEL LEVEL (exec.model_level: the min over every source that
             # shaped it, default-deny) and its source lineage, value-free, so the browser decides what a write made FROM
@@ -95,6 +102,103 @@ def _lineage(table) -> list:
     for s in getattr(table, "sources", ()) or ():
         out.add("/".join(str(x) for x in s) if isinstance(s, tuple) else str(s))
     return sorted(out)[:12]
+
+
+def proxy_lines(plan: dict) -> list:
+    """One disclosure per DECLARED proxy (catalog.PROXIES) among the plan's series references, in plan order."""
+    from api.services.uct_agent.study import catalog
+    out, seen = [], set()
+    for n in (plan or {}).get("nodes") or []:
+        for ref in ((n or {}).get("in") or {}).values():
+            if not isinstance(ref, dict):
+                continue
+            p = catalog.proxy_of(ref.get("ds"), ref.get("key"))
+            if p is not None and p["symbol"] not in seen:
+                seen.add(p["symbol"])
+                out.append(f"Using {p['symbol']} ({p['what']}) as the {p['stands_for']} stand-in.")
+    return out
+
+
+def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], src=None) -> Optional[dict]:
+    """The window line (research-dates, #3820): the member's own dates in their terms ("Since 2015"), the events (or
+    rows / periods) the study actually reported, and the sessions searched. Dates in words, never ISO keys.
+    `window` is exec's {asked, used}; `used` falls back to the outcome table's own dated rows."""
+    from api.services.uct_agent.study import display as D
+    used = (window or {}).get("used")
+    if not (isinstance(used, dict) and used.get("n") and used.get("first")):
+        ds = [r["date"] for r in (src.rows if src is not None else []) if isinstance(r.get("date"), str)]
+        used = {"kind": "events", "first": ds[0], "last": ds[-1], "n": len(ds)} if ds else None
+    asked = D.asked_words(plan.get("dates"))
+    if used is None and not asked:
+        return None
+    order = ([n["id"] for n in nodes if tables.get(n["id"]) is not None and tables[n["id"]].type == "events"]
+             + ([src] if src is not None else []))
+    searched = None
+    for x in order:
+        t = x if not isinstance(x, str) else tables[x]
+        w = t.meta.get("window_used")
+        if isinstance(w, dict) and isinstance(w.get("from"), str) and isinstance(w.get("to"), str):
+            searched = {"from": w["from"], "to": w["to"]}
+            break
+    noun = {"events": ("events", "event"), "periods": ("periods ending", "period"),
+            "rows": ("rows dated", "row")}.get((used or {}).get("kind"), ("events", "event"))
+    if used:
+        n = used["n"]
+        body = (f"{noun[0]} from {D.fmt_date(used['first'])} to {D.fmt_date(used['last'])}, "
+                f"{n:,d} {noun[1]}{'s' if n != 1 else ''}")
+    else:
+        body = f"no {noun[1]}s in the dates studied"
+    if searched:
+        body += f" (searched {D.fmt_date(searched['from'])} to {D.fmt_date(searched['to'])})"
+    text = (f"{asked}: {body}." if asked else f"{body[:1].upper()}{body[1:]}.")
+    asked_to = ((window or {}).get("asked") or {}).get("to")
+    if asked_to:
+        text += (f" Each event inside the dates is measured over its full horizon, even where that runs past "
+                 f"{D.fmt_date(asked_to)}.")
+    out = {"text": text, "events": (used or {}).get("n") or 0}
+    if used:
+        out.update(first=used["first"], last=used["last"], kind=used.get("kind"))
+    if searched:
+        out["searched"] = searched
+    return out
+
+
+def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = None) -> Optional[dict]:
+    """The research block at the top of the answer (owner live test 2026-12-03): the window, the proxies, a summary
+    computed HERE (display.outcome_summary, never a model) of the FIRST shown table with outcome columns, the
+    interpretation grounded in it, and the caveats. None when there is nothing of the sort to say."""
+    from api.services.uct_agent.study import display as D
+    proxies = proxy_lines(plan)
+    order = [ref[1:] for ref in plan["show"]["tables"]] + [n["id"] for n in nodes]
+    src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
+    win = window_view(plan, nodes, tables, window, src)
+    if src is None:
+        if proxies or (win and plan.get("dates")):
+            return {"window": win, "proxies": proxies, "summary": None, "interpretation": [], "caveats": []}
+        return None
+    summ = D.outcome_summary(src)
+    # COVERAGE (research-dates, #3820): the outcome step's table meta["coverage"] = {too_recent, before_history,
+    # missing, overlapping}, integers; an older step's node counts are the fallback (event_study's overlapping_events)
+    src_id = next(i for i in order if tables.get(i) is src)
+    rec = next((n for n in nodes if n["id"] == src_id), {})
+    counts = rec.get("counts") or {}
+    cov = src.meta.get("coverage")
+    if not isinstance(cov, dict):
+        cov = {k: v for k, v in counts.items() if k in D.COVERAGE_KEYS}
+        if "overlapping_events" in counts:
+            cov["overlapping"] = counts["overlapping_events"]
+    cov = {k: v for k, v in cov.items() if k in D.COVERAGE_KEYS}
+    if isinstance(src.meta.get("coverage"), dict) and isinstance(src.meta["coverage"].get("skipped_overlapping"), int):
+        cov["skipped_overlapping"] = src.meta["coverage"]["skipped_overlapping"]
+    elif isinstance(counts.get("skipped_overlapping"), int):
+        cov["skipped_overlapping"] = counts["skipped_overlapping"]
+    rows = D.summary_rows(summ)
+    return {"window": win, "proxies": proxies,
+            "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
+            # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
+            "interpretation": [x["text"] for x in D.interpret(summ, rows, win)
+                               if D.grounded_line(x["text"], x["figures"], x["names"])],
+            "caveats": D.caveats(summ, win, cov)}
 
 
 def for_member(result: dict, plan: dict, tables: dict) -> dict:
@@ -129,6 +233,9 @@ def for_member(result: dict, plan: dict, tables: dict) -> dict:
                 notes.append(x)
     answer = {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
               "notes": notes, "tables": shown, "template": plan["show"]["summary"]}
+    rs = research(plan, nodes, tables, result.get("window"))
+    if rs is not None:
+        answer["research"] = rs
     # S5: a step that ASKS (scan.find: several close names, or none) puts its question to the member, with the names
     asked = next((n for n in nodes if n["status"] == "asked"), None)
     if asked is not None:

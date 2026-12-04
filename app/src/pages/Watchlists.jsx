@@ -48,10 +48,6 @@ export const VISIBLE_IDLE_MS = 100
 // The rows ahead of a scan warmed URGENTLY (not held behind the daily pack ingest); the
 // screener's `URGENT_NEXT` (pages/screener/focus/useFocusSelection.js) is the same number.
 const SCAN_URGENT_NEXT = 2
-// the pointer rests this long on a row before the row is named as the next click (onRowIntent)
-const ROW_HOVER_NEXT_MS = 150
-// ...and an arrow key keeps the pointer from naming rows this long (the list scrolls under it)
-const ROW_HOVER_QUIET_MS = 1500
 
 // rAF-debounced rect observer for the scan-list virtualizer. At a very narrow
 // widget width (a Scanner dragged/squeezed toward its minW) the list body's
@@ -233,9 +229,16 @@ import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
-import { publishScanNeighbors, publishHoverNext } from '../components/chart/neighborFrames'
-import { createHoverNext } from '../utils/hoverNext'
-import { layerCount } from '../components/chart/doubleBuffer'
+import { publishScanNeighbors, publishTypedNext, typedNextFor } from '../components/chart/neighborFrames'
+import { lastPress, ensurePressClock } from '../lib/pressClock'
+/** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol; and how long after
+ *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
+export const ROW_HOVER_REST_MS = 80
+export const ROW_HOVER_KEY_QUIET_MS = 1000
+// the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
+// own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
+ensurePressClock()
+const msSinceKey = () => Date.now() - lastPress()
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
@@ -563,7 +566,7 @@ const WatchRow = React.memo(function WatchRow({
   thesisChip = null,  // wave 13 lane 13G-2 (ruling P2) -- null while the flag/mount is held
   notable = false, intelStatus = null, intelFacts = null,
   isOwner, wlId,
-  onSelect, onToggleFlag, onIntent, onCtx, onAttention,
+  onSelect, onToggleFlag, onIntent, onPress = null, onHoverRest = null, onCtx, onAttention,
   // Custom-Period Sort GROUP rows (theme/sector/industry): a group row has no logo/flag,
   // an expand caret + ellipsized name, a stock-count cell, and toggles instead of selecting.
   // Member rows (a group's stocks, shown when expanded) render as normal stock rows, indented.
@@ -789,9 +792,12 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
-      onPointerEnter={() => (isGroup ? undefined : onIntent(sym))}
+      // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
+      // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
+      onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
+      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym) }}
       onPointerMove={(e) => (isGroup ? undefined : onIntent(sym, e.clientX, e.clientY))}
-      onPointerLeave={() => (isGroup ? undefined : onIntent(null))}
+      onPointerLeave={() => { if (isGroup) return; onIntent(null); onHoverRest?.(null) }}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
       // Seam: a bare `<div onClick>` was keyboard-inaccessible -- one of
       // Watchlists' own primary per-symbol rows, on one of the most-
@@ -833,7 +839,7 @@ export function rowPlacement(virt, idx, { scrollTop, padStart = 0 } = {}) {
   return m.end > top - size && m.start < bottom + size ? 'near' : 'far'
 }
 
-export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null }) {
+export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null, follow = true }) {
   // the row sizes this list measured on its last mount (see `rowSizesFor`), as this mount's view of them
   // (`measureRememberedRow`); none: measured as they mount, as before
   const [, commitCorrection] = useState(0)
@@ -1015,6 +1021,11 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   useEffect(() => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
+    // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
+    // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
+    // moved its live-price streams, every press. It keeps its place; the member's own list keeps the row in view.
+    if (!follow) { scrolledForRef.current = scrollToSym; return }
     // A CLICK-selection (not a search): don't move the list — just mark it handled so a later
     // search of a different ticker still snaps. Only an external search scrolls the list.
     if (noScrollRef?.current === scrollToSym) { scrolledForRef.current = scrollToSym; noScrollRef.current = null; return }
@@ -2131,7 +2142,6 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // The row an arrow press asked for whose (transition) render has not committed yet, and the
   // `selectedSym` it stepped from: a stale entry (the selection moved some other way) is ignored.
   const navPendingRef = useRef(null)
-  const hoverNextRef = useRef(null)   // utils/hoverNext (made below): the arrow handler quiets it
 
   // Build a flat, deduped, top-to-bottom list of every sym currently visible
   // across expanded watchlists / flagged / color-tag auto-lists. Arrow keys
@@ -2226,7 +2236,6 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       // another widget (Themes, etc.) owns the selection and its own handler responds.
       if (idx < 0 && selectedSym) return
       e.preventDefault()
-      hoverNextRef.current?.quiet(ROW_HOVER_QUIET_MS)   // a walk: rows scrolling under a resting pointer are not the next click
       // This widget owns the arrow now — stop other window keydown listeners
       // (e.g. the Theme Tracker, which shares the color group) from ALSO grabbing
       // the selection when we run off the end of the list.
@@ -2414,6 +2423,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const hurried = _warmWaitingRef.current
     _warmWaitingRef.current = false
     if (!selectedSym) return
+    // ⚡ (2026-12-03, the owner's board) ...AND ONLY THE ACTIVE LIST WARMS AROUND IT: a list that follows the symbol another
+    // list is walking warmed (and held, and published) ITS neighbours on every press; the member is not walking it
+    if (!isActiveWidget()) return
     let flat = []
     const root = pageRef.current
     const nav = navOrderRef.current
@@ -2448,7 +2460,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const around = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 6 })
     // ⭐⭐ NEIGHBOR FRAMES (`uct.neighborframes`): the charts on this list's colour prepare the next rows
     // (±1, then ±2, the way the member is moving first) in idle time. A no-op with the switch off.
-    publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
+    // ⛔ (2026-12-03, the owner's board: Sunday Scans AND an S&P 500 list on one colour) ONLY THE ACTIVE LIST NAMES THE ROWS.
+    // Every list holding the symbol follows it and ran this effect; the last to publish named ITS next row for the centre,
+    // so the charts prepared the S&P list's neighbour while the member arrowed down Sunday Scans: 10 of 10 arrows on his PC
+    // refused 'shadow-other-row' (66-693 ms). The active list is the one the arrows walk (isActiveWidget, as handleKeyDown).
+    if (isActiveWidget()) publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
       scanNeighbors(flat, idx, -dir, { ahead: 2, behind: 0 }))
     const next = scanNeighbors(flat, idx, dir, { ahead: SCAN_URGENT_NEXT, behind: 0 })
     const ahead = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 2 })
@@ -3467,7 +3483,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
+  rowStateRef.current = { hubSym, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3491,20 +3507,70 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     } catch { /* a review is a convenience; the chart is not */ }
   }, [])
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
-  // ⭐ (2026-12-02) a row the pointer rests on is named as the next click (utils/hoverNext.js): ONE hidden layer of the
-  // charts on this list's colour takes it (neighborFrames.publishHoverNext: a soft name, never urgent), so the click flips; forgotten after TYPED_NEXT_MS
-  const selectedSymNowRef = useRef(selectedSym)
-  selectedSymNowRef.current = selectedSym
-  const [hoverNext] = useState(() => createHoverNext({ publish: publishHoverNext, center: () => selectedSymNowRef.current, delay: ROW_HOVER_NEXT_MS }))
-  useEffect(() => () => hoverNext.cancel(), [hoverNext])
-  const onRowIntent = useCallback((sym, x, y) => {
-    if (!sym) { hoverNext.leave(); return }   // the pointer left the row
-    // the pointer MOVED over the row (never an enter alone: a row that scrolled or re-sorted under a parked pointer).
-    // (lead ruling) four-layer widgets only: on a two-layer widget the named row would take the row ahead's only layer
-    if (x !== undefined) { if (layerCount() === 4) hoverNext.move(sym, x, y); return }
+  // (the pointer MOVING over a row, `x` given, names nothing: only the row's intent warms its bars)
+  const onRowIntent = useCallback((sym, x) => {
+    if (!sym || x !== undefined) return
     for (const tf of warmTfsRef.current) prefetchBarOnIntent(sym, tf)
-  }, [hoverNext])
-  hoverNextRef.current = hoverNext
+  }, [])
+  // ⚡ (2026-12-04, the owner's board: a click's flip was followed IN ITS OWN FRAME by a full draw of another row, frame
+  // 24-31 ms -> 45-57 ms) A NAME A ROW PUBLISHED IS CONSUMED WHEN THE CHARTS LEAVE ITS CENTRE. A press (or a resting mouse)
+  // names its row the next symbol of the symbol shown (`publishTypedNext`, the typed door), and that name stood
+  // TYPED_NEXT_MS (15 s): when the old centre came back to the front inside it, the stale name took the hidden layer to
+  // the row pressed seconds ago through the typed door's URGENT path, in the click's own task (useDoubleBuffer: a list
+  // publish with a typed name standing re-targets at once), instead of the list's rows after the paint. So once the
+  // charts' symbol is no longer the centre a row named from, that name is withdrawn (only if it is still the one standing:
+  // a typed search may have named another since).
+  const rowNamedRef = useRef(null)   // { center, sym }: the last name a row published
+  const nameRowNext = useCallback((center, sym) => {
+    publishTypedNext(center, sym)
+    rowNamedRef.current = { center, sym }
+  }, [])
+  useEffect(() => {
+    const n = rowNamedRef.current
+    if (!n) return   // (runs on a change of the charts' symbol: they have left the centre the name was published from)
+    rowNamedRef.current = null
+    if (typedNextFor(n.center) === String(n.sym).toUpperCase()) publishTypedNext(n.center, null)
+  }, [hubSym])
+  // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
+  // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
+  // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
+  // ⚡ (2026-12-04, the owner's board, real clicks: the pointerdown's own task ran 25-66 ms, the browser's interaction
+  // 64-128 ms however fast the click's flip) THE NAMING RUNS IN A TASK OF ITS OWN, right after the press: the hidden
+  // layer's urgent re-target (useDoubleBuffer: a typed name re-targets in the publishing task) drew the row INSIDE the
+  // pointerdown, so nothing could paint until it was done, and Event Timing counts the press. Now the press's task only
+  // schedules; the draw (~35 ms) is done well before a member's release (~100 ms). A press whose click already switched
+  // the charts names nothing (the centre moved: the name would be a stale one).
+  const pressNameRef = useRef(0)
+  useEffect(() => () => clearTimeout(pressNameRef.current), [])
+  const onRowPress = useCallback((sym) => {
+    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    const cur = rowStateRef.current.hubSym
+    if (!sym || !cur || sym === cur) return
+    clearTimeout(pressNameRef.current)
+    pressNameRef.current = setTimeout(() => {
+      pressNameRef.current = 0
+      // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
+      // timer's update would wait at default priority, behind whatever else is queued, until the click
+      if (rowStateRef.current.hubSym === cur) flushSync(() => nameRowNext(cur, sym))
+    }, 0)
+  }, [])
+  // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
+  // hidden layer ~80-120 ms before the click) A MOUSE RESTING ON A ROW (ROW_HOVER_REST_MS) names it the next symbol, as the
+  // press does, so the layer is drawn before the click. Mouse only (the row arms it on pointerenter); gone on leave or a
+  // press; ⛔ never within ROW_HOVER_KEY_QUIET_MS of a key (an arrow walk scrolls rows under a still pointer, and Chrome
+  // then hovers them: the walk's own row ahead must stay the hidden layer's).
+  const hoverRestRef = useRef(0)
+  useEffect(() => () => clearTimeout(hoverRestRef.current), [])
+  const onRowHoverRest = useCallback((sym) => {
+    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    if (!sym) return
+    hoverRestRef.current = setTimeout(() => {
+      hoverRestRef.current = 0
+      if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
+      const cur = rowStateRef.current.hubSym
+      if (cur && sym !== cur) nameRowNext(cur, sym)
+    }, ROW_HOVER_REST_MS)
+  }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
     // Community lists aren't yours — no add/remove/notes, so no row menu at all.
@@ -3545,7 +3611,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={selectedSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onCtx={onRowCtx}
         />
       )
     }
@@ -3628,6 +3694,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onSelect={onRowSelect}
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
+        onPress={onRowPress}
+        onHoverRest={onRowHoverRest}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
       />
@@ -3806,6 +3874,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   emptyText={items.length === 0 ? 'No symbols yet.' : 'No matches.'}
                   onVisibleChange={handleListVisible(wl.id)}
                   scrollToSym={selectedSym}
+                  follow={isActiveWidget()}
                   noScrollRef={clickSelectRef}
                   measureOffset
                   sizeCacheKey={rowSizeCacheKey({ kind: 'wl', id: wl.id, ...rowGeometry })}
@@ -4216,6 +4285,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               emptyText={scanWl.items.length === 0 ? (scanEmptyText || 'No matches yet.') : 'No matches.'}
               onVisibleChange={handleScanVisible}
               scrollToSym={selectedSym}
+              follow={isActiveWidget()}
               noScrollRef={clickSelectRef}
               sizeCacheKey={rowSizeCacheKey({ kind: 'scan', id: colStorageKey, ...rowGeometry })}
             />

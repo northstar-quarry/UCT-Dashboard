@@ -12,9 +12,17 @@ import { compoundSeeds, followUpSeeds } from './seeds'
 // A row's own random ids (`r-<uuid>`, `<uuid>`) can contain digit runs like "182". Leak checks look at the row's JSON with
 // every id-shaped string masked, so a random id can't fail them while a real value anywhere else still does (pinned below).
 const ID_SHAPED = /^(?:[a-z]+-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const leakText = (row) => JSON.stringify(row, (k, v) => (typeof v === 'string' && ID_SHAPED.test(v) ? '<id>' : v))
+// ⛔ (2026-12-03, every master deploy gate red) THE ROW'S WALL-CLOCK STAMP (`at`, Date.now()) IS MASKED TOO: from
+// at=1796318285117 (12-03 17:18Z) the stamp held the digits '182' and the leak check below matched its own clock: a
+// ~1% chance on any run (a test that reads the wall clock is a function of the hour). A stamp is no member value.
+const leakText = (row) => JSON.stringify(row, (k, v) => (k === 'at' && typeof v === 'number' ? '<at>' : typeof v === 'string' && ID_SHAPED.test(v) ? '<id>' : v))
 
 describe('leakText: random ids are masked, real values are not', () => {
+  it('masks the wall-clock stamp that happens to contain "182"', () => {
+    const row = { v: 1, at: 1796318285117, steps: [] }
+    expect(JSON.stringify(row)).toMatch(/182/)
+    expect(leakText(row)).not.toMatch(/NVDA|182|xxxx/)
+  })
   it('masks a prefixed or bare id that happens to contain "182"', () => {
     const row = { v: 1, id: 'r-18218218-1821-4182-8182-182182182182', steps: [{ id: '18218218-1821-4182-8182-182182182182' }] }
     expect(JSON.stringify(row)).toMatch(/182/)

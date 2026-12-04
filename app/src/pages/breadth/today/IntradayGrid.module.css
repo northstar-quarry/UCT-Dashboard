@@ -1,0 +1,304 @@
+/* Today · intraday cards — direction A, "calm cards" (owner 2026-12-01), in UCT Signature
+   (docs/uct-signature-style.md). Cards on the darker page, radius 14, no borders; three faint
+   gridlines; up / down (the app theme's chart colors, todayLook.js) carry direction. Gold only where
+   the kit puts it (the ✓ on the chosen menu row). Min text 11px, sentence case. */
+
+.wrap { display: flex; flex-direction: column; min-width: 0; }
+
+/* ── Header-row actions ("Reset to default", "+ Add chart") ── */
+.panelActions { display: flex; align-items: center; gap: 8px; }
+.addBtn {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 0; border-radius: 7px;
+  background: var(--br-soft); color: var(--text); font: 600 12px/1 var(--font-sans); cursor: pointer;
+}
+.addBtn:hover, .addBtn[aria-expanded='true'] { background: var(--br-soft-hi); color: var(--text-bright); }
+.addBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+
+/* ── Menus (on ChoiceMenu's list) ── */
+.menuTrigger { display: inline-flex; }
+.metricMenu { gap: 0; }
+.menuGroup { padding: 8px 10px 3px; font: 600 11px/1.2 var(--font-sans); color: var(--ink-faint); }
+.metricItem { width: 100%; }
+.menuNote { display: block; margin-top: 2px; font: 400 11px/1.3 var(--font-sans); color: var(--ink-faint); white-space: normal; }
+.menuHint { font: 500 11px/1 var(--font-sans); color: var(--ink-faint); }
+
+/* Two columns, rows share the measured height (min 200px each); an odd last card spans both. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--grid-rows, 3), minmax(170px, 1fr));
+  gap: 14px;
+  height: var(--grid-h, auto);
+  min-width: 0;
+}
+.grid > .panel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+.panel {
+  position: relative;
+  background: var(--bg-surface);
+  border-radius: 14px;
+  padding: 14px 18px 10px;
+  min-width: 0;
+  min-height: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+.skeleton { background: color-mix(in srgb, var(--bg-surface) 70%, transparent); }
+
+/* ── Card header: metric (quiet text button) + universe chip / big value · pill · faint ── */
+.head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.headMain { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.titleRow { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.customTitle { font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); white-space: nowrap; margin-right: 2px; }
+.quietBtn {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 4px; margin: -2px -4px;
+  border-radius: 6px; cursor: pointer; font: 600 13px/1.3 var(--font-sans); color: var(--text); min-width: 0;
+}
+.quietBtn:hover, .quietBtn[aria-expanded='true'] { color: var(--text-bright); background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
+.quietBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.quietLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quietCaret { flex: none; color: var(--ink-faint); }
+.uniChip {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; margin-left: 4px;
+  border: 0; border-radius: 6px; cursor: pointer; background: var(--br-soft);
+  font: 600 11px/1 var(--font-sans); color: var(--ink-faint); white-space: nowrap;
+}
+.uniChip:hover, .uniChip[aria-expanded='true'] { background: var(--br-soft-hi); color: var(--text); }
+.uniChip:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+
+.valueRow {
+  display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; min-width: 0;
+  font-variant-numeric: tabular-nums; max-height: 28px; overflow: hidden;
+}
+/* Owner 2026-12-01: the values were "way too big and bolded" — a calmer size and weight. */
+.bigValue { font: 600 19px/1.25 var(--font-sans); color: var(--text-bright); white-space: nowrap; }
+.pill {
+  align-self: center; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+  font: 600 12px/1.2 var(--font-sans); font-variant-numeric: tabular-nums;
+  color: var(--text); background: color-mix(in srgb, var(--text-bright) 8%, transparent);
+}
+.pill[data-tone='gain'] { color: var(--br-up); background: color-mix(in srgb, var(--br-up) 12%, transparent); }
+.pill[data-tone='loss'] { color: var(--br-down); background: color-mix(in srgb, var(--br-down) 12%, transparent); }
+.faint { font: 500 12px/1.3 var(--font-sans); color: var(--ink-faint); white-space: nowrap; }
+
+.actions { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; margin-top: -4px; margin-right: -6px; }
+.iconAction {
+  display: inline-grid; place-items: center; width: 28px; height: 28px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink-faint); cursor: pointer;
+}
+/* The remove button shows on hover; the ⋯ is always there (calm cards). */
+.actions > button.iconAction { opacity: 0; transition: opacity .12s; }
+.panel:hover .actions > button.iconAction, .actions > button.iconAction:focus-visible { opacity: 1; }
+.iconAction:hover, .iconAction[data-open] { background: color-mix(in srgb, var(--text-bright) 7%, transparent); color: var(--text); }
+.iconAction:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+@media (hover: none) { .actions > button.iconAction { opacity: 1; } }
+
+/* ── Settings popover (the kit's .pop) ── */
+.settings { width: 250px; box-sizing: border-box; }
+.titleInput {
+  display: block; box-sizing: border-box; width: calc(100% - 20px); margin: 0 10px 6px; height: 28px; padding: 0 9px;
+  border: 0; border-radius: 7px; background: var(--br-well, var(--bg)); color: var(--text-bright);
+  font: 500 12.5px/1 var(--font-sans);
+}
+.titleInput::placeholder { color: var(--ink-faint); }
+.titleInput:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 0; }
+.swatches { display: grid; grid-template-columns: repeat(8, 18px); gap: 6px; padding: 2px 10px 8px; }  /* the chart palette's 16 as two rows of 8 */
+.swatchBtn {
+  width: 18px; height: 18px; border-radius: 6px; border: 0; padding: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 14%, transparent);
+}
+.swatchBtn[data-on] { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--text-bright); }
+.swatchBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; }
+.settingsFoot { padding: 6px 10px 4px; margin-top: 4px; border-top: 1px solid var(--border); }
+
+/* ── The chart ── */
+.plot { position: relative; flex: 1 1 auto; min-height: 90px; touch-action: pan-y; cursor: crosshair; }
+.svg { position: absolute; inset: 0; display: block; overflow: visible; }
+
+.gridLine { stroke: color-mix(in srgb, var(--text-bright) 6%, transparent); stroke-width: 1; shape-rendering: crispEdges; }
+.axisY { font: 500 11px/1 var(--font-sans); fill: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.axisX { font: 500 11px/1 var(--font-sans); fill: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.zero { stroke: color-mix(in srgb, var(--text-bright) 22%, transparent); stroke-width: 1; stroke-dasharray: 5 4; }
+.prior { stroke: color-mix(in srgb, var(--text-bright) 40%, transparent); stroke-width: 1; stroke-dasharray: 2 4; }
+.priorLabel { font: 500 11px/1 var(--font-sans); fill: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.spyLine { fill: none; stroke-width: 1.2px; opacity: .38; stroke-linejoin: round; }
+.spyLabel { font: 500 11px/1 var(--font-sans); fill: var(--ink-faint); opacity: .8; }
+.line { fill: none; stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+.hilo line { stroke-width: 1.5; }
+.hilo text { font: 500 11px/1 var(--font-sans); fill: var(--ink-faint); font-variant-numeric: tabular-nums; }
+
+/* The latest point: a small dot in the line's color on a ring of the card color, no glow
+   (owner 2026-12-01: the dots were "too big and glowing way too much"). */
+.tipHalo { fill: var(--bg-surface); }
+.tag { stroke-width: 1; }
+.tagText { font: 600 11px/1 var(--font-sans); fill: var(--text-bright); font-variant-numeric: tabular-nums; }
+/* (owner 2026-12-04) ONE soft beat per live reading: IntradayPanel remounts this ring on every tick, so the beat IS
+   the tick. Finite by design (styles/endlessAnimations.test.js); shorter than the 2 s tick, so beats never overlap. */
+.pulse {
+  fill: none; stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none;
+  transform-box: fill-box; transform-origin: center; animation: tipBeat 1.4s cubic-bezier(.15, .55, .3, 1) 1 both;
+}
+@keyframes tipBeat {
+  0% { transform: scale(1); opacity: .75; }
+  100% { transform: scale(3); opacity: 0; }
+}
+
+.cursorLine { stroke: color-mix(in srgb, var(--text-bright) 35%, transparent); stroke-width: 1; shape-rendering: crispEdges; }
+.cursorDot { stroke: var(--bg-surface); stroke-width: 1.5; }
+.timePill { fill: var(--br-soft-top, var(--bg-elevated)); }
+.timePillText { font: 600 11px/1 var(--font-sans); fill: var(--text-bright); font-variant-numeric: tabular-nums; }
+
+/* Paired cards: the legend, top-right inside the chart. */
+.legend {
+  position: absolute; top: 0; right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  pointer-events: none; font: 500 12px/1.2 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums;
+}
+.legendItem { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.legendItem b { font-weight: 600; color: var(--text-bright); margin-left: 4px; }
+.legendDash { width: 10px; height: 2px; border-radius: 1px; }
+
+.noData, .emptyGrid {
+  font: 500 12px/1.4 var(--font-sans); color: var(--ink-faint);
+  display: grid; place-items: center; height: 100%;
+}
+.emptyGrid { grid-column: 1 / -1; grid-row: 1 / -1; background: var(--bg-surface); border-radius: 14px; }
+
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; opacity: 0; } }
+
+/* Under 1100px: one column, a fixed comfortable height per card. */
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: 290px;
+    height: auto;
+  }
+  .grid > .panel:last-child:nth-child(odd) { grid-column: auto; }
+}
+@media (max-width: 640px) {
+  .grid { grid-auto-rows: 260px; }
+  .valueRow { max-height: none; }
+  .bigValue { font-size: 18px; }
+}
+.panel[data-highlight] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 16%, transparent); }
+
+/* ── final sweep (owner 2026-12-01) ── */
+.unit { font-weight: 500; font-size: .62em; color: var(--text-muted); letter-spacing: 0; }
+.sep { font-weight: 400; color: var(--ink-faint); }
+/* the default universe (UCT) chip is quiet until the card is hovered or focused; a non-default one always shows */
+.uniWrap { display: inline-flex; }
+.uniWrap[data-default] { opacity: 0; transition: opacity .12s ease; }
+.panel:hover .uniWrap[data-default], .panel:focus-within .uniWrap[data-default] { opacity: 1; }
+@media (hover: none) { .uniWrap[data-default] { opacity: 1; } }
+.settingsFoot { display: flex; justify-content: space-between; gap: 12px; }
+.removeBtn { color: var(--br-down); }
+.removeBtn:hover { color: var(--br-down); filter: brightness(1.15); }
+
+/* line color: a chip that opens the chart section's full ColorPanel (owner 2026-12-01) */
+.colorRow { display: flex; align-items: center; gap: 9px; padding: 3px 10px 5px; }
+.colorChip {
+  flex: none; width: 22px; height: 22px; border-radius: 6px; border: 0; padding: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 18%, transparent);
+}
+.colorChip[data-split] { background: linear-gradient(135deg, var(--br-up) 0 50%, var(--br-down) 50% 100%); }
+.colorChip:hover, .colorChip[data-open] { box-shadow: 0 0 0 2px var(--border-accent, #383b41), inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 18%, transparent); }
+.colorChip:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 2px; }
+.colorName { flex: 1 1 auto; min-width: 0; font: 500 12.5px/1.3 var(--font-sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+
+/* ── The two-line header (owner 2026-12-02: "easier to tell what the reading is") ──
+   name ▾ / detail on the left; the value over "▲ 7.3 today" pinned top-right on every card. */
+.head { align-items: flex-start; gap: 14px; }
+.headMain { gap: 3px; }
+.detailRow { min-width: 0; height: 17px; overflow: hidden; }
+.detailRow .faint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quietBtn { font-weight: 500; color: var(--text); }
+.reading { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; }
+.reading .bigValue { font: 650 21px/1.1 var(--font-sans); color: var(--text-bright); }
+.change {
+  display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap;
+  font: 600 12.5px/1.2 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-muted);
+}
+.change[data-tone='gain'] { color: var(--br-up); }
+.change[data-tone='loss'] { color: var(--br-down); }
+.arrow { font-size: 9px; position: relative; top: -1px; }
+.changeUnit { font-weight: 500; color: var(--ink-faint); }
+.head > .actions { margin-left: 0; }
+/* tighter (owner 2026-12-02: "the top area takes up too much space"): both columns ~34px, the chart starts right under */
+.panel { padding: 11px 16px 6px; gap: 2px; }
+.head { gap: 12px; }
+.headMain { gap: 1px; }
+.quietBtn { font-size: 13px; line-height: 1.25; }
+.detailRow { height: 16px; }
+.detailRow .faint { font-size: 11.5px; line-height: 16px; }
+.reading { gap: 0; }
+.reading .bigValue { font: 650 18px/1.15 var(--font-sans); }
+.change { font-size: 12px; line-height: 1.25; }
+.head > .actions { margin-top: -3px; }
+/* (owner 2026-12-02: "the values are still too big") the value at the name's size, the change beside it on ONE line:
+   "36.9%  ▲ 7.3 today" top-right; the detail stays under the name */
+.reading { flex-direction: row; align-items: baseline; gap: 8px; padding-top: 1px; }
+.reading .bigValue { font: 650 14px/1.25 var(--font-sans); }
+.change { font-size: 12.5px; }
+
+/* ── Premium pass (owner 2026-12-02) ──
+   3: one dashed line per chart — zero is a plain gridline a step brighter; the dotted prior close is the reference.
+   2: the prior close's chip in the axis gutter.  5: a soft lift on hover / a linked meter row, not an outline,
+   and a faint top-edge highlight on every card.  Time labels a shade quieter than the values. */
+.zero { stroke: color-mix(in srgb, var(--text-bright) 14%, transparent); stroke-dasharray: none; shape-rendering: crispEdges; }
+.prior { stroke: color-mix(in srgb, var(--text-bright) 42%, transparent); }
+.priorChip { fill: color-mix(in srgb, var(--text-bright) 10%, var(--bg-surface)); stroke: color-mix(in srgb, var(--text-bright) 16%, transparent); stroke-width: 1; }
+.priorChipText { font: 600 11px/1 var(--font-sans); fill: var(--text); font-variant-numeric: tabular-nums; }
+.axisX { fill: color-mix(in srgb, var(--ink-faint) 80%, transparent); }
+.panel {
+  transition: background-color .15s ease, box-shadow .15s ease;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-bright) 4%, transparent);
+}
+.panel[data-highlight] {
+  background: color-mix(in srgb, var(--text-bright) 2.5%, var(--bg-surface));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-bright) 6%, transparent), 0 8px 24px -12px rgba(0, 0, 0, .55);
+}
+
+/* the current value's axis chip (owner 2026-12-02): filled in the line's color, dark text; the prior close quiet beside */
+.nowChip { stroke-width: 1; }
+.nowChipText { font: 650 11px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+.priorAxisText { font: 500 11px/1 var(--font-sans); fill: var(--ink-faint); font-variant-numeric: tabular-nums; }
+
+/* the camera (owner 2026-12-02): always there beside ⋯, quiet until hovered; "Capture image" in ⋯ opens the same panel */
+.captureWrap { display: inline-flex; }
+.cameraBtn { color: var(--ink-faint); }
+.cameraBtn svg, .cameraBtn svg * { stroke: currentColor !important; filter: none !important; }
+.menuAction {
+  display: flex; align-items: baseline; gap: 8px; width: calc(100% - 8px); margin: 4px 4px 0; padding: 7px 8px;
+  border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left;
+  font: 500 13px/1.3 var(--font-sans); color: var(--text-bright); border-top: 1px solid var(--border);
+}
+.menuAction:hover { background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
+.menuAction:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.menuActionHint { font: 400 11.5px/1.3 var(--font-sans); color: var(--ink-faint); }
+
+/* ── The top-right corner, cleaned (owner 2026-12-02) ──
+   One line, all centered on the name's line: value · ▲ change (no "today": this is the Today tab) · then the camera,
+   ⋯ and × — which wait until the card is hovered (always shown on touch, and while one of their menus is open). */
+.titleRow { min-height: 26px; }
+.reading { height: 26px; align-items: center; padding-top: 0; gap: 7px; }
+.reading .bigValue { line-height: 1; }
+.change { align-items: center; line-height: 1; gap: 3px; }
+.arrow { top: 0; font-size: 8.5px; }
+.head > .actions { height: 26px; margin-top: 0; margin-right: -6px; align-items: center; gap: 0; }
+/* the camera / ⋯ fade as ONE group (2026-12-03: no `:hover … > *` restyling a subtree, no untyped :has()) */
+.head > .actions { opacity: 0; transition: opacity .12s ease; }
+.panel:hover .head > .actions, .panel:focus-within .head > .actions,
+.head > .actions:has([aria-expanded='true'], [data-open]) { opacity: 1; }
+@media (hover: none) { .head > .actions { opacity: 1; } }
+.head > .actions .iconAction { width: 26px; height: 26px; }
+
+/* (owner 2026-12-02, experiment) the reading beside the name on the title line: name ▾ · value · ▲ change */
+.titleRow > .reading { margin-left: 8px; padding-left: 10px; height: 18px; border-left: 1px solid color-mix(in srgb, var(--text-bright) 10%, transparent); }
+.titleRow { flex-wrap: nowrap; }
+.titleRow > .reading .bigValue { font-size: 14px; }
+
+/* shown only in a capture (todayCapture.js reveals [data-capture-only]) */
+.priorCaption { display: none; font-size: 9.5px; letter-spacing: .02em; }

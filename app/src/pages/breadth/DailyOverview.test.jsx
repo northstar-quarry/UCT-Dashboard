@@ -67,9 +67,9 @@ afterEach(() => { vi.unstubAllGlobals() })
 describe('DailyOverview — live register', () => {
   it('says LIVE, reads the hero off the live path, and anchors it to the open', () => {
     fresh(<DailyOverview rows={[liveRow, prevRow]} live={liveFeed()} cols={COLS} />)
-    expect(screen.getByText(/LIVE · 1:42 PM ET/)).toBeInTheDocument()
-    expect(screen.getByText(/^\w+ · August 26$/)).toBeInTheDocument()
-    expect(screen.getByText('Confirmed Uptrend')).toBeInTheDocument()
+    expect(screen.getByText(/Live · 1:42 PM ET/)).toBeInTheDocument()
+    expect(screen.getByText("Wednesday, Aug 26, 2026")).toBeInTheDocument()
+    expect(screen.getByText('Confirmed uptrend')).toBeInTheDocument()
     expect(screen.getByText('62.4%')).toBeInTheDocument()
     expect(screen.getByText('+2.1 pts since open')).toBeInTheDocument()
   })
@@ -124,7 +124,7 @@ describe('DailyOverview — final register', () => {
     vi.stubGlobal('fetch', fetchMock)
     fresh(<DailyOverview rows={[storedToday, prevRow]} live={finalFeed} cols={COLS} />)
     expect(fetchMock).toHaveBeenCalledWith('/api/breadth-monitor/session-path/2026-08-26')
-    expect(screen.getByText('FINAL')).toBeInTheDocument()
+    expect(screen.getByText('Final')).toBeInTheDocument()
     expect(await screen.findByText('63.1%')).toBeInTheDocument()
     expect(screen.getByText('The session — final')).toBeInTheDocument()
   })
@@ -149,7 +149,7 @@ describe('DailyOverview — final register', () => {
     const { container } = fresh(
       <DailyOverview rows={[storedToday, prevRow]} live={finalFeed} cols={COLS} />,
     )
-    expect(await screen.findByText('Previous session · 2026-08-25')).toBeInTheDocument()
+    expect(await screen.findByText('Previous session · Aug 25')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/api/breadth-monitor/session-path/2026-08-25')
     expect(container.querySelectorAll('polyline').length).toBe(0)
   })

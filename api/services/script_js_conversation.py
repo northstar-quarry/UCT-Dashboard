@@ -14,12 +14,13 @@ import json
 import logging
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import own_data_units
 
 logger = logging.getLogger(__name__)
 
@@ -86,10 +87,11 @@ def _contract_values() -> Dict[str, str]:
 
 def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
-    from api.services import data_catalogue
+    from api.services import data_catalogue, door_build_rules
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
-            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + door_build_rules.text("js"))             # ⭐⭐ (2026-12-04) the build rules every lane reads
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -121,6 +123,26 @@ def declared_symbols(source: str) -> List[str]:
     return list(dict.fromkeys(s.strip().upper() for s in _declared(_SYMBOLS_LIST_RX, source) if s.strip()))
 
 
+#: (review of #3886, B3) `const spy = bar.symbol('SPY', 'close')`
+_JS_SYMBOL_VAR = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*=\s*bar\.symbol\(\s*['\"]([^'\"]+)['\"]")
+_JS_CLOSE = r"bar\.close"
+
+
+def relative_symbols(source: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a program is RELATIVE to: `bar.symbol('<T>', ...)` divided by, or
+    differenced against, the chart's own `bar.close` (held in a variable or inline). [] when unsure."""
+    if not isinstance(source, str) or not source.strip():
+        return []
+    out: List[str] = []
+    for m in _JS_SYMBOL_VAR.finditer(source):
+        var = re.escape(m.group(1))
+        if re.search(_JS_CLOSE + r"\s*[-/]\s*" + var + r"\b|\b" + var + r"\s*[-/]\s*" + _JS_CLOSE + r"\b", source):
+            out.append(m.group(2).strip().upper().split(":")[-1])
+    for m in re.finditer(_JS_CLOSE + r"\s*[-/]\s*bar\.symbol\(\s*['\"]([^'\"]+)['\"]", source):
+        out.append(m.group(1).strip().upper().split(":")[-1])
+    return list(dict.fromkeys(out))
+
+
 def declared_timeframes(source: str) -> List[str]:
     """⭐⭐ (2026-11-30, gap #1) the codes a source declares in ``timeframes: [...]``, upper-cased."""
     return list(dict.fromkeys(s.strip().upper() for s in _declared(_TIMEFRAMES_LIST_RX, source) if s.strip()))
@@ -150,6 +172,312 @@ def with_pane_note(reply: str, source: Any) -> str:
     return reply
 
 
+# ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
+# drawing placed after the bar being computed (`prelude.js`: script:object-future), so a line for the next earnings date
+# stands on the chart's newest bar however the reply puts it ("marks the day once the chart scrolls there" was false).
+# A FACT read off the program, never its words: a program that reads a next-schedule read (a catalogue field
+# UCT_NEXT_*) and draws gets the door's sentence after its reply. The sentence is true whatever the program draws
+# (re-review of #3870: a trigger that needed the read inside a drawing's own arguments missed T164's own line).
+FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled report stands on the chart's newest "
+                    "bar, not on the report date itself (a drawing here is only ever placed on a bar the chart "
+                    "already has).")
+_DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
+
+
+def future_schedule_reads(source: Any) -> List[str]:
+    """The next-schedule reads (catalogue fields UCT_NEXT_*) a source declares in ``data: [...]``."""
+    if not isinstance(source, str):
+        return []
+    reads = data_catalogue.reads()
+    return [t for t in declared_data(source) if str((reads.get(t) or {}).get("field") or "").startswith("UCT_NEXT_")]
+
+
+def with_placement_note(reply: str, source: Any) -> str:
+    """The reply, with `FUTURE_DATE_NOTE` added when the program reads a next-schedule read and draws (in code, not a
+    comment or a string)."""
+    if FUTURE_DATE_NOTE in (reply or "") or not future_schedule_reads(source):
+        return reply
+    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
+        return reply
+    return f"{reply} {FUTURE_DATE_NOTE}".strip()
+
+
+# ⭐⭐ (2026-12-02, variety set dev V144) THE REPLY NEVER CONTRADICTS WHAT THE PROGRAM DECLARES. A divergence finder
+# declared `pane: 'price'` with two markers, and its reply ended "RSI itself is drawn in its own pane below with the 30
+# and 70 levels": no pane of its own and no level. Only claims the program's declarations can CONTRADICT are checked,
+# and only four kinds (review of #3798: a reader of indicator names over-reached both ways):
+#   * a pane of its own against `pane: 'price'` (the reverse, "over the candles" on `pane: 'own'`, is said by the door
+#     after the reply: `with_pane_note`);
+#   * a histogram, when no output has type 'histogram';
+#   * a signal line, when the program declares fewer than two line outputs;
+#   * a level at N, when no `hline` output has price N.
+# A contradicted claim is sent back once; on the last attempt (a WORDING gate, soft) that sentence alone is cut and the
+# door says what the program draws. Nothing else in the reply is touched.
+#
+# ⛔ READ ONLY THE WORDS ABOUT THE CLAIM. A claim is a keyword in a clause that says the program draws it (draws, plots,
+# shows, includes, displays, adds, has, "with its X and Y", or "X is drawn"). An offer, a condition or a denial in that
+# clause before the keyword ("you can drag it to its own pane", "if you like, I can add a signal line", "open the
+# settings to add levels", "it is not drawn in a separate pane") is no claim. The program's own name speaks for it
+# ("MACD Histogram" may say histogram).
+REPLY_FIDELITY_GATE = "js:reply-fidelity"
+_OWN_PANE_CLAIM = re.compile(
+    r"\b(?:in|into|on)\s+(?:its|their|a|an|the)\s+(?:own|separate|new|lower|second)\s+(?:pane|panel|window|sub-?chart)\b"
+    r"|\b(?:pane|panel|sub-?chart)\s+below\b|\bsub-?pane\b|\blower\s+pane\b", re.I)
+_HISTOGRAM = re.compile(r"\bhistograms?\b", re.I)
+_SIGNAL_LINE = re.compile(r"\bsignal\s+lines?\b", re.I)
+_NUM = r"\d+(?:\.\d+)?"
+#: "levels at 30 and 70", "levels, at 30 and 70", or "the 30 and 70 levels" (two numbers or more: "2 levels" and "3
+#: levels" are a COUNT, never a level at 2 or 3: re-review of #3798, L1)
+_LEVEL_CLAIM = re.compile(
+    r"\b(?:levels?|guide\s*lines?|horizontal\s+lines?),?\s+(?:at|of)\s+(" + _NUM
+    + r"(?:\s*(?:,|and|&|/|or)\s*" + _NUM + r")*)"
+    r"|\b(" + _NUM + r"(?:\s*(?:,|and|&|/)\s*" + _NUM + r")+)\s+(?:levels?|guide\s*lines?)\b", re.I)
+#: ⭐⭐ (re-review of #3798, M1) A THRESHOLD THAT IS READ IS NOT A LINE THAT IS DRAWN: "crosses above its 30 level",
+#: "crosses its signal line", "the histogram flips", "uses RSI 14 with levels of 30 and 70 to decide". A clause that
+#: crosses, flips, uses or decides with the keyword reads it; it claims nothing drawn. ("pane below" is no reading.)
+_READ_NOT_DRAWN = re.compile(
+    r"\b(?:cross(?:es|ed|ing)?|crossovers?|flip(?:s|ped|ping)?|turns?|decides?|deciding|"
+    r"compares?|compared|comparing|tests?|tested|triggers?)\b", re.I)
+#: ⭐ (follow-up review of #3799, and its re-review F1) a position word is a READ ("falls below its 30 and 70 levels",
+#: "breaks above the levels of 30 and 70", "pushes through the 30 and 70 levels") UNLESS a draw verb comes just before
+#: it ("is drawn below the MACD line", "are drawn over the candles", "plots RSI below the candles": where a line is
+#: DRAWN).
+_POSITION = re.compile(r"\b(?:above|below|under|over|through|beneath)\s+(?:its|the|a|an|their|this|that|\d)", re.I)
+_PLACED_BY = re.compile(r"\b(?:draws?|drawn|plots?|plotted|shown|displayed|placed)\s+(?:[\w-]+\s+){0,2}$", re.I)
+#: (re-review of #3799, optional) a keyword that DOES something right after it is read, never drawn: "the histogram
+#: goes positive", "rises above zero", "turning positive", "changes sign"
+_DOES_RIGHT_AFTER = re.compile(r"\s+(?:goes|go|going|rises?|rising|turns?|turning|changes?|changing|moves?|moving)\b",
+                               re.I)
+#: "uses RSI 14 with levels of 30 and 70 to decide": a read, unless the keyword is said drawn right after it
+_READ_BY_USE = re.compile(r"\b(?:uses?|used|using)\b", re.I)
+#: ⭐ (follow-up review of #3799) the keyword is itself said to be DRAWN right after it: "its signal line, drawn in
+#: orange", "the histogram is drawn below": then "uses" in its clause ("uses a 9 EMA as ...") reads nothing (a cross
+#: or a flip still does: "where the MACD crosses its signal line, drawn as a triangle" names the marker)
+_DRAWN_RIGHT_AFTER = re.compile(r"\s*,?\s*(?:(?:is|are|gets?)\s+)?(?:drawn|plotted|shown|displayed)\b", re.I)
+#: a short item of a comma list ("the MACD line, the signal line and the histogram"): no clause of its own
+_LIST_ITEM_WORDS = 8
+#: a clause says the program draws something
+_DRAW_VERB = re.compile(r"\b(?:draws?|drawn|drawing|plots?|plotted|shows?|shown|includes?|included|displays?|displayed|"
+                        r"adds?|added|has|have|with|marks?|marked|sits?|appears?)\b", re.I)
+#: (follow-up review of #3799) where a PANE is, said by what the member sees: "You'll see RSI in a pane below", "it
+#: shows up in its own pane". For a pane claim only: "you'll see the histogram flip" reads no drawn histogram
+#: (re-review L2) never "to see": "To see it in its own pane, change pane to 'own'" is an instruction, no claim
+_PANE_SEEN = re.compile(r"(?<!\bto\s)\b(?:see|sees|seen|appears?|appearing|shows?\s+up|showing\s+up)\b", re.I)
+#: an offer, a condition or a denial in the clause before a claim
+_NOT_A_CLAIM = re.compile(
+    r"\b(?:if|would|could|can|may|might|want|wish|like|ask|prefer|not|never|no|without|instead|rather|drag|move|"
+    r"settings?|option(?:al|ally)?)\b|n['’]t\b", re.I)
+#: a denial in the clause after the keyword
+_DENIED_AFTER = re.compile(r"\b(?:is|are|was|were|be)\s+(?:not|never)\b|n['’]t\b|\bno\s+longer\b", re.I)
+#: where a clause starts and ends inside a sentence ("and" never ends one: "with its signal line and histogram")
+_CLAUSE_EDGE = re.compile(r"[,;:—–()]|\s-\s|\b(?:but|so|while|because|although|though|whereas)\b", re.I)
+#: a sentence ends at . ! or ? followed by whitespace or the end of the text, never between digits ("1.5")
+_SENTENCE = re.compile(r"\S.*?(?:[.!?](?=\s|$)|$)", re.S)
+
+
+def sentences_of(text: Any) -> List[Tuple[int, int, str]]:
+    """``(start, end, sentence)`` of each sentence of ``text`` (ends at [.!?] before whitespace or the end)."""
+    if not isinstance(text, str):
+        return []
+    return [(m.start(), m.end(), m.group(0)) for m in _SENTENCE.finditer(text) if m.group(0).strip()]
+
+
+def _block(source: str, at: int) -> str:
+    """The text inside the braces that open at ``source[at]`` (strings skipped), or '' when they never close."""
+    depth, i, quote = 0, at, None
+    while i < len(source):
+        ch = source[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[at + 1:i]
+        i += 1
+    return ""
+
+
+def declared_outputs(source: Any) -> List[Dict[str, Any]]:
+    """The program's ``outputs: {...}`` as ``[{key, type, label, price}]`` (``type`` 'line' when it names none), in
+    order, or []. Read off the source text; the sandbox stays the authority on what runs."""
+    if not isinstance(source, str):
+        return []
+    m = re.search(r"\boutputs\s*:\s*\{", source)
+    if not m:
+        return []
+    body = _block(source, m.end() - 1)
+    out: List[Dict[str, Any]] = []
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        t = re.search(r"\btype\s*:\s*['\"](\w+)['\"]", inner)
+        label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){0,200})\1", inner)
+        price = re.search(r"\bprice\s*:\s*(-?" + _NUM + r")", inner)
+        out.append({"key": e.group(1), "type": t.group(1) if t else "line",
+                    "label": label.group(2) if label else "", "price": float(price.group(1)) if price else None})
+    return out
+
+
+def _program_name(source: str) -> str:
+    m = re.search(r"\bname\s*:\s*(['\"`])((?:(?!\1).){0,120})\1", source)
+    return m.group(2).lower() if m else ""
+
+
+def _clause(sentence: str, at: int) -> Tuple[str, str]:
+    """``(before, whole)``: the clause holding ``sentence[at]``, the words before that point and the whole clause."""
+    starts = [m.end() for m in _CLAUSE_EDGE.finditer(sentence, 0, at)]
+    start = starts[-1] if starts else 0
+    nxt = _CLAUSE_EDGE.search(sentence, at)
+    end = nxt.start() if nxt else len(sentence)
+    return sentence[start:at], sentence[start:end]
+
+
+def _list_head(sentence: str, at: int) -> Optional[int]:
+    """⭐ (follow-up review of #3799) Where the verb's clause starts when the keyword at ``sentence[at]`` is an item of
+    a comma list that verb carries ("It shows the MACD line, the signal line and the histogram"), or None. Each clause
+    back is a short item, joined by a comma alone; the first with a draw verb is the head."""
+    edges = list(_CLAUSE_EDGE.finditer(sentence, 0, at))
+    if not edges or edges[-1].group(0) != "," or len(_clause(sentence, at)[1].split()) > _LIST_ITEM_WORDS:
+        return None
+    k = len(edges) - 1
+    while k >= 0 and edges[k].group(0) == ",":
+        start = edges[k - 1].end() if k else 0
+        item = sentence[start:edges[k].start()]
+        if _DRAW_VERB.search(item):
+            return start
+        if len(item.split()) > _LIST_ITEM_WORDS or (k and edges[k - 1].group(0) != ","):
+            return None
+        k -= 1
+    return None
+
+
+def _claimed(sentence: str, at: int, end: Optional[int] = None, also: Optional[re.Pattern] = None) -> bool:
+    """Is the keyword at ``sentence[at]`` said to be DRAWN by the program (and not offered, conditioned or denied)?
+    ``also``: more verbs that say so for this keyword alone (`_PANE_SEEN` for a pane)."""
+    before, whole = _clause(sentence, at)
+    after = whole[len(before):]
+    drawn = (bool(_DRAW_VERB.search(whole)) or (end is not None and bool(_DRAWN_RIGHT_AFTER.match(sentence, end)))
+             or (also is not None and bool(also.search(whole))))
+    if not drawn:
+        head = _list_head(sentence, at)                 # the verb of a comma list carries to each of its items
+        if head is not None:
+            drawn, before = True, sentence[head:at]
+    return drawn and not _NOT_A_CLAIM.search(before) and not _DENIED_AFTER.search(after)   # "a histogram is not drawn"
+
+
+def _read_not_drawn(sentence: str, at: int, end: Optional[int] = None) -> bool:
+    """Is the keyword at ``sentence[at]`` a threshold the program READS (crossed, flipped, used to decide)? "Uses" is
+    no read when the words right after the keyword say it is drawn ("uses a 9 EMA as its signal line, drawn in
+    orange")."""
+    _before, whole = _clause(sentence, at)
+    if _READ_NOT_DRAWN.search(whole):
+        return True
+    if end is not None and _DOES_RIGHT_AFTER.match(sentence, end):
+        return True                                     # "the histogram goes positive": what it does is read
+    if any(not _PLACED_BY.search(whole, 0, m.start()) for m in _POSITION.finditer(whole)):
+        return True                                     # "falls below its 30 level", never "drawn below the MACD"
+    return bool(_READ_BY_USE.search(whole)) and not (end is not None and _DRAWN_RIGHT_AFTER.match(sentence, end))
+
+
+def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
+    """Each sentence of ``reply`` with a claim the program's declarations contradict, as ``{start, end, sentence,
+    why}``, or []. A program whose outputs cannot be read is never judged."""
+    if not isinstance(reply, str) or not isinstance(source, str) or not reply.strip():
+        return []
+    outputs = declared_outputs(source)
+    if not outputs:
+        return []
+    pane = declared_pane(source)
+    name = _program_name(source)
+    types = [o["type"] for o in outputs]
+    hlines = {o["price"] for o in outputs if o["type"] == "hline" and o["price"] is not None}
+    # (re-review L2) an hline whose price is not a number in the source (a setting, a list) cannot be read: no level
+    # claim is judged then. (M1-b) A price-pane program is judged on its pane only for levels and signal lines: a
+    # level or a signal line it names over the candles is a threshold it reads far more often than a line it draws.
+    judge_levels = pane != "price" and not any(o["type"] == "hline" and o["price"] is None for o in outputs)
+    problems: List[Dict[str, Any]] = []
+    for start, end, sentence in sentences_of(reply):
+        whys: List[str] = []
+        own = _OWN_PANE_CLAIM.search(sentence)
+        if own and pane == "price" and _claimed(sentence, own.start(), also=_PANE_SEEN):
+            whys.append("declares pane: 'price', so it draws over the candles, in no pane of its own")
+        hist = _HISTOGRAM.search(sentence)
+        if (hist and "histogram" not in types and "histogram" not in name
+                and _claimed(sentence, hist.start(), hist.end())
+                and not _read_not_drawn(sentence, hist.start(), hist.end())):
+            whys.append("declares no histogram output")
+        signal = _SIGNAL_LINE.search(sentence)
+        if (signal and pane != "price" and types.count("line") < 2 and "signal" not in name
+                and _claimed(sentence, signal.start(), signal.end())
+                and not _read_not_drawn(sentence, signal.start(), signal.end())):
+            whys.append("declares no second line for a signal line")
+        for lv in _LEVEL_CLAIM.finditer(sentence) if judge_levels else ():
+            if not _claimed(sentence, lv.start(), lv.end()) or _read_not_drawn(sentence, lv.start(), lv.end()):
+                continue
+            missing = [float(n) for n in re.findall(_NUM, lv.group(1) or lv.group(2) or "") if float(n) not in hlines]
+            if missing:
+                whys.append("declares no hline at " + " or ".join(f"{n:g}" for n in missing))
+        if whys:
+            problems.append({"start": start, "end": end, "sentence": sentence, "why": "; ".join(dict.fromkeys(whys))})
+    return problems
+
+
+def drawn_line(source: Any) -> str:
+    """The door's one sentence of what a program draws, from its declared pane, outputs and drawing calls."""
+    outputs = [o for o in declared_outputs(source) if o["type"] != "value"]
+    kinds = {"marker": "markers", "histogram": "a histogram", "fill": "a fill", "background": "a background shade",
+             "hline": "a level", "candles": "candles", "line": "a line", "area": "an area"}
+    parts = []
+    for o in outputs[:6]:
+        label = (o["label"] or o["key"]).strip()
+        at = f" at {o['price']:g}" if o["type"] == "hline" and o["price"] is not None else ""
+        parts.append(f"{label} ({kinds.get(o['type'], o['type'])}{at})")
+    src = source if isinstance(source, str) else ""
+    calls = [w for w, rx in (("lines", r"\bbar\s*\.\s*line\s*\("), ("labels", r"\bbar\s*\.\s*label\s*\("),
+                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
+             if re.search(rx, src)]
+    if calls:
+        parts.append("drawn " + (", ".join(calls[:-1]) + " and " + calls[-1] if len(calls) > 1 else calls[0]))
+    where = {"price": " over the candles", "own": " in its own pane"}.get(declared_pane(src) or "", "")
+    return f"What it draws{where}: " + ", ".join(parts) + "." if parts else ""
+
+
+def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
+    """``(reply, cut)``: the reply with ONLY each contradicted sentence taken out (with the space after it), and
+    `drawn_line` said after it, when any was. Every other character of the reply is kept as written."""
+    problems = reply_fidelity_problems(reply, source)
+    if not problems:
+        return reply, False
+    out = reply
+    for p in sorted(problems, key=lambda x: x["start"], reverse=True):
+        end = p["end"]
+        while end < len(out) and out[end] in " \t":
+            end += 1
+        out = out[:p["start"]] + out[end:]
+    out = out.rstrip()
+    line = drawn_line(source)
+    return (f"{out} {line}" if out and line else (out or line)), True
+
+
+def reply_fidelity_repair(problems: List[Dict[str, Any]]) -> str:
+    """The repair a reply that contradicts its program is sent back with."""
+    said = " ".join(f"The reply says \"{p['sentence'][:200]}\", but the program {p['why']}." for p in problems[:3])
+    # (re-review M1-b) never "declare the hline / the pane": on a price pane that is a line at a price of 30
+    return (f"[js:reply-fidelity] {said} Take that sentence out, or change the program so it really draws what the "
+            "sentence says: the reply says only what the program draws.")
+
+
 def reads_problem(source: str) -> Optional[str]:
     """Why the declared other symbols / timeframes cannot be supplied (the lanes' own bounds), or None."""
     from api.services import alert_user_series as aus
@@ -171,6 +499,263 @@ def reads_problem(source: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-02 variety set, class 4) ``bar.past(x, -3)``: a literal count below zero, the bar three AHEAD
+_PAST_AHEAD_RX = re.compile(r"\bbar\s*\.\s*past\s*\(\s*[^,()]+,\s*-\s*(\d+(?:\.\d+)?)\s*\)")
+#: ⭐⭐ (review of 2026-12-02, M2) A BREAK OF THE N-BAR HIGH AGAINST A WINDOW HOLDING THIS BAR: ``bar.close >
+#: bar.ta.highest('high', 20)`` never fires (no close is above its own bar's high), and ``bar.high > bar.ta.highest(
+#: 'high', 20)`` neither (no value is above itself). The mirror for a break below the lowest low. The formula lane's
+#: `check_breakout_windows`, for the literal comparison, and (follow-up review of #3799) a window kept first in a const
+#: declared once (`_window_consts`).
+#: ⭐⭐ (re-review of 2026-12-02, N2) only when the window IS the whole right side: ``bar.ta.highest('high', 20) * 0.9``,
+#: ``- 2 * bar.ta.atr(14)``, ``- 0.5`` and ``/ 1.02`` are levels below the window, which a close can be above.
+_JS_BREAK_RX = re.compile(
+    r"\bbar\s*\.\s*(close|open|high|low|volume|hl2|hlc3|ohlc4)\s*(>|<)\s*bar\s*\.\s*ta\s*\.\s*(highest|lowest)\s*\(\s*"
+    r"(['\"])(\w+)\4\s*,\s*([^()]*?)\s*\)(?=\s*(?:[)\]};,:]|&&|\|\||\?|$))", re.M)
+#: ⭐⭐ (re-review of 2026-12-02, N2) ``bar.past(<a call or a sum>, k)``: the prelude's ``__at`` hands a NUMBER back as
+#: it is, so ``bar.past(bar.ta.highest('high', 20), 1)`` is this bar's window, never the one a bar back. A series is
+#: read back by its NAME: a quoted name, a bare name (``close``, ``src``) or a setting (``bar.input.src``).
+_JS_PAST_RX = re.compile(r"\bbar\s*\.\s*past\s*\(")
+#: ⭐ (follow-up review of #3799) a setting in bracket notation (``bar.input['src']``) and an either-or whose arms are
+#: both quoted names (``bar.close > bar.open ? 'high' : 'low'``) name a series too.
+_JS_PAST_NAME = re.compile(
+    r"""(['"`])\w+\1|[A-Za-z_$][\w$]*|bar\s*\.\s*input\s*(?:\.\s*[A-Za-z_$][\w$]*|\[\s*(['"`])\w+\2\s*\])"""
+    r"""|[^?:'"`]+\?\s*(['"`])\w+\3\s*:\s*(['"`])\w+\4""")
+#: ⭐ (follow-up review of #3799) a window kept first in a const (``const hh = bar.ta.highest('high', 20)``), the whole
+#: right side of its declaration, and compared as it is (``bar.close > hh``): the breakout check reads it as the call
+_JS_WINDOW_CONST_RX = re.compile(
+    r"\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(bar\s*\.\s*ta\s*\.\s*(highest|lowest)\s*\(\s*(['\"])(\w+)\4\s*,\s*"
+    r"([^()]*?)\s*\))\s*(?=;|$)", re.M)
+_JS_BREAK_NAME_RX = re.compile(
+    r"\bbar\s*\.\s*(close|open|high|low|volume|hl2|hlc3|ohlc4)\s*(>|<)\s*([A-Za-z_$][\w$]*)"
+    r"(?=\s*(?:[)\]};,:]|&&|\|\||\?|$))", re.M)
+#: The prices never above (below) the window's own price on the same bar.
+_JS_NEVER_ABOVE = {"high": {"high", "close", "open", "low", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
+                   "close": {"close"}}
+_JS_NEVER_BELOW = {"low": {"low", "close", "open", "high", "hl2", "hlc3", "ohlc4"}, "volume": {"volume"},
+                   "close": {"close"}}
+
+
+def _code_views(source: str) -> Tuple[str, str]:
+    """``(source without comments, source without comments or string contents)``, each the same length as the
+    source (blanked characters become spaces; quotes stay), so a pattern is read only in code (⭐⭐ review of
+    2026-12-02, L2: ``// bar.past(close, -3)`` in a comment is no read)."""
+    no_comments, code = list(source), list(source)
+    i, n = 0, len(source)
+    while i < n:
+        c = source[i]
+        if source.startswith("//", i):
+            j = source.find("\n", i)
+            j = n if j < 0 else j
+            for k in range(i, j):
+                no_comments[k] = code[k] = " "
+            i = j
+        elif source.startswith("/*", i):
+            j = source.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            for k in range(i, j):
+                if source[k] != "\n":
+                    no_comments[k] = code[k] = " "
+            i = j
+        elif c in "'\"`":
+            j = i + 1
+            while j < n and source[j] != c and not (c != "`" and source[j] == "\n"):
+                j += 2 if source[j] == "\\" else 1
+            for k in range(i + 1, min(j, n)):
+                if source[k] != "\n":
+                    code[k] = " "
+            i = j + 1
+        else:
+            i += 1
+    return "".join(no_comments), "".join(code)
+
+
+def _past_value_problem(no_comments: str, code: str) -> Optional[str]:
+    """``bar.past`` handed a value worked out on this bar (a call, a sum, ``bar.close``) instead of a series name."""
+    for m in _JS_PAST_RX.finditer(code):
+        args, depth, start, j = [], 0, m.end(), m.end()
+        while j < len(code):
+            c = code[j]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}" and depth:
+                depth -= 1
+            elif (c == "," or c in ")]}") and not depth:
+                args.append(no_comments[start:j].strip())
+                start = j + 1
+                if c != ",":
+                    break
+            j += 1
+        first = args[0] if args else ""
+        if not first or _JS_PAST_NAME.fullmatch(first):
+            continue
+        k = args[1] if len(args) > 1 and args[1] else "1"
+        return (f"`bar.past({first}, {k})` hands bar.past a value worked out on THIS bar, and bar.past reads the "
+                f"history of a series by its NAME ('close', or one kept with bar.set), so this is this bar's value, "
+                f"not the value {k} bar(s) back. Keep it first with bar.set('lvl', {first}) and read "
+                f"bar.past('lvl', {k}); draw any line of that level from bar.past('lvl', {k}) too.")
+    return None
+
+
+def _js_shadowed(name: str, code: str) -> bool:
+    """Is ``name`` also an arrow's or a ``function``'s parameter, or declared by let / var / function, anywhere in
+    ``code``?"""
+    n = re.escape(name)
+    return bool(re.search(r"\b(?:let|var|function)\s+" + n + r"(?![\w$])"
+                          r"|\([^()]*(?<![\w$.])" + n + r"(?![\w$])[^()]*\)\s*=>"
+                          r"|\bfunction\b[\w$\s]*\([^()]*(?<![\w$.])" + n + r"(?![\w$])"
+                          r"|(?<![\w$.])" + n + r"\s*=>", code))
+
+
+def _window_consts(no_comments: str, code: str) -> Dict[str, Tuple[str, str, str, str]]:
+    """(follow-up review of #3799) Each name declared ONCE in the program, as a const holding a bar.ta.highest / lowest
+    window and nothing else: ``{name: (call text, fn, source, length)}``."""
+    out: Dict[str, Tuple[str, str, str, str]] = {}
+    for m in _JS_WINDOW_CONST_RX.finditer(no_comments):
+        if code[m.start():m.start() + 5] != "const":
+            continue                                   # inside a string
+        name = m.group(1)
+        if len(re.findall(r"(?<![\w$.])" + re.escape(name) + r"\s*(?:[-+*/%]|\?\?|&&|\|\|)?=(?![=>])", code)) != 1:
+            continue                                   # declared or assigned twice: not read here
+        if _js_shadowed(name, code):
+            continue                                   # a parameter or another declaration of the name
+        out[name] = (m.group(2), m.group(3), m.group(5), m.group(6) or "N")
+    return out
+
+
+def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
+    held = [(m, f"`{m.group(0)}`", m.group(3), m.group(5), m.group(6) or "N")
+            for m in _JS_BREAK_RX.finditer(no_comments)]
+    consts = _window_consts(no_comments, code)
+    for m in _JS_BREAK_NAME_RX.finditer(no_comments) if consts else ():
+        if m.group(3) in consts:
+            call_text, fn, source, length = consts[m.group(3)]
+            held.append((m, f"`{m.group(0)}` (`{m.group(3)}` is `{call_text}`)", fn, source, length))
+    for m, said, fn, source, length in held:
+        if code[m.start():m.start() + 3] != "bar":
+            continue                                   # inside a string
+        before = code[:m.start()].rstrip()
+        if before and before[-1] in "+-*/%":
+            continue                                   # (re-review N2) the price is one term of a sum, not the side
+        price, way = m.group(1), m.group(2)
+        if (way == ">") != (fn == "highest"):
+            continue
+        never = (_JS_NEVER_ABOVE if fn == "highest" else _JS_NEVER_BELOW).get(source, set())
+        if price != source and price not in never:
+            continue
+        side = "high" if fn == "highest" else "low"
+        return (f"{said} compares this bar's {price} with bar.ta.{fn}('{source}', {length}), a window that "
+                f"INCLUDES this bar, so it is never {'above' if way == '>' else 'below'} it and the test never "
+                f"fires. A break of the {length}-bar {side} is tested against the {length} bars BEFORE this one: keep "
+                f"the window with bar.set('lvl', bar.ta.{fn}('{source}', {length})) and compare with "
+                f"bar.past('lvl', 1); draw any line of that level from bar.past('lvl', 1) too.")
+    return None
+
+
+#: ⭐⭐ (2026-12-03 regression re-check, T042) A FLAG READ AS A CONDITION THAT NOTHING EVER SETS. Three anchored VWAPs
+#: seeded each anchor with the bars up to and including its confirmation bar, then rolled every anchor forward on each
+#: bar "unless it was just added", a property only ever written ``= false`` and never made true (not in the object the
+#: anchor was made with, nowhere else): the guard never fired and the confirmation bar was counted twice. A write of a
+#: flag's value, a property written to a falsy literal and nothing else, and a ``let`` flag that is never reassigned.
+_JS_IDENT = r"[A-Za-z_$][\w$]*"
+_JS_FLAG_LITERAL = r"(?:true|false|null|undefined)"
+_JS_FALSY_WRITE = re.compile(r"\s*=(?![=>])\s*(?:false|null|undefined)\s*(?=[;,)\n}]|$)")
+_JS_ANY_WRITE = re.compile(r"\s*(?:=(?![=>])|\+\+|--|[-+*/%&|^]=|\?\?=|\|\|=|&&=|<<=|>>>?=|\*\*=)")
+_JS_OBJECT_PATH = (r"(?:" + _JS_IDENT + r"(?:\s*\[[^\[\]]*\])*\s*\.\s*)*" + _JS_IDENT + r"(?:\s*\[[^\[\]]*\])*\s*")
+_JS_LET_FLAG = re.compile(r"\blet\s+(" + _JS_IDENT + r")\s*(?:=\s*" + _JS_FLAG_LITERAL + r"\s*)?(?=[;\n])")
+
+
+def _in_a_condition(code: str, start: int, end: int) -> bool:
+    """Is the read at ``code[start:end]`` part of a test: ``!x``, an ``if`` / ``while`` head, ``x && ...``, ``x ? ...``?"""
+    head = max(code.rfind(";", 0, start), code.rfind("{", 0, start), code.rfind("}", 0, start)) + 1
+    before, after = code[head:start], code[end:]
+    core = re.sub(_JS_OBJECT_PATH + r"$", "", before)       # the object the property is read on (`a`, `st.anchors[i]`)
+    return bool(re.search(r"(?:!|&&|\|\|)\s*$", core) or re.search(r"\b(?:if|while)\s*\(", before)
+                or re.match(r"\s*(?:&&|\|\||\?(?![?.]))", after))
+
+
+def constant_flag_problem(source: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-03 regression re-check, T042) The repair hint for a flag a program TESTS but never sets: a property
+    (``a.justAdded``) read as a condition whose every write is ``false`` / ``null`` / ``undefined`` and that nothing
+    else names (no ``justAdded: true`` where the object is made, no ``['justAdded']``, no variable of that name), or a
+    ``let`` flag (``let seen = false``) read as a condition and never reassigned. Either test always comes out the same,
+    so the guard it is part of never does its job. None when there is none.
+
+    ⛔ A HINT, NEVER A REFUSAL (a constant flag can be meant): `js_turn` sends it back once while a call is left, and the
+    program as written ships when the repair breaks or declines, or on the last attempt."""
+    if not isinstance(source, str) or not source.strip():
+        return None
+    no_comments, code = _code_views(source)
+    for name in sorted(set(re.findall(r"(?<=\.)\s*(" + _JS_IDENT + r")\b", code))):
+        n = re.escape(name)
+        if re.search(r"(?<![\w$.])" + n + r"(?![\w$])", code) or re.search(r"""(['"`])""" + n + r"\1", no_comments):
+            continue                               # named some other way: it may be set there
+        if re.search(r"[\[{][^\[\]{};]*\.\s*" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) set by a destructuring assignment
+        reads, written, writes, falsy = [], set(), 0, 0
+        for m in re.finditer(r"\.\s*" + n + r"(?![\w$])", code):
+            obj = _object_of(code, m.start())
+            if _JS_ANY_WRITE.match(code, m.end()):
+                writes += 1
+                written.add(obj)
+                falsy += bool(_JS_FALSY_WRITE.match(code, m.end()))
+            else:
+                reads.append((m, obj))
+        if not writes or falsy != writes:
+            continue
+        # (review of #3838, 3) the test reads the flag on an object that is written (`st.isFirst = false` says nothing of
+        # `bar.isFirst`), and that object takes no computed key (`st[k] = true` may be the flag)
+        tested = next((m for m, obj in reads if obj in written and not _computed_key_write(code, obj)
+                       and _in_a_condition(code, m.start(), m.end())), None)
+        if tested is None:
+            continue
+        return (f"`.{name}` is tested as a condition but is only ever set to false / null (it is never made true "
+                f"anywhere, not even in the object it belongs to), so that test always comes out the same and the guard "
+                f"it is part of never does its job. If it marks a state (an item just added, a signal already fired), "
+                f"set it true where that state starts (e.g. `{name}: true` in the object as it is made) and false where "
+                f"it ends; if it is not needed, take it out and handle that case directly. If it is meant to stay "
+                f"constant, keep it and say so in a comment")
+    for m in _JS_LET_FLAG.finditer(code):
+        name = m.group(1)
+        n = re.escape(name)
+        if len(re.findall(r"\b(?:let|var|const|function)\s+" + n + r"(?![\w$])", code)) != 1 or _js_shadowed_param(name, code):
+            continue
+        uses = [u for u in re.finditer(r"(?<![\w$.])" + n + r"(?![\w$])", code) if u.start() != m.start(1)]
+        if any(_JS_ANY_WRITE.match(code, u.end()) or re.search(r"(?:\+\+|--)\s*$", code[:u.start()]) for u in uses):
+            continue                               # reassigned somewhere
+        if re.search(r"[\[{][^\[\]{};]*(?<![\w$.])" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) reassigned by a destructuring assignment
+        if not any(_in_a_condition(code, u.start(), u.end()) for u in uses):
+            continue
+        return (f"`{name}` is declared with let as a flag and tested as a condition, but it is never assigned again, so "
+                f"that test always comes out the same and the guard it is part of never does its job. Set it where the "
+                f"state it marks starts and ends (in bar.state when it must last from one bar to the next), or take it "
+                f"out; if it is meant to stay constant, make it a const")
+    return None
+
+
+def _object_of(code: str, dot: int) -> str:
+    """The object a property is read on or written to (the expression before the dot at ``dot``), spaces taken out."""
+    m = re.search(_JS_OBJECT_PATH + r"$", code[:dot])
+    return re.sub(r"\s+", "", m.group(0)) if m else ""
+
+
+def _computed_key_write(code: str, obj: str) -> bool:
+    """Does ``obj`` take a computed key anywhere (``obj[k] = ...``, ``Object.assign(obj, ...)``)? A key written as a whole
+    number (an array slot) is not one."""
+    flat = re.sub(r"\s+", "", code)
+    o = re.escape(obj)
+    return bool(re.search(r"(?<![\w$.\]])" + o + r"\[(?!\d+\])[^\[\]]*\](?:=(?![=>])|[-+*/%&|^]=|\?\?=|\|\|=|&&=)", flat)
+                or re.search(r"Object\.assign\(" + o + r"[,)]", flat))
+
+
+def _js_shadowed_param(name: str, code: str) -> bool:
+    """Is ``name`` an arrow's or a ``function``'s parameter anywhere in ``code``?"""
+    n = re.escape(name)
+    return bool(re.search(r"\([^()]*(?<![\w$.])" + n + r"(?![\w$])[^()]*\)\s*=>"
+                          r"|\bfunction\b[\w$\s]*\([^()]*(?<![\w$.])" + n + r"(?![\w$])"
+                          r"|(?<![\w$.])" + n + r"\s*=>", code))
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -181,6 +766,16 @@ def shape_problem(source: Any) -> Optional[str]:
         return "the program never calls indicator({...})"
     if re.search(r"\b(import\s|require\s*\(|fetch\s*\(|XMLHttpRequest|eval\s*\(|Function\s*\()", source):
         return "the program uses import, require, fetch, eval or Function, which the sandbox does not have"
+    no_comments, code = _code_views(source)
+    ahead = next((m for m in _PAST_AHEAD_RX.finditer(no_comments) if code[m.start():m.start() + 3] == "bar"), None)
+    if ahead:
+        # ⭐⭐ (2026-12-02 variety set, class 4) a count back below zero reads a LATER bar (`prelude.js` refuses it too)
+        return (f"{ahead.group(0)} counts {ahead.group(1)} bars AHEAD: bar.past(source, k) reads k bars BACK (1 is the "
+                f"bar before, never negative, no look-ahead); {ahead.group(1)} bars ago is bar.past(source, "
+                f"{ahead.group(1)})")
+    breakout = _breakout_problem(no_comments, code) or _past_value_problem(no_comments, code)
+    if breakout:
+        return breakout
     data = declared_data(source)
     unknown = [d for d in data if not dconv.script_data_read_known(d)]
     if unknown:
@@ -193,9 +788,7 @@ def shape_problem(source: Any) -> Optional[str]:
 
 
 def _request_text(message: str, chart: Any) -> str:
-    sym = chart.get("sym") if isinstance(chart, Mapping) else None
-    tf = chart.get("tf") if isinstance(chart, Mapping) else None
-    on = (f" The member's chart shows {sym}" + (f" on the {tf} timeframe." if tf else ".")) if sym else ""
+    on = dconv.chart_symbol_line(chart)          # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
@@ -222,19 +815,28 @@ def _request_text(message: str, chart: Any) -> str:
     # ⭐⭐ (2026-12-01) and the member's own journal series, read with bar.data on THEIR OWN chart (derived from their
     # catalog and its limits: `definition_conversation.own_data_turn_notes`)
     own_notes = dconv.own_data_turn_notes()
-    own = ", ".join(r["ticker"] for r in own_notes["own_data_reads"])
+    # ⭐⭐ (2026-12-02, hidden set H14) each with its unit, said plainly ("a count, not a price"), and that none of them
+    # holds the member's average cost or fill prices (`member_own_data.UNIT_WORDS` / `NO_PRICE_NOTE`)
+    from api.services import member_own_data
+    units = {r["ticker"]: r.get("unit") for r in member_own_data.door_reads()}
+    own = ", ".join(r["ticker"] + (f" ({member_own_data.UNIT_WORDS[units[r['ticker']]]})"
+                                   if units.get(r["ticker"]) in member_own_data.UNIT_WORDS else "")
+                    for r in own_notes["own_data_reads"])
     data += (f" The member's own journal series ({own}) may be read with bar.data, listed in data: they are "
-             f"{own_notes['own_data_limits']}")
+             f"{own_notes['own_data_limits']}. {own_notes['own_data_not_prices']}")
+    # ⭐⭐ (2026-12-03, frontier F046) and what UCT's data catalogue says of THIS request's data: data nobody holds, and
+    # data served on some charts only (pre-market bars), the facts the formula turn is given (`data_catalogue`)
+    data += data_catalogue.script_lane_facts(message)
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
-              prior: Optional[Mapping[str, Any]] = None) -> List[dict]:
+              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
-                                                    + _sc.edit_text(prior, "js"))}]
+                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -333,6 +935,15 @@ def ttm_quarter_problem(answer: Any) -> List[str]:
     return data_catalogue.ttm_quarter_claims([t for t in texts if isinstance(t, str)], declared_data(source))
 
 
+def own_units_problem(answer: Any) -> List[str]:
+    """⭐⭐ (2026-12-02, hidden set H14) Every place a program uses the member's own journal series as a price
+    (``own_data_units.js_problems``: the formula lane's rule, over the program read into its tree shape), or []."""
+    if not isinstance(answer, dict) or answer.get("disposition") != "script":
+        return []
+    source = answer.get("source") if isinstance(answer.get("source"), str) else ""
+    return own_data_units.js_problems(source, name=answer.get("name"), pane=declared_pane(source))
+
+
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
     if tool_use_id:
@@ -351,7 +962,8 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
-            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
+            kept: Optional[str] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
@@ -370,7 +982,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused, turns, prior)
+        messages = _messages(message, chart, refused, turns, prior, kept)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -382,6 +994,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             said = reply or "Here is the indicator. Your chart runs it now."
+            # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
+            # and the door says what it draws (a WORDING gate, soft)
+            said, cut = with_reply_fidelity(said, source)
+            if cut:
+                trace["js"]["reply_fidelity_soft"] = True
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
+                said = said or "Here is the indicator. Your chart runs it now."
             from api.services import script_conversation as _sc
             said = _sc.with_not_built(said, answer)
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
@@ -390,6 +1009,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
                 said = data_catalogue.with_ttm_quarter_line(said)
             said = with_pane_note(said, source)
+            said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
+            # (2026-12-04 sealed run; review of #3886, B3) a program RELATIVE to the benchmark, on the benchmark's own
+            # chart, draws flat here: said (`relative_symbols`)
+            bench = dconv.chart_is_benchmark_line(relative_symbols(source), chart)
+            if bench and bench not in said:
+                said = f"{said} {bench}".strip()
             said = _sc.with_kept_line(said, prior, source)
             trace["js"]["chars"] = len(source)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
@@ -452,12 +1077,25 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer,
                                         "[js:ttm-quarter] " + data_catalogue.ttm_quarter_repair(quarter))
                 continue
+            # ⭐⭐ (2026-12-02, hidden set H14) a member's own journal series is never a price (a UNIT gate: hard). The
+            # repair while a call is left; on the last call the program is refused, never shipped
+            as_price = own_units_problem(answer)
+            if as_price:
+                trace["js"]["own_data_not_a_price"] = True
+                if extra_state["attempts"] < MAX_CALLS:
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            f"[js:{own_data_units.GATE}] " + own_data_units.repair(as_price, "js"))
+                    continue
+                said = (own_data_units.UNREAD_MEMBER if own_data_units.unreadable_only(as_price)   # (N3) not a count
+                        else dconv.REFUSALS[own_data_units.GATE])
+                return ship(*fallback) if fallback is not None else _refused(own_data_units.GATE, said, **extra())
             declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
             source = answer.get("source") if isinstance(answer, dict) and not declined else None
             problem = shape_problem(source)
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
-            if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get("source"), source)):
+            if fallback is not None and (declined or problem is not None
+                                         or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
             if declined:
@@ -475,7 +1113,24 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["rewrite_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
+            # ⭐⭐ (2026-12-03 regression re-check, T042) a flag the program tests but never sets: a HINT, sent back once
+            # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
+            # ships it), and the last attempt ships whatever it holds
+            flag = constant_flag_problem(source) if problem is None and fallback is None else None
+            # (review of #3838, 3) only with room in the turn: never past the ceiling where the program would have shipped
+            if flag and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                fallback = (answer, reply, source)
+                trace["js"]["constant_flag"] = True
+                messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
+                continue
             if problem is None:
+                # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare
+                # is sent back while a call is left; the last attempt ships with the sentence cut (`ship`)
+                unfaithful = reply_fidelity_problems(reply, source)
+                if unfaithful and extra_state["attempts"] < MAX_CALLS:
+                    trace["js"]["reply_fidelity"] = True
+                    messages = _with_repair(messages, tool_use_id, answer, reply_fidelity_repair(unfaithful))
+                    continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
@@ -483,5 +1138,5 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             return ship(*fallback)
         return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
-        logger.exception("[converse:js] turn failed")
+        logger.exception("[converse:js] turn failed: %s", dc.crash_site())
         return _refused("internal:error", **extra())

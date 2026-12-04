@@ -23,6 +23,20 @@
         } catch (e) {}
       })();
     </script>
+    <!-- (2026-12-04, cold /charts load: a 342 ms long task right after DOMContentLoaded, first chart ~1.4 s) A BOOT PROFILER,
+         OFF unless this browser opted in (localStorage `uct.bootProfile.v1` = '1', set by hand in a console): it samples the
+         whole boot (JS Self-Profiling; the shell already sends Document-Policy: js-profiling) and keeps the long animation
+         frames, both on window for the reader (`__uctBootProfiler.stop()`, `__uctBootLoaf`). Nothing runs for anyone else. -->
+    <script id="uct-boot-profile">
+      (function () {
+        try {
+          if (localStorage.getItem('uct.bootProfile.v1') !== '1' || typeof Profiler !== 'function') return;
+          window.__uctBootProfiler = new Profiler({ sampleInterval: 1, maxBufferSize: 300000 });
+          var lf = window.__uctBootLoaf = [];
+          try { new PerformanceObserver(function (l) { var es = l.getEntries(); for (var i = 0; i < es.length; i++) lf.push(es[i]) }).observe({ type: 'long-animation-frame' }) } catch (e) {}
+        } catch (e) {}
+      })();
+    </script>
     <!-- (2026-11-26, Fred RS load time) THE OTHER-SYMBOL BARS WINDOWS this page's charts needed last time (SP:SPX for Fred RS),
          asked as the document parses, before any bundle loads: src/lib/bootSecondaryBars.js writes the record and holds the
          rules (the SAME page, a browser signed in last time, a record under SECONDARY_NEEDS_MAX_AGE_MS, at most

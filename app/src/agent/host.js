@@ -103,6 +103,8 @@ function gridEntries(chartApiById, grid) {
       snap: {
         ref: c.id, label: `${name} (${c.sym || 'empty'})`, position: pos || null,
         symbol: c.sym, tf: c.tf, cs: r?.cs || {}, stored: r?.stored ?? null,
+        // C2-094: a cell's popover is mounted with the cell's id (GridChartCell chartId={cell.id})
+        alertScope: c.id,
         linkedCount: 0, group: null,
         cell: { x: i % cols, y: Math.floor(i / cols), w: 1, h: 1 },
         ...(sel === c.id ? { selected: true } : {}),
@@ -146,6 +148,9 @@ export function buildChartSource({ chartApiById, getWidgets, selectedChart = nul
         snap: {
           ref: e.ref, label: `${name} (${e.r.symbol})`, position: pos || null,
           symbol: e.r.symbol, tf: e.r.tf, cs: e.r.cs, stored: e.r.stored,
+          // C2-094: the id this chart's Indicator Alerts popover is mounted with (ChartWidget's paneChartId: the widget id, or
+          // widget:tab on an added chart tab) — what a "this chart only" indicator alert is scoped to
+          alertScope: e.r.tabId ? `${e.r.chartId}:${e.r.tabId}` : e.r.chartId,
           // the chart's hand-placed watermark (opts.watermarkPos), which beats cs.watermark.x/y; null = centred
           watermarkPos: e.r.watermarkPos ?? null,
           // research-to-execution (AUDIT-2 L1): the SAVED provenance of a chart a model-isolated study made (the widget's own

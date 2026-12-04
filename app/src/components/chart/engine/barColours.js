@@ -94,6 +94,24 @@ export function wrapSeriesForBarColours(series, read) {
   return true
 }
 
+const NO_COLOURS = new Map()
+
+/**
+ * How two override maps differ, judged against `lastKey` (the newest bar's time key): 'none' (no key differs),
+ * 'last' (only `lastKey` differs) or 'many' (any other key differs). The same answer `changedBarKeys` gives, STOPPING
+ * at the first key that settles it.
+ * ⚡ (2026-12-04, owner's board profile) a full switch to another symbol changes almost every key: `changedBarKeys`
+ * built a Set of thousands of keys (~3 ms a press, 9% of the press) only to read its size and one membership.
+ */
+export function barColoursDelta(prev, next, lastKey) {
+  const a = prev || NO_COLOURS
+  const b = next || NO_COLOURS
+  let lastChanged = false
+  for (const [k, v] of a) if (b.get(k) !== v) { if (k !== lastKey) return 'many'; lastChanged = true }
+  for (const [k, v] of b) if (a.get(k) !== v) { if (k !== lastKey) return 'many'; lastChanged = true }
+  return lastChanged ? 'last' : 'none'
+}
+
 /**
  * Re-apply a changed override map to a wrapped series: an `update()` of the last
  * bar when that is all that changed (the live case), else one `setData` of the
@@ -104,10 +122,10 @@ export function reapplyBarColours(series, prev, next) {
   if (!series || !series.__uctBarColourWrap) return 'none'
   const raw = series.__uctBarRaw
   if (!Array.isArray(raw) || !raw.length) return 'none'
-  const changed = changedBarKeys(prev, next)
-  if (!changed.size) return 'none'
   const last = raw[raw.length - 1]
-  if (changed.size === 1 && last && changed.has(String(last.time))) {
+  const delta = barColoursDelta(prev, next, last ? String(last.time) : null)
+  if (delta === 'none') return 'none'
+  if (delta === 'last') {
     series.update(last)
     return 'update'
   }

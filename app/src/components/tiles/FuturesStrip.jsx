@@ -10,6 +10,7 @@ import styles from './FuturesStrip.module.css'
 import TickerPopup from '../TickerPopup'
 import useQuoteOfTheDay from '../../hooks/useQuoteOfTheDay'
 import SaveQuoteButton from '../quote/SaveQuoteButton'
+import CoinGeckoCredit from '../attribution/CoinGeckoCredit'
 
 // ─── UCT Quote of the Day ─────────────────────────────────────────────────────
 
@@ -149,7 +150,9 @@ function Sparkline({ sym, css }) {
 const CUSTOM_CHART = new Set(['VIX'])
 const TAB_TO_TF = { '5min': '5', '30min': '30', '1hr': '60', 'Daily': 'D', 'Weekly': 'W' }
 
-export function Cell({ sym, price, chg, css }) {
+// `source` is the server's name for where the price came from (only BTC carries one); the
+// CoinGecko credit renders when, and only when, it is CoinGecko (CoinGeckoCredit.jsx).
+export function Cell({ sym, price, chg, css, source }) {
   const tintClass = css === 'pos' ? styles.cellPos : css === 'neg' ? styles.cellNeg : ''
   const customChartFn = CUSTOM_CHART.has(sym)
     ? (tab) => `/api/chart/${sym}?tf=${TAB_TO_TF[tab]}`
@@ -166,6 +169,7 @@ export function Cell({ sym, price, chg, css }) {
           <div className={styles.sym}>{sym}</div>
           <div className={styles.price}>{price}</div>
           <div className={`${styles.chg} ${css === 'neg' ? styles.neg : styles.pos}`}>{chg}</div>
+          <CoinGeckoCredit source={source} />
         </div>
       </div>
     </TickerPopup>
@@ -212,7 +216,7 @@ export default function FuturesStrip({ data: propData, hideQuote = false, compac
             // BTC comes from futures bucket, everything else from etfs
             const d = sym === 'BTC' ? data.futures?.BTC : data.etfs?.[sym]
             if (!d) return null
-            return <Cell key={sym} sym={sym} price={d.price} chg={d.chg} css={d.css} />
+            return <Cell key={sym} sym={sym} price={d.price} chg={d.chg} css={d.css} source={d.source} />
           })}
         </div>
       </div>

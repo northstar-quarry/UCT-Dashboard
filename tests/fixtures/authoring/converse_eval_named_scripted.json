@@ -2197,16 +2197,22 @@
            "name": "volume"
           },
           {
-           "type": "call",
-           "name": "highest",
+           "type": "offset",
+           "value": 1,
            "args": [
             {
-             "type": "series",
-             "name": "volume"
-            },
-            {
-             "type": "num",
-             "value": 10
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "series",
+               "name": "volume"
+              },
+              {
+               "type": "num",
+               "value": 10
+              }
+             ]
             }
            ]
           }

@@ -67,7 +67,9 @@ import logging
 import math
 import os
 import re
+import sys
 import threading
+import traceback
 from datetime import datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -134,9 +136,12 @@ MAX_MODEL_CALLS: int = 2
 #: reason `tests/test_llm_timeout_census.py` exists. The shared client's 60 s
 #: stays; only the attempt COUNT moves.
 #:
-#: The trade: a transient 429/503 is no longer retried for free. It also is not
+#: The trade: the SDK no longer retries a transient 429/503 for free. It also is not
 #: BILLED (nothing generated), and a member's own retry is ledgered and
-#: cap-checked -- which an SDK retry is not.
+#: cap-checked -- which an SDK retry is not. ⭐⭐ (2026-12-03, T165) the Create
+#: Indicator door makes its own ONE retry, outside the SDK, of a call that failed
+#: before any token (`transport_retryable`: a 503 / 529, a connection never made),
+#: and only with room left in the turn; a timeout is never retried.
 MAX_HTTP_RETRIES: int = 0
 
 #: The per-user daily cap, ON TOP OF ``cost_guard``'s global one. The global cap
@@ -1883,6 +1888,32 @@ def model_failure_gate(exc: Optional[BaseException]) -> str:
     return "model:transport"
 
 
+#: ⭐⭐ (2026-12-03 regression re-check, T165) provider statuses that say "not now" before a single token is generated:
+#: unavailable, overloaded. (review of #3838, 7: never a 502, which a proxy can answer after the request reached the
+#: model)
+_RETRY_STATUSES = frozenset({503, 529})
+
+
+def transport_retryable(exc: Optional[BaseException]) -> bool:
+    """May a failed model call be made ONCE MORE at no cost? True when the provider answered 503 / 529 (an error
+    RESPONSE: nothing was generated and nothing is billed), or when the connection was never made (refused or reset
+    while connecting, or the connect phase timed out: the request was never sent).
+
+    ⛔ NEVER a read timeout or a connection dropped after the request was sent: the model may have generated every token
+    by then (`charge_unreported` bills it at its worst case), and a second try would spend that budget twice. Every other
+    status (a 500, a 400, an account refusal) is not retried either. Never raises."""
+    try:
+        import anthropic
+        import httpx
+        if isinstance(exc, anthropic.APIStatusError):
+            return int(getattr(exc, "status_code", 0) or 0) in _RETRY_STATUSES
+        if isinstance(exc, anthropic.APIConnectionError):     # (an APITimeoutError is one too: its cause decides)
+            return isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout))
+    except Exception:                               # noqa: BLE001
+        pass
+    return False
+
+
 #: WHY the provider refused the account, as a CLOSED set of words. The first whose pattern the provider's text
 #: matches is the class; a refusal by status alone is classed by the status.
 _ACCOUNT_REFUSAL_CLASSES: Tuple[Tuple[str, "re.Pattern"], ...] = (
@@ -3518,6 +3549,22 @@ def _repair_turns(messages: List[dict], msg: Any, tool_input: Optional[dict],
     return out
 
 
+def crash_site(exc: Optional[BaseException] = None) -> str:
+    """⭐⭐ (2026-12-03) WHERE A DOOR TURN RAISED, ON ONE LOG LINE: the exception's TYPE and its innermost frame
+    (``KeyError at door_shape_gates.py:85 in _bounds``), never its message, which can echo the member's words or the
+    model's answer. ⚰️ Prod splits a traceback into one log entry per line and interleaves them with other requests,
+    so the ERROR line of an internal:error carried no type and no frame; finding the exception meant fetching the
+    surrounding second of every line. Call it inside the ``except`` (no argument: the exception being handled)."""
+    exc = exc if exc is not None else sys.exc_info()[1]
+    if exc is None:
+        return "no exception"
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return type(exc).__name__
+    last = frames[-1]
+    return f"{type(exc).__name__} at {os.path.basename(last.filename)}:{last.lineno} in {last.name}"
+
+
 def _internal_error(stage: str, not_understood: Any,
                     understanding: Mapping[str, Any]) -> Dict[str, Any]:
     """⭐ P0 (2026-10-05) -- THE CONTROLLED ANSWER FOR A GENUINE BUG after the
@@ -3525,7 +3572,7 @@ def _internal_error(stage: str, not_understood: Any,
     HTTP 500 after the spend. ⛔ NOT SWALLOWED: the traceback is LOGGED at error
     level (call this only from inside an ``except``), and the gate names it as an
     internal fault, never as a refusal of the member's request."""
-    logger.exception("[concierge] unexpected failure at the %s stage", stage)
+    logger.exception("[concierge] unexpected failure at the %s stage: %s", stage, crash_site())
     return {"ok": False, "gate": "internal:error",
             "reason": REFUSALS["internal:error"],
             "not_understood": not_understood,

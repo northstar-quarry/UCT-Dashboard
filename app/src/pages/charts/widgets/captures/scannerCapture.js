@@ -16,11 +16,21 @@ export const GAINERS_PERIOD = {
 }
 
 /** Backend `as_of` (ISO, ET-clock offset) -> "1:26 PM" in market (ET) time. */
-export function fmtScanTime(iso) {
-  if (!iso) return ''
+// ⛔ (2026-12-04, the owner's board at the open: "Updated 1:59 PM ET" at 9:32 AM) the screener's live snapshot stamps
+// `as_of` in EPOCH SECONDS (1796394843.5), and `new Date(seconds)` reads milliseconds: 21 January 1970, 18:59 UTC, which
+// is 1:59 PM in New York whatever the real time. A number (or a numeric string) under 1e12 is seconds, else milliseconds;
+// anything else is parsed as a date string (ISO).
+export function fmtScanTime(v) {
+  if (v == null || v === '') return ''
+  let d
+  if (typeof v === 'number' || (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v))) {
+    const n = Number(v)
+    if (!Number.isFinite(n) || n <= 0) return ''
+    d = new Date(n < 1e12 ? n * 1000 : n)
+  } else d = new Date(v)
+  if (Number.isNaN(d.getTime())) return ''
   try {
-    return new Date(iso).toLocaleTimeString('en-US',
-      { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
+    return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
   } catch { return '' }
 }
 

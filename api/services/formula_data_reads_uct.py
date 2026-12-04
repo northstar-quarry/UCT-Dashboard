@@ -99,7 +99,7 @@ def unserved_now(ticker: Any) -> Optional[str]:
         # ⭐⭐ (lane D1) Bitcoin is served only while `CRYPTO_BARS_ENABLED` is on (the switch its chart reads)
         from api import crypto_bars
         if crypto_bars.is_pair(t[len(CRYPTO_PREFIX):]) and crypto_bars.mode() == "off":
-            return (f"{t} ({crypto_bars.PAIRS[t[len(CRYPTO_PREFIX):]]['name']}) is not switched on for members right "
+            return (f"{t} ({(crypto_bars.pair_info(t[len(CRYPTO_PREFIX):]) or {}).get('name')}) is not switched on for members right "
                     "now (UCT's Bitcoin chart is off), so nothing that reads it is computed")
         return None
     from api.services.market_indicators import registry as mi

@@ -243,17 +243,21 @@ beforeEach(() => {
   served = {}
   latency = 30
   priorDays = 0
+  caseSettings = null
   localStorage.clear()
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
   // the developing-slot reserve ON (it is a bucketed gate; R3 needs it, and every case is decided under one setting)
   try { localStorage.setItem('uct.intradayLoadAnchor.enabled', '1') } catch { /* */ }
 })
 
+// (R7) the member's chart settings for THIS case (Chart Settings > Right margin), or null: one stable object per case
+let caseSettings = null
 async function mount(tf, lock) {
   if (lock) localStorage.setItem(KEY, JSON.stringify(lock)); else localStorage.removeItem(KEY)
   serve()
   let api = null
-  const el = (t) => <StockChart sym="SYN" tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} onDateNavApi={(a) => { if (a) api = a }} />
+  const so = caseSettings
+  const el = (t) => <StockChart sym="SYN" tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} onDateNavApi={(a) => { if (a) api = a }} settingsOverride={so} onSettingsPersist={so ? () => {} : null} />
   const view = render(el(tf))
   await wait(500)
   return { view, el, api: () => api }
@@ -555,4 +559,44 @@ describe('R6 a mirror write ends the hidden chart\'s own settling guard (no jump
     expect(frameOf(hidden.api()), 'the mirrored frame moved on the next commit').toEqual(mirrored)
     cleanup()
   }, 20000)
+})
+
+// ─── (2026-12-03) R7 THE MEMBER'S OWN RIGHT MARGIN ─────────────────────────────────────────────────────────────
+// The owner's 30m chart has Right margin 4 (Chart Settings): every pin the chart makes lands the newest bar that many bars
+// from the axis (rightMargin.js pinNewestRange memberGapBars) in place of the width fraction. The prepared frame used the
+// fraction, so every pressed timeframe refused 'view-frame'. Mutation proof: tfPinFrameFor ignoring memberGapBars -> red.
+describe('R7 a member right margin: the prepared frame is the normal switch frame', () => {
+  for (const [A, B] of [['5', '15'], ['15', '5']]) {
+    for (const gap of [4, 0]) {
+      it(`${A} -> ${B} with Right margin ${gap}`, async () => {
+        caseSettings = { scaleTime: { rightMargin: gap } }
+        const L = LOCKS['tagged with the timeframe left'](A, B)
+        const c = await caseOf(A, B, L)
+        expect(c.normal.frontAtA.memberGapBars, 'the meta carries the margin').toBe(gap)
+        expect(c.normal.view.toRight, 'the switch pins the newest bar at the margin').toBeCloseTo(-gap, 2)
+        expectEqual(c)
+      }, 20000)
+    }
+  }
+})
+
+// ─── (2026-12-03) R8 FROM D / W INTO AN INTRADAY TIMEFRAME ──────────────────────────────────────────────────────
+// The owner's view-locked D chart refused every timeframe press ('view-dwm'). Into an intraday timeframe the switch's
+// frame is the pin of the front's visible width (no developing slot on the target; the D / W front's own slot only widens
+// that width, read from its frame): proved here bar for bar, with locks and series, under each lock. INTO D / W / M stays
+// refused (R3). Mutation proof: lockedFlipPair back to intraday-only -> every case refuses ('view-dwm') -> red.
+describe('R8 D / W -> an intraday timeframe under a view lock: the prepared frame is the normal switch frame', () => {
+  let flips = 0
+  for (const [A, B] of [['D', '60'], ['D', '15'], ['D', '5'], ['W', '60']]) {
+    for (const [name, mk] of Object.entries(LOCKS)) {
+      it(`${A} -> ${B}, the lock ${name}`, async () => {
+        priorDays = 20
+        const c = await caseOf(A, B, mk(A, B))
+        expect(c.normal.frontAtA.pinReserve, `the ${A} front holds its developing slot`).toBeGreaterThanOrEqual(0)
+        expectEqual(c)
+        if (c.flip.parity === 'ok') flips += 1
+      }, 20000)
+    }
+  }
+  it('CONTROL: most cases flip', () => { expect(flips).toBeGreaterThanOrEqual(12) })
 })
