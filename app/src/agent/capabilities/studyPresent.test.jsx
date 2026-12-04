@@ -9,7 +9,7 @@ import { render, screen, within, cleanup as cleanupRender } from '@testing-libra
 vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
 vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
 import { readData } from '../marketdata/client'
-import { answerStudy } from './study'
+import { answerStudy, symbolsStudied } from './study'
 import { presentOf, compactView, isView } from '../present'
 import AgentResult from '../AgentResult'
 
@@ -117,6 +117,13 @@ describe('study answers: research at the top, the full table under Details', () 
       const top = screen.getByTestId('agent-result-study')
       for (const s of want) expect(top.textContent).toContain(s)
     }
+  })
+
+  it('symbols studied are named whatever case the plan wrote them in (probe Q09)', () => {
+    const plan = { v: 1, nodes: [{ id: 'n1', op: 'read', in: { s: { ds: 'price.daily', key: { symbol: 'spy' }, field: 'close' } }, args: {} },
+      { id: 'n2', op: 'read_periods', args: { symbols: [' aaa ', 'BRK.B'] } }] }
+    expect(symbolsStudied(plan)).toEqual(['SPY', 'AAA', 'BRK.B'])
+    expect(symbolsStudied({ nodes: [{ in: { s: { key: { symbol: 'not a ticker!' } } } }] })).toEqual([])
   })
 
   it('an answer with no research block keeps the old shape (labels from the server, raw values when no cells)', async () => {
