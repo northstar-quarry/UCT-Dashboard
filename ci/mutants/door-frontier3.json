@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red. Local-rig round (same day): a cut answer is repaired as a cut (F022, F025), the rig rules reach their lanes (F052/F074/F049/F020, F116 formula only), a spread is never read as order flow (F044). A Pine decline of anything but a strategy hands the turn to the JavaScript lane (matrix A0272 / A0600).",
+  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red. Local-rig round (same day): a cut answer is repaired as a cut (F022, F025), the rig rules reach their lanes (F052/F074/F049/F020, F116 formula only), a spread is never read as order flow (F044). A Pine decline of anything but a strategy hands the turn to the JavaScript lane (matrix A0272 / A0600). A name the data catalogue holds is data, never an unknown indicator (matrix A0820).",
   "mutants": [
     {
       "id": "F3-1",
@@ -280,6 +280,15 @@
       "to": "                and True):\n            trace[\"pine_declined_to_js\"] = True\n",
       "rail": "python -m pytest tests/test_door_pine_decline_to_js.py -q -p no:cacheprovider -k \"test_CONTROL_no_room\"",
       "expectRed": "test_CONTROL_no_room"
+    },
+    {
+      "id": "F3-R9",
+      "mutant": "a catalogue name is read as an unknown indicator again (matrix A0820)",
+      "file": "api/services/definition_concierge.py",
+      "from": "            held = strict_lexicon is not None and _catalogue_holds(phrase)\n",
+      "to": "            held = False\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+      "expectRed": "test_THE_CASE"
     }
   ]
 }

@@ -2901,6 +2901,15 @@ def _foreign_words(words: List[Any], lexicon: Mapping[str, Any]) -> List[str]:
     return out
 
 
+def _catalogue_holds(phrase: str) -> bool:
+    """`data_catalogue.holds_name`, never raising (a catalogue that cannot load holds nothing)."""
+    try:
+        from api.services import data_catalogue
+        return data_catalogue.holds_name(phrase)
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return False
+
+
 def _named_phrases(prompt: str, already_found: List[dict],
                    strict_lexicon: Optional[Mapping[str, Any]] = None) -> List[dict]:
     """Runs of two-or-more proper-noun-shaped words `prompt` contains that no
@@ -2960,8 +2969,11 @@ def _named_phrases(prompt: str, already_found: List[dict],
                                and f["start"] <= w.start() and w.end() <= f["end"] for f in already_found)]
             # ⭐ 2026-11-21 -- A RUN MADE ONLY OF RELATION WORDS IS A RELATION, never a name (`strict_lexicon` only).
             only_relations = strict_lexicon is not None and _only_relation_words(words[first:j], strict_lexicon)
+            # ⭐⭐ (2026-12-04, matrix A0820) A NAME THE DATA CATALOGUE HOLDS IS DATA (`strict_lexicon` only): "Small
+            # Speculators" in "Aluminum COT · Small Speculators" names a series UCT serves, never an unknown indicator
+            held = strict_lexicon is not None and _catalogue_holds(phrase)
             if (not overlaps or (strict_lexicon is not None and j - first <= NAME_MAX_WORDS
-                                 and _foreign_words(rest, strict_lexicon))) and not only_relations:
+                                 and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
                 out.append({"kind": NAMED_ENTRY, "key": phrase, "section": None,
                             "start": start, "end": end, "matched_as": phrase})
             i = j

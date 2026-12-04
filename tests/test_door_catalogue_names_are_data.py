@@ -1,0 +1,60 @@
+"""A NAME THE DATA CATALOGUE HOLDS IS DATA, NEVER AN UNKNOWN INDICATOR (2026-12-04, capability matrix Set A, local
+subscription rig, item A0820).
+
+"colour the background blue when Aluminum COT · Small Speculators is above its 10-bar average" was built correctly by
+the model and then refused by the backstop: the chart door's unknown-name rule (`definition_concierge._named_phrases`,
+strict names) read "Small Speculators" (Title Case) as an indicator nobody here knows, though it is the catalogue's own
+name for a series UCT serves (`COT:AL:SMALL`).
+
+Held here:
+  * `data_catalogue.holds_name` is true for a phrase that is whole words of a read's own name, from the catalogue
+    itself (no typed list), and false for a real unknown indicator name;
+  * the chart door's planner never marks a catalogue-held name as not understood;
+  * CONTROLS: a Title-Case name nobody knows ("Moon Phase Index") is still refused by name; withheld well-known names
+    ("Schaff Trend Cycle", "Klinger Volume Oscillator") are not catalogue holds; a part of a word is never a hold.
+
+No model calls.
+"""
+from __future__ import annotations
+
+import pytest
+
+from api.services import data_catalogue as cat
+from api.services import definition_conversation as conv_mod
+
+HELD = ["Small Speculators", "Aluminum COT", "McClellan Oscillator", "Gold COT", "Commercials"]
+NOT_HELD = ["Schaff Trend Cycle", "Klinger Volume Oscillator", "Spec", "Moon Phase Index"]
+
+
+@pytest.mark.parametrize("phrase", HELD)
+def test_THE_CATALOGUE_holds_its_own_names(phrase):
+    assert cat.holds_name(phrase), phrase
+
+
+@pytest.mark.parametrize("phrase", NOT_HELD)
+def test_CONTROL_a_name_nobody_holds_is_not_held(phrase):
+    assert not cat.holds_name(phrase), phrase
+
+
+def test_THE_SOURCE_every_held_name_is_read_from_the_catalogue():
+    names = cat._read_names()
+    assert len(names) == len(cat.reads()) and any("small speculators" in n for n in names)
+
+
+def _not_understood(request):
+    u = conv_mod.dc.plan(request, conv_mod.dc.INDICATOR_KIND, lexicon=conv_mod.CHART_LEXICON, strict_names=True,
+                         name_refusal=conv_mod.UNKNOWN_NAME_REASON)
+    return [n.get("phrase") for n in u["not_understood"]]
+
+
+def test_THE_CASE_the_planner_never_refuses_a_catalogue_name():
+    got = _not_understood("colour the background blue when Aluminum COT · Small Speculators is above its "
+                          "10-bar average")
+    assert not any("Speculators" in (p or "") or "Aluminum" in (p or "") for p in got), got
+
+
+def test_CONTROL_the_planner_still_refuses_a_name_nobody_holds():
+    # (a WITHHELD well-known name such as "Schaff Trend Cycle" is built with the name withheld, ruling 2026-11-18,
+    # so the planner never refuses it either way; a name nobody knows at all is the control)
+    got = _not_understood("add the Moon Phase Index with a 10-bar average")
+    assert any("Moon Phase Index" in (p or "") for p in got), got

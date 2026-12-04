@@ -22,6 +22,7 @@ railed): never a second list of what UCT holds.
 """
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -223,6 +224,25 @@ def reads() -> Dict[str, Mapping[str, Any]]:
     """The formula vocabulary, read once by its owner."""
     from api.services import definition_conversation as dc
     return dc.formula_data_reads()
+
+
+@functools.lru_cache(maxsize=1)
+def _read_names() -> Tuple[str, ...]:
+    """Every read's own name (its words up to the first bracket), lower case, read once."""
+    return tuple(str(r.get("words") or "").split(" (")[0].strip().lower() for r in reads().values())
+
+
+def holds_name(phrase: Any) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` (whole words) part of a read's own name? "colour
+    the background blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build
+    landed: "Small Speculators" is Title Case, so the chart door's unknown-name rule read it as an indicator nobody here
+    knows (`definition_concierge._named_phrases`), though it is the catalogue's own name for a series UCT serves. A name
+    the catalogue holds is data, never an unknown indicator."""
+    p = re.sub(r"\s+", " ", str(phrase or "")).strip().lower()
+    if len(p) < 3:
+        return False
+    rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+    return any(rx.search(name) for name in _read_names())
 
 
 def short_words(words: Any) -> str:
