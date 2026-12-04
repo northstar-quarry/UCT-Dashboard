@@ -427,6 +427,14 @@ def test_warm_up_periods_are_previous_periods_only_never_events():
     assert [r["period_end"] for r in res.table.rows] == ["2025-03-31"] and res.counts["no_prior"] == 0
 
 
+def test_a_period_whose_condition_is_unknown_is_never_an_event():
+    t = _ptable([_r("2024-06-30", "2024-08-02", None), _r("2024-09-30", "2024-11-01", 1.0),
+                 _r("2024-12-31", "2025-02-14", None)])
+    for args in ({"when": {"s": "g", "op": "lt", "v": 0}}, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True}):
+        res = _pe(t, args)
+        assert res.table.rows == [] and res.counts["unknown"] == 2, args
+
+
 def test_turned_with_a_previous_period_of_unknown_filing_day_is_never_dated():
     t = _ptable([_r("2024-06-30", None, 1.0), _r("2024-09-30", "2024-11-01", -1.0)])
     res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True})
