@@ -10,7 +10,7 @@
 // nor) and symbolsNearExclusion (the backstop: asked, never guessed). WHICH args carry a symbol comes from the manifest (below).
 // Member-facing only: the "Left out …" line and the ask are pushed to the member; the model-bound records never name the symbol.
 import { getCapability, SYMBOLS } from './capabilities'
-import { symbolsSetAside, symbolsNearExclusion } from './chartRail'
+import { symbolsSetAside, symbolsNearExclusion, exclusionObjects, symbolToken } from './chartRail'
 
 const up = (s) => String(s || '').trim().toUpperCase()
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -52,6 +52,14 @@ export function writtenSymbols(ops) {
   return out
 }
 
+// ⛔ BACKSTOP, whatever the reader made of the words: a symbol the plan writes, named ANYWHERE in an exclusion's clause ("except the
+// big old ZQF chart") and not set aside, is ASKED — never written silently. The clause ends at the sentence or at a comma / colon / dash
+// that starts a new clause ("neither ZQD nor ZQF, chart NOR and ZQA"); a comma before another symbol or and / or / nor continues it,
+// for a symbol typed in CAPITALS ("except the ZQF chart, and the big old ZQG one" — never "except zqf, and put zqd first").
+const CLAUSE_END = /[,;:–—](?!\s*(?:(?:and|or|nor)\b|\$?[A-Z][A-Z0-9]*\b))/
+const namedInExclusion = (t, plan) => exclusionObjects(t, plan).flatMap(o => o.split(CLAUSE_END)[0].split(/[,;:–—]/).flatMap((seg, i) =>
+  [...seg.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].filter(w => !i || w[0] === up(w[0])).map(w => symbolToken(w[0].replace(/\.$/, ''), plan))))
+
 /**
  * The plan with every symbol the words set aside taken out. `words`: the words the gate reads (a string or the turn's / a card's
  * list). → { ops, dropped: [symbols left out], unread: [symbols this plan writes that are named after a negation the reading can't
@@ -67,7 +75,8 @@ export function excludedSymbolPlan(ops, words, plan = null) {
   const asideNow = new Set(said.flatMap(t => [...symbolsSetAside(t, plan || written)]))
   const near = new Set(said.flatMap(t => [...symbolsNearExclusion(t, plan || written)]))
   const aside = (S) => asideNow.has(S)
-  const unread = written.filter(S => near.has(S) && !aside(S))
+  const inside = new Set(said.flatMap(t => namedInExclusion(t, plan || written)))
+  const unread = written.filter(S => (near.has(S) || inside.has(S)) && !aside(S))
   if (unread.length) return { ...res, unread }
   const dropped = []
   const out = []

@@ -240,10 +240,10 @@ describe('symbolsSetAside: the chart-named class, generated (determiner × form 
     expect(NAMED.filter(t => aside(t).includes('ZQF'))).toEqual([])
   })
   it('"<noun> for" names a chart only at the head of the object: later in it, the list before it is read as usual', () => {
-    for (const t of ['chart ZQD and ZQG but not zqg, keep the chart for ZQD', 'chart ZQD and ZQG except zqg and the one for ZQD']) {
-      const s = symbolsSetAside(t, ['ZQD', 'ZQG'])
-      expect(s.has('ZQG') && !s.has('ZQD'), `${t}: ${[...s]}`).toBe(true)
-    }
+    const t = 'chart ZQD and ZQG but not zqg, keep the chart for ZQD', s = symbolsSetAside(t, ['ZQD', 'ZQG'])
+    expect(s.has('ZQG') && !s.has('ZQD'), `${t}: ${[...s]}`).toBe(true)
+    // (since AUDIT-2's chain rule on ffe47bee62, "zqg and the one for ZQD" chains a chart named by ZQD onto the list: both set aside)
+    expect([...symbolsSetAside('chart ZQD and ZQG except zqg and the one for ZQD', ['ZQD', 'ZQG'])].sort()).toEqual(['ZQD', 'ZQG'])
   })
 })
 
@@ -284,6 +284,14 @@ describe('symbolsSetAside: a chain of charts named by symbol sets each aside', (
     const bad = CHAINS.filter(t => { const s = symbolsSetAside(t, ['ZQD', 'ZQF', 'ZQG']); return !s.has('ZQF') || !s.has('ZQG') || s.has('ZQD') })
     expect(bad).toEqual([])
   })
+  it('a capitalised determiner is still a determiner: "except The ZQF chart", "but not THE ZQF one" set ZQF aside', () => {
+    for (const t of ['chart ZQD and ZQF except The ZQF chart', 'CHART ZQD AND ZQF BUT NOT THE ZQF ONE']) expect([...symbolsSetAside(t, ['ZQD', 'ZQF'])], t).toEqual(['ZQF'])
+  })
+  it('a chain continues only with another chart named by symbol: "the ZQF chart and zqd" asks about ZQD, never guesses', () => {
+    const t = 'chart ZQD and ZQF except the ZQF chart and zqd'
+    expect([...symbolsSetAside(t, ['ZQD', 'ZQF'])]).toEqual(['ZQF'])
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t]).unread).toEqual(['ZQD'])
+  })
   it('the chains on a plan that writes neither, and without a plan: nothing set aside, no question', () => {
     const bad = CHAINS.filter(t => { const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQA']), [t]); return sx.unread.length || sx.dropped.length || aside(t).some(s => /^ZQ[FG]$/.test(s)) })
     expect(bad).toEqual([])
@@ -305,6 +313,11 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     for (const t of ['neither ZQD nor ZQF, chart NOR and ZQA', 'chart ZQD and ZQG but not zqg, keep the chart for ZQD']) {
       expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), [t]).unread, t).toEqual([])
     }
+  })
+  it('a comma followed by and / or / nor continues the clause for a symbol typed in capitals', () => {
+    const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart, and the big old ZQG one'])
+    expect(sx.unread).toEqual(['ZQG'])
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart zqa and zqd except zqf, and put zqd first']).unread).toEqual([])
   })
   it('the resolved-reference gate asks too', () => {
     const sx = excludedFromResolved(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the big old ZQF chart'], () => true)

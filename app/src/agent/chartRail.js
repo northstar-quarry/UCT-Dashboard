@@ -1202,19 +1202,29 @@ const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
 //  for #988's reader to keep. Without a plan, or for a symbol the plan does not write, it sets nothing aside)
 const SYM_DET = /^(?:the|an?|my|your|our|this|that|these|those)\s+/i
 const SYM_FOR = new RegExp(String.raw`^${SYM_NOUNS}\s+(?:for|of|with)\s+`, 'i')
-const symChartList = (t) => { const f = SYM_FOR.exec(t)?.[0] || '', r = t.slice(f.length), m = SYM_LIST.exec(r); return m && (f || SYM_CHART.test(r.slice(m[0].length))) ? m : null }
-function symParts(o, own) {
-  const res = { items: [], ask: [] }, byChart = symChartList(o.replace(SYM_DET, '')) || symChartList(o), m = byChart || SYM_LIST.exec(o)
+const symChartList = (t) => { const f = SYM_FOR.exec(t)?.[0] || '', r = t.slice(f.length), m = SYM_LIST.exec(r); return m && (f || SYM_CHART.test(r.slice(m[0].length))) ? Object.assign(m, { rest: r.slice(m[0].length) }) : null }
+// (the determiner slot is OPEN: any one lowercase word before the chart-named symbol is a modifier — "except his ZQF chart", "their";
+//  and charts named by symbol CHAIN — "the chart for ZQF and the one for ZQG", "the ZQF chart, the ZQG one": each is read the same way)
+const SYM_CHAIN = new RegExp(String.raw`^(?:['’]s)?(?:\s+${SYM_NOUNS}\b)?\s*(?:,\s*(?:(?:and|or|nor)\s+)?|(?:and|or|nor)\s+)(.+)`, 'i')
+function symParts(o, own, chained) {
+  const res = { items: [], ask: [] }, byChart = symChartList(o.replace(/^[a-z][a-z'’]*\s+/, '')) || symChartList(o.replace(SYM_DET, '')) || symChartList(o)
+  const m = byChart || (!chained && SYM_LIST.exec(o))
   if (!m) return res
-  for (const [, sep, item] of m[0].matchAll(SYM_PART)) {
-    const S = symToken(item, own)
-    if (!S) break
-    const w = /\b(?:and|or|nor)\b/i.exec(sep || '')?.[0]
+  let rest = ''
+  for (const p of m[0].matchAll(SYM_PART)) {
+    const S = symToken(p[2], own)
+    if (!S) { rest = m[0].slice(p.index); break }
+    const w = /\b(?:and|or|nor)\b/i.exec(p[1] || '')?.[0]
     if (w && own?.has(w)) res.ask.push(w)                    // (`own` is upper case: a lowercase "or" is never the plan's OR)
     if (!byChart || own?.has(S)) res.items.push(S)
   }
+  const next = byChart && SYM_CHAIN.exec(rest + byChart.rest)
+  if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask) }
   return res
 }
+// (the gate's BACKSTOP reads the exclusion objects itself, word by word — symbolExclusion.js)
+export const exclusionObjects = (words, plan) => symObjects(words, ownOf(plan))
+export const symbolToken = (raw, plan) => symToken(raw, ownOf(plan))
 /** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
 export function symbolsSetAside(words, plan) {
   const own = ownOf(plan)

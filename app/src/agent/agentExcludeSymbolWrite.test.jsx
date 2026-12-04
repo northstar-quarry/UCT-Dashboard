@@ -268,8 +268,10 @@ describe('a symbol the words set aside is never written — through the panel', 
       const reply = await m.say("I'll take anything but let's start with ZQD")
       // never a silent drop: either ZQD lands, or the member is asked / told
       if (!written(m, 'ZQD')) expect(reply, p.transcript()).toMatch(/Left out ZQD|couldn['’]?t tell/)
-      expect(reply, p.transcript()).not.toContain('Left out ZQD')                         // (today: not read as an exclusion at all)
-      expect(written(m, 'ZQD'), p.transcript()).toBe(true)
+      expect(reply, p.transcript()).not.toContain('Left out ZQD')                         // (not read as a symbol set aside)
+      // (since AUDIT-2's gate BACKSTOP on ffe47bee62: ZQD is named inside the "anything but" clause and not set aside — ASKED, not written)
+      expect(reply, p.transcript()).toMatch(/couldn['’]?t tell/)
+      expect(written(m, 'ZQD'), p.transcript()).toBe(false)
     }, 60000)
 
     it('Q: an ANSWERED question carries the exclusion — "chart ZQC, ZQD and ZQE but not ZQD", "Which timeframe?", "daily" → ZQD never written', async () => {
