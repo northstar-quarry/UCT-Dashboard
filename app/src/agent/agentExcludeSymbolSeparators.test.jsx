@@ -5,6 +5,7 @@
 //   B   "neither ZQD nor ZQF, chart NOR and ZQA" (+ B2, B3 orders): NOR and ZQA charted, no question (NOR was read as the cue "nor")
 //   C   "chart THE, not the AMD one": THE charted, no "Left out" ("the" was the list's first item)
 //   P   the reviewer's pin: "chart NOR, nor ZQF" with a plan writing NOR and ZQF — NOR charted, ZQF left out (a lowercase nor is a cue)
+//   S   AUDIT-2: A / AN / OR typed in capitals and written by the plan are set aside (S1-S6) or asked about in separator position (S7)
 //   K   controls: "chart ZQA and ZQD but not ZQD" drops ZQD with the true line; "except maybe ZQD" asks; ALL-CAPS "NOT ZQD" sets it aside
 // Each × disposition (apply / propose) × ledger mode (off / shadow / on; shadow only under the census' UCT_TEST_LEDGER).
 // Evidence: LOCAL / SIMULATED (jsdom, scripted plans, no model call).
@@ -19,7 +20,7 @@ import { _resetLedger } from './ledger/ledger'
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
 
-const TICKERS = ['ZQA', 'ZQC', 'ZQD', 'ZQF', 'ZQG', 'OR', 'NOR', 'THE']
+const TICKERS = ['ZQA', 'ZQC', 'ZQD', 'ZQF', 'ZQG', 'OR', 'NOR', 'THE', 'A', 'AN']
 const MODES = process.env.UCT_TEST_LEDGER ? ['shadow'] : ['off', 'shadow', 'on']
 const chart = (id, x) => ({ id, x, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } })
 const wsRef = (b) => b.context.workspace?.[0]?.ref || 'workspace'
@@ -41,6 +42,15 @@ const CASES = [
   { k: 'K1', say: 'chart ZQA and ZQD but not ZQD', plan: ['ZQA', 'ZQD'], charted: ['ZQA'], out: ['ZQD'], line: 'Left out ZQD, as you asked.' },
   { k: 'K2', say: 'chart ZQA except maybe ZQD', plan: ['ZQA', 'ZQD'], charted: [], out: ['ZQA', 'ZQD'], ask: true },
   { k: 'K3', say: 'CHART ZQA AND ZQC, NOT ZQD', plan: ['ZQA', 'ZQC', 'ZQD'], charted: ['ZQA', 'ZQC'], out: ['ZQD'], line: 'Left out ZQD, as you asked.' },
+  // AUDIT-2 NO-GO on 6c919bd0c1: a real ticker that spells a stop word, typed in capitals and written by the plan, is set aside (list
+  // position) or ASKED about (separator position) — never charted silently
+  { k: 'S1', say: 'chart ZQD and A but not A', plan: ['ZQD', 'A'], charted: ['ZQD'], out: ['A'], line: 'Left out A, as you asked.' },
+  { k: 'S2', say: 'chart ZQD and AN, but not AN', plan: ['ZQD', 'AN'], charted: ['ZQD'], out: ['AN'], line: 'Left out AN, as you asked.' },
+  { k: 'S3', say: 'chart ZQD and OR but not OR', plan: ['ZQD', 'OR'], charted: ['ZQD'], out: ['OR'], line: 'Left out OR, as you asked.' },
+  { k: 'S4', say: 'chart my list except A', plan: ['ZQA', 'A'], charted: ['ZQA'], out: ['A'], line: 'Left out A, as you asked.' },
+  { k: 'S5', say: 'everything except AN', plan: ['ZQA', 'AN'], charted: ['ZQA'], out: ['AN'], line: 'Left out AN, as you asked.' },
+  { k: 'S6', say: 'not OR', plan: ['ZQA', 'OR'], charted: ['ZQA'], out: ['OR'], line: 'Left out OR, as you asked.' },
+  { k: 'S7', say: 'chart OR and ZQD but not ZQF OR ZQG', plan: ['OR', 'ZQD'], charted: [], out: ['OR', 'ZQD'], ask: true },
 ]
 
 let p
