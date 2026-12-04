@@ -177,8 +177,8 @@ describe('the set noun decides which exclusions remove a chart', () => {
 
 // ── EVERY BOARD (2026-12-04, the set-noun follow-up to #3706; the pin "2+ chart boards: PRESENT needless ask" flipped on purpose).
 // An exclusion over a set that is NOT charts ("…every timeframe except the daily") excludes no chart on a board of ANY size, so the
-// daily chart is never set aside by it and nothing asks needlessly. The same reader as #3706 (gateExcludedCharts /
-// withoutNonChartSetCues: the set noun before the cue), now on every board; no new word list.
+// daily chart is never set aside by it and nothing asks needlessly. The same reader as #3706 (withoutNonChartSetCues: the set noun
+// before the cue), now at the entry of excludedCharts and spatialConstraints on every board; no new word list.
 const BOARDS = {
   one: [['NVDA', 'D']],
   two: [['NVDA', 'D'], ['SPY', 'W']],

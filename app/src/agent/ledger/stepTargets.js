@@ -17,7 +17,7 @@
 
 import { chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, chartRefOf, tfOfWord } from '../deixis'
 import { getCapability, getTargetKind } from '../capabilities'
-import { gateExcludedCharts } from '../spatialCheck'
+import { excludedCharts } from '../spatialCheck'
 import { CLAUSE_SEP } from '../compound'
 import { STARTS_REQUEST, INDICATOR } from '../nlm1/followups'
 import { tickersIn } from '../multiChart'
@@ -109,7 +109,7 @@ export function groundSpan(span, ctx = {}) {
     if (sel && !CHART_WORD.test(text) && !wordsNameASet(text)) return [ref('chart', sel, 'click')]
     if (anaphor && ctx.subject && live.some(c => c.ref === ctx.subject)) return [ref('chart', ctx.subject, 'pronoun', { antecedent: { memory: 'subject' } })]
     if (wordsNameASet(text)) {
-      const ex = (() => { try { return gateExcludedCharts(message, live, sel, { subject: ctx.subject || null }) } catch { return new Set() } })()
+      const ex = (() => { try { return excludedCharts(message, live, sel, { subject: ctx.subject || null }) } catch { return new Set() } })()
       const members = live.map(c => c.ref).filter(r => !ex.has(r))
       const excluded = [...ex].filter(x => typeof x === 'string')
       // (AUDIT-1, 12-02) a set that excludes EVERY live chart ("all charts except NVDA", NVDA the only chart) grounds to NO chart —
