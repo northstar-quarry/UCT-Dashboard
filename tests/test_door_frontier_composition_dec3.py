@@ -10,7 +10,7 @@ repository is public); no paid calls: the door tests use the scripted stub model
   F. An event in two steps ("over 27, then back under 26.5") is held as an event by `check_event_words`; two levels
      the same way are tiers of a state; the instructions say which way a cross in a zone goes.
   J. Every listed condition is built, and a candle-shape test that measures parts of the bar holds a flat bar out.
-  K. An edit that turns an output from a state into an event (or back) under a visible two-colour reader: the door
+  K. An edit that turns an output from a state into an event under a visible two-colour reader: the door
      says which readers were left as they were (`definition_composition.consumer_lines`); the instructions say to
      settle each reader.
   I. A named formula that follows one form of several hands the assistant that form, never for a member's variant.
@@ -100,9 +100,39 @@ def test_E_an_indicators_period_keeps_its_number_on_this_charts_bars(words, char
     assert f"keep {row['days']} as its length" in row["say"] and "offer the daily chart" in row["say"]
 
 
+#: (re-review of #3848, R1) each was read as a WINDOW and converted (an RSI of 3): a period word ANYWHERE in the
+#: clause makes the length a period, and "," ")" "and" or the end of the words are no evidence of a window
+PERIOD_ANYWHERE = [
+    ("rsi over 14 days", [14]), ("stochastic of 14 days", [14]), ("ATR over the last 20 days", [20]),
+    ("ATR (14 day)", [14]), ("a 14 day and 28 day RSI", [14, 28]), ("a 10 day and 20 day ATR", [10, 20]),
+    ("the 14 day, applied to RSI", [14]), ("a 20 day average true range", [20]),
+]
+
+
+@pytest.mark.parametrize("words, days", PERIOD_ANYWHERE)
+def test_E_R1_a_period_word_anywhere_in_the_clause_makes_the_length_a_period(words, days):
+    got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
+    assert [(r["days"], r["kind"]) for r in got] == [(n, "period") for n in days]
+    assert all("bars" not in r for r in got)
+
+
+@pytest.mark.parametrize("words, bars", [
+    ("a 20 day high", 4), ("the 50 day average volume", 10), ("20 day average volume", 4),
+    ("50 day sma of the rsi", 10),                      # the window's own word comes first: the RSI is its source
+    ("50 day volume average", 10), ("20 day volume sma", 4), ("the 200 day line", 40),
+])
+def test_E_R1_a_window_word_directly_after_the_length_is_the_evidence_of_a_window(words, bars):
+    row, = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
+    assert row["kind"] == "window" and row["bars"] == bars
+
+
 def test_E_a_period_and_a_window_in_one_request_are_each_read_for_what_they_are():
-    got = comp.day_lengths_above_a_day("the 14 day rsi and a 50 day sma", WEEKLY)["day_lengths_above_a_day"]
-    assert [(r["days"], r["kind"], r.get("bars")) for r in got] == [(14, "period", None), (50, "window", 10)]
+    for words in ("the 14 day rsi and a 50 day sma", "200 day sma and 14 day rsi"):
+        got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
+        kinds = {(r["days"], r["kind"], r.get("bars")) for r in got}
+        assert (14, "period", None) in kinds and len(got) == 2, words
+    assert {(r["days"], r["kind"]) for r in comp.day_lengths_above_a_day(
+        "200 day sma and 14 day rsi", WEEKLY)["day_lengths_above_a_day"]} == {(200, "window"), (14, "period")}
 
 
 @pytest.mark.parametrize("words, chart", [
@@ -115,7 +145,8 @@ def test_E_a_period_and_a_window_in_one_request_are_each_read_for_what_they_are(
     ("up 3 days in a row", WEEKLY),                        # a count of bars, not a window
     ("mark 4 days straight of gains", MONTHLY),            # a count
     ("a 20 day thing I made up", WEEKLY),                  # no window or period word: nothing guessed
-])
+    ("the 200 day on my weekly", WEEKLY),                  # no window word after it: the instructions decide
+    ("add an RSI. Then the 200 day on my weekly", WEEKLY),  # a period word in ANOTHER clause makes no period])
 def test_E_CONTROL_nothing_is_handed_where_no_window_or_period_in_days_meets_a_weekly_or_monthly_chart(words, chart):
     assert comp.day_lengths_above_a_day(words, chart) == {}
 
@@ -209,6 +240,19 @@ def test_F_CONTROL_words_that_ask_for_a_state_hold_nothing(words):
     assert refused_by(dc.check_event_words, bulge_patch(WINDOW_STATE, label="Zone"), words) is None
 
 
+MACD = call("macd", CLOSE, N(12), N(26))
+MACD_ABOVE_SIGNAL = op(">", MACD, call("ema", MACD, N(9)))
+
+
+def test_F_R2_an_earlier_event_keeps_its_own_clause_before_a_then_that_is_no_two_step_level():
+    # (re-review of #3848, R2) ", then" stays joined only before "then (back) below/above <level>"; here the joined
+    # clause would carry "while" and hide the cross the member asked to mark
+    words = "mark when MACD crosses its signal, then color the bars green while above zero"
+    assert dc.event_clauses(words) == ["mark when MACD crosses its signal"]
+    got = refused_by(dc.check_event_words, bulge_patch(MACD_ABOVE_SIGNAL, label="MACD cross"), words)
+    assert got is not None and got.gate == EVENT_GATE
+
+
 def test_F_the_instructions_say_a_cross_in_a_zone_is_its_usual_direction_and_an_event_in_two_steps(conv):
     prompt = conv.system_prompt()
     assert comp.EVENT_SHAPES_RULE in prompt
@@ -274,11 +318,18 @@ def test_K_THE_FINDING_a_helper_made_an_event_names_every_visible_two_colour_rea
     assert comp.consumer_lines(retree(), consumer_view()) == [TO_EVENT]
 
 
-def test_K_an_event_made_a_state_is_said_the_other_way():
-    lines = comp.consumer_lines(retree(STATE), consumer_view(bull=EVENT, paint_own=True, rule_when=True,
-                                                              fill_when=False))
-    assert lines == ['"Bull" is now a state (true on runs of bars, not single bars); the colour of EMA 21 was left as '
-                     'it was, so a first colour there now covers every bar it holds.']
+def test_K_a_line_coloured_by_it_is_a_reader_too():
+    lines = comp.consumer_lines(retree(), consumer_view(paint_own=True, rule_when=True, fill_when=False))
+    assert lines == ['"Bull" is now an event (true on single bars, not runs); the colour of EMA 21 was left as it was, '
+                     'so a second colour there now covers nearly every bar.']
+
+
+def test_K_N5_a_rule_that_reads_a_setting_is_judged_at_the_settings_default():
+    # (re-review of #3848, N5) the view's settings at their defaults, as check_event_words reads them: without them the
+    # probe cannot read the old rule and the flip goes unsaid
+    v = consumer_view(bull=op(">", CLOSE, call("ema", CLOSE, S("len"))))
+    v["definition"]["memberInputs"] = [{"key": "len", "type": "number", "default": 21, "label": {"untrusted_text": "Len"}}]
+    assert comp.consumer_lines(retree(), v) == [TO_EVENT]
 
 
 def test_K_a_clause_added_rewrites_the_rule():
@@ -290,10 +341,10 @@ def test_K_a_clause_added_rewrites_the_rule():
 
 def test_K_a_clause_removed_is_read_off_its_clause_id():
     # the schema's shape: remove_clause carries the clause id, never an output
-    patch = env(1, [{"op": "remove_clause", "clause": "bull#0"}], reply="Done.")
-    lines = comp.consumer_lines(patch, consumer_view(bull=op("&&", EVENT, STATE), paint_own=True))
-    assert lines == ['"Bull" is now a state (true on runs of bars, not single bars); the fill between EMA 9 and EMA 21 '
-                     'was left as it was, so a first colour there now covers every bar it holds.']
+    patch = env(1, [{"op": "remove_clause", "clause": "bull#1"}], reply="Done.")
+    lines = comp.consumer_lines(patch, consumer_view(bull=op("||", EVENT, STATE), paint_own=True))
+    assert lines == ['"Bull" is now an event (true on single bars, not runs); the fill between EMA 9 and EMA 21 was '
+                     'left as it was, so a second colour there now covers nearly every bar.']
     assert comp.clause_output("bull#0.1") == "bull" and comp.clause_output("bull") is None
 
 
@@ -311,6 +362,8 @@ def test_K_CONTROL_what_the_change_itself_settles_is_not_said():
     (env(1, [{"op": "set_slot", "slot": "bull#1.1", "value": 30}]), consumer_view()),   # a number moved
     (env(1, [{"op": "add_output", "key": "bear", "tree": EVENT}]), consumer_view()),     # a NEW output
     (retree(), empty_view(1)),                                                 # nothing on the chart yet
+    # (re-review of #3848, N4) an event made a state is not the documented failure: nothing is said
+    (retree(STATE), consumer_view(bull=EVENT, rule_when=True)),
 ])
 def test_K_CONTROL_nothing_is_said_where_no_visible_two_colour_reader_meets_a_change_of_kind(patch, v):
     assert comp.consumer_lines(patch, v) == []

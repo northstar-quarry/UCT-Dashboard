@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Formula composition, part b (re-review of #3848, R1 / R2 / N4 / N5): a period word anywhere in the clause makes a length a period, and only a window word directly after it is evidence of a window; \", then\" stays joined only before the second step of a two-step level; the read-back fires only on a state made an event, judged with the settings at their defaults. Part a is ci/mutants/door-frontier-composition.json (at the 30 cap).",
+ "mutants": [
+  {
+   "id": "FCB-R1a",
+   "mutant": "a period word elsewhere in the clause makes no period (\"rsi over 14 days\" gets nothing)",
+   "file": "api/services/definition_composition.py",
+   "from": "    return \"period\" if _PERIOD_ANYWHERE.search(clause) else None",
+   "to": "    return None",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_anywhere\"",
+   "expectRed": "rsi over 14 days"
+  },
+  {
+   "id": "FCB-R1b",
+   "mutant": "the end of the words, \")\", \",\" and \"and\" are taken for a window again",
+   "file": "api/services/definition_composition.py",
+   "from": "    r\"lines?|highs?|lows?|highest|lowest|returns?|changes?|range)\\b\", re.I)",
+   "to": "    r\"lines?|highs?|lows?|highest|lowest|returns?|changes?|range)\\b|\\s*(?:$|[,)]|and\\b)\", re.I)",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_anywhere\"",
+   "expectRed": "ATR (14 day)"
+  },
+  {
+   "id": "FCB-R1c",
+   "mutant": "a period word in ANOTHER clause makes a period (the clause is the whole message)",
+   "file": "api/services/definition_composition.py",
+   "from": "    clause = message[starts[-1] if starts else 0:end.start() if end else len(message)]",
+   "to": "    clause = message",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
+   "expectRed": "add an RSI"
+  },
+  {
+   "id": "FCB-R2",
+   "mutant": "\", then\" never ends a clause (an earlier event is hidden behind a later \"while\")",
+   "file": "api/services/definition_conversation.py",
+   "from": ",(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d)\\s*(?:\\b(?:and|but|then)\\b\\s*)?",
+   "to": ",(?!\\s*then\\b)\\s*(?:\\b(?:and|but)\\b\\s*)?",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_R2_an_earlier_event\"",
+   "expectRed": "test_F_R2_an_earlier_event"
+  },
+  {
+   "id": "FCB-N4",
+   "mutant": "an event made a state is said too",
+   "file": "api/services/definition_composition.py",
+   "from": "            if not (_kind(trees.get(x), x, trees, settings) is True and _kind(new, x, authored, settings) is False):",
+   "to": "            if (_kind(trees.get(x), x, trees, settings) is None or _kind(new, x, authored, settings) is None or _kind(trees.get(x), x, trees, settings) == _kind(new, x, authored, settings)):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
+   "expectRed": "patch7"
+  },
+  {
+   "id": "FCB-N5",
+   "mutant": "the rule is judged with no settings (a rule reading a setting is never read)",
+   "file": "api/services/definition_composition.py",
+   "from": "        settings = _settings(envelope, view)",
+   "to": "        settings = {}",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_N5\"",
+   "expectRed": "test_K_N5"
+  }
+ ]
+}

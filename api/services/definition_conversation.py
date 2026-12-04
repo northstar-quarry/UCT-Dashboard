@@ -4538,8 +4538,11 @@ def _event_said(clause: str) -> List[str]:
 def _event_clause_rows(message: Any) -> List[Tuple[str, List[str]]]:
     text = _EVENT_SELF_WATCHED.sub(" ", message) if isinstance(message, str) else ""
     out = []
-    # (review of #3848) ", then" no longer ends a clause: "above 27, then below 26.5" is one event in two steps
-    for clause in re.split(r"[.;!?\n]+|,(?!\s*then\b)\s*(?:\b(?:and|but)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
+    # (review of #3848) ", then" ends no clause ONLY before the second step of a two-step level ("above 27, then below
+    # 26.5"); anywhere else it splits as before, so an earlier event keeps its own clause ("crosses its signal, then
+    # colour the bars while above zero")
+    for clause in re.split(r"[.;!?\n]+|,(?!\s*then\s+(?:back\s+)?(?:below|above|under|over)\s+-?\d)\s*(?:\b(?:and|but|then)\b\s*)?"
+                           r"|\s+\b(?:and|but)\b\s+", text):
         if _EVENT_EVERY_BAR.search(clause):
             continue
         stems = _event_said(clause)

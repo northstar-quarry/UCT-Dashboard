@@ -14,7 +14,7 @@ gate: a per-word gate over-reaches both ways, and each of these has a correct bu
      a zone says where the cross happens, never which way.
   J. EVERY CONDITION THE MEMBER LISTS IS BUILT, and a candle-shape test that measures parts of the bar holds a bar
      with no range out (`LISTED_CONDITIONS_RULE`): every part of a flat bar is 0, so 0 >= 2 * 0 marked it.
-  K. AN EDIT THAT TURNS A STATE INTO AN EVENT (or back) UNDER A TWO-COLOUR READER (`CONSUMERS_RULE`, `consumer_lines`).
+  K. AN EDIT THAT TURNS A STATE INTO AN EVENT UNDER A TWO-COLOUR READER (`CONSUMERS_RULE`, `consumer_lines`).
      A follow-up rewrote a hidden helper's rule from a state to an event while the two-colour paint reading it was left
      as it was, so its second colour painted every other bar, and the reply named only the helper. The assistant is
      told to list and settle each reader; the door says which visible two-colour elements read the output whose kind
@@ -53,28 +53,36 @@ DAYS_ABOVE_A_DAY_RULE = (
     "with the daily chart offered. \"N days in a row\" is a count of bars, not a window. Only words that name BARS "
     "(\"200 bars\", \"the 200 bar average\") are this chart's bars.\n")
 
-#: what a length in days names when it is a WINDOW: "200 day sma", "50-day moving average", "a 20 day high", "10 day
-#: return", or the bare "the 200 day" (the 200-day line), ending the words or followed by where it goes
+#: an indicator's PERIOD word: "RSI", "ATR", "average true range", a stochastic, CCI, ADX ...
+_PERIOD = (r"(?:rsi|atr|average\s+true\s+range|true\s+range|stoch\w*|cci|adx|dmi|mfi|money\s+flow|williams|%r|cmo|"
+           r"aroon|chop\w*|vortex|trix|ultimate\s+oscillator|mass\s+index|force\s+index|ppo|kst|coppock|ulcer)")
+_PERIOD_AFTER = re.compile(r"\s*" + _PERIOD + r"\b", re.I)
+_PERIOD_ANYWHERE = re.compile(r"(?<![\w%])" + _PERIOD + r"\b", re.I)
+#: ⭐⭐ (re-review of #3848, R1) a WINDOW only on POSITIVE evidence, a window word DIRECTLY after the length: "200 day
+#: sma", "50-day moving average", "a 20 day high", "10 day return", "the 50 day average volume", "20 day volume sma",
+#: "the 200 day line". The end of the words, ")", "," and "and" are never evidence ("a 14 day and 28 day RSI").
 _WINDOW_AFTER = re.compile(
-    r"\s*(?:(?:simple|exponential|weighted|smoothed)\s+)?(?:s?ma|ema|wma|hma|vwma|moving\s+averages?|averages?|avg|"
-    r"means?|lines?|highs?|lows?|highest|lowest|max(?:imum)?|min(?:imum)?|returns?|changes?|roc|rate\s+of\s+change|"
-    r"performance|gains?|range|breakouts?|channels?|donchian|vwap)\b"
-    r"|\s*(?:$|[,.;!?)]|on\b|for\b|and\b|as\b|in\s+(?:the|this|my)\b)", re.I)
-#: an indicator's PERIOD: "14 day RSI", "10-day ATR", "14 day stochastic"
-_PERIOD_AFTER = re.compile(
-    r"\s*(?:rsi|atr|average\s+true\s+range|stoch\w*|cci|adx|dmi|di\b|mfi|money\s+flow|williams|%r|cmo|aroon|chop\w*|"
-    r"vortex|trix|ultimate|mass\s+index|force\s+index|ppo|kst|coppock|ulcer)", re.I)
+    r"\s*(?:(?:simple|exponential|weighted)\s+)?(?:volume\s+)?(?:s?ma|ema|wma|moving\s+averages?|averages?|avg|"
+    r"lines?|highs?|lows?|highest|lowest|returns?|changes?|range)\b", re.I)
+#: a clause of the member's words: a period word anywhere in it makes its lengths periods ("rsi over 14 days")
+_CLAUSE_END = re.compile(r"(?<!\d)\.(?!\d)|[;!?\n]")
 
 
 def _kind_of(message: str, m: "re.Match[str]") -> Optional[str]:
-    """The length's kind: "period", "window", or None. Only a length followed by a period or window word is read, so a count ("3 days in
-    a row", "4 days straight") is never one: no second word list for counts (the rails hold them as controls)."""
+    """The length's kind: "period", "window", or None (nothing is handed: the instructions' rule decides).
+      1. a period phrase directly after it ("14 day RSI", "a 20 day average true range"): a period;
+      2. a window word directly after it ("200 day sma", "50 day sma of the rsi"): a window;
+      3. a period word ANYWHERE in its clause ("rsi over 14 days", "ATR (14 day)", "a 14 day and 28 day RSI"): a period;
+      4. else nothing: a count ("3 days in a row") and a bare length are never guessed to be windows."""
     rest = message[m.end():m.end() + 48]
     if _PERIOD_AFTER.match(rest):
         return "period"
     if _WINDOW_AFTER.match(rest):
         return "window"
-    return None
+    starts = [e.end() for e in _CLAUSE_END.finditer(message, 0, m.start())]
+    end = _CLAUSE_END.search(message, m.end())
+    clause = message[starts[-1] if starts else 0:end.start() if end else len(message)]
+    return "period" if _PERIOD_ANYWHERE.search(clause) else None
 
 
 def day_lengths_above_a_day(message: Any, chart: Any) -> Dict[str, Any]:
@@ -82,7 +90,7 @@ def day_lengths_above_a_day(message: Any, chart: Any) -> Dict[str, Any]:
       * a WINDOW: the count of this chart's bars that spans it (`days` / 5, / 21), "about" that many trading days;
       * a window under `MIN_WINDOW_BARS` of this chart's bars: no count, the words that say it is too short;
       * an indicator's PERIOD: no count, the member's number kept as the length on this chart's bars;
-    a count ("3 days in a row") and a length with no window or period word after it get no row. {} on any other chart,
+    a count ("3 days in a row") and a length with no evidence of either (`_kind_of`) get no row. {} on any other chart,
     on a chart that does not say its timeframe, and when no row is left."""
     from api.services import definition_conversation as dc   # noqa: PLC0415 -- the door imports this module
     raw = chart.get("tf") if isinstance(chart, Mapping) else None
@@ -229,14 +237,27 @@ def _new_tree(o: Mapping[str, Any], old: Any) -> Any:
     return None
 
 
-def _kind(tree: Any, key: str, authored: Mapping[str, Any]) -> Optional[bool]:
+def _settings(envelope: Mapping[str, Any], view: Any) -> Dict[str, float]:
+    """Every setting a tree may read, at its default: the view's own (`memberInputs`), then this change's
+    (`definition_conversation._input_defaults`), as `check_event_words` reads them."""
+    from api.services import definition_conversation as dc   # noqa: PLC0415
+    d = (view or {}).get("definition") if isinstance(view, Mapping) else None
+    out: Dict[str, float] = {}
+    for i in ((d or {}).get("memberInputs") or []) if isinstance(d, Mapping) else []:
+        if (isinstance(i, Mapping) and isinstance(i.get("key"), str) and isinstance(i.get("default"), (int, float))
+                and not isinstance(i.get("default"), bool)):
+            out[i["key"]] = float(i["default"])
+    return {**out, **dc._input_defaults(envelope)}
+
+
+def _kind(tree: Any, key: str, authored: Mapping[str, Any], settings: Mapping[str, float]) -> Optional[bool]:
     """True a state, False an event, None when it cannot be told (not a yes/no, or not readable on plain bars)."""
     from api.services import definition_conversation as dc   # noqa: PLC0415
     if not isinstance(tree, Mapping) or not dc._is_condition_tree(tree):
         return None
     try:
-        whole = dc._inline_refs(tree, key, authored, dc._formula_names(), (), [0])
-        return dc.reads_as_state(whole, {})
+        whole = dc._inline_refs(tree, key, authored, dc._formula_names() | frozenset(settings), (), [0])
+        return dc.reads_as_state(whole, dict(settings))
     except Exception:                                  # noqa: BLE001 -- unread is no kind
         return None
 
@@ -259,13 +280,13 @@ def _handled(ops: List[Mapping[str, Any]]) -> set:
     return out
 
 
-def consumers(envelope: Mapping[str, Any], view: Any) -> List[Tuple[str, bool, List[str]]]:
-    """(the output's label, True when it is now an EVENT (False: now a state), [the visible two-colour elements that
-    read it by its key and that this change left as they were]) for each output already on the chart whose rule this
-    change rewrites AND whose kind it flips between a state and an event (`reads_as_state`, old against new). The
-    readers: a fill coloured by it, a line coloured by it, a candle or background colour on it in two colours; a hidden
-    reader draws nothing and is never one. A helper column (re-derived from its owner) is never a rewritten output.
-    [] when there is nothing to say. Never raises."""
+def consumers(envelope: Mapping[str, Any], view: Any) -> List[Tuple[str, List[str]]]:
+    """(the output's label, [the visible two-colour elements that read it by its key and that this change left as they
+    were]) for each output already on the chart whose rule this change rewrites FROM A STATE INTO AN EVENT
+    (`reads_as_state` of the old tree against the new, settings at their defaults): the documented failure, where the
+    second colour then paints nearly every bar. The readers: a fill coloured by it, a line coloured by it, a candle or
+    background colour on it in two colours; a hidden reader draws nothing and is never one. A helper column (re-derived
+    from its owner) is never a rewritten output. [] when there is nothing to say. Never raises."""
     try:
         d = (view or {}).get("definition") if isinstance(view, Mapping) else None
         outs = [o for o in ((d or {}).get("outputs") or []) if isinstance(o, Mapping) and isinstance(o.get("key"), str)]
@@ -284,12 +305,11 @@ def consumers(envelope: Mapping[str, Any], view: Any) -> List[Tuple[str, bool, L
             return []
         done = _handled(ops)
         authored = {**trees, **changed}
+        settings = _settings(envelope, view)
         found = []
         for x, new in list(changed.items())[:_MAX_CHANGED]:
-            old = trees.get(x)
-            # an identical tree, or one of the same kind, flips nothing: one condition holds both
-            was, now = _kind(old, x, trees), _kind(new, x, authored)
-            if was is None or now is None or was == now:
+            # only a state made an event (an identical tree, or one of the same kind, flips nothing)
+            if not (_kind(trees.get(x), x, trees, settings) is True and _kind(new, x, authored, settings) is False):
                 continue
             reads: List[str] = []
             for o in outs:
@@ -311,24 +331,21 @@ def consumers(envelope: Mapping[str, Any], view: Any) -> List[Tuple[str, bool, L
                         and ("paint", None, ch) not in done):
                     reads.append(_CHANNEL_WORDS[ch] + " in two colours")
             if reads:
-                found.append((_label(by_key[x]), now is False, reads[:_MAX_READERS]))
+                found.append((_label(by_key[x]), reads[:_MAX_READERS]))
         return found
     except Exception:                                  # noqa: BLE001 -- a read-back never costs the turn
         return []
 
 
 def consumer_lines(envelope: Mapping[str, Any], view: Any) -> List[str]:
-    """The member's sentence for each of `consumers`: the output's new kind, and the two-colour elements reading it
-    that were left as they were. [] when there is nothing to say."""
+    """The member's sentence for each of `consumers`: the output is now an event, and the two-colour elements reading
+    it were left as they were. [] when there is nothing to say."""
     lines = []
-    for label, event, reads in consumers(envelope, view):
+    for label, reads in consumers(envelope, view):
         one = len(reads) == 1
-        lines.append(
-            (f"\"{label}\" is now an event (true on single bars, not runs); " if event else
-             f"\"{label}\" is now a state (true on runs of bars, not single bars); ")
-            + f"{_join(reads)} {'was' if one else 'were'} left as {'it was' if one else 'they were'}, so "
-            + ("a second colour there now covers nearly every bar." if event else
-               "a first colour there now covers every bar it holds."))
+        lines.append(f"\"{label}\" is now an event (true on single bars, not runs); {_join(reads)} "
+                     f"{'was' if one else 'were'} left as {'it was' if one else 'they were'}, so a second colour there "
+                     "now covers nearly every bar.")
     return lines
 
 

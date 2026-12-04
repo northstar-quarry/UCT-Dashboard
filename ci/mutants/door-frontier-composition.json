@@ -58,12 +58,12 @@
   },
   {
    "id": "FC-E7",
-   "mutant": "an indicator's period is never read (the 14 day RSI gets no row)",
+   "mutant": "a period phrase directly after the length is not read first (\"a 20 day average true range\" reads as a window: its \"average\" is taken for the window word)",
    "file": "api/services/definition_composition.py",
    "from": "    if _PERIOD_AFTER.match(rest):",
    "to": "    if False:",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_an_indicators_period\"",
-   "expectRed": "test_E_an_indicators_period"
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_anywhere\"",
+   "expectRed": "average true range"
   },
   {
    "id": "FC-F1",
@@ -103,9 +103,9 @@
   },
   {
    "id": "FC-F5",
-   "mutant": "\", then\" ends a clause again (the two steps are read apart)",
+   "mutant": "\", then\" always ends a clause (the two steps of a level are read apart)",
    "file": "api/services/definition_conversation.py",
-   "from": ",(?!\\s*then\\b)\\s*(?:\\b(?:and|but)\\b\\s*)?",
+   "from": ",(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d)\\s*(?:\\b(?:and|but|then)\\b\\s*)?",
    "to": ",\\s*(?:\\b(?:and|but|then)\\b\\s*)?",
    "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_THE_FINDING\"",
    "expectRed": "then below"
@@ -152,8 +152,8 @@
    "file": "api/services/definition_composition.py",
    "from": "                if rule.get(\"rule\") == \"condition\" and rule.get(\"when\") == x and (\"colour\", k) not in done:",
    "to": "                if False:",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_an_event_made_a_state\"",
-   "expectRed": "test_K_an_event_made_a_state"
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_a_line_coloured\"",
+   "expectRed": "test_K_a_line_coloured"
   },
   {
    "id": "FC-K4",
@@ -166,10 +166,10 @@
   },
   {
    "id": "FC-K5",
-   "mutant": "a change of tree that keeps its kind is said too (the state-or-event test is gone)",
+   "mutant": "any change of kind, or none, is said (the state-made-an-event test is gone)",
    "file": "api/services/definition_composition.py",
-   "from": "            if was is None or now is None or was == now:",
-   "to": "            if was is None or now is None:",
+   "from": "            if not (_kind(trees.get(x), x, trees, settings) is True and _kind(new, x, authored, settings) is False):",
+   "to": "            if not (_kind(trees.get(x), x, trees, settings) is not None and _kind(new, x, authored, settings) is not None):",
    "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
    "expectRed": "patch1"
   },
