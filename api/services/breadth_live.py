@@ -1923,6 +1923,10 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
         return _compute_fresh(now)
 
 
+#: the latest fresh snapshot's per-stock dicts + its levels (custom breadth metrics read it)
+LAST_FRAME: Optional[dict] = None
+
+
 def _compute_fresh(now: float) -> dict:
     """The uncached live compute (one full-market snapshot); caches its payload at `now`."""
     levels = reference_levels()
@@ -1945,6 +1949,10 @@ def _compute_fresh(now: float) -> dict:
     opens = {t: d["day_open"] for t, d in snap.items() if d.get("day_open")}
     highs = {t: d["day_high"] for t, d in snap.items() if d.get("day_high")}
     lows = {t: d["day_low"] for t, d in snap.items() if d.get("day_low")}
+    # (2026-12-04) custom breadth metrics: the sampler keeps this snapshot's per-stock arrays (breadth_custom)
+    global LAST_FRAME
+    LAST_FRAME = {"at": now, "levels": levels, "prices": prices, "opens": opens, "highs": highs, "lows": lows,
+                  "vols": vols}
 
     # Share of the BREADTH universe that has actually traded today — the
     # holiday tell, and a cheap read on how far into the session we are.

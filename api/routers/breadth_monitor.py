@@ -1656,6 +1656,21 @@ def _live_payload(force: bool, persist: bool) -> dict:
                 breadth_daily_ohlc.update_intraday(payload["session_date"], payload["row"])
             except Exception:
                 pass
+        # (2026-12-04) custom breadth metrics: keep this minute's per-stock arrays. Gated only on a live session
+        # (not on anchored/degraded): a custom metric counts stocks directly, so a coverage drift that degrades
+        # the headline read does not make its per-stock prices wrong.
+        if persist and payload.get("session_live") and not payload["superseded"]:
+            try:
+                from api.services import breadth_custom
+                lf = live.LAST_FRAME
+                if lf and lf.get("levels"):
+                    breadth_custom.record_frame(
+                        payload["session_date"],
+                        breadth_custom.build_frame(lf["levels"], lf["prices"], lf["opens"], lf["highs"],
+                                                   lf["lows"], lf["vols"]),
+                        lf["levels"])
+            except Exception as e:  # noqa: BLE001 - never breaks the live payload
+                print(f"[breadth_custom] frame not recorded: {e}")
         # Perf wave 2: these four reads scan the session's stored rows (three full scans with a
         # json.loads per row, each on a fresh sqlite connection) on EVERY member poll, which is
         # most of the ~1.1 s warm read. The store only gains a row once a minute (the sampler),
@@ -2281,3 +2296,122 @@ async def patch_breadth_field(date_str: str, request: Request):
     if not ok:
         raise HTTPException(status_code=404, detail=f"No snapshot for {date_str}")
     return {"status": "ok", "date": date_str, "key": key, "value": value}
+
+
+# ── custom breadth metrics (owner 2026-12-04) ────────────────────────────────────────────────────────
+# A member describes a metric in plain English; it becomes a rule counted across the UCT universe each
+# minute (api/services/breadth_custom.py). The path route answers in the session-path shape
+# ({path: {key: [[t, v], ...]}, open: {key: v}}) so a Today card reads it exactly like a built-in metric.
+
+CUSTOM_COMPILE_LIMIT = 30          # compiles per member per hour (a Claude call on the long tail)
+_custom_compiles: dict = {}
+
+
+def _custom_rate(user_id: str) -> None:
+    now_s = time.time()
+    hits = [t for t in _custom_compiles.get(user_id, []) if now_s - t < 3600]
+    if len(hits) >= CUSTOM_COMPILE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many metric builds this hour. Try again later.")
+    hits.append(now_s)
+    _custom_compiles[user_id] = hits
+
+
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="expected a JSON body")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="expected a JSON object")
+    return body
+
+
+def _custom_demo() -> None:
+    """DEV ONLY: a synthetic session for the localhost demo (no-op unless BREADTH_CUSTOM_DEMO=1)."""
+    from api.services import breadth_custom_demo
+    breadth_custom_demo.ensure_session()
+
+
+def _custom_now(rule: dict) -> dict:
+    from api.services import breadth_custom as bc
+    _custom_demo()
+    try:
+        return bc.now(rule)
+    except Exception as e:      # noqa: BLE001 - the read-back still works without a number
+        print(f"[breadth_custom] now failed: {e}")
+        return {}
+
+
+@router.post("/api/breadth-monitor/custom/compile")
+async def post_breadth_custom_compile(request: Request, user: dict = Depends(require_paid)):
+    """Plain English → a rule, its read-back, and the value at the latest recorded minute."""
+    from api.services import breadth_custom as bc
+    body = await _json_body(request)
+    text = str(body.get("text") or "")
+    hit = bc.template(text)
+    if not hit:
+        _custom_rate(str(user["id"]))
+    out = bc.compile_text(text)
+    if out.get("ok"):
+        out["now"] = _custom_now(out["rule"])
+    return out
+
+
+@router.post("/api/breadth-monitor/custom/preview")
+async def post_breadth_custom_preview(request: Request, _user: dict = Depends(require_paid)):
+    """A rule the member edited: validated, read back, valued now."""
+    from api.services import breadth_custom as bc
+    body = await _json_body(request)
+    try:
+        rule = bc.validate(body.get("rule"))
+    except bc.RuleError as e:
+        return {"ok": False, "reason": str(e)}
+    return {"ok": True, "rule": rule, "readback": bc.readback(rule), "now": _custom_now(rule)}
+
+
+@router.get("/api/breadth-monitor/custom")
+def get_breadth_custom(user: dict = Depends(require_paid)):
+    from api.services import breadth_custom as bc
+    return {"metrics": bc.list_metrics(str(user["id"])), "max": bc.MAX_METRICS_PER_MEMBER}
+
+
+@router.post("/api/breadth-monitor/custom")
+async def post_breadth_custom(request: Request, user: dict = Depends(require_paid)):
+    from api.services import breadth_custom as bc
+    body = await _json_body(request)
+    try:
+        return bc.save_metric(str(user["id"]), str(body.get("name") or ""), body.get("rule"),
+                              str(body.get("text") or ""))
+    except bc.RuleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/api/breadth-monitor/custom/{mid}")
+def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
+    from api.services import breadth_custom as bc
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not bc.delete_metric(str(user["id"]), mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return {"ok": True}
+
+
+@router.get("/api/breadth-monitor/custom/{mid}/path")
+def get_breadth_custom_path(mid: str, limit: int = Query(400, ge=2, le=400), user: dict = Depends(require_paid)):
+    """The metric over the latest recorded session, every minute (the card's line, from the open)."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_intraday
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    m = bc.get_metric(str(user["id"]), mid)
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    _custom_demo()
+    p = bc.path(m["rule"])
+    key = m["key"]
+    pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+    if not p["session"] or not pts:
+        return {"ok": False, "date": p["session"], "key": key, "path": {}, "open": {}}
+    return {"ok": True, "date": p["session"], "key": key,
+            "path": {key: breadth_intraday._downsample(pts, limit)}, "open": {key: pts[0][1]},
+            "last": p["last"]}

@@ -92,6 +92,39 @@ export const PANEL_CATALOG = [
 ]
 export const PANEL_BY_ID = Object.fromEntries(PANEL_CATALOG.map(p => [p.id, p]))
 
+/**
+ * Custom breadth metrics (owner 2026-12-04): a member's own, built in plain English (useCustomMetrics.js,
+ * api/services/breadth_custom.py). Ids are `custom:<12 hex>`; their defs join PANEL_BY_ID once the member's list
+ * has loaded, and a stored panel keeps its custom id meanwhile (a placeholder def draws it until then).
+ */
+export const CUSTOM_GROUP = 'Custom'
+export const CUSTOM_ID_RE = /^custom:[0-9a-f]{12}$/
+export const isCustomId = id => typeof id === 'string' && CUSTOM_ID_RE.test(id)
+const CUSTOM_KIND = { count: 'count', pct: 'pct', net: 'net' }
+export const customDefOf = m => ({
+  id: m.key, label: m.name, kind: CUSTOM_KIND[m.measure] ?? 'count', group: CUSTOM_GROUP,
+  series: [{ key: m.key, label: m.name }], uctOnly: true, custom: true, about: m.readback,
+  ...(m.measure === 'net' ? { zero: true } : {}),
+})
+let customIds = []
+/** The member's custom metrics, as panel defs (replaces the previous set). */
+export function setCustomDefs(metrics) {
+  for (const id of customIds) delete PANEL_BY_ID[id]
+  customIds = []
+  for (const m of metrics ?? []) {
+    if (!m || !isCustomId(m.key)) continue
+    PANEL_BY_ID[m.key] = customDefOf(m)
+    customIds.push(m.key)
+  }
+}
+export const customCatalog = () => customIds.map(id => PANEL_BY_ID[id]).filter(Boolean)
+const customPlaceholder = id => ({
+  id, label: 'Custom metric', kind: 'count', group: CUSTOM_GROUP, series: [{ key: id, label: 'Custom metric' }],
+  uctOnly: true, custom: true, pending: true,
+})
+/** The def a panel id draws: a catalog metric, a loaded custom one, or a custom one still loading. */
+export const panelDef = id => PANEL_BY_ID[id] ?? (isCustomId(id) ? customPlaceholder(id) : undefined)
+
 /** Owner 2026-12-01: two on top, two in the middle, two on the bottom. */
 export const DEFAULT_PANELS = Object.freeze([
   'pct_above_50sma', 'pct_above_20ema',
@@ -177,7 +210,7 @@ export const universeShort = id => MONITOR_UNIVERSES.find(u => u.id === id)?.lab
 export const metricInUniverse = (def, u) => !!def && (u === DEFAULT_UNIVERSE || !def.uctOnly || !!def.market)
 
 /** The universe whose feed a panel reads: its own, except a market-wide panel (always UCT). */
-export const feedUniverse = p => (PANEL_BY_ID[p?.id]?.market ? DEFAULT_UNIVERSE : (p?.universe ?? DEFAULT_UNIVERSE))
+export const feedUniverse = p => (panelDef(p?.id)?.market ? DEFAULT_UNIVERSE : (p?.universe ?? DEFAULT_UNIVERSE))
 
 /**
  * A series' default color, in the app theme's own chart colors (owner 2026-12-01: on Slate the lines use
@@ -201,8 +234,8 @@ export const MERGED_PANELS = Object.freeze({ adv_decline: 'adv_dec' })   // "Net
 export function sanitizePanel(raw) {
   const given = typeof raw === 'string' ? { id: raw } : raw
   const p = given && typeof given === 'object' && MERGED_PANELS[given.id] ? { ...given, id: MERGED_PANELS[given.id] } : given
-  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !PANEL_BY_ID[p.id]) return null
-  const def = PANEL_BY_ID[p.id]
+  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !panelDef(p.id)) return null
+  const def = panelDef(p.id)
   const out = { id: p.id }
   // A universe only where it can be drawn; UCT (the default) is never written.
   if (typeof p.universe === 'string' && p.universe !== DEFAULT_UNIVERSE && UNIVERSE_IDS.includes(p.universe)
