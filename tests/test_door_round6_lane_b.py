@@ -163,3 +163,21 @@ def test_AGREES_T242_the_restart_rule_is_the_formula_gates_own_reading():
     assert "RE-SEEDED ON IT" in rules.STOP_RESTART_RULE
     assert "max(stop, new) keeps the HIGHER one" in rules.STOP_RESTART_RULE
     assert 'Never call a max "the wider of" for a long stop' in rules.STOP_RESTART_RULE
+
+
+# ── 4. (sealed run, generic) a state asked to be left uncoloured ─────────────────────────────────────────────────
+
+@pytest.mark.parametrize("lane", ["formula", "js", "pine"])
+def test_THE_RULE_UNCOLOURED_every_lane_reads_it_once(lane):
+    text = {"formula": dc.system_prompt, "js": lambda: sjs.system_blocks()[0]["text"],
+            "pine": lambda: pine_lane.system_blocks()[0]["text"]}[lane]()
+    assert text.count(rules.UNCOLOURED_STATE_RULE) == 1
+
+
+def test_AGREES_UNCOLOURED_with_the_formula_lanes_one_colour_rule():
+    # the formula lane's own guidance: "give that element one colour (the other bars unpainted)"
+    assert "give that element one colour (the other bars unpainted)" in dc.system_prompt()
+    assert "a one-colour paint or fill, the other bars unpainted" in rules.UNCOLOURED_STATE_RULE
+    assert "is binding" in rules.UNCOLOURED_STATE_RULE and "not even a second colour said in the reply" in rules.UNCOLOURED_STATE_RULE
+    # and no build rule permits colouring a state the member asked to leave plain
+    assert "never a two-colour fill or paint that colours the state asked to be left plain" in rules.UNCOLOURED_STATE_RULE

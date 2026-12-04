@@ -110,6 +110,14 @@ STOP_RESTART_RULE = (
     "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
     "of\" for a long stop.")
 
+#: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
+UNCOLOURED_STATE_RULE = (
+    "A STATE THE MEMBER ASKS TO LEAVE UNCOLOURED STAYS UNCOLOURED. \"Leave X uncoloured\", \"no colour when ...\", "
+    "\"plain otherwise\" is binding: that state gets no fill, paint, background or bar colour, not even a second colour "
+    "said in the reply. Colour only the states the member names (a one-colour paint or fill, the other bars "
+    "unpainted; transparent where a state must be given a colour value), never a two-colour fill or paint that colours "
+    "the state asked to be left plain.")
+
 #: (T042, round 6) the formula lane's own way to sum from a pivot: `pivotlow` is written on the pivot bar itself
 ANCHORED_SUM_FORMULA = (
     "IN A FORMULA, A LINE FROM A PIVOT SUMS FROM THE PIVOT BAR. pivotlow(low, L, R) (and pivothigh) is written on the "
@@ -123,7 +131,7 @@ ANCHORED_SUM_FORMULA = (
     "prints.")
 
 RULES = (PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE,
-         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE)
+         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE)
 #: Rules for one lane only, in that lane's own terms (the formula lane's way to sum from a pivot).
 ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA,)}
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
