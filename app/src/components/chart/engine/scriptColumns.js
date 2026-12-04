@@ -26,6 +26,7 @@ import { isBelowADay, DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf } from './otherSymbols.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
+import { dailyDataTree } from './dailyReadSupply.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
 export const SCRIPT_SANDBOX_FAILED_GUARD = 'script:sandbox-unavailable'
@@ -61,10 +62,15 @@ function columnKey(cols) {
 
 /** The ordinary one-plot formula document of one declared data read, `sym(<id>, close)`, in the shape the member path
  *  builds (`applyPatch`): its vouch (a vocabulary read; the member's own series is decided as a formula's is) and masks. */
-export function dataReadDefinition(def, id) {
-  const tree = { type: 'sym', value: id, args: [{ type: 'series', name: 'close' }] }
-  return { schemaVersion: 1, id: `__script-data:${def && def.id}:${id}`, version: 1,
-    compute: { kind: 'ast', fn: `script-data:${id}`, rev: 1, ast: tree },
+// ⭐⭐ (2026-12-04, capability matrix A1936 / A2679) E1: BELOW A DAY A DATA READ IS READ INSIDE A DAILY READ, exactly as
+// the door makes a formula's (`tf(sym(<id>, close), 'D')`, the last FINISHED day on each bar). Read at the chart's
+// minutes, the chart asked `/api/bars/<id>?tf=60`, the server answered DAILY rows, and the exact time join matched
+// none: the indicator drew nothing (coverage 0/1982). Its daily bars come from `dailyReadSupply.js::treesOf`.
+export function dataReadDefinition(def, id, daily = false) {
+  const read = { type: 'sym', value: id, args: [{ type: 'series', name: 'close' }] }
+  const tree = daily ? dailyDataTree(id) : read
+  return { schemaVersion: 1, id: `__script-data:${def && def.id}:${id}${daily ? ':D' : ''}`, version: 1,
+    compute: { kind: 'ast', fn: `script-data:${id}${daily ? ':D' : ''}`, rev: 1, ast: tree },
     meta: { name: id, formulaDataReads: [id] }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label: id, style: 'line', role: 'primary' }] }
 }
@@ -81,9 +87,13 @@ export function dataReadDefinition(def, id) {
 function dataColumns(def, bars, ctx, computeFor) {
   const ids = scriptDataReadsOf(def)
   if (!ids.length) return { columns: {} }
+  const daily = isBelowADay(ctx && ctx.tf)
+  if (daily && !(ctx && ctx.dailyFrame)) {
+    return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: `This indicator reads \`${ids[0]}\`, a daily series read as the last finished day on each bar of a chart below a day, and this view holds no daily bars beside the chart's, so it is not computed` } }
+  }
   const out = {}
   for (const id of ids) {
-    const cols = computeFor(dataReadDefinition(def, id), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const cols = computeFor(dataReadDefinition(def, id, daily), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { refused: { guard: err.guard || 'script:runtime', message: err.message || `the data read ${id} could not be computed` } }
     const report = otherSymbolReport(cols)

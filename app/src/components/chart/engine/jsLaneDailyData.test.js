@@ -196,10 +196,12 @@ describe('bar.data(id): the formula lane\'s sym(<id>, close)', () => {
   })
 
   it('⛔ a read this chart does not serve refuses the run by the formula lane\'s own name', () => {
-    // a company's daily options reading on a chart below a day (today's value is not final yet)
+    // a company's daily options reading on a chart below a day, with no daily bars handed
+    // ⭐⭐ (2026-12-04, A1936 / A2679) below a day the read IS the formula lane's daily read (E1,
+    // `jsLaneDataReadDaily.test.js`): its counterpart is `tf(sym(<id>, close), 'D')`, never the bare read
     const c = PLAIN.find((x) => x.tree.value === 'EV-FIV-D0')
     const c5 = { ...ctxD(c), tf: '5' }
-    const ref = columnErrors(computeFor(formula({ type: 'sym', value: 'EV-FIV-D0', args: [close] }, 'u_fdec1d', { formulaDataReads: ['EV-FIV-D0'] }), FIVE, {}, c5)).v
+    const ref = columnErrors(computeFor(formula({ type: 'tf', value: 'D', args: [{ type: 'sym', value: 'EV-FIV-D0', args: [close] }] }, 'u_fdec1d', { formulaDataReads: ['EV-FIV-D0'] }), FIVE, {}, c5)).v
     expect(ref && ref.guard).toBeTruthy()
     const got = columnErrors(computeFor(dataScript('EV-FIV-D0'), FIVE, {}, c5)).r
     expect(got).toMatchObject({ guard: ref.guard })
