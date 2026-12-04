@@ -527,3 +527,21 @@ def test_the_browser_card_uses_the_same_disclosure_bound():
     js = (Path(__file__).resolve().parents[1] / "app/src/agent/present.js").read_text(encoding="utf-8")
     assert int(re.search(r"export const STUDY_MAX_FACTS = (\d+)", js).group(1)) == present.STUDY_MAX_FACTS
     assert int(re.search(r"export const STUDY_MAX_FACT_CHARS = (\d+)", js).group(1)) == present.STUDY_MAX_FACT_CHARS
+
+
+# ── probe matrix row Q09 (2026-12-04): a lowercase ticker was studied as SPY, but its proxy went undisclosed ──────
+
+@pytest.mark.parametrize("sym", ["spy", " Spy ", "SPY"])
+def test_a_proxy_is_disclosed_whatever_the_ticker_case(sym):
+    from api.services.uct_agent.study import catalog
+    p = catalog.proxy_of("price.daily", {"symbol": sym})
+    assert p is not None and p["symbol"] == "SPY" and p["stands_for"] == "S&P 500"
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "read", "in": {"s": {**SPY_CLOSE, "key": {"symbol": sym}}}, "args": {}}]}
+    assert present.proxy_lines(plan) == ["Using SPY (S&P 500 ETF) as the S&P 500 stand-in."]
+
+
+def test_a_non_ticker_key_is_never_normalised_into_a_proxy():
+    from api.services.uct_agent.study import catalog
+    assert catalog.proxy_of("breadth.daily", {"universe": "spy"}) is None
+    assert catalog.proxy_of("price.daily", {"symbol": None}) is None
+    assert catalog.proxy_of("price.daily", {"symbol": "SPYX"}) is None
