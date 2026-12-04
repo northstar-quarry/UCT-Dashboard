@@ -74,6 +74,7 @@ from api.services import trader_terms
 from api.services import house_terms
 from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
+from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -1330,7 +1331,9 @@ THIS_CHART_RULE = (
     "bars a week, a month, a year or a session are on it. Count every length in THOSE bars: on a weekly chart \"the last "
     "52 weeks\" is 52 bars and a year is 52 bars, never 252; on a monthly chart a year is 12 bars; on a chart below a "
     "day x[1] is the bar before (minutes earlier), never yesterday's value. Never assume a daily chart when it says "
-    "otherwise, and never call its bars days in `reply`.\n")
+    "otherwise, and never call its bars days in `reply`.\n"
+    # ⭐⭐ (2026-12-03, frontier F115) "200 day sma on the weekly chart" was answered with a bars-or-days question
+    + definition_composition.DAYS_ABOVE_A_DAY_RULE)
 
 #: What a choice of the day-length question must hold (see CHOICE_MAX_CHARS above). The limit is the schema's number.
 DAY_LENGTH_CHOICE_RULE = (
@@ -1659,6 +1662,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "whole-number literals; `capabilities.formulaFunctions` lists them). "
     + SHORTHAND_RULE + DOABLE_PART_RULE +
     door_member_spec.SPEC_WINS_RULE +
+    # ⭐⭐ (2026-12-03, frontier F029; sealed variety recurrences) every listed condition; an edit's readers
+    definition_composition.LISTED_CONDITIONS_RULE + definition_composition.CONSUMERS_RULE +
     "A number the "
     "MEMBER sets (account size, risk %, entry, stop): declare it as an input (create `inputs`, "
     "or set_input) and read it in a tree as a series named by its key. NEVER invent the member's "
@@ -1803,6 +1808,8 @@ CONVERSE_SYSTEM_PROMPT = (
     "of x; a cross is crossOver / crossUnder), never every bar X holds. Saying in the reply that it marks every "
     "bar does not make the state the event. \"WITHIN THE LAST N BARS\" is N bars: barssince(X, n) < N with this "
     "bar included, offset 1 of barssince(X, n) < N for the N bars before this one (<= N spans N + 1 bars).\n"
+    # ⭐⭐ (2026-12-03, frontier F069 / F062) an event in two steps; a cross in a zone
+    + definition_composition.EVENT_SHAPES_RULE +
     "  THE EXTREME, THE SUM OR THE AVERAGE OF ONLY SOME BARS IN A WINDOW (\"the highest down-day volume of "
     "the last 10 days\", \"the lowest close among the up days of the last 20\"): the window is still the "
     "last N BARS. lowest, highest, an average and a sum SKIP a bar that has no value and look further back "
@@ -4515,7 +4522,15 @@ _EVENT_ASK = re.compile(
     r"decline|declining|go(?:ing)?\s+(?:up|down)|trend(?:ing)?\s+(?:up|down))\b"
     r"|\bbegan\s+(?:to\s+)?(?:rise|fall|climb|drop|decline)\b"
     r"|\bflips\b|\bflip(?:s|ped|ping)?\s+(?:to|from|over|bullish|bearish|positive|negative|up|down|long|short)\b"
-    r"|\bcross(?:es|ed|ing)?\b|\bcross(?:over|under)s?\b", re.I)
+    r"|\bcross(?:es|ed|ing)?\b|\bcross(?:over|under)s?\b"
+    # ⭐⭐ (2026-12-03, frontier F069) the second step of an event in two steps: "above 27 then back below 26.5"
+    # ⭐⭐ (review of #3848) "back", or a step the OPPOSITE way from a level earlier in the clause: two levels the same
+    # way ("a dot below 30, then below 20 a bigger dot") are tiers of a state
+    r"|\bthen\s+back\s+(?:below|above|under|over)\b"
+    r"|\b(?:above|over)\b[^.;!?\n]{0,40}?\bthen\s+(?:below|under)\b"
+    r"|\b(?:below|under)\b[^.;!?\n]{0,40}?\bthen\s+(?:above|over)\b"
+    r"|\b(?:falls?|drops?|dips?|slips?|rises?|climbs?|moves?|comes?|goes?|gets?)\s+back\s+(?:below|above|under|over)\b",
+    re.I)
 #: Words in the SAME clause that ask for every bar the condition holds (`_EVERY_BAR_ASK` and its kin).
 _EVENT_EVERY_BAR = re.compile(
     r"\bevery\s+bar\b|\beach\s+bar\b|\ball\s+(?:the\s+)?bars\b|\bwhile\b|\bas\s+long\s+as\b|\bthe\s+whole\s+time\b|"
@@ -4582,7 +4597,14 @@ def _event_said(clause: str) -> List[str]:
 def _event_clause_rows(message: Any) -> List[Tuple[str, List[str]]]:
     text = _EVENT_SELF_WATCHED.sub(" ", message) if isinstance(message, str) else ""
     out = []
-    for clause in re.split(r"[.;!?\n]+|,\s*(?:\b(?:and|but|then)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
+    # (review of #3848) ", then" ends no clause ONLY before the second step of a two-step level ("above 27, then below
+    # 26.5"); anywhere else it splits as before, so an earlier event keeps its own clause ("crosses its signal, then
+    # colour the bars while above zero"). (final delta, N1) "then BACK below it" is that second step too ("crosses above
+    # the 50 day, then back below it"): a pronoun only after "back", so "then below it, a second line" still splits
+    for clause in re.split(r"[.;!?\n]+|,(?!\s*then\s+(?:back\s+)?(?:below|above|under|over)\s+-?\d"
+                           r"|\s*then\s+back\s+(?:below|above|under|over)\s+(?:it|that|the\s+line)\b)"
+                           r"\s*(?:\b(?:and|but|then)\b\s*)?"
+                           r"|\s+\b(?:and|but)\b\s+", text):
         if _EVENT_EVERY_BAR.search(clause):
             continue
         stems = _event_said(clause)
@@ -4873,7 +4895,8 @@ def check_event_words(envelope: Mapping[str, Any], message: Any) -> None:
             f"{where}: the member asked for an event ({(named or clauses[0][0])!r}), and `{words}` holds on every bar "
             "its condition holds (it is true on bars in a row), so it marks a state, not the bar the change happens. "
             "Mark the transition: X && !(offset 1 of X), with X the state (turns up: x > offset 1 of x && offset 1 of "
-            "x <= offset 2 of x; crosses: crossOver / crossUnder). Say in `assumptions` that it marks the first bar, "
+            "x <= offset 2 of x; crosses: crossOver / crossUnder; back below B after above A: crossUnder(x, B) && "
+            "offset 1 of barssince(x > A, n) < N). Say in `assumptions` that it marks the first bar, "
             "and offer every bar X holds as the flip in `reply`. Saying it marks every bar does not make it the event.",
             soft={"note": "This marks every bar its condition holds, not only the bar it turns, crosses or flips; "
                           "ask for the first bar only and it will mark just that bar."})
@@ -6967,6 +6990,12 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
                     f"show it, goes in `assumptions` with its slot id ({slot}) and what it is.")
 
 
+#: ⭐⭐ (2026-12-03, frontier F115) what a weekly or monthly chart's fact says of a length in days: settled, never asked
+_DAYS_ON_A_HIGHER_CHART = ("a length in days is never a question (see day_lengths_above_a_day): a window is about the "
+                           "same span in these bars (about N days / {per}), named in {unit}s; an indicator's period "
+                           "keeps its number on these bars, with the daily chart offered")
+
+
 def chart_turn_notes(chart: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-02, variety set V102 / V110) What every turn is told about the CHART'S OWN timeframe, as a fact
     (`this_chart`): what one bar is and what a week, a month, a year or a session is in its bars, and below a day how
@@ -6993,9 +7022,11 @@ def chart_turn_notes(chart: Any) -> Dict[str, Any]:
                 "a_year": "about 252 bars", "yesterday": "x[1] (the bar before)"}
     elif tf == "W":
         fact = {"timeframe": "W", "one_bar": "one week", "a_month": "about 4 bars", "a_year": "52 bars",
-                "weeks": "N weeks are N bars; a length in days is not a count of these bars (252 bars are about 5 years)"}
+                "weeks": "N weeks are N bars; a length in days is not a count of these bars (252 bars are about 5 years)",
+                "a_day": _DAYS_ON_A_HIGHER_CHART.format(per=5, unit="week")}
     elif tf == "M":
-        fact = {"timeframe": "M", "one_bar": "one month", "a_year": "12 bars", "months": "N months are N bars"}
+        fact = {"timeframe": "M", "one_bar": "one month", "a_year": "12 bars", "months": "N months are N bars",
+                "a_day": _DAYS_ON_A_HIGHER_CHART.format(per=21, unit="month")}
     else:
         return {}
     return {"this_chart": fact}
@@ -8746,6 +8777,7 @@ def _named_term(e: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
                         if named_indicators.param_max(e, p) != p["max"] else {})}
                     for p in e["params"]],
         "rule": NAMED_RULE,
+        **definition_composition.named_form(e),          # ⭐⭐ (2026-12-03, frontier F005) whose form, and its scale
     }
 
 
@@ -15164,6 +15196,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if days_as_bars:
         notes = {**notes, **days_as_bars}
         trace["day_lengths"] = len(days_as_bars["day_lengths"])       # how many, never which
+    notes = {**notes, **definition_composition.day_lengths_above_a_day(message, chart)}   # (F115) W / M: settled
     data_notes = data_turn_notes(chart, message)                    # ⭐⭐ E106: the UCT data this chart's formula reads
     if data_notes:
         notes = {**notes, **data_notes}
@@ -15417,6 +15450,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = with_pine_twins(envelope)              # TradingView's calculation where the engine has it
             envelope = with_running_value_notes(envelope)      # the door says where a running value starts
             envelope = _with_door_notes(envelope, named_notes(envelope, view, named))
+            read_by = (definition_composition.consumer_lines(envelope, view)    # ⭐⭐ (2026-12-03) what reads a
+                       if envelope.get("disposition") == "change" else [])       # rewritten output, left as it was
+            if read_by:
+                envelope = _with_soft_notes(envelope, read_by)
             envelope = _with_door_notes(envelope, own_words_notes(envelope, own_words))
             envelope = _with_door_notes(envelope, built_in_read_notes(envelope, built_in_reads))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
