@@ -77,7 +77,15 @@ function tableOf(t) {
   return { columns: cols, rows }
 }
 
-const strs = (xs, n = 12) => (Array.isArray(xs) ? xs : []).filter(x => typeof x === 'string' && x).slice(0, n)
+/** The shown table as RAW values ({columns: [{key}], rows}), for the KEPT result a later write reads (its `symbol` /
+ *  `date` identity keys: ./studyResults.js). Never the formatted cells: "Aug 24, 2015" is no date a chart can jump to. */
+function rawTableOf(t) {
+  if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) return null
+  const keys = t.columns.filter(c => c && typeof c.key === 'string').map(c => c.key)
+  return { columns: keys.map(key => ({ key })), rows: t.rows.slice(0, MAX_TABLE_ROWS).map(r => Object.fromEntries(keys.map(k => [k, r?.[k] ?? null]))) }
+}
+
+const strs =(xs, n = 12) => (Array.isArray(xs) ? xs : []).filter(x => typeof x === 'string' && x).slice(0, n)
 
 /** The research block (study/present.research: window, proxies, a server-computed summary, an interpretation grounded
  *  in it, caveats) as a `study` view: shown at the top of the card, never under Details. Null when absent. */
@@ -127,7 +135,7 @@ export async function answerStudy(args) {
   // AUDIT-2 L3: the shown table's MODEL LEVEL (the server's exec.model_level, present.page `model`) and source lineage ride
   // with the kept rows — what a write made from them may do depends on it (studyResults: none → no saved list entry)
   const t0 = (a.tables || [])[0]
-  keepStudyResult(as, tableOf(t0), plan, { level: t0?.model, lineage: t0?.lineage, refs: studyRefs })
+  keepStudyResult(as, rawTableOf(t0), plan, { level: t0?.model, lineage: t0?.lineage, refs: studyRefs })
   const table = tableOf((a.tables || [])[0])
   const present = researchView(a.research, studied.length ? `Study: ${studied.join(', ')}` : null)
   return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), ...(present ? { present } : {}), studyRefs }
