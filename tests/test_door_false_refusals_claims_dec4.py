@@ -309,6 +309,9 @@ def test_THE_FINDING_a_removal_claimed_over_a_patch_that_removes_nothing_drawn_i
     ([{"op": "set_color_rule", "output": "line", "rule": "none"}], CLAIMS_REMOVED),
     ([{"op": "remove_output", "output": "line"}], "I removed the EMA line."),
     ([{"op": "set_style", "output": "line", "width": 2}], "If you want the colours removed, say so."),
+    # (a removal verb over a display, in an offer: the clause's own condition makes it no claim)
+    ([{"op": "set_style", "output": "line", "width": 2}],
+     "If I removed the colours, the line would be one colour: say so if you want that."),
     ([{"op": "set_style", "output": "line", "width": 2}], "The line is thicker now."),
 ])
 def test_CONTROL_a_real_removal_an_offer_or_no_claim_passes(ops, reply):
