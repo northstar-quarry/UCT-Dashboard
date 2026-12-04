@@ -149,6 +149,13 @@ def test_an_anchored_phrase_is_not_also_read_as_a_period():
     ("since the last 10% correction", {"from": {**CORR10, "point": "low"}}, True),
     ("since the last 10% correction", {"from": {"anchor": "correction", "depth": 5}}, False),
     ("since the last 10% correction", {"from": "-1Y"}, False),
+    # probe A06 (2026-12-04): the member names the correction's point
+    ("since the low of the last 10% correction", {"from": {**CORR10, "point": "low"}}, True),
+    ("since the low of the last 10% correction", {"from": {**CORR10, "point": "peak"}}, False),
+    ("since the low of the last 10% correction", {"from": CORR10}, False),
+    ("since the bottom of the last 10% correction", {"from": {**CORR10, "point": "low"}}, True),
+    ("after the peak of the last 8% pullback", {"after": {"anchor": "correction", "depth": 8, "point": "peak"}}, True),
+    ("after the top of the last 8% pullback", {"after": {"anchor": "correction", "depth": 8}}, False),
     ("since the 2020 low, before 2023", {"from": LOW20, "before": "2023"}, True),
     ("since the 2020 low, before 2023", {"from": LOW20}, False),
     ("since 2015", {"from": LOW20}, False),                                  # an anchor never stands in for a stated date
