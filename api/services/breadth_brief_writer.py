@@ -316,9 +316,12 @@ def _save(date: str, entry: dict) -> None:
 
 
 def _day(date: str) -> list:
-    """The day's versions (memory, else the store). Call under `_lock`."""
-    if date not in _versions:
-        _versions[date] = _load_day(date)
+    """The day's versions, READ FROM THE STORE every time (2026-12-03, found live: the API runs several worker
+    processes; a day cached in one worker never saw what the scheduler's worker wrote). Memory is the fallback only
+    when the store cannot be read. Call under `_lock`."""
+    stored = _load_day(date)
+    if stored or date not in _versions:
+        _versions[date] = stored
     return _versions[date]
 
 
