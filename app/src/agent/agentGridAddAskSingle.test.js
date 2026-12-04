@@ -114,6 +114,42 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
     expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
     expect(multiChartPlan('add four charts for SPY, QQQ, IWM and DIA', { host: makeBoard([], {}).host })?.kind).not.toBe('ask')
   })
+  // premutant C1 / C2 / C4 (12-04): the screen asks EXACTLY what the instant reader asks for the same words — also where the grid
+  // it builds adds new charts (fewer tickers than the board's charts; no room) — and never for a plan that re-symbols the
+  // board's own charts (the rail's), nor with a replace word
+  it('more charts than tickers ("add 2 charts for AMD and META" on a full 2×2) → the instant reader\'s own question', () => {
+    const instant = multiChartPlan('add 2 charts for AMD and META', { host: QUAD().host })
+    expect(instant?.kind).toBe('ask')
+    const q = modelAsk(QUAD(), 'add 2 charts for AMD and META', addCharts(['AMD', 'META']))
+    expect(q?.kind).toBe('ask')
+    expect(q.text).toBe(instant.text)
+    expect(q.choices).toEqual(instant.choices)
+  })
+  it('no room for them (16 widgets) → the instant reader\'s own question (replace, or nothing)', () => {
+    const ids = Array.from({ length: 16 }, (_, i) => i)
+    const full16 = () => makeBoard(ids.map(i => ({ id: `c${i}`, type: 'chart', x: (i % 4) * 6, y: Math.floor(i / 4) * 5, w: 6, h: 5, color: 'N' })), Object.fromEntries(ids.map(i => [`N:c${i}`, 'NVDA'])))
+    const instant = multiChartPlan('add 2 charts for AMD and META', { host: full16().host })
+    expect(instant?.kind).toBe('ask')
+    const q = modelAsk(full16(), 'add 2 charts for AMD and META', addCharts(['AMD', 'META']))
+    expect(q?.kind).toBe('ask')
+    expect(q.choices).toEqual(instant.choices)
+  })
+  it('a plan that RE-SYMBOLS the board\'s own chart (with "add 4 charts for …") → not asked here: the rail refuses it', async () => {
+    const b = FULL()
+    const text = 'add 4 charts for SPY QQQ IWM DIA'
+    const plan = [{ action: 'chart.setSymbol', target: 'c1', args: { symbol: 'SPY' } }, ...['QQQ', 'IWM', 'DIA'].flatMap((s, i) => [
+      { action: 'widget.add', target: 'workspace', args: { type: 'chart', as: `n${i}` } }, { action: 'chart.setSymbol', target: `n${i}`, args: { symbol: s } }])]
+    const g = screenChartGrid(plan, text, b.host)
+    expect(g.corrected).toBe(true)
+    expect(g.ask).toBeUndefined()
+    expect(gridChoiceFor(g.ops, text, b.host)).toBe(null)
+    const env = await prepareOps(g.ops)
+    const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), g.ops, env, CTX)
+    expect(chartRailRefusal(p, { words: text, host: b.host, mode: 'apply' })).toMatch(/you asked for more charts, but this would have changed the ones you have/)
+  })
+  it('an ADD word with a REPLACE word ("replace my chart: add 4 charts for …") → no add-or-replace question', () => {
+    expect(modelAsk(FULL(), 'replace my chart: add 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
+  })
   it('"add 4 NEW charts for …" → no question on either path: the member said new', () => {
     expect(modelAsk(FULL(), 'add 4 new charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
     expect(multiChartPlan('add four new charts for SPY, QQQ, IWM and DIA', { host: FULL().host })?.kind).not.toBe('ask')

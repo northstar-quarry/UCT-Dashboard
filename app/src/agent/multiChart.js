@@ -379,13 +379,13 @@ function screenGridOnly(ops, text, host, rail) {
   // No text: RegExp#test reads "undefined" / "null", which names no grid.
   const fresh = !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, REPLACE_INTENT, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
-  const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'
-  // grid-2 (12-04): the model's ADD plan that THIS screen re-tiled into a grid reusing the board's charts (the words name the
-  // grid: GRID-REUSE) while saying "add" (no replace word) is the instant reader's ambiguity — ADD NEVER REPLACES — so it carries
-  // the instant reader's own question (addAsk); nothing runs until a choice. A grid the MODEL planned is never asked here: the
-  // chart rail (KEPT / ADDITIVE) already guards it.
-  const ask = !fresh && !existing.length && ADD_VERB.test(text) && !REPLACE_INTENT.test(text) ? addAsk(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, rail, host, text, gridChartCount(host, charts.length)) : null
-  return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true, ...(ask ? { ask } : {}) }
+  // grid-2 (12-04): the model's ADD plan that THIS screen re-tiled, said with "add" (no replace word), gets exactly the question
+  // the instant reader asks for the same words (addAsk: a count / grid shape = ADD NEVER REPLACES + GRID-REUSE; no room for them
+  // = replace, or nothing) — nothing runs until a choice. A plan that re-symbols the board's own charts (`existing`), and any grid
+  // the MODEL planned itself, is never asked here: the chart rail (KEPT / ADDITIVE) already guards those.
+  const shape = ['grid', 'columns', 'rows'].includes(layout) ? layout : null
+  const ask = !existing.length && ADD_VERB.test(text) && !REPLACE_INTENT.test(text) ? addAsk(symbols, [...tfs][0] || null, shape, rail, host, text, gridChartCount(host, charts.length)) : null
+  return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, shape, fresh, rail), target: ops.find(o => o.action === 'widget.arrange')?.target || 'board' }, ops)], corrected: true, ...(ask ? { ask } : {}) }
 }
 
 // ── side by side ──
