@@ -231,8 +231,8 @@
       "id": "F3-R3",
       "file": "api/services/door_build_rules.py",
       "mutant": "the local-rig rules (Ichimoku, labels, vol units, weeks) never reach any lane",
-      "from": "    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE) if r)",
-      "to": "    ) if r)",
+      "from": "    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,\n",
+      "to": "\n",
       "expectRed": "test_THE_RULES_the_local_rig_rules_reach_their_lanes",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_local_rig_rules_reach_their_lanes\""
     },
