@@ -40,15 +40,6 @@
     },
     {
       "id": "FC-5",
-      "mutant": "a patch that is nothing but an unasked rename is mended to an empty patch",
-      "file": "api/services/definition_conversation.py",
-      "from": "        if not hits or len(hits) >= len([o for o in ops if isinstance(o, Mapping)]):\n",
-      "to": "        if not hits:\n",
-      "rail": "python -m pytest tests/test_converse_output_rename_guard.py -q -p no:cacheprovider -k nothing_but_an_unasked_rename",
-      "expectRed": "nothing_but_an_unasked_rename"
-    },
-    {
-      "id": "FC-6",
       "mutant": "the stub check never runs at the door",
       "file": "api/services/definition_conversation.py",
       "from": "            envelope = fail_soft(envelope, _refuse_a_stub_answer, message, final=final, softened=stub_softened)\n",
@@ -57,16 +48,16 @@
       "expectRed": "test_REVIEW_S1_on_the_last_attempt"
     },
     {
-      "id": "FC-7",
+      "id": "FC-6",
       "mutant": "a primary constant beside only hidden computed lines is not a draft part",
       "file": "api/services/definition_conversation.py",
-      "from": "        if hit and hit[\"hidden\"] and not hit[\"visible\"]:\n",
-      "to": "        if False:\n",
+      "from": "        if hit and hit[\"hidden\"] and not hit[\"visible\"]:\n            out.append(",
+      "to": "        if False:\n            out.append(",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_placeholder_reply_is_told",
       "expectRed": "test_THE_FINDING_a_placeholder_reply_is_told"
     },
     {
-      "id": "FC-8",
+      "id": "FC-7",
       "mutant": "a constant the member named is treated as a stand-in (S1)",
       "file": "api/services/definition_conversation.py",
       "from": "    if re.search(r\"(?<![\\d.])\" + re.escape(f\"{value:g}\") + r\"(?![\\d])\", said):\n        return None\n",
@@ -75,7 +66,7 @@
       "expectRed": "test_CONTROL_REVIEW_S1"
     },
     {
-      "id": "FC-9",
+      "id": "FC-8",
       "mutant": "hidden computed lines count as visible ones (S1)",
       "file": "api/services/definition_conversation.py",
       "from": "            \"visible\": [k for k in computed if rows[k].get(\"hidden\") is not True],\n",
@@ -84,7 +75,7 @@
       "expectRed": "test_THE_FINDING_a_placeholder_reply_is_told"
     },
     {
-      "id": "FC-10",
+      "id": "FC-9",
       "mutant": "a constant made primary beside a visible computed line is not re-pointed (S1)",
       "file": "api/services/definition_conversation.py",
       "from": "        candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary\n",
@@ -93,7 +84,7 @@
       "expectRed": "re_pointed_in_one_call"
     },
     {
-      "id": "FC-11",
+      "id": "FC-10",
       "mutant": "the stub gate is hard on the last attempt (a dead end) (S1)",
       "file": "api/services/definition_conversation.py",
       "from": "                                               \"stub-answer\"))\n",
@@ -102,16 +93,7 @@
       "expectRed": "test_REVIEW_S1_on_the_last_attempt"
     },
     {
-      "id": "FC-12",
-      "mutant": "'Working draft.' is not a placeholder reply",
-      "file": "api/services/definition_conversation.py",
-      "from": "                                r\"|(?:working\\s+|first\\s+|rough\\s+)?draft|stub|wip|work\\s+in\\s+progress|coming\\s+soon\"\n",
-      "to": "                                r\"|stub|work\\s+in\\s+progress|coming\\s+soon\"\n",
-      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_placeholder_reply_is_told",
-      "expectRed": "test_THE_FINDING_a_placeholder_reply_is_told"
-    },
-    {
-      "id": "FC-13",
+      "id": "FC-11",
       "mutant": "an unknown name is never matched to the indicator's own keys",
       "file": "api/services/definition_conversation.py",
       "from": "    near = difflib.get_close_matches(name, own, n=1, cutoff=0.6) if own else []\n",
@@ -120,7 +102,7 @@
       "expectRed": "test_THE_FINDING_an_unknown_name"
     },
     {
-      "id": "FC-14",
+      "id": "FC-12",
       "mutant": "the envelope check never says the indicator's own keys for an unknown name",
       "file": "api/services/definition_conversation.py",
       "from": "            said = unknown_name_repair(str(exc.reason), keys, inputs)\n",
@@ -129,20 +111,38 @@
       "expectRed": "test_at_the_envelope_check_an_unknown_name"
     },
     {
-      "id": "FC-15",
-      "mutant": "a joined condition keeps the bare built-in (B2)",
+      "id": "FC-13",
+      "mutant": "a joined event keeps the bare built-in (B2)",
       "file": "api/services/definition_conversation.py",
-      "from": "            or bool(_CONDITION_PART.search(message))          # (review of #3869, B2) a joined condition\n",
-      "to": "",
+      "from": "            or bool(_CONDITION_EVENT_PART.search(message))",
+      "to": "            or False",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_THE_FINDING_a_joined_part_or_condition",
       "expectRed": "test_THE_FINDING_a_joined_part_or_condition"
     },
     {
-      "id": "FC-16",
-      "mutant": "any word reads as a joined condition (the per-word over-reach of B2)",
+      "id": "FC-14",
+      "mutant": "a 'when' / 'where' / 'once' with no event is a condition (N1)",
       "file": "api/services/definition_conversation.py",
-      "from": "_CONDITION_PART = re.compile(\n",
-      "to": "_CONDITION_PART = re.compile(r\"\\w+\") or re.compile(\n",
+      "from": "_CONDITION_EVENT_PART = re.compile(\n",
+      "to": "_CONDITION_EVENT_PART = re.compile(r\"\\b(?:when|where|once)\\b\") or re.compile(\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_REVIEW_B2",
+      "expectRed": "test_CONTROL_REVIEW_B2"
+    },
+    {
+      "id": "FC-15",
+      "mutant": "a verb the built-in owns ('that highlight' on RS Phases) is a part (N1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            or any(_part_stem(m.group(1)) not in parts[1] and _part_stem(m.group(1)) + \"er\" not in parts[1]\n",
+      "to": "            or any(True\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_REVIEW_B2",
+      "expectRed": "test_CONTROL_REVIEW_B2"
+    },
+    {
+      "id": "FC-16",
+      "mutant": "a planner term used as a relative verb ('that change') is a second computation (N1)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    terms = [t for t in terms or () if not _read_as_a_verb(message, t)]\n",
+      "to": "    terms = list(terms or ())\n",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_REVIEW_B2",
       "expectRed": "test_CONTROL_REVIEW_B2"
     },
@@ -159,13 +159,22 @@
       "id": "FC-18",
       "mutant": "a US fund that tracks a foreign index is named as the index (B3a)",
       "file": "api/services/data_catalogue.py",
-      "from": "        if not _INDEX_FUND_NEAR.search(near):\n",
-      "to": "        if True:\n",
+      "from": "        if not _INDEX_FUND_NEAR.search(near) and not bare_caps:\n",
+      "to": "        if not bare_caps:\n",
       "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_fund_that_tracks",
       "expectRed": "test_CONTROL_a_fund_that_tracks"
     },
     {
       "id": "FC-19",
+      "mutant": "a bare capitalised name (DAX, the US ticker) is read as the index (N2)",
+      "file": "api/services/data_catalogue.py",
+      "from": "        bare_caps = m.group(0).isupper() and not re.match(",
+      "to": "        bare_caps = False and not re.match(",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_fund_that_tracks",
+      "expectRed": "test_CONTROL_a_fund_that_tracks"
+    },
+    {
+      "id": "FC-20",
       "mutant": "an exchange named in passing is read as its crypto feed (B3c)",
       "file": "api/services/data_catalogue.py",
       "from": "    if _EXCHANGE_FEED_WORD.search(s):\n",
@@ -174,7 +183,7 @@
       "expectRed": "test_CONTROL_a_fund_that_tracks"
     },
     {
-      "id": "FC-20",
+      "id": "FC-21",
       "mutant": "the script lanes are never told a market UCT does not serve",
       "file": "api/services/data_catalogue.py",
       "from": "    named = markets_not_served(text)\n",
@@ -183,7 +192,7 @@
       "expectRed": "test_THE_FINDING_the_market_is_a_fact"
     },
     {
-      "id": "FC-21",
+      "id": "FC-22",
       "mutant": "the formula turn is never told a market UCT does not serve",
       "file": "api/services/definition_conversation.py",
       "from": "    notes = {**notes, **_catalogue.markets_not_served_notes(message)}",
@@ -192,7 +201,7 @@
       "expectRed": "test_the_formula_turn_carries_the_fact"
     },
     {
-      "id": "FC-22",
+      "id": "FC-23",
       "mutant": "the door never reads a removal the reply claims (no gate)",
       "file": "api/services/definition_conversation.py",
       "from": "            envelope = fail_soft(envelope, check_removal_claims, view,",
@@ -201,7 +210,7 @@
       "expectRed": "test_on_the_last_attempt_the_build_ships_and_the_reply_says"
     },
     {
-      "id": "FC-23",
+      "id": "FC-24",
       "mutant": "removing a hidden helper counts as removing what is drawn",
       "file": "api/services/definition_conversation.py",
       "from": "        if name == \"remove_output\" and key in visible:\n",
@@ -210,7 +219,7 @@
       "expectRed": "test_THE_FINDING_a_removal_claimed"
     },
     {
-      "id": "FC-24",
+      "id": "FC-25",
       "mutant": "a removal verb over any noun is a claim (B4)",
       "file": "api/services/definition_conversation.py",
       "from": "_DISPLAY_NOUN = (r\"(?:colou?rs?|",
@@ -219,7 +228,7 @@
       "expectRed": "test_CONTROL_REVIEW_B4_a_trading_verb"
     },
     {
-      "id": "FC-25",
+      "id": "FC-26",
       "mutant": "a condition taken out or a line rewritten is no honest removal (B4)",
       "file": "api/services/definition_conversation.py",
       "from": "        if name in (\"remove_clause\", \"set_output_tree\", \"set_input\", \"remove_input\"):\n            return True\n",
@@ -228,7 +237,7 @@
       "expectRed": "test_CONTROL_REVIEW_B4_a_condition_taken_out"
     },
     {
-      "id": "FC-26",
+      "id": "FC-27",
       "mutant": "a fresh build on an empty view is judged (B4)",
       "file": "api/services/definition_conversation.py",
       "from": "    if not drawn:                                   # (review of #3869, B4) nothing was drawn before: no removal to check\n        return\n",
@@ -237,7 +246,7 @@
       "expectRed": "test_CONTROL_REVIEW_B4_a_fresh_build"
     },
     {
-      "id": "FC-27",
+      "id": "FC-28",
       "mutant": "an offer to remove is read as a claim",
       "file": "api/services/definition_conversation.py",
       "from": "        if not _REMOVAL_OFFER.search(head[starts[-1]:] if starts else head):\n",
@@ -246,7 +255,7 @@
       "expectRed": "test_CONTROL_a_real_removal_an_offer"
     },
     {
-      "id": "FC-28",
+      "id": "FC-29",
       "mutant": "the removal read-back is hard on the last attempt (a dead end)",
       "file": "api/services/definition_conversation.py",
       "from": "                                               \"removal-unmade\",\n",
@@ -255,7 +264,7 @@
       "expectRed": "test_on_the_last_attempt_the_build_ships_and_the_reply_says"
     },
     {
-      "id": "FC-29",
+      "id": "FC-30",
       "mutant": "the instructions never say how to remove what is drawn",
       "file": "api/services/definition_conversation.py",
       "from": "    + REMOVAL_RULE +\n",

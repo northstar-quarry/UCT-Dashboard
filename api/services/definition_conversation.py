@@ -9171,9 +9171,18 @@ _COMPOUND_PART = re.compile(_PART_JOINER + r"(?:[\w.%/-]+\s+){0,3}?(" + _PART_NO
 #: them", "ATR Bands with arrows when price closes outside", "Dollar Volume where it doubles". A positive reading of a
 #: requested part (a rule the built-in does not draw), never of the words around it: a benchmark ("vs QQQ"), a ticker,
 #: a timeframe, a length or a polite word is never one.
-_CONDITION_PART = re.compile(
-    r"\b(?:that|which)\s+(?:also\s+)?(?:flash|blink|mark|fire|turn|change|colou?r|highlight|alert|signal|light|paint)"
-    r"(?:s|es|ed|ing)?\b|\b(?:when|whenever|once|where)\s+(?:it|they|price|the|close|volume|its)\b", re.I)
+#: (re-review of #3869, N1) a verb of its own after "that" / "which" (held to the built-in's own parts: RS Phases
+#: highlight, Exit Warnings mark) ...
+_CONDITION_VERB_PART = re.compile(
+    r"\b(?:that|which)\s+(?:also\s+)?(flash|blink|mark|fire|colou?r|highlight|alert|signal|light|paint)"
+    r"(?:s|es|ed|ing)?\b", re.I)
+#: ... or an EVENT within four words of "when" / "where" / "once": a cross, a close, a break, a move above or below.
+#: "where the volume is", "once the chart loads", "same as when they were on my old chart" name no event.
+_CONDITION_EVENT_PART = re.compile(
+    r"\b(?:when|whenever|once|where)\s+(?:[\w'-]+\s+){0,4}?"
+    r"(?:cross(?:es|ed|ing)?|closes?|closed|closing|breaks?|broke|pierces?|pierced|doubles?|doubled|triples?|exceeds?|"
+    r"exceeded|falls?|fell|rises?|rose|drops?|dropped|spikes?|spiked|jumps?|jumped|hits?|touches|touched|"
+    r"(?:is|are|goes|go|gets|moves?|trades?|stays?)\s+(?:above|below|over|under|outside|inside|beyond))\b", re.I)
 
 
 #: ⭐⭐ (review of #3798) WHAT A BUILT-IN DRAWS BEYOND THE WORDS OF ITS NAME AND ITS `what`, by entry id: a part named
@@ -9246,7 +9255,9 @@ def asks_more_than_built_in(message: Any, entry: Any) -> bool:
     # that has its moving average, is the built-in's: `part_is_own`)
     return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)
                 for m in _COMPOUND_PART.finditer(message))
-            or bool(_CONDITION_PART.search(message))          # (review of #3869, B2) a joined condition
+            or any(_part_stem(m.group(1)) not in parts[1] and _part_stem(m.group(1)) + "er" not in parts[1]
+                   for m in _CONDITION_VERB_PART.finditer(message))   # (review of #3869, B2/N1) a joined condition
+            or bool(_CONDITION_EVENT_PART.search(message))
             or _numbers_beyond_built_in(message, entry))
 
 
@@ -9405,8 +9416,20 @@ def asks_beyond_built_in(message: Any, entry: Any, terms: Any = ()) -> bool:
     its name (a noun, or a condition: `_COMPOUND_PART`, `_CONDITION_PART`), or a computation the turn's own understanding
     holds that the built-in does not (#3798 + class B). Each is a POSITIVE reading of a requested part; a benchmark, a
     ticker, a timeframe, a number or a polite word is never one (review of #3869, B2)."""
+    # (re-review of #3869, N1) a term the planner read where the words use it as a VERB of the built-in ("ATR Bands that
+    # change with volatility": `change`) is no second computation
+    terms = [t for t in terms or () if not _read_as_a_verb(message, t)]
     return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)
             or terms_beyond_built_in(terms, entry))
+
+
+def _read_as_a_verb(message: Any, term: Any) -> bool:
+    """Is every place the term was read right after "that" / "which" (a relative clause's verb, never a computation)?"""
+    words = term.get("matched_as") if isinstance(term, Mapping) else None
+    if not isinstance(message, str) or not isinstance(words, str) or not words.strip():
+        return False
+    spots = [m.start() for m in re.finditer(r"\b" + re.escape(words) + r"\b", message, re.I)]
+    return bool(spots) and all(re.search(r"\b(?:that|which)\s+(?:also\s+)?$", message[:at], re.I) for at in spots)
 
 
 def customised_built_in(message: Any, chart: Any) -> bool:
@@ -10941,7 +10964,10 @@ def _constant_primary(op: Mapping[str, Any], message: Any = None) -> Optional[Di
     if re.search(r"(?<![\d.])" + re.escape(f"{value:g}") + r"(?![\d])", said):
         return None
     computed = [k for k in keys if k != primary and _constant(rows[k].get("tree")) is None]
+    raw = rows[primary].get("label")
+    raw = raw.get("untrusted_text") if isinstance(raw, Mapping) else raw
     return {"key": primary, "label": label, "value": value,
+            "shown": (raw if isinstance(raw, str) and raw.strip() else str(primary)).strip()[:80],
             "visible": [k for k in computed if rows[k].get("hidden") is not True],
             "hidden": [k for k in computed if rows[k].get("hidden") is True]}
 
@@ -11008,6 +11034,15 @@ def stub_parts(envelope: Mapping[str, Any], message: Any = None) -> List[str]:
 STUB_NOTE = "Part of this indicator may be unfinished: {what}. Ask for it again to have it written out."
 
 
+def stub_note_words(envelope: Mapping[str, Any], message: Any = None) -> str:
+    """(re-review of #3869, N3) What may be unfinished, in the member's words: the line by its label, never a path."""
+    for op in envelope.get("ops") or []:
+        hit = _constant_primary(op, message) if isinstance(op, Mapping) and op.get("op") == "create" else None
+        if hit and hit["hidden"] and not hit["visible"]:
+            return f"\u201c{hit['shown']}\u201d is drawn as a flat line at {hit['value']:g} rather than worked out"
+    return "one of its calculations was left without its inputs"
+
+
 def _refuse_a_stub_answer(envelope: Mapping[str, Any], message: Any = None) -> None:
     """⭐⭐ (2026-12-04 verify, T149) A DRAFT IS SENT BACK WITH WHAT FINISHES IT. "Earnings gap ups that closed above the
     gap day's high" came back twice as a draft: a primary line left at 0 and an empty call, the reply "placeholder" then
@@ -11022,7 +11057,7 @@ def _refuse_a_stub_answer(envelope: Mapping[str, Any], message: Any = None) -> N
         "this answer is an unfinished draft, and a patch is applied exactly as it is sent: "
         + "; ".join(f"({i + 1}) {p}" for i, p in enumerate(parts))
         + ". Send the finished indicator, with a reply of one or two plain sentences saying what it draws.",
-        soft={"note": STUB_NOTE.format(what=parts[0].split(":", 1)[0])})
+        soft={"note": STUB_NOTE.format(what=stub_note_words(envelope, message))})
     if _soft_refusal(refused):
         return
     raise refused

@@ -146,7 +146,10 @@ def test_REVIEW_S1_on_the_last_attempt_a_draft_ships_with_the_doors_line(conv, c
     r = conv.converse("gap ups that closed above the gap day's high within 3 days", user_id="u1",
                       view=empty_view(0), chart=DAILY)
     assert r["ok"] is True and "envelope:stub-answer" in (r.get("softened") or []), (r.get("gate"), r.get("reason"))
-    assert "may be unfinished" in r["envelope"]["reply"]
+    reply = r["envelope"]["reply"]
+    assert "may be unfinished" in reply and "Closed above the gap day's high within 3 days" in reply, reply
+    for internal in ("ops[", "outputs[", "PRIMARY", "stand-in", "tree"):     # (re-review N3) never internal text
+        assert internal not in reply, (internal, reply)
 
 
 def test_an_empty_call_is_named_with_what_finishes_it():
@@ -206,6 +209,7 @@ def test_at_the_door_the_draft_gets_its_precise_repair_and_the_finished_indicato
 @pytest.mark.parametrize("words", [
     "atr bands and the macd", "atr bands that flash when price pierces them", "dollar volume colored by sector strength",
     "chaikin oscillator with divergence arrows", "dollar volume with a 50 day average",
+    "dollar volume where it doubles",
 ])
 def test_THE_FINDING_a_joined_part_or_condition_is_the_members_own_build(words):
     u = dc.understand_turn(words, DAILY)
@@ -220,6 +224,10 @@ NEVER_A_PART = [
     "insert atr bands", "make me atr bands", "add two atr bands", "slap on atr bands", "atr bands overlaid on the candles",
     "historical volatility 10 day lookback", "HV 20", "hist volatility", "dollar volume in millions",
     "ma envelope 10 percent",
+    # (re-review of #3869, N1) a "where" / "once" / "when" with no event, and a verb the built-in owns
+    "put dollar volume in the pane where the volume is", "add the RS line where the RSI used to be",
+    "add rs rating once the chart loads", "atr bands that change with volatility", "rs phases that highlight leaders",
+    "same as when they were on my old chart", "uct rs exit warnings that mark the warnings",
 ]
 
 
@@ -259,12 +267,17 @@ def test_THE_REVIEW_B3_no_regex_refuses_a_market_the_model_decides(words):
 
 
 @pytest.mark.parametrize("words", [
+    "plot DAX with a 20 ema",                                # (re-review N2) DAX is also a US-listed ticker
     "iShares nikkei 225 ETF", "ftse 100 etf", "hang seng index etf", "hang seng index fund", "euro stoxx 50 etf",
     "VEA vanguard ftse developed markets etf", "I trade BTC on Coinbase, add a 20 EMA",
     "I asked Gemini for a BTC indicator", "Coinbase Stock vs BTC", "bitcoin price", "the 20 EMA",
 ])
 def test_CONTROL_a_fund_that_tracks_an_index_or_an_exchange_in_passing_names_no_market(words):
     assert data_catalogue.markets_not_served(words) == []
+
+
+def test_a_capitalised_index_with_its_own_word_is_still_the_index():
+    assert [m["kind"] for m in data_catalogue.markets_not_served("DAX index")] == ["an index outside the US (its own level)"]
 
 
 def test_the_formula_turn_carries_the_fact_in_its_notes(conv, clean_env, model):

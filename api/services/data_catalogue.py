@@ -657,7 +657,9 @@ def markets_not_served(text: Any) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     for m in _NON_US_INDEX.finditer(s):
         near = s[max(0, m.start() - 30):m.end() + 40]
-        if not _INDEX_FUND_NEAR.search(near):
+        # (re-review of #3869, N2) a bare capitalised name ("DAX") is also a US ticker: an index only with its word
+        bare_caps = m.group(0).isupper() and not re.match(r"\s+(?:index|average|composite)\b", s[m.end():], re.I)
+        if not _INDEX_FUND_NEAR.search(near) and not bare_caps:
             out.append({"what": m.group(0).strip(), "kind": "an index outside the US (its own level)"})
     if _EXCHANGE_FEED_WORD.search(s):
         for m in _CRYPTO_EXCHANGE.finditer(s):
