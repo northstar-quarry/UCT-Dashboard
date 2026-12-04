@@ -330,3 +330,109 @@ def test_AT_THE_JS_LANE_F118_an_oscillator_over_the_candles_is_hinted_once(js_mo
     r = sjs.js_turn("show me the RSI line too", user_id="u1", chart=DAILY, cap_usd=3.0, calls=[], revision=0,
                     contract_id="uct.authoring.patch/1")
     assert r["ok"] is True and r["script"]["source"] == RSI_ON_PRICE
+
+
+# ══ the frontier set on the local rig (two more models missed these: the door's to say) ══════════════════════════
+
+from api.services import data_catalogue as cat  # noqa: E402
+from api.services import named_indicators as ni  # noqa: E402
+from tests.test_p2_truth_server import emits, empty_view, env  # noqa: E402,F401
+
+
+# ── F022: an answer cut at the output limit is said to be cut, and repaired ──────────────────────────────────────
+
+def _cut(fragment, tokens=8192):
+    return _B(content=[_B(type="tool_use", id="tu_1", name=dc.TOOL_NAME, input=fragment)], stop_reason="max_tokens",
+              usage=_B(input_tokens=300, output_tokens=tokens))
+
+
+SMA_LINE = env(0, [{"op": "create", "name": "SMA 20", "placement": "price", "outputs": [
+    {"key": "sma", "label": "SMA 20", "tree": {"type": "call", "name": "sma", "args": [
+        {"type": "series", "name": "close"}, {"type": "num", "value": 20}]}}]}], reply="A 20 bar average of the close.")
+
+
+def test_AT_THE_FORMULA_LANE_F022_a_cut_answer_is_repaired_as_a_cut(conv, clean_env, model):
+    client = model([_cut({"row": 4, "col": 2, "text": "Oct"}), emits(SMA_LINE)])
+    r = conv.converse("a 20 day average", user_id="u1", view=empty_view(0))
+    assert r["ok"] is True and len(client.calls) == 2
+    told = str(client.calls[1]["messages"][-1]["content"])
+    assert "stopped at the output limit (8,192 tokens written)" in told and "ONE compact formula" in told
+
+
+def test_CONTROL_F022_a_whole_answer_is_never_called_cut(conv, clean_env, model):
+    client = model([emits(SMA_LINE)])
+    r = conv.converse("a 20 day average", user_id="u1", view=empty_view(0))
+    assert r["ok"] is True and len(client.calls) == 1
+
+
+def test_THE_LINE_F025_a_cut_script_answer_is_said_to_be_cut_in_both_script_lanes():
+    cut = _B(stop_reason="max_tokens", usage=_B(output_tokens=4096))
+    assert sc.cut_problem(cut).startswith("the answer stopped at the output limit (4,096 tokens written)")
+    assert "Return the WHOLE program again" in sc.cut_problem(cut, "program")
+    assert sc.cut_problem(_B(stop_reason="tool_use", usage=_B(output_tokens=4096))) is None
+
+
+def test_AT_THE_PINE_LANE_F025_a_cut_answer_is_repaired_even_when_it_parses(conv, clean_env, model, lane):
+    cut = _writes(WHOLE)
+    cut.stop_reason = "max_tokens"
+    client = model([cut, _writes(WHOLE)])
+    r = _turn(conv)
+    assert r["ok"] is True and len(client.calls) == 2
+    assert "stopped at the output limit" in client.calls[1]["messages"][-1]["content"][0]["content"]
+
+
+# ── F052 / F074 / F049 / F020 / F116: the rules ────────────────────────────────────────────────────────────────
+
+def test_THE_RULE_F052_the_ichimoku_shift_is_the_checked_entrys_own():
+    e = ni.entry("ichimoku_cloud")
+    ahead = ni.number_text(ni.defaults(e)["ahead"])
+    span_a = next(ni.formula_at(o["formula"], ni.defaults(e)) for o in e["outputs"] if o["key"] == "span_a")
+    assert f"SHIFTED FORWARD {ahead} bars" in rules.ICHIMOKU_RULE and span_a in rules.ICHIMOKU_RULE
+    assert "the 25 bars of cloud ahead of the last bar are not drawn: say so" in rules.ICHIMOKU_RULE
+    assert rules.ICHIMOKU_RULE in rules.RULES
+
+
+def test_THE_RULES_the_local_rig_rules_reach_their_lanes():
+    for r in (rules.LABEL_RULE, rules.VOLATILITY_UNITS_RULE, rules.ICHIMOKU_RULE):
+        assert all(r in rules.text(lane) for lane in ("formula", "js", "script"))
+    assert rules.WEEKS_RULE in rules.text("js") and rules.WEEKS_RULE in rules.text("script")
+    assert rules.WEEKS_RULE not in rules.text("formula")             # the formula lane says it in its own terms
+    assert "a 10-week moving average is tf(sma(close, 10), " in dc.system_prompt()
+    assert rules.COMPLETED_PERIOD_RULE in rules.text("formula")
+    assert rules.COMPLETED_PERIOD_RULE not in rules.text("js") and rules.COMPLETED_PERIOD_RULE not in rules.text("script")
+
+
+def test_THE_RULE_F074_a_label_ask_is_built_never_offered():
+    assert "never answered with an offer or a question about its form" in rules.LABEL_RULE
+    assert "say in the reply which form was picked" in rules.LABEL_RULE
+
+
+def test_THE_RULE_F116_a_higher_timeframe_read_is_the_last_completed_period():
+    t = rules.COMPLETED_PERIOD_RULE
+    assert "the last COMPLETED week or month, never the one still forming" in t and "calculation timeframe" in t
+
+
+def test_THE_FACT_F049_the_implied_volatility_read_says_its_unit():
+    means = next(r["means"] for r in cat.index(None)["reads"] if r["ticker"] == "EV-FIV-D0")
+    assert means == "the latest daily at-the-money implied volatility, annualised, in percent"
+    assert "sqrt(252) times 100" in rules.VOLATILITY_UNITS_RULE and "EV-FIV-D0" in rules.VOLATILITY_UNITS_RULE
+
+
+# ── F044: a spread is a quote, and UCT holds none: no stand-in ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("words, families", [
+    ("bid ask spread in cents every minute", ["quote_spread"]),
+    ("plot the bid/ask spread", ["quote_spread"]),
+    ("the spread between the bid and ask", ["quote_spread"]),
+    ("cumulative delta from the bid and ask", ["order_flow"]),            # CONTROL: order flow keeps its stand-in
+    ("bid ask spread and cumulative delta", ["order_flow", "quote_spread"]),
+    ("a calendar spread of two funds", []),
+])
+def test_THE_CATALOGUE_F044_a_spread_has_no_stand_in(words, families):
+    got = cat.impossible_asked(words)
+    assert sorted(f["id"] for f in got) == families
+    for f in got:
+        if f["id"] == "quote_spread":
+            assert f["stand_in"] is None and "measures none of them" in f["real"]
+    assert "a quote or a bid-ask spread has none" in cat.STAND_IN_RULE
+    assert "never offer it, name it or label it as one" in cat.STAND_IN_RULE

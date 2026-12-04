@@ -219,6 +219,19 @@ def not_built_of(answer: Any, key: str = "not_built") -> List[str]:
     return out
 
 
+#: (2026-12-04, frontier F025) the sentence an answer cut at the output limit is sent back with, in every script lane
+CUT_LINE = ("the answer stopped at the output limit ({tokens} tokens written) before it was complete. Return the WHOLE "
+            "{what} again, shorter: no repeated blocks spelled out by hand, no comments beyond a line")
+
+
+def cut_problem(msg: Any, what: str = "script") -> Optional[str]:
+    """`CUT_LINE` when the model stopped writing at the output limit (``stop_reason`` max_tokens), else None."""
+    if getattr(msg, "stop_reason", None) != "max_tokens":
+        return None
+    tokens = getattr(getattr(msg, "usage", None), "output_tokens", None)
+    return CUT_LINE.format(tokens=f"{int(tokens):,}" if isinstance(tokens, (int, float)) else "all", what=what)
+
+
 def with_not_built(said: Any, answer: Any) -> str:
     """The reply with UCT's line naming what the script does not do, when the tool named anything."""
     parts = not_built_of(answer)
@@ -709,6 +722,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
         problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
                                                      or pine_authoring.compile_problem(pine))
+        # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
+        cut = cut_problem(msg)
+        if cut is not None:
+            declined = answered = False
+            problem = cut
         # ⭐⭐ (review of #3762, H2) FAIL-SOFT: the edit sent back for keeping too little was a VALID changed script. A
         # repair that declines, breaks, or comes back as the member's script unchanged never loses it: it is shipped,
         # with UCT's honest count of what it kept

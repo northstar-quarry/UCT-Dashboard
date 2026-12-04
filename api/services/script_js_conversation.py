@@ -1166,6 +1166,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
+            # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
+            from api.services import script_conversation as _scut
+            cut = _scut.cut_problem(msg, "program")
+            if cut is not None:
+                declined = answered = False
+                problem = cut
             # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
             scale = None
             if problem is None and not answered:

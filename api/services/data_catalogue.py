@@ -583,12 +583,21 @@ def presents(family: str, text: Any, asked: bool = False) -> bool:
 IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("order_flow",
      r"\btick(?:-by-tick)?\s+(?:data|volume|by\s+tick)\b|\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\s+delta\b|"
-     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b|\bfootprint\b|\border[\s-]*flow\b|"
+     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b(?![\s/-]*spreads?\b)|\bfootprint\b|\border[\s-]*flow\b|"
      r"\btime\s*(?:&|and)\s*sales\b|\baggressor\b",
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
     ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
+    # ⭐⭐ (2026-12-04, frontier F044, local rig) A SPREAD IS A QUOTE, AND UCT HOLDS NO QUOTES. "bid ask spread in cents"
+    # was answered with the order-flow stand-in (volume split by where each bar closed), offered as "the one stand-in"
+    # for the spread: it measures neither the bid, the ask nor the spread. A spread has NO stand-in here.
+    ("quote_spread",
+     r"\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+|to\s+)?ask[\s/-]*spreads?\b|\b(?:quoted|effective|inside|nbbo)\s+"
+     r"spreads?\b|\bspreads?\s+(?:between|of)\s+(?:the\s+)?bid\b|\bnbbo\b",
+     "quotes: the bid, the ask and the spread between them (UCT holds no quote data; the close-location estimate "
+     "of order flow measures none of them)",
+     None),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -601,7 +610,8 @@ STAND_IN_RULE = (
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
     "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
     "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
-    "has none. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
+    "has none; a quote or a bid-ask spread has none (UCT holds no quotes, and the close-location split measures neither "
+    "a quote nor a spread: never offer it, name it or label it as one). Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
     "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
     "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
 
@@ -611,9 +621,13 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     s = _mask_l2_index(text)
     # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
     # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
+    # (F044) words that ask for a SPREAD are the quote family's alone: order flow is read in what is left
+    spread_rx = next(rx for fid, rx, _r, _s in IMPOSSIBLE_FAMILIES if fid == "quote_spread")
+    rest = re.sub(spread_rx, " ", s, flags=re.I)
     return [{"id": fid, "real": real, "stand_in": stand_in}
             for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
-            if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
+            if (book_asked(s) if fid == "order_book"
+                else re.search(rx, rest if fid == "order_flow" else s, re.I))]
 
 
 def impossible_notes(text: Any) -> List[Dict[str, str]]:

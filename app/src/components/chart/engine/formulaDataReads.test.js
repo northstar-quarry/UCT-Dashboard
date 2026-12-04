@@ -28,7 +28,7 @@ const FIN_WORDS = {
   NET_INCOME: 'net income', TOTAL_ASSETS: 'total assets', TOTAL_LIABILITIES: 'total liabilities',
   GROSS_MARGIN: 'gross margin (percent)', OPERATING_MARGIN: 'operating margin (percent)', NET_MARGIN: 'net margin (percent)',
   RETURN_ON_EQUITY: 'return on equity (percent, net income over average equity)',
-  UCT_ATM_IV: 'at-the-money implied volatility', UCT_ATM_STRADDLE_PCT: 'front at-the-money straddle (percent of price)', UCT_SHORT_INTEREST: 'short interest (shares)',
+  UCT_ATM_IV: 'at-the-money implied volatility, annualised, in percent', UCT_ATM_STRADDLE_PCT: 'front at-the-money straddle (percent of price)', UCT_SHORT_INTEREST: 'short interest (shares)',
   UCT_MARKET_TIDE_NET: "market tide's net options premium (calls less puts)",
   UCT_MARKET_TIDE_CALLS: "market tide's net call premium", UCT_MARKET_TIDE_PUTS: "market tide's net put premium",
   UCT_DAYS_TO_COVER: 'days to cover', UCT_SHORT_VOLUME_RATIO: 'short volume ratio (percent of the day\'s volume)',

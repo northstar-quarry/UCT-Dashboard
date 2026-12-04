@@ -1752,7 +1752,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "refused.\n"
     "  A length the member gives in weeks, months or years is that much TIME, never that many "
     "bars of the chart: read it on that timeframe (\"over 52 weeks\" is 52 bars INSIDE a `tf` W "
-    "read; a whole indicator in weeks is set_calculation_timeframe W), or, for a price extreme, "
+    "read; a whole indicator in weeks is set_calculation_timeframe W; a 10-week moving average is tf(sma(close, 10), "
+    "W) even beside a daily measure such as a daily ATR, which stays on the chart's bars, and never sma(close, 50)), "
+    "or, for a price extreme, "
     "use the daily count (a 52-week high is the highest of 252 daily bars). An indicator that "
     "reads ANOTHER SYMBOL cannot take set_calculation_timeframe at all: there, a length in weeks "
     "is the daily count (a 52-week average of a ratio against SPY is its 252-bar average), and "
@@ -13141,6 +13143,27 @@ def _request_for(messages: List[dict]) -> Dict[str, Any]:
     return {"system": system_blocks(), "tools": [anthropic_tool()], "messages": sent}
 
 
+#: ⭐⭐ (2026-12-04, frontier F022, local rig) AN ANSWER CUT AT THE OUTPUT LIMIT IS A FRAGMENT, SAID AS ONE. A 12-month
+#: seasonality table spelled out every year of every month: both attempts stopped at the output limit (about 9,000
+#: tokens each), what arrived was one table cell (`{"row": 4, "col": 2, "text": "Oct"}`), and the repair was told only
+#: "'contract' is a required property", so it wrote the same long answer again and the member was refused. The model is
+#: now told the answer was CUT, and how to make it fit; the member's refusal, if it still does not fit, is unchanged.
+CUT_REPAIR = (
+    "the answer stopped at the output limit ({tokens} tokens written) before it was complete, so what arrived is a "
+    "fragment, not an answer. Write the WHOLE answer again, much shorter: build each figure with ONE compact formula "
+    "(a running value with accum or valuewhen, or a calendar read such as tf(roc(close, 1), M) kept with its month) "
+    "instead of spelling out every year, bar or period by hand, and let a table's cells read those outputs. If it "
+    "still cannot fit, emit no ops and say in `reply` what it needs")
+
+
+def check_not_cut(msg: Any) -> None:
+    """(F022) Refuse, for its repair, an answer the model stopped writing at the output limit."""
+    if getattr(msg, "stop_reason", None) == "max_tokens":
+        usage = getattr(msg, "usage", None)
+        tokens = getattr(usage, "output_tokens", None) or dc.MAX_TOKENS
+        raise _Refused("envelope:schema", CUT_REPAIR.format(tokens=f"{int(tokens):,}"))
+
+
 def _tool_input(msg: Any) -> Optional[dict]:
     """The emit_patch call, and ONLY a tool call. ⛔ No prose recovery: a JSON
     object written in prose is not a patch."""
@@ -15925,6 +15948,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # answers with its own reason, and no repair is started that would end in "took too long"
         final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)
         try:
+            check_not_cut(msg)                                 # (F022) a fragment cut at the output limit, said so
             envelope = check_envelope(candidate, revision, view)
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
