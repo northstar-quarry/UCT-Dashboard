@@ -173,6 +173,43 @@ def test_between_gives_the_room_to_the_nearest_edge_or_the_distance_outside(snap
     assert above["result"] == "fail" and above["margin"] == pytest.approx(-60.0)
 
 
+def test_an_upper_bound_gives_room_below_it_or_the_distance_above_it(snap, armed):
+    """AUDIT-2 X3: for lt / lte the margin is `threshold - value` (positive = room under the cap)."""
+    cap = {"key": "price", "op": "lt", "max": 60}
+    under = _cond(_read({"symbol": "ZQAA", "spec": {"filters": [cap]}}), "price")                  # price 50
+    over = _cond(_read({"symbol": "ZQAG", "spec": {"filters": [{**cap, "op": "lte"}]}}), "price")  # price 120
+    assert under["result"] == "pass" and under["margin"] == pytest.approx(10.0)
+    assert over["result"] == "fail" and over["margin"] == pytest.approx(-60.0)
+
+
+def test_a_condition_the_engine_adds_no_clause_for_passes(snap, armed):
+    """AUDIT-2 X6: the whole-market universe renders no WHERE clause, which the engine reads as TRUE."""
+    out = _read({"symbol": "ZQAA", "spec": {"filters": [{"key": "universe", "op": "in", "value": "all"}, PRICE]}})
+    u = _cond(out, "universe")
+    assert u["result"] == "pass" and u["kind"] == "scope"
+    assert out["data"]["verdict"] == "in" and out["data"]["failed"] == 0
+
+
+def test_a_pending_acquisition_is_left_out_of_every_screen(snap, armed, monkeypatch):
+    """AUDIT-2 X10: the engine's own deal gate (query.deal_gate's shape) leaves the row out of every screen."""
+    from api.services.screener import query
+    monkeypatch.setattr(query, "deal_gate", lambda: {"sql": f"{query._DEAL_TICKER_SQL} NOT IN (?)",
+                                                      "params": ["ZQAA"], "symbols": ["ZQAA"]})
+    d = _read({"symbol": "ZQAA", "spec": SPEC})["data"]
+    assert d["verdict"] == "left_out" and d["left_out"] == "deal" and d["in_results"] is False
+    other = _read({"symbol": "ZQAG", "spec": {"filters": [PRICE]}})["data"]
+    assert other["verdict"] == "in" and other["left_out"] is None
+
+
+@pytest.mark.parametrize("behind,stale", [(3, True), (1, False), (0, False)])
+def test_values_more_than_one_session_behind_are_flagged_stale(snap, armed, monkeypatch, behind, stale):
+    """AUDIT-2 X14: `stale` is "more than one NYSE session behind the last close" (screen.sessions_behind)."""
+    from api.services.uct_agent.scan import screen
+    monkeypatch.setattr(screen, "sessions_behind", lambda day, now=None: behind)
+    out = _read({"symbol": "ZQAA", "spec": SPEC})
+    assert out["stale"] is stale and env.validate_envelope(out) == []
+
+
 def test_an_excluded_list_value_keeps_a_blank_and_an_included_one_does_not(snap, armed):
     no_energy = {"key": "sector", "op": "not_in", "values": ["Energy"]}
     only_tech = {"key": "sector", "op": "in", "values": ["Technology"]}
@@ -215,6 +252,8 @@ def test_a_logic_group_is_decided_by_the_engine_and_its_conditions_are_listed(sn
     b = _read({"symbol": "ZQAB", "spec": {"filters": [], "logic": tree}})["data"]   # price 8.5, ADR 3.2 -> none
     ga = next(c for c in a["conditions"] if c["kind"] == "group")
     assert ga["result"] == "pass" and ga["group"] == "any"
+    gb = next(c for c in b["conditions"] if c["kind"] == "group")
+    assert gb["result"] == "fail"                      # AUDIT-2 X13: the group's verdict is the engine's, never a pass
     leaves = [c for c in a["conditions"] if c.get("depth", 0) > 0]
     assert [c["result"] for c in leaves] == ["fail", "pass"]
     assert a["verdict"] == "in" and b["verdict"] == "out"
@@ -237,6 +276,7 @@ def test_a_stock_the_screener_does_not_hold_says_so_and_decides_nothing(snap, ar
     assert d["verdict"] == "not_in_screener" and d["in_results"] is False
     assert all(c["result"] == "unknown" for c in d["conditions"]) and d["passed"] == d["failed"] == 0
     assert out["as_of"] is None
+    assert out["status"] == "partial"                  # AUDIT-2 X15: nothing decided is never an "ok" answer
 
 
 def test_a_stock_whose_price_history_stopped_is_left_out_of_every_screen(snap, armed):
