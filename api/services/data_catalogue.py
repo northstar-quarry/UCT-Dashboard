@@ -37,6 +37,16 @@ COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures c
                     # ⭐⭐ (lane D2, 2026-12-01) the Breadth Library's US / NYSE / Nasdaq identities (US:A50 ...)
                     "breadth_library": "breadth series over US, NYSE and Nasdaq (<UNIVERSE>:<CODE>, e.g. US:A50)"}
 MEANS_MAX = 80
+#: ⭐⭐ (2026-12-03, frontier F023) A READ MEASURES ITS OWN WINDOW. "Shade the month when it has been up in at least 7 of
+#: the last 10 years" was built on the seasonality up percent (the share of EVERY past year UCT holds), held to 70: a
+#: different number whenever the older years disagree with the last ten. The catalogue says what each read measures;
+#: this says that a window the member names, and the read does not, is built from the bars.
+WINDOW_RULE = ("A READ MEASURES ITS OWN WINDOW: each series here is what its words say over the window its words give "
+               "(\"past years\" is every past year UCT holds). When the member names a window the read does not measure "
+               "(\"in at least 7 of the last 10 years\", \"over the last 3 years\", \"since 2020\"), build it from the "
+               "bars over the member's window (a calendar month's record over the last 10 years is that month in each "
+               "of those 10 years, from monthly closes), never stand the read in for it, and say the window in "
+               "`assumptions`.")
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
 
@@ -258,7 +268,7 @@ def index_text(code: Optional[str] = None) -> str:
     return (f"EVERY UCT DATA SERIES (id: what it is), whether or not a turn lists it for its request: {listed}.{more} "
             f"{got['rule']} Most are served on daily, weekly and monthly charts (below a day, as of the last finished "
             "day). Never say UCT does not have, hold, serve or read one of these: build with it, or say which chart "
-            "serves it.")
+            "serves it. " + WINDOW_RULE)
 
 
 def claim_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Tuple[str, "re.Pattern[str]", str]]:
