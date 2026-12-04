@@ -370,9 +370,10 @@ function screenGridOnly(ops, text, host, rail) {
   // board's charts are reused only when the plan re-symbols them (`existing`) or the member's own words name the grid (a count
   // or a grid shape: the GRID-REUSE ruling) and say nothing of new ones. Before, any additive wording but new / more / another
   // / open ("include SPY and QQQ too") turned a correct add into a re-symbol of the member's chart, which the rail refused.
-  // The words NAME the grid: a count of charts, or a grid shape / layout (the readers the ruling already has). No text:
-  // RegExp#test reads "undefined" / "null", which names no grid.
-  const fresh = !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
+  // The words NAME the grid: a count of charts, or a grid shape / layout (the readers the ruling already has) — or they ask to
+  // REPLACE the board's charts (REPLACE_INTENT, the grid's own replace reader: an add plan never outvotes "replace my charts").
+  // No text: RegExp#test reads "undefined" / "null", which names no grid.
+  const fresh = !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, REPLACE_INTENT, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
   const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'
   return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true }

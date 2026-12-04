@@ -66,9 +66,10 @@ describe('an add-only model plan stays an ADD when the screen re-tiles it', () =
 describe('the GRID-REUSE ruling still holds: a count / grid shape in the member\'s words IS the grid', () => {
   // each wording names the grid through ONE of the readers the GRID-REUSE ruling already has (multiChart.js), so each is pinned
   // alone: COUNT_RE only ("two weekly separate charts"), ANY_COUNT only ("two equal charts"), GRID_SHAPE_WORDS only ("a 1x2"),
-  // GRID_LAYOUT only ("in a grid"); the first two name it through several
+  // GRID_LAYOUT only ("in a grid"); the first two name it through several. REPLACE_INTENT only ("replace my charts with …"):
+  // the member asked to replace, so an (incorrect) add plan never adds beside the charts they asked to replace (probe vs master)
   for (const text of ['make 2 charts for SPY and QQQ', 'SPY and QQQ on two charts', 'a 2x2 of SPY QQQ IWM DIA', 'SPY QQQ IWM DIA in a grid',
-    'SPY and QQQ as two weekly separate charts', 'SPY and QQQ as two equal charts', 'SPY and QQQ in a 1x2']) {
+    'SPY and QQQ as two weekly separate charts', 'SPY and QQQ as two equal charts', 'SPY and QQQ in a 1x2', 'replace my charts with SPY and QQQ']) {
     it(`"${text}" with an add plan → the board's chart is reused (new_charts not set)`, () => {
       const b = FULL()
       const tickers = text.includes('IWM') ? ['SPY', 'QQQ', 'IWM', 'DIA'] : ['SPY', 'QQQ']
