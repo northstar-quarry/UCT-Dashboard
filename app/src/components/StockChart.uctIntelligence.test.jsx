@@ -3,6 +3,7 @@
 // toolbar button and the panel's Auto patterns toggle as two doors onto ONE persisted key
 // (`showPatterns` in the per-widget blob via onSettingsPersist), and the released-layer gates.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import * as ReactNS from 'react'
 import { useState } from 'react'
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 
@@ -108,10 +109,13 @@ beforeEach(() => {
 const { default: StockChart } = await import('./StockChart')
 
 let persisted = []
+let persistedInTransition = []
+// (2026-12-04) React's current-transition slot: set while a startTransition callback runs (React 19 internals, test only)
+const inTransition = () => { const I = ReactNS.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE; return !!(I && I.T) }
 function Widget({ initial, sym }) {
   const [settings, setSettings] = useState(initial)
   return <StockChart sym={sym} tf="D" barsOverride={FIXTURE_BARS} settingsOverride={settings}
-    onSettingsPersist={(next) => { persisted.push(next); setSettings(next) }} />
+    onSettingsPersist={(next) => { persisted.push(next); persistedInTransition.push(inTransition()); setSettings(next) }} />
 }
 const lastOverlay = () => g.overlayProps.at(-1)
 const lastHook = () => g.hookCalls.at(-1)
@@ -175,6 +179,18 @@ describe('added', () => {
       .getAttribute('aria-pressed')).toBe('false'))
     expect(persisted.at(-1).showPatterns).toBe(false)
     expect(persisted.at(-1).uctIntelligence.added).toBe(true)
+  })
+
+  // ⚡ (2026-12-04, the owner's board: the Patterns press 50-92 ms, every chart re-rendering for the shared settings in the
+  // click) the pressed chart's button turns on in the press's own render; the settings write is a transition.
+  // Mutation proof: the startTransition wrapper removed from handleTogglePatterns -> red.
+  it('the Patterns press writes the shared settings in a transition', async () => {
+    await mount({ showPatterns: false })
+    persistedInTransition = []
+    fireEvent.click(screen.getByLabelText('Toggle chart patterns overlay'))
+    await waitFor(() => expect(persisted.at(-1)?.showPatterns).toBe(true))
+    expect(screen.getByLabelText('Toggle chart patterns overlay').getAttribute('aria-pressed')).toBe('true')
+    expect(persistedInTransition.at(-1), 'written inside startTransition').toBe(true)
   })
 
   it('labels toggle persists and reaches the overlay', async () => {
