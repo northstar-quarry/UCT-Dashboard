@@ -638,6 +638,11 @@ describe('routing words', () => {
     expect(on.words.has('fails') || on.words.has('deliver')).toBe(false)
     expect(on.scoped.get('fails')).toBeTruthy()
     expect((correctTypos('the delivr date for ZQAA', on) || []).some(v => /deliver/.test(v.text))).toBe(false)
+    // self-mutant pins (premutant 2026-12-04: L2, L7, L8)
+    expect(correctTypos('the delivr date for ZQAA', on)).toBeNull()                     // nothing left after the scope: null
+    expect((correctTypos('fials-to-delivr for ZQAA', on) || []).map(v => v.text)).toEqual(['fails-to-deliver for ZQAA'])
+    const known = lexiconFor(null, ['the fails column'])                                    // another source uses the word
+    expect(known.words.has('fails') && !known.scoped.has('fails') && known.scoped.has('deliver')).toBe(true)
   })
 
   it('no OTHER capability\'s capreg corpus phrasing is named by these words (armed, the group rides with none of them)', () => {
