@@ -12339,6 +12339,48 @@ def browser_refusal_codes(raw: Any) -> Optional[str]:
         return None
 
 
+#: The most of a refused patch's own words a script lane is handed (its reply and its outputs' labels).
+REFUSED_RULE_MAX_CHARS = 900
+
+
+def refused_patch_rule(raw: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-03, frontier F024) What the patch the app refused MEASURED, in its own words, for a script lane that
+    answers the turn after the formula lane's repair declined: ``"<the patch's reply> (outputs: <labels>) The app
+    refused it for: <its error lines>"`` bounded, or None when ``raw`` is not a refusal block that carries one. (review of
+    #3852) The refusal's own words ride along, so a script fixes a REAL defect the app named rather than keep it. SHAPE ONLY: never validated as a patch (the formula
+    lane's own replay does that); the text rides the script request as DATA (escaped there). Never raises."""
+    try:
+        if not isinstance(raw, Mapping) or not isinstance(raw.get("envelope"), Mapping):
+            return None
+        env = raw["envelope"]
+        said = " ".join(str(env.get("reply") or "").split())
+        labels: List[str] = []
+        for op in env.get("ops") or []:
+            for o in (op.get("outputs") or []) if isinstance(op, Mapping) else []:
+                label = o.get("label") if isinstance(o, Mapping) else None
+                if isinstance(label, str) and label.strip() and label.strip() not in labels:
+                    labels.append(" ".join(label.split())[:60])
+        if not said and not labels:
+            return None
+        text = said + (f" (outputs: {', '.join(labels[:8])})" if labels else "")
+        errors = raw.get("errors") if isinstance(raw.get("errors"), list) else []
+        why = [" ".join(e.split())[:BROWSER_REFUSAL_MAX_CHARS] for e in errors[:BROWSER_REFUSAL_MAX_ERRORS]
+               if isinstance(e, str) and e.strip()]
+        if why:
+            text = text[:REFUSED_RULE_MAX_CHARS] + " The app refused it for: " + "; ".join(why)
+        return text[:REFUSED_RULE_MAX_CHARS + BROWSER_REFUSAL_MAX_ERRORS * BROWSER_REFUSAL_MAX_CHARS]
+    except Exception:                              # noqa: BLE001 -- nothing to keep: the script lane as always
+        return None
+
+
+#: What a script lane is told when it answers a turn whose formula answer the app refused (`refused_patch_rule`).
+KEEP_REFUSED_RULE = (
+    "UCT's first answer to this request was a formula the app could not apply. It measured: <refused_answer>{rule}"
+    "</refused_answer>. Build exactly that measured quantity and rule in this script (the same comparison, the same "
+    "reads, the same event): only the form changes. Never measure a different quantity than it did. Where the app's "
+    "refusal names a real defect in it, fix that defect and only that.")
+
+
 #: A running value's own share of its starting point, below which the door calls it settled.
 RUNNING_VALUE_SETTLED = 1e-4
 RUNNING_VALUE_NOTE_MAX = 4
@@ -12545,10 +12587,21 @@ def with_running_value_notes(envelope: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: ⭐⭐ (2026-12-03, frontier F024) WHAT A REPAIR KEEPS. "Do what was asked another way" let a refused patch that measured
+#: the close against the prior close come back as a script measuring open-to-close, which misses the earnings gap the
+#: member asked about. A repair keeps the member's measured quantity and the patch's rule, and changes only the part the
+#: refusal names. One sentence, said by every repair of a refused patch (the app's and this door's own).
+REPAIR_KEEPS_RULE = (
+    "Keep what the refused answer measured: the same quantity, the same reads and the same rule (a close against the "
+    "prior close stays a close against the prior close; a report-day read stays that read). Change ONLY the part the "
+    "refusal names (a read, a mark, a setting), and never answer a different quantity to make the refusal go away; if "
+    "that part cannot be changed, answer `unsupported` and say which part, by name.")
+
+
 def _browser_repair_turns(messages: List[dict], envelope: Mapping[str, Any], words: str) -> List[dict]:
     """The conversation as if this door had made the call and the app had answered it."""
     verdict = (f"[{BROWSER_REFUSAL_GATE}] the app's own patch engine refused this patch and applied "
-               f"nothing -- {words}. Emit a corrected patch that does what was asked another way.")
+               f"nothing -- {words}. Emit a corrected patch. {REPAIR_KEEPS_RULE}")
     return list(messages) + [
         {"role": "assistant", "content": [
             {"type": "tool_use", "id": BROWSER_REFUSAL_TOOL_USE_ID, "name": TOOL_NAME, "input": dict(envelope)}]},
@@ -12566,7 +12619,7 @@ def _repair_turns(messages: List[dict], msg: Any, tool_input: Optional[dict],
             tool_use_id = getattr(block, "id", None)
             break
     out = list(messages)
-    verdict = f"{refused.for_model()}. Emit a corrected patch."
+    verdict = f"{refused.for_model()}. Emit a corrected patch. {REPAIR_KEEPS_RULE}"
     if tool_use_id:
         out.append({"role": "assistant", "content": [
             {"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME, "input": tool_input or {}}]})
@@ -12920,7 +12973,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                            snippets=snippets, chart=chart, cap_usd=cap_usd, calls=calls, trace=trace,
                                            admin=admin, accepts=accepts, script_refusal=script_refusal,
                                            cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
-                                           carried=script)),
+                                           carried=script, kept=refused_patch_rule(browser_refusal))),
                 cancelled)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
@@ -12941,6 +12994,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
+        result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
     latency_ms = int((time.monotonic() - started) * 1000)
@@ -13838,7 +13892,7 @@ def _script_lane_closed() -> Dict[str, Any]:
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
-                      can_add: Any = frozenset(), carried: Any = None) -> Dict[str, Any]:
+                      can_add: Any = frozenset(), carried: Any = None, kept: Optional[str] = None) -> Dict[str, Any]:
     """⭐ THE ASSISTANT WRITES PINE (`script_conversation`): where a script turn stands beside the
     formula turn. With the lane closed (the default: the switch is off, or the account is not an
     admin, or the browser does not accept a script) this IS the formula turn, untouched.
@@ -13850,7 +13904,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         assistant writes a script, and no formula call is made;
       * otherwise the formula turn runs as always, and ONLY if it declines is a script tried. When the
         script turn DECLINES TOO, in its own words, the member is told ITS reason (`said_why`); a script that
-        failed for any other reason leaves the formula turn's own answer standing."""
+        failed for any other reason leaves the formula turn's own answer standing.
+      * ⭐⭐ (2026-12-03, frontier F024) ``kept``: what the formula patch the app refused this turn measured
+        (`refused_patch_rule`). When the formula lane's repair declines and a script answers instead, the script is
+        told to build THAT quantity and rule (`KEEP_REFUSED_RULE`), never the member's words read afresh."""
     from api.services import script_conversation as sc
     # ⭐⭐ (2026-12-02) THE WORKING SCRIPT, read first: one over its lane's size cap is refused by name, and a follow-up
     # about a script is never answered by a formula built from its words alone (the lane closed included)
@@ -13884,21 +13941,21 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if prior is not None:
         trace["carried"] = {"lane": prior["lane"], "chars": len(prior["source"])}
 
-    def script(refused=None):
+    def script(refused=None, keep=None):
         # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
         return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                               contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
                               strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
-                              turns=turns, prior=pine_prior)
+                              turns=turns, prior=pine_prior, kept=keep)
 
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
     from api.services import script_js_conversation as sjs
     js_open = sjs.accepts_js(accepts)
 
-    def js(refused_js=None):
+    def js(refused_js=None, keep=None):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=js_prior)
+                           turns=turns, prior=js_prior, kept=keep)
 
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
@@ -13988,14 +14045,19 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         return written if written.get("ok") else result
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula:
         return result
+    # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
+    # what that patch measured (only after a browser refusal this turn: `trace["repair_gate"]`)
+    keep = kept if kept and trace.get("repair_gate") == BROWSER_REFUSAL_GATE else None
+    if keep:
+        trace["kept_refused_rule"] = True
     # ⭐⭐ THE SCRIPT LANE FIRST (2026-11-29): JavaScript can say what the formula language cannot, and the member's chart
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
     # strategy, above) and answers here only when the JavaScript turn did not
     if js_open:
-        written = js()
+        written = js(keep=keep)
         if written.get("ok"):
             return written
-    scripted = script()
+    scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
     # ⭐ 2026-11-26 -- BOTH DECLINED: THE SCRIPT TURN'S REASON IS THE ONE THE MEMBER HEARS (coordinator's ruling). The
@@ -14151,6 +14213,33 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
                 out["envelope"] = {**out["envelope"], "reply": said}
     except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
         logger.exception("[converse] the actions line failed")
+        return dict(result)
+    return out
+
+
+def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-03, frontier F046) A BUILT answer to a request for data UCT serves only on some charts (pre-market and
+    after-hours bars: ``data_catalogue.CONDITIONAL_DATA``) always says where it does not draw, whichever lane built it:
+    UCT's "This does not: ..." line, unless the reply already holds that line's phrase verbatim (`with_actions_line`,
+    the same rule as an action UCT cannot take). A DISCLOSURE: never a refusal and never a cut. Anything else is
+    unchanged. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        if out.get("turn") == "patch" and out.get("disposition") != "change":
+            return out
+        kinds = data_catalogue.served_where_asked(message)
+        if not kinds:
+            return out
+        said = data_catalogue.with_actions_line(out.get("reply"), kinds)
+        if said != (out.get("reply") or "").strip():
+            out["reply"] = said
+            if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+                out["envelope"] = {**out["envelope"], "reply": said}
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the served-where line failed")
         return dict(result)
     return out
 
@@ -14483,11 +14572,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, "own_data_request": OWN_DATA_REQUEST_RULE}  # ⭐⭐ (2026-12-01, S259-S264) build it from them
         trace["own_data"] = True
     from api.services import data_catalogue as _catalogue
-    impossible = _catalogue.impossible_asked(message)              # ⭐⭐ (2026-12-01) data nobody holds: ONE rule each
+    impossible = _catalogue.impossible_notes(message)              # ⭐⭐ (2026-12-01) data nobody holds: ONE rule each
     if impossible:
-        notes = {**notes, "impossible_data": [{"family": f["id"], "not_held": f["real"],
-                                               "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
-                                              for f in impossible]}
+        notes = {**notes, "impossible_data": impossible}
+    served_where = _catalogue.served_where_notes(message)          # ⭐⭐ (2026-12-03, F046) data served on some charts only
+    if served_where:
+        notes = {**notes, "served_only_where": served_where}
     notes = {**notes, **chart_turn_notes(chart)}                    # ⭐⭐ (V102 / V110) this chart's timeframe, a fact
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
