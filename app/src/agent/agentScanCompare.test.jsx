@@ -113,5 +113,6 @@ describe('compareSymbols (pure): the set in the right order, never on a cut list
     expect(compareSymbols({ ...A, symbols: ['ZQA', 'ZQB', 'ZQC', ' '] }, B, 'first_only')).toEqual(NO('first', 4))      // blank
     expect(compareSymbols(A, { ...B, symbols: ['ZQD', 'ZQX'] }, 'both')).toEqual(NO('second', 3))                        // the second side too
     expect(compareSymbols(A, { ...B, symbols: ['ZQD', 'ZQX', 'ZQB', 'ZQY'] }, 'both')).toEqual(NO('second', 3))          // more rows than total
+    expect(compareSymbols({ ...A, symbols: ['ZQA', 'ZQB', 'ZQC', 'ZQD', 'ZQA'] }, B, 'first_only')).toEqual(NO('first', 4)) // every name + a repeat: unique = total, rows ≠ total
   })
 })
