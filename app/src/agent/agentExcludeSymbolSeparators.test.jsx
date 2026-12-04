@@ -3,7 +3,7 @@
 // the board writer; testing/panelHarness), a scripted model. Made-up tickers ZQ*, apart from the words under test (OR, NOR, THE).
 //   A   "chart OR and ZQD but not ZQF or ZQG": OR and ZQD charted, no "Left out OR" (the separator "or" was a token)
 //   B   "neither ZQD nor ZQF, chart NOR and ZQA" (+ B2, B3 orders): NOR and ZQA charted, no question (NOR was read as the cue "nor")
-//   C   "chart THE, not the AMD one": THE charted, no "Left out" ("the" was the list's first item)
+//   C   "chart THE, not the AMD one": never "Left out THE" ("the" was the list's first item); since c4411460cb's rule, ASKED
 //   P   the reviewer's pin: "chart NOR, nor ZQF" with a plan writing NOR and ZQF — NOR charted, ZQF left out (a lowercase nor is a cue)
 //   S   AUDIT-2: A / AN / OR typed in capitals and written by the plan are set aside (S1-S6) or asked about in separator position (S7)
 //   K   controls: "chart ZQA and ZQD but not ZQD" drops ZQD with the true line; "except maybe ZQD" asks; ALL-CAPS "NOT ZQD" sets it aside
@@ -37,7 +37,8 @@ const CASES = [
   { k: 'B', say: 'neither ZQD nor ZQF, chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
   { k: 'B2', say: 'chart NOR and ZQA, but neither ZQD nor ZQF', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
   { k: 'B3', say: 'neither ZQD nor ZQF. chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
-  { k: 'C', say: 'chart THE, not the AMD one', plan: ['THE'], charted: ['THE'], out: [], line: null },
+  // (C: "the" in item position and the plan writes THE — ASKED since AUDIT-2's c4411460cb rule; an extra question, never a wrong chart)
+  { k: 'C', say: 'chart THE, not the AMD one', plan: ['THE'], charted: [], out: ['THE'], ask: true },
   { k: 'P', say: 'chart NOR, nor ZQF', plan: ['NOR', 'ZQF'], charted: ['NOR'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
   { k: 'K1', say: 'chart ZQA and ZQD but not ZQD', plan: ['ZQA', 'ZQD'], charted: ['ZQA'], out: ['ZQD'], line: 'Left out ZQD, as you asked.' },
   { k: 'K2', say: 'chart ZQA except maybe ZQD', plan: ['ZQA', 'ZQD'], charted: [], out: ['ZQA', 'ZQD'], ask: true },
@@ -51,13 +52,18 @@ const CASES = [
   { k: 'S5', say: 'everything except AN', plan: ['ZQA', 'AN'], charted: ['ZQA'], out: ['AN'], line: 'Left out AN, as you asked.' },
   { k: 'S6', say: 'not OR', plan: ['ZQA', 'OR'], charted: ['ZQA'], out: ['OR'], line: 'Left out OR, as you asked.' },
   { k: 'S7', say: 'chart OR and ZQD but not ZQF OR ZQG', plan: ['OR', 'ZQD'], charted: [], out: ['OR', 'ZQD'], ask: true },
-  // AUDIT-2 NO-GO on c0db334753: a lowercase stop word the plan writes, alone after the cue, is ASKED (L1-L4); an article followed by
-  // a word is not (L5, and C above)
+  // AUDIT-2 NO-GO on c0db334753 / c4411460cb: a lowercase stop word the plan writes, in ITEM position anywhere in the exclusion object
+  // (anything but a lowercase separator between two items), is ASKED unless set aside — whatever follows it (L1-L5, T1-T5)
   { k: 'L1', say: 'chart zqd and a but not a', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
   { k: 'L2', say: 'chart zqd and or, but not or', plan: ['ZQD', 'OR'], charted: [], out: ['ZQD', 'OR'], ask: true },
   { k: 'L3', say: 'chart my list except an', plan: ['ZQD', 'AN'], charted: [], out: ['ZQD', 'AN'], ask: true },
   { k: 'L4', say: 'everything but the', plan: ['ZQD', 'THE'], charted: [], out: ['ZQD', 'THE'], ask: true },
-  { k: 'L5', say: 'chart ZQD and A except a few', plan: ['ZQD', 'A'], charted: ['ZQD', 'A'], out: [], line: null },
+  { k: 'L5', say: 'chart ZQD and A except a few', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
+  { k: 'T1', say: 'chart zqd and a but not a, thanks', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
+  { k: 'T2', say: 'chart zqd and a but not a please', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
+  { k: 'T3', say: 'chart zqd and a but not a for now', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
+  { k: 'T4', say: 'chart zqd and a but not a today', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
+  { k: 'T5', say: 'chart zqd, zqf and a but not a and zqf', plan: ['ZQD', 'ZQF', 'A'], charted: [], out: ['ZQD', 'ZQF', 'A'], ask: true },
 ]
 
 let p
