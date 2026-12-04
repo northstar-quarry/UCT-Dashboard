@@ -1,2 +1,87 @@
-// SC-8 — a saved screen AS OF A PAST SESSION (red step: not built yet).
-export function resolveAsOfDate() { return null }
+// SC-8 — a saved screen AS OF A PAST SESSION: "what did my momentum scan show on Nov 20", "run my momentum scan as of last
+// Friday" (screener.runSaved `date`; null = today's screen, exactly as before). Read-only (T1).
+//
+//   the member's words → a calendar day   the ONE resolver (agent/dateWords.js: ET days), never a second parser here
+//   the calendar day   → a trading session the SERVER (POST /api/screener/asof → asof_scan.resolve_session on the exchange
+//                                         calendar); a day with none comes back `market_closed`, and the answer says which
+//                                         session it screened
+//
+// ⛔ A FUTURE DAY IS REFUSED, and a phrase with NO YEAR whose day this year is still ahead is ASKED (with the year it would
+//    have used and the past one) — never guessed back a year.
+// ⛔ AS OF THAT SESSION, PLAINLY: the answer, the card and the producer's summary say so; the table is that day's close
+//    only — never today's quote or price columns, never the forward returns the past-day result also carries (out of
+//    scope: they belong to the research presentation rules, owner 12-03).
+// ⛔ The server's ENTRY RULE (asof_scan.ENTRY_RULE): a result without it was measured from the screened day's own close
+//    (look-ahead, the pre-12-02 server) and is never shown — the Screener widget refuses it the same way.
+import { resolveDateWord, dayWord, etToday, isoDayMs } from '../dateWords'
+
+export const ENTRY_RULE = 'next_session_close'
+/** The survivorship sentence, as asof_scan words it (said when the receipt carries it). */
+export const SURVIVORS = 'Only stocks still listed today are included.'
+const ROUTE = '/api/screener/asof'
+
+const fullDay = (iso) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(isoDayMs(iso)))
+// a year the member SAID: "2026-11-20", "nov 20 2026", "11/20/26"
+const saidYear = (word) => /\d{4}/.test(word) || /^\d{1,2}\/\d{1,2}\/\d{2}$/.test(word)
+
+/** The member's date words → { day: 'YYYY-MM-DD', word } | { error: <the sentence to say> }. Pure given `now`. */
+export function resolveAsOfDate(raw, now = Date.now()) {
+  const said = String(raw ?? '').trim()
+  const r = resolveDateWord(said, now)
+  if (!r) return { error: `I couldn't read “${said}” as a past day. Say it like “Nov 20”, 2026-11-20 or “last Friday”.` }
+  if (r.sessions != null || r.month) return { error: `“${said}” is a span, and a past-day scan reads one session. Name a day, like “last Friday” or “Nov 20”.` }
+  if (r.to === etToday(now)) return { error: 'That\'s today. For today\'s results, run it without a date.' }
+  if (r.future) {
+    if (saidYear(r.word)) return { error: `${fullDay(r.to)} hasn't happened yet. A past-day scan needs a session that has closed.` }
+    const back = `${Number(r.to.slice(0, 4)) - 1}${r.to.slice(4)}`
+    return { error: `“${said}” with no year would be ${fullDay(r.to)}, which hasn't happened yet.${isoDayMs(back) != null ? ` Did you mean ${fullDay(back)}?` : ''} Say the year and I'll run it.` }
+  }
+  return { day: r.to, word: r.word }
+}
+
+/** The screen as the past-day route takes it (the saved spec's own parts). */
+export const asOfSpec = (s) => ({ filters: s?.spec?.filters || [], sort: s?.spec?.sort || null, rank: s?.spec?.rank || null, logic: s?.spec?.logic || null })
+
+/** One past-day read → { res } | { error } (the server's own sentence where it has one). */
+export async function readAsOf(spec, day) {
+  let r, body
+  try {
+    r = await fetch(ROUTE, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec, date: day }) })
+    body = await r.json().catch(() => ({}))
+  } catch { return { error: 'the Screener could not be reached' } }
+  if (!r.ok) return { error: body?.detail || 'the past-day scan could not be run' }
+  if (body?.state !== 'done' || !body.result) return { error: body?.error || 'the past-day scan could not be run' }
+  const res = body.result
+  if (res.refused?.length) return { error: res.refused.map(x => `${x.label || x.key} — ${x.reason}`).join('; ') }
+  if (res.entry_rule !== ENTRY_RULE) return { error: 'the past-day result came back in an old shape. Please try again' }
+  return { res }
+}
+
+const plural = (n, w) => `${Number(n).toLocaleString()} ${w}${n === 1 ? '' : (w.endsWith('ch') ? 'es' : 's')}`
+/** "as of the close of Fri, Nov 20" for a session the server screened. */
+export const asOfWhen = (session) => `as of the close of ${dayWord(session)}`
+export const refusedLine = (name, day, why) => `I didn't run “${name}” as of ${dayWord(day)}: ${String(why).replace(/\.$/, '')}.`
+export const asOfCard = (name, day) => `Run your screen “${name}” ${asOfWhen(day)} — that day's matches, not today's; read when you apply`
+
+/** The answer: that session's matches, said AS OF it; the table is the symbol and that day's close, nothing else. */
+export function asOfAnswer(name, res, show) {
+  const rows = (res.rows || []).filter(x => x?.ticker)
+  const shown = rows.slice(0, show)
+  const text = `“${name}” ${asOfWhen(res.session)}: ${res.total ? `${plural(res.total, 'stock')} matched` : 'no stocks matched'}.`
+    + (res.market_closed ? ` ${dayWord(res.requested)} was not a trading day, so this is the session before it.` : '')
+    + ' These are that session\'s matches and closes, not today\'s.'
+    + (shown.length < res.total ? ` Showing the first ${shown.length}.` : '')
+    + ((res.notes || []).includes(SURVIVORS) ? ` ${SURVIVORS}` : '')
+  const money = (v) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '—')
+  return {
+    text,
+    table: shown.length ? { columns: [{ key: 'ticker', label: 'Symbol' }, { key: 'close', label: `Close on ${dayWord(res.session)}` }],
+      rows: shown.map(x => ({ ticker: x.ticker, close: money(x.close_then) })) } : null,
+  }
+}
+
+/** The producer's set: that session's names in the server's order (the screen's own sort / rank on that day). */
+export function asOfSymbols(name, res, cap) {
+  const symbols = (res.rows || []).map(x => x?.ticker).filter(Boolean)
+  return { symbols, count: res.total, cap, summary: `“${name}” ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)` }
+}

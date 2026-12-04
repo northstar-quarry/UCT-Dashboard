@@ -57,6 +57,7 @@ import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
+import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard } from './screenAsOf'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -1357,25 +1358,44 @@ export function registerScreenerCapabilities() {
     hints: 'target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). '
       + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
       + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
-      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.',
-    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, }, required: ['screen', 'show', 'as'], additionalProperties: false },
+      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. '
+      + 'date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null.',
+    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] },
+      // SC-8: that screen AS OF a past session (screenAsOf.js); null = today's screen, exactly as before
+      date: { type: ['string', 'null'] },
+    }, required: ['screen', 'show', 'as', 'date'], additionalProperties: false },
+    // a plan written before `date` existed (fast paths, stored plans) runs today's screen, exactly as before
+    absentAsNull: ['date'],
     produces: SYMBOLS,
     // P4 SCAN-E2E: a screen that is not there is refused before any card (it used to be found missing only at Apply)
-    validateProduce({ screen }) {
+    validateProduce({ screen, date }) {
+      if (date != null) { const d = resolveAsOfDate(date); if (d.error) return d.error.replace(/\.$/, '') }
       if (!cache.saved) return null
       const { s, why } = resolveSavedOrSay(cache.saved, screen)
       return s ? null : (why || "I couldn't find that saved screen")
     },
-    describeProduce({ screen }) {
-      const s = cache.saved && resolveSavedOrSay(cache.saved, screen).s
+    describeProduce({ screen, date }) {
+      const d = date != null ? resolveAsOfDate(date) : null
+      const named = cache.saved && resolveSavedOrSay(cache.saved, screen).s
+      if (d?.day && named) return asOfCard(named.name, d.day)
+      const s = named
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
-    async produce({ screen }) {
+    async produce({ screen, date }) {
       await loadMeta()
       const lib = await loadSaved()
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) throw new Error(why || "that saved screen isn't there any more")
+      if (date != null) {
+        const d = resolveAsOfDate(date)
+        if (d.error) throw new Error(d.error.replace(/\.$/, ''))
+        const hidden = hiddenRefusal(asOfSpec(s))                     // SC-1 §2d: refused, never stripped
+        if (hidden) throw new Error(hidden)
+        const r = await readAsOf(asOfSpec(s), d.day)
+        if (r.error) throw new Error(refusedLine(s.name, d.day, r.error).replace(/\.$/, ''))
+        return asOfSymbols(s.name, r.res, FILL_MAX)
+      }
       return produceSymbols({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
     },
     fast: ({ raw }) => {
@@ -1394,12 +1414,22 @@ export function registerScreenerCapabilities() {
       const one = f.kind === 'fuzzy' ? all.filter(s => s.name === f.name) : []
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
-    async answer(_snap, { screen, show }) {
+    async answer(_snap, { screen, show, date }) {
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) return why ? `${why}.` : "I couldn't find that saved screen."
+      // SC-8: as of a past session — one read of the past-day route; never the conversation's last screen (a later
+      // "these" must not re-run TODAY's screen in its place)
+      if (date != null) {
+        const d = resolveAsOfDate(date)
+        if (d.error) return d.error
+        const hidden = hiddenRefusal(asOfSpec(s))
+        if (hidden) return `I didn't run “${s.name}”: ${hidden}.`
+        const r = await readAsOf(asOfSpec(s), d.day)
+        return r.error ? refusedLine(s.name, d.day, r.error) : asOfAnswer(s.name, r.res, Math.min(SHOW_MAX, show || SHOW_DEFAULT))
+      }
       const sspec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
       // the member's OWN screen is run by id (the server resolves it among THEIR screens only); a starter by its spec
       if (usesGateway(sspec)) return runViaGateway(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null })
