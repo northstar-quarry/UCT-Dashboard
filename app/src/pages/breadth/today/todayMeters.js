@@ -9,7 +9,7 @@
  * A metric with no daily history (an intraday-only count, or a universe whose daily rows this page
  * does not hold) falls back to today's own intraday range, and says so.
  */
-import { PANEL_BY_ID, clipToSession, seriesStats, dayRange } from './intradayPanels'
+import { panelDef, clipToSession, seriesStats, dayRange } from './intradayPanels'
 
 export const TYPICAL_SESSIONS = 60
 export const CAP = 3
@@ -90,7 +90,7 @@ export function panelReading(def, path, priors, openEpoch) {
  * universe whose daily rows this page does not hold → the day-range fallback).
  */
 export function meterRow(panel, reading, dailyRows) {
-  const def = PANEL_BY_ID[panel?.id]
+  const def = panelDef(panel?.id)
   if (!def || !reading) return null
   const typical = typicalMove(def, dailyRows)
   const unit = typical ?? (reading.range > 0 ? reading.range : null)

@@ -521,6 +521,8 @@ export function handleDemoRequest(rawUrl, init = {}, nowMs = Date.now()) {
   if (REPLAY && !isBreadth) return null
 
   if (isBreadth) {
+    // custom metrics (2026-12-04): the REAL engine on the local server (BREADTH_CUSTOM_DEMO=1 seeds its session)
+    if (p === '/api/breadth-monitor/custom' || p.startsWith('/api/breadth-monitor/custom/')) return null
     if (method !== 'GET') return null
     if (p === '/api/breadth-monitor') return ok(monitorAnswer(state, q))
     if (p === '/api/breadth-monitor/dates') return ok(datesAnswer(state, q))

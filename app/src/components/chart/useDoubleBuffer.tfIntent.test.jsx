@@ -17,6 +17,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
+const FS = vi.hoisted(() => ({ n: 0 }))
+vi.mock('react-dom', async (orig) => { const m = await orig(); return { ...m, flushSync: (fn) => { FS.n += 1; return m.flushSync(fn) } } })
 vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
 const painted = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) => { painted.push(a) } }))
@@ -85,6 +87,25 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     expect(h.result.current.front).toBe(1)
     expect(h.result.current.tfs[1]).toBe('60')
     expect(db.doubleBufferStats().log.at(-1)).toMatchObject({ sym: 'AAA@60', why: 'flip', press: 'tf' })
+  })
+
+  it('I8 (review of #3842) the preparation runs inside flushSync: rendered in its task, not left at default priority', async () => {
+    const h = await listed()
+    act(() => { h.result.current.prepareTf('60') })
+    const before = FS.n
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(h.result.current.tfs).toEqual(['D', '60'])
+    expect(FS.n - before, 'the re-target ran in flushSync').toBeGreaterThan(0)
+  })
+
+  it('I9 (2026-12-04) the press aims the hidden layer: its pressUntil is set for PRESS_TARGET_MS', async () => {
+    const { PRESS_TARGET_MS } = await import('./useDoubleBuffer')
+    const h = await listed()
+    act(() => { h.result.current.prepareTf('60') })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const hid = h.result.current.handles[1 - h.result.current.front]
+    expect(hid.pressUntil, 'aimed').toBeGreaterThan(performance.now())
+    expect(hid.pressUntil - performance.now()).toBeLessThanOrEqual(PRESS_TARGET_MS + 5)
   })
 
   it('I2 a press with no click: after TF_INTENT_MS the hidden layer goes back to the row ahead', async () => {
