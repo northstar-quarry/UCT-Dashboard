@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext } from 'react'
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext, startTransition } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
 import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
@@ -231,7 +231,7 @@ const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOpts
 // grid hands each host the same closures every time it is built (ChartsWorkspace `cellHandlersFor`) and the same widget
 // object while that widget is unchanged, so a sibling's edit, a save and a timeframe press of another chart re-render
 // neither this host's chrome nor its body. Context (the workspace, the theme) and the host's own state still do.
-function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
+function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange, onReplaceWidget, onPopOut, headerAtBottom = false, merged = false,
   // In-canvas float (pop the widget onto another widget). onFloat = grid mode;
   // floating + onDock/floatTabTargets/onFloatToTab/onHeaderDragStart = while floating.
   onFloat, floating = false, onDock, floatTabTargets = [], onFloatToTab, onHeaderDragStart,
@@ -253,6 +253,13 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
   mounted = true,
   // The main board's mount queue: called with this widget's id once its first content is up.
   onPanelReady }) {
+  // ⚡ (2026-12-04, the owner's board: a widget tab press 40-112 ms; its click rendered and committed the WHOLE BOARD, the
+  // tab index being board layout state) A TAB PRESS SHOWS ITS TAB AT ONCE FROM THIS HOST'S OWN STATE, and the board's
+  // layout (and its save) follows in a transition, after the frame is painted. The pressed index stands only while the
+  // board still hands this host the widget it pressed on: once the board's copy arrives (or anything else replaces the
+  // widget) the board's own value is the truth again. Every edit made meanwhile is computed from the widget as shown.
+  const [pressedTab, setPressedTab] = useState(null)   // { from: the board's widget pressed on, index }
+  const widget = pressedTab && pressedTab.from === widgetProp ? setActiveWidgetTab(widgetProp, pressedTab.index) : widgetProp
   const slotReady = useCallback(() => onPanelReady?.(widget.id), [onPanelReady, widget.id])
   const ws = useWorkspace()
   // The slot can hold several widgets of different types as tabs; resolve the one
@@ -301,7 +308,11 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
   // lets the CSS re-flip the light tokens (incl. the border) for the whole widget.
   // Membership lives on the registry (themeFollow — every type except chart).
   const themeFollow = THEME_FOLLOW_TYPES.includes(active.type) && !active.opts?.settings
-  const handleSelectTab = onReplaceWidget ? (i) => replace(setActiveWidgetTab(widget, i)) : undefined
+  const handleSelectTab = onReplaceWidget ? (i) => {
+    setPressedTab({ from: widgetProp, index: i })
+    const next = setActiveWidgetTab(widget, i)
+    startTransition(() => { replace(next) })
+  } : undefined
   const handleCloseTab = onReplaceWidget ? (tabId) => replace(closeWidgetTab(widget, tabId)) : undefined
   const handleRenameTab = onReplaceWidget ? (tabId, name) => replace(renameWidgetTab(widget, tabId, name)) : undefined
   const handleMoveTab = onReplaceWidget ? (tabId, dir) => replace(moveWidgetTab(widget, tabId, dir)) : undefined
