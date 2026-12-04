@@ -79,8 +79,9 @@ export const GROUPS = [
     words: [/\bcharts?\b/, /\b(timeframe|daily|weekly|monthly|hourly|intraday|\d+ ?(min|minute|hour|hr)s?|1h|4h)\b/, /\b(candles?|candlesticks?|hollow|bars|hlc|line chart|area chart|heikin)\b/,
       /\b(log|logarithmic|percent|linear) scale\b|\bscale\b/, /\b(extended|pre-?market|post-?market|regular hours|rth)\b/, /\b(colou?rs?|background|grid|crosshair|legend|watermark|labels?|markers?|countdown|thin bars|invert|template|tabs?|compar(?:e|es|ing|isons?)|versus|against|overlays?|go to|scroll|as it looked|custom (time ?frame|interval))\b/,
       /\bvolume\b/,
-      // the overlay display's own panel words (moved with chartSetup.compareDisplay from chartSetup, 12-03)
-      /\b(same|new|own) (%|percent|price) scale\b|\bgroup only\b|\bhide (the )?base\b/,
+      // the overlay display's own panel words (moved with chartSetup.compareDisplay from chartSetup, 12-03). Its old
+      // "(same|new|own) (%|percent|price) scale" branch is not carried: this group's `\bscale\b` already selects every such message
+      /\bgroup only\b|\bhide (the )?base\b/,
       // execution family L (pl-exec): the strips Chart Settings → Header names, whose fields chart.setSetting picks
       /\b(?:info row|bar info|header)\b/,
       // CG-25 (corpus #774): "theme" is the CHART's look — never the app's ("light / dark / app / UCT theme")
