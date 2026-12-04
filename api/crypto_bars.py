@@ -35,6 +35,24 @@ WHAT IS HELD: one entry per pair, in this process and on disk
 (`<DATA_DIR>/crypto_bars_cache/<PAIR>_D.json`): `{saved_at, full_at, series}`. The first
 build pages the whole history; after that a refresh reads only the newest days and merges
 them, and the whole history is read again once a week.
+
+⭐⭐ (2026-12-04) EVERY FMP PAIR, EVERY CHART TIMEFRAME, SEARCHABLE (owner: "does it work as charts
+on all timeframes in the charts widgets and searchable for all cryptos").
+  * THE PAIRS: `PAIRS` (BTCUSD, hand-kept) plus every `XXXUSD` row of FMP's
+    `/stable/cryptocurrency-list` (~2,000), held in memory and on disk
+    (`crypto_bars_cache/_pairs_list.json`) and read again about once a day in the BACKGROUND
+    (never inside a request), only while the switch is on. Still matched by EXACT listed symbol
+    only (`BTC` stays the fund; `BTC-USD`, `X:BTCUSD` are not pairs), and a listed symbol that
+    is ALSO a stock / ETF ticker of the site's universe (`cap_universe`, the prebuilt ETF list,
+    the search index) is NOT a pair: the stock wins (`collisions()` names them).
+  * INTRADAY (`1 5 15 30 60`): FMP `/stable/historical-chart/{1min..1hour}`, whose stamps are
+    America/New_York WALL TIME (verified live 2026-12-04 03:58 UTC: newest 22:56), converted
+    with zoneinfo (DST right; the repeated hour of a fall-back night is told apart by order).
+    Served as the chart serves a stock's intraday bar: `t` = the bar's start in unix seconds.
+    Every hour of every day (no session clip). One entry per pair+tf (`<PAIR>_<tf>.json`),
+    refreshed at most once a minute and only when someone asks; `to=` (the chart's scroll
+    back) reads one older window in the background and answers `filling` meanwhile. The
+    chart's other timeframes (2m, 4h ...) are resampled by the chart from these natives.
 """
 from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
@@ -44,6 +62,7 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -63,10 +82,31 @@ PAIRS: Dict[str, Dict[str, str]] = {
                "history_start": "2010-07-01"},
 }
 
-#: The timeframes a pair is served on. Weekly and monthly are sums of the daily rows held
-#: here (no second vendor read). Intraday is not served: the time zone of FMP's intraday
-#: crypto timestamps has not been checked, and a bar on the wrong hour is not a bar.
+#: The daily timeframes. Weekly and monthly are sums of the daily rows held here (no second
+#: vendor read).
 DAILY_TFS = ("D", "W", "M")
+#: The intraday timeframes: chart tf -> (FMP interval, bar seconds, bars held at most, days one
+#: older-window read spans). FMP's default depth without dates: 1min ~3 days, 5min ~10, 15min
+#: ~45, 30min ~30, 1hour ~90 (measured 2026-12-04). The hold caps bound memory (a few MB a
+#: series); scroll-back reads stop there.
+INTRADAY: Dict[str, Tuple[str, int, int, int]] = {
+    "1": ("1min", 60, 10000, 2),
+    "5": ("5min", 300, 10000, 10),
+    "15": ("15min", 900, 10000, 30),
+    "30": ("30min", 1800, 10000, 30),
+    "60": ("1hour", 3600, 15000, 90),
+}
+#: Every timeframe a pair is served on (the chart's native set, `bars_tf.CANONICAL`).
+SERVED_TFS = ("1", "5", "15", "30", "60") + DAILY_TFS
+#: The zone FMP's intraday stamps are written in.
+VENDOR_ZONE = "America/New_York"
+#: A held intraday copy older than this is served as it is and refreshed in the background.
+INTRADAY_TTL_S = 60
+#: At most this many intraday series are kept in memory (the rest stay on disk).
+INTRADAY_MEM_MAX = 8
+#: The listed pairs are read again this often, and not sooner than `LIST_RETRY_S` after a miss.
+LIST_TTL_S = 86400
+LIST_RETRY_S = 600
 
 DAY_S = 86400
 #: The span of one FMP history call (about 1,100 rows; a 5-year index page is about 1,260).
@@ -103,7 +143,13 @@ _lock = threading.Lock()
 _held: Dict[str, dict] = {}           # pair -> {saved_at, full_at, series}
 _failed_at: Dict[str, float] = {}     # pair -> unix s of the newest refresh that got nothing
 _inflight: set = set()
-_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
+# Two workers: one cold daily build (several pages) never holds up every viewed pair's minute refresh.
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
+
+_listed: Dict[str, dict] = {}         # pair -> {name, base, quote}: FMP's list (XXXUSD rows only)
+_list_state: Dict[str, Any] = {"saved_at": None, "loaded": False, "failed_at": None, "inflight": False}
+_intra_lru: List[str] = []            # intraday keys in memory, oldest use first
+_deep_floor: Dict[str, int] = {}      # intraday key -> oldest t a scroll-back read found nothing before
 
 _quotes: Dict[str, dict] = {}         # pair -> the quote payload last read
 _quote_failed_at: Dict[str, float] = {}
@@ -117,8 +163,243 @@ def normalize(symbol) -> str:
 
 
 def is_pair(symbol) -> bool:
-    """Is this EXACTLY one of the pairs in `PAIRS` (any case, outer spaces ignored)?"""
-    return normalize(symbol) in PAIRS
+    """Is this EXACTLY a pair served here (any case, outer spaces ignored)? One of `PAIRS`, or,
+    while the switch is on, a symbol of FMP's list that is not also a stock or ETF ticker of the
+    site (`_is_site_ticker`: the stock wins). Off, exactly `PAIRS` (the behaviour before the list).
+    Cheap: called for every bars request; a stock costs one dict lookup."""
+    s = normalize(symbol)
+    if s in PAIRS:
+        return True
+    if not s.endswith("USD") or not enabled():
+        return False
+    _ensure_list()
+    return s in _listed and not _is_site_ticker(s)
+
+
+def pair_info(symbol) -> Optional[dict]:
+    """`{fmp, name, base, quote, history_start}` of a served pair, or None."""
+    s = normalize(symbol)
+    if s in PAIRS:
+        return PAIRS[s]
+    row = _listed.get(s)
+    if row is None or _is_site_ticker(s):
+        return None
+    return {"fmp": s, "name": row["name"], "base": row["base"], "quote": row["quote"],
+            "history_start": None}
+
+
+def _info(pair: str) -> dict:
+    """`pair_info` for a pair the caller already matched (a safe stand-in if the list moved)."""
+    return pair_info(pair) or {"fmp": pair, "name": pair, "base": pair[:-3], "quote": "USD",
+                               "history_start": None}
+
+
+#: The shape of a pair symbol FMP lists: letters and digits, then USD.
+_PAIR_SHAPE = re.compile(r"^[A-Z0-9]{1,20}USD$")
+
+
+def handoff_candidate(symbol) -> bool:
+    """For the bars TIER only (`bars_api_main`): should this symbol be handed to the web pod?
+    Every served pair; and while this process holds no list (the tier may never read one),
+    any symbol shaped like a pair that is not a site ticker. A symbol handed over that is not a
+    pair is served by web's own stock path, so the shape only decides WHERE, never WHAT."""
+    if is_pair(symbol):
+        return True
+    s = normalize(symbol)
+    return (not _listed and bool(_PAIR_SHAPE.match(s)) and s not in ("USD",)
+            and not _is_site_ticker(s))
+
+
+# ── the site's own tickers (a listed pair that is also one is not a pair) ─────────────────
+
+def _static_site_tickers() -> frozenset:
+    try:
+        from api.services import cap_universe
+        out = set(cap_universe.symbols())
+        try:
+            out |= set(cap_universe.etf_symbols())
+        except Exception:                         # noqa: BLE001 - the ETF list is optional here
+            pass
+        return frozenset(out)
+    except Exception:                             # noqa: BLE001 - no list: nothing excluded by it
+        return frozenset()
+
+
+_site_static: Optional[frozenset] = None
+
+
+def _is_site_ticker(sym: str) -> bool:
+    """Is `sym` a stock or ETF ticker the site already carries? The static universe and the
+    search index (Massive's reference list; False while it is not built). Never raises."""
+    global _site_static
+    if _site_static is None:
+        _site_static = _static_site_tickers()
+    if sym in _site_static:
+        return True
+    try:
+        from api.services import ticker_search_index as _tsi
+        return _tsi.contains(sym)
+    except Exception:                             # noqa: BLE001
+        return False
+
+
+def collisions() -> List[str]:
+    """The listed pair symbols that are NOT served because a site ticker has the same symbol."""
+    return sorted(s for s in _listed if s not in PAIRS and _is_site_ticker(s))
+
+
+# ── FMP's pair list ─────────────────────────────────────────────────────────────────────
+
+def _list_path() -> str:
+    return os.path.join(_DISK_DIR, "_pairs_list.json")
+
+
+def _parse_list(raw) -> Dict[str, dict]:
+    """FMP list rows -> {pair: {name, base, quote}}: `XXXUSD` symbols (letters and digits) only;
+    the name without its trailing " USD". A row that does not parse is dropped."""
+    out: Dict[str, dict] = {}
+    for r in raw if isinstance(raw, list) else []:
+        if not isinstance(r, dict):
+            continue
+        sym = normalize(r.get("symbol"))
+        if not _PAIR_SHAPE.match(sym):
+            continue
+        name = r.get("name") if isinstance(r.get("name"), str) else ""
+        name = name.strip()
+        if name.upper().endswith(" USD"):
+            name = name[:-4].strip()
+        out[sym] = {"name": name or sym[:-3], "base": sym[:-3], "quote": "USD"}
+    return out
+
+
+def _load_list_disk() -> None:
+    try:
+        with open(_list_path(), "r", encoding="utf-8") as fh:
+            entry = json.load(fh)
+    except FileNotFoundError:
+        return
+    except Exception as e:                        # noqa: BLE001 - an unreadable copy is no copy
+        logger.warning("[crypto_bars] pair list disk load failed: %s", type(e).__name__)
+        return
+    if isinstance(entry, dict) and isinstance(entry.get("pairs"), dict) and entry["pairs"]:
+        with _lock:
+            if not _listed:
+                _listed.update(entry["pairs"])
+                _list_state["saved_at"] = entry.get("saved_at")
+
+
+def _refresh_list() -> bool:
+    """One read of FMP's pair list -> memory + disk. False when it got nothing usable (the copy
+    held stays)."""
+    from api.services import fmp_client
+    now = _now()
+    try:
+        rows = _parse_list(fmp_client.get_crypto_list(timeout=FMP_TIMEOUT_S * 2).value)
+    except Exception as e:                        # noqa: BLE001 - recorded, the copy held stays
+        logger.warning("[crypto_bars] FMP pair list failed: %s", type(e).__name__)
+        rows = {}
+    if len(rows) < 10:                            # a refusal or a stub is not the list
+        _list_state["failed_at"] = now
+        return False
+    with _lock:
+        _listed.clear()
+        _listed.update(rows)
+        _list_state["saved_at"] = now
+        _list_state["failed_at"] = None
+    try:
+        os.makedirs(_DISK_DIR, exist_ok=True)
+        tmp = _list_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"saved_at": now, "pairs": rows}, fh, separators=(",", ":"))
+        os.replace(tmp, _list_path())
+    except Exception as e:                        # noqa: BLE001 - memory still holds it
+        logger.warning("[crypto_bars] pair list disk save failed: %s", type(e).__name__)
+    logger.info("[crypto_bars] pair list: %d USD pairs, %d not served (a site ticker has the "
+                "symbol): %s", len(rows), len(collisions()), ", ".join(collisions()[:20]))
+    return True
+
+
+def _ensure_list() -> None:
+    """The list from disk once; a background re-read when it is missing or a day old. Never a
+    vendor wait on the calling thread."""
+    st = _list_state
+    if not st["loaded"]:
+        st["loaded"] = True
+        _load_list_disk()
+    now = _now()
+    saved = st["saved_at"]
+    if saved is not None and now - float(saved) < LIST_TTL_S:
+        return
+    failed = st["failed_at"]
+    if failed is not None and now - failed < LIST_RETRY_S:
+        return
+    with _lock:
+        if st["inflight"]:
+            return
+        st["inflight"] = True
+
+    def _job():
+        try:
+            _refresh_list()
+        finally:
+            st["inflight"] = False
+    try:
+        _pool.submit(_job)
+    except Exception:                             # noqa: BLE001 - a pool that is shutting down
+        st["inflight"] = False
+
+
+#: ⭐ SEARCH RANK. FMP's list carries no market value, so the biggest coins are named here, in
+#: about their market-value order (late 2026; refresh when it drifts far). A pair not named
+#: ranks after them, by the shorter symbol. Display order only: nothing is served or refused by it.
+TOP_BASES = (
+    "BTC", "ETH", "USDT", "XRP", "BNB", "SOL", "USDC", "DOGE", "TRX", "ADA", "LINK", "AVAX",
+    "XLM", "SUI", "HBAR", "TON", "BCH", "LTC", "DOT", "SHIB", "XMR", "UNI", "PEPE", "APT",
+    "NEAR", "AAVE", "ICP", "ETC", "POL", "ATOM", "FIL", "ARB", "OP", "RENDER", "INJ",
+)
+_TOP_RANK = {b: i for i, b in enumerate(TOP_BASES)}
+
+
+def _rank(sym: str) -> tuple:
+    base = sym[:-3]
+    return (_TOP_RANK.get(base, len(TOP_BASES)), len(sym), sym)
+
+
+def _words(text: str) -> List[str]:
+    return [w for w in re.split(r"[^a-z0-9]+", text.lower()) if w]
+
+
+def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
+    """[(tier, row)] for the symbol search, best first. Tier 0: the pair's own symbol, its coin
+    ("btc", "eth") or its whole name ("bitcoin") typed; tier 1: a symbol, coin or name word that
+    starts with the text (two letters at least). Rows: the ticker search's shape, typed "crypto"."""
+    text = normalize(q)
+    if not text or not enabled():
+        return []
+    _ensure_list()
+    qn = " ".join(_words(text))
+    table = {s: {"name": p["name"]} for s, p in PAIRS.items()}
+    for s, r in list(_listed.items()):
+        table.setdefault(s, r)
+    hits = []
+    for sym, r in table.items():
+        name = r.get("name") or sym
+        base = sym[:-3]
+        nwords = " ".join(_words(name))
+        if text in (sym, base) or (qn and qn == nwords):
+            tier = 0
+        elif len(text) >= 2 and (sym.startswith(text) or (qn and (nwords.startswith(qn)
+                                 or any(w.startswith(qn) for w in nwords.split())))):
+            tier = 1
+        else:
+            continue
+        if sym not in PAIRS and _is_site_ticker(sym):
+            continue
+        hits.append((tier, _rank(sym), sym, name))
+    hits.sort()
+    return [(tier, {"ticker": sym, "name": name, "type": "crypto", "exchange": "Crypto",
+                    "entity_id": None, "crypto": True})
+            for tier, _r, sym, name in hits[:max(0, int(limit))]]
 
 
 #: ⭐⭐ (2026-12-01, lane D1) the formula data vocabulary's spelling of a pair (`CRYPTO:BTCUSD`,
@@ -158,10 +439,22 @@ def allowed(user) -> bool:
     return True
 
 
-def pairs_public() -> List[dict]:
-    """The table as a member's client reads it (no vendor symbol)."""
-    return [{"symbol": sym, "name": p["name"], "base": p["base"], "quote": p["quote"]}
-            for sym, p in PAIRS.items()]
+def pairs_public(symbol=None) -> List[dict]:
+    """The table as a member's client reads it (no vendor symbol). With `symbol`, that one pair
+    (or nothing): how a chart asks "is SOLUSD a pair?" without reading 2,000 rows."""
+    def _row(sym, p):
+        return {"symbol": sym, "name": p["name"], "base": p["base"], "quote": p["quote"]}
+    if symbol is not None:
+        s = normalize(symbol)
+        p = pair_info(s) if is_pair(s) else None
+        return [_row(s, p)] if p else []
+    out = [_row(sym, p) for sym, p in PAIRS.items()]
+    if enabled():
+        _ensure_list()
+        for sym in sorted(_listed, key=_rank):
+            if sym not in PAIRS and not _is_site_ticker(sym):
+                out.append(_row(sym, _listed[sym]))
+    return out
 
 
 # ── the vendor read (FMP only) ──────────────────────────────────────────────────────────
@@ -211,7 +504,7 @@ def _read_span(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
     when ANY page fails (the caller keeps what it holds); an empty page is not a failure
     (the pair may not have traded yet), and what it leaves is judged by `_newest_run`."""
     from api.services import fmp_client
-    fmp_symbol = PAIRS[pair]["fmp"]
+    fmp_symbol = _info(pair)["fmp"]
     one = _dt.timedelta(days=1)
     page = _dt.timedelta(days=PAGE_DAYS)
     by_date: Dict[_dt.date, dict] = {}
@@ -235,6 +528,42 @@ def _read_span(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
     return by_date
 
 
+#: The oldest day a listed pair (no `history_start` of its own) is ever asked about.
+LISTED_HISTORY_START = "2010-07-01"
+
+
+def _read_back(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.date, dict]]:
+    """A listed pair's whole daily history, paged NEWEST first, stopping at the first page
+    whose rows begin well inside it (the pair started trading there) or that is empty: a coin
+    listed in 2024 costs one or two reads, not six empty pages back to 2010. None when a page fails."""
+    from api.services import fmp_client
+    fmp_symbol = _info(pair)["fmp"]
+    one = _dt.timedelta(days=1)
+    page = _dt.timedelta(days=PAGE_DAYS)
+    by_date: Dict[_dt.date, dict] = {}
+    t = end
+    while t >= start:
+        f = max(start, t - page + one)
+        try:
+            raw = fmp_client.get_crypto_history_eod_full(
+                fmp_symbol, f.isoformat(), t.isoformat(), timeout=FMP_TIMEOUT_S).value
+        except fmp_client.FMPNotFound:
+            raw = []
+        except Exception as e:                    # noqa: BLE001 - recorded, the copy held stays
+            logger.warning("[crypto_bars] FMP daily %s %s..%s failed: %s", pair, f, t,
+                           type(e).__name__)
+            return None
+        if not isinstance(raw, list):
+            logger.warning("[crypto_bars] FMP daily %s %s..%s: no list", pair, f, t)
+            return None
+        got = _parse_rows(raw, start, end)
+        by_date.update(got)
+        if not got or (min(got) - f).days > MAX_GAP_DAYS:
+            break
+        t = f - one
+    return by_date
+
+
 def _newest_run(by_date: Dict[_dt.date, dict], today: _dt.date) -> List[dict]:
     """The newest stretch of daily bars with no hole (`MAX_GAP_DAYS`), oldest first. []
     when the newest bar itself is older than that: a series that stopped is not served."""
@@ -255,7 +584,9 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
     when nothing is held or the held copy's full read is old; otherwise the newest days,
     merged onto the held series."""
     today = _utc_today(now)
-    start = _dt.date.fromisoformat(PAIRS[pair]["history_start"])
+    own_start = _info(pair).get("history_start")
+    start = _dt.date.fromisoformat(own_start or LISTED_HISTORY_START)
+    read_whole = _read_span if own_start else _read_back
     series = (held or {}).get("series") or []
     full_at = float((held or {}).get("full_at") or 0)
     whole = not series or now - full_at > FULL_REFRESH_S
@@ -263,7 +594,7 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
         last = _date_of(series[-1]["t"])
         whole = (today - last).days > PAGE_DAYS // 2      # too far behind for a tail read
     if whole:
-        by_date = _read_span(pair, start, today)
+        by_date = read_whole(pair, start, today)
         full_at = now
     else:
         tail = _read_span(pair, max(start, last - _dt.timedelta(days=TAIL_OVERLAP_DAYS)), today)
@@ -285,9 +616,20 @@ def _disk_path(pair: str) -> str:
     return os.path.join(_DISK_DIR, f"{pair}_D.json")
 
 
+def _key_path(key: str) -> str:
+    """`BTCUSD` -> BTCUSD_D.json (the daily copy); `BTCUSD@5` -> BTCUSD_5.json."""
+    pair, _, tf = key.partition("@")
+    return os.path.join(_DISK_DIR, f"{pair}_{tf or 'D'}.json")
+
+
 def _load_disk(pair: str) -> Optional[dict]:
+    return _load_disk_key(pair)
+
+
+def _load_disk_key(key: str) -> Optional[dict]:
+    pair = key
     try:
-        with open(_disk_path(pair), "r", encoding="utf-8") as fh:
+        with open(_key_path(key), "r", encoding="utf-8") as fh:
             entry = json.load(fh)
     except FileNotFoundError:
         return None
@@ -300,12 +642,17 @@ def _load_disk(pair: str) -> Optional[dict]:
 
 
 def _save_disk(pair: str, entry: dict) -> None:
+    _save_disk_key(pair, entry)
+
+
+def _save_disk_key(key: str, entry: dict) -> None:
+    pair = key
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _disk_path(pair) + ".tmp"
+        tmp = _key_path(key) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(entry, fh, separators=(",", ":"))
-        os.replace(tmp, _disk_path(pair))
+        os.replace(tmp, _key_path(key))
     except Exception as e:                        # noqa: BLE001 - memory still holds it
         logger.warning("[crypto_bars] disk save failed %s: %s", pair, type(e).__name__)
 
@@ -367,11 +714,288 @@ def _kick(pair: str) -> bool:
         return False
 
 
-def _refresh_due(pair: str, saved_at, now: float) -> bool:
+def _refresh_due(pair: str, saved_at, now: float, ttl: float = TTL_S) -> bool:
     failed = _failed_at.get(pair)
     if failed is not None and now - failed < RETRY_S:
         return False
-    return saved_at is None or now - float(saved_at) > TTL_S
+    return saved_at is None or now - float(saved_at) > ttl
+
+
+# ── intraday (1 5 15 30 60): FMP's New York wall-clock stamps, every hour of every day ────
+
+def _ikey(pair: str, tf: str) -> str:
+    return f"{pair}@{tf}"
+
+
+def _zone():
+    from zoneinfo import ZoneInfo
+    return ZoneInfo(VENDOR_ZONE)
+
+
+def ny_wall_to_utc(text: str, fold: int = 0) -> Optional[int]:
+    """'YYYY-MM-DD HH:MM[:SS]' as America/New_York wall time -> unix seconds (DST by zoneinfo).
+    `fold=1` names the SECOND of the two readings of a fall-back hour. None if it does not parse."""
+    try:
+        naive = _dt.datetime.fromisoformat(str(text).strip()[:19])
+    except ValueError:
+        return None
+    if naive.tzinfo is not None:
+        return None
+    return int(naive.replace(tzinfo=_zone(), fold=fold).timestamp())
+
+
+def _parse_intraday(raw, step: int) -> Dict[int, dict]:
+    """FMP intraday rows (newest first) -> {unix start: bar}. A row that does not parse fully,
+    has a price not above zero, a high under its low, or a start off the timeframe's grid is
+    DROPPED, never repaired. The fall-back night writes 01:00-01:59 twice: walking oldest first,
+    the second sighting of a stamp is the later (fold=1) hour."""
+    out: Dict[int, dict] = {}
+    seen = set()
+    rows = list(raw) if isinstance(raw, list) else []
+    for r in reversed(rows):
+        if not isinstance(r, dict):
+            continue
+        stamp = str(r.get("date") or "")[:19]
+        fold = 1 if stamp in seen else 0
+        seen.add(stamp)
+        t = ny_wall_to_utc(stamp, fold)
+        if t is None or t % step:
+            continue
+        try:
+            o, h, l, c = (float(r[k]) for k in ("open", "high", "low", "close"))
+            v_raw = r.get("volume")
+            v = float(v_raw) if v_raw is not None else 0.0
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not all(math.isfinite(x) and x > 0 for x in (o, h, l, c)):
+            continue
+        if h < l or not math.isfinite(v) or v < 0:
+            continue
+        out[t] = {"t": t, "o": o, "h": h, "l": l, "c": c, "v": v}
+    return out
+
+
+def _read_intraday(pair: str, tf: str, frm: Optional[str] = None,
+                   to: Optional[str] = None) -> Optional[Dict[int, dict]]:
+    """One FMP intraday read (its default depth, or the `frm`..`to` window). None on failure."""
+    from api.services import fmp_client
+    interval, step = INTRADAY[tf][0], INTRADAY[tf][1]
+    try:
+        raw = fmp_client.get_crypto_intraday(_info(pair)["fmp"], interval, frm, to,
+                                             timeout=FMP_TIMEOUT_S).value
+    except fmp_client.FMPNotFound:
+        raw = []
+    except Exception as e:                        # noqa: BLE001 - recorded, the copy held stays
+        logger.warning("[crypto_bars] FMP %s %s %s..%s failed: %s", interval, pair, frm, to,
+                       type(e).__name__)
+        return None
+    if not isinstance(raw, list):
+        logger.warning("[crypto_bars] FMP %s %s: no list", interval, pair)
+        return None
+    return _parse_intraday(raw, step)
+
+
+def _merge_tail(series: List[dict], new: Dict[int, dict], cap: int) -> List[dict]:
+    """The held series with a newest read laid over it. When the read does not reach back to
+    the held copy's newest bar there may be bars between them nobody read: the held copy is
+    dropped (never bridged). Kept to the newest `cap` bars."""
+    if not new:
+        return series[-cap:]
+    if series and min(new) > series[-1]["t"]:
+        series = []
+    by_t = {b["t"]: b for b in series}
+    by_t.update(new)
+    return [by_t[t] for t in sorted(by_t)][-cap:]
+
+
+def _note_use(key: str) -> None:
+    """Keep at most `INTRADAY_MEM_MAX` intraday series in memory (the least recently used go;
+    their disk copies stay). Caller holds `_lock`."""
+    if key in _intra_lru:
+        _intra_lru.remove(key)
+    _intra_lru.append(key)
+    while len(_intra_lru) > INTRADAY_MEM_MAX:
+        _held.pop(_intra_lru.pop(0), None)
+
+
+def _ientry(pair: str, tf: str) -> Optional[dict]:
+    key = _ikey(pair, tf)
+    with _lock:
+        e = _held.get(key)
+        if e:
+            _note_use(key)
+            return e
+    e = _load_disk_key(key)
+    if e:
+        with _lock:
+            _held.setdefault(key, e)
+            _note_use(key)
+            return _held[key]
+    return None
+
+
+def _istore(key: str, entry: dict) -> None:
+    with _lock:
+        _held[key] = entry
+        _note_use(key)
+    _save_disk_key(key, entry)
+
+
+def _refresh_intraday(pair: str, tf: str) -> bool:
+    """The newest bars (FMP's default depth) merged onto the held series."""
+    key = _ikey(pair, tf)
+    now = _now()
+    try:
+        held = _ientry(pair, tf)
+        new = _read_intraday(pair, tf)
+        series = None if new is None else _merge_tail((held or {}).get("series") or [], new,
+                                                      INTRADAY[tf][2])
+    except Exception as e:                        # noqa: BLE001 - never out of a worker thread
+        logger.warning("[crypto_bars] intraday refresh %s raised %s", key, type(e).__name__)
+        series = None
+    if not series:
+        _failed_at[key] = now
+        logger.warning("[crypto_bars] refresh FAILED %s: FMP gave no usable bars", key)
+        return False
+    _istore(key, {"saved_at": now, "series": series})
+    _failed_at.pop(key, None)
+    return True
+
+
+def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
+    """One older window (`INTRADAY[tf][3]` days ending at the New York day of `before_t`)
+    prepended to the held series. Nothing older found: that point is the floor (asked no more)."""
+    key = _ikey(pair, tf)
+    held = _ientry(pair, tf)
+    series = (held or {}).get("series") or []
+    if not series:
+        return False
+    end_day = _dt.datetime.fromtimestamp(before_t, _zone()).date()
+    start_day = end_day - _dt.timedelta(days=INTRADAY[tf][3])
+    try:
+        got = _read_intraday(pair, tf, start_day.isoformat(), end_day.isoformat())
+    except Exception:                             # noqa: BLE001
+        got = None
+    if got is None:
+        return False
+    oldest = series[0]["t"]
+    older = {t: b for t, b in got.items() if t < oldest}
+    if not older:
+        _deep_floor[key] = oldest
+        return True
+    cap = INTRADAY[tf][2]
+    merged = [older[t] for t in sorted(older)] + series
+    latest = _ientry(pair, tf) or held            # a tail refresh may have landed meanwhile
+    if latest is not held:
+        tail = {b["t"]: b for b in latest.get("series") or []}
+        merged = [b for b in merged if b["t"] not in tail] + [tail[t] for t in sorted(tail)]
+        merged.sort(key=lambda b: b["t"])
+    _istore(key, {"saved_at": (latest or held).get("saved_at"), "series": merged[-cap:]})
+    return True
+
+
+def _kick_job(key: str, fn) -> bool:
+    """Start the ONE background job for `key` unless one is running. True if started."""
+    with _lock:
+        if key in _inflight:
+            return False
+        _inflight.add(key)
+
+    def _job():
+        try:
+            fn()
+        finally:
+            with _lock:
+                _inflight.discard(key)
+    try:
+        _pool.submit(_job)
+        return True
+    except Exception:                             # noqa: BLE001 - a pool that is shutting down
+        with _lock:
+            _inflight.discard(key)
+        return False
+
+
+def _ny_day_end(day_text) -> Optional[int]:
+    """`to=YYYY-MM-DD` (a New York day, as the chart sends it) -> the unix second it ends."""
+    if not isinstance(day_text, str) or not day_text.strip():
+        return None
+    try:
+        d = _dt.date.fromisoformat(day_text.strip()[:10])
+    except ValueError:
+        return None
+    nxt = d + _dt.timedelta(days=1)
+    return int(_dt.datetime(nxt.year, nxt.month, nxt.day, tzinfo=_zone()).timestamp())
+
+
+def _since_unix(since) -> Optional[int]:
+    if isinstance(since, bool) or since in (None, ""):
+        return None
+    try:
+        s = int(str(since).strip())
+    except ValueError:
+        return None
+    if s <= 0:
+        return None
+    return s // 1000 if s > 10_000_000_000 else s
+
+
+def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
+    key = _ikey(pair, tf)
+    step = INTRADAY[tf][1]
+    head = {"ticker": pair, "tf": tf}
+    now = _now()
+    entry = _ientry(pair, tf)
+    saved_at = entry.get("saved_at") if entry else None
+    if _refresh_due(key, saved_at, now, INTRADAY_TTL_S):
+        _kick_job(key, lambda: _refresh_intraday(pair, tf))
+    if not entry:
+        with _lock:
+            building = key in _inflight
+        if building:
+            return 503, {**head, "bars": [], "error": "warming"}
+        entry = _ientry(pair, tf)
+        if not entry:
+            return 200, {**head, "bars": [], "no_data": True, "reason": "no_provider_data",
+                         "source": SOURCE, "refreshed_at": None, "refresh_state": "failed"}
+        saved_at = entry.get("saved_at")
+    series = entry["series"]
+    # the newest bar, stored while it was forming, whose minute(s) have ended since: its close
+    # is a mid-bar print, and the settled bar comes with the next refresh
+    if series and saved_at is not None and float(saved_at) < series[-1]["t"] + step <= now:
+        series = series[:-1]
+    try:
+        limit = max(1, int(bars))
+    except (TypeError, ValueError):
+        limit = 200
+    body_extra = {}
+    to_s = _ny_day_end(to)
+    if to_s is not None:
+        series = [b for b in series if b["t"] < to_s]
+        held_oldest = entry["series"][0]["t"] if entry["series"] else None
+        floor = _deep_floor.get(key)
+        cap_full = len(entry["series"]) >= INTRADAY[tf][2]
+        # the window asked reaches past the oldest bar held: read the older window, once
+        if (held_oldest is not None and len(series) < limit and not cap_full
+                and (floor is None or floor > held_oldest)):
+            _kick_job(key + "<", lambda: _deep_intraday(pair, tf, held_oldest))
+            with _lock:
+                if (key + "<") in _inflight:
+                    body_extra["filling"] = True
+    out = series[-limit:] if len(series) > limit else list(series)
+    newest = out[-1] if out else None
+    since_t = _since_unix(since) if to_s is None else None
+    if since_t is not None:
+        out = [b for b in out if b["t"] >= since_t]
+    forming = bool(newest and newest["t"] <= now < newest["t"] + step)
+    body = {**head, "bars": [dict(b) for b in out], "source": SOURCE,
+            "refreshed_at": float(saved_at) if saved_at else None,
+            "refresh_state": _state(key, saved_at, now, INTRADAY_TTL_S),
+            "newest_bar_is_forming": forming if newest else None, **body_extra}
+    if since_t is not None:
+        body["delta"] = True
+    body.update(_contract_fields(pair, tf, newest if forming else None, now))
+    return 200, body
 
 
 # ── serve ───────────────────────────────────────────────────────────────────────────────
@@ -475,11 +1099,11 @@ def _parse_to(to) -> Optional[int]:
         return None
 
 
-def _state(pair: str, saved_at, now: float) -> str:
+def _state(pair: str, saved_at, now: float, ttl: float = TTL_S) -> str:
     failed = _failed_at.get(pair)
     if failed is not None and (saved_at is None or failed >= float(saved_at)):
         return "failed"
-    if saved_at is None or now - float(saved_at) > TTL_S:
+    if saved_at is None or now - float(saved_at) > ttl:
         return "stale"
     return "fresh"
 
@@ -498,6 +1122,8 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     pair = normalize(symbol)
     tf_s = tf if isinstance(tf, str) else "D"
     head = {"ticker": pair, "tf": tf_s}
+    if tf_s in INTRADAY:
+        return _serve_intraday(pair, tf_s, bars, since, to)
     if tf_s not in DAILY_TFS:
         return 200, {**head, "bars": [], "no_data": True, "reason": "timeframe_not_carried",
                      "source": SOURCE}
@@ -570,7 +1196,7 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
     """One FMP quote read -> the payload, or None (refused, failed, or no usable price)."""
     from api.services import fmp_client
     try:
-        res = fmp_client.get_crypto_quote(PAIRS[pair]["fmp"], timeout=QUOTE_TIMEOUT_S)
+        res = fmp_client.get_crypto_quote(_info(pair)["fmp"], timeout=QUOTE_TIMEOUT_S)
     except Exception as e:                        # noqa: BLE001 - recorded by the caller
         logger.warning("[crypto_bars] FMP quote %s failed: %s", pair, type(e).__name__)
         return None
@@ -579,7 +1205,7 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
     price = _num(q.get("price")) if q else None
     if price is None or price <= 0:
         return None
-    p = PAIRS[pair]
+    p = _info(pair)
     as_of = _num(res.provenance.source_observed_at)
     return {"symbol": pair, "name": p["name"], "base": p["base"], "quote": p["quote"],
             "price": price, "change": _num(q.get("change")),
@@ -648,7 +1274,7 @@ def quote(symbol) -> dict:
         failed = _quote_failed_at.get(pair)
         age = None if not held else now - float(held.get("fetched_at") or 0)
     if held is None:
-        p = PAIRS[pair]
+        p = _info(pair)
         return {"symbol": pair, "name": p["name"], "base": p["base"], "quote": p["quote"],
                 "price": None, "as_of": None, "fetched_at": None, "source": SOURCE,
                 "state": "failed" if failed is not None else "warming"}
@@ -660,10 +1286,16 @@ def quote(symbol) -> dict:
 
 
 def _reset_for_tests() -> None:
+    global _site_static
     with _lock:
+        _listed.clear()
+        _intra_lru.clear()
+        _list_state.update({"saved_at": None, "loaded": False, "failed_at": None, "inflight": False})
         _held.clear()
         _inflight.clear()
         _quotes.clear()
         _quote_inflight.clear()
     _failed_at.clear()
     _quote_failed_at.clear()
+    _deep_floor.clear()
+    _site_static = None

@@ -134,7 +134,8 @@ describe('the S&P 500 context pane', () => {
     fireEvent.click(screen.getByTestId('v2-price-toggle'))
     await waitFor(() => expect(option().series.some(s => s.id === PRICE_PANE_KEY)).toBe(false))
     expect(option().grid.length).toBe(before - 1)
-    expect(lastKeys()).not.toContain(PRICE_PANE_KEY)
+    // (2026-12-04) taking a series off never refetches: the held request still carries it, the chart stops drawing it
+    expect(lastKeys()).toContain(PRICE_PANE_KEY)
     await waitFor(() => expect(posted.length).toBeGreaterThan(0), { timeout: 2000 })
     expect(JSON.parse(posted.at(-1).value).price).toBe(false)
     fireEvent.click(screen.getByTestId('v2-price-toggle'))

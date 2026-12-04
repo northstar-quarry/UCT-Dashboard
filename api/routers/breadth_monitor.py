@@ -1969,6 +1969,29 @@ def breadth_live_store(request: Request, selftest: bool = False):
     return out
 
 
+@router.get("/api/breadth-monitor/live/tip")
+def get_breadth_live_tip(user: dict = Depends(require_paid)):
+    """Breadth seconds old (owner 2026-12-04): the forming end of every Today line, refreshed every few seconds by
+    the scheduler (api/services/breadth_tip.py). Tiny on purpose: the page asks every 5 s. `custom` holds only this
+    member's own metrics, by card key. `{ok: false}` outside a live session (the page then draws the minute path)."""
+    from api.services import breadth_tip
+    tip = breadth_tip.read()
+    if not tip:
+        return {"ok": False}
+    mine = {}
+    if tip.get("custom"):
+        from api.services import breadth_custom as bc
+        try:
+            for m in bc.list_metrics(str(user["id"])):
+                v = tip["custom"].get(bc.rule_key(m["rule"]))
+                if v is not None:
+                    mine[m["key"]] = v
+        except Exception:                            # noqa: BLE001 - the built-in tip still answers
+            mine = {}
+    return {"ok": True, "session_date": tip["session_date"], "t": tip["t"], "as_of": tip.get("as_of"),
+            "data_as_of": tip.get("data_as_of"), "row": tip.get("row") or {}, "custom": mine}
+
+
 @router.get("/api/breadth-monitor/live/drill/{metric_key}")
 def get_live_drill(metric_key: str,
                    _user: dict = Depends(require_paid)):

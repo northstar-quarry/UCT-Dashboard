@@ -6,6 +6,7 @@ import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
+import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
@@ -4212,6 +4213,7 @@ function StockChartBody({
   priceScaleTopMargin: priceScaleTopMarginProp = null, // override the default 0.30 top headroom (0..0.9)
   dailyDefaultBars = null,  // override the Daily default-zoom bar count (Charts workspace: ~126 ≈ 6 months). Daily only; other TFs keep their own defaults.
   visibleBarsOverride = null, // override the default-zoom bar count on ANY timeframe. null = each TF keeps its own default. Used by the headless /r/chart export, where the hourly default (65 bars) spans only ~4 days once pre/post-market candles are included.
+  roundTheClock = false,      // a symbol that trades every hour (a currency pair, ChartPane): no pre/post-market shading, whatever the shading setting says (it has no session to shade)
   forceExtendedHours = null,  // null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
   ema9MatchCandle = false,  // Charts workspace: paint the 9-EMA overlay in the candle up-color (MB_UP) so the fast MA matches the candles. Reliable regardless of saved overlay colors; scoped so Model Book is unaffected.
   carryDragPlacement = true, // carry the user's drag-repositioned vertical candle placement across ticker switches. false = each ticker autoscales fresh to the default margins (Charts workspace: prevents the price scale ballooning to a sliver and STICKING when scrolling tickers).
@@ -10431,7 +10433,7 @@ function StockChartBody({
   // longer — for a result that only changes when the bars do. Returns a stable []
   // when shading is off, so the identity guard at the call site also catches the
   // toggle flipping.
-  const _shadeOn = !!cs.extendedHoursShading && _intradayLike
+  const _shadeOn = !!cs.extendedHoursShading && _intradayLike && !roundTheClock
   const sessionShadeBands = useMemo(
     () => (_shadeOn ? computeSessionBands(__heavy.filteredBars, adjustTime) : EMPTY_BANDS),
     [_shadeOn, filteredBars, adjustTime],  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
@@ -12796,7 +12798,13 @@ function StockChartBody({
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
         anchor: reportAnchorRef.current }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
-      return () => { lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
+      return () => {
+        // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
+        // a flip to it would show candles without their values. Not reported; the landing repaints it (serverColumns-
+        // Generation) and that pass reports. A visible chart computes them in its own pass and reports as before.
+        try { if (boardHiddenNow(boardVisibilityRef.current) && hostLanePendingFor(`${binderNoticeScope}\u0001`)) return } catch { /* report */ }
+        lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ }
+      }
     })()
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
@@ -14678,6 +14686,8 @@ function StockChartBody({
     if (engineRef.current) {
       engineRef.current.binder.sync({
         enabled: engineNeeded,
+        // ⚡ (2026-12-04) a hidden layer's chart (nothing paints it now): member documents to the worker (hostLaneAsync)
+        hostOffMain: boardHiddenNow(boardVisibilityRef.current),
         cs,
         instances: engineInstances,
         // ⭐ THE THIRD SOURCE FAMILY'S DATA. Bars for any canonical symbol the
@@ -22013,10 +22023,11 @@ function StockChartBody({
                 {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
               </span>
             ) : data?.reason === 'timeframe_not_carried' ? (
-              // A currency pair (BTCUSD): the server answers this for a timeframe it does not
-              // serve. The symbol IS carried, so the sentence below would be untrue.
+              // A currency pair: the server answers this for a timeframe it does not serve (since
+              // 2026-12-04 it serves every native one, 1m to M, so this is a guard). The symbol IS
+              // carried, so the sentence below would be untrue.
               <span data-testid="chart-tf-not-carried">
-                This symbol is charted on daily, weekly and monthly bars only. Pick D, W or M.
+                This symbol is not charted on this timeframe. Pick another timeframe.
               </span>
             ) : (
               <>The data provider doesn't carry this symbol. It may be delisted, an index

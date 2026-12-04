@@ -31,8 +31,25 @@ export function formatLiveClock(iso) {
  * Polls on the same 60s cadence the backend caches at — asking faster would
  * return the identical payload and cost the pod a request per user.
  */
-export function refreshIntervalFor(latest) {
-  return !latest || latest.superseded ? 15 * 60_000 : 60_000
+export function refreshIntervalFor(latest, nowMs = Date.now()) {
+  if (latest && !latest.superseded) return 60_000
+  // Before the bell the feed still carries yesterday's finished day (`superseded`). Backing off to
+  // 15 min there left a page opened pre-open blank until ~9:45 (owner, 2026-12-04): around the open
+  // ask every minute so the first live minute lands on time.
+  return nearTheOpen(nowMs) ? 60_000 : 15 * 60_000
+}
+
+/** A weekday, 9:00–9:45 ET (the browser's clock only decides how often to ask, never what is live). */
+export function nearTheOpen(ms) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', weekday: 'short', hour12: false,
+    }).formatToParts(new Date(ms))
+    const get = t => parts.find(p => p.type === t)?.value
+    if (['Sat', 'Sun'].includes(get('weekday'))) return false
+    const minutes = (+(get('hour') ?? 0) % 24) * 60 + +(get('minute') ?? 0)
+    return minutes >= 9 * 60 && minutes < 9 * 60 + 45
+  } catch { return false }
 }
 
 /** Does a live read carry a row that may sit on the stored history? Not once the collector has

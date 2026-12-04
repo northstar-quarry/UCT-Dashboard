@@ -27,7 +27,7 @@ import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const SNAP_URL = '/api/snapshot'
-const PAIRS_URL = '/api/crypto/pairs'
+const PAIRS_URL = '/api/crypto/pairs?symbol=BTCUSD'
 const QUOTE_URL = '/api/crypto/quote/BTCUSD'
 const DASH = '—'
 /** The instant every read in this file "arrives" (2:32 PM New York time). */

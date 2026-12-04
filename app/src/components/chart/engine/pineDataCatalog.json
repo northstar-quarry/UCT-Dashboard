@@ -44,7 +44,8 @@
     "DOL",
     "NY Fed",
     "FRED",
-    "ICE BofA"
+    "ICE BofA",
+    "CoinGecko"
   ],
   "families": {
     "earnings": {
@@ -699,7 +700,7 @@
             "vendor": "fmp",
             "dataClass": "earnings"
           },
-          "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session)"
+          "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report"
         },
         "UCT_EARNINGS_GAP_PCT": {
           "code": "RG",

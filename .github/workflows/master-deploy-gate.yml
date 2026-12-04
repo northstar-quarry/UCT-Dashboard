@@ -388,9 +388,13 @@ jobs:
       # reason would halt every promotion: run 36248565296 (74bdf4f68) passed on Linux in 16 s with
       # no error annotation, and a known-failing run's `Process completed with exit code 1`
       # annotation was read as the control that the check could see a failure.
+      # ⛔ (2026-12-04) FASTAPI IS PINNED TO requirements.txt HERE. Unpinned, this step took a FastAPI released that
+      # afternoon whose new built-in telemetry raised inside every in-process request ("get_logger() takes 1 positional
+      # argument"), and the gate went red on two master commits (8e90a07e07, 2eee269ef5) with production untouched
+      # (it runs the pinned 0.115.6). A test environment must run the version production runs.
       - name: Discord render replies match the golden
         run: |
-          python -m pip install --quiet fastapi tzdata matplotlib pynacl
+          python -m pip install --quiet "fastapi==$(sed -n 's/^fastapi==//p' requirements.txt)" tzdata matplotlib pynacl
           python -m pytest tests/test_discord_render_goldens.py tests/test_discord_render_ops.py -q
 
       # ⛔⛔ 2026-10-06: `jsonschema` was imported by the conversation door but absent from

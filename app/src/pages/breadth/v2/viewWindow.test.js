@@ -125,3 +125,18 @@ describe('the visible-range readout', () => {
     expect(r.extent).toMatch(/yrs · 4,762 sessions$/)
   })
 })
+
+describe('history behind the view (owner 2026-12-04: drag anywhere)', () => {
+  it('loads one more span, at least a year, never before the floor', async () => {
+    const { historyBehind } = await import('./viewWindow')
+    expect(historyBehind('2026-09-05', '2026-12-04', '2008-01-02')).toBe('2025-09-05')
+    expect(historyBehind('2021-12-04', '2026-12-04', '2008-01-02') < '2017-01-01').toBe(true)
+    expect(historyBehind('2009-01-01', '2026-12-04', '2008-01-02')).toBe('2008-01-02')
+  })
+  it('fetches more only when the view nears the oldest loaded session', async () => {
+    const { extendFloor } = await import('./viewWindow')
+    expect(extendFloor({ start: 10, end: 260 }, 500, '2024-12-04', '2026-12-04', '2008-01-02')).toBe('2022-12-05')
+    expect(extendFloor({ start: 250, end: 499 }, 500, '2024-12-04', '2026-12-04', '2008-01-02')).toBeNull()
+    expect(extendFloor({ start: 0, end: 200 }, 500, '2008-01-02', '2026-12-04', '2008-01-02')).toBeNull()
+  })
+})

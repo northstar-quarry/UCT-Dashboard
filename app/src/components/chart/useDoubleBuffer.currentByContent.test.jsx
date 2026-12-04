@@ -7,7 +7,8 @@
 //   B2 flipDecision: another array with the same bars flips, marked byContent; one differing bar is 'stale'
 //   B3 the hook: the store gives a NEW array holding the same bars since the hidden chart reported: the press flips,
 //      counted in contentFlips
-//   B4 CONTROL: the newest bar ticked: refused 'stale', the normal switch (contentFlips 0)
+//   B4 (2026-12-04) the newest bar ticked: a TAIL flip (the catch-up after the paint); B4b CONTROL an older bar changed:
+//      refused 'stale', the normal switch (contentFlips 0)
 //   B5 CONTROL: the very array: a flip, not counted as by content
 //   M1 a hidden layer's report frames THAT layer in the next task (no 120 ms debounce, no idle wait)
 //   M2 CONTROL: the front's own view change keeps the debounced path (nothing in the next task)
@@ -72,7 +73,9 @@ describe('barsContentEqual', () => {
     expect(flipDecision(want, report, () => a, ok)).toEqual({ flip: true, why: 'flip' })
     expect(flipDecision(want, report, () => copy(a), ok)).toEqual({ flip: true, why: 'flip', byContent: true })
     const ticked = copy(a); ticked[19] = { ...ticked[19], c: ticked[19].c + 0.01 }
-    expect(flipDecision(want, report, () => ticked, ok)).toEqual({ flip: false, why: 'stale' })
+    expect(flipDecision(want, report, () => ticked, ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true })
+    const older = copy(a); older[18] = { ...older[18], c: older[18].c + 0.01 }
+    expect(flipDecision(want, report, () => older, ok)).toEqual({ flip: false, why: 'stale' })
     expect(flipDecision(want, report, () => copy(a), () => 'view-short')).toEqual({ flip: false, why: 'view-short' })
   })
 })
@@ -126,9 +129,18 @@ describe('useDoubleBuffer: current by content', () => {
     expect(h.result.current.front).toBe(1)
   })
 
-  it('B4 CONTROL: the newest bar ticked: refused stale, the normal switch', async () => {
+  it('B4 the newest bar ticked: a tail flip', async () => {
     const h = await ready()
     const next = copy(store.BBB); next[39] = { ...next[39], c: next[39].c + 0.01 }
+    store.BBB = Object.freeze(next)
+    h.rerender({ ...base(), sym: 'BBB' })
+    expect(db.doubleBufferStats().why).toEqual({ flip: 1 })
+    expect(h.result.current.front).toBe(1)
+  })
+
+  it('B4b CONTROL: an older bar changed: refused stale, the normal switch', async () => {
+    const h = await ready()
+    const next = copy(store.BBB); next[30] = { ...next[30], c: next[30].c + 0.01 }
     store.BBB = Object.freeze(next)
     h.rerender({ ...base(), sym: 'BBB' })
     expect(db.doubleBufferStats().why).toEqual({ stale: 1 })

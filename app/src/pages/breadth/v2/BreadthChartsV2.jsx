@@ -44,7 +44,7 @@ import useBreadthSeries, { MAX_KEYS } from './useBreadthSeries'
 import { useDcFlags, DC_FLAG_KEYS } from './flag'
 import BetaMark from '../../../components/featureStatus/BetaMark'
 import { buildOption, eventsSeries, DEFAULT_CHROME, LIGHT_CHROME, LOG_UNITS } from './chartOption'
-import { panelsFor, layoutPanels } from './panels'
+import { panelsFor, layoutPanels, typicalSize } from './panels'
 import { useInRouterContext } from 'react-router-dom'
 import StudyPanel from '../studies/StudyPanel'
 import StudyUrlBridge from '../studies/StudyUrlBridge'
@@ -64,7 +64,8 @@ import styles from './BreadthChartsV2.module.css'
 import labStyles from './LabRail.module.css'
 import LabRail from './LabRail'
 import SignalInspector from './SignalInspector'
-import NowStrip from './NowStrip'
+import StudyRail from './StudyRail'
+import { releaseVelocity, inertiaStep, wheelTarget, easeZoom } from './panInertia'
 import { QUESTIONS, VIEW_LEADS, questionFor } from './questions'
 import {
   SIGNALS, SIGNAL_BY_KEY, SIGNAL_FIELDS, SIGNAL_PRICE_KEY, FOCUS_PAD, signalRows, scanSignals, eventMarks,
@@ -79,7 +80,7 @@ import { ChartLegend, RangeReadout, LiveRangeTabs, StatsRail, MeasureCard, Windo
 import { createStore } from './chartStore'
 import {
   rangeTarget, minDate, indexWindow, toPercent, fromPercent, interpolateWindow,
-  zoomDuration, tickSpanFor, daysBetween,
+  zoomDuration, tickSpanFor, daysBetween, historyBehind, extendFloor,
 } from './viewWindow'
 import { TRANSFORMS, transformValues, drawdownEpisodes } from './seriesMath'
 import {
@@ -109,6 +110,10 @@ const RANGES = [
   { id: 'Max', label: 'Max', days: null, long: true },
 ]
 const RANGE_BY_ID = Object.fromEntries(RANGES.map(r => [r.id, r]))
+// The study panel's library: every group, minus the index closes — the Index menu owns those (one place, not two).
+const RAIL_GROUPS = CHART_GROUPS
+  .map(g => ({ ...g, metrics: g.metrics.filter(m => !isPriceKey(m.key)) }))
+  .filter(g => g.metrics.length)
 
 // (⚰️ SPLIT_SPAN_DAYS, the long-range auto split, retired 2026-12-01: one chart on every range, "Separate" on demand)
 
@@ -322,6 +327,9 @@ export default function BreadthChartsV2({ keys, from, to }) {
   const railWanted = opt('rail', true)
   // ⚰️ The library rail retired 2026-12-02 (owner): the Lab's modes (Find precedents, Regime map) replace it.
   const railOpen = false
+  // ⭐ (owner 2026-12-04) the study panel: closed = the chart owns the whole tab; opened from "+ Add study".
+  const studyRailWanted = opt('studyRail', false)
+  const studyRailOpen = !isControlled && v22 && studyRailWanted && !isPhone
   const [inspect, setInspect] = useState(null)   // { key, date | null } — the signal the inspector shows
   const toggleSignal = key => setOpt('signals', signalPicks.includes(key) ? signalPicks.filter(k => k !== key) : [...signalPicks, key])
   const setPrice = key => setOv(prev => ({ ...prev, priceKey: key, ...(key !== PRICE_NONE ? { lastPrice: key } : {}) }))
@@ -365,7 +373,15 @@ export default function BreadthChartsV2({ keys, from, to }) {
   const targetFrom = from ?? (rangeId === 'custom' ? customFrom : rangeTarget(range, today, MAX_HISTORY_FROM).from)
   const targetTo = to ?? (rangeId === 'custom' ? customTo : today)
   const [loadFloor, setLoadFloor] = useState(null)
-  const loadFrom = from ?? minDate(loadFloor, targetFrom)
+  // ⭐ (owner 2026-12-04: "drag it left and right anywhere") HISTORY BEHIND THE VIEW. A range used to load exactly its
+  // own window, so the view WAS the whole history and a drag had nowhere to go. The live mount loads one more span
+  // (at least a year) behind it, and `extendHistory` fetches further as a drag nears the oldest loaded session.
+  const leadFrom = from === undefined && !isControlled && rangeId !== 'custom' ? historyBehind(targetFrom, today, MAX_HISTORY_FROM) : targetFrom
+  const loadFrom = from ?? minDate(loadFloor, leadFrom)
+  // ⛔ The history behind the view only ever WIDENS too: pin it, or a shorter range would drop it and refetch narrower.
+  useLayoutEffect(() => {
+    if (from === undefined && leadFrom && (loadFloor === null || leadFrom < loadFloor)) setLoadFloor(leadFrom)
+  }, [from, leadFrom, loadFloor])
   const loadTo = to ?? today
 
   // Persist what the MEMBER changed — a page load never writes its own restored state back.
@@ -389,12 +405,13 @@ export default function BreadthChartsV2({ keys, from, to }) {
         priceLog, priceMa, layout, transform, ma, bands,
         drawdowns: showDrawdowns, hoverN, stats: statsWanted, views,
         signals: signalPicks, rail: railWanted, priceLogSet, smooth: smoothLong, priceMaSet, priceVix,
+        studyRail: studyRailWanted,
       })
     }, 600)
     return () => clearTimeout(saveTimer.current)
   }, [isControlled, touched, baseSelection, showExtremes, showFtd, rangeId, stored, setPref,
       priceOn, priceKeyPicked, priceLog, priceMa, layout, transform, ma, bands, showDrawdowns, hoverN,
-      statsWanted, views, signalPicks, railWanted, priceLogSet, smoothLong, priceMaSet, priceVix])
+      statsWanted, views, signalPicks, railWanted, priceLogSet, smoothLong, priceMaSet, priceVix, studyRailWanted])
 
   // ⛔ PANELS ARE DERIVED FROM `selection` — WHAT THE MEMBER PICKED — NEVER FROM THE REQUEST.
   const panels = useMemo(() => panelsFor(selection), [selection])
@@ -410,10 +427,20 @@ export default function BreadthChartsV2({ keys, from, to }) {
                           && !selection.includes('universe_count'))
     ? [...withPrice, 'universe_count']
     : withPrice
-  const s = useBreadthSeries(requestedKeys, loadFrom, loadTo, { keepPrevious: !isControlled })
+  // ⭐ (2026-12-04) REMOVING A SERIES NEVER REFETCHES. The live mount keeps asking for the set it already holds while
+  // the new selection is a subset of it over the same window — the chart just stops drawing the one taken off.
+  const heldRef = useRef({ win: '', keys: [] })
+  const winKey = `${loadFrom}|${loadTo}`
+  const fetchKeys = !isControlled && heldRef.current.win === winKey
+    && requestedKeys.every(k => heldRef.current.keys.includes(k))
+    ? heldRef.current.keys
+    : requestedKeys
+  const s = useBreadthSeries(fetchKeys, loadFrom, loadTo, { keepPrevious: !isControlled })
+  if (!isControlled && s.series && !s.isLoading && !s.stale) heldRef.current = { win: winKey, keys: fetchKeys }
+  const missingAsked = s.missing.filter(k => requestedKeys.includes(k))
   // ⭐ RESEARCH LAB · the detectors' own fields over the SAME window, fetched only while the rail, a marked signal or
   // the inspector needs them (two requests: the server takes 8 keys at a time).
-  const signalsWanted = !isControlled && v22 && (railOpen || signalPicks.length > 0 || inspect !== null)
+  const signalsWanted = !isControlled && v22 && (railOpen || studyRailOpen || signalPicks.length > 0 || inspect !== null)
   const sigFields = useBreadthSeries(signalsWanted ? SIGNAL_FIELDS : NO_KEYS, loadFrom, loadTo, { keepPrevious: true, role: 'signals' })
   const sigPrice = useBreadthSeries(signalsWanted ? [SIGNAL_PRICE_KEY] : NO_KEYS, loadFrom, loadTo, { keepPrevious: true, role: 'signals' })
   // the rail's view cards: each view's lead series over the last year, one request, only while the rail is open
@@ -559,9 +586,16 @@ export default function BreadthChartsV2({ keys, from, to }) {
   // The price pane draws only when its series actually arrived.
   const priceDrawn = wantPrice && Array.isArray(merged.series?.[priceKey]) ? priceKey : null
   const priceLabel = priceDrawn ? priceLabelOf(priceDrawn) : null
+  // (2026-12-04) one unit, very different sizes → separate panes (panels.splitByScale); sizes from the LOADED history,
+  // so a pan never re-lays the stack. Value view only: percentile / z already share one comparable axis.
+  const scaleOf = useMemo(() => {
+    if (transform !== 'value' || !merged.series) return null
+    const sizes = Object.fromEntries(Object.entries(merged.series).map(([k, v]) => [k, typicalSize(v)]))
+    return k => sizes[k] ?? null
+  }, [transform, merged.series])
   const drawPanels = useMemo(
-    () => layoutPanels(selection, { split, priceKey: priceDrawn, priceLabel, unitFn }),
-    [selection, split, priceDrawn, priceLabel, unitFn],
+    () => layoutPanels(selection, { split, priceKey: priceDrawn, priceLabel, unitFn, scaleOf }),
+    [selection, split, priceDrawn, priceLabel, unitFn, scaleOf],
   )
 
   const drawdowns = useMemo(() => {
@@ -772,6 +806,9 @@ export default function BreadthChartsV2({ keys, from, to }) {
     if (!value) return
     const f = which === 'from' ? value : customFrom
     const t = which === 'to' ? value : customTo
+    // ⛔ (2026-12-04) a typed From after To (the picker's min/max do not stop typing) used to fall back to the WHOLE
+    // history — an 18-year jump. An impossible window is ignored; the view stays where it was.
+    if (f > t) return
     if (which === 'from') setCustomFrom(value)
     else setCustomTo(value)
     const next = minDate(loadFrom, f)
@@ -793,6 +830,85 @@ export default function BreadthChartsV2({ keys, from, to }) {
     }
     let pointerDown = false
     let drag = null
+    // ⭐ Glide after release (panInertia.js): pointer samples while panning, then a decaying throw.
+    let samples = []
+    let zoomNow = null
+    let glide = 0
+    const stopGlide = () => { if (glide) { cancelAnimationFrame(glide); glide = 0 } }
+    const readZoom = () => {
+      const z = chart.getOption()?.dataZoom?.[0]
+      return z && typeof z.start === 'number' && typeof z.end === 'number' ? { start: z.start, end: z.end } : null
+    }
+    const gridWidth = () => {
+      try { return chart.getModel().getComponent('grid', 0).coordinateSystem.getRect().width } catch { return chart.getWidth() * 0.9 }
+    }
+    const throwFrom = (v) => {
+      const z0 = zoomNow ?? readZoom()
+      if (!v || !z0 || reducedMotion()) return
+      let state = { zoom: z0, v, pxPerPct: gridWidth() / Math.max(1e-6, z0.end - z0.start) }
+      let last = performance.now()
+      const frame = (now) => {
+        const dt = Math.min(48, now - last)
+        last = now
+        state = { ...state, ...inertiaStep(state, dt) }
+        chart.dispatchAction({ type: 'dataZoom', start: state.zoom.start, end: state.zoom.end })
+        glide = state.done ? 0 : requestAnimationFrame(frame)
+      }
+      glide = requestAnimationFrame(frame)
+    }
+    // ⭐ Smooth wheel zoom (panInertia.wheelTarget / easeZoom): ECharts' stepped wheel zoom is off (chartOption); a
+    // notch moves a target and the view eases to it each frame, anchored at the cursor. A sideways swipe pans.
+    let wheelGoal = null
+    let wheelRaf = 0
+    const gridRect = () => {
+      try { return chart.getModel().getComponent('grid', 0).coordinateSystem.getRect() } catch { return null }
+    }
+    const onWheel = (ev) => {
+      const rect = gridRect()
+      const n = datesRef.current?.length ?? 0
+      if (!rect || n < 2) return
+      ev.preventDefault()
+      stopGlide()
+      const cur = zoomNow ?? readZoom()
+      if (!cur) return
+      const base = wheelGoal ?? cur
+      const box = chart.getDom().getBoundingClientRect()
+      const anchor = (ev.clientX - box.left - rect.x) / rect.width
+      // never closer than ~10 sessions across the plot
+      const minSpan = Math.min(100, (10 / Math.max(1, n - 1)) * 100)
+      const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY
+      const dx = ev.deltaMode === 1 ? ev.deltaX * 16 : (ev.shiftKey && !ev.deltaX ? ev.deltaY : ev.deltaX)
+      wheelGoal = wheelTarget(base, {
+        deltaY: ev.shiftKey ? 0 : dy, deltaX: dx, anchor, minSpan,
+        pxPerPct: rect.width / Math.max(1e-6, base.end - base.start),
+      })
+      if (reducedMotion()) {
+        chart.dispatchAction({ type: 'dataZoom', start: wheelGoal.start, end: wheelGoal.end })
+        wheelGoal = null
+        return
+      }
+      if (wheelRaf) return
+      let z = cur
+      let last = performance.now()
+      const frame = (now) => {
+        const r = easeZoom(z, wheelGoal, Math.min(48, now - last))
+        last = now
+        z = r.zoom
+        chart.dispatchAction({ type: 'dataZoom', start: z.start, end: z.end })
+        if (r.done) { wheelRaf = 0; wheelGoal = null } else wheelRaf = requestAnimationFrame(frame)
+      }
+      wheelRaf = requestAnimationFrame(frame)
+    }
+    chart.getDom().addEventListener('wheel', onWheel, { passive: false })
+    // Double-click: back to the newest session, same width of history in view.
+    zr.on('dblclick', () => {
+      stopGlide()
+      const d = datesRef.current
+      if (!d?.length || measureModeRef.current) return
+      const win = currentWindow(d)
+      const len = win.end - win.start
+      animateToRef.current?.({ start: Math.max(0, d.length - 1 - len), end: d.length - 1 })
+    })
     const indexAt = (x, y) => {
       const n = datesRef.current?.length ?? 0
       if (!n) return null
@@ -813,9 +929,10 @@ export default function BreadthChartsV2({ keys, from, to }) {
       el.style.width = `${Math.max(1, Math.abs(xb - xa))}px`
     }
     chart.on('datazoom', (e) => {
+      const b = e?.batch?.[0] ?? e
+      if (typeof b?.start === 'number' && typeof b?.end === 'number') zoomNow = { start: b.start, end: b.end }
       if (animatingRef.current) return
       const d = datesRef.current
-      const b = e?.batch?.[0] ?? e
       if (!d?.length || typeof b?.start !== 'number' || typeof b?.end !== 'number') return
       const win = fromPercent(b, d.length)
       viewRef.current = { from: d[win.start], to: d[win.end], followEnd: win.end === d.length - 1, dragged: true }
@@ -823,7 +940,10 @@ export default function BreadthChartsV2({ keys, from, to }) {
         publishTimer.current = setTimeout(() => {
           publishTimer.current = null
           const dd = datesRef.current
-          if (dd?.length) publish(currentWindow(dd), true)
+          if (!dd?.length) return
+          const w = currentWindow(dd)
+          publish(w, true)
+          extendRef.current?.(w, dd.length)
         }, PUBLISH_MS)
       }
     })
@@ -838,6 +958,9 @@ export default function BreadthChartsV2({ keys, from, to }) {
     zr.on('globalout', () => hoverStore.set(null))
     zr.on('mousedown', (e) => {
       pointerDown = true
+      stopGlide()
+      samples = [{ x: e.offsetX, t: performance.now() }]
+      zoomNow = null
       hoverStore.set(null)
       if (!(measureModeRef.current || e.event?.shiftKey)) return
       const i = indexAt(e.offsetX, e.offsetY)
@@ -849,6 +972,11 @@ export default function BreadthChartsV2({ keys, from, to }) {
       drawBand()
     })
     zr.on('mousemove', (e) => {
+      if (pointerDown && !drag) {
+        const t = performance.now()
+        samples.push({ x: e.offsetX, t })
+        if (samples.length > 12) samples.shift()
+      }
       if (!drag) return
       const i = indexAt(e.offsetX, e.offsetY)
       if (i === null) return
@@ -856,7 +984,10 @@ export default function BreadthChartsV2({ keys, from, to }) {
       drawBand()
     })
     zr.on('mouseup', () => {
+      const wasPanning = pointerDown && !drag && !measureModeRef.current
       pointerDown = false
+      if (wasPanning) throwFrom(releaseVelocity(samples, performance.now()))
+      samples = []
       if (!drag) return
       const { a, b, shift } = drag
       drag = null
@@ -866,6 +997,17 @@ export default function BreadthChartsV2({ keys, from, to }) {
       if (a !== b && d?.length) setMeasure({ from: d[Math.min(a, b)], to: d[Math.max(a, b)] })
     })
   }, [currentWindow, hoverStore, publish])
+  const animateToRef = useRef(null)
+  useEffect(() => { animateToRef.current = animateTo }, [animateTo])
+  // A drag near the oldest loaded session fetches more behind it (the view keeps its dates; see viewWindow.extendFloor).
+  const extendRef = useRef(null)
+  useEffect(() => {
+    extendRef.current = (win, n) => {
+      if (from !== undefined || isControlled || refreshing) return
+      const next = extendFloor(win, n, loadFrom, today, MAX_HISTORY_FROM)
+      if (next) setLoadFloor(f => minDate(f, next))
+    }
+  }, [from, isControlled, refreshing, loadFrom, today])
 
   // Shift held → dragging measures instead of panning; Escape clears a measurement.
   useEffect(() => {
@@ -874,6 +1016,7 @@ export default function BreadthChartsV2({ keys, from, to }) {
       getChart()?.setOption({ dataZoom: [{ id: 'dz-inside', moveOnMouseMove: on }] }, { lazyUpdate: true })
     }
     panRef.current = setPan
+    setPan(!measureMode)
     const blur = () => { if (!measureModeRef.current) setPan(true) }
     window.addEventListener('blur', blur)
     return () => window.removeEventListener('blur', blur)
@@ -915,14 +1058,19 @@ export default function BreadthChartsV2({ keys, from, to }) {
     return merged.dates.map(d => at.get(d) ?? null)
   }, [priceVix, vixRead.series, vixRead.dates, merged.dates])
   const focusEvent = useMemo(() => (inspect?.date ? { key: inspect.key, date: inspect.date } : null), [inspect])
+  // ⭐ (2026-12-04) ADDING A SERIES REBUILDS ONCE. While its data is still on the way the chart keeps the picture it has
+  // (no half-built stack that jumps, then a second rebuild when the line lands).
+  const waitingForKeys = Boolean(merged.series) && (s.isLoading || s.stale) && selection.some(k => !(k in merged.series))
+  const lastOptionRef = useRef(null)
   const option = useMemo(() => {
+    if (waitingForKeys && lastOptionRef.current) return lastOptionRef.current
     if (!v22 || !shown || !merged.dates?.length) return null
     // ⛔ The reader's window and tick granularity live in refs written by pan events. They
     // are read once per rebuild so a rebuild never resets the zoom, and are deliberately
     // NOT dependencies — or every pan step would rebuild the option.
     const win = currentWindow(merged.dates)
     const span = tickSpanRef.current
-    return buildOption(merged.dates, shown, selection, {
+    const built = buildOption(merged.dates, shown, selection, {
       split, priceKey: priceDrawn, priceLabel, priceLog, priceMa: priceDrawn ? priceMa : null,
       colours, logPanels: transform === 'value' ? logPanels : EMPTY_SET, coverage, allowSampling: v23, chrome, hidden, refLines,
       extremes: showExtremes && transform === 'value',
@@ -935,17 +1083,21 @@ export default function BreadthChartsV2({ keys, from, to }) {
       rawFade: autoSmooth,
       axisName: TRANSFORMS[transform]?.axis ?? null,
       unitFn,
+      scaleOf,
       drawdowns,
       measure,
-      measureMode,
+      // (2026-12-04) read, not a dependency: toggling Measure flips one zoom flag (the effect below), no rebuild
+      measureMode: measureModeRef.current,
       zoom: toPercent(win, merged.dates.length),
       tickSpan: span,
       events,
       priceVix: priceDrawn ? vixAligned : null,
     })
-  }, [v22, v23, shown, merged.dates, merged.liveIndex, selection, colours, logPanels, coverage, chrome, hidden, refLines,
+    lastOptionRef.current = built
+    return built
+  }, [waitingForKeys, v22, v23, shown, merged.dates, merged.liveIndex, selection, colours, logPanels, coverage, chrome, hidden, refLines,
       showExtremes, ftdMarks, live.clock, isPhone, heightPx, split, priceDrawn, priceLabel, priceLog, priceMa,
-      transform, drawMa, autoSmooth, bands, unitFn, drawdowns, measure, measureMode, currentWindow, events, vixAligned])
+      transform, drawMa, autoSmooth, bands, unitFn, scaleOf, drawdowns, measure, currentWindow, events, vixAligned])
 
   // ⭐ RESEARCH LAB · the top pane's clickable signal rules, merged onto the chart after each option (a focus or a new
   // signal never rebuilds the chart — see chartOption.eventsSeries). An option replace (notMerge) drops them; this
@@ -1128,6 +1280,37 @@ export default function BreadthChartsV2({ keys, from, to }) {
     ? '1y'
     : rangeId
 
+  // ⛔ THE PROVENANCE NOTES STILL SAY THEMSELVES — behind ⓘ in the toolbar (owner 2026-12-04: the chart gets the room
+  // above it). Rendered even while the menu is closed, so the claim is in the page, not only on a click.
+  const aboutNotes = [
+    (reconstructed?.length ?? 0) > 0 && (
+      <p key="recon" className={styles.menuHint} data-testid="v2-reconstructed">
+        {reconstructed.length === 1
+          ? '1 session in this range is reconstructed from price history.'
+          : `${reconstructed.length.toLocaleString('en-US')} sessions in this range are reconstructed from price history.`}
+      </p>
+    ),
+    option && showFtd && firstRecorded && (
+      <p key="ftd" role="status" className={styles.menuHint} data-testid="v2-ftd-note">
+        Follow-through days are marked from {fmtDay(firstRecorded)}, where sessions are
+        recorded rather than reconstructed.
+      </p>
+    ),
+    option && coverage?.era && (
+      // A-11 "Era comparability". ⛔ The numbers are the WINDOW'S OWN. The "Use %" swap rides with it.
+      <div key="era" role="status" className={styles.aboutEra} data-testid="v2-era-note">
+        <p className={styles.menuHint}>{coverage.era.text}</p>
+        {coverage.era.swap && (
+          <button type="button" className={sig.btn} data-testid="v2-era-swap" onClick={() => setSwap(coverage.era.swap)}>
+            Use %
+          </button>
+        )}
+      </div>
+    ),
+  ].filter(Boolean)
+  // the ⓘ carries a dot while a caveat about the window in view is waiting behind it
+  const aboutFlag = Boolean(option && coverage?.era)
+
   const toolbarLeft = (
     <>
       {!isControlled && (
@@ -1260,7 +1443,12 @@ export default function BreadthChartsV2({ keys, from, to }) {
         </Popover>
       )}
       {viewChips && (
-        <Popover label="Lines" align="right" panelClassName={styles.menu} testId="v2-overlays">
+        // ⭐ (owner 2026-12-04) ONE settings panel for Lines · Display · Tools — three columns, one button on the bar.
+        <Popover label="Chart settings" align="right" panelClassName={`${styles.menu} ${styles.settingsMenu}`} testId="v2-settings">
+          {close => (
+          <div className={styles.settingsGrid}>
+          <section className={styles.settingsCol} aria-label="Lines" data-testid="v2-overlays">
+          <div className={styles.settingsHead}>Lines</div>
           <div className={sig.popLabel}>Moving average</div>
           <MenuRow on={ma === null} testId="v2-ma-off" onClick={() => setOpt('ma', null)}>None</MenuRow>
           {MA_CHOICES.map(n => (
@@ -1301,10 +1489,9 @@ export default function BreadthChartsV2({ keys, from, to }) {
               ))}
             </>
           )}
-        </Popover>
-      )}
-      {viewChips && (
-        <Popover label="Display" align="right" panelClassName={styles.menu} testId="v2-display">
+          </section>
+          <section className={styles.settingsCol} aria-label="Display" data-testid="v2-display">
+          <div className={styles.settingsHead}>Display</div>
           <div className={sig.popLabel}>Long ranges</div>
           <ToggleRow on={smoothLong} label="Smooth lines past 2 years" hint="A 20-session average over a faint daily line" testId="v2-smooth-long"
                      onToggle={v => setOpt('smooth', v)} />
@@ -1337,11 +1524,9 @@ export default function BreadthChartsV2({ keys, from, to }) {
               Long ranges: points combined to fit the screen
             </p>
           )}
-        </Popover>
-      )}
-      {viewChips && (
-        <Popover label="Tools" align="right" panelClassName={styles.menu} testId="v2-tools">
-          {close => (
+          </section>
+          <section className={styles.settingsCol} aria-label="Tools" data-testid="v2-tools">
+          <div className={styles.settingsHead}>Tools</div>
             <>
               <ToggleRow
                 on={measureMode}
@@ -1359,6 +1544,8 @@ export default function BreadthChartsV2({ keys, from, to }) {
                 Download data (CSV)
               </MenuRow>
             </>
+          </section>
+          </div>
           )}
         </Popover>
       )}
@@ -1374,6 +1561,26 @@ export default function BreadthChartsV2({ keys, from, to }) {
         >
           <UIcon name="rows" size={13} gold={false} />
           {showTable ? 'Hide table' : 'Table'}
+        </button>
+      )}
+      {aboutNotes.length > 0 && (
+        // ⭐ (owner 2026-12-04) provenance notes moved off the chart into ⓘ — still in the DOM, one click away.
+        <Popover label={<span className={styles.aboutIcon} data-flag={aboutFlag || undefined}><UIcon name="info" size={14} gold={false} /></span>}
+                 ariaLabel={aboutFlag ? 'About this data: a note on the window in view' : 'About this data'} title="About this data"
+                 align="right" panelClassName={styles.menu} testId="v2-about" className={styles.aboutWrap}>
+          <div className={sig.popLabel}>About this data</div>
+          {aboutNotes}
+        </Popover>
+      )}
+      {viewChips && !isControlled && !isPhone && (
+        <button
+          type="button"
+          data-testid="v2-add-study"
+          aria-expanded={studyRailOpen}
+          className={styles.addStudy}
+          onClick={() => setOpt('studyRail', !studyRailWanted)}
+        >
+          {studyRailOpen ? 'Done' : '+ Add study'}
         </button>
       )}
     </>
@@ -1422,6 +1629,26 @@ export default function BreadthChartsV2({ keys, from, to }) {
             onClose={() => setOpt('rail', false)}
           />
         )}
+        {studyRailOpen && !studyOn && (
+          <StudyRail
+            items={legendItems}
+            hidden={hidden}
+            onToggleHidden={toggleHidden}
+            onRemove={togglePickedKey}
+            groups={RAIL_GROUPS}
+            selected={baseSelection}
+            full={baseSelection.length >= MAX_KEYS}
+            maxKeys={MAX_KEYS}
+            onAdd={togglePickedKey}
+            signals={SIGNALS.map(x => ({ ...x, count: sigScan?.[x.key]?.dates.length ?? null, measurable: sigScan?.[x.key]?.measurable }))}
+            picked={pickedSignals}
+            onToggleSignal={toggleSignal}
+            onOpenSignal={key => setInspect(i => (i?.key === key ? null : { key, date: null }))}
+            openSignal={inspect?.key ?? null}
+            loading={signalsWanted && !sigScan}
+            onClose={() => setOpt('studyRail', false)}
+          />
+        )}
         <div className={labStyles.labMain}>
         {studyOn && (
           <StudyPanel
@@ -1432,9 +1659,6 @@ export default function BreadthChartsV2({ keys, from, to }) {
           />
         )}
 
-        {!studyOn && option && transform === 'value' && selection[0] && (
-          <NowStrip question={activeQuestion?.name ?? null} seriesKey={selection[0]} values={merged.series?.[selection[0]]} dates={merged.dates} />
-        )}
         {!studyOn && <>
         <div className={styles.notes}>
           {s.tooWide && (
@@ -1448,17 +1672,10 @@ export default function BreadthChartsV2({ keys, from, to }) {
               Showing the first {s.keys.length} metrics; {s.dropped.length} not requested.
             </p>
           )}
-          {s.missing.length > 0 && (
+          {missingAsked.length > 0 && (
             // ⛔ A requested key the row schema does not hold is REPORTED, never dropped.
             <p role="status" className={styles.note} data-testid="v2-missing">
-              Not held: {s.missing.join(', ')}
-            </p>
-          )}
-          {(reconstructed?.length ?? 0) > 0 && (
-            <p className={styles.note} data-testid="v2-reconstructed">
-              {reconstructed.length === 1
-                ? '1 session in this range is reconstructed from price history.'
-                : `${reconstructed.length.toLocaleString('en-US')} sessions in this range are reconstructed from price history.`}
+              Not held: {missingAsked.join(', ')}
             </p>
           )}
           {option && option.__refusals.map(r => (
@@ -1466,28 +1683,6 @@ export default function BreadthChartsV2({ keys, from, to }) {
               {r.reason}
             </p>
           ))}
-          {option && showFtd && firstRecorded && (
-            <p role="status" className={styles.note} data-testid="v2-ftd-note">
-              Follow-through days are marked from {fmtDay(firstRecorded)}, where sessions are
-              recorded rather than reconstructed.
-            </p>
-          )}
-          {option && coverage?.era && (
-            // A-11 "Era comparability". ⛔ The numbers are the WINDOW'S OWN.
-            <p role="status" className={`${styles.note} ${styles.noteEra}`} data-testid="v2-era-note">
-              <span>{coverage.era.text}</span>
-              {coverage.era.swap && (
-                <button
-                  type="button"
-                  className={sig.btn}
-                  data-testid="v2-era-swap"
-                  onClick={() => setSwap(coverage.era.swap)}
-                >
-                  Use %
-                </button>
-              )}
-            </p>
-          )}
         </div>
 
         {!s.tooWide && (

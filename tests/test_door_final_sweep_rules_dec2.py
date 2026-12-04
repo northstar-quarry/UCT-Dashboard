@@ -204,6 +204,14 @@ def test_CONTROL_a_member_who_gives_their_own_number_for_the_term_gets_theirs():
 def test_CONTROL_a_term_from_any_other_source_is_not_held_by_this_rule():
     pocket = built(call("sma", S("close"), N(10)), name="Pocket pivots")
     assert refused_by(dc.check_house_rules, pocket, "mark pocket pivots") is None
+    # (review of #3851, FR-10) the source decides, never only the absence of constants: no term outside the published
+    # ones has a rule's constants today, so the pocket pivot above cannot tell a missing source check from a kept one.
+    # The same rule's constants under another source are not held; under its published source they are.
+    sma10 = call("sma", S("close"), N(10))
+    published = trader_terms.term("trend_template")
+    other = {**published, "source": {**(published.get("source") or {}), "kind": "checked_library"}}
+    assert trader_terms.dropped_numbers(other, [sma10]) == []
+    assert trader_terms.dropped_numbers(published, [sma10]) != []
 
 
 # ── T237: no change is shown silent, and a read says where its history begins ─
@@ -214,9 +222,12 @@ def test_THE_MEND_a_change_with_an_empty_reply_is_given_one_from_its_ops():
     assert mended["reply"].startswith("Built “Minervini Trend Template” on the price chart, drawing Trend Template Pass.")
     kept, did = dc.mend_empty_reply(built(template(), reply="I built Minervini's template."))
     assert did is False and kept["reply"] == "I built Minervini's template."
-    # CONTROL: an answer with no `reply` at all is told by the door's own words, as before (test_p2_truth_server)
+    # (2026-12-04 re-measure, T042 / T149) an answer with no `reply` at all shipped with nothing said: the door writes it,
+    # from the build's own facts, on every attempt; an EMPTY one only on the last (the gate sends it back before)
     unsaid = {k: v for k, v in built(template()).items() if k != "reply"}
-    assert dc.mend_empty_reply(unsaid) == (unsaid, False)
+    written, did = dc.mend_empty_reply(unsaid)
+    assert did is True and written["reply"].startswith("Built “Minervini Trend Template”")
+    assert dc.mend_empty_reply(built(template(), reply=""), final=False)[1] is False
     question = {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "clarify", "ops": [],
                 "questions": [{"id": "q", "text": "Which?"}]}
     assert dc.mend_empty_reply(question) == (question, False)

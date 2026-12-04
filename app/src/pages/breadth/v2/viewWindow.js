@@ -159,3 +159,24 @@ export function rangeReadout(dates, win) {
     extent: `${spanWords(from, to)} · ${n.toLocaleString('en-US')} session${n === 1 ? '' : 's'}`,
   }
 }
+
+/**
+ * ⭐ (owner 2026-12-04: "drag it left and right anywhere") the load floor that leaves room to drag: one more span of
+ * `from`→`to` (at least a year) earlier, never before `maxFrom`.
+ */
+export function historyBehind(from, to, maxFrom) {
+  const span = Math.max(365, daysBetween(from, to) ?? 365)
+  const back = shiftISO(from, -span)
+  return maxFrom && back < maxFrom ? maxFrom : back
+}
+
+/** A view whose oldest session is within this fraction of the loaded history's start fetches more behind it. */
+export const EXTEND_AT = 0.2
+
+/** The next load floor when the view `win` (index window over `n` sessions) nears the oldest one; null = no need. */
+export function extendFloor(win, n, loadedFrom, today, maxFrom) {
+  if (!win || !n || !loadedFrom || (maxFrom && loadedFrom <= maxFrom)) return null
+  if (win.start > n * EXTEND_AT) return null
+  const next = historyBehind(loadedFrom, today, maxFrom)
+  return next < loadedFrom ? next : null
+}

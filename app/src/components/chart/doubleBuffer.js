@@ -178,6 +178,35 @@ export function barsCurrentFor(now, drawn, need = 0) {
   return true
 }
 
+/** ⚡ (2026-12-04, the owner's board in market hours: 3 of 8 presses of a 0.7 s walk refused 'stale' with the drawn rows
+ *  and the store's the same count and the same bars but the NEWEST, a live tick having landed after the hidden chart drew)
+ *  THE SAME BARS BUT THE DEVELOPING ONE. The drawn rows are the store's of now bar for bar (t/o/h/l/c/v) except the drawn
+ *  NEWEST bar, which is the store's bar at the same time (its prices moved), and the store holds at most ONE newer bar (the
+ *  minute rolled). Older rows joined in front count as barsCurrentFor counts them (only with `need`, the drawn rows
+ *  covering the view). A flip on it shows the developing bar a tick old for one frame: the shown layer's catch-up runs
+ *  right after the paint (boardVisibility `showsCurrent === 'tail'`), and live ticks paint the developing bar directly. */
+export function barsCurrentButTail(now, drawn, need = 0) {
+  if (!Array.isArray(drawn) || drawn.length < 2 || !Array.isArray(now) || drawn.length > BARS_EQUAL_MAX) return false
+  const D = drawn.length
+  for (const k of [0, 1]) {
+    const off = now.length - D - k
+    if (off < 0) continue
+    if (off > 0 && !(need > 0 && D >= need)) continue
+    const last = now[off + D - 1]
+    const dl = drawn[D - 1]
+    if (!last || !dl || typeof last !== 'object' || typeof dl !== 'object' || last.t !== dl.t) continue
+    let ok = true
+    for (let i = D - 2; i >= 0; i--) {
+      const x = now[off + i]
+      const y = drawn[i]
+      if (!x || !y || typeof x !== 'object' || typeof y !== 'object') { ok = false; break }
+      if (x === y) continue
+      if (x.t !== y.t || x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o || x.v !== y.v) { ok = false; break }
+    }
+    if (ok) return true
+  }
+  return false
+}
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
  *  newest bar at the right margin (StockChart pendingTfReframeRef / settlingFrameOf), exactly the pin the hidden chart is
@@ -331,10 +360,14 @@ export function flipDecision(want, report, barsNow, view) {
   // ARRAY proves that; so do the same BARS in another array (a derived timeframe made again, a snapshot's legacy array
   // rebuilt): every bar compared, t/o/h/l/c/v, nothing sampled (barsContentEqual). Any bar that differs is still 'stale'.
   // (barsCurrentFor) ...or the store's newest rows ARE the drawn ones, covering the view (`want.need`), older rows joined since
-  if (!report.bars || !barsCurrentFor(now, report.bars, want.need || 0)) return { flip: false, why: 'stale' }
+  // ⚡ (2026-12-04) ...or the same bars but the developing one (barsCurrentButTail): a flip with its catch-up after the paint
+  if (!report.bars) return { flip: false, why: 'stale' }
+  const tail = !barsCurrentFor(now, report.bars, want.need || 0)
+  if (tail && !barsCurrentButTail(now, report.bars, want.need || 0)) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
   if (v !== 'ok') return { flip: false, why: v }
+  if (tail) return { flip: true, why: 'flip', byContent: true, tail: true }
   // `byContent`: current by its bars, not by the array (counted per press: doubleBufferStats().contentFlips)
   return now !== report.bars ? { flip: true, why: 'flip', byContent: true } : { flip: true, why: 'flip' }
 }
