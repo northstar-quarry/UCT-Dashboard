@@ -600,6 +600,111 @@ def _breakout_problem(no_comments: str, code: str) -> Optional[str]:
     return None
 
 
+#: ⭐⭐ (2026-12-03 regression re-check, T042) A FLAG READ AS A CONDITION THAT NOTHING EVER SETS. Three anchored VWAPs
+#: seeded each anchor with the bars up to and including its confirmation bar, then rolled every anchor forward on each
+#: bar "unless it was just added", a property only ever written ``= false`` and never made true (not in the object the
+#: anchor was made with, nowhere else): the guard never fired and the confirmation bar was counted twice. A write of a
+#: flag's value, a property written to a falsy literal and nothing else, and a ``let`` flag that is never reassigned.
+_JS_IDENT = r"[A-Za-z_$][\w$]*"
+_JS_FLAG_LITERAL = r"(?:true|false|null|undefined)"
+_JS_FALSY_WRITE = re.compile(r"\s*=(?![=>])\s*(?:false|null|undefined)\s*(?=[;,)\n}]|$)")
+_JS_ANY_WRITE = re.compile(r"\s*(?:=(?![=>])|\+\+|--|[-+*/%&|^]=|\?\?=|\|\|=|&&=|<<=|>>>?=|\*\*=)")
+_JS_OBJECT_PATH = (r"(?:" + _JS_IDENT + r"(?:\s*\[[^\[\]]*\])*\s*\.\s*)*" + _JS_IDENT + r"(?:\s*\[[^\[\]]*\])*\s*")
+_JS_LET_FLAG = re.compile(r"\blet\s+(" + _JS_IDENT + r")\s*(?:=\s*" + _JS_FLAG_LITERAL + r"\s*)?(?=[;\n])")
+
+
+def _in_a_condition(code: str, start: int, end: int) -> bool:
+    """Is the read at ``code[start:end]`` part of a test: ``!x``, an ``if`` / ``while`` head, ``x && ...``, ``x ? ...``?"""
+    head = max(code.rfind(";", 0, start), code.rfind("{", 0, start), code.rfind("}", 0, start)) + 1
+    before, after = code[head:start], code[end:]
+    core = re.sub(_JS_OBJECT_PATH + r"$", "", before)       # the object the property is read on (`a`, `st.anchors[i]`)
+    return bool(re.search(r"(?:!|&&|\|\|)\s*$", core) or re.search(r"\b(?:if|while)\s*\(", before)
+                or re.match(r"\s*(?:&&|\|\||\?(?![?.]))", after))
+
+
+def constant_flag_problem(source: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-03 regression re-check, T042) The repair hint for a flag a program TESTS but never sets: a property
+    (``a.justAdded``) read as a condition whose every write is ``false`` / ``null`` / ``undefined`` and that nothing
+    else names (no ``justAdded: true`` where the object is made, no ``['justAdded']``, no variable of that name), or a
+    ``let`` flag (``let seen = false``) read as a condition and never reassigned. Either test always comes out the same,
+    so the guard it is part of never does its job. None when there is none.
+
+    ⛔ A HINT, NEVER A REFUSAL (a constant flag can be meant): `js_turn` sends it back once while a call is left, and the
+    program as written ships when the repair breaks or declines, or on the last attempt."""
+    if not isinstance(source, str) or not source.strip():
+        return None
+    no_comments, code = _code_views(source)
+    for name in sorted(set(re.findall(r"(?<=\.)\s*(" + _JS_IDENT + r")\b", code))):
+        n = re.escape(name)
+        if re.search(r"(?<![\w$.])" + n + r"(?![\w$])", code) or re.search(r"""(['"`])""" + n + r"\1", no_comments):
+            continue                               # named some other way: it may be set there
+        if re.search(r"[\[{][^\[\]{};]*\.\s*" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) set by a destructuring assignment
+        reads, written, writes, falsy = [], set(), 0, 0
+        for m in re.finditer(r"\.\s*" + n + r"(?![\w$])", code):
+            obj = _object_of(code, m.start())
+            if _JS_ANY_WRITE.match(code, m.end()):
+                writes += 1
+                written.add(obj)
+                falsy += bool(_JS_FALSY_WRITE.match(code, m.end()))
+            else:
+                reads.append((m, obj))
+        if not writes or falsy != writes:
+            continue
+        # (review of #3838, 3) the test reads the flag on an object that is written (`st.isFirst = false` says nothing of
+        # `bar.isFirst`), and that object takes no computed key (`st[k] = true` may be the flag)
+        tested = next((m for m, obj in reads if obj in written and not _computed_key_write(code, obj)
+                       and _in_a_condition(code, m.start(), m.end())), None)
+        if tested is None:
+            continue
+        return (f"`.{name}` is tested as a condition but is only ever set to false / null (it is never made true "
+                f"anywhere, not even in the object it belongs to), so that test always comes out the same and the guard "
+                f"it is part of never does its job. If it marks a state (an item just added, a signal already fired), "
+                f"set it true where that state starts (e.g. `{name}: true` in the object as it is made) and false where "
+                f"it ends; if it is not needed, take it out and handle that case directly. If it is meant to stay "
+                f"constant, keep it and say so in a comment")
+    for m in _JS_LET_FLAG.finditer(code):
+        name = m.group(1)
+        n = re.escape(name)
+        if len(re.findall(r"\b(?:let|var|const|function)\s+" + n + r"(?![\w$])", code)) != 1 or _js_shadowed_param(name, code):
+            continue
+        uses = [u for u in re.finditer(r"(?<![\w$.])" + n + r"(?![\w$])", code) if u.start() != m.start(1)]
+        if any(_JS_ANY_WRITE.match(code, u.end()) or re.search(r"(?:\+\+|--)\s*$", code[:u.start()]) for u in uses):
+            continue                               # reassigned somewhere
+        if re.search(r"[\[{][^\[\]{};]*(?<![\w$.])" + n + r"(?![\w$])[^\[\]{};]*[\]}]\s*=(?![=>])", code):
+            continue                               # (review of #3838, 3) reassigned by a destructuring assignment
+        if not any(_in_a_condition(code, u.start(), u.end()) for u in uses):
+            continue
+        return (f"`{name}` is declared with let as a flag and tested as a condition, but it is never assigned again, so "
+                f"that test always comes out the same and the guard it is part of never does its job. Set it where the "
+                f"state it marks starts and ends (in bar.state when it must last from one bar to the next), or take it "
+                f"out; if it is meant to stay constant, make it a const")
+    return None
+
+
+def _object_of(code: str, dot: int) -> str:
+    """The object a property is read on or written to (the expression before the dot at ``dot``), spaces taken out."""
+    m = re.search(_JS_OBJECT_PATH + r"$", code[:dot])
+    return re.sub(r"\s+", "", m.group(0)) if m else ""
+
+
+def _computed_key_write(code: str, obj: str) -> bool:
+    """Does ``obj`` take a computed key anywhere (``obj[k] = ...``, ``Object.assign(obj, ...)``)? A key written as a whole
+    number (an array slot) is not one."""
+    flat = re.sub(r"\s+", "", code)
+    o = re.escape(obj)
+    return bool(re.search(r"(?<![\w$.\]])" + o + r"\[(?!\d+\])[^\[\]]*\](?:=(?![=>])|[-+*/%&|^]=|\?\?=|\|\|=|&&=)", flat)
+                or re.search(r"Object\.assign\(" + o + r"[,)]", flat))
+
+
+def _js_shadowed_param(name: str, code: str) -> bool:
+    """Is ``name`` an arrow's or a ``function``'s parameter anywhere in ``code``?"""
+    n = re.escape(name)
+    return bool(re.search(r"\([^()]*(?<![\w$.])" + n + r"(?![\w$])[^()]*\)\s*=>"
+                          r"|\bfunction\b[\w$\s]*\([^()]*(?<![\w$.])" + n + r"(?![\w$])"
+                          r"|(?<![\w$.])" + n + r"\s*=>", code))
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -930,7 +1035,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             problem = shape_problem(source)
             # ⭐⭐ (review of #3762, H2) FAIL-SOFT: a repair that declines, breaks, or returns the member's program
             # unchanged never loses the valid changed program it was asked to trim: that one is shipped
-            if fallback is not None and (declined or problem is not None or _edit.unchanged(prior.get("source"), source)):
+            if fallback is not None and (declined or problem is not None
+                                         or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
             if declined:
@@ -948,6 +1054,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["rewrite_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer, note)
                     continue
+            # ⭐⭐ (2026-12-03 regression re-check, T042) a flag the program tests but never sets: a HINT, sent back once
+            # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
+            # ships it), and the last attempt ships whatever it holds
+            flag = constant_flag_problem(source) if problem is None and fallback is None else None
+            # (review of #3838, 3) only with room in the turn: never past the ceiling where the program would have shipped
+            if flag and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                fallback = (answer, reply, source)
+                trace["js"]["constant_flag"] = True
+                messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
+                continue
             if problem is None:
                 # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare
                 # is sent back while a call is left; the last attempt ships with the sentence cut (`ship`)

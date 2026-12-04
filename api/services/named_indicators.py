@@ -675,8 +675,121 @@ def output_in(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
         bound: Dict[str, Any] = {}
         if _same(node, output["tree"], (), sites, params, declared, bound):
             return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
+        longer = long_restart_at(node, e, output, inputs)
+        if longer is not None:
+            return longer
         stack.extend(node.get("args") or [])
     return None
+
+
+# ── a filter restarted further back for a longer period (door follow-ups 2026-12-03) ─────────────────────────────────
+#: ⭐⭐ A RUNNING VALUE'S RESTART IS SIZED FROM ITS PERIOD WHERE ONE NUMBER CANNOT SERVE EVERY PERIOD. The checked Super
+#: Smoother restarts 300 bars back, and the longest critical period whose start fades inside that (by the door's
+#: running-value rule: `running_values.classify` at its default share, the door's ``RUNNING_VALUE_SETTLED``) is its
+#: entry's maximum, 109. A member's 150 or 200 is the SAME filter restarted further back. One restart long enough for
+#: 200 on EVERY Super Smoother would blank twice as many first bars on the common short one, so the restart is the
+#: smallest that settles for the period asked (never below the checked 300), only above the entry's maximum and only up
+#: to ``longest``. The library's format holds one tree per output, so this rule lives here: the door writes that
+#: restart into a build at a longer period (`definition_conversation.mend_long_restarts`) and holds a build to it
+#: (`long_restart_at`). The window's copy of the library does not carry it: such a line is not bound in its Inputs.
+#: ``{entry id: {output, the period's parameter, where the restart sits in the tree, the longest period}}``.
+LONG_RESTARTS: Mapping[str, Mapping[str, Any]] = {
+    "super_smoother": {"output": "filter", "param": "length", "at": (1,), "longest": 203},
+}
+
+
+def _restart_node(tree: Any, at: Sequence[int]) -> Any:
+    node = tree
+    for i in at:
+        args = node.get("args") if isinstance(node, dict) else None
+        if not isinstance(args, list) or i >= len(args):
+            return None
+        node = args[i]
+    return node
+
+
+def long_restart_rule(e: Mapping[str, Any], output: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
+    rule = LONG_RESTARTS.get(str(e.get("id")))
+    return rule if rule is not None and rule["output"] == output.get("key") else None
+
+
+def restart_for(e: Mapping[str, Any], output: Mapping[str, Any], period: Any) -> Optional[int]:
+    """The restart a build of this output at ``period`` is written with: the checked one up to the entry's maximum, the
+    smallest that settles above it (up to the rule's ``longest``), or None (no such period, or no rule)."""
+    rule = long_restart_rule(e, output)
+    if rule is None or isinstance(period, bool) or not isinstance(period, (int, float)):
+        return None
+    param = next(p for p in e["params"] if p["key"] == rule["param"])
+    base = _restart_node(output["tree"], rule["at"])["value"]
+    if param["min"] <= period <= param["max"]:
+        return base
+    if not (param["max"] < period <= rule["longest"]) or (param.get("integer") and float(period) != int(period)):
+        return None
+    from api.services import ast_budget, running_values               # noqa: PLC0415 -- the door's own rule
+    got = running_values.classify(tree_at(output, {rule["param"]: period}), cap=ast_budget.LOOKBACK_CAP[
+        ast_budget.LOOKBACK_RECURRENCE])
+    needs = got.get("needs")
+    return max(int(base), int(needs)) if isinstance(needs, int) else None
+
+
+def param_max(e: Mapping[str, Any], param: Mapping[str, Any]) -> Any:
+    """The largest number a build may give ``param``: its own maximum, or the rule's ``longest`` for the period a longer
+    restart serves (`LONG_RESTARTS`)."""
+    rule = LONG_RESTARTS.get(str(e.get("id")))
+    return rule["longest"] if rule is not None and rule["param"] == param.get("key") else param["max"]
+
+
+def restart_to_write(node: Any, e: Mapping[str, Any], output: Mapping[str, Any]) -> Optional[int]:
+    """For ``node`` written as this output's checked tree (its checked restart) at a period above the entry's maximum and
+    up to the rule's ``longest``: the restart that period needs (`restart_for`), else None."""
+    rule = long_restart_rule(e, output)
+    if rule is None or not isinstance(node, dict) or node.get("type") != output["tree"].get("type") \
+            or node.get("name") != output["tree"].get("name"):
+        return None
+    lib_restart = _restart_node(output["tree"], rule["at"])
+    here = _restart_node(node, rule["at"])
+    if not (isinstance(here, dict) and here.get("type") == "num" and here.get("value") == lib_restart["value"]):
+        return None
+    params = {p["key"]: (dict(p, max=rule["longest"]) if p["key"] == rule["param"] else p) for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if not _same(node, output["tree"], (), sites, params, frozenset(), bound):
+        return None
+    kind, period = bound.get(rule["param"], (None, None))
+    need = restart_for(e, output, period) if kind == "num" else None
+    return need if need is not None and need != lib_restart["value"] else None
+
+
+def long_restart_at(node: Any, e: Mapping[str, Any], output: Mapping[str, Any],
+                    inputs: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+    """Is ``node`` this output at a period above the entry's maximum (up to the rule's ``longest``), restarted at least as
+    far back as that period needs (`restart_for`) and no further than the recurrence class's lookback cap? Its numbers
+    as `output_at` gives them, or None. A period a member's setting drives is never one: no restart is sized from it."""
+    rule = long_restart_rule(e, output)
+    # (review of #3833) the cheap shape test first: most trees are no such filter, and are never copied
+    if rule is None or not isinstance(node, dict) or node.get("type") != output["tree"].get("type") \
+            or node.get("name") != output["tree"].get("name"):
+        return None
+    lib_restart = _restart_node(output["tree"], rule["at"])
+    here = _restart_node(node, rule["at"]) if rule is not None else None
+    if not (isinstance(here, dict) and here.get("type") == "num" and isinstance(here.get("value"), int)
+            and not isinstance(here.get("value"), bool) and here.get("value") != lib_restart["value"]):
+        return None
+    probe = json.loads(json.dumps(node))
+    _restart_node(probe, rule["at"])["value"] = lib_restart["value"]
+    params = {p["key"]: (dict(p, max=rule["longest"]) if p["key"] == rule["param"] else p) for p in e["params"]}
+    sites = {tuple(path): key for key, paths in (output.get("sites") or {}).items() for path in paths}
+    bound: Dict[str, Any] = {}
+    if not _same(probe, output["tree"], (), sites, params, frozenset(inputs), bound):
+        return None
+    kind, period = bound.get(rule["param"], (None, None))
+    need = restart_for(e, output, period) if kind == "num" else None
+    from api.services import ast_budget                                # noqa: PLC0415
+    top = ast_budget.LOOKBACK_CAP[ast_budget.LOOKBACK_RECURRENCE]
+    # (a period at or under the entry's maximum gets the checked restart from `restart_for`, which `here` is not)
+    if need is None or need == lib_restart["value"] or not (need <= here["value"] < top):
+        return None
+    return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
 
 
 def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
@@ -694,14 +807,17 @@ def output_at(tree: Any, e: Mapping[str, Any], output: Mapping[str, Any],
     bound: Dict[str, Any] = {}
     if _same(tree, output["tree"], (), sites, params, frozenset(inputs), bound):
         return {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}
-    return None
+    return long_restart_at(tree, e, output, inputs)
 
 
-def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
-    """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers)."""
+def held(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
+         names: Optional[Sequence[Any]] = None, asked: Sequence[str] = ()) -> List[Tuple[int, str, Dict[str, Any]]]:
+    """Which of these trees hold which of the entry's outputs: (index of the tree, output key, numbers). ``names``, per
+    tree (a key, or a (key, label) pair), lets lines of one shape keyed for the entry's lines the member's words ASKED
+    for (``asked``, `lines_named_in`) count as those lines (`ribbon_whole`)."""
     out: List[Tuple[int, str, Dict[str, Any]]] = []
     lines = twin_keys(e)
-    whole = not lines or ribbon_whole(trees, e, inputs)
+    whole = not lines or ribbon_whole(trees, e, inputs, names, asked)
     for i, tree in enumerate(trees):
         for o in e["outputs"]:
             if not whole and o["key"] in lines:
@@ -743,6 +859,8 @@ def whole_output(tree: Any, e: Mapping[str, Any], inputs: Sequence[str] = (), ta
         bound: Dict[str, Any] = {}
         if _same(tree, o["tree"], (), sites, params, frozenset(inputs), bound):
             found.append((o, {k: (v[1] if v[0] == "num" else None) for k, v in bound.items()}))
+        elif long_restart_at(tree, e, o, inputs) is not None:
+            found.append((o, long_restart_at(tree, e, o, inputs)))
     if len(found) > 1 and not ribbon:
         return None
     return bind(e, found, taken)
@@ -754,12 +872,68 @@ def twin_keys(e: Mapping[str, Any]) -> frozenset:
     return frozenset(o["key"] for o in e["outputs"] if twins_of(o["tree"], e) > 1)
 
 
-def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = ()) -> bool:
+def ribbon_whole(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
+                 names: Optional[Sequence[Any]] = None, asked: Sequence[str] = ()) -> bool:
     """⭐ (lane L1 part 3) DO THESE LINES HOLD THE WHOLE RIBBON? A line of one shape with others (one EMA of the close)
     says nothing on its own: an EMA 10 or an EMA 50 is not Guppy's indicator. Lines of that shape count as the entry
-    only when the formula has at least as many of them as the entry has, and are then bound by `bind`."""
+    only when the formula has at least as many of them as the entry has, and are then bound by `bind`.
+
+    ⭐⭐ (2026-12-03, door follow-ups) ...or when EVERY such line is keyed or labelled for a distinct one of the entry's
+    lines (`lines_by_name`, ``partial``): "just the Alligator's jaw and teeth" built as two lines keyed ``jaw`` and
+    ``teeth`` IS the jaw and the teeth, each still held to its checked formula. A lone line of the shape with no such
+    name is still no indicator. (review of #3833, B3) ...and ONLY lines the member's words named (``asked``,
+    `lines_named_in`): one line keyed ``jaw`` for "add the Williams Alligator" is not the Alligator."""
     need = len(twin_keys(e))
-    return need == 0 or sum(1 for t in trees if twins_of(t, e, inputs) > 1) >= need
+    if need == 0:
+        return True
+    shaped = [i for i, t in enumerate(trees) if twins_of(t, e, inputs) > 1]
+    if len(shaped) >= need:
+        return True
+    named = lines_by_name(names, shaped, e, partial=True) if shaped else None
+    return bool(named) and set(named.values()) <= set(asked)
+
+
+#: (re-review of #3833, B3) the words that RESTRICT a build to some of a ribbon's lines, right before the lines they name:
+#: "only / just the jaw and teeth" asks for those; "without / except / no / hide / minus the lips" asks for the rest
+_ONLY_CUE = r"\b(?:only|just)\s+(?:(?:show|draw|plot|keep|add)\s+)?"
+_LEAVE_CUE = r"\b(?:without|except(?:\s+for)?|no|hide|minus)\s+"
+
+
+def lines_named_in(words: Any, e: Mapping[str, Any]) -> List[str]:
+    """(review of #3833, B3) The keys of the entry's lines of one shape that the member's words ask for ALONE, or [] for
+    the whole indicator. A line counts only with a restricting cue right next to it (`_ONLY_CUE`: "only the jaw and
+    teeth", "just the lips", "the short-term EMAs only"; `_LEAVE_CUE`: "without the lips" asks for every OTHER line).
+    A line named anywhere else (a setting, "the jaw at 21"; a condition, "when the lips cross the jaw"; a list, "(jaw,
+    teeth and lips)") asks for nothing alone. A line is named by its own key or label, or the label without its
+    trailing number (Guppy's "short-term EMAs"). When the lines asked cover every line, it is the whole indicator."""
+    keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
+    if not keys:
+        return []
+    text = str(words or "")
+    names: Dict[str, List[str]] = {}
+    for o in e["outputs"]:
+        if o["key"] in keys:
+            label = str(o.get("label") or "")
+            names[o["key"]] = sorted({n.strip() for n in (o["key"], label, re.sub(r"\s*\d+$", "", label))
+                                      if len(n.strip()) >= 3}, key=len, reverse=True)
+    alt = "|".join(re.escape(n) for n in sorted({n for ns in names.values() for n in ns}, key=len, reverse=True))
+    # (final review of #3833) a line followed by one of its settings or its look ("no jaw shift", "hide the jaw label",
+    # "no teeth color change", "the jaw at 21") names that setting, not the line
+    one = (rf"(?:(?:the|its)\s+)?(?:[\w-]+['\u2019]s\s+)?(?:{alt})s?(?:\s+lines?)?(?![\w-])"
+           r"(?!\s+(?:shift(?:ed|s)?|offsets?|length|period|labels?|colou?rs?|styles?|width)\b)(?!\s+(?:at|to|of)\s+\d)")
+    run = rf"{one}(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|\s*&\s*){one})*"
+
+    def keys_in(span: str) -> set:
+        return {k for k, ns in names.items()
+                if any(re.search(rf"(?<![\w-]){re.escape(n)}s?(?![\w-])", span, re.I) for n in ns)}
+
+    only, leave = set(), set()
+    for m in re.finditer(rf"{_ONLY_CUE}{run}|(?<![\w-]){run}\s+only\b", text, re.I):
+        only |= keys_in(m.group(0))
+    for m in re.finditer(rf"{_LEAVE_CUE}{run}", text, re.I):
+        leave |= keys_in(m.group(0))
+    asked = (only or set(keys)) - leave if (only or leave) else set()
+    return [] if not asked or asked == set(keys) else [k for k in keys if k in asked]
 
 
 def ribbon_choice(n: int, size: int, fit: Any) -> Optional[List[int]]:
@@ -800,13 +974,16 @@ def _name_key(text: Any) -> str:
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
 
 
-def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, Any]) -> Optional[Dict[int, str]]:
+def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, Any],
+                  partial: bool = False) -> Optional[Dict[int, str]]:
     """⭐⭐ (review of #3817, F3) {tree index: output key} when EVERY line of one shape is NAMED for a distinct one of the
     entry's lines (its key or its label is that output's key or label), else None. The Alligator's jaw, teeth and lips
     are one shape: built in the order lips, teeth, jaw they were bound by ORDER (the lips read as the jaw). A line the
-    member keyed "jaw" is the jaw, wherever it sits. ``names``: per tree, a key, or a (key, label) pair."""
+    member keyed "jaw" is the jaw, wherever it sits. ``names``: per tree, a key, or a (key, label) pair.
+    ``partial`` (2026-12-03, door follow-ups): fewer lines than the entry has, each named for a distinct one of its lines
+    (the member asked for some of them)."""
     keys = [o["key"] for o in e["outputs"] if o["key"] in twin_keys(e)]
-    if not names or len(shaped) != len(keys):
+    if not names or not shaped or (len(shaped) > len(keys) if partial else len(shaped) != len(keys)):
         return None
     words = {k: {_name_key(o["key"]), _name_key(o.get("label"))} - {""} for o in e["outputs"] for k in [o["key"]] if k in keys}
     out: Dict[int, str] = {}
@@ -817,7 +994,7 @@ def lines_by_name(names: Sequence[Any], shaped: Sequence[int], e: Mapping[str, A
         if len(hit) != 1:
             return None
         out[i] = hit[0]
-    return out if len(set(out.values())) == len(keys) else None
+    return out if len(set(out.values())) == (len(shaped) if partial else len(keys)) else None
 
 
 def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[str] = (),
@@ -836,7 +1013,8 @@ def ribbon_lines(trees: Sequence[Any], e: Mapping[str, Any], inputs: Sequence[st
     shaped = [i for i, t in enumerate(trees) if isinstance(t, dict) and twins_of(t, e, inputs) > 1]
     if not keys:                                    # fewer lines than the entry has: `ribbon_choice` binds none
         return out
-    named = lines_by_name(names, shaped, e)       # (review of #3817, F3) lines keyed for their outputs bind by name
+    # (review of #3817, F3) lines keyed for their outputs bind by name; (2026-12-03) so do FEWER lines, each keyed for one
+    named = lines_by_name(names, shaped, e, partial=True)
     if named is not None:
         for i, k in named.items():
             out[i] = k

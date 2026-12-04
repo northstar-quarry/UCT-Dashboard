@@ -123,8 +123,8 @@
    "id": "WG-35",
    "mutant": "(2) any word between the denier and the side ('not just shorts') counts as a denial",
    "file": "api/services/door_member_spec.py",
-   "from": "_DENIAL_GAP = r\"(?:(?!(?:but|also|and|or|only|just|longs?|shorts?|both|plus)\\b)[\\w']+\\s+){0,2}?\"",
-   "to": "_DENIAL_GAP = r\"(?:[\\w']+\\s+){0,2}?\"",
+   "from": "_DENIAL_GAP = (r\"(?:(?:trad(?:e|es|ed|ing)|",
+   "to": "_DENIAL_GAP = (r\"(?:(?:[\\w']+|trad(?:e|es|ed|ing)|",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_the_other_side_named\"",
    "expectRed": "test_ITEM2_the_other_side_named"
   },
@@ -141,7 +141,7 @@
    "id": "WG-37",
    "mutant": "(2) \"don't / won't\" deny nothing ('I don't trade shorts' names the other side)",
    "file": "api/services/door_member_spec.py",
-   "from": "_DENIER = r\"\\b(?:never|no|not|don'?t|doesn'?t|won'?t|without)\\s+\"",
+   "from": "_DENIER = r\"\\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\\s+\"",
    "to": "_DENIER = r\"\\b(?:never|no|not)\\s+\"",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_one_side_with\"",
    "expectRed": "test_ITEM2_one_side_with"
