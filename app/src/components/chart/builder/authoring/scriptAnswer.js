@@ -422,6 +422,8 @@ export async function settleScript(first, repair, { check = checkWithItsAdmissio
   while (!verdict.runs && rounds < MAX_REPAIR_ROUNDS && !stopped()) {
     const refusal = refusalOf(answer.script.pine, verdict, rounds + 1)
     if (!refusal) break
+    // ⭐⭐ (review of #3851) a second indicator's refusal carries the request it was written from (`script.request`)
+    if (typeof answer.script.request === 'string' && answer.script.request) refusal.request = answer.script.request
     const next = await repair(refusal)
     if (!next || !next.ok || !next.script || typeof next.script.pine !== 'string') break
     rounds += 1

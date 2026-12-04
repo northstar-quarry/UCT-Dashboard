@@ -150,8 +150,8 @@
    "id": "L1-18",
    "mutant": "a running-value refusal is the answer again, never handed to the JavaScript lane",
    "file": "api/services/definition_conversation.py",
-   "from": "    beyond_a_formula = (not result.get(\"ok\")) and result.get(\"gate\") in SCRIPT_LANE_GATES",
-   "to": "    beyond_a_formula = False",
+   "from": "    beyond_a_formula = ((not result.get(\"ok\")) and result.get(\"gate\") in SCRIPT_LANE_GATES",
+   "to": "    beyond_a_formula = (False and result.get(\"gate\") in SCRIPT_LANE_GATES",
    "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
    "expectRed": "test_THE_FINDING_a_running_value_refusal_is_handed_to_the_javascript_lane"
   }

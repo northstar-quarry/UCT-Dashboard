@@ -42,8 +42,8 @@
       "id": "FR-5",
       "mutant": "a last answer refused for dropping the member's stop no longer goes to the script lane",
       "file": "api/services/definition_conversation.py",
-      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})",
-      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE})",
+      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, EXPANSION_SIZE_GATE})",
       "rail": "python -m pytest tests/test_door_final_sweep_rules_dec2.py -q -p no:cacheprovider -k test_THE_LANE_a_last_answer",
       "expectRed": "test_THE_LANE_a_last_answer"
     },
