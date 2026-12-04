@@ -4216,7 +4216,7 @@
       "where": ["web"],
       "since": "2026-10-06",
       "default": "unset (the built-in FIRST_COMMENT_TEXT)",
-      "note": "Optional override for the first YouTube comment, so time-limited wording never lives in source. Set on web 2026-10-06 to 'Join today! Use code JOINUCT for a nice discount: https://whop.com/c/uncharted/yt-desk'. The JOINUCT code expires 2026-10-31: clear or change this variable then (clearing falls back to the default; a delete needs a redeploy to reach the running process). It does nothing unless DESK_YT_FIRST_COMMENT is on."
+      "note": "Optional override for the first YouTube comment, so time-limited wording never lives in source. Set on web 2026-10-06 to 'Join today! Use code JOINUCT for a nice discount: https://whop.com/c/uncharted/yt-desk'; BLANKED 2026-12-04 (owner: JOINUCT paused everywhere, just good content), so the built-in no-code default posts. The JOINUCT code expires 2026-10-31: clear or change this variable then (clearing falls back to the default; a delete needs a redeploy to reach the running process). It does nothing unless DESK_YT_FIRST_COMMENT is on."
     },
     "DESK_YT_PLAYLISTS": {
       "repo": "uct-dashboard",
