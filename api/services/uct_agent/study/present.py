@@ -202,11 +202,12 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     align = alignment_lines(plan)
     # an ANALOG study states its similarity criteria (the first analog table shown or computed)
     analog = next((tables[i] for i in order if i in tables and isinstance(tables[i].meta.get("analogs"), dict)), None)
-    criteria = D.criteria_lines(analog.meta["analogs"]) if analog is not None else []
+    # (never more than MAX_CRITERIA_LINES on the card; what moved goes to the card's Details, criteria_details)
+    criteria, crit_more = D.criteria_parts(analog.meta["analogs"]) if analog is not None else ([], [])
     if src is None:
         if proxies or align or criteria or (win and plan.get("dates")):
-            return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "summary": None,
-                    "interpretation": [], "caveats": []}
+            return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
+                    "criteria_details": crit_more, "summary": None, "interpretation": [], "caveats": []}
         return None
     summ = D.outcome_summary(src)
     # COVERAGE (research-dates, #3820): the outcome step's table meta["coverage"] = {too_recent, before_history,
@@ -225,7 +226,7 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
     rows = D.summary_rows(summ)
-    return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
+    return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "criteria_details": crit_more,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
             "interpretation": [x["text"] for x in D.interpret(summ, rows, win)

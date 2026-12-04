@@ -33,6 +33,11 @@ export const HEADLINES_SHOWN = 5
 //: STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS), so the card never drops one
 export const STUDY_MAX_FACTS = 20
 export const STUDY_MAX_FACT_CHARS = 600
+//: ⛔ BACKSTOP (AUDIT-2 NO-GO on #3878, 2026-12-04): a study's facts are NEVER dropped silently. Past STUDY_MAX_FACTS the
+//: card shows the first STUDY_MAX_FACTS - 1 and this line; the rest are under Details (details.facts), as are the lines
+//: the server moved there itself (an analog study's reference readings: research.criteria_details)
+export const moreFactsLine = (n) => `${n} more ${n === 1 ? 'fact is' : 'facts are'} under Details.`
+export const STUDY_FACTS_HELD = 200   // the most kept at all (the server's own worst case is under STUDY_MAX_FACTS, pinned)
 
 const str = (v, n = 400) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n))
 const items = (xs, n = 24) => (Array.isArray(xs) ? xs : []).filter(x => x && x.label != null && x.value != null).slice(0, n)
@@ -141,7 +146,12 @@ export function presentOf(answer, { message = '' } = {}) {
       const summary = table(p.summary, 12)
       // facts are DISCLOSURES (the window, every proxy, every alignment rule): never cut below what the server can send
       // (study/present.py STUDY_MAX_FACTS, STUDY_MAX_FACT_CHARS; pinned there and in studyPresent.test.jsx)
-      Object.assign(view, { facts: list(p.facts, STUDY_MAX_FACTS, STUDY_MAX_FACT_CHARS), interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}) })
+      // (never cut silently: past the bound, "N more" on the card and the rest under Details; see moreFactsLine)
+      const all = list(p.facts, STUDY_FACTS_HELD, STUDY_MAX_FACT_CHARS)
+      const over = all.length > STUDY_MAX_FACTS
+      const facts = over ? [...all.slice(0, STUDY_MAX_FACTS - 1), moreFactsLine(all.length - STUDY_MAX_FACTS + 1)] : all
+      const more = [...(over ? all.slice(STUDY_MAX_FACTS - 1) : []), ...list(p.moreFacts, STUDY_FACTS_HELD, STUDY_MAX_FACT_CHARS)]
+      Object.assign(view, { facts, interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}), ...(more.length ? { details: { facts: more } } : {}) })
     }
     if (p.text) view.text = str(p.text, 4000)
     if (p.source) view.source = str(p.source, 160)
