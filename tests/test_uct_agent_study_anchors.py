@@ -395,10 +395,17 @@ def test_since_the_last_correction_is_the_most_recent_of_several_never_the_first
         assert res["window"]["anchors"][0]["ongoing"] is False
 
 
+FIRST_HELD, LAST_HELD = "2019-01-02", "2021-12-31"        # _bars_with's first and last stored sessions
+
+
 @pytest.mark.parametrize("gap", [
     LAST_LOW,              # the low itself: the next close would silently become the low
     "2021-06-01",          # between the peak and the low
     "2021-09-01",          # after its recovery: a later correction could be hidden there, so "the last" is unknown
+    # AUDIT-2 ruling (2026-12-04): the RUN-UP to the peak too, from the last stored close STRICTLY ABOVE the peak's close
+    # (else the first stored session): a hidden higher close there would be the real peak. The running peak is the
+    # highest close so far, so no stored close before it is above it: the run-up is the whole stored history before it
+    "2021-05-27", "2020-09-01", "2019-06-05",
 ])
 def test_a_missing_session_over_the_span_the_last_correction_relies_on_fails_closed(world, monkeypatch, gap):
     _several(monkeypatch, drop=[gap])
@@ -406,15 +413,23 @@ def test_a_missing_session_over_the_span_the_last_correction_relies_on_fails_clo
         _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-g-{point}")
         n0 = res["nodes"][0]
         assert n0["code"] == "anchor_unavailable" and res["tables"] == {}, (gap, point, n0)
-        assert "missing" in n0["detail"] and fmt_date(LAST_PEAK) in n0["detail"], n0["detail"]    # it states the span
+        # it states the span: from the run-up's start (here the first stored session) to the last stored close
+        assert "missing" in n0["detail"] and fmt_date(FIRST_HELD) in n0["detail"] and fmt_date(LAST_HELD) in n0["detail"], \
+            n0["detail"]
 
 
-@pytest.mark.parametrize("gap", ["2019-06-05", "2020-09-01", "2021-05-27"])     # all before the last correction's peak
-def test_a_missing_session_only_before_the_last_correction_resolves_as_documented(world, monkeypatch, gap):
-    _several(monkeypatch, drop=[gap])
-    for point, on in (("peak", LAST_PEAK), ("low", LAST_LOW)):
-        _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-b-{point}")
-        assert res["window"]["asked"]["from"] == on, (gap, point, res["nodes"][0])
+def test_the_run_up_starts_at_the_last_close_strictly_above_the_peak():
+    """The run-up's start, on hand-built closes (a stored close above a later running peak cannot come out of the
+    correction scan, so the rule's 'earlier higher close' is pinned on the helper): strictly above, never at or above;
+    the first stored session when there is none; never the peak itself."""
+    from api.services.uct_agent.study import anchors as A
+    rows = [("2020-01-02", 90.0), ("2020-01-03", 120.0), ("2020-01-06", 100.0), ("2020-01-07", 110.0),
+            ("2020-01-08", 105.0), ("2020-01-09", 110.0)]
+    assert A._runup_start(rows, 5) == "2020-01-03"         # 120 > 110; the equal 110 on 01-07 is not above it
+    assert A._runup_start(rows, 1) == "2020-01-02"         # nothing above 120 before it: the first stored session
+    assert A._runup_start(rows, 0) == "2020-01-02"
+    # a gap BEFORE that higher close is not relied on (the span starts at it), one after it is
+    assert A._runup_start(rows[:1] + rows[2:], 4) == "2020-01-02"       # without the 120 close: the first stored session
 
 
 def test_an_anchor_that_empties_the_dates_fails_closed(world):
