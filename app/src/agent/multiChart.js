@@ -202,12 +202,10 @@ const ASKS_NEW = /\b(?:new|another|more|additional|extra|open)\b/i
 // when the words give a count ("… on four charts") or a grid shape ("a 2x2", "side by side") — the board's charts are
 // reused, top-left first, and re-tiled. Only words that SAY more ("new", "more", "another", "extra"…) add beside them.
 // A bare "add" with neither ("add charts for AAPL and MSFT") still adds, as before.
-// (12-04, the "1x4" finding) the grid SHAPE is read by the instant reader's own shape reader too (GRID_SHAPE_WORDS: any
-// 1-4 x 1-4, as addAsk reads it) — one shape reader on both paths, so "add a 1x4 of …" is the grid question from the model too
 const ADD_WORD = /\badd\b/i
 const asksNew = (text) => {
   const t = String(text || '')
-  return ASKS_NEW.test(t) || (ADD_WORD.test(t) && !COUNT_RE.test(t) && !GRID_SHAPE_WORDS.test(t) && !GRID_LAYOUT.some(([re]) => re.test(t)))
+  return ASKS_NEW.test(t) || (ADD_WORD.test(t) && !COUNT_RE.test(t) && !GRID_LAYOUT.some(([re]) => re.test(t)))
 }
 // review t4 M1: an explicit intent for the board's charts — new / add / more, or replace — is never asked about
 const REPLACE_INTENT = /\b(?:replace|instead of (?:my|the|these|those)|swap out|get rid of)\b/i

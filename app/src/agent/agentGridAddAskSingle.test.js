@@ -13,6 +13,7 @@ import { planOps, collectTargets, prepareOps } from './executor'
 import { commitPlan, undoEntry } from './runtime'
 import { screenChartGrid, gridChoiceFor, multiChartPlan } from './multiChart'
 import { chartRailRefusal } from './chartRail'
+import { fastParse } from './fastPath'
 import { makeBoard } from './__fixtures__/board'
 
 registerBuiltins()
@@ -225,6 +226,26 @@ describe('2 · ONE chart added to a full board is re-tiled beside the board\'s c
   it('a single add that FITS the empty space is left as planned (nothing re-tiled)', () => {
     const b = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N' }], { 'N:c1': 'NVDA' })
     expect(screenChartGrid(addCharts(['AMD']), 'add a chart with AMD', b.host).corrected).toBe(false)
+  })
+  // premutant C7 (equivalence, pinned): the instant path's screen skips a grid that carries a question (useAgent `!g.ask`). No
+  // instant reading produces one today — every add + count / shape wording is claimed by the instant reader (which asks itself)
+  // or left to the model (fastParse reads none of them) — so that guard is a fail-safe. A change that lets one through fails here.
+  it('no INSTANT reading of an add + count / shape yields ops the screen would ask about (the instant path\'s guard is a fail-safe)', () => {
+    const verbs = ['add', 'include', 'ADD', 'please add']
+    const shapes = ['4 charts for', 'four charts for', 'a 2x2 of', 'a 1x4 of', 'a 4 by 1 of', 'a quad of', '4 charts:', 'two charts for', 'a grid of']
+    const tickers = ['SPY QQQ IWM DIA', 'SPY, QQQ, IWM and DIA', 'AMD and META']
+    const seen = { instant: 0, model: 0, fast: [] }
+    for (const [bn, mk] of Object.entries({ FULL, QUAD })) for (const v of verbs) for (const s of shapes) for (const t of tickers) {
+      const text = `${v} ${s} ${t}`
+      const host = mk().host
+      if (multiChartPlan(text, { host })) { seen.instant++; continue }  // the instant reader claims it (and asks itself)
+      const fp = fastParse(text, { host })
+      if (fp?.kind !== 'ops') { seen.model++; continue }                 // left to the model
+      seen.fast.push(text)
+      expect(screenChartGrid(fp.ops, text, host).ask, `${bn}: "${text}" read instantly as ${JSON.stringify(fp.ops)}`).toBeUndefined()
+    }
+    expect(seen.instant + seen.model + seen.fast.length).toBe(2 * 4 * 9 * 3)
+    expect(seen.instant, 'the instant reader claims some of them (it asks itself)').toBeGreaterThan(0)
   })
   it('an add with no ticker is never turned into a grid (even when the words ask for re-tiling)', () => {
     expect(screenChartGrid(addCharts([]), 'add a chart', FULL().host).corrected).toBe(false)
