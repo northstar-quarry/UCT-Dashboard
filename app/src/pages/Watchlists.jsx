@@ -230,13 +230,15 @@ import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/sc
 import { afterPaint } from '../utils/afterPaint'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext } from '../components/chart/neighborFrames'
+import { lastPress, ensurePressClock } from '../lib/pressClock'
 /** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol; and how long after
  *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
 export const ROW_HOVER_REST_MS = 80
 export const ROW_HOVER_KEY_QUIET_MS = 1000
-let _lastKeyAt = -Infinity
-if (typeof window !== 'undefined') window.addEventListener('keydown', () => { _lastKeyAt = performance.now() }, true)
-const msSinceKey = () => performance.now() - _lastKeyAt
+// the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
+// own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
+ensurePressClock()
+const msSinceKey = () => Date.now() - lastPress()
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
