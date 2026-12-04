@@ -103,8 +103,8 @@ describe('the set noun decides which exclusions remove a chart', () => {
       expect(widgetOf(m.board, 'w0'), transcript()).toBe(d0)
       expect(written.bars(m.board, 'w1'), transcript()).toBe(true)
     }, 60000)
-    // two charts: the timeframe form is MASTER's reading — the daily chart set aside (a two-chart board keeps every reader as master
-    // has it); the line form excludes no chart (master too)
+    // two charts, nothing clicked: "it" names one chart of two, so a question is asked (a genuine one: since 2026-12-04 the timeframe
+    // set itself excludes no chart on any board — "every board" below); the member's pick decides. The line form likewise.
     it(`daily + weekly: "${TF_FORM}", the plan writes both → as master: asked "Did you mean Chart (SPY)?", then the daily chart untouched, the weekly one logged`, async () => {
       const m = mount([['NVDA', 'D'], ['SPY', 'W']])
       const d0 = widgetOf(m.board, 'w0')

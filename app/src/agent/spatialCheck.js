@@ -1027,7 +1027,8 @@ function setExcepted(words, sym) {
     && ((/\bbut\s+$/i.test(m[0]) && m[0].trim().toLowerCase() !== 'but') || chartSetEnds(s.slice(0, m.index))))
 }
 // (AUDIT-1, 12-02) an exclusion whose SET is not charts ("every timeframe except the daily", "all indicators except RSI") excludes no
-// chart. Read only for the ONE-chart gate (withoutExcludedCharts): a board of two or more keeps every reader as master has it.
+// chart. First read for the one-chart gate (#3706); since 2026-12-04 at the entry of excludedCharts and spatialConstraints, on every
+// board (on two or more charts master's readers set the daily chart aside and asked needlessly).
 // The set: the quantifier phrase right before an XO_PREFIX cue; its head noun not a chart noun (XO_NOUN less "panes") → the cue blanked.
 // (a chart set — EVERY_Q / determiner + XO_NOUN, "all of them" — is never a non-chart set; a PANE set is not charts)
 const nonChartSetHead = (before) => {
@@ -1043,11 +1044,14 @@ function withoutNonChartSetCues(text) {
   }
   return out
 }
-/** excludedCharts as the gates read it (withoutExcludedCharts; the ledger's set grounding): on a ONE-chart board, an exclusion over
- *  a set that is not charts excludes no chart (withoutNonChartSetCues). */
-export const gateExcludedCharts = (text, charts = [], sel = null, opts = {}) => excludedCharts(charts.length === 1 ? withoutNonChartSetCues(text) : text, charts, sel, opts)
-/** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click). */
-export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
+/** excludedCharts as the gates read it (withoutExcludedCharts; the ledger's set grounding). Since the set-noun follow-up
+ *  (2026-12-04) every reader reads the set noun itself, on a board of any size, so this is excludedCharts. */
+export const gateExcludedCharts = (text, charts = [], sel = null, opts = {}) => excludedCharts(text, charts, sel, opts)
+/** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click).
+ *  ⭐ THE SET NOUN DECIDES, ON EVERY BOARD (#3706's one-chart rule, extended 2026-12-04): an exclusion over a set that is not
+ *  charts ("every timeframe except the daily") excludes no chart (withoutNonChartSetCues blanks its cue first). */
+export function excludedCharts(said, charts = [], sel = null, opts = {}) {
+  const text0 = withoutNonChartSetCues(said)
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the one left of AAPL") is read whole, first, and blanked for every
   // reader below — none of them may read its anchor as the exclusion or its relation as one from the click
   const anchorRel = anchorRelExclusions(text0, charts, sel, opts?.subject || null)
@@ -2029,7 +2033,8 @@ export function relationAnchor(text, charts = [], sel = null) {
  * The constraints the words state over a board → { allowed: Set|null, excluded: Set, count: N|null, plural: bool, notes }.
  * `allowed` null = the words state no target set (the plan is left to the screens before this one).
  */
-export function spatialConstraints(text0, charts = [], sel = null, opts = {}) {
+export function spatialConstraints(said, charts = [], sel = null, opts = {}) {
+  const text0 = withoutNonChartSetCues(said)          // the set noun decides, on every board (excludedCharts)
   const out = { allowed: null, excluded: new Set(), count: null, plural: false, why: [] }
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the chart under the top-right one") states no target and no
   // relation from the click: blanked for every reader here (its chart is excludedCharts' — read on the words as said, below)
@@ -2298,9 +2303,9 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
   const excludedOn = (board) => {
     const ex = new Set()
     for (const t0 of words) {
-      // (one chart: an exclusion over a set that is NOT charts — "every timeframe except the daily" — excludes no chart)
+      // (an exclusion over a set that is NOT charts — "every timeframe except the daily" — excludes no chart: both readers)
       for (const r of gateExcludedCharts(t0, board, sel, { subject })) ex.add(r)
-      for (const r of spatialConstraints(board.length === 1 ? withoutNonChartSetCues(t0) : t0, board, sel, { subject }).excluded) ex.add(r)
+      for (const r of spatialConstraints(t0, board, sel, { subject }).excluded) ex.add(r)
     }
     ex.delete(UNPLACED)
     return ex
