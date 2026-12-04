@@ -12,8 +12,10 @@ hands the member the Pine lane's own decline (`said_why`). Held here:
 
 CLASS B -- A COMPOUND ASK SENT TO A BUILT-IN THAT LACKS THE PARTS. #3798 read part words from a closed list. Held here:
   * the planner's terms are compared BY TERM ID with what the built-in computes (`built_in_own_terms`: the terms its
-    own words name, its native formula's, every moving-average kind where it averages), so a second study or a
-    computation it lacks is the member's own build, and a member's words for the built-in's own maths never are;
+    own words name and its native formula's internals), so a second study or a computation it lacks is the member's
+    own build, and a member's words for the built-in's own maths never are; an average kind alone is never a part;
+  * an average JOINED as a part is the built-in's own only where it DRAWS a selectable average (the MA Envelope's
+    basis, the UCT RS line's average: `draws_a_selectable_average`), never for an average inside its formula;
   * the one-tap offer of a lifted house term's built-in (Mansfield RS) is for a request it covers whole;
   * CONTROLS: every built-in's bare name and aliases, with a verb, a placement, a timeframe, its numbers or the average
     it uses, keep the built-in.
@@ -159,8 +161,12 @@ def test_the_term_reader_compares_term_ids_never_the_members_words():
 def test_the_own_terms_are_derived_from_the_vocabulary_and_the_native_registry():
     kinds = dc.moving_average_kinds()
     assert {"sma", "ema", "wma", "rma", "moving_average"} <= kinds and "atr" not in kinds and "stdev" not in kinds
-    assert kinds <= dc.built_in_own_terms(ni.entry("builtin_ma_envelope"))           # a maType input: every kind
     assert not kinds & dc.built_in_own_terms(ni.entry("builtin_dollar_volume"))     # no average at all
+    # an average is a line it DRAWS only where its kind is a setting and the line is drawn
+    assert dc.draws_a_selectable_average(ni.entry("builtin_ma_envelope"))           # the basis
+    assert dc.draws_a_selectable_average(ni.entry("builtin_uct_relative_strength"))   # the RS line's average
+    assert not dc.draws_a_selectable_average(ni.entry("builtin_percent_from_ma"))   # a maType input, no line drawn
+    assert not dc.draws_a_selectable_average(ni.entry("builtin_atr_bands"))         # an RMA inside, no line drawn
     # every native definition that declares a moving-average type input is in MA_TYPE_INDICATORS, and nothing else
     source = (ROOT / "app/src/components/chart/engine/nativeRegistry.js").read_text(encoding="utf-8")
     starts = [(m.start(), m.group(1) or m.group(2))
@@ -174,12 +180,23 @@ def test_the_own_terms_are_derived_from_the_vocabulary_and_the_native_registry()
     assert declares & built_ins == set(dc.MA_TYPE_INDICATORS), sorted(declares & built_ins)
 
 
+def test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting(monkeypatch):
+    bbp = ni.entry("builtin_bull_bear_power")                 # no maType input in its native definition
+    monkeypatch.setitem(dc.BUILT_IN_DRAWS, "builtin_bull_bear_power", ("moving_average",))
+    assert not dc.draws_a_selectable_average(bbp)
+    monkeypatch.setattr(dc, "MA_TYPE_INDICATORS", dc.MA_TYPE_INDICATORS | {"bullBearPower"})
+    assert dc.draws_a_selectable_average(bbp)
+
+
 MANSFIELD_COMPOUND = [
     "Mansfield relative strength with a signal line",
     "mansfield relative strength and alert me when it crosses zero",
     "mansfield relative strength, green above zero and red below",
     "mansfield relative strength and the macd",
     "mansfield relative strength and its rate of change",
+    # (re-review of #3841) Mansfield DRAWS no average: one joined to it is a line it does not draw
+    "mansfield relative strength plus a 10 week ema of it",
+    "mansfield relative strength with a 50 day moving average",
 ]
 
 
@@ -192,7 +209,7 @@ def test_THE_FINDING_a_house_terms_built_in_is_offered_only_for_the_whole_reques
 
 @pytest.mark.parametrize("words", [
     "Add the Mansfield Relative Strength", "plot mansfield relative strength in a pane below",
-    "mansfield relative strength using simple moving average", "mansfield relative strength with a 50 day moving average",
+    "mansfield relative strength using simple moving average",
 ])
 def test_CONTROL_the_house_terms_bare_name_its_average_and_a_placement_keep_the_offer(words):
     assert dc.understand_turn(words, DAILY).get("house_built_in") is not None
@@ -214,10 +231,27 @@ def test_at_the_door_a_compound_mansfield_ask_reaches_the_model_and_the_bare_nam
     "moving average envelope using an ema", "ma envelope using simple moving average",
     "% from ma using simple moving average", "atr bands 2x average true range", "atr bands using the true range",
     "historical volatility using the standard deviation of log returns",
+    # (re-review of #3841) the UCT RS line DRAWS a selectable average: any kind joined to it is that line
+    "uct relative strength with an ema", "uct relative strength with its moving average",
 ])
 def test_CONTROL_the_members_words_for_a_built_ins_own_maths_keep_it(words):
     u = dc.understand_turn(words, DAILY)
     assert u.get("built_in") is not None and not u.get("customised_built_in"), u
+
+
+#: (re-review of #3841) an average JOINED to a built-in that only computes one inside its formula is a line it never draws
+JOINED_AVERAGE_COMPOUND = [
+    "atr bands and an ema", "atr bands with a moving average", "atr bands plus an sma line", "atr bands with an ema line",
+    "bollinger %b with a moving average", "bollinger %b plus an ema", "rs phases with an ema", "rs phases and an sma",
+    "chaikin oscillator with an sma", "bull bear power with an sma", "uct rs exit warnings with an sma",
+    "rs vs 21 ema with an sma", "% from ma with an ema line",
+]
+
+
+@pytest.mark.parametrize("words", JOINED_AVERAGE_COMPOUND)
+def test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none_is_the_members_own_build(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is None and u.get("customised_built_in") == u["held"][0], u
 
 
 def test_CONTROL_every_built_ins_bare_name_aliases_verbs_and_a_placement_keep_the_built_in():

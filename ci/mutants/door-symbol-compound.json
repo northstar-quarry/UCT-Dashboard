@@ -85,21 +85,48 @@
     },
     {
       "id": "CB-5",
-      "mutant": "the native formula's terms are not read",
+      "mutant": "the native formula's internals are not read",
       "file": "api/services/definition_conversation.py",
-      "from": "    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ()))\n",
-      "to": "    own = _term_names(words)\n",
+      "from": "    return frozenset(_term_names(words) | set(BUILT_IN_COMPUTES.get(entry_id, ())))\n",
+      "to": "    return frozenset(_term_names(words))\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
       "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
     },
     {
       "id": "CB-6",
-      "mutant": "a built-in that averages does not own every average kind",
+      "mutant": "a maType input alone makes an average a drawn line (% From MA)",
       "file": "api/services/definition_conversation.py",
-      "from": "        own |= moving_average_kinds()             #",
-      "to": "        pass             #",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_own_terms_are_derived",
-      "expectRed": "test_the_own_terms_are_derived"
+      "from": " and bool(drawn & moving_average_kinds())\n",
+      "to": "\n",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none",
+      "expectRed": "test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none"
+    },
+    {
+      "id": "CB-13",
+      "mutant": "an average inside the formula is read as a line it draws",
+      "file": "api/services/definition_conversation.py",
+      "from": "    own = (built_in_own_terms(entry) - kinds) | ",
+      "to": "    own = built_in_own_terms(entry) | ",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none",
+      "expectRed": "test_THE_FINDING_an_average_joined_to_a_built_in_that_draws_none"
+    },
+    {
+      "id": "CB-14",
+      "mutant": "a drawn average is never the built-in's own (the UCT RS line with an EMA)",
+      "file": "api/services/definition_conversation.py",
+      "from": "(kinds if draws_a_selectable_average(entry) else frozenset())",
+      "to": "frozenset()",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
+      "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
+    },
+    {
+      "id": "CB-15",
+      "mutant": "a drawn average counts without a maType input",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return bool(b) and b.get(\"indicator\") in MA_TYPE_INDICATORS and bool(drawn",
+      "to": "    return bool(b) and bool(drawn",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting",
+      "expectRed": "test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting"
     },
     {
       "id": "CB-7",
@@ -150,8 +177,8 @@
       "id": "CB-12",
       "mutant": "a part that names no term is read as the built-in's own",
       "file": "api/services/definition_conversation.py",
-      "from": "    return bool(names) and names <= built_in_own_terms(entry)\n",
-      "to": "    return names <= built_in_own_terms(entry)\n",
+      "from": "    return bool(names) and names <= own\n",
+      "to": "    return names <= own\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
       "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
     }

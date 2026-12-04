@@ -8911,11 +8911,14 @@ def customises_beyond_built_in(message: Any, entry: Any) -> bool:
 #: "the UCT RS line and the RS Rating") is a second study, unless it is one of the built-in's own components
 #: (`true_range` of ATR Bands). ⛔ A MOVING AVERAGE KIND ALONE IS NEVER A PART HERE: which average a built-in smooths with
 #: is a choice of how it is computed ("% From MA using a simple moving average"), never a second study; an average JOINED
-#: as a part ("and its 20 day EMA") is the part reader's, which holds it to the built-in's own terms (`part_is_own`).
+#: as a part ("and its 20 day EMA") is the part reader's, which holds it to what the built-in DRAWS (`part_is_own`): an
+#: average inside its formula (ATR Bands' RMA, %B's SMA) is no line on the chart, so "ATR Bands with an EMA line" is the
+#: member's own build (re-review of #3841).
 PART_TERM_SECTIONS = frozenset({"functions", GENERIC_SECTION})
-#: The formula terms of each built-in that its own words (name, aliases, `what`) do not say, by entry id: its computation
-#: as its native definition (`nativeRegistry.js`) computes it. Term ids of the formula vocabulary, never member words.
-BUILT_IN_TERMS: Mapping[str, Tuple[str, ...]] = {
+#: What each built-in COMPUTES that its own words (name, aliases, `what`) do not say, by entry id: the internals of its
+#: native formula (`nativeRegistry.js`). They keep `terms_beyond_built_in` quiet ("ATR Bands using the true range") and
+#: are never a line it draws. Term ids of the formula vocabulary, never member words.
+BUILT_IN_COMPUTES: Mapping[str, Tuple[str, ...]] = {
     "builtin_atr_bands": ("atr", "true_range", "rma"),
     "builtin_historical_volatility": ("stdev",),
     "builtin_bollinger_percent_b": ("bbUpper", "sma", "stdev"),
@@ -8928,8 +8931,14 @@ BUILT_IN_TERMS: Mapping[str, Tuple[str, ...]] = {
     "rs_phases": ("ema", "sma"),
     "session_vwap_bands": ("vwap", "stdev"),
 }
-#: The native indicators whose definition declares a moving-average TYPE input (`maType`): every kind is their own.
-#: Held equal to the native registry by `tests/test_door_symbol_and_compound_routing.py`.
+#: The lines each built-in DRAWS, by entry id, as term ids: the MA Envelope's basis and the UCT RS line's own moving
+#: average. % From MA reads an average and draws none of it, so it has no row.
+BUILT_IN_DRAWS: Mapping[str, Tuple[str, ...]] = {
+    "builtin_ma_envelope": ("moving_average",),
+    "builtin_uct_relative_strength": ("moving_average",),
+}
+#: The native indicators whose definition declares a moving-average TYPE input (`maType`): every kind is a setting of
+#: theirs. Held equal to the native registry by `tests/test_door_symbol_and_compound_routing.py`.
 MA_TYPE_INDICATORS = frozenset({"envelope", "percentFromMa", "rsLine"})
 
 
@@ -8961,24 +8970,33 @@ def _own_terms_of(entry_id: str) -> frozenset:
     words = " . ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), b.get("name"), b.get("what"),
                                         setting.get("label")) if x)
     # (its own name and aliases are read as its own named term: the built-in is always among its own terms)
-    own = _term_names(words) | set(BUILT_IN_TERMS.get(entry_id, ()))
-    if b.get("indicator") in MA_TYPE_INDICATORS or own & moving_average_kinds():
-        own |= moving_average_kinds()             # a built-in that averages may average any way the member names
-    return frozenset(own)
+    return frozenset(_term_names(words) | set(BUILT_IN_COMPUTES.get(entry_id, ())))
 
 
 def built_in_own_terms(entry: Any) -> frozenset:
-    """The term ids a built-in computes or draws: the terms its own words name, its native formula's (`BUILT_IN_TERMS`),
-    every moving-average kind where it averages (`MA_TYPE_INDICATORS`, or an average among them); its own name and
-    aliases are read as its own named term."""
+    """The term ids a built-in computes or draws: the terms its own words name and its native formula's internals
+    (`BUILT_IN_COMPUTES`); its own name and aliases are read as its own named term. (The averages it DRAWS are read by
+    `draws_a_selectable_average`: an average kind is never a part in `terms_beyond_built_in`.)"""
     entry_id = entry.get("id") if isinstance(entry, Mapping) else None
     return _own_terms_of(entry_id) if isinstance(entry_id, str) else frozenset()
 
 
+def draws_a_selectable_average(entry: Any) -> bool:
+    """Does the built-in DRAW a moving average whose kind is a setting (a `maType` input and an average among the lines
+    it draws: the MA Envelope's basis, the UCT RS line's average)?"""
+    b = named_indicators.built_in(entry) if isinstance(entry, Mapping) else None
+    drawn = set(BUILT_IN_DRAWS.get(entry.get("id"), ())) if isinstance(entry, Mapping) else set()
+    return bool(b) and b.get("indicator") in MA_TYPE_INDICATORS and bool(drawn & moving_average_kinds())
+
+
 def part_is_own(words: Any, entry: Any) -> bool:
-    """Do the words of a joined part name only terms the built-in computes itself? (False when they name no term.)"""
+    """Do the words of a JOINED part name only terms of the built-in's own? (False when they name no term.) An average
+    counts as its own only where the built-in draws a selectable one (`draws_a_selectable_average`): then any kind the
+    member names is that line; an average inside its formula is never a line it draws."""
     names = _term_names(words) if isinstance(words, str) else set()
-    return bool(names) and names <= built_in_own_terms(entry)
+    kinds = moving_average_kinds()
+    own = (built_in_own_terms(entry) - kinds) | (kinds if draws_a_selectable_average(entry) else frozenset())
+    return bool(names) and names <= own
 
 
 def terms_beyond_built_in(terms: Any, entry: Any) -> bool:
