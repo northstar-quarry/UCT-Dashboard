@@ -5472,7 +5472,7 @@ _REMOVAL_CLAIM = re.compile(
     r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are)\s+(?:now\s+)?gone\b"
     # (re-review of #3869, F1) "hidden divergence" is a trading term and "hidden when the line is flat" a rule: only a
     # display that IS now hidden, with no condition after it, is a claim
-    r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are|was|were)\s+(?:now\s+)?hidden\b(?!\s+(?:when|if|while|unless|until|on|for))"
+    r"|\b" + _DISPLAY_NOUN + r"\s+(?:is|are|was|were)\s+(?:now\s+)?hidden\b(?!\s+(?:when|if|while|unless|until|on))"
     r"|\bno\s+longer\s+(?:shows?|draws?|paints?|shades?)\s+(?:[\w'-]+\s+){0,3}?" + _DISPLAY_NOUN + r"\b", re.I)
 #: an offer or a condition in the clause before the claim ("if you want them removed", "I can drop the colours")
 _REMOVAL_OFFER = re.compile(r"\b(?:if|would|could|can|want|wish|like|say\s+the\s+word|ask|should|may|might|or|"
@@ -9222,11 +9222,14 @@ _CONDITION_VERB_PART = re.compile(
     r"(?:s|es|ed|ing)?\b", re.I)
 #: ... or an EVENT within four words of "when" / "where" / "once": a cross, a close, a break, a move above or below.
 #: "where the volume is", "once the chart loads", "same as when they were on my old chart" name no event.
+#: (#3869 follow-up) the event needs an INDICATOR OR PRICE subject ("when price closes outside", "where it doubles"):
+#: "when the market closes", "once I hit refresh" and "where the bands touched last week" (a past event) are none
+_CONDITION_SUBJECT = (r"(?:it|they|price|prices|(?:the\s+)?close|(?:the\s+)?(?:line|lines|bands?|band|volume|histogram|"
+                      r"ratio|rs\s+line|rsi|macd|signal|average|ema|sma|value|reading|oscillator)|its\s+[\w-]+)")
 _CONDITION_EVENT_PART = re.compile(
-    r"\b(?:when|whenever|once|where)\s+(?:[\w'-]+\s+){0,4}?"
-    r"(?:cross(?:es|ed|ing)?|closes?|closed|closing|breaks?|broke|pierces?|pierced|doubles?|doubled|triples?|exceeds?|"
-    r"exceeded|falls?|fell|rises?|rose|drops?|dropped|spikes?|spiked|jumps?|jumped|hits?|touches|touched|"
-    r"(?:is|are|goes|go|gets|moves?|trades?|stays?)\s+(?:above|below|over|under|outside|inside|beyond))\b", re.I)
+    r"\b(?:when|whenever|once|where)\s+(?:the\s+)?" + _CONDITION_SUBJECT + r"\s+(?:[\w'-]+\s+){0,2}?"
+    r"(?:cross(?:es)?|closes|breaks|pierces|doubles|triples|exceeds|falls|rises|drops|spikes|jumps|hits|touches|"
+    r"(?:is|are|goes|go|gets|moves?|trades?|stays?|closes)\s+(?:above|below|over|under|outside|inside|beyond))\b", re.I)
 
 
 #: ⭐⭐ (review of #3798) WHAT A BUILT-IN DRAWS BEYOND THE WORDS OF ITS NAME AND ITS `what`, by entry id: a part named

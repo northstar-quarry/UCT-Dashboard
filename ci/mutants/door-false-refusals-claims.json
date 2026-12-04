@@ -166,12 +166,12 @@
     },
     {
       "id": "FC-19",
-      "mutant": "a bare capitalised name (DAX, the US ticker) is read as the index (N2)",
+      "mutant": "any bare capitalised index name is exempt, served as a US ticker or not (#3869 follow-up)",
       "file": "api/services/data_catalogue.py",
-      "from": "        bare_caps = m.group(0).isupper() and not re.match(",
-      "to": "        bare_caps = False and not re.match(",
-      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_CONTROL_a_fund_that_tracks",
-      "expectRed": "test_CONTROL_a_fund_that_tracks"
+      "from": "\" \" not in m.group(0) and _served_us_ticker(m.group(0))",
+      "to": "\" \" not in m.group(0)",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k test_FOLLOWUP_a_capitalised",
+      "expectRed": "test_FOLLOWUP_a_capitalised"
     },
     {
       "id": "FC-20",

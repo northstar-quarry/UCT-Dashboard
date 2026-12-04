@@ -228,6 +228,9 @@ NEVER_A_PART = [
     "put dollar volume in the pane where the volume is", "add the RS line where the RSI used to be",
     "add rs rating once the chart loads", "atr bands that change with volatility", "rs phases that highlight leaders",
     "same as when they were on my old chart", "uct rs exit warnings that mark the warnings",
+    # (#3869 follow-up) an event needs an indicator or price subject, and a present one
+    "add dollar volume when the market closes", "show atr bands once I hit refresh",
+    "atr bands, where the bands touched last week",
 ]
 
 
@@ -267,13 +270,25 @@ def test_THE_REVIEW_B3_no_regex_refuses_a_market_the_model_decides(words):
 
 
 @pytest.mark.parametrize("words", [
-    "plot DAX with a 20 ema",                                # (re-review N2) DAX is also a US-listed ticker
     "iShares nikkei 225 ETF", "ftse 100 etf", "hang seng index etf", "hang seng index fund", "euro stoxx 50 etf",
     "VEA vanguard ftse developed markets etf", "I trade BTC on Coinbase, add a 20 EMA",
     "I asked Gemini for a BTC indicator", "Coinbase Stock vs BTC", "bitcoin price", "the 20 EMA",
 ])
 def test_CONTROL_a_fund_that_tracks_an_index_or_an_exchange_in_passing_names_no_market(words):
     assert data_catalogue.markets_not_served(words) == []
+
+
+def test_CONTROL_N2_a_bare_capitalised_name_that_is_a_us_ticker_uct_serves_names_no_market(monkeypatch):
+    """(#3869 follow-up) DAX is also a US-listed ETF: exempt only because the symbol universe serves it."""
+    monkeypatch.setattr(data_catalogue, "_served_us_ticker", lambda w: w.upper() == "DAX")
+    assert data_catalogue.markets_not_served("plot DAX with a 20 ema") == []
+    assert data_catalogue.markets_not_served("DAX index") != []          # its own word: the index
+
+
+@pytest.mark.parametrize("words", ["plot the FTSE 100", "KOSPI with a 50 sma", "CAC 40 vs SPY"])
+def test_FOLLOWUP_a_capitalised_index_that_is_no_served_ticker_is_still_named(words, monkeypatch):
+    monkeypatch.setattr(data_catalogue, "_served_us_ticker", lambda w: w.upper() in ("DAX", "CAC"))
+    assert [m["kind"] for m in data_catalogue.markets_not_served(words)] == ["an index outside the US (its own level)"]
 
 
 def test_a_capitalised_index_with_its_own_word_is_still_the_index():
@@ -315,6 +330,10 @@ def test_THE_FINDING_a_removal_claimed_over_a_patch_that_removes_nothing_drawn_i
         dc.check_removal_claims(env(1, ops, reply=CLAIMS_REMOVED), two_colour_view())
     assert got.value.gate == "envelope:removal-unmade"
     assert "'ema 21' with its colours by state" in got.value.detail.lower() and "states []" in got.value.detail
+
+
+def test_FOLLOWUP_a_display_hidden_for_now_is_a_claim():
+    assert dc.removal_claims({"reply": "The dots are hidden for now."}) == ["The dots are hidden for now."]
 
 
 @pytest.mark.parametrize("ops, reply", [
