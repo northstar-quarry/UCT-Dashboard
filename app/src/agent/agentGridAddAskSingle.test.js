@@ -36,8 +36,9 @@ const charts = (b) => b.state.widgets.filter(w => w.type === 'chart')
 const syms = (b) => charts(b).map(w => b.host.charts.read(w.id).symbol).sort()
 const T4 = ['SPY', 'QQQ', 'IWM', 'DIA']
 
-// the model path exactly as useAgent runs it: screen, then the one replace-or-add question
-const modelAsk = (b, text, ops) => gridChoiceFor(screenChartGrid(ops, text, b.host).ops, text, b.host)
+// the model path exactly as useAgent runs it: the screen, then its own question (an add plan it re-tiled into a reusing grid)
+// or the one replace-or-add question
+const modelAsk = (b, text, ops) => { const g = screenChartGrid(ops, text, b.host); return g.ask || gridChoiceFor(g.ops, text, b.host) }
 
 describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED, like the instant reader', () => {
   const instant = multiChartPlan('add four charts for SPY, QQQ, IWM and DIA', { host: FULL().host })
@@ -46,26 +47,47 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
     expect(instant.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
   })
   for (const text of ['add 4 charts for SPY QQQ IWM DIA', 'add 4 charts: SPY QQQ IWM DIA', 'include four charts for SPY QQQ IWM and DIA']) {
-    for (const [pn, plan] of [['add plan', addCharts], ['reuse-grid plan', reuseGrid]]) {
-      it(`"${text}" (${pn}) → the same question: add beside (new charts) or replace; nothing changed`, () => {
-        const b = FULL()
-        const before = JSON.stringify(b.state)
-        const q = modelAsk(b, text, plan(T4))
-        expect(q?.kind, `"${text}" must be asked`).toBe('ask')
-        expect(q.text).toBe(instant.text)
-        expect(q.choices).toEqual(instant.choices)
-        expect(q.options.add[0].args.new_charts).toBe(true)
-        expect(q.options.replace[0].args.replace).toBe('charts')
-        expect(JSON.stringify(b.state)).toBe(before)
-      })
-    }
+    it(`"${text}" (the model's ADD plan) → the same question: add beside (new charts) or replace; nothing changed`, () => {
+      const b = FULL()
+      const before = JSON.stringify(b.state)
+      const q = modelAsk(b, text, addCharts(T4))
+      expect(q?.kind, `"${text}" must be asked`).toBe('ask')
+      expect(q.text).toBe(instant.text)
+      expect(q.choices).toEqual(instant.choices)
+      expect(q.options.add[0].args.new_charts).toBe(true)
+      expect(q.options.replace[0].args.replace).toBe('charts')
+      expect(JSON.stringify(b.state)).toBe(before)
+    })
   }
-  it('the model chose NEW charts for the same words ("add 4 charts for …") → still the same question: the words are what is ambiguous', () => {
+  // a grid the MODEL planned itself is not this screen's to ask about: the chart rail guards it (ADDITIVE: an add said, and the
+  // plan would change the charts the member has → refused, nothing written); a new-charts grid runs as the add it is
+  // (12-04 regression found by the light lane: agentChartRail's KEPT / continued-2×2 flows were pre-empted by a question)
+  it('"add 4 charts for …" with the MODEL\'s own reusing grid → no question; the chart rail refuses it, nothing written', async () => {
     const b = FULL()
+    const text = 'add 4 charts for SPY QQQ IWM DIA'
+    expect(modelAsk(b, text, reuseGrid(T4))).toBe(null)
+    const env = await prepareOps(reuseGrid(T4))
+    const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), reuseGrid(T4), env, CTX)
+    expect(p.ok).toBe(true)
+    expect(chartRailRefusal(p, { words: text, host: b.host, mode: 'apply' })).toMatch(/you asked for more charts, but this would have changed the ones you have/)
+  })
+  it('the continued 2×2 (agentChartRail): "…a 2-by-2 grid, keeping SPY and NVDA" + "Add AAPL and MSFT…", the model\'s own grid → never asked', () => {
+    const b = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N' }, { id: 'c2', type: 'chart', x: 12, y: 0, w: 12, h: 20, color: 'N' }], { 'N:c1': 'SPY', 'N:c2': 'NVDA' })
+    const words = 'Change my chart layout to a 2-by-2 grid, keeping SPY and NVDA in the layout. Add AAPL and MSFT as the other two charts'
+    expect(modelAsk(b, words, reuseGrid(['SPY', 'NVDA', 'AAPL', 'MSFT']))).toBe(null)
+    expect(modelAsk(b, words, reuseGrid(['AAPL', 'MSFT']))).toBe(null)                  // (the KEPT rail refuses this one)
+  })
+  it('"add 4 charts for …" with the MODEL\'s own NEW-charts grid → no question; it adds beside, the member\'s chart kept', async () => {
+    const b = FULL()
+    const text = 'add 4 charts for SPY QQQ IWM DIA'
     const plan = [{ ...reuseGrid(T4)[0], args: { ...reuseGrid(T4)[0].args, new_charts: true } }]
-    const q = modelAsk(b, 'add 4 charts for SPY QQQ IWM DIA', plan)
-    expect(q?.kind).toBe('ask')
-    expect(q.choices).toEqual(instant.choices)
+    expect(modelAsk(b, text, plan)).toBe(null)
+    const env = await prepareOps(plan)
+    const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), plan, env, CTX)
+    expect(p.ok, JSON.stringify(p.errors || p.lines)).toBe(true)
+    expect(chartRailRefusal(p, { words: text, host: b.host, mode: 'apply' })).toBe(null)
+    expect((await commitPlan(b.host, p, { env })).ok).toBe(true)
+    expect(syms(b)).toEqual(['DIA', 'IWM', 'NVDA', 'QQQ', 'SPY'])
   })
   it('a grid SHAPE said with the add ("add a 2x2 of …") → asked the same way', () => {
     const q = modelAsk(FULL(), 'add a 2x2 of SPY QQQ IWM DIA', addCharts(T4))
@@ -90,7 +112,6 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
   }
   it('an EMPTY board ("add 4 charts for …") → no question on either path: there is nothing to replace', () => {
     expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
-    expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', reuseGrid(T4))).toBe(null)            // the grid reaches the question
     expect(multiChartPlan('add four charts for SPY, QQQ, IWM and DIA', { host: makeBoard([], {}).host })?.kind).not.toBe('ask')
   })
   it('"add 4 NEW charts for …" → no question on either path: the member said new', () => {

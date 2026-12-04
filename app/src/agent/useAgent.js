@@ -3295,7 +3295,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // grid-2 (12-04): ONE screen for every path — an instant add that does not fit (a single "open AMD on a new chart" on a
       // full board) is re-tiled beside the board's charts exactly as the model's plan is (screenChartGrid → chartGrid.set, new
       // charts; the board's own grid writer: every existing widget keeps its settings and drawings, one change, one Undo)
-      if (fast?.kind === 'ops') { const g = screenChartGrid(fast.ops, text, host); if (g.corrected && !g.then?.length) fast = { ...fast, ops: g.ops } }
+      if (fast?.kind === 'ops') { const g = screenChartGrid(fast.ops, text, host); if (g.corrected && !g.ask && !g.then?.length) fast = { ...fast, ops: g.ops } }
       // Ops whose capability already resolved the target (a named saved list) run as-is.
       if (fast?.kind === 'ops' && fast.ops.every(o => o.target)) {
         lastActionsRef.current = fast.ops.map(o => o.action)
@@ -4005,7 +4005,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const gridded = screenChartGrid(screenEmptyBoardChart(screenNewChart(canonicalIndicatorAdds(screened.ops), text).ops, host).ops, text, host)
       // review t4 M1: the SAME replace-or-add question as the instant reader, for the model's plan on every path (NL-1 too) —
       // a grid of fewer tickers than the board's charts, with no new / add / replace in the member's words, is never guessed
-      const gridAsk0 = gridChoiceFor(gridded.ops, `${askedFor || ''} ${text}`, host)
+      // grid-2: the screen's own question first (an add plan it re-tiled into a grid reusing the board's charts: multiChart.js)
+      const gridAsk0 = gridded.ask || gridChoiceFor(gridded.ops, `${askedFor || ''} ${text}`, host)
       // a grid that could not run either way (an unknown ticker, no room) is never asked about — its refusal is said as before
       const gridAsk = gridAsk0 && await (async () => {
         try { const a = gridAsk0.options.add || gridAsk0.options.replace; return planOps(collectTargets(host, kindsOf(a)), a, await prepareOps(a), capCtx).ok } catch { return false }

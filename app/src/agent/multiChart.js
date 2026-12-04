@@ -256,11 +256,7 @@ export function gridChoiceFor(ops, text, host) {
   if (a.replace === true || a.replace === 'charts') return null
   if (explicitGridIntent(text) || isWorkspaceRequest(text)) return null
   const syms0 = (a.symbols || []).map(s => String(s || '').toUpperCase())
-  // grid-2 (12-04): an ADD said with a count / shape ("add 4 charts for …") gets the instant reader's own question (addAsk) —
-  // ADD NEVER REPLACES + GRID-REUSE — whichever grid the plan chose (the words, not the plan, make it ambiguous; a replace word
-  // already returned above), never a silent re-symbol of the member's charts
-  return (ADD_VERB.test(text) ? addAsk(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, host, text, gridChartCount(host, 0)) : null)
-    || gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
+  return gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
 }
 const wantsNew = (text, n, onBoard) => asksNew(text) || n < onBoard
 // ⛔ ADD NEVER REPLACES (hotfix 2026-11-13): the verbs that ask for MORE charts, and a grid shape said in words
@@ -384,7 +380,12 @@ function screenGridOnly(ops, text, host, rail) {
   const fresh = !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, REPLACE_INTENT, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
   const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'
-  return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true }
+  // grid-2 (12-04): the model's ADD plan that THIS screen re-tiled into a grid reusing the board's charts (the words name the
+  // grid: GRID-REUSE) while saying "add" (no replace word) is the instant reader's ambiguity — ADD NEVER REPLACES — so it carries
+  // the instant reader's own question (addAsk); nothing runs until a choice. A grid the MODEL planned is never asked here: the
+  // chart rail (KEPT / ADDITIVE) already guards it.
+  const ask = !fresh && !existing.length && ADD_VERB.test(text) && !REPLACE_INTENT.test(text) ? addAsk(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, rail, host, text, gridChartCount(host, charts.length)) : null
+  return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true, ...(ask ? { ask } : {}) }
 }
 
 // ── side by side ──
