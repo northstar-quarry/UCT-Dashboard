@@ -95,6 +95,30 @@ def test_each_shards_total_is_checked_against_its_own_files_not_only_the_global_
     assert "shard 2: numTotalTests 10 != sum of per-file results 11" in rec["errors"], rec["errors"]
 
 
+def test_an_offsetting_swap_between_two_shards_names_both():
+    """AUDIT-2 R4: shard 1 is given [a, b] but ran [a, y]; shard 2 is given [y, c] but ran [b, c]. Every file ran
+    exactly once and the union equals expected, so only the per-shard assignment check sees it: both shards named."""
+    a, b, y, c = "src/agent/a.test.jsx", "src/agent/b.test.jsx", "src/agent/y.test.jsx", "src/agent/c.test.jsx"
+    plan = [[a, b], [y, c]]
+    reps = [_report([a, y]), _report([b, c])]
+    rec = sh.reconcile([a, b, y, c], plan, reps)
+    assert not rec["ok"]
+    assert rec["totals"]["files"] == 4 and sum(rec["files"].values()) == rec["totals"]["tests"]  # global checks pass
+    for i in (1, 2):
+        assert any(e.startswith(f"shard {i}: ran 2 files, assigned 2") for e in rec["errors"]), rec["errors"]
+
+
+def test_a_total_that_is_not_passed_failed_skipped_todo_is_refused():
+    """AUDIT-2 R6: numTotalTests 10 and 10 assertion results, but passed 9 + failed 0 + skipped 0 + todo 0 = 9."""
+    files = _files(5)
+    rep = _report(files, tests_per_file=2)
+    rep["numPassedTests"] = 9
+    assert rep["numTotalTests"] == 10 and sum(len(t["assertionResults"]) for t in rep["testResults"]) == 10
+    rec = sh.reconcile(files, [files], [rep])
+    assert not rec["ok"]
+    assert rec["errors"] == ["shard 1: passed+failed+skipped+todo != numTotalTests"], rec["errors"]
+
+
 def _forbid_launch(monkeypatch, mod, tmp_path=None):
     """No test outside the _real_vitest pair may start a process through the runner: vitest_cmd is a sentinel and
     subprocess.call/Popen/run raise (a test that wants `run` stubs it AFTER this). Run dirs go to tmp_path."""
