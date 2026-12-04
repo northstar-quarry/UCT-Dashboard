@@ -334,8 +334,14 @@ describe('the set-noun reader: a chart set and a floating quantifier still exclu
     ['put a log scale on all three except the left one', ['NVDA']],
     // a FLOATING quantifier ("them all"): it points back at the charts, so the left chart is set aside, as master
     ['turn them all bars except the left one', ['NVDA']],
+    // a CHART noun the chart-set reader does not end on ("each graph", "each cell"): still the charts, as master
+    ['put a log scale on each graph except the left one', ['NVDA']],
+    ['put a log scale on each cell except the left one', ['NVDA']],
     // a non-chart set: nothing set aside
     ['put a log scale on every timeframe except the daily', []],
+    // ... also when a capitalised word that is NOT a board ticker follows (only a board ticker keeps the exclusion)
+    ['put it on a log scale on every timeframe except the daily, and add RSI too', []],
+    ['switch every timeframe except the daily to bars, and add the RSI', []],
   ])('"%s" → %j', (text, want) => {
     expect(syms(text)).toEqual(want)
   })
