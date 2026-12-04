@@ -72,11 +72,21 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
     expect(q?.kind).toBe('ask')
     expect(q.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
   })
-  it('an EMPTY board ("add 4 charts for …") → no question: there is nothing to replace', () => {
+  it('an EMPTY board ("add 4 charts for …") → no question on either path: there is nothing to replace', () => {
     expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
+    expect(modelAsk(makeBoard([], {}), 'add 4 charts for SPY QQQ IWM DIA', reuseGrid(T4))).toBe(null)            // the grid reaches the question
+    expect(multiChartPlan('add four charts for SPY, QQQ, IWM and DIA', { host: makeBoard([], {}).host })?.kind).not.toBe('ask')
   })
-  it('"add 4 NEW charts for …" → no question: the member said new', () => {
+  it('"add 4 NEW charts for …" → no question on either path: the member said new', () => {
     expect(modelAsk(FULL(), 'add 4 new charts for SPY QQQ IWM DIA', addCharts(T4))).toBe(null)
+    expect(multiChartPlan('add four new charts for SPY, QQQ, IWM and DIA', { host: FULL().host })?.kind).not.toBe('ask')
+  })
+  it('a board with no room for more widgets (16) → the add is asked: replace, or nothing (never a silent refusal)', () => {
+    const ids = Array.from({ length: 16 }, (_, i) => i)
+    const b = makeBoard(ids.map(i => ({ id: `c${i}`, type: 'chart', x: (i % 4) * 6, y: Math.floor(i / 4) * 5, w: 6, h: 5, color: 'N' })), Object.fromEntries(ids.map(i => [`N:c${i}`, 'NVDA'])))
+    const q = multiChartPlan('add charts for SPY and QQQ', { host: b.host })
+    expect(q?.kind).toBe('ask')
+    expect(q.choices.map(c => c.ref)).toEqual(['grid:replace'])
   })
   // the GRID-REUSE ruling without an add word stays the grid (no question); an add with no count stays a plain add
   it('"make 4 charts for SPY QQQ IWM DIA" (no add word) → no question: the grid reuses the chart', () => {
@@ -143,7 +153,8 @@ describe('2 · ONE chart added to a full board is re-tiled beside the board\'s c
     const b = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N' }], { 'N:c1': 'NVDA' })
     expect(screenChartGrid(addCharts(['AMD']), 'add a chart with AMD', b.host).corrected).toBe(false)
   })
-  it('an add with no ticker is never turned into a grid', () => {
+  it('an add with no ticker is never turned into a grid (even when the words ask for re-tiling)', () => {
     expect(screenChartGrid(addCharts([]), 'add a chart', FULL().host).corrected).toBe(false)
+    expect(screenChartGrid(addCharts([]), 'add a chart, all the same size', FULL().host).corrected).toBe(false)
   })
 })
