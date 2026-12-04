@@ -37,7 +37,7 @@ import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, c
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
-import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY, excludedFromResolved, setAsideLeaves, setAsideNoneLeft, SET_ASIDE_UNREAD, readSafely } from './symbolExclusion'
+import { excludedSymbolPlan, setAsideLine, setAsideNothingLeft, setAsideAsk, SET_ASIDE_ASKED, SET_ASIDE_NOTHING_LEFT, SET_ASIDE_APPLY, excludedFromResolved, setAsideLeaves, setAsideNoneLeft, SET_ASIDE_UNREAD, readSafely, setAsideOf, setAsideTookNext, writtenSymbols } from './symbolExclusion'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
@@ -1411,7 +1411,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           }
         }
         mark('gate:capacity')
-        const r = await resolveRefs(allOps, host)
+        // SC-6: the symbols the card's words set aside are skipped BEFORE each `top` cut (the next ones take their places); the
+        // reading is #3802's (symbolExclusion.setAsideOf). A reading that throws skips nothing here: the gate below refuses on it.
+        const skip = readSafely(() => setAsideOf(Array.isArray(refWords) ? refWords : turnWords(member)))
+        const r = await resolveRefs(allOps, host, { skip })
         mark('sources:resolved')
         if (!r.ok) {
           const text = `I didn't change anything: ${r.reason}.`
@@ -1445,6 +1448,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             return
           }
           if (sx.dropped.length) { r.ops = sx.ops; push({ role: 'agent', text: setAsideLeaves(sx.dropped, sx.kept, sx.total) }) }
+          // SC-6: what the cut skipped is said too (the gate above then has nothing left to drop)
+          else if (r.skipped?.length) {
+            const kept = writtenSymbols(r.ops.filter(o => o?.trusted && o?.asked)).length
+            push({ role: 'agent', text: r.short ? setAsideLeaves(r.skipped, kept, kept + r.skipped.length) : setAsideTookNext(r.skipped) })
+          }
         }
         // The references are concrete now: macros fed by them expand here.
         const x = expandOps(r.ops)
@@ -1664,7 +1672,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       {
         // (fail CLOSED: a preview that throws — a source's lookup, its available() — writes nothing and is said, like the reading)
         let pv = null
-        try { pv = await previewRefs(allOps, host) } catch { pv = null }
+        try { pv = await previewRefs(allOps, host, { skip: readSafely(() => setAsideOf(Array.isArray(refWords) ? refWords : turnWords(member))) }) } catch { pv = null }
         const sx = pv && readSafely(() => excludedFromResolved(pv.ops, Array.isArray(refWords) ? refWords : turnWords(member), () => true))
         if (!sx) {
           refusalPush(SET_ASIDE_UNREAD)
@@ -1682,6 +1690,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return
         }
         if (sx.dropped.length) push({ role: 'agent', text: setAsideLeaves(sx.dropped, sx.kept, sx.total) })
+        // SC-6: a standing source's set-aside symbols skipped before the cut are said on the card, as at Apply
+        else if (pv.skipped?.length) {
+          const kept = writtenSymbols(pv.ops).length
+          push({ role: 'agent', text: pv.short ? setAsideLeaves(pv.skipped, kept, kept + pv.skipped.length) : setAsideTookNext(pv.skipped) })
+        }
       }
       const pid = nid()
       pendingRef.current = { kind: 'proposal', id: pid, ops: [...allOps, ...deferred], epoch: boardEpoch(host, [...allOps, ...deferred]),

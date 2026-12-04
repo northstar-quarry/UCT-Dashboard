@@ -106,6 +106,11 @@ export const readSafely = (fn) => { try { return fn() } catch { return null } }
 // (a reference-fed write: how many of its results remain — said on the card and before the write)
 export const setAsideLeaves = (syms, kept, total) => `${setAsideLine(syms)} That leaves ${kept} of the ${total}.`
 export const setAsideNoneLeft = (syms) => `${setAsideLine(syms)} That leaves nothing from those results to use, so I didn't create or change anything.`
+// SC-6 (scan → charts): the symbols the member's words set aside, by THIS module's reader (symbolsSetAside), upper case — read
+// before a reference's `top` cut (compose.takeTop) so "the top 4 … but not T12" is four others. Throws as the reader does
+// (callers wrap it in readSafely: a reading that fails skips nothing here, and the gate above still refuses on it).
+export const setAsideOf = (words) => new Set(wordsOf(words).flatMap(t => [...symbolsSetAside(t)]).map(up))
+export const setAsideTookNext = (syms) => `${setAsideLine(syms)} The next in its order took ${syms.length === 1 ? 'its place' : 'their places'}.`
 
 /**
  * (exclude-symbol × references) the ops a source fed — their symbols RESOLVED (`fed(op)` true) — with the member's set-aside symbols
