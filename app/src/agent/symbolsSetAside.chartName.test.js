@@ -284,6 +284,9 @@ describe('symbolsSetAside: a chain of charts named by symbol sets each aside', (
     const bad = CHAINS.filter(t => { const s = symbolsSetAside(t, ['ZQD', 'ZQF', 'ZQG']); return !s.has('ZQF') || !s.has('ZQG') || s.has('ZQD') })
     expect(bad).toEqual([])
   })
+  it('the reader\'s own near window (not the backstop): a ticker named CHART that the plan writes is near, never a window end', () => {
+    expect(near('chart ZQD and CHART but not maybe CHART', ['ZQD', 'CHART'])).toContain('CHART')
+  })
   it('a capitalised determiner is still a determiner: "except The ZQF chart", "but not THE ZQF one" set ZQF aside', () => {
     for (const t of ['chart ZQD and ZQF except The ZQF chart', 'CHART ZQD AND ZQF BUT NOT THE ZQF ONE']) expect([...symbolsSetAside(t, ['ZQD', 'ZQF'])], t).toEqual(['ZQF'])
   })

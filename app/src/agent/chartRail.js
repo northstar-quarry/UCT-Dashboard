@@ -1200,14 +1200,14 @@ const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
 // (a list NAMING a chart — any determiner or none, then the symbols before a chart noun or after "<noun> for / of / with": "not the ZQF
 //  chart", "except my ZQF's one", "but not that chart for ZQF" — sets aside only the symbols the PLAN writes: a create has no such chart
 //  for #988's reader to keep. Without a plan, or for a symbol the plan does not write, it sets nothing aside)
-const SYM_DET = /^(?:the|an?|my|your|our|this|that|these|those)\s+/i
 const SYM_FOR = new RegExp(String.raw`^${SYM_NOUNS}\s+(?:for|of|with)\s+`, 'i')
 const symChartList = (t) => { const f = SYM_FOR.exec(t)?.[0] || '', r = t.slice(f.length), m = SYM_LIST.exec(r); return m && (f || SYM_CHART.test(r.slice(m[0].length))) ? Object.assign(m, { rest: r.slice(m[0].length) }) : null }
-// (the determiner slot is OPEN: any one lowercase word before the chart-named symbol is a modifier — "except his ZQF chart", "their";
+// (the determiner slot is OPEN, never a closed list: any one word before the chart-named symbol is a modifier — "except his ZQF chart",
+//  "their", "The", "THE";
 //  and charts named by symbol CHAIN — "the chart for ZQF and the one for ZQG", "the ZQF chart, the ZQG one": each is read the same way)
 const SYM_CHAIN = new RegExp(String.raw`^(?:['’]s)?(?:\s+${SYM_NOUNS}\b)?\s*(?:,\s*(?:(?:and|or|nor)\s+)?|(?:and|or|nor)\s+)(.+)`, 'i')
 function symParts(o, own, chained) {
-  const res = { items: [], ask: [] }, byChart = symChartList(o.replace(/^[a-z][a-z'’]*\s+/, '')) || symChartList(o.replace(SYM_DET, '')) || symChartList(o)
+  const res = { items: [], ask: [] }, byChart = symChartList(o.replace(/^[A-Za-z][A-Za-z'’]*\s+/, '')) || symChartList(o)
   const m = byChart || (!chained && SYM_LIST.exec(o))
   if (!m) return res
   let rest = ''
