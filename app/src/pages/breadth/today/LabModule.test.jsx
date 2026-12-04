@@ -18,18 +18,12 @@ const ANSWER = {
   members: { tickers: Array.from({ length: 25 }, (_, i) => `T${i}`), total: 412 },
 }
 
-const STARTERS = [
-  { id: 'hod', name: 'At the high of the day', rule: RULE, measure: 'count', readback: 'r', points: [[0, 100], [3600, 130]], value: 130 },
-  { id: 'lod', name: 'At the low of the day', rule: { ...RULE, measure: 'pct' }, measure: 'pct', readback: 'r', points: [], value: 4.2 },
-]
-
 const mount = ({ metrics = [], ask = ANSWER, onChart = vi.fn(), canAddChart = true } = {}) => {
   const fetchMock = vi.fn(async (url, init) => {
     const method = init?.method ?? 'GET'
     let body
     if (url.endsWith('/custom/ask')) body = typeof ask === 'function' ? ask(JSON.parse(init.body).text ?? '') : ask
     else if (url.endsWith('/custom') && method === 'POST') body = { id: '0123456789ab', key: KEY, name: 'At high of day' }
-    else if (url.endsWith('/custom/starters')) body = { date: '2026-12-04', starters: STARTERS }
     else if (url.includes('/path')) body = { ok: true, date: '2026-12-04', key: KEY, path: { [KEY]: [[1, 10], [2, 14]] }, open: { [KEY]: 10 } }
     else body = { metrics, max: 12 }
     return { ok: true, status: 200, json: async () => body, headers: new Headers() }
@@ -75,25 +69,33 @@ describe('LabModule', () => {
     expect(JSON.parse(saved[1].body)).toMatchObject({ name: 'At high of day', rule: RULE })
   })
 
-  it('says why when a question cannot be measured; live starters fill the panel and preview in one click', async () => {
+  it('says why when a question cannot be measured, and offers no ready-made ideas (owner 2026-12-04)', async () => {
     mount({ ask: text => (text.includes('news') ? { ok: false, reason: "News isn't something we can count." } : ANSWER) })
     fireEvent.change(screen.getByTestId('lab-ask'), { target: { value: 'stocks with good news' } })
     fireEvent.submit(screen.getByRole('search'))
     expect(await screen.findByRole('alert')).toHaveTextContent("News isn't")
-    const idea = await screen.findByTestId('lab-idea-hod')
-    expect(idea).toHaveTextContent('130')
-    expect(idea).toHaveTextContent('+30')
-    fireEvent.click(idea)
-    expect(await screen.findByTestId('lab-answer')).toBeInTheDocument()
+    expect(screen.queryByText(/ideas/i)).toBeNull()
+    expect(screen.getByTestId('lab-ask')).toHaveAttribute('placeholder', 'Create your own breadth metric')
   })
 
-  it("lists the member's metrics live; a row charts it", async () => {
-    const { onChart } = mount({ metrics: [{ id: '0123456789ab', key: KEY, name: 'HOD', measure: 'count', readback: 'r' }] })
-    const row = await screen.findByRole('button', { name: 'HOD: chart it' })
-    await waitFor(() => expect(row).toHaveTextContent('14'))
-    expect(row).not.toHaveAttribute('title')       // no 30-minute change yet: the line is shorter than that
-    fireEvent.click(row)
+  it("lists the member's metrics: name, what it counts, when made; a row charts it; ✎ edits, × deletes", async () => {
+    const m = { id: '0123456789ab', key: KEY, name: 'HOD', measure: 'count', text: 'at the high of the day',
+                created_at: 1796342400, readback: "Each minute, the number of stocks where price now is at or above 0.25% below today's high." }
+    const { fetchMock, onChart } = mount({ metrics: [m] })
+    const row = await screen.findByTestId('lab-mine-0123456789ab')
+    expect(row).toHaveTextContent("Stocks where price now is at or above 0.25% below today's high")
+    expect(row).toHaveTextContent(/Created Dec \d+, 2026/)
+    expect(row).not.toHaveTextContent('Each minute')
+    fireEvent.click(within(row).getByRole('button', { name: 'HOD: chart it' }))
     expect(onChart).toHaveBeenCalledWith(KEY)
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit HOD' }))
+    expect(await screen.findByTestId('custom-metric-text')).toHaveValue('at the high of the day')
+    fireEvent.keyDown(screen.getByTestId('custom-metric-builder'), { key: 'Escape' })
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete HOD' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => u.endsWith('/custom/0123456789ab') && i?.method === 'DELETE')).toBe(true))
   })
 })
 

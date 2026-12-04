@@ -56,22 +56,29 @@
 .root { display: flex; flex-direction: column; height: 100%; }
 .section { display: flex; flex-direction: column; gap: 8px; }
 .sectionHead { display: flex; align-items: center; justify-content: space-between; font: 500 11.5px/1.2 var(--font-sans); color: var(--ink-faint); }
-/* rows, not cards (owner 2026-12-04): name · line · value · last 30 min, hairlines between, like Today's moves */
-.colHead { font: 500 11px/1.2 var(--font-sans); color: var(--ink-faint); }
+/* your metrics: a plain list (owner 2026-12-04): name, what it counts, when it was made; ✎ / × on hover */
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .rows > li + li { border-top: 1px solid var(--br-row, var(--br-line)); }
-.row {
-  box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 88px 58px 52px;
-  align-items: center; gap: 12px; height: 36px; padding: 0 6px; margin: 0; border: 0; border-radius: 6px;
-  background: none; cursor: pointer; text-align: left; font: 500 12.5px/1 var(--font-sans); color: var(--text);
+.mrow { position: relative; display: flex; align-items: center; gap: 8px; border-radius: 7px; }
+.mrow:hover { background: var(--br-hover); }
+.mmain {
+  flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px;
+  padding: 9px 6px; border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left; font-family: var(--font-sans);
 }
-.row:hover { background: var(--br-hover); }
-.row[data-idea] { color: var(--text-muted); }
-.row[data-idea]:hover { color: var(--text); }
-.row:focus-visible, .close:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
-.rowName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rowValue { text-align: right; font-weight: 650; color: var(--text-bright); font-variant-numeric: tabular-nums; }
-.row[data-idea] .rowValue { color: var(--text); }
-.rowChange { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
-.rowChange[data-tone='gain'] { color: var(--br-up); }
-.rowChange[data-tone='loss'] { color: var(--br-down); }
+.mname { font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdate { grid-row: 1; grid-column: 2; font: 400 11.5px/1.3 var(--font-sans); color: var(--ink-faint); white-space: nowrap; }
+.mdesc { grid-column: 1 / -1; font: 400 12px/1.4 var(--font-sans); color: var(--text-muted); text-wrap: pretty; }
+.mactions, .mconfirm { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; }
+.mactions { opacity: 0; }
+.mrow:hover .mactions, .mrow:focus-within .mactions { opacity: 1; }
+@media (hover: none) { .mactions { opacity: 1; } }
+.mconfirm { gap: 10px; }
+.icon {
+  width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-faint); cursor: pointer;
+}
+.icon:hover { color: var(--text-bright); background: var(--br-soft); }
+.mdanger { border: 0; background: none; padding: 0; cursor: pointer; font: 600 12px/24px var(--font-sans); color: var(--br-down); }
+.mmain:focus-visible, .icon:focus-visible, .mdanger:focus-visible, .close:focus-visible {
+  outline: 2px solid var(--br-ring); outline-offset: 1px;
+}

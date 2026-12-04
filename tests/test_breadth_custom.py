@@ -247,22 +247,20 @@ def test_ask_answers_in_one_call(monkeypatch):
         main.app.dependency_overrides.pop(rm.require_paid, None)
 
 
-def test_starters_are_valid_and_answer_live_in_one_call(monkeypatch):
+def test_a_metric_is_edited_in_place_and_only_by_its_owner(monkeypatch):
     from fastapi.testclient import TestClient
     import api.main as main
     from api.routers import breadth_monitor as rm
-    assert len({s["id"] for s in bc.STARTERS}) == len(bc.STARTERS)
-    lv = _levels()
-    bc.record_frame("2026-12-04", _frame([101.0, 101.0, 100.0, 100.0], [101.0] * 4), lv, now=9_000)
-    main.app.dependency_overrides[rm.require_paid] = lambda: {"id": "member-3", "plan": "pro"}
+    m = bc.save_metric("member-4", "At HOD", AT_HIGH, "at the high of the day")
+    low = {"measure": "pct", "when": {"cmp": [{"field": "price"}, "<=", {"field": "day_low", "pct": 0.25}]}}
+    main.app.dependency_overrides[rm.require_paid] = lambda: {"id": "member-4", "plan": "pro"}
     try:
         c = TestClient(main.app)
-        st = c.get("/api/breadth-monitor/custom/starters").json()
-        assert st["date"] == "2026-12-04"
-        hod = next(s for s in st["starters"] if s["id"] == "hod")
-        assert hod["value"] == 2 and hod["points"] == [[9_000, 2]] and "today's high" in hod["readback"]
-        a = c.post("/api/breadth-monitor/custom/ask", json={"starter": "hod"}).json()
-        assert a["ok"] and a["source"] == "starter" and a["now"]["value"] == 2 and a["members"]["total"] == 2
-        assert not c.post("/api/breadth-monitor/custom/ask", json={"starter": "nope"}).json()["ok"]
+        out = c.put(f"/api/breadth-monitor/custom/{m['id']}", json={"name": "At LOD", "rule": low,
+                                                                   "text": "at the low of the day"}).json()
+        assert out["id"] == m["id"] and out["key"] == m["key"] and out["name"] == "At LOD" and out["measure"] == "pct"
+        assert c.put(f"/api/breadth-monitor/custom/{m['id']}", json={"name": "x", "rule": {"bad": 1}}).status_code == 400
+        assert c.put("/api/breadth-monitor/custom/0123456789ab", json={"name": "x", "rule": low}).status_code == 404
     finally:
         main.app.dependency_overrides.pop(rm.require_paid, None)
+    assert bc.update_metric("someone-else", m["id"], "x", low) is None

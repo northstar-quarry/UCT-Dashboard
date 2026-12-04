@@ -5,9 +5,8 @@
  *   the answer                         the count now, the change in the last 30 min, a line from 9:30 and the stocks
  *                                      behind it (biggest volume first; a ticker opens its chart). "Keep as card"
  *                                      saves it and charts it.
- *   Your metrics                       the member's metrics as mini charts (two across); a tile charts it
- *   Ideas                              live starters fill the rest of the panel; a tile previews it, "Keep as card"
- *                                      keeps it. Saved metrics take their places, so the panel is never empty.
+ *   Your metrics                       a plain list (owner 2026-12-04): the name, what it counts, when it was made;
+ *                                      on hover ✎ edit (same id, so its chart stays) and × delete. A row charts it.
  *
  * Changes read "in the last 30 min", never "since the open": at 9:30 nearly every stock is at its high of the day, so
  * an open-relative change is meaningless for the intraday metrics (owner 2026-12-04, the "−2,182").
@@ -19,12 +18,10 @@ import { chartsLinkPath } from '../../../lib/chartDeepLink'
 import { PopList } from './MetricMenu'
 import CardCapture from './CardCapture'
 import CustomMetricBuilder from './CustomMetricBuilder'
-import useCustomMetrics, { askBreadth, askStarter, useCustomPaths, useStarters } from './useCustomMetrics'
+import useCustomMetrics, { askBreadth } from './useCustomMetrics'
 import styles from './LabModule.module.css'
 import cardStyles from './TodayCards.module.css'
 
-/** Tiles in the panel: the member's metrics first, then starters up to this many. */
-export const LAB_TILES = 8
 const SHOW_TICKERS = 18
 const WINDOW_S = 30 * 60
 
@@ -75,19 +72,47 @@ function Spark({ points, height = 20, tone, label }) {
   )
 }
 
-/** One list row (owner 2026-12-04: rows, not cards): name · the line from 9:30 · value now · last 30 min. */
-function Tile({ name, measure, points, value, idea, onClick, label, testid }) {
-  const d = change30(points)
-  const now = value ?? (points?.length ? points[points.length - 1][1] : null)
+/** What a metric counts, briefly: its read-back without "Each minute, the number of". */
+export function describe(readback) {
+  return String(readback || '')
+    .replace(/^Each minute, the number of stocks where /, 'Stocks where ')
+    .replace(/^Each minute, the % of stocks where /, '% of stocks where ')
+    .replace(/, minus the number where /, ', minus those where ')
+    .replace(/\.$/, '')
+}
+const fmtCreated = at => {
+  const d = new Date(Number(at) * 1000)
+  return Number.isFinite(d.getTime())
+    ? `Created ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : null
+}
+
+/** One of the member's metrics: name, what it counts, when it was made; ✎ / × on hover; the row charts it. */
+function MetricRow({ m, onChart, onEdit, onDelete }) {
+  const [confirm, setConfirm] = useState(false)
   return (
-    <li>
-      <button type="button" className={styles.row} data-idea={idea || undefined} onClick={onClick} aria-label={label}
-              data-testid={testid} title={d != null ? `${fmtChange(d, measure)} in the last 30 min` : undefined}>
-        <span className={styles.rowName}>{name}</span>
-        <Spark points={points} height={18} tone={toneOf(d)} />
-        <b className={styles.rowValue}>{fmtValue(now, measure)}</b>
-        <span className={styles.rowChange} data-tone={toneOf(d)}>{d != null ? fmtChange(d, measure) : ''}</span>
+    <li className={styles.mrow} data-testid={`lab-mine-${m.id}`}>
+      <button type="button" className={styles.mmain} onClick={() => onChart?.(m.key)} aria-label={`${m.name}: chart it`}>
+        <span className={styles.mname}>{m.name}</span>
+        <span className={styles.mdesc}>{describe(m.readback)}</span>
+        <span className={styles.mdate}>{fmtCreated(m.created_at)}</span>
       </button>
+      {confirm ? (
+        <span className={styles.mconfirm}>
+          <button type="button" className={styles.mdanger} onClick={() => onDelete(m)}>Delete</button>
+          <button type="button" className={styles.link} onClick={() => setConfirm(false)}>Cancel</button>
+        </span>
+      ) : (
+        <span className={styles.mactions}>
+          <button type="button" className={styles.icon} aria-label={`Edit ${m.name}`} onClick={() => onEdit(m)}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          </button>
+          <button type="button" className={styles.icon} aria-label={`Delete ${m.name}`} onClick={() => setConfirm(true)}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+                 strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </span>
+      )}
     </li>
   )
 }
@@ -116,10 +141,9 @@ function LabMenu({ onNew, onCapture }) {
   )
 }
 
-export default function LabModule({ head, open, onChart, canAddChart = true, data }) {
-  const { metrics, create } = useCustomMetrics()
-  const live = !!data?.live
-  const starters = useStarters(live)
+export default function LabModule({ head, open, onChart, canAddChart = true }) {
+  const { metrics, create, remove } = useCustomMetrics()
+  const [editing, setEditing] = useState(null)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const [answer, setAnswer] = useState(null)
@@ -131,19 +155,6 @@ export default function LabModule({ head, open, onChart, canAddChart = true, dat
   const askId = useId()
   const errId = useId()
   const topRef = useRef(null)
-
-  const ids = useMemo(() => metrics.map(m => m.key), [metrics])
-  const feeds = useCustomPaths(ids, live)
-  const byKey = useMemo(() => {
-    const out = {}
-    for (const f of feeds) if (f?.ok && f.key) out[f.key] = f
-    return out
-  }, [feeds])
-  // starters the member has not already kept (same rule), filling what their own metrics leave of LAB_TILES
-  const ideas = useMemo(() => {
-    const mine = new Set(metrics.map(m => JSON.stringify(m.rule)))
-    return starters.filter(s => !mine.has(JSON.stringify(s.rule))).slice(0, Math.max(2, LAB_TILES - metrics.length))
-  }, [starters, metrics])
 
   const run = useCallback(async (call, text) => {
     if (busy) return
@@ -166,7 +177,6 @@ export default function LabModule({ head, open, onChart, canAddChart = true, dat
     const text = q.trim()
     if (text) run(() => askBreadth(text), text)
   }, [q, run])
-  const preview = useCallback(s => run(() => askStarter(s.id), s.name), [run])
 
   const keep = useCallback(async () => {
     if (!answer || busy) return
@@ -263,32 +273,11 @@ export default function LabModule({ head, open, onChart, canAddChart = true, dat
 
           {metrics.length > 0 && (
             <section className={styles.section} aria-label="Your metrics">
-              <div className={styles.sectionHead}>
-                <span>Your metrics</span>
-                <span className={styles.colHead} aria-hidden="true">Last 30 min</span>
-              </div>
+              <div className={styles.sectionHead}><span>Your metrics</span></div>
               <ul className={styles.rows}>
-                {metrics.map(m => {
-                  const pts = byKey[m.key]?.path?.[m.key] ?? []
-                  return (
-                    <Tile key={m.id} name={m.name} measure={m.measure} points={pts} onClick={() => onChart?.(m.key)}
-                          label={`${m.name}: chart it`} testid={`lab-mine-${m.id}`} />
-                  )
-                })}
-              </ul>
-            </section>
-          )}
-
-          {ideas.length > 0 && (
-            <section className={styles.section} aria-label="Ideas">
-              <div className={styles.sectionHead}>
-                <span>{metrics.length ? 'More ideas, live now' : 'Start from one, live now'}</span>
-                {!metrics.length && <span className={styles.colHead} aria-hidden="true">Last 30 min</span>}
-              </div>
-              <ul className={styles.rows}>
-                {ideas.map(s => (
-                  <Tile key={s.id} name={s.name} measure={s.measure} points={s.points} value={s.value} idea
-                        onClick={() => preview(s)} label={`${s.name}: preview`} testid={`lab-idea-${s.id}`} />
+                {metrics.map(m => (
+                  <MetricRow key={m.id} m={m} onChart={onChart} onEdit={setEditing}
+                             onDelete={x => remove(x.id).catch(e => setErr(e.message))} />
                 ))}
               </ul>
             </section>
@@ -298,6 +287,9 @@ export default function LabModule({ head, open, onChart, canAddChart = true, dat
       {building && (
         <CustomMetricBuilder onClose={() => setBuilding(false)}
                              onCreated={key => { setBuilding(false); if (canAddChart) onChart?.(key) }} />
+      )}
+      {editing && (
+        <CustomMetricBuilder editing={editing} onClose={() => setEditing(null)} onCreated={() => setEditing(null)} />
       )}
     </div>
   )
