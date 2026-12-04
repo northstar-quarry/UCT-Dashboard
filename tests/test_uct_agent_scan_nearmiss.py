@@ -145,8 +145,12 @@ def test_F16_says_the_owners_sentence(snap, armed):
 
 
 def test_a_screen_with_no_conditions_has_no_near_misses_and_says_why(snap, armed):
-    out = _read({"spec": {"filters": [{"key": "universe", "op": "in", "value": "uct"}]}})
+    turn = "no-cond"
+    out = gw.read(KIND, {"spec": {"filters": [{"key": "universe", "op": "in", "value": "uct"}]}}, user_id=7,
+                  turn_id=turn, purpose="answer")
     assert out["status"] == "refused" and "no conditions" in out["notes"][0]
+    # refused before admission: the turn's one scan is still there
+    assert gw.read(KIND, {"spec": SPEC}, user_id=7, turn_id=turn, purpose="answer")["status"] == "ok"
 
 
 # ── one miss, grouped and ranked inside its condition ───────────────────────────────────────────────
@@ -199,6 +203,40 @@ def test_a_field_against_a_field_is_normalised_by_the_rows_own_other_value(snap,
     assert r["shortfall_rel"] == pytest.approx(0.5)
 
 
+def test_field_vs_field_ranks_by_share_not_raw_and_a_zero_other_value_falls_back_to_raw(snap, armed):
+    cmp_ = {"filters": [{"key": "chg_pct_1m", "op": "gt_col", "other": "chg_pct_1w"}]}
+    # ZQAN: 8.5 vs 10, short 1.5 = 15% of its own 1W; ZQAF: 1 vs 2, short 1 = 50%. Share order != raw order.
+    snap.upsert_rows([dict(_ROW, ticker="ZQAN", chg_pct_1w=10.0, chg_pct_1m=8.5)])
+    g = _group(_read({"spec": cmp_}), "chg_pct_1m")
+    assert g["basis"] == "share_of_threshold" and _syms(g) == ["ZQAN", "ZQAF"]
+    # a row whose other value is 0 has no share: the whole group is ranked by the raw shortfall instead
+    snap.upsert_rows([dict(_ROW, ticker="ZQAM", chg_pct_1w=0.0, chg_pct_1m=-1.2)])
+    g = _group(_read({"spec": cmp_}), "chg_pct_1m")
+    assert g["basis"] == "raw" and _syms(g) == ["ZQAF", "ZQAM", "ZQAN"]       # 1, 1.2, 1.5
+
+
+def test_between_is_normalised_by_the_bound_the_value_is_outside_of(snap, armed):
+    g = _group(_read({"spec": {"filters": [{"key": "price", "op": "between", "min": 10, "max": 60}]}, "show": 25}), "price")
+    rel = {r["symbol"]: r["shortfall_rel"] for r in g["rows"]}
+    assert rel["ZQAI"] == pytest.approx(0.1) and rel["ZQAG"] == pytest.approx(1.0)      # 1 under 10; 60 over 60
+
+
+def test_a_condition_the_engine_adds_no_clause_for_is_never_missed(snap, armed):
+    out = _read({"spec": {"filters": [ADR, {"key": "sector", "op": "in", "values": []}]}})
+    assert [g["key"] for g in out["data"]["groups"]] == ["adr_pct"]
+
+
+def test_an_earnings_exclusion_keeps_no_known_date_as_screen_run_does(snap, armed, monkeypatch):
+    snap.upsert_rows([dict(_ROW, ticker="ZQAO", days_to_earnings=None, adr_pct=6.0)])
+    spec = {"filters": [{"key": "days_to_earnings", "op": "gt", "min": 5}, ADR]}
+    monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "1")
+    on = _read({"spec": spec})["data"]
+    assert all("ZQAO" not in _syms(g) for g in on["groups"])                  # kept: passes, not a near miss
+    monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "0")
+    off = _group(_read({"spec": spec}), "days_to_earnings")
+    assert "ZQAO" in _syms(off)                                               # dropped by the run: a miss here
+
+
 def test_a_list_condition_has_no_distance_and_is_listed_by_ticker(snap, armed):
     out = _read({"spec": {"filters": [{"key": "sector", "op": "in", "values": ["Technology"]}]}})
     g = _group(out, "sector")
@@ -222,6 +260,12 @@ def test_up_to_two_misses_lists_the_two_miss_rows_by_count_then_ticker(snap, arm
     assert m["missed"] == 2 and [c["key"] for c in m["conditions"]] == ["adr_pct", "price"]
     assert m["conditions"][0]["shortfall"] == pytest.approx(1.8) and m["conditions"][1]["shortfall"] == pytest.approx(1.5)
     assert _syms(_group(out, "adr_pct")) == ["ZQAG", "ZQAH", "ZQAC"]    # the one-miss groups are unchanged
+
+def test_up_to_three_misses_lists_fewest_misses_first(snap, armed):
+    snap.upsert_rows([dict(_ROW, ticker="ZQAP", adr_pct=3.0, price=8.0, chg_pct_1d=-1.0)])     # misses all three
+    spec = {"filters": [ADR, PRICE, {"key": "chg_pct_1d", "op": "gt", "min": 0}]}
+    d = _read({"spec": spec, "max_missed": 3})["data"]
+    assert [(m["symbol"], m["missed"]) for m in d["multi"]] == [("ZQAB", 2), ("ZQAP", 3)]
 
 
 # ── scope, gates, groups, rank ───────────────────────────────────────────────────────────────────────
