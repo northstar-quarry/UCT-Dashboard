@@ -6,7 +6,10 @@
 //   S2 CONTROL hot + NOT small: waits for input quiet, as before
 //   S3 CONTROL small + NOT hot: waits for input quiet, as before
 //   S4 a small catch-up replaces a rate-limited re-render already waiting out its gap
-//   S5 smallCatchUp: same history, same first row, older rows unmoved, at most SMALL_CATCHUP_ROWS added
+//   S5 smallCatchUp: same history, same first row, older rows unmoved, at most SMALL_CATCHUP_ROWS added; the SAME bars
+//      array (only a status field moved) is not one (review of #3843)
+//   S6 (review of #3843) with a transition to render it (`idleNotify`), the small catch-up is that transition, started at
+//      once: never a synchronous notify (a minute's close is a small change for every hot layer at once)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createBoardVisibility, forwardWhileCurrent, hiddenFeedStats, noteBoardInput, HIDDEN_QUIET_MS, HIDDEN_FEED_HOT_GAP_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
 import { smallCatchUp, SMALL_CATCHUP_ROWS } from '../../data/barStore/useBarSnapshot'
@@ -85,6 +88,21 @@ describe('a hot hidden layer\'s small catch-up', () => {
   })
 })
 
+describe('a small catch-up is interruptible', () => {
+  it('S6 with idleNotify: the transition, at once, never a synchronous notify', async () => {
+    const v = hiddenCurrent(true)
+    const notify = vi.fn()
+    const idle = vi.fn()
+    const f = forwardWhileCurrent(v, notify, undefined, { smallFromShown: () => true, idleNotify: idle })
+    noteBoardInput()
+    f.cb()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(idle, 'the transition, in its own task, without waiting for input quiet').toHaveBeenCalledTimes(1)
+    expect(notify, 'never the synchronous render').toHaveBeenCalledTimes(0)
+    f.stop()
+  })
+})
+
 describe('smallCatchUp', () => {
   const rows = (n, t0 = 1000) => Array.from({ length: n }, (_, i) => ({ t: t0 + i * 300, o: 1, h: 2, l: 0, c: 1, v: 10 }))
   const snap = (bars, extra = {}) => ({ bars, historyRev: 5, cacheKey: 'k', adjBasis: 'a', ...extra })
@@ -103,6 +121,7 @@ describe('smallCatchUp', () => {
     const moved = rows(101); moved[98] = { ...moved[98], t: moved[98].t + 1 }
     expect(smallCatchUp(a, snap(moved))).toBe(false)                                      // an older row moved
     expect(smallCatchUp(a, a)).toBe(false)                                                // nothing changed
+    expect(smallCatchUp(a, { ...a, tailStatus: 'x' })).toBe(false)                         // the same bars array: no rows moved
     expect(smallCatchUp(null, a)).toBe(false)
   })
 })

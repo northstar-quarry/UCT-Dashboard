@@ -46,7 +46,8 @@ export function smallCatchUp(shown, next) {
   if (!shown || !next || shown === next) return false
   const a = shown.bars
   const b = next.bars
-  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || !b.length) return false
+  // (review of #3843) the SAME bars array is no catch-up of rows (a status, tail or grid field moved): the normal path
+  if (a === b || !Array.isArray(a) || !Array.isArray(b) || !a.length || !b.length) return false
   if (shown.historyRev !== next.historyRev || shown.cacheKey !== next.cacheKey || shown.adjBasis !== next.adjBasis) return false
   const added = b.length - a.length
   if (added < 0 || added > SMALL_CATCHUP_ROWS) return false

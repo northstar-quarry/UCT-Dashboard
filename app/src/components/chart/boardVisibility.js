@@ -281,9 +281,12 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // (2026-11-29) ...and never in front of a press (whenInputQuiet)
     if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
+      // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
+      // change (a bar closing at the minute is one for each of them at once), and a plain notify() rendered each in the
+      // sync lane, ahead of any key queued behind it. It is the rate-limited path's own transition (`runIdle`: pending
+      // until it commits), started at once instead of after input quiet and the gap.
       slow = false
-      const runSmall = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.small += 1; if (vis.state !== 'disposed') notify() }
-      const t = setTimeout(runSmall, 0)
+      const t = setTimeout(() => { _hiddenFeed.small += 1; runIdle() }, 0)
       taskCancel = () => clearTimeout(t)
     } else {
       // ⭐⭐ (2026-12-02, the owner's board at rest: idle 1% of the time, long frames 761 ms of every second, 150 hidden

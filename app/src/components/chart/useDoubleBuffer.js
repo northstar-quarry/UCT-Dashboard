@@ -26,6 +26,7 @@
 // ⛔ A WIDGET THE BOARD CANNOT GIVE A SHADOW (MAX_SHADOWS taken), a host with no group scope, the <Activity> keep-alive
 // (its handle is no layer), the store off, the touch tier: never double-buffered (`eligible` false), one pane as before.
 
+import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createBoardVisibility, hasPendingCurrent, whenInputQuiet } from './boardVisibility'
 import { getBarStore } from '../../data/barStore/index'
@@ -968,7 +969,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // pointerdown held every paint until it finished (Event Timing counts the press). Its own task, right after: the draw is
     // done well before the release (a click that came first finds the intent spent: the run re-plans as the front stands).
     clearTimeout(tfPrepTimerRef.current)
-    tfPrepTimerRef.current = setTimeout(() => { tfPrepTimerRef.current = 0; tfIntentRunRef.current?.() }, 0)
+    // (review of #3842) the urgent re-target rendered in that task (flushSync), never left at a timer's default priority
+    tfPrepTimerRef.current = setTimeout(() => { tfPrepTimerRef.current = 0; flushSync(() => { tfIntentRunRef.current?.() }) }, 0)
   })
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
     [eligible, buf, nonces, handles, reporters, viewChanged, focusFront, prepareTf])
