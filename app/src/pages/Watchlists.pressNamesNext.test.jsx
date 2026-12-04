@@ -8,8 +8,10 @@
  *      other symbol): a stale name took the hidden layer to an old row in a click's own frame
  *   P4 ...not while the charts still show the centre (the press's click has not landed): only a change of symbol withdraws
  *   P5 ...and never a name someone else published since (a typed search renamed the centre)
+ *   P6 the press names its row in a task of its own, never inside the pointerdown (Event Timing counts the press); a
+ *      press whose click already switched the charts before that task names nothing
  * Mutation proof: the row's onPointerDown removed -> P1 red; its button/pointerType guard removed -> P2 red; the withdrawal
- * effect removed -> P3 red; its still-standing check removed -> P5 red.
+ * effect removed -> P3 red; its still-standing check removed -> P5 red; the naming back in the press's task -> P1 red; its centre re-check removed -> P6b red.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -140,10 +142,12 @@ describe('a press on a watchlist row', () => {
   it('P3 the name is withdrawn once the charts leave the centre it was named from', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(5) })
     await act(async () => { view.store.set('D3') })     // the click flipped to it
     expect(hoisted.named).toEqual([['D0', 'D3'], ['D0', null]])
     hoisted.named.length = 0
     await act(async () => { pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(5) })
     await act(async () => { view.store.set('D8') })     // the charts went elsewhere (an arrow, another list)
     expect(hoisted.named).toEqual([['D3', 'D5'], ['D3', null]])
   })
@@ -159,6 +163,7 @@ describe('a press on a watchlist row', () => {
   it('P5 never a name someone else published since', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(5) })
     hoisted.typed.set('D0', 'ZZZ')                      // a typed search named the centre's next since
     await act(async () => { view.store.set('D3') })
     expect(hoisted.named).toEqual([['D0', 'D3']])
@@ -168,7 +173,17 @@ describe('a press on a watchlist row', () => {
   it('P1 a left mouse press on another row names it the next symbol of the symbol the charts show', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    // P6: never inside the press's own task (Event Timing counts the press): in a task of its own
+    expect(hoisted.named, 'not in the pointerdown task').toEqual([])
+    await act(async () => { await sleep(5) })
     expect(hoisted.named).toEqual([['D0', 'D3']])
+  })
+
+  it('P6b a press whose click switched the charts before its task names nothing', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }); view.store.set('D3') })
+    await act(async () => { await sleep(5) })
+    expect(hoisted.named).toEqual([])
   })
 
   it('P2 a press on the shown row, a touch press and a right press name nothing', async () => {
