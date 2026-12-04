@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement } from 'react'
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
 import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
@@ -49,7 +49,7 @@ import { noteChartFault } from './chartFaults'
 import { useWorkspace } from './WorkspaceContext'
 import usePlacedTheme, { PlacedThemeContext } from '../../hooks/usePlacedTheme'
 import {
-  resolveActiveTab, orderedWidgetTabList, moveWidgetTab,
+  resolveActiveTab, resolveWidgetTab, orderedWidgetTabList, moveWidgetTab,
   addWidgetTab, closeWidgetTab, setActiveWidgetTab, renameWidgetTab,
   patchActiveTabColor, patchActiveTabOpts,
 } from './widgetTabs'
@@ -58,6 +58,10 @@ import { menuVarsForCanvas, luminance, parseColor } from '../../utils/dividerCol
 import styles from './ChartsWorkspace.module.css'
 
 const TYPE_LABEL = labelMap('header')
+/** (keep-alive of visited tabs) how many tabs of one slot stay mounted, hidden */
+export const TAB_KEEP_MAX = 4
+/** a hidden kept tab's header slots: none (only the shown tab portals into the header row) */
+const PARKED_HEADER_SLOTS = Object.freeze({ row: null, rowAlways: null, rowIsSub: false, controls: null, claim: null, setScale: null })
 
 // THE /charts host binding: registry id → { component, props }. The metadata
 // registry (src/widgets/registry.js) deliberately carries no component refs, so
@@ -238,6 +242,17 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
   // currently showing. A tab-less slot resolves to the base widget unchanged.
   const active = resolveActiveTab(widget)
   const tabList = orderedWidgetTabList(widget)   // strip order (owner 11-14); each tab carries its storage index
+  // ⚡ (2026-12-04, the owner's board: a widget tab click 64-112 ms, 21-78 ms of it mounting the tab's whole widget again)
+  // A VISITED TAB STAYS MOUNTED, HIDDEN, IN AN <Activity> (the board keep-alive's idiom, ChartsWorkspace): its state and
+  // DOM are kept and every effect of it is disconnected while hidden (no feed, poll or listener runs, and nothing it
+  // could write reaches the active tab's settings), so going back reconnects it instead of building it again. Chart tabs
+  // are not kept (a hidden chart's effects would tear its chart down anyway; they keep their own machinery). At most
+  // TAB_KEEP_MAX tabs per slot; a closed tab goes.
+  const [keptTabs, setKeptTabs] = useState(() => (active.type === 'chart' ? [] : [active.tabId]))
+  const liveTabIds = tabList.map((t) => t.id)
+  if (active.type !== 'chart' && !keptTabs.includes(active.tabId)) {
+    setKeptTabs((k) => [...k.filter((id) => id !== active.tabId && liveTabIds.includes(id)), active.tabId].slice(-TAB_KEEP_MAX))
+  }
   // Per-tab group id so two "not linked" tabs in one slot don't collide.
   const groupId = active.isMain ? widget.id : `${widget.id}:${active.tabId}`
 
@@ -530,18 +545,43 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
     <div className={styles.widgetBody} ref={bodyRef}>
       {mounted
         ? (
-          <UctHeaderSlotContext.Provider value={headerSlots}>
-            <WidgetLookContext.Provider value={lookCtx}>
-            <WidgetBody
-              groupId={groupId}
-              type={active.type}
-              color={active.color}
-              opts={active.opts}
-              onOptsChange={stableOptsChange}
-              slotReady={onPanelReady ? slotReady : null}
-            />
-            </WidgetLookContext.Provider>
-          </UctHeaderSlotContext.Provider>
+          <>
+            {active.type === 'chart' && (
+              <UctHeaderSlotContext.Provider value={headerSlots}>
+                <WidgetLookContext.Provider value={lookCtx}>
+                <WidgetBody
+                  groupId={groupId}
+                  type={active.type}
+                  color={active.color}
+                  opts={active.opts}
+                  onOptsChange={stableOptsChange}
+                  slotReady={onPanelReady ? slotReady : null}
+                />
+                </WidgetLookContext.Provider>
+              </UctHeaderSlotContext.Provider>
+            )}
+            {keptTabs.map((id) => {
+              const t = id === active.tabId ? active : resolveWidgetTab(widget, id)
+              if (!t || t.type === 'chart') return null
+              const shown = id === active.tabId
+              return (
+                <Activity key={id} mode={shown ? 'visible' : 'hidden'}>
+                  <UctHeaderSlotContext.Provider value={shown ? headerSlots : PARKED_HEADER_SLOTS}>
+                    <WidgetLookContext.Provider value={shown ? lookCtx : null}>
+                    <WidgetBody
+                      groupId={t.isMain ? widget.id : `${widget.id}:${t.tabId}`}
+                      type={t.type}
+                      color={t.color}
+                      opts={t.opts}
+                      onOptsChange={stableOptsChange}
+                      slotReady={onPanelReady ? slotReady : null}
+                    />
+                    </WidgetLookContext.Provider>
+                  </UctHeaderSlotContext.Provider>
+                </Activity>
+              )
+            })}
+          </>
         )
         // Header/chrome above still renders — RGL's geometry and the layout the
         // member sees never jump — only the widget's own data-fetching body waits.
@@ -568,7 +608,10 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
             and took the whole board. This panel-level boundary catches it for THIS
             panel only. A body throw is still caught first by WidgetBody's inner
             boundary, so it keeps the real header; only a header throw lands here. */}
-        <ErrorBoundary key={groupId} fallback={<WidgetErrorFallback type={active.type} onRemove={onRemove} withHeader />}>
+        {/* ⚡ (2026-12-04) keyed on the SLOT, reset by the tab: `key={groupId}` remounted the whole panel (header and every
+            body) on every tab switch, 21-78 ms of a tab click on the owner's board, and no kept tab could survive it. A tab
+            switch still clears a tripped header boundary (`resetKey`: ErrorBoundary tries again when it changes). */}
+        <ErrorBoundary key={widget.id} resetKey={groupId} fallback={<WidgetErrorFallback type={active.type} onRemove={onRemove} withHeader />}>
           {merged && !uct
             ? <>{mergedTabs}{body}</>
             : integrated
