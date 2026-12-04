@@ -211,3 +211,32 @@ describe('symbolsSetAside: a symbol the plan writes, named by chart, is set asid
     for (const t of ["not AMD's chart", 'except AMD charts please', 'every chart except AMD chart', 'all but ZQD panels', 'not the AMD one']) expect(aside(t), t).toEqual([])
   })
 })
+
+// #3802 AUDIT-2 NO-GO on df4882a357: the WHOLE "a chart named by its symbol" class, GENERATED — any determiner (or none) × the symbol
+// before the chart noun ("ZQF chart", "ZQF's chart") or after it ("chart for / of / with ZQF") × every chart noun × two cues. A symbol
+// the PLAN writes is set aside (the gate drops it, no question); the same words on a plan that does NOT write it set nothing aside and
+// ask nothing (E9-style).
+const DETS = ['', 'the', 'a', 'an', 'my', 'your', 'our', 'this', 'that', 'these', 'those']
+const NOUNS = ['chart', 'one', 'panel', 'graph', 'charts']
+const FORMS = [(n) => `ZQF ${n}`, (n) => `ZQF's ${n}`, (n) => `ZQF’s ${n}`, (n) => `${n} for ZQF`, (n) => `${n} of ZQF`, (n) => `${n} with ZQF`]
+const CUES = ['except', 'but not']
+const NAMED = DETS.flatMap(d => FORMS.flatMap(f => NOUNS.flatMap(n => CUES.map(c => `chart ZQD and ZQF ${c} ${d ? `${d} ` : ''}${f(n)}`))))
+describe('symbolsSetAside: the chart-named class, generated (determiner × form × noun × cue)', () => {
+  it(`${NAMED.length} phrasings on a plan that writes ZQF: ZQF is set aside and the gate drops it, no question`, () => {
+    const bad = NAMED.filter(t => {
+      const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t])
+      return !symbolsSetAside(t, ['ZQD', 'ZQF']).has('ZQF') || sx.unread.length || sx.dropped.join() !== 'ZQF'
+    })
+    expect(bad).toEqual([])
+  })
+  it(`the same ${NAMED.length} phrasings on a plan that does NOT write ZQF: nothing set aside, no question`, () => {
+    const bad = NAMED.filter(t => {
+      const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t])
+      return symbolsSetAside(t, ['ZQD', 'ZQG']).has('ZQF') || sx.unread.length || sx.dropped.length
+    })
+    expect(bad).toEqual([])
+  })
+  it('without a plan (E9) the class sets nothing aside', () => {
+    expect(NAMED.filter(t => aside(t).includes('ZQF'))).toEqual([])
+  })
+})

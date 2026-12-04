@@ -69,6 +69,12 @@ const CASES = [
   { k: 'N1', say: 'chart ZQD and ZQF but not the ZQF chart', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
   { k: 'N2', say: 'chart ZQD and A but not the A chart', plan: ['ZQD', 'A'], charted: ['ZQD'], out: ['A'], line: 'Left out A, as you asked.' },
   { k: 'N3', say: 'chart ZQD and ZQF except ZQF charts', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  // AUDIT-2 NO-GO on df4882a357: rows of the generated class (any determiner; the chart noun before or after the symbol)
+  { k: 'N5', say: 'chart ZQD and ZQF except my ZQF chart', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'N6', say: 'chart ZQD and ZQF but not that ZQF chart', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'N7', say: 'chart ZQD and ZQF except this ZQF one', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'N8', say: 'chart ZQD and ZQF except the chart for ZQF', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'N9', say: 'chart ZQD and ZQG except your ZQF panels', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
 ]
 const chartRef = (b, s) => b.context.charts.find(c => c.label === `Chart (${s})`).ref
 
