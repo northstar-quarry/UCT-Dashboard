@@ -1,0 +1,397 @@
+"""Multi-dataset research (JAN1 milestone 12-14): a study whose CONDITION comes from one dataset and whose OUTCOME or
+FILTER comes from another, with its alignment rules stated in the member's answer.
+
+What the engine already joined before this suite (no new code needed, pinned here so it stays expressible):
+  * price x breadth on the NYSE session calendar: `find` over inputs from two datasets ("SPY fell 2% while net new
+    highs were positive"), `forward` / `values_at` / `backward` of one dataset at another's events.
+What this suite adds:
+  * period_events: company results (fundamentals.quarterly, SEC fields) -> dated EVENTS, placed in time by the day the
+    filing became public (`filed`, or period_change's `known_on`), NEVER the period end; the event session is the first
+    NYSE session STRICTLY AFTER that day (a filing may land after the close). `turned` = the condition holds now and did
+    not in the company's previous period; its as-of is the LATER of the two periods' filing days (a restated prior
+    period is only known when the restatement is filed). Statements (no filing date) are refused, never dated by period end.
+  * period_change.known_on: the day every figure a row's change uses was public (max of the row's and its prior's filed).
+  * stats.split: an outcome table split by a condition over another column (e.g. a regime read from another dataset at
+    each event), each group summarised, unknown counted.
+  * present.research()["alignment"]: the alignment rules, in UCT's fixed words, whenever a plan reads two or more datasets.
+
+Every fixture is INVENTED (ticker AAA, synthetic closes, made-up growth figures). No real market value appears here.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+
+import pytest
+
+from api.services.market_intel import price_reads
+from api.services.uct_agent.marketdata import gateway as gw
+from api.services.uct_agent.study import exec as X
+from api.services.uct_agent.study import guide
+from api.services.uct_agent.study import kinds as skinds
+from api.services.uct_agent.study import ops as O
+from api.services.uct_agent.study import plan as P
+from api.services.uct_agent.study import present
+from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.ops import Table
+from api.services.uct_agent.study.store import STORE
+
+from tests.test_uct_agent_study_series import (BREADTH, SPY_CLOSE, SPY_DAY, _breadth_rows, _cal, _spy_bars,  # noqa: F401
+                                               world)
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
+NOW = datetime(2026, 11, 25, 18, 0, tzinfo=T.ET)       # Wednesday after the close: the latest session is 2026-11-25
+SYM = "AAA"
+FIELD = "sec.eps_growth_yoy_q"
+SEC_SRC = ("sec_edgar", "fundamentals")
+
+#: invented quarterly EPS growth (percent), with the day each figure's filing became public
+#: (period end, filed, value). 2025-03-31 is RESTATED by a later filing (2025-08-20).
+PERIODS = [
+    ("2024-03-31", "2024-05-01", -2.0),    # holds, but no previous period: no_prior, never an event
+    ("2024-06-30", "2024-08-02", 5.0),
+    ("2024-09-30", "2024-11-01", -3.0),    # TURNED: filed Fri 2024-11-01 -> event Mon 2024-11-04 (strictly after)
+    ("2024-12-31", "2025-02-14", -4.0),    # still negative: not turned
+    ("2025-03-31", "2025-05-02", 2.0),
+    ("2025-06-30", "2025-08-01", -1.0),    # TURNED, but the prior was restated on 2025-08-20 -> event 2025-08-21
+    ("2025-09-30", "2025-10-31", -2.0),
+    ("2025-12-31", "2026-02-13", None),    # no value: unknown, counted
+    ("2026-03-31", "2026-05-01", 1.0),
+    ("2026-06-30", "2026-11-25", -5.0),    # TURNED, filed on the latest session: its event session is not yet held
+]
+RESTATE = ("2025-03-31", "2025-08-20", 2.5)
+EVENTS = ["2024-11-04", "2025-08-21"]
+
+
+def _ts(day: str) -> float:
+    return datetime.fromisoformat(day + "T12:00:00").replace(tzinfo=timezone.utc).timestamp()
+
+
+def sec_answer() -> dict:
+    pts = [[_ts(f), v, pe, "derived"] for pe, f, v in PERIODS]
+    pts.append([_ts(RESTATE[1]), RESTATE[2], RESTATE[0], "derived"])
+    return {"symbol": SYM, "metrics": {"eps_growth_yoy_q": pts}, "missing": [], "withheld_split_sensitive": False}
+
+
+@pytest.fixture()
+def fworld(world, monkeypatch):
+    """The series suite's world (synthetic SPY walk + US breadth), plus AAA's invented SEC figures and AAA closes."""
+    from api.services.uct_agent.study import periods as PR
+    monkeypatch.setenv(gw.KINDS_ENV, f"bars.daily,fundamentals,{skinds.RUN_KIND}")
+    monkeypatch.setenv(PR.PIT_ENABLED_ENV, "1")
+    monkeypatch.setattr(T, "now_et", lambda: NOW)
+    ans = sec_answer()
+    monkeypatch.setattr(PR, "held_sec", lambda sym, series: (ans, "held") if sym == SYM else (None, "no_data"))
+    monkeypatch.setattr(price_reads, "_load_bars",
+                        lambda sym, max_bars=None: _spy_bars() if sym in ("SPY", SYM) else [])
+    gw._reset_for_test(None)
+    yield world
+
+
+def _run(plan, turn="t-multi"):
+    norm, why = P.validate(plan)
+    assert why is None, why
+    res = X.run(norm, user_id=7, turn_id=turn)
+    return norm, res
+
+
+def _rec(res, nid):
+    return next(n for n in res["nodes"] if n["id"] == nid)
+
+
+def _closes() -> dict:
+    return {b["t"]: b["c"] for b in _spy_bars()}
+
+
+AAA_CLOSE = {"ds": "price.daily", "key": {"symbol": SYM}, "field": "close"}
+TURNED_NEG = {"s": FIELD, "op": "lt", "v": 0}
+
+E_FUND = {"v": 1, "nodes": [
+    {"id": "n1", "op": "read_periods", "args": {"ds": "fundamentals.quarterly", "symbols": [SYM], "fields": [FIELD], "last": 24}},
+    {"id": "n2", "op": "period_events", "in": {"t": "$n1"}, "args": {"when": TURNED_NEG, "turned": True}},
+    {"id": "n3", "op": "forward", "in": {"s": AAA_CLOSE, "at": "$n2"},
+     "args": {"horizons": [{"sessions": 60}], "kind": "return", "entry": "event_close"}},
+    {"id": "n4", "op": "stats", "in": {"t": "$n3"}, "args": {"of": "close.60s"}}],
+    "show": {"tables": ["$n2", "$n3", "$n4"], "summary": "stats.v1"}}
+
+
+# ── fundamentals -> price: "when AAA's EPS growth turned negative, what did the stock do over 60 sessions" ─────
+
+def test_fundamental_events_are_dated_by_the_filing_never_the_period_end(fworld):
+    _norm, res = _run(E_FUND)
+    assert all(n["status"] == "ok" for n in res["nodes"]), [(n["id"], n.get("code"), n.get("detail")) for n in res["nodes"]]
+    ev = res["tables"]["n2"]
+    assert ev.type == "events"
+    assert [r["date"] for r in ev.rows] == EVENTS
+    assert [r["period_end"] for r in ev.rows] == ["2024-09-30", "2025-06-30"]
+    # the as-of is the later filing day of the period and the previous period it is compared with
+    assert [r["known_on"] for r in ev.rows] == ["2024-11-01", "2025-08-20"]
+    assert all(r["date"] > r["known_on"] > r["period_end"] for r in ev.rows)
+    c = _rec(res, "n2")["counts"]
+    assert c["events"] == 2 and c["unknown"] == 1 and c["no_prior"] == 1 and c["too_recent"] == 1
+    assert c.get("outside_dates", 0) == 0
+
+
+def test_forward_returns_after_fundamental_events_match_an_independent_computation(fworld):
+    _norm, res = _run(E_FUND)
+    cal = [b["t"] for b in _spy_bars()]
+    close = _closes()
+    fwd = res["tables"]["n3"]
+    for r, e in zip(fwd.rows, EVENTS):
+        assert r["date"] == e and r["entry"] == e
+        ex = cal[cal.index(e) + 60]
+        assert r["close.60s"] == pytest.approx((close[ex] / close[e] - 1.0) * 100.0, abs=1e-9)
+    assert res["tables"]["n4"].rows[0]["n"] == 2
+
+
+def test_a_multi_dataset_answer_states_its_alignment_rules(fworld):
+    norm, res = _run(E_FUND)
+    ans = present.for_member(res, norm, res["tables"])["answer"]
+    al = ans["research"]["alignment"]
+    joined = " ".join(al)
+    assert "SEC filing became public" in joined and "never by the period end" in joined
+    assert "first session after" in joined
+    assert "restated" in joined
+    assert "NYSE trading calendar" in joined
+
+
+def test_a_single_dataset_answer_states_no_alignment_rules(fworld):
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -5}, "episodes": "all"}},
+        {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"}, "args": {"horizons": [{"sessions": 20}]}}],
+        "show": {"tables": ["$n2"], "summary": "tables.v1"}}
+    norm, res = _run(plan)
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert not rs.get("alignment")
+
+
+def test_price_and_breadth_condition_states_session_alignment(fworld):
+    """'Days the S&P 500 fell 2% while net new highs were positive: what happened next' (price x breadth find)."""
+    nh = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "net_new_high_low"}
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": SPY_DAY, "b": nh},
+         "args": {"cond": {"all": [{"s": "x", "op": "lte", "v": -2}, {"s": "b", "op": "gt", "v": 0}]}, "episodes": "all"}},
+        {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"}, "args": {"horizons": [{"sessions": 20}]}}],
+        "show": {"tables": ["$n2"], "summary": "tables.v1"}}
+    norm, res = _run(plan)
+    assert _rec(res, "n1")["status"] == "ok"
+    al = " ".join(present.for_member(res, norm, res["tables"])["answer"]["research"]["alignment"])
+    assert "NYSE trading calendar" in al and "never filled" in al
+    assert "SEC filing" not in al                       # only the rules that apply
+
+
+def test_a_date_bound_drops_and_counts_a_fundamental_event_filed_after_it(fworld):
+    """Period 2024-09-30 ends inside "to 2024-10", but its filing (and so its event) is in November: not reported."""
+    plan = {**E_FUND, "dates": {"to": "2024-10"},
+            "nodes": E_FUND["nodes"][:2], "show": {"tables": ["$n2"], "summary": "tables.v1"}}
+    _norm, res = _run(plan)
+    rec = _rec(res, "n2")
+    assert rec["status"] == "ok", rec
+    assert res["tables"]["n2"].rows == []
+    assert rec["counts"]["outside_dates"] == 1
+
+
+# ── period_events: the op itself, over hand-built tables ────────────────────────────────────────────────────────
+
+def _ptable(rows, *, filed=True, known=False):
+    cols = [{"key": "symbol", "type": "text"}, {"key": "period_end", "type": "date", "source": SEC_SRC}]
+    if filed:
+        cols.append({"key": "filed", "type": "date", "source": SEC_SRC})
+    if known:
+        cols.append({"key": "known_on", "type": "date", "source": SEC_SRC})
+    cols.append({"key": "g", "type": "percent", "unit": "percent", "source": SEC_SRC})
+    return Table(type="table", columns=cols, rows=rows, sources=frozenset({SEC_SRC}), meta={"period_type": "quarterly"})
+
+
+def _pe(t, args, bound=None):
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(T, "now_et", lambda: NOW)
+        return O.OPS["period_events"].run({"t": t}, args, {"bound": bound})
+
+
+def _r(pe, filed, g, sym="AAA", known=None):
+    r = {"symbol": sym, "period_end": pe, "filed": filed, "g": g}
+    if known is not None:
+        r["known_on"] = known
+    return r
+
+
+def test_statements_without_a_filing_date_are_refused_not_dated_by_period_end():
+    t = _ptable([_r("2024-03-31", None, -1.0)], filed=False)
+    for r in t.rows:
+        r.pop("filed")
+    with pytest.raises(O.OpRefused) as e:
+        _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert e.value.code == "no_as_of"
+
+
+def test_a_row_whose_filing_day_is_unknown_is_counted_never_dated():
+    t = _ptable([_r("2024-03-31", None, -1.0), _r("2024-06-30", "2024-08-02", -1.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [r["date"] for r in res.table.rows] == ["2024-08-05"]
+    assert res.counts["no_filing_date"] == 1
+
+
+def test_a_filing_on_a_session_day_becomes_an_event_the_next_session():
+    t = _ptable([_r("2024-09-30", "2024-11-01", -1.0), _r("2024-12-31", "2025-02-15", -1.0)])   # Fri; Sat
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [r["date"] for r in res.table.rows] == ["2024-11-04", "2025-02-18"]     # Mon; Tue after Presidents' Day
+
+
+def test_known_on_wins_over_filed_when_present():
+    t = _ptable([_r("2024-09-30", "2024-11-01", -1.0, known="2024-12-02")], known=True)
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [r["date"] for r in res.table.rows] == ["2024-12-03"]
+    assert res.table.rows[0]["known_on"] == "2024-12-02"
+
+
+def test_turned_needs_a_known_false_previous_period_of_the_same_company():
+    t = _ptable([_r("2024-03-31", "2024-05-01", 1.0, sym="BBB"),                 # another company's period
+                 _r("2024-06-30", "2024-08-02", -1.0),                           # AAA's first: no prior
+                 _r("2024-09-30", "2024-11-01", None),
+                 _r("2024-12-31", "2025-02-14", -1.0),                           # prior unknown: unknown
+                 _r("2025-03-31", "2025-05-01", 0.0),                            # 0 is not < 0
+                 _r("2025-06-30", "2025-08-01", -0.5)])                          # turned
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True})
+    assert [(r["symbol"], r["period_end"]) for r in res.table.rows] == [("AAA", "2025-06-30")]
+    assert res.counts["no_prior"] == 1 and res.counts["unknown"] == 2
+
+
+def test_without_turned_every_period_that_holds_is_an_event():
+    t = _ptable([_r("2024-06-30", "2024-08-02", -1.0), _r("2024-09-30", "2024-11-01", -2.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [r["period_end"] for r in res.table.rows] == ["2024-06-30", "2024-09-30"]
+    res2 = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True})
+    assert res2.table.rows == []
+
+
+def test_turned_takes_the_later_filing_of_the_period_and_its_prior():
+    t = _ptable([_r("2024-06-30", "2024-12-10", 1.0),                            # prior restated late
+                 _r("2024-09-30", "2024-11-01", -1.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True})
+    assert res.table.rows[0]["known_on"] == "2024-12-10" and res.table.rows[0]["date"] == "2024-12-11"
+
+
+def test_events_are_kept_inside_the_plan_dates_and_the_rest_counted():
+    t = _ptable([_r("2024-06-30", "2024-08-02", -1.0), _r("2024-09-30", "2024-11-01", -1.0),
+                 _r("2024-12-31", "2025-02-14", -1.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}}, bound={"from": "2024-08-06", "to": "2024-11-04"})
+    assert [r["date"] for r in res.table.rows] == ["2024-11-04"]
+    assert res.counts["outside_dates"] == 2
+    # the edges are inclusive
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}}, bound={"from": "2024-08-05", "to": "2024-08-05"})
+    assert [r["date"] for r in res.table.rows] == ["2024-08-05"]
+
+
+def test_an_event_past_the_latest_session_is_too_recent_and_counted():
+    t = _ptable([_r("2026-06-30", "2026-11-24", -1.0), _r("2026-09-30", "2026-11-25", -1.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [r["date"] for r in res.table.rows] == ["2026-11-25"]
+    assert res.counts["too_recent"] == 1
+
+
+def test_period_events_args_and_validation():
+    spec = O.OPS["period_events"]
+    assert spec.check_args({"when": {"s": "g", "op": "lt", "v": 0}}) is None
+    assert spec.check_args({"when": {"s": "g", "op": "lt", "v": 0}, "turned": True}) is None
+    assert spec.check_args({}) is not None
+    assert spec.check_args({"when": {"s": "g", "op": "lt", "v": 0}, "turned": "yes"}) is not None
+    assert spec.check_args({"when": {"s": "g", "op": "lt", "v": 0}, "other": 1}) is not None
+    assert spec.out_type == "events" and spec.reads({}) == ()
+    t = _ptable([_r("2024-06-30", "2024-08-02", -1.0)])
+    with pytest.raises(O.OpRefused) as e:
+        _pe(t, {"when": {"s": "nope", "op": "lt", "v": 0}})
+    assert e.value.code == "unknown_column"
+
+
+def test_period_events_lineage_carries_the_condition_columns_sources():
+    t = _ptable([_r("2024-06-30", "2024-08-02", -1.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert SEC_SRC in res.table.sources
+    assert res.table.column("g")["source"] == SEC_SRC
+
+
+# ── period_change.known_on ──────────────────────────────────────────────────────────────────────────────────────
+
+def _change(rows, filed=True):
+    t = _ptable(rows, filed=filed)
+    return O.OPS["period_change"].run({"t": t}, {"fields": ["g"], "basis": "yoy"}, {})
+
+
+def test_period_change_known_on_is_the_later_filing_of_the_row_and_its_prior():
+    res = _change([_r("2024-03-31", "2025-06-01", 10.0),                         # restated after the next year's filing
+                   _r("2025-03-31", "2025-05-01", 12.0),
+                   _r("2025-06-30", "2025-08-01", 11.0)])                        # no prior a year back
+    by = {r["period_end"]: r for r in res.table.rows}
+    assert by["2025-03-31"]["known_on"] == "2025-06-01"
+    assert by["2025-06-30"]["known_on"] == "2025-08-01"
+    assert by["2024-03-31"]["known_on"] == "2025-06-01"
+    assert res.table.column("known_on")["type"] == "date"
+
+
+def test_period_change_known_on_is_unknown_when_a_filing_day_is():
+    res = _change([_r("2024-03-31", None, 10.0), _r("2025-03-31", "2025-05-01", 12.0)])
+    by = {r["period_end"]: r for r in res.table.rows}
+    assert by["2025-03-31"]["known_on"] is None and by["2024-03-31"]["known_on"] is None
+
+
+def test_period_change_adds_no_known_on_without_filing_days():
+    res = _change([_r("2024-03-31", None, 10.0), _r("2025-03-31", None, 12.0)], filed=False)
+    assert res.table.column("known_on") is None
+
+
+# ── stats.split ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _outcomes():
+    cols = [{"key": "date", "type": "date"}, {"key": "ret", "type": "percent", "unit": "percent", "source": ("massive", "bars")},
+            {"key": "regime", "type": "percent", "unit": "percent_change", "source": ("massive", "bars")}]
+    rows = [{"date": "2020-01-02", "ret": 1.0, "regime": 1.0}, {"date": "2020-02-03", "ret": 2.0, "regime": -1.0},
+            {"date": "2020-03-02", "ret": 3.0, "regime": 0.0}, {"date": "2020-04-01", "ret": -1.0, "regime": 2.0},
+            {"date": "2020-05-01", "ret": None, "regime": 1.0}, {"date": "2020-06-01", "ret": 5.0, "regime": None}]
+    return Table(type="table", columns=cols, rows=rows, sources=frozenset({("massive", "bars")}))
+
+
+def test_stats_split_summarises_each_group_and_counts_the_unknown():
+    a = {"of": "ret", "split": {"s": "regime", "op": "gt", "v": 0}}
+    assert O.OPS["stats"].check_args(a) is None
+    res = O.OPS["stats"].run({"t": _outcomes()}, a, {})
+    rows = {r["group"]: r for r in res.table.rows}
+    assert rows["all"]["n"] == 5
+    assert rows["condition met"]["n"] == 2 and rows["condition met"]["mean"] == pytest.approx(0.0)
+    assert rows["condition not met"]["n"] == 2 and rows["condition not met"]["mean"] == pytest.approx(2.5)
+    assert res.counts["split_unknown"] == 1
+    assert res.counts["split_met_n"] == 2 and res.counts["split_not_met_n"] == 2
+
+
+def test_stats_split_is_checked():
+    st = O.OPS["stats"]
+    assert st.check_args({"of": "ret", "split": {"s": "regime", "op": "nope", "v": 0}}) is not None
+    assert "regime" in st.columns_used({"of": "ret", "split": {"s": "regime", "op": "gt", "v": 0}})
+    with pytest.raises(O.OpRefused):
+        st.run({"t": _outcomes()}, {"of": "ret", "split": {"s": "missing", "op": "gt", "v": 0}}, {})
+
+
+def test_without_split_stats_rows_are_unchanged():
+    res = O.OPS["stats"].run({"t": _outcomes()}, {"of": "ret"}, {})
+    assert [r["group"] for r in res.table.rows] == ["all"]
+    assert "split_unknown" not in res.counts
+
+
+# ── the planner guide ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_guide_shows_how_to_write_multi_dataset_plans(monkeypatch):
+    ops = [{n["op"] for n in plan["nodes"]} for _w, plan in guide.EXAMPLES]
+    assert any("period_events" in o and "forward" in o for o in ops)
+    assert any(any(n["op"] == "stats" and "split" in n.get("args", {}) for n in plan["nodes"]) for _w, plan in guide.EXAMPLES)
+    assert any(len({r["ds"] for n in plan["nodes"] for r in (n.get("in") or {}).values() if isinstance(r, dict)}) >= 2
+               and n0["op"] == "find" and len(n0["in"]) >= 2
+               for _w, plan in guide.EXAMPLES for n0 in plan["nodes"][:1])
+    assert "never the period end" in guide.JOIN_RULE and "known_on" in guide.JOIN_RULE
+    monkeypatch.setenv(skinds.STUDY_ENV, "1")
+    assert guide.JOIN_RULE in guide.guide_lines()
+
+
+def test_every_multi_dataset_guide_example_validates(fworld):
+    for what, plan in guide.EXAMPLES:
+        _norm, why = P.validate(plan)
+        assert why is None, (what, why)

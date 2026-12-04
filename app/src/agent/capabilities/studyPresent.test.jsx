@@ -88,6 +88,18 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(isView(kept)).toBe(true)
   })
 
+  it('a multi-dataset answer shows its alignment rules at the top, outside Details', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    env.data.answer.research.alignment = ['Company results are placed in time by the day their SEC filing became public, never by the period end.']
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.present.facts).toContain(env.data.answer.research.alignment[0])
+    render(<AgentResult view={presentOf(a)} />)
+    const top = screen.getByTestId('agent-result-study')
+    expect(top.textContent).toContain('never by the period end')
+    expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
+  })
+
   it('an answer with no research block keeps the old shape (labels from the server, raw values when no cells)', async () => {
     const env = JSON.parse(JSON.stringify(ENV))
     delete env.data.answer.research
