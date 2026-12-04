@@ -17,6 +17,7 @@ from __future__ import annotations
 import inspect
 import re
 import socket
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -121,7 +122,16 @@ class World:
         self.sec_how = "held"
         self.sec_calls: list = []
         self.sec_delay = 0.0
+        # a GATED read (test_the_read_is_bounded): the read starts, then waits for the test to open the gate, so whether
+        # the study waited for it is a fact about WORK (the read still in flight), never about the wall clock
+        self.sec_gate = None
+        self.sec_started = threading.Event()
+        self.sec_finished = threading.Event()
 
+
+#: how long a gated read waits for its gate at most: an UNBOUNDED wait in the study then returns the finished read ("ok")
+#: after this long, so the test still fails on that mutant instead of hanging
+GATE_MAX_S = 5.0
 
 ENVS = (gw.DATA_ENV, gw.KINDS_ENV, gw.ISOLATED_ENV, gw.ISOLATED_KINDS_ENV, skinds.STUDY_ENV, skinds.STUDY_USERS_ENV,
         PR.PIT_ENABLED_ENV, catalog.DATASETS_ENV)
@@ -140,6 +150,10 @@ def world(monkeypatch):
 
     def held_sec(sym, series):
         w.sec_calls.append((sym, tuple(series)))
+        if w.sec_gate is not None:
+            w.sec_started.set()
+            w.sec_gate.wait(GATE_MAX_S)
+            w.sec_finished.set()
         if w.sec_delay:
             time.sleep(w.sec_delay)
         if w.sec_how != "held":
@@ -493,12 +507,23 @@ def test_one_company_missing_is_stated_the_other_is_answered(world, monkeypatch)
 
 
 def test_the_read_is_bounded(world, monkeypatch):
+    """The study waits for a company read at most LOAD_TIMEOUT_S (periods.load: `fut.result(timeout=…)`), then answers
+    `warming`. Measured as WORK, not wall time (the old `elapsed < 0.4 s` flaked on loaded CI runners): the read is GATED
+    shut, so a bounded study returns `warming` while that one read is still in flight; an unbounded wait would sit until
+    the gate times out (GATE_MAX_S) and return the finished read instead."""
     from api.services.uct_agent.study import series as S
-    world.sec_delay = 0.5
+    world.sec_gate = threading.Event()
     monkeypatch.setattr(S, "LOAD_TIMEOUT_S", 0.05)
-    t0 = time.monotonic()
-    _n, res = _run(eight_quarters(SEC_FIELDS), "t-slow")
-    assert time.monotonic() - t0 < 0.4 and res["nodes"][0]["code"] == "warming"
+    try:
+        _n, res = _run(eight_quarters(SEC_FIELDS), "t-slow")
+        assert res["nodes"][0]["code"] == "warming", res["nodes"][0]
+        # the read WAS dispatched (however slowly the pool picked it up) and had NOT finished when the study answered
+        assert world.sec_started.wait(GATE_MAX_S)
+        assert not world.sec_finished.is_set()
+        assert len(world.sec_calls) == 1
+    finally:
+        world.sec_gate.set()                                 # let the pooled read finish (no thread left waiting)
+        world.sec_finished.wait(GATE_MAX_S)
 
 
 # ── AUDIT D1 / D2 / D3, 0 vendor calls, value-free logs ───────────────────────────────────────────────────────
