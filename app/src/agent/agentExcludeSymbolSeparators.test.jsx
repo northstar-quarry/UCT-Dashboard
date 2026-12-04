@@ -64,7 +64,13 @@ const CASES = [
   { k: 'T3', say: 'chart zqd and a but not a for now', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
   { k: 'T4', say: 'chart zqd and a but not a today', plan: ['ZQD', 'A'], charted: [], out: ['ZQD', 'A'], ask: true },
   { k: 'T5', say: 'chart zqd, zqf and a but not a and zqf', plan: ['ZQD', 'ZQF', 'A'], charted: [], out: ['ZQD', 'ZQF', 'A'], ask: true },
+  // AUDIT-2 NO-GO on 0260f2abc8: a symbol the PLAN WRITES, named by chart in the exclusion object ("the ZQF chart", "ZQF charts"), is
+  // set aside — a create plan has no such chart for the excluded-chart reader to keep
+  { k: 'N1', say: 'chart ZQD and ZQF but not the ZQF chart', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
+  { k: 'N2', say: 'chart ZQD and A but not the A chart', plan: ['ZQD', 'A'], charted: ['ZQD'], out: ['A'], line: 'Left out A, as you asked.' },
+  { k: 'N3', say: 'chart ZQD and ZQF except ZQF charts', plan: ['ZQD', 'ZQF'], charted: ['ZQD'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
 ]
+const chartRef = (b, s) => b.context.charts.find(c => c.label === `Chart (${s})`).ref
 
 let p
 async function pressApplies() {
@@ -100,6 +106,25 @@ describe('#3802 separators, articles, chart nouns and a capitalised cue the plan
         expect(reply, why()).not.toMatch(ASKED)
         if (c.line) expect(reply, why()).toContain(c.line)
         else expect(reply, why()).not.toMatch(/Left out/)
+      }
+    }, 120000)
+
+    // the same words with a plan that ALSO re-symbols the board's existing ZQF chart: whatever the outcome, never silent about ZQF
+    it('N4: "chart ZQD and ZQF but not the ZQF chart" + a re-symbol of the existing ZQF chart — never silent', async () => {
+      for (const disp of ['apply', 'propose']) {
+        fresh()
+        const m = p.mount([chart('w0', 0), chart('w1', 12)], { 'N:w0': 'QQQ', 'N:w1': 'ZQF' })
+        p.st.envelopes.push((body) => p.env(disp, [
+          { action: 'widget.addCharts', target: wsRef(body), args: { symbols: ['ZQD', 'ZQF'], timeframe: null, chart_type: null, exact: null } },
+          { action: 'chart.setSymbol', target: chartRef(body, 'ZQF'), args: { symbol: 'ZQG' } },
+        ]))
+        const reply = await m.say('chart ZQD and ZQF but not the ZQF chart')
+        await pressApplies()
+        const why = () => `[${disp}] ${p.transcript()}`
+        const zqf = Object.values(m.board.state.groupSyms || {}).filter(s => String(s).toUpperCase() === 'ZQF').length
+        // ZQF is never charted again on a new chart without a word about it: asked, or left out with the true line
+        if (zqf > 1) throw new Error(`a new ZQF chart was made ${why()}`)
+        expect(reply, why()).toMatch(new RegExp(`${ASKED.source}|Left out ZQF|ZQF`, 'i'))
       }
     }, 120000)
   })

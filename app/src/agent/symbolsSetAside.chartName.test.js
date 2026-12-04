@@ -181,3 +181,33 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     expect(aside('not a')).toEqual([])
   })
 })
+
+// #3802 AUDIT-2 NO-GO on 0260f2abc8: a symbol the PLAN WRITES, named by chart in the exclusion object ("the ZQF chart", "ZQF charts",
+// "the ZQF one", "ZQF's chart"), is SET ASIDE — a create plan has no existing chart for #988's reader to keep. Without a plan (E9) and
+// for a symbol the plan does not write ("not the AMD one"), nothing changes.
+describe('symbolsSetAside: a symbol the plan writes, named by chart, is set aside', () => {
+  it.each([
+    ['chart ZQD and ZQF but not the ZQF chart', ['ZQD', 'ZQF'], 'ZQF'],
+    ['chart ZQD and A but not the A chart', ['ZQD', 'A'], 'A'],
+    ['chart ZQD and ZQF except ZQF charts', ['ZQD', 'ZQF'], 'ZQF'],
+    ['chart my list except the ZQF chart', ['ZQD', 'ZQF'], 'ZQF'],
+    ['everything but the ZQF one', ['ZQD', 'ZQF'], 'ZQF'],
+    ['open all of them except ZQF’s chart', ['ZQD', 'ZQF'], 'ZQF'],
+    ["open all of them except ZQF's chart", ['ZQD', 'ZQF'], 'ZQF'],
+    ['chart ZQD and ZQF but not the ZQF panel', ['ZQD', 'ZQF'], 'ZQF'],
+  ])('%j (plan %j) sets %j aside and the gate drops it', (t, plan, w) => {
+    expect([...symbolsSetAside(t, plan)]).toContain(w)
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([w])
+  })
+  it('only the symbols the plan writes: "not the ZQF and AMD charts" (plan ZQD, ZQF) sets ZQF aside, never AMD', () => {
+    expect([...symbolsSetAside('chart ZQD and ZQF but not the ZQF and AMD charts', ['ZQD', 'ZQF'])]).toEqual(['ZQF'])
+  })
+  it('a symbol the plan does not write, named by chart, sets nothing aside: "not the AMD one", "except AMD’s chart"', () => {
+    expect([...symbolsSetAside('chart ZQD but not the AMD one', ['ZQD'])]).toEqual([])
+    expect([...symbolsSetAside('chart ZQD except AMD’s chart', ['ZQD'])]).toEqual([])
+  })
+  it('E9 without a plan is unchanged: a chart named by its ticker sets nothing aside', () => {
+    for (const t of ["not AMD's chart", 'except AMD charts please', 'every chart except AMD chart', 'all but ZQD panels', 'not the AMD one']) expect(aside(t), t).toEqual([])
+  })
+})
