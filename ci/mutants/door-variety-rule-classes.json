@@ -24,8 +24,8 @@
       "id": "VR-3",
       "mutant": "a window one bar back is read as holding this bar",
       "file": "api/services/definition_conversation.py",
-      "from": "    return side, source[\"name\"], length, back + inner == 0\n",
-      "to": "    return side, source[\"name\"], length, True\n",
+      "from": "    return side, source[\"name\"], length, back + inner\n",
+      "to": "    return side, source[\"name\"], length, 0\n",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_CONTROL_a_window_before_this_bar\"",
       "expectRed": "test_CONTROL_a_window_before_this_bar"
     },

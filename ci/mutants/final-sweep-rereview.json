@@ -15,8 +15,8 @@
       "id": "RR-2",
       "mutant": "the last attempt is never the last",
       "file": "api/services/definition_conversation.py",
-      "from": "final=attempts >= MAX_MODEL_CALLS, softened=softened)",
-      "to": "final=False, softened=softened)",
+      "from": "                                            final=final, softened=softened)",
+      "to": "                                            final=False, softened=softened)",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_a_first_claim_on_both",
       "expectRed": "test_AT_THE_DOOR_a_first_claim_on_both"
     },
@@ -24,8 +24,8 @@
       "id": "RR-3",
       "mutant": "every attempt is the last: a gate that could be repaired is softened",
       "file": "api/services/definition_conversation.py",
-      "from": "final=attempts >= MAX_MODEL_CALLS, softened=softened)",
-      "to": "final=True, softened=softened)",
+      "from": "                                            final=final, softened=softened)",
+      "to": "                                            final=True, softened=softened)",
       "rail": "python -m pytest tests/test_door_final_sweep_rereview_dec2.py -q -p no:cacheprovider -k test_AT_THE_DOOR_CONTROL",
       "expectRed": "test_AT_THE_DOOR_CONTROL"
     },

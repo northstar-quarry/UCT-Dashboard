@@ -1885,6 +1885,31 @@ def model_failure_gate(exc: Optional[BaseException]) -> str:
     return "model:transport"
 
 
+#: ⭐⭐ (2026-12-03 regression re-check, T165) provider statuses that say "not now" before a single token is generated:
+#: bad gateway, unavailable, overloaded.
+_RETRY_STATUSES = frozenset({502, 503, 529})
+
+
+def transport_retryable(exc: Optional[BaseException]) -> bool:
+    """May a failed model call be made ONCE MORE at no cost? True when the provider answered 502 / 503 / 529 (an error
+    RESPONSE: nothing was generated and nothing is billed), or when the connection was never made (refused or reset
+    while connecting, or the connect phase timed out: the request was never sent).
+
+    ⛔ NEVER a read timeout or a connection dropped after the request was sent: the model may have generated every token
+    by then (`charge_unreported` bills it at its worst case), and a second try would spend that budget twice. Every other
+    status (a 500, a 400, an account refusal) is not retried either. Never raises."""
+    try:
+        import anthropic
+        import httpx
+        if isinstance(exc, anthropic.APIStatusError):
+            return int(getattr(exc, "status_code", 0) or 0) in _RETRY_STATUSES
+        if isinstance(exc, anthropic.APIConnectionError):     # (an APITimeoutError is one too: its cause decides)
+            return isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout))
+    except Exception:                               # noqa: BLE001
+        pass
+    return False
+
+
 #: WHY the provider refused the account, as a CLOSED set of words. The first whose pattern the provider's text
 #: matches is the class; a refusal by status alone is classed by the status.
 _ACCOUNT_REFUSAL_CLASSES: Tuple[Tuple[str, "re.Pattern"], ...] = (

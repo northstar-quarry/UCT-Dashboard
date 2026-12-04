@@ -871,6 +871,62 @@ SIZE_GATE = "envelope:formula-size"
 TURN_CEILING_S = 90.0
 TIMEOUT_GATE = "internal:timeout"
 
+# ⭐⭐ (2026-12-03 regression re-check, T199) THE REPAIR SHARES THE TURN'S CLOCK, AND KNOWS IT. "sahm rule recession
+# indicator": the first answer was refused, rightly (`envelope:release-changes`), the repair call started with about 50 s
+# of the 90 left and ran 57 s, and the member read "That took too long" for a turn whose gate had worked. Now a call made
+# inside a bounded turn is given at most what is left of it (`_call_timeout`), a repair (or a transport retry) is started
+# only when `CALL_MIN_SECONDS` are left, and when it is not: a WORDING gate's last attempt ships with its disclosure
+# (`fail_soft`, the attempt is the last one), any other gate answers with ITS reason. A repair that runs out its share
+# answers with the first attempt's reason too, never "took too long".
+#: The seconds the door keeps for its own checks after the last call of a turn.
+TURN_MARGIN_S = 3.0
+#: The least of the turn a model call after the first is started with (a repair, a transport retry). Live turns: median
+#: 8 s, 99th percentile 26.9 s for the whole turn.
+CALL_MIN_SECONDS = 20.0
+#: ⭐⭐ (T165) the connect phase of a model call: a connection that is not made in this long is retried (once), never
+#: held for the read timeout's whole minute.
+CONNECT_TIMEOUT_S = 10.0
+#: the pause before the one transport retry
+TRANSPORT_BACKOFF_S = 1.0
+#: When the bounded turn running on this thread passes its ceiling (a `time.monotonic()` value), or None outside one.
+_TURN_DEADLINE: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("door_turn_deadline", default=None)
+
+
+def turn_seconds_left() -> Optional[float]:
+    """Seconds left before this thread's bounded turn passes its ceiling, or None outside a bounded turn."""
+    deadline = _TURN_DEADLINE.get()
+    return None if deadline is None else deadline - time.monotonic()
+
+
+def another_call_fits() -> bool:
+    """Is there room in this turn for one more model call (a repair, a transport retry)?"""
+    left = turn_seconds_left()
+    return left is None or left >= CALL_MIN_SECONDS
+
+
+def _call_timeout(client: Any) -> Any:
+    """The timeout of one model call: the client's own read bound, cut to what is left of the bounded turn (less
+    `TURN_MARGIN_S`), with its connect phase bounded by `CONNECT_TIMEOUT_S`. None when the client states no bound (a
+    test stub), so nothing is changed."""
+    import httpx
+    base = getattr(client, "timeout", None)
+    read = base.read if isinstance(base, httpx.Timeout) else base
+    if isinstance(read, bool) or not isinstance(read, (int, float)) or read <= 0:
+        return None
+    left = turn_seconds_left()
+    if left is not None:
+        read = max(1.0, min(float(read), left - TURN_MARGIN_S))
+    return httpx.Timeout(float(read), connect=min(CONNECT_TIMEOUT_S, float(read)))
+
+
+def _timed_out(exc: BaseException) -> bool:
+    """A model call that ran out its time after the request was sent (never a connect-phase timeout)."""
+    try:
+        import anthropic
+        return isinstance(exc, anthropic.APITimeoutError) and not dc.transport_retryable(exc)
+    except Exception:                               # noqa: BLE001
+        return False
+
 
 def answer_size_problem(answer: Any) -> Optional[str]:
     """Why this answer is too large to examine, or None. ITERATIVE, and a value's children are
@@ -919,8 +975,10 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
     box: Dict[str, Any] = {}
     done = threading.Event()
     started = time.monotonic()
+    ceiling = TURN_CEILING_S
 
     def work() -> None:
+        _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
@@ -933,11 +991,11 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
                                time.monotonic() - started)
 
     threading.Thread(target=work, name="converse-turn", daemon=True).start()
-    if done.wait(TURN_CEILING_S):
+    if done.wait(ceiling):
         return box["result"]
     cancelled.set()
     logger.error("[converse] a turn passed its %.0f s ceiling: the member was answered and their slot freed",
-                 TURN_CEILING_S)
+                 ceiling)
     return None
 
 #: ⭐ Node types that are NOT the advertised union, each refused BY NAME. The
@@ -1859,7 +1917,16 @@ CONVERSE_SYSTEM_PROMPT = (
     # each new breakout" was answered with questions about the stop's style, the breakout and the ATR settings
     "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says (when it starts, what "
     "resets it, what it is measured on, which side it is on); build it as written, give each part the words leave open "
-    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`.\n"
+    "its common default, say each default in `assumptions`, and offer to change them in one sentence of `reply`. "
+    # ⭐⭐ (2026-12-03 regression re-check, T129) "inside day yesterday, then arrow on the 5 min when price breaks
+    # yesterday's high" on a daily chart was asked "build it for the 5-minute chart or this daily one?" and "trades above
+    # or closes above?": the words named the timeframe, and a break has a standard reading
+    "A TIMEFRAME THE REQUEST NAMES WINS OVER THE CHART'S: when the words name the bars it is for (\"on the 5 min\", \"a "
+    "15-minute chart\", \"weekly\") and this chart is on other bars, never ask which chart: build the rule as the words "
+    "state it, and say in `reply` the timeframe the words named and what the build marks on this chart's own bars "
+    "(they can ask again on a chart of that timeframe). A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A "
+    "QUESTION: a break of a level is a CLOSE through it (crossOver(close, level); crossUnder below), said in "
+    "`assumptions`, with trading through it intrabar (the high above it) offered in one sentence of `reply`.\n"
     # ⭐⭐ (2026-12-01, capability sweep S150 / S270 / S271)
     "  * EVERY CHOICE YOU OFFER IS BUILDABLE HERE: each choice of a question is something this door can build from data "
     "it reads (<uct_language_notes> and UCT DATA). Never offer a series UCT does not serve (a futures contract's or a "
@@ -4180,6 +4247,14 @@ def _window_extreme(node: Any) -> Optional[Tuple[str, str, Any, bool]]:
     """``(side, price, length, includes_this_bar)`` for a window extreme read directly (``highest(high, 20)``:
     ("high", "high", 20's node, True)), or one bar back (``offset 1 of highest(high, 20)`` or
     ``highest(offset 1 of high, 20)``: ..., False); None for anything else."""
+    got = _window_read(node)
+    return None if got is None else (got[0], got[1], got[2], got[3] == 0)
+
+
+def _window_read(node: Any) -> Optional[Tuple[str, str, Any, int]]:
+    """``(side, price, length, ends)`` for a window extreme: ``ends`` is how many bars back its newest bar is (0 for
+    ``highest(high, 20)``, 1 for ``offset 1 of highest(high, 20)`` or ``highest(offset 1 of high, 20)``); None for
+    anything else. ⭐⭐ (2026-12-03 regression re-check, T096) the one reader of a window's end (`_window_extreme`)."""
     back = 0
     while isinstance(node, Mapping) and node.get("type") == "offset":
         back += _offset_bars(node)
@@ -4200,20 +4275,26 @@ def _window_extreme(node: Any) -> Optional[Tuple[str, str, Any, bool]]:
     if not (isinstance(source, Mapping) and source.get("type") == "series" and isinstance(source.get("name"), str)):
         return None
     length = args[-1] if args else None
-    return side, source["name"], length, back + inner == 0
+    return side, source["name"], length, back + inner
 
 
-def _price_of_this_bar(node: Any) -> Optional[str]:
-    """The name of a value of THIS bar read bare (``close``, ``volume``), else None."""
+def _price_read(node: Any) -> Optional[Tuple[str, int]]:
+    """``(name, bars back)`` of a bar value read bare (``close``: ("close", 0)) or k bars back (``offset 1 of close``:
+    ("close", 1)), else None."""
+    back = 0
+    while isinstance(node, Mapping) and node.get("type") == "offset":
+        back += _offset_bars(node)
+        node = (node.get("args") or [None])[0]
     if isinstance(node, Mapping) and node.get("type") == "series" and isinstance(node.get("name"), str):
-        return node["name"]
+        return node["name"], back
     return None
 
 
-def _breaks_against(node: Any) -> List[Tuple[str, Any, str]]:
-    """``(price, window node, "above" | "below")`` for each STRICT break a comparison or a cross tests: ``close >
-    highest(...)``, ``highest(...) < close``, ``crossOver(close, highest(...))`` (and the mirrors below). ``>=`` and
-    ``<=`` are "AT a new high (low)", which a bar can be: never returned."""
+def _breaks_against(node: Any) -> List[Tuple[str, Any, str, int]]:
+    """``(price, window node, "above" | "below", bars back)`` for each STRICT break a comparison or a cross tests:
+    ``close > highest(...)``, ``highest(...) < close``, ``crossOver(close, highest(...))`` (and the mirrors below), the
+    price read on this bar (0) or k bars back (``offset 1 of close < ...``: 1). ``>=`` and ``<=`` are "AT a new high
+    (low)", which a bar can be: never returned."""
     if not isinstance(node, Mapping):
         return []
     args = node.get("args") or []
@@ -4230,8 +4311,8 @@ def _breaks_against(node: Any) -> List[Tuple[str, Any, str]]:
         pairs = [(a, b, "below"), (b, a, "above")]
     else:
         return []
-    return [(price, window, way) for p, window, way in pairs
-            for price in [_price_of_this_bar(p)] if price is not None]
+    return [(read[0], window, way, read[1]) for p, window, way in pairs
+            for read in [_price_read(p)] if read is not None]
 
 
 def _breakout_tests(tree: Any) -> List[Tuple[str, str, str, Any]]:
@@ -4239,9 +4320,9 @@ def _breakout_tests(tree: Any) -> List[Tuple[str, str, str, Any]]:
     that EXCLUDES this bar (``close > offset 1 of highest(high, 20)``)."""
     out = []
     for node in _walk(tree):
-        for _price, window, way in _breaks_against(node):
+        for _price, window, way, at in _breaks_against(node):
             got = _window_extreme(window)
-            if got and not got[3] and ((got[0] == "high") == (way == "above")):
+            if at == 0 and got and not got[3] and ((got[0] == "high") == (way == "above")):
                 out.append((got[0], got[1], json.dumps(got[2], sort_keys=True, default=str), window))
     return out
 
@@ -4258,6 +4339,13 @@ def check_breakout_windows(envelope: Mapping[str, Any]) -> None:
       breakdown for lows) that draws ``highest(high, 20)`` while the change tests the break against ``offset 1 of
       highest(high, 20)`` jumps to the breakout bar's own high, so the chart never shows price crossing it: it draws
       the window the test reads. A line labelled otherwise ("Donchian upper", "20-day high") is not held.
+    * ⭐⭐ (2026-12-03 regression re-check, T096) THE SAME SHAPE k BARS BACK: ``offset 1 of close < offset 1 of
+      lowest(close, 10)`` ("the prior bar's close was the lowest of the 10 before it", for a harami after a downtrend)
+      compares a bar with a window that ENDS ON that same bar, so it never fires either. Read on the parsed tree: the
+      same price (or one the window's price bounds) on the bar k back, against a window whose newest bar is that same
+      bar. The repair is the window that ends one bar earlier: offset 1 of close < offset 2 of lowest(close, 10). A
+      window ending on another bar (offset 1 of close < offset 2 of ...), another price's window (close < offset 1 of
+      lowest(low, 10)) and ``<=`` / ``>=`` ("AT the 10-bar low", which a bar can be) are never held.
 
     HARD (structural): a test that can never fire, and a level that is a different number from the one tested."""
     if envelope.get("disposition") not in (None, "change"):
@@ -4266,9 +4354,9 @@ def check_breakout_windows(envelope: Mapping[str, Any]) -> None:
     trees = _trees_of(envelope)
     for where, tree in trees:
         for node in _walk(tree):
-            for price, window, way in _breaks_against(node):
-                got = _window_extreme(window)
-                if not got or not got[3]:
+            for price, window, way, at in _breaks_against(node):
+                got = _window_read(window)
+                if not got or got[3] != at:              # the window ends on the very bar the price is read on
                     continue
                 side, source, length, _ = got
                 never = _NEVER_ABOVE if side == "high" else _NEVER_BELOW
@@ -4278,6 +4366,16 @@ def check_breakout_windows(envelope: Mapping[str, Any]) -> None:
                     continue
                 said, n = _formula_said(window), _formula_said(length) if length is not None else "N"
                 fn = "highest" if side == "high" else "lowest"
+                if at:
+                    bars = f"{at} bar{'s' if at != 1 else ''}"
+                    problem = (
+                        f"{where}: `{_formula_said(node)}` compares the {price} of {bars} back with {said}, a window "
+                        f"that ENDS ON that same bar and so holds it: that {price} is never {way} it and the test never "
+                        f"fires. Compare it with the window that ends one bar earlier: offset {at} of {price} "
+                        f"{'>' if way == 'above' else '<'} offset {at + 1} of {fn}({source}, {n}). Only \"AT the "
+                        f"{n}-bar {side}\" holds that bar: offset {at} of {source} {'>=' if side == 'high' else '<='} "
+                        f"offset {at} of {fn}({source}, {n}).")
+                    break
                 problem = (
                     f"{where}: `{_formula_said(node)}` compares this bar's {price} with {said}, a window that "
                     f"INCLUDES this bar, so this bar's {price} is never {way} it and the test never fires. A break "
@@ -6813,6 +6911,25 @@ def intraday_turn_notes(chart: Any) -> Dict[str, Any]:
     (``intraday_codes_on_chart``), or {} when there are none."""
     codes = intraday_codes_on_chart(chart)
     return {"intraday_reads_inside": codes} if codes else {}
+
+
+#: ⭐⭐ (2026-12-03 regression re-check, T129) what the model reads beside a request that names bars below a day while
+#: this chart's bars are days or longer: the prompt's rule, as data for THIS turn.
+TIMEFRAME_NAMED_RULE = (
+    "the request names the bars it is for, and this chart is on other bars: never ask which chart. Build the rule as "
+    "the words state it; say in `reply` the timeframe the words named and what the build marks on this chart's own bars "
+    "(they can ask again on a chart of that timeframe)")
+
+
+def timeframe_named_notes(message: Any, chart: Any) -> Dict[str, Any]:
+    """``{"timeframe_named": {...}}`` when the member's words put the chart on bars below a day
+    (`names_a_chart_below_a_day`: "on the 5 min", "a 15-minute chart") and this chart's bars are a day or longer; {}
+    otherwise (the chart is already below a day, its timeframe is not said, or the words name no chart)."""
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    if tf is None or ast_interpret.is_below_a_day(tf) or not names_a_chart_below_a_day(message):
+        return {}
+    said = _CHART_BELOW_A_DAY.search(message).group(0)
+    return {"timeframe_named": {"words": said, "chart_timeframe": str(tf), "rule": TIMEFRAME_NAMED_RULE}}
 
 
 def check_intraday_reads(envelope: Mapping[str, Any], chart: Any) -> None:
@@ -11775,9 +11892,13 @@ RENAME_REQUEST = "Rename the indicator to the member's name (uct_language_notes.
 
 
 def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
-    """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants."""
+    """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants. ⭐⭐ (T199 / T165) inside a bounded turn its read
+    bound is what is left of the turn, and its connect phase is short (`_call_timeout`)."""
     from api.services.engine import _get_anthropic_client
-    client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
+    shared = _get_anthropic_client()
+    timeout = _call_timeout(shared)
+    client = (shared.with_options(max_retries=dc.MAX_HTTP_RETRIES) if timeout is None
+              else shared.with_options(max_retries=dc.MAX_HTTP_RETRIES, timeout=timeout))
     msg = client.messages.create(
         model=dc.MODEL,
         max_tokens=dc.MAX_TOKENS,
@@ -11789,6 +11910,27 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), \
         int(getattr(usage, "output_tokens", 0) or 0)
+
+
+def _call_model_retrying(messages: List[dict], cancelled: Optional[threading.Event] = None) -> Tuple[Any, int, int]:
+    """⭐⭐ (2026-12-03 regression re-check, T165) `_call_model`, made ONCE MORE after `TRANSPORT_BACKOFF_S` when the
+    first call failed before any token was generated (`dc.transport_retryable`: a connection never made, a 502 / 503 /
+    529) and the turn has room for another call. "average daily range in the 10 days after earnings vs normal ADR" got
+    "the UCT Agent could not be reached" with no model call made and nothing spent. A read timeout, a dropped answer or
+    any other failure raises as it always did; so does the retry's own failure (one retry, never a loop). The failed
+    attempt is not charged: no request reached the model, or the provider refused it before generating."""
+    try:
+        return _call_model(messages)
+    except Exception as exc:                       # noqa: BLE001 -- re-raised unless it is the one retry's case
+        if not dc.transport_retryable(exc) or not another_call_fits() or (
+                cancelled is not None and cancelled.is_set()):
+            raise
+        logger.warning("[converse] model call failed before any token (%s): one retry", type(exc).__name__)
+        first = exc
+    time.sleep(TRANSPORT_BACKOFF_S)
+    if cancelled is not None and cancelled.is_set():
+        raise first                                # the ceiling passed during the pause: the first failure stands
+    return _call_model(messages)
 
 
 def _request_for(messages: List[dict]) -> Dict[str, Any]:
@@ -14038,7 +14180,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     intraday_notes = intraday_turn_notes(chart)                     # ⭐⭐ E101: the minute codes this chart reads
     if intraday_notes:
         notes = {**notes, **intraday_notes}
-    term_notes = trader_terms.turn_notes(term_hits, message, dc.formula_for)   # ⭐⭐ G4: what each trader term means
+    tf_named = timeframe_named_notes(message, chart)                # ⭐⭐ (T129) the words named the bars: never ask
+    if tf_named:
+        notes = {**notes, **tf_named}
+    term_notes =trader_terms.turn_notes(term_hits, message, dc.formula_for)   # ⭐⭐ G4: what each trader term means
     if term_notes:
         notes = {**notes, **term_notes}
         trace["trader_terms"] = [h["id"] for h in term_hits]
@@ -14098,7 +14243,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
 
         attempts += 1
         try:
-            msg, in_tokens, out_tokens = _call_model(messages)
+            msg, in_tokens, out_tokens = _call_model_retrying(messages, cancelled)   # (T165) one transport retry
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
             gate = dc.model_failure_gate(exc)
@@ -14108,6 +14253,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             else:
                 logger.warning("[converse] model call failed: %s", exc)
             dc.charge_unreported(exc, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
+            if last is not None and _timed_out(exc):
+                # ⭐⭐ (T199) the REPAIR ran out its share of the turn: the member hears what the first attempt was
+                # refused for (the gate worked), never "took too long"
+                logger.info("[converse] the repair after gate=%s ran out of time; that gate answers", last.gate)
+                trace["refusals"] = refusals
+                return {"ok": False, "gate": last.gate, "reason": last.reason, "attempts": attempts, **extra}
             return _refusal(gate, **extra)
 
         # ⭐ P3S -- with the cache breakpoint, `input_tokens` is only the UNCACHED part;
@@ -14201,6 +14352,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # shape only: WHICH mends, never what they touched
             logger.info("[converse] mended %s on attempt=%d", ",".join(mended), attempts)
             trace.setdefault("mended", ",".join(mended))
+        # ⭐⭐ (2026-12-03 regression re-check, T199) THE LAST ATTEMPT is the last call allowed, or one with no room left
+        # in the turn for a repair (`another_call_fits`): a wording gate then ships with its disclosure, any other gate
+        # answers with its own reason, and no repair is started that would end in "took too long"
+        final = attempts >= MAX_MODEL_CALLS or not another_call_fits()
+        if final and attempts < MAX_MODEL_CALLS:
+            trace["repair_unfit"] = True
+            logger.info("[converse] attempt=%d is the last: %.0f s of the turn left", attempts,
+                        turn_seconds_left() or 0.0)
         try:
             envelope = check_envelope(candidate, revision, view)
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
@@ -14212,7 +14371,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
-                                            final=attempts >= MAX_MODEL_CALLS, softened=softened)
+                                            final=final, softened=softened)
             if softened:
                 # shape only: WHICH wording gates shipped degraded on the last attempt, never what they cut
                 logger.info("[converse] softened %s on attempt=%d", ",".join(softened), attempts)
@@ -14234,13 +14393,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
             ttm_softened: List[str] = []                        # never a quarter's value from TTM reads (T211); a
             envelope = fail_soft(envelope, check_ttm_quarter,   # a wording gate: the last attempt ships
-                                 final=attempts >= MAX_MODEL_CALLS, softened=ttm_softened)   # with its note (#3751)
+                                 final=final, softened=ttm_softened)   # with its note (#3751)
             if ttm_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
-            if attempts >= MAX_MODEL_CALLS and door_readings.asked_about(envelope, message):
+            if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
-                                          final=attempts >= MAX_MODEL_CALLS)   # (T143...T189); the last attempt fails soft
+                                          final=final)   # (T143...T189); the last attempt fails soft
             check_built_in_reads(envelope, built_in_reads)     # a built-in's value is its recorded read (T052)
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
             check_proprietary(envelope, withheld)              # a proprietary name's build says it is an approximation
@@ -14282,7 +14441,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                         refused.detail[:500])
             if refused.gate in _TERMINAL_GATES:
                 break
-            if attempts < MAX_MODEL_CALLS:
+            if not final:
                 # ⭐ P3 COST DIAGNOSIS: WHY a turn paid for a repair -- the gate CODE
                 # and the attempt number only (no prompt, member text or model output).
                 logger.info("[converse] repair after attempt=%d gate=%s", attempts, refused.gate)

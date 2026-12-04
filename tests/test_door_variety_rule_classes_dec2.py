@@ -30,6 +30,7 @@ import pytest
 from api.services import definition_conversation as dc
 from api.services import script_js_conversation as js
 from api.services import script_server_lane as ssl
+from tests.test_door_data_catalogue_dec1 import _js, js_model  # noqa: F401 -- fixture by name
 from tests.test_p2_truth_server import conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
@@ -853,3 +854,163 @@ def test_FOLLOWUP_CONTROL_a_name_declared_twice_is_not_read_as_either_window():
     source = CONST_BREAK.replace("const hh = WINDOW", "{ const hh = bar.ta.highest('high', 20); bar.set('hi', hh) }\n"
                                  "    const hh = bar.past('hi', 1)").replace("TEST", "bar.close > hh")
     assert js.shape_problem(source) is None
+
+
+# ── 2026-12-03 regression re-check, T096: the same shape k bars back ─────────
+# "a bullish harami after a downtrend" was built with the downtrend as offset 1 of close < offset 1 of lowest(close, 10):
+# the window ending on the prior bar holds the prior bar's own close, so the test never fired and nothing was marked.
+# `check_breakout_windows` reads it now, on the tree: the price on the bar k back against a window whose newest bar is
+# that same bar. (Paraphrased; the tree is written here by hand in the recorded shape.)
+
+LLC10 = call("lowest", S("close"), N(10))
+HHC20 = call("highest", S("close"), N(20))
+
+
+@pytest.mark.parametrize("tree, fn", [
+    (op("<", back(1, S("close")), back(1, LLC10)), "lowest"),                          # the finding
+    (op("&&", op(">", S("close"), S("open")), op("<", back(1, S("close")), back(1, LLC10))), "lowest"),   # in a chain
+    (op(">", back(1, LLC10), back(1, S("close"))), "lowest"),                          # written the other way round
+    (op("<", back(1, S("close")), call("lowest", back(1, S("close")), N(10))), "lowest"),   # the offset inside
+    (op(">", back(2, S("close")), back(2, HHC20)), "highest"),                         # two bars back, the mirror
+    (op("<", back(1, S("low")), back(1, call("lowest", S("low"), N(5)))), "lowest"),
+    (op(">", back(1, S("close")), back(1, call("highest", S("high"), N(20)))), "highest"),   # no close above its high
+    (call("crossUnder", back(1, S("close")), back(1, LLC10)), "lowest"),
+])
+def test_RECHECK3_T096_a_bar_k_back_against_a_window_ending_on_it_never_fires_and_is_refused(tree, fn):
+    got = refused_by(dc.check_breakout_windows, one("Harami after a downtrend", tree))
+    assert got is not None and got.gate == BREAKOUT_GATE, tree
+    assert "ENDS ON that same bar" in got.detail and "the test never fires" in got.detail
+    assert f"of {fn}(" in got.detail
+
+
+def test_RECHECK3_T096_THE_REPAIR_is_the_window_that_ends_one_bar_earlier():
+    got = refused_by(dc.check_breakout_windows, one("x", op("<", back(1, S("close")), back(1, LLC10))))
+    assert "offset 1 of close < offset 2 of lowest(close, 10)" in got.detail
+    assert "offset 1 of close <= offset 1 of lowest(close, 10)" in got.detail     # "AT the low": said, never forced
+    got = refused_by(dc.check_breakout_windows, one("x", op(">", back(2, S("close")), back(2, HHC20))))
+    assert "offset 2 of close > offset 3 of highest(close, 20)" in got.detail
+
+
+@pytest.mark.parametrize("tree", [
+    op("<", back(1, S("close")), back(2, LLC10)),                     # the right form: the window one bar earlier
+    op("<", S("close"), back(1, call("lowest", S("low"), N(10)))),     # this bar against the window before it
+    op(">", S("close"), back(1, HHC20)),
+    op("<", back(1, S("close")), back(1, call("lowest", S("open"), N(10)))),   # another price's window: can be below
+    op("<", back(1, S("close")), back(1, call("lowest", S("high"), N(10)))),
+    op("<=", back(1, S("close")), back(1, LLC10)),                    # "AT the 10-bar low": can be true
+    op(">=", back(1, S("close")), back(1, HHC20)),
+    op(">", back(1, S("close")), back(1, LLC10)),                     # above the low: can be true
+    op("<", back(1, S("close")), back(1, call("sma", S("close"), N(20)))),   # the last run's form: an average
+])
+def test_RECHECK3_T096_CONTROL_another_window_another_price_or_a_test_that_can_be_true_passes(tree):
+    assert refused_by(dc.check_breakout_windows, one("Harami after a downtrend", tree)) is None, tree
+
+
+def test_RECHECK3_T096_ONE_AUTHORITY_the_k_0_finding_and_its_words_are_unchanged():
+    """The k = 0 form keeps its own sentence (the rails above it read it), and a drawn level is still judged against a
+    break read on THIS bar only: a k-back comparison is never taken for a breakout test."""
+    got = refused_by(dc.check_breakout_windows, one("Breakout", op(">", S("close"), HH20)))
+    assert "INCLUDES this bar" in got.detail and "close > offset 1 of highest(high, 20)" in got.detail
+    assert dc._breakout_tests(op(">", back(1, S("close")), back(2, HH20))) == []
+    assert dc._window_extreme(back(1, HH20))[3] is False and dc._window_read(back(1, HH20))[3] == 1
+
+
+def test_RECHECK3_T096_AT_THE_DOOR_the_harami_is_repaired_to_the_window_before(conv, clean_env, model):
+    body = op(">", S("close"), S("open"))
+    first = env(0, [create([{"key": "h", "label": "Bullish harami",
+                             "tree": op("&&", body, op("<", back(1, S("close")), back(1, LLC10)))}])], reply="Marked.")
+    second = env(0, [create([{"key": "h", "label": "Bullish harami",
+                              "tree": op("&&", body, op("<", back(1, S("close")), back(2, LLC10)))}])], reply="Marked.")
+    client = model([emits(first), emits(second)])
+    r = conv.converse("bullish harami after a downtrend", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, r
+    assert r["usage"]["repair_gate"] == BREAKOUT_GATE
+
+
+# ── 2026-12-03 regression re-check, T042: a flag tested but never set (the script lane) ──
+# Three anchored VWAPs: each anchor was seeded with its bars up to and including the confirmation bar, then every anchor
+# was rolled forward "unless it was just made", a property only ever written false: the confirmation bar counted twice.
+# A HINT, never a refusal (`constant_flag_problem`). The program below is written here in that shape, paraphrased.
+
+FLAG_SCRIPT = """indicator({
+  name: 'Anchored lines', pane: 'price', inputs: {}, data: [],
+  outputs: { a1: { type: 'line', label: 'A1', color: '#2962ff' } },
+  compute(bar) {
+    const st = bar.state
+    if (!st.list) st.list = []
+    if (bar.index % 25 === 0) {
+      let pv = bar.close * bar.volume, vol = bar.volume
+      st.list.unshift({ at: bar.index, pv, vol MADE })
+    }
+    for (let i = 0; i < st.list.length; i++) {
+      const a = st.list[i]
+      if (a.at < bar.index && !a.fresh) { a.pv += bar.close * bar.volume; a.vol += bar.volume }
+      a.fresh = false
+    }
+    return { a1: st.list.length ? st.list[0].pv / st.list[0].vol : null }
+  },
+})"""
+FLAG_BAD = FLAG_SCRIPT.replace(" MADE", "")
+
+
+def test_RECHECK3_T042_a_property_tested_but_only_ever_set_false_gets_the_hint():
+    problem = js.constant_flag_problem(FLAG_BAD)
+    assert problem and "`.fresh` is tested as a condition but is only ever set to false" in problem
+    assert "`fresh: true` in the object as it is made" in problem
+    assert js.shape_problem(FLAG_BAD) is None                                  # never a refusal
+
+
+@pytest.mark.parametrize("source", [
+    FLAG_SCRIPT.replace(" MADE", ", fresh: true"),                           # made true where the object is made
+    FLAG_BAD.replace("a.fresh = false", "a.fresh = a.at === bar.index"),     # set from a test
+    FLAG_BAD.replace("a.fresh = false", "a.fresh = false\n      if (a.at === bar.index) a.fresh = true"),
+    FLAG_BAD.replace("a.fresh = false", "a['fresh'] = false"),               # named some other way
+    FLAG_BAD.replace("&& !a.fresh", ""),                                     # never tested
+    FLAG_BAD.replace("!a.fresh", "!bar.isLast"),                             # a runtime property nothing writes
+    FLAG_BAD.replace("if (a.at < bar.index && !a.fresh)", "// skipped while !a.fresh\n      if (a.at < bar.index)"),
+], ids=["made-true", "set-from-a-test", "set-true-later", "bracket-name", "never-tested", "runtime-property",
+        "commented"])
+def test_RECHECK3_T042_CONTROL_a_flag_that_is_set_or_never_tested_gets_no_hint(source):
+    assert js.constant_flag_problem(source) is None
+
+
+LET_FLAG = """indicator({
+  name: 'Once', pane: 'price', inputs: {}, data: [],
+  outputs: { s: { type: 'line', label: 'S', color: '#2962ff' } },
+  compute(bar) {
+    let fired = false
+    const n = bar.input.len
+    if (!fired && bar.close > bar.open && n > 0) { BODY }
+    return { s: bar.close }
+  },
+})"""
+
+
+def test_RECHECK3_T042_a_let_flag_never_reassigned_gets_the_hint_and_its_controls_do_not():
+    problem = js.constant_flag_problem(LET_FLAG.replace("BODY", "bar.label('x', bar.index, bar.low, 'up')"))
+    assert problem and "`fired` is declared with let as a flag" in problem
+    assert js.constant_flag_problem(LET_FLAG.replace("BODY", "fired = true")) is None          # reassigned
+    assert js.constant_flag_problem(LET_FLAG.replace("let fired = false", "let fired = bar.close > 0")
+                                    .replace("BODY", "")) is None                               # not a flag literal
+    assert js.constant_flag_problem(LET_FLAG.replace("!fired &&", "").replace("BODY", "")) is None   # never tested
+
+
+def test_RECHECK3_T042_AT_THE_LANE_the_hint_is_sent_once_and_the_program_ships_either_way(js_model):
+    good = FLAG_SCRIPT.replace(" MADE", ", fresh: true")
+    js_model["answers"] += [{"disposition": "script", "source": FLAG_BAD, "reply": "Anchored lines."},
+                            {"disposition": "script", "source": good, "reply": "Anchored lines."}]
+    r = _js("anchored lines every 25 bars")
+    assert r["ok"] and r["script"]["source"] == good and len(js_model["messages"]) == 2
+    assert js_model["messages"][1][-1]["content"][0]["content"].startswith("[js:constant-flag]")
+    # the repair keeps the flag as it was (meant constant): it ships, never refused
+    js_model["messages"].clear()
+    js_model["answers"] += [{"disposition": "script", "source": FLAG_BAD, "reply": "x"},
+                            {"disposition": "script", "source": FLAG_BAD, "reply": "x"}]
+    r = _js("anchored lines every 25 bars")
+    assert r["ok"] and r["script"]["source"] == FLAG_BAD and len(js_model["messages"]) == 2
+    # a repair that declines ships the program as first written
+    js_model["messages"].clear()
+    js_model["answers"] += [{"disposition": "script", "source": FLAG_BAD, "reply": "x"},
+                            {"disposition": "unsupported", "reply": "cannot"}]
+    r = _js("anchored lines every 25 bars")
+    assert r["ok"] and r["script"]["source"] == FLAG_BAD

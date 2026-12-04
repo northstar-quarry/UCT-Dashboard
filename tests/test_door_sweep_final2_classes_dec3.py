@@ -22,7 +22,10 @@ Every request below is paraphrased; every tree is written here by hand in the sh
 from __future__ import annotations
 
 import pathlib
+import time
 
+import anthropic
+import httpx
 import pytest
 
 from api.services import data_catalogue as cat
@@ -611,3 +614,205 @@ def test_THE_PROMPT_says_what_the_words_state_is_settled_and_the_rest_is_default
     assert "WHAT THE WORDS ALREADY STATE IS SETTLED: never ask about a part of the rule the request says" in text
     assert "give each part the words leave open its common default, say each default in `assumptions`" in text
     assert any("WHAT THE WORDS ALREADY STATE IS SETTLED" in b.get("text", "") for b in dc.system_blocks())
+
+
+# ══ 2026-12-03 regression re-check 3 (prod 9f4eac781e): T165, T199, T129 ══════════════════════════════════════════
+# T096 (a bar k back against a window ending on it) and T042 (a script's flag tested but never set) are held beside
+# their own checks, in `tests/test_door_variety_rule_classes_dec2.py`.
+
+REQ = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+H20 = call("highest", S("high"), N(20))
+BREAKOUT_GATE = "envelope:breakout-includes-bar"
+BAD_BO = env(0, [create([{"key": "bo", "label": "Breakout", "tree": op(">", S("close"), H20)}])],
+             reply="Marks a close above the 20-bar high.")
+GOOD_BO = env(0, [create([{"key": "bo", "label": "Breakout", "tree": op(">", S("close"), back(1, H20))}])],
+              reply="Marks a close above the high of the 20 bars before.")
+BO_WORDS = "mark a close above the 20 bar high"
+
+
+def status(code):
+    return anthropic.APIStatusError("provider status", response=httpx.Response(code, request=REQ), body=None)
+
+
+def unreached(cause):
+    exc = anthropic.APIConnectionError(request=REQ)
+    exc.__cause__ = cause
+    return exc
+
+
+def timed_out(cause):
+    exc = anthropic.APITimeoutError(request=REQ)
+    exc.__cause__ = cause
+    return exc
+
+
+class Provider:
+    """The provider, scripted: each item is an answer, an exception the call raises, or a function of the timeout the
+    call carried (so a slow call honours its bound as the SDK does). Records each call and its timeout."""
+
+    def __init__(self, items, timeout=60.0):
+        self.items, self.calls, self.timeouts, self.timeout, self._next = list(items), [], [], timeout, None
+        self.messages = self
+
+    def with_options(self, **kw):
+        self._next = kw.get("timeout")
+        return self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        self.timeouts.append(self._next)
+        item = self.items.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item(self._next) if callable(item) else item
+
+
+@pytest.fixture
+def provider(monkeypatch, conv):
+    def arm(items, timeout=60.0):
+        client = Provider(items, timeout)
+        monkeypatch.setattr("api.services.engine._get_anthropic_client", lambda: client, raising=True)
+        monkeypatch.setattr(conv, "TRANSPORT_BACKOFF_S", 0.0)
+        return client
+    return arm
+
+
+# ── 7. T165: a call that never reached the model is made once more ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("failure", [status(529), status(503), status(502), unreached(httpx.ConnectError("refused")),
+                                     timed_out(httpx.ConnectTimeout("no connection"))],
+                         ids=["overloaded", "unavailable", "bad-gateway", "connect-refused", "connect-timeout"])
+def test_RECHECK3_T165_a_call_that_failed_before_any_token_is_retried_once_and_builds(conv, clean_env, provider,
+                                                                                     failure):
+    client = provider([failure, emits(GOOD_BO)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is True and len(client.calls) == 2, (r.get("gate"), r.get("reason"))
+    assert r["usage"]["calls"] == 1                         # the failed attempt generated nothing and is no call
+
+
+@pytest.mark.parametrize("failure", [timed_out(httpx.ReadTimeout("read")), unreached(httpx.ReadError("reset")),
+                                     unreached(httpx.RemoteProtocolError("dropped")), status(500), status(400),
+                                     RuntimeError("a defect")],
+                         ids=["read-timeout", "reset-mid-answer", "dropped-mid-answer", "500", "400", "other"])
+def test_RECHECK3_T165_CONTROL_a_failure_after_the_request_was_sent_is_never_retried(conv, clean_env, provider,
+                                                                                    failure):
+    """A read timeout or a dropped answer may have generated (and billed) every token: a second try spends it twice."""
+    client = provider([failure, emits(GOOD_BO)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False and r["gate"] == "model:transport" and len(client.calls) == 1
+
+
+def test_RECHECK3_T165_ONE_retry_never_a_loop_and_none_without_room_in_the_turn(conv, clean_env, provider, monkeypatch):
+    client = provider([status(529), status(529), emits(GOOD_BO)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["gate"] == "model:transport" and len(client.calls) == 2
+    monkeypatch.setattr(conv, "CALL_MIN_SECONDS", 1000.0)
+    client = provider([status(529), emits(GOOD_BO)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["gate"] == "model:transport" and len(client.calls) == 1
+
+
+def test_RECHECK3_T165_the_retryable_class_is_named_once_and_the_connect_phase_is_short(conv, clean_env, provider):
+    import api.services.definition_concierge as dco
+    assert [dco.transport_retryable(e) for e in (status(529), status(500), unreached(httpx.ConnectError("x")),
+                                                timed_out(httpx.ReadTimeout("x")), None)] == [True, False, True,
+                                                                                               False, False]
+    client = provider([emits(GOOD_BO)])
+    conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    sent = client.timeouts[0]
+    assert sent.connect == conv.CONNECT_TIMEOUT_S and sent.read == 60.0          # the client's own minute stays
+
+
+# ── 8. T199: a repair shares the turn's clock and knows it ───────────────────────────────────────────────────────
+
+def test_RECHECK3_T199_no_room_for_a_repair_answers_with_the_gates_own_reason(conv, clean_env, provider, monkeypatch):
+    monkeypatch.setattr(conv, "CALL_MIN_SECONDS", 1000.0)
+    client = provider([emits(BAD_BO), emits(GOOD_BO)])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False and r["gate"] == BREAKOUT_GATE and len(client.calls) == 1
+    assert r["reason"] == dc._member_tree_phrase(BREAKOUT_GATE) and "took too long" not in r["reason"]
+
+
+def test_RECHECK3_T199_no_room_for_a_repair_ships_a_wording_gates_build_with_its_disclosure(conv, clean_env, provider,
+                                                                                          monkeypatch):
+    from tests.test_door_final_two_dec2 import ASK_WORDS, DAILY, inside_break
+    monkeypatch.setattr(conv, "CALL_MIN_SECONDS", 1000.0)
+    client = provider([emits(inside_break())])
+    r = conv.converse(ASK_WORDS, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["note.by"])
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("diagnostic"))
+    assert "envelope:reply-timeframe" in r.get("softened", []) and "built on this chart's own bars" in r["reply"]
+
+
+def test_RECHECK3_T199_THE_FINDING_a_slow_repair_runs_out_its_share_and_the_gate_answers(conv, clean_env, provider,
+                                                                                       monkeypatch):
+    """The fake slow repair: it would run 10 s; the call is bounded by what is left of the turn (less the margin), so it
+    times out inside the ceiling, and the member hears the first attempt's gate, never "took too long"."""
+    monkeypatch.setattr(conv, "TURN_CEILING_S", 4.0)
+    monkeypatch.setattr(conv, "TURN_MARGIN_S", 1.0)
+    monkeypatch.setattr(conv, "CALL_MIN_SECONDS", 0.5)
+
+    def slow_repair(timeout):
+        assert timeout is not None and timeout.read <= 3.0                     # never more than the turn has left
+        time.sleep(min(timeout.read, 10.0))
+        raise timed_out(httpx.ReadTimeout("the repair ran out its share"))
+    client = provider([emits(BAD_BO), slow_repair])
+    started = time.monotonic()
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    took = time.monotonic() - started
+    assert len(client.calls) == 2 and took < 4.0, took
+    assert r["ok"] is False and r["gate"] == BREAKOUT_GATE, (r.get("gate"), r.get("reason"))
+    assert r["reason"] == dc._member_tree_phrase(BREAKOUT_GATE)
+
+
+def test_RECHECK3_T199_CONTROL_a_first_call_that_times_out_is_still_the_platforms_failure(conv, clean_env, provider):
+    client = provider([timed_out(httpx.ReadTimeout("read"))])
+    r = conv.converse(BO_WORDS, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["gate"] == "model:transport" and len(client.calls) == 1
+
+
+def test_RECHECK3_T199_the_call_timeout_is_what_is_left_of_the_turn():
+    class Client:
+        timeout = 60.0
+    assert dc._call_timeout(Client()).read == 60.0 and dc._call_timeout(object()) is None   # outside a turn: as before
+    token = dc._TURN_DEADLINE.set(time.monotonic() + 30.0)
+    try:
+        sent = dc._call_timeout(Client())
+        assert 26.0 < sent.read <= 30.0 - dc.TURN_MARGIN_S and sent.connect == dc.CONNECT_TIMEOUT_S
+        assert dc.another_call_fits() is (30.0 >= dc.CALL_MIN_SECONDS)
+    finally:
+        dc._TURN_DEADLINE.reset(token)
+
+
+# ── 9. T129: a timeframe the request names, and a choice with a standard default, are never asked ────────────────
+
+T129_WORDS = "yesterday was an inside day; arrow on the 5 min chart when price takes out yesterday's high"
+
+
+def test_RECHECK3_T129_THE_PROMPT_says_the_named_timeframe_wins_and_a_standard_default_is_an_assumption():
+    text = dc.CONVERSE_SYSTEM_PROMPT
+    assert "A TIMEFRAME THE REQUEST NAMES WINS OVER THE CHART'S" in text and "never ask which chart" in text
+    assert "A CHOICE WITH A STANDARD DEFAULT IS AN ASSUMPTION, NEVER A QUESTION" in text
+    assert "a break of a level is a CLOSE through it (crossOver(close, level)" in text
+    assert any("A TIMEFRAME THE REQUEST NAMES WINS" in b.get("text", "") for b in dc.system_blocks())
+
+
+def test_RECHECK3_T129_the_turn_is_told_the_words_named_the_bars():
+    got = dc.timeframe_named_notes(T129_WORDS, CHART)["timeframe_named"]
+    assert got["words"] == "on the 5 min" and got["chart_timeframe"] == "D" and "never ask which chart" in got["rule"]
+    assert dc.timeframe_named_notes(T129_WORDS, {"sym": "AAPL", "tf": "5"}) == {}        # the chart IS that timeframe
+    assert dc.timeframe_named_notes("an intraday reversal after an inside day", CHART) == {}   # no chart named
+    assert dc.timeframe_named_notes(T129_WORDS, {"sym": "AAPL"}) == {}                    # the chart's not said
+
+
+def test_RECHECK3_T129_the_doors_own_questions_do_not_fire_on_a_named_timeframe():
+    for words in (T129_WORDS, "inside day yesterday, then an arrow on the 5 min when price crosses yesterday's high"):
+        assert dc.open_questions({"request_text": words}) == [], words
+        assert dc.door_question({"request_text": words}, empty_view(0)) is None
+
+
+def test_RECHECK3_T129_AT_THE_DOOR_the_note_reaches_the_model_and_one_call_builds(conv, clean_env, provider):
+    from tests.test_door_final_two_dec2 import DAILY, HONEST_REPLY, inside_break
+    client = provider([emits(inside_break(reply=HONEST_REPLY))])
+    r = conv.converse(T129_WORDS, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["note.by"])
+    assert r["ok"] is True and len(client.calls) == 1, (r.get("gate"), r.get("diagnostic"))
+    assert "timeframe_named" in str(client.calls[0]["messages"]) and "on the 5 min" in str(client.calls[0]["messages"])
