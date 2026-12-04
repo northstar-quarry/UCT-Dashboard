@@ -491,3 +491,39 @@ def test_alignment_is_stated_even_when_no_outcome_table_is_shown(fworld):
     norm, res = _run(plan)
     rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
     assert rs["summary"] is None and rs["alignment"] == [present.ALIGN_SESSION]
+
+
+# ── the card's disclosure bound (Q4, 2026-12-04): no plan can produce more facts than the card shows ──────────
+
+def _worst_case_plan() -> dict:
+    """Every series dataset, every declared proxy, and every op an alignment rule names (shape only, not validated)."""
+    from api.services.uct_agent.study import catalog
+    nodes = []
+    for ds in catalog.registry().ids():
+        spec = catalog.registry().get(ds)
+        if spec.grain in ("series", "panel"):
+            nodes.append({"id": f"n{len(nodes) + 1}", "op": "read", "in": {"s": {"ds": ds, "key": {}, "field": "x"}}, "args": {}})
+    for (ds, name, value) in catalog.PROXIES:
+        nodes.append({"id": f"n{len(nodes) + 1}", "op": "read", "in": {"s": {"ds": ds, "key": {name: value}, "field": "close"}},
+                      "args": {}})
+    nodes += [{"id": "p1", "op": "period_events", "in": {}, "args": {}}, {"id": "p2", "op": "values_at", "in": {}, "args": {}},
+              {"id": "p3", "op": "stats", "in": {}, "args": {"split": {}}}]
+    return {"v": 1, "nodes": nodes}
+
+
+def test_the_most_disclosures_a_plan_can_produce_fit_the_card():
+    plan = _worst_case_plan()
+    al, px = present.alignment_lines(plan), present.proxy_lines(plan)
+    from api.services.uct_agent.study import catalog
+    assert len(px) == len(catalog.PROXIES) and present.ALIGN_FILING in al and present.ALIGN_SPLIT in al
+    assert 1 + len(px) + len(al) <= present.STUDY_MAX_FACTS
+    for s in al + px + [present.ALIGN_AS_OF.format(src="x" * 80)]:
+        assert len(s) <= present.STUDY_MAX_FACT_CHARS
+
+
+def test_the_browser_card_uses_the_same_disclosure_bound():
+    import re
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "app/src/agent/present.js").read_text(encoding="utf-8")
+    assert int(re.search(r"export const STUDY_MAX_FACTS = (\d+)", js).group(1)) == present.STUDY_MAX_FACTS
+    assert int(re.search(r"export const STUDY_MAX_FACT_CHARS = (\d+)", js).group(1)) == present.STUDY_MAX_FACT_CHARS

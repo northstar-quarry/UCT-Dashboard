@@ -155,6 +155,11 @@ ALIGN_FILING = ("Company results are placed in time by the day their SEC filing 
 ALIGN_VALUES_AT = ("A value shown for an event is from that session, or the nearest earlier session with data, never a "
                    "later one.")
 ALIGN_SPLIT = "Each event is grouped by the split condition as it stood on its own session, never by later data."
+#: the card's bound on disclosure facts (window + proxies + alignment rules) and on each one's length; the browser's
+#: present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the most a plan can produce
+#: fits under them (pinned), so no disclosure is ever cut
+STUDY_MAX_FACTS = 16
+STUDY_MAX_FACT_CHARS = 600
 
 
 def alignment_lines(plan: dict) -> list:
