@@ -299,9 +299,9 @@ def system_blocks() -> List[Dict[str, Any]]:
 
 
 def _request_text(message: str, chart: Any, strategy: bool = False) -> str:
-    sym = chart.get("sym") if isinstance(chart, Mapping) else None
-    tf = chart.get("tf") if isinstance(chart, Mapping) else None
-    on = f" The member's chart shows {sym}" + (f" on the {tf} timeframe." if tf else ".") if sym else ""
+    # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for: this lane read "the chart shows SPY" with no rule at all
+    from api.services import definition_conversation as dconv
+    on = dconv.chart_symbol_line(chart)
     # ⭐ C (2026-11-25): a pasted Deepvue indicator is TRANSLATED, its code carried as DATA (`code_paste.IMPORT_TASK`)
     if code_paste.kind_of(message) == code_paste.DEEPVUE:
         return (f"<uct_import_source>{dc.escape_json(message)}</uct_import_source>{on} {code_paste.IMPORT_TASK} "

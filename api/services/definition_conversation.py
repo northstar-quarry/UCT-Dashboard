@@ -1392,6 +1392,29 @@ CHART_SYMBOL_RULE = (
     "Build it from its logic as asked and say in `reply` that on this chart's symbol it draws nothing (or what that "
     "symbol lacks) until it is opened on a symbol that has the data.\n")
 
+#: ⭐⭐ (2026-12-03, sealed variety runs, class A) THE CHART'S SYMBOL IS SAID WITH WHAT IT IS FOR, IN EVERY LANE THAT IS TOLD
+#: IT. The formula lane is never told the chart's symbol (its instructions carry `CHART_SYMBOL_RULE`). The two script lanes
+#: are ("The member's chart shows SPY"), and only the JavaScript lane's contract said a program is for every chart: the
+#: Pine lane read "the chart shows SPY" with no such rule and declined a reusable indicator for the fund's missing
+#: earnings, and `_with_script_lane` hands the member the Pine lane's own decline (`said_why`). Now the ONE sentence that
+#: names the symbol (`chart_symbol_line`) says, in the same breath, that it is where the indicator is opened, not what it
+#: is for, so no lane can be told the symbol without it.
+CHART_SYMBOL_LINE = ("That is only where the indicator is opened now: it is saved and reused on any chart, so never "
+                     "decline it because of this symbol (an ETF, a fund, an index or a coin has no earnings or company "
+                     "filings, and a symbol may lack some data). Build it from its logic and say in `reply` what this "
+                     "symbol lacks. Judge it on this symbol only when the member asks for this symbol alone.")
+
+
+def chart_symbol_line(chart: Any) -> str:
+    """" The member's chart shows <SYM> on the <TF> timeframe. <CHART_SYMBOL_LINE>" for a chart that names its symbol, ""
+    otherwise (a leading space, so a lane appends it to its request as it is)."""
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
+    if not isinstance(sym, str) or not sym.strip():
+        return ""
+    tf = chart.get("tf") if isinstance(chart, Mapping) else None
+    return f" The member's chart shows {sym.strip()}" + (f" on the {tf} timeframe." if tf else ".") + " " + CHART_SYMBOL_LINE
+
+
 CONVERSE_SYSTEM_PROMPT = (
     "You are UCT's indicator-authoring assistant. Each turn you receive ONE member "
     "message and the CURRENT indicator, and you answer with exactly one call to "
@@ -8637,6 +8660,42 @@ def customises_beyond_built_in(message: Any, entry: Any) -> bool:
             or _numbers_beyond_built_in(message, entry))
 
 
+#: ⭐⭐ (2026-12-03, sealed variety runs, class B) WHAT THE TURN'S OWN UNDERSTANDING ASKS FOR, READ AGAINST WHAT THE
+#: BUILT-IN DRAWS. The part words above are a closed list, and a compound ask in other words ("... and alert me when it
+#: crosses its 21 ema", "... plus a zero-line colour change") kept the bare built-in. The planner already read every
+#: computation the request names, as terms of the formula vocabulary (`ema`, `crossOver`, `change`, a moving average):
+#: each one the built-in's own words do not hold (`_beyond_built_in`) is a part it does not draw, so the request is the
+#: member's own build. Only these sections compute something; a series ("of the close"), a scalar ("on price") or a
+#: calendar word is a setting or a placement, never a part. ANOTHER named indicator beside it ("ATR Bands and OBV") is a
+#: second study the built-in never draws.
+PART_TERM_SECTIONS = frozenset({"functions", GENERIC_SECTION})
+
+
+def terms_beyond_built_in(terms: Any, entry: Any) -> bool:
+    """Does any computation the planner read in the request (`PART_TERM_SECTIONS`, or another named indicator) lie
+    beyond what the built-in draws?"""
+    parts = _built_in_parts(entry)
+    own_id = entry.get("id") if isinstance(entry, Mapping) else None
+    for t in terms or ():
+        if not isinstance(t, Mapping):
+            continue
+        if t.get("section") == named_indicators.SECTION and t.get("name") != own_id:
+            return True
+        if t.get("section") not in PART_TERM_SECTIONS:
+            continue
+        wrote = t.get("matched_as") if isinstance(t.get("matched_as"), str) else t.get("name")
+        if isinstance(wrote, str) and _beyond_built_in(wrote, parts):
+            return True
+    return False
+
+
+def asks_beyond_built_in(message: Any, entry: Any, terms: Any = ()) -> bool:
+    """ONE answer to "does this request ask for more than the built-in draws?": a look it does not draw, a part joined to
+    its name, or a computation the turn's own understanding holds that the built-in does not (#3798 + class B)."""
+    return (customises_beyond_built_in(message, entry) or asks_more_than_built_in(message, entry)
+            or terms_beyond_built_in(terms, entry))
+
+
 def customised_built_in(message: Any, chart: Any) -> bool:
     """A request that names one of UCT's own built-in indicators (no checked formula here) AND changes its look."""
     try:
@@ -12950,7 +13009,10 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
                 if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION and t.get("name") in lifted
                 else t for t in understanding.get("terms") or []]}
             first = housed[0]["entry"]
-            house_built_in = first if named_indicators.built_in(first) is not None else None
+            # ⭐⭐ (2026-12-03, class B) and offered only for a request the built-in covers WHOLE: "Mansfield RS with a
+            # signal line" was offered the bare built-in in one tap, the signal line dropped (`asks_beyond_built_in`)
+            house_built_in = (first if named_indicators.built_in(first) is not None
+                              and not asks_beyond_built_in(message, first, understanding.get("terms")) else None)
             named, unchecked = named_in(understanding.get("terms"))
     built_in_reads: List[Dict[str, Any]] = []
     if unchecked and not advisory and reads_a_built_ins_value(message, unchecked):
@@ -12965,8 +13027,8 @@ def understand_turn(message: str, chart: Any) -> Dict[str, Any]:
             is_built_in = named_indicators.built_in(first) is not None
             # (a built-in asked for with its look changed is not offered: it is the member's own, built by the
             # script turn -- `customised_built_in`)
-            customised = is_built_in and (customises_beyond_built_in(message, first)   # (#3798 review) a look it lacks
-                                          or asks_more_than_built_in(message, first))   # (variety set) a compound ask
+            # ((#3798) a look it lacks or a part joined to it; (class B) a computation the planner read that it lacks)
+            customised = is_built_in and asks_beyond_built_in(message, first, understanding.get("terms"))
             return {"refusal": {"ok": False, "gate": NAMED_BUILT_IN_GATE if is_built_in else NAMED_UNCHECKED_GATE,
                                 "reason": named_indicators.their_number(message, first, False) or named_indicators.way_forward(first),
                                 "not_understood": not_understood, "unavailable": unavailable},
@@ -13381,6 +13443,79 @@ def _script_lane_closed() -> Dict[str, Any]:
     return {"ok": False, "gate": CARRIED_CLOSED_GATE, "reason": CARRIED_CLOSED_REASON}
 
 
+#: ⭐⭐ (2026-12-03, sealed variety runs, class A) A SCRIPT LANE'S DECLINE THAT IS ABOUT THE CHART'S SYMBOL IS ASKED AGAIN
+#: WITHOUT IT. The formula lane is never told the chart's symbol, so it can only judge a request by its logic. The two
+#: script lanes are told it, and a decline of theirs whose reason names THE CHART'S OWN SYMBOL ("SPY is an ETF and has no
+#: earnings") judged a reusable indicator by where it happens to be opened. Such a decline is not the answer: the same
+#: lane is asked once more with the symbol left out (it then judges the logic, as the formula lane does), and a build is
+#: shipped with the door's own sentence saying what the symbol may lack (`CHART_SYMBOL_BUILT`). ⛔ The reason is read only
+#: for the chart's own ticker (or "this symbol"): a decline about the request's own logic or data is left as it was. ⛔ A
+#: request about this symbol alone (its words name the chart's ticker, or "this chart only") is judged on it, as asked.
+SCRIPT_DECLINED_GATES = frozenset({"script:unsupported", "unsupported:js-declined"})
+CHART_SYMBOL_RETRY = "chart-symbol-retry"
+CHART_SYMBOL_BUILT = ("This indicator works on any chart and is saved that way; on {sym} it draws only what {sym}'s own "
+                      "data holds.")
+_THIS_SYMBOL_ONLY = re.compile(
+    r"\bonly\s+(?:for|on|in)\s+(?:this|the\s+current)\s+(?:chart|symbol|ticker|stock|etf|fund|coin)\b"
+    r"|\b(?:this|the\s+current)\s+(?:chart|symbol|ticker|stock|etf|fund|coin)\s+only\b", re.I)
+_THE_CHARTS_SYMBOL = re.compile(r"\b(?:this|the)\s+chart(?:'|’)?s\s+(?:own\s+|current\s+)?symbol\b|\bthis\s+symbol\b",
+                                re.I)
+
+
+def _chart_ticker(chart: Any) -> Optional[str]:
+    """The chart's own ticker as its letters ("CRYPTO:BTCUSD" is BTCUSD, "^SPX" is SPX), or None."""
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
+    if not isinstance(sym, str) or not sym.strip():
+        return None
+    letters = sym.strip().split(":")[-1].lstrip("^$").upper()
+    return letters or None
+
+
+def declined_for_the_chart(result: Any, message: Any, chart: Any) -> Optional[str]:
+    """The chart's ticker when a script lane DECLINED and its reason is about the chart's own symbol, which the member's
+    words do not ask about alone; None for anything else (a build, a decline about the logic, a symbol-only request)."""
+    if not isinstance(result, Mapping) or result.get("ok") or result.get("gate") not in SCRIPT_DECLINED_GATES:
+        return None
+    ticker = _chart_ticker(chart)
+    reason = result.get("reason")
+    if ticker is None or not isinstance(reason, str) or not isinstance(message, str):
+        return None
+    words = {w.upper() for w in re.findall(r"[A-Za-z][A-Za-z0-9.\-]*", message)}
+    if ticker in words or _THIS_SYMBOL_ONLY.search(message):
+        return None                                # the member asked about this symbol: judged on it
+    if re.search(rf"(?<![A-Za-z0-9]){re.escape(ticker)}(?![A-Za-z0-9])", reason) or _THE_CHARTS_SYMBOL.search(reason):
+        return ticker
+    return None
+
+
+def with_chart_symbol_said(result: Mapping[str, Any], ticker: str) -> Dict[str, Any]:
+    """A NEW result whose reply (and envelope reply) ends with `CHART_SYMBOL_BUILT` for the chart's ticker."""
+    out = dict(result)
+    line = CHART_SYMBOL_BUILT.format(sym=ticker)
+    said = str(out.get("reply") or "").strip()
+    out["reply"] = f"{said} {line}".strip() if line not in said else said
+    if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
+    return out
+
+
+def built_for_every_chart(run: Any, message: Any, chart: Any, trace: Optional[Dict[str, Any]] = None,
+                          cancelled: Optional[threading.Event] = None) -> Dict[str, Any]:
+    """``run(chart)`` is one script-lane turn on that chart. Its answer, or (when it declined for the chart's own symbol:
+    `declined_for_the_chart`) the same lane's answer with the symbol left out of the chart it is told about."""
+    first = run(chart)
+    ticker = declined_for_the_chart(first, message, chart)
+    if ticker is None or (cancelled is not None and cancelled.is_set()):
+        return first
+    if trace is not None:                          # (`usage.mended`: the door's mends, comma-joined)
+        trace["mended"] = ",".join(x for x in (trace.get("mended"), CHART_SYMBOL_RETRY) if x)
+    again = run({**chart, "sym": None})
+    if isinstance(again, Mapping) and again.get("ok"):
+        return with_chart_symbol_said(again, ticker)
+    # (a decline about the logic, said with no symbol to blame, is the truthful one; anything else leaves the first)
+    return dict(again) if isinstance(again, Mapping) and again.get("gate") in SCRIPT_DECLINED_GATES else first
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -13432,19 +13567,26 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
 
     def script(refused=None):
         # (a carried strategy is edited as a strategy: the server's first look admits `strategy(...)` for it)
-        return sc.script_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                              contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
-                              strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
-                              turns=turns, prior=pine_prior)
+        def run(on):
+            return sc.script_turn(words, user_id=user_id, chart=on, cap_usd=cap_usd, calls=calls, revision=revision,
+                                  contract=PATCH_CONTRACT, trace=trace, refused=refused, cancelled=cancelled,
+                                  strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
+                                  turns=turns, prior=pine_prior)
+        # ⭐⭐ (2026-12-03, class A) a new script declined for the chart's own symbol is asked again without it
+        fresh = refused is None and pine_prior is None
+        return built_for_every_chart(run, words, chart, trace, cancelled) if fresh else run(chart)
 
     # ⭐⭐ THE SCRIPT LANE (2026-11-29): a JavaScript indicator, for a browser that runs one (`accepts` holds "js")
     from api.services import script_js_conversation as sjs
     js_open = sjs.accepts_js(accepts)
 
     def js(refused_js=None):
-        return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
-                           contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=js_prior)
+        def run(on):
+            return sjs.js_turn(words, user_id=user_id, chart=on, cap_usd=cap_usd, calls=calls, revision=revision,
+                               contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
+                               turns=turns, prior=js_prior)
+        fresh = refused_js is None and js_prior is None                  # ⭐⭐ (2026-12-03, class A) as for Pine
+        return built_for_every_chart(run, words, chart, trace, cancelled) if fresh else run(chart)
 
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
