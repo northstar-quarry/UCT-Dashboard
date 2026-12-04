@@ -40,6 +40,9 @@ MAX_WATCH_WORDS = 32
 TOP_FACTS = 8
 # A major fact appearing between checkpoints rewrites the brief, at most this often.
 EARLY_REWRITE_MIN_S = 15 * 60
+# (2026-12-03, found live: API credits ran out) a checkpoint served by the TEMPLATE because the writer failed
+# is retried this often, so it becomes Claude's paragraph once the writer is back instead of staying plain
+FALLBACK_RETRY_S = 10 * 60
 MAJOR = 0.8
 
 SCHEMA = {
@@ -356,7 +359,8 @@ def current(snap: dict, now: Optional[datetime] = None, client=None, clock=time.
         day = _day(date)
         last = day[-1] if day else None
         stale = (last is None or last["cp"] != cp
-                 or (last["sig"] != sig and clock() - last["at"] >= EARLY_REWRITE_MIN_S))
+                 or (last["sig"] != sig and clock() - last["at"] >= EARLY_REWRITE_MIN_S)
+                 or (last["brief"].get("source") != "claude" and clock() - last["at"] >= FALLBACK_RETRY_S))
         writing = stale and may_write and key not in _inflight
         if writing:
             _inflight.add(key)
