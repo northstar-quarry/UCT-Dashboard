@@ -78,7 +78,8 @@ function researchView(r, title) {
  *  names what was studied (2026-12-02 review F2). Value-free: tickers the model wrote, never a market value. */
 export function symbolsStudied(plan) {
   const out = []
-  const add = (s) => { if (typeof s === 'string' && /^[A-Z][A-Z0-9.]{0,9}$/.test(s) && !out.includes(s)) out.push(s) }
+  // the server normalises a ticker (price_reads.normalize_symbol: trimmed, upper case), so "spy" is studied as SPY
+  const add = (raw) => { const s = typeof raw === 'string' ? raw.trim().toUpperCase() : null; if (s && /^[A-Z][A-Z0-9.]{0,9}$/.test(s) && !out.includes(s)) out.push(s) }
   for (const n of Array.isArray(plan?.nodes) ? plan.nodes : []) {
     for (const ref of Object.values(n?.in && typeof n.in === 'object' ? n.in : {})) add(ref?.key?.symbol)
     for (const s of Array.isArray(n?.args?.symbols) ? n.args.symbols : []) add(s)
