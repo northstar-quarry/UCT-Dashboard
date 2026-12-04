@@ -430,6 +430,9 @@ def test_the_run_up_starts_at_the_last_close_strictly_above_the_peak():
     assert A._runup_start(rows, 0) == "2020-01-02"
     # a gap BEFORE that higher close is not relied on (the span starts at it), one after it is
     assert A._runup_start(rows[:1] + rows[2:], 4) == "2020-01-02"       # without the 120 close: the first stored session
+    # two higher closes before the peak: the LAST of them (the nearest), never the first
+    two = [("2019-12-31", 150.0)] + rows
+    assert A._runup_start(two, 6) == "2020-01-03"
 
 
 def test_an_anchor_that_empties_the_dates_fails_closed(world):
