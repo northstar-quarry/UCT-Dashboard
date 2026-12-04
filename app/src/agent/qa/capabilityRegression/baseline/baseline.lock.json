@@ -922,30 +922,18 @@
    "phrasings": {
     "put QQQ on the same scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"put QQQ on the same scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     },
     "move QQQ to the main price scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     },
     "make QQQ share the price scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"make QQQ share the price scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     }
    }
   },
@@ -964,12 +952,58 @@
     },
     "show only the comparisons": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"show only the comparisons\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "compare.display.onBoard.sameScale": {
+   "digest": "0bedf84c084c3a2c",
+   "phrasings": {
+    "put QQQ on the same scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "move QQQ to the main price scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make QQQ share the price scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "let QQQ use the same axis as NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "can QQQ sit on the left axis with the candles": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "compare.display.onBoard.groupOnly": {
+   "digest": "53919c76d482b3d0",
+   "phrasings": {
+    "show only the comparisons": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "leave just the overlay lines on screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "I only want to see the compared lines": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
     }
    }
   },
