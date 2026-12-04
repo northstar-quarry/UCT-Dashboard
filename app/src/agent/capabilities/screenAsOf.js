@@ -93,6 +93,7 @@ export function asOfAnswer(name, res, show) {
 /** The producer's set: that session's names in the server's order (the screen's own sort / rank on that day). */
 export function asOfSymbols(name, res, cap) {
   const symbols = (res.rows || []).map(x => x?.ticker).filter(Boolean)
-  const notes = receiptNotes(res)
-  return { symbols, count: res.total, cap, summary: `“${name}” ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)${notes.length ? `. ${notes.join(' ')}` : ''}` }
+  // the notes travel APART from the summary: compose gives each its own receipt line, so a restored receipt (present.js
+  // itemFromTurn cuts a line at 300 characters) still holds every one in full
+  return { symbols, count: res.total, cap, summary: `“${name}” ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)`, notes: receiptNotes(res) }
 }

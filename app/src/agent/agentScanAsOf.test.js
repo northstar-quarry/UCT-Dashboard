@@ -10,7 +10,9 @@ import { getCapability, shapeError } from './capabilities'
 import { _resetScreenerCache, loadMeta, loadSaved } from './capabilities/screener'
 import { resolveAsOfDate } from './capabilities/screenAsOf'
 import { selectGroups, wordsSelect } from './routing'
-import { presentOf } from './present'
+import { presentOf, itemsFromTurns } from './present'
+import { resolveRefs } from './compose'
+import { makeBoard } from './__fixtures__/board'
 
 registerBuiltins()
 const NOW = '2026-12-04T17:00:00Z'                           // Fri Dec 4 2026, 12:00 ET
@@ -128,7 +130,8 @@ describe('(c) AS OF that session, plainly — never today\'s quote or price colu
     const r = await cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })
     expect(r.symbols).toEqual(['ZQA', 'ZQB', 'ZQC'])
     expect(r.count).toBe(3)
-    expect(r.summary).toBe(`“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session's, not today's). ${ALWAYS().join(' ')}`)
+    expect(r.summary).toBe('“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)')
+    expect(r.notes).toEqual(ALWAYS())
     expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
   })
   it('the screen\'s own spec is what is sent (filters, sort), for a starter too', async () => {
@@ -194,43 +197,41 @@ describe('honest refusals from the server and F-16', () => {
 
 describe('the server\'s receipt notes: EVERY one that applies is said, word for word, on the answer AND the producer (owner research bar: proxy disclosure)', () => {
   const NOTE_LINES = (text) => text.split('\n').slice(1)
-  const produce = (screen) => cap().produce({ screen, show: null, as: 's1', date: 'nov 20' })
+  // the producer's receipt: its short summary, then its notes (compose gives each its own line)
+  const produce = async (screen) => { const r = await cap().produce({ screen, show: null, as: 's1', date: 'nov 20' }); return { ...r, said: [r.summary, ...(r.notes || [])] } }
   it('a plain spec: only the always-on notes, each on its own line under the lead, which says where they are', async () => {
     const a = await answer({ date: 'nov 20' })
     expect(a.text.split('\n')[0]).toMatch(/How a past day is read is under Details\.$/)
     expect(NOTE_LINES(a.text)).toEqual(ALWAYS())
     const r = await produce('7')
-    for (const n of ALWAYS()) expect(r.summary).toContain(n)
-    expect(r.summary).not.toContain(OPTIONS)
-    expect(r.summary).not.toContain(STAGES)
+    expect(r.notes).toEqual(ALWAYS())
   })
   it('the entry / forward-return sentence is never said (the forward fields are never shown)', async () => {
     const a = await answer({ date: 'nov 20' })
     const r = await produce('7')
-    for (const s of [a.text, r.summary]) { expect(s).not.toContain('entered at'); expect(s).not.toMatch(/later return/) }
+    for (const s of [a.text, ...r.said]) { expect(s).not.toContain('entered at'); expect(s).not.toMatch(/later return/) }
   })
   it('a sector screen: today\'s classification (STATICS) is said', async () => {
     const a = await answer({ screen: '11', date: 'nov 20' })
     expect(NOTE_LINES(a.text)).toContain(STATICS)
-    expect((await produce('11')).summary).toContain(STATICS)
+    expect((await produce('11')).said).toContain(STATICS)
   })
   it('an optionable screen: today\'s flags (OPTIONS) are said', async () => {
     const a = await answer({ screen: '12', date: 'nov 20' })
     expect(NOTE_LINES(a.text)).toEqual([...ALWAYS(), OPTIONS])
-    expect((await produce('12')).summary).toContain(OPTIONS)
+    expect((await produce('12')).notes).toEqual([...ALWAYS(), OPTIONS])
   })
   it('a criterion rebuilt by rule on a backfilled day: its note is said, with the filings sentence', async () => {
     asof.source = 'backfill'
     const a = await answer({ screen: '13', date: 'nov 20' })
     expect(NOTE_LINES(a.text)).toEqual([...ALWAYS('backfill'), STAGES])
-    const r = await produce('13')
-    for (const n of [FUND_BACKFILL, STAGES]) expect(r.summary).toContain(n)
+    expect((await produce('13')).notes).toEqual([...ALWAYS('backfill'), STAGES])
   })
   it('a note the Agent has never seen is passed through as the server words it (never re-worded, never dropped)', async () => {
     const odd = 'A made-up receipt sentence the server could add later.'
     asof.body = (b) => ({ state: 'done', result: RESULT({ requested: b.date, session: b.date, notes: [...NOTES, odd] }) })
     expect(NOTE_LINES((await answer({ date: 'nov 20' })).text)).toEqual([...ALWAYS(), odd])
-    expect((await produce('7')).summary).toContain(odd)
+    expect((await produce('7')).said).toContain(odd)
   })
   it('as presented: the card leads with the count and where the notes are; Details holds every note', async () => {
     const v = presentOf(await answer({ screen: '12', date: 'nov 20' }))
@@ -242,6 +243,42 @@ describe('the server\'s receipt notes: EVERY one that applies is said, word for 
     const a = await answer({ date: 'nov 20' })
     expect(a.text).toMatch(/no stocks matched/)
     expect(NOTE_LINES(a.text)).toEqual(ALWAYS())
+  })
+})
+
+describe('the producer\'s notes survive a reload: one receipt line each, every one in full (AUDIT-2 NO-GO at 7b635e861a)', () => {
+  const PRODUCE = { action: 'screener.runSaved', target: '$screener', args: { screen: '12', show: null, as: 's1', compare: null, date: 'nov 20' } }
+  const CHARTS = { action: 'widget.addCharts', target: 'workspace', args: { symbols: { from: 's1', top: 2 }, timeframe: null, chart_type: null, exact: null } }
+  const board = () => makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N', opts: {} }], { 'N:c1': 'ZQZ' })
+  const restored = (lines) => itemsFromTurns([{ id: 1, role: 'outcome', text: lines.join(' · '), data: { kind: 'applied', actions: ['screener.runSaved', 'widget.addCharts'], lines } }])[0]
+  it('the producer returns its notes apart from a short summary', async () => {
+    const r = await cap().produce(PRODUCE.args)
+    expect(r.notes).toEqual([...ALWAYS(), OPTIONS])
+    expect(r.summary).toBe('“Optionable Movers” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)')
+  })
+  it('compose pushes the summary, then each note as its OWN receipt line, each under the restore cut', async () => {
+    const r = await resolveRefs([PRODUCE, CHARTS], board().host)
+    expect(r.ok).toBe(true)
+    expect(r.lines).toEqual(['“Optionable Movers” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)', ...ALWAYS(), OPTIONS])
+    for (const l of r.lines) expect(l.length).toBeLessThan(300)
+  })
+  it('a restored receipt (itemFromTurn) of an as-of producer run holds EVERY note in full', async () => {
+    asof.source = 'backfill'
+    const PROD13 = { ...PRODUCE, args: { ...PRODUCE.args, screen: '13' } }
+    const r = await resolveRefs([PROD13, CHARTS], board().host)
+    const item = restored(r.lines)
+    expect(item.role).toBe('receipt')
+    for (const n of [...ALWAYS('backfill'), STAGES]) expect(item.lines).toContain(n)
+  })
+  it('a receipt line over 300 characters restores with a VISIBLE cut (an ellipsis), never cut silently; shorter lines are unchanged', () => {
+    const long = `${'A made-up receipt sentence. '.repeat(14)}The end.`
+    expect(long.length).toBeGreaterThan(300)
+    const item = restored(['Short line.', long, 'x'.repeat(300)])
+    expect(item.lines[0]).toBe('Short line.')
+    expect(item.lines[1].endsWith('…')).toBe(true)
+    expect(item.lines[1].length).toBeLessThanOrEqual(300)
+    expect(long.startsWith(item.lines[1].slice(0, -1))).toBe(true)
+    expect(item.lines[2]).toBe('x'.repeat(300))                    // exactly 300 is not cut
   })
 })
 
