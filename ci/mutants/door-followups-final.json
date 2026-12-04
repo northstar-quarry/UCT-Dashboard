@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother keeps its checked 300-bar restart up to the derived 109 and is restarted only as far back as a longer period (up to 203) needs, written by the door (DF-5, DF-15..18); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14). Review of #3833: the chart name kept only where it stands whole, failing closed (DF-7, DF-19, DF-24); part of a ribbon only for lines the words name (DF-20, DF-23); the read-back counts the lines already on the chart (DF-22). Follow-ups of #3814: a curly apostrophe in a denial (DF-25); only trading verbs and quantifiers between a denier and the other side (DF-26). Re-review of #3833: a line is asked for alone only beside a restricting cue (only / just; without / except / no / hide / minus), and every line asked is the whole (DF-23, DF-27, DF-28); want / do are no denial words and the denied side ends its phrase (DF-29, DF-30).",
+ "about": "Door follow-ups (2026-12-03): a cross over a line the member already named on the chart is built, not refused as an unknown indicator (DF-6..8); part of the Williams Alligator keyed for its lines is built and said as part (DF-1..4); the Super Smoother keeps its checked 300-bar restart up to the derived 109 and is restarted only as far back as a longer period (up to 203) needs, written by the door (DF-5, DF-15..18); the unsupported-action line joins the lane's own This-does-not line wherever it sits, and says what is on for the phone (DF-9..14). Review of #3833: the chart name kept only where it stands whole, failing closed (DF-7, DF-19, DF-24); part of a ribbon only for lines the words name (DF-20, DF-23); the read-back counts the lines already on the chart (DF-22). Follow-ups of #3814: a curly apostrophe in a denial (DF-25); only trading verbs and quantifiers between a denier and the other side (DF-26). Re-review of #3833: a line is asked for alone only beside a restricting cue (only / just; without / except / no / hide / minus), and every line asked is the whole (DF-23, DF-27, DF-28); want / do are no denial words and the denied side ends its phrase (DF-29, DF-30). Final review: a cue before a line's setting or look leaves no line out (DF-31).",
  "mutants": [
   {
    "id": "DF-1",
@@ -262,6 +262,15 @@
    "to": "_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r\"\\b\" + word + r\"\\b\", re.I)",
    "rail": "python -m pytest tests/test_door_wording_gaps_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP_F1\"",
    "expectRed": "test_FOLLOWUP_F1_a_negation_of_something_else_is_no_denial_of_the_other_side"
+  },
+  {
+   "id": "DF-31",
+   "mutant": "a cue before a line's setting or look ('no jaw shift') asks for a part",
+   "file": "api/services/named_indicators.py",
+   "from": "           r\"(?!\\s+(?:shift(?:ed|s)?|offsets?|length|period|labels?|colou?rs?|styles?|width)\\b)(?!\\s+(?:at|to|of)\\s+\\d)\")",
+   "to": "           r\"\")",
+   "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
+   "expectRed": "test_FOLLOWUP_REREVIEW_B3_a_line_named_without_a_restricting_cue_asks_for_nothing_alone"
   }
  ]
 }

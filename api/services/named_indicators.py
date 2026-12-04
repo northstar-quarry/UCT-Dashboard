@@ -917,7 +917,10 @@ def lines_named_in(words: Any, e: Mapping[str, Any]) -> List[str]:
             names[o["key"]] = sorted({n.strip() for n in (o["key"], label, re.sub(r"\s*\d+$", "", label))
                                       if len(n.strip()) >= 3}, key=len, reverse=True)
     alt = "|".join(re.escape(n) for n in sorted({n for ns in names.values() for n in ns}, key=len, reverse=True))
-    one = rf"(?:(?:the|its)\s+)?(?:[\w-]+['\u2019]s\s+)?(?:{alt})s?(?:\s+lines?)?(?![\w-])"
+    # (final review of #3833) a line followed by one of its settings or its look ("no jaw shift", "hide the jaw label",
+    # "no teeth color change", "the jaw at 21") names that setting, not the line
+    one = (rf"(?:(?:the|its)\s+)?(?:[\w-]+['\u2019]s\s+)?(?:{alt})s?(?:\s+lines?)?(?![\w-])"
+           r"(?!\s+(?:shift(?:ed|s)?|offsets?|length|period|labels?|colou?rs?|styles?|width)\b)(?!\s+(?:at|to|of)\s+\d)")
     run = rf"{one}(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|\s*&\s*){one})*"
 
     def keys_in(span: str) -> set:

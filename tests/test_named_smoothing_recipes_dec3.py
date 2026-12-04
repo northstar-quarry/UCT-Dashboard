@@ -531,6 +531,11 @@ def test_FOLLOWUP_REVIEW_B3_the_whole_alligator_asked_for_is_never_one_line(conv
     ("add the williams alligator and alert when the lips cross the jaw", ("jaw", "lips")),   # a condition
     ("add the williams alligator (jaw, teeth and lips)", ("jaw",)),                    # a list of every line
     ("add the williams alligator, only the jaw, teeth and lips", ("jaw",)),            # "only" every line: the whole
+    # (final review of #3833) a cue before a line's SETTING or LOOK leaves no line out
+    ("add the williams alligator with no jaw shift", ("teeth", "lips")),
+    ("williams alligator, hide the jaw label", ("teeth", "lips")),
+    ("williams alligator, without jaw shift", ("teeth", "lips")),
+    ("williams alligator but no teeth color change", ("jaw", "lips")),
 ])
 def test_FOLLOWUP_REREVIEW_B3_a_line_named_without_a_restricting_cue_asks_for_nothing_alone(conv, words, built):
     """(re-review of #3833, B3) A line counts as asked for alone ONLY right after "only / just" (or before "only"), or
