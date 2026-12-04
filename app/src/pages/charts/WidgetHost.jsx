@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity } from 'react'
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
 import { lazyDoor, DoorBoundary, DoorBody } from '../../components/lazyDoor'
@@ -61,6 +61,16 @@ const TYPE_LABEL = labelMap('header')
 /** (keep-alive of visited tabs) how many tabs of one slot stay mounted, hidden */
 export const TAB_KEEP_MAX = 4
 /** a hidden kept tab's header slots: none (only the shown tab portals into the header row) */
+/** (review of #3845) The first child of `el` that is displayed (a kept hidden tab's header row may sit first: display:none). */
+export function firstShownChild(el) {
+  const view = el?.ownerDocument?.defaultView
+  let row = el?.firstElementChild || null
+  while (row && view && view.getComputedStyle(row).display === 'none') row = row.nextElementSibling
+  return row
+}
+/** (review of #3845) is this kept tab the one shown (true) or hidden (false): its body's error boundary resets when it is
+ *  shown again (a switch away and back used to remount it and so cleared a tripped one) */
+const TabShownContext = createContext(true)
 const PARKED_HEADER_SLOTS = Object.freeze({ row: null, rowAlways: null, rowIsSub: false, controls: null, claim: null, setScale: null })
 
 // THE /charts host binding: registry id → { component, props }. The metadata
@@ -186,23 +196,30 @@ const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOpts
   const extraGroupsOn = useExtraGroupsEnabled()
   const key = effectiveGroup(color, extraGroupsOn) === 'N' ? `N:${groupId}` : color
   const binding = WORKSPACE_WIDGETS[type]
+  // (review of #3845) a kept tab shown again resets a tripped boundary (resetKey); its widget elements are the same
+  // objects across that render (memoized below), so showing a tab re-renders nothing of the widget
+  const shown = useContext(TabShownContext)
+  const door = binding ? (binding.component === NhnlPulseWidget ? nhnlPulseDoor : binding.component === ScatterWidget ? scatterDoor : null) : null
+  const inner = useMemo(() => {
+    if (!binding) return null
+    const Widget = binding.component
+    return door ? (
+      <DoorBoundary door={door} fallback={(retry) => <WidgetLoadRetry type={type} retry={retry} />}>
+        <DoorBody door={door} {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+      </DoorBoundary>
+    ) : <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
+  }, [binding, door, type, key, opts, onOptsChange, groupId])
   if (!binding) return <div className={styles.unknownWidget}>Unknown widget type: {type}</div>
-  const door = binding.component === NhnlPulseWidget ? nhnlPulseDoor : binding.component === ScatterWidget ? scatterDoor : null
-  const Widget = binding.component
   // Suspense boundary for the lazy Notebook (a no-op passthrough for the eagerly
   // imported widgets, which never suspend). `key={groupId}` on the boundary itself
   // resets a tripped boundary if the widget's identity changes under it (a tab
   // swap reusing the same DOM slot), so a stale error state can't outlive its cause.
   return (
-    <ErrorBoundary key={groupId} fallback={<WidgetErrorFallback type={type} />} onError={type === 'chart' ? () => noteChartFault(String(groupId).replace(':', '~')) : undefined}>
+    <ErrorBoundary key={groupId} resetKey={shown} fallback={<WidgetErrorFallback type={type} />} onError={type === 'chart' ? () => noteChartFault(String(groupId).replace(':', '~')) : undefined}>
       <Suspense fallback={<div style={{ padding: 14, fontSize: 12, color: 'var(--text-muted, #8b8674)' }}>Loading…</div>}>
         <WidgetDoorContext.Provider value={groupId}>
           <PanelSlotContext.Provider value={slotReady}>
-            {door ? (
-              <DoorBoundary door={door} fallback={(retry) => <WidgetLoadRetry type={type} retry={retry} />}>
-                <DoorBody door={door} {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />
-              </DoorBoundary>
-            ) : <Widget {...binding.props({ colorKey: key, opts, onOptsChange, groupId })} />}
+            {inner}
           </PanelSlotContext.Provider>
         </WidgetDoorContext.Provider>
       </Suspense>
@@ -397,7 +414,9 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
     if (!head || !view?.ResizeObserver) return undefined
     const needs = needWRef.current
     const check = () => {
-      const row = slotEl.firstElementChild
+      // (review of #3845) the first row SHOWN: a kept hidden tab's row may still sit first in the slot until React's
+      // hidden-tree pass removes it (display:none, scrollWidth 0)
+      const row = firstShownChild(slotEl)
       let need = needs.get(rowKey) ?? UCT_ONE_ROW_MIN_W
       if (row) {
         const over = row.scrollWidth - slotEl.clientWidth
@@ -566,6 +585,7 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
               const shown = id === active.tabId
               return (
                 <Activity key={id} mode={shown ? 'visible' : 'hidden'}>
+                  <TabShownContext.Provider value={shown}>
                   <UctHeaderSlotContext.Provider value={shown ? headerSlots : PARKED_HEADER_SLOTS}>
                     <WidgetLookContext.Provider value={shown ? lookCtx : null}>
                     <WidgetBody
@@ -578,6 +598,7 @@ function WidgetHost({ widget, onRemove, onColorChange, onOptsChange, onReplaceWi
                     />
                     </WidgetLookContext.Provider>
                   </UctHeaderSlotContext.Provider>
+                  </TabShownContext.Provider>
                 </Activity>
               )
             })}
