@@ -1196,15 +1196,18 @@ const SYM_NOUN = /^(?:charts?|panels?|graphs?)$/i
 const symToken = (raw, own) => { const S = up(raw.replace(/^\$/, '')); return !SYM_STOP.test(S) || raw[0] === '$' || (raw === up(raw) && (!own || own.has(S))) ? S : null }
 const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
 // → { items: the symbols the list names, ask: a separator typed in CAPITALS that the plan writes ("not ZQF OR ZQG") — ambiguous, ASKED }
+// (a list NAMING a chart — "not the ZQF chart", "except ZQF's chart", "but the ZQF one" — sets aside only the symbols the PLAN writes: a
+//  create has no such chart for #988's reader to keep. Without a plan, or for a symbol the plan does not write, it sets nothing aside)
+const symChartList = (t) => { const m = SYM_LIST.exec(t); return m && SYM_CHART.test(t.slice(m[0].length)) ? m : null }
 function symParts(o, own) {
-  const m = SYM_LIST.exec(o), res = { items: [], ask: [] }
-  if (!m || SYM_CHART.test(o.slice(m[0].length))) return res
+  const res = { items: [], ask: [] }, byChart = symChartList(o) || symChartList(o.replace(/^(?:the|an?)\s+/i, '')), m = byChart || SYM_LIST.exec(o)
+  if (!m) return res
   for (const [, sep, item] of m[0].matchAll(SYM_PART)) {
     const S = symToken(item, own)
     if (!S) break
     const w = /\b(?:and|or|nor)\b/i.exec(sep || '')?.[0]
     if (w && own?.has(w)) res.ask.push(w)                    // (`own` is upper case: a lowercase "or" is never the plan's OR)
-    res.items.push(S)
+    if (!byChart || own?.has(S)) res.items.push(S)
   }
   return res
 }
