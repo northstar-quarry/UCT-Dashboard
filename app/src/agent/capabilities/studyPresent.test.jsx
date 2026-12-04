@@ -145,6 +145,12 @@ describe('study answers: research at the top, the full table under Details', () 
     render(<AgentResult view={view} />)
     const det = screen.getByTestId('agent-result-details')
     for (const s of facts.slice(STUDY_MAX_FACTS - 1)) expect(det.textContent).toContain(s)
+    // Details that hold ONLY the moved facts (no text, no table) still show
+    cleanupRender()
+    const bare = presentOf({ text: '', present: { kind: 'study', facts } })
+    expect(Object.keys(bare.details)).toEqual(['facts'])
+    render(<AgentResult view={bare} />)
+    expect(screen.getByTestId('agent-result-details').textContent).toContain(facts[facts.length - 1])
     // at the bound exactly: nothing moves
     const exact = presentOf({ text: 'x', present: { kind: 'study', facts: facts.slice(0, STUDY_MAX_FACTS) } })
     expect(exact.facts).toEqual(facts.slice(0, STUDY_MAX_FACTS))
