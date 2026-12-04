@@ -4243,7 +4243,7 @@ function StockChartBody({
   // Overlay here is TradingView's: bars in the bottom ~22% of the price pane, behind the
   // candles, on an invisible scale, at reduced opacity. See engine/volumePresentation.js.
   volumePaneByDefault = false,
-  breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): daily-only, no live tick, no today-seed
+  breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): no today-seed; breadth intraday is server-paced (live_poll_ms)
   blankVolume = false,        // reserve an EMPTY, labeled volume pane (TC2000-style). For symbols with no volume (UCT breadth indicators): the pane still occupies its space + shows a "Volume" label, but renders no bars/line and no axis values (the vol series is fed whitespace, so the price scale has nothing to label). Implies a separate volume pane.
   breadthLine = false,        // UCT breadth line-chart mode: paint the price LINE a single canvas-contrasting ink (black on a light canvas, white on a dark one), ignoring the user's candle/net-change colors. The 'line' chart TYPE itself is forced by the surface via settingsOverride={{chartType:'line'}}; this flag only governs that one auto-color. No-op unless the chart type is already 'line'.
   priceScaleBottomMargin = null, // small gap below price (above a separate vol pane)
