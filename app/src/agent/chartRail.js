@@ -1183,25 +1183,45 @@ const SYM_SEP = String.raw`(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s*&\s*|\s+(?:and|or
 const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?![A-Za-z0-9.])`, 'i')
 // (`plan`, optional: the symbols the plan writes. A cue typed in CAPITALS that the plan writes is that ticker, not the cue — "chart NOR
 //  and ZQA" — while a lowercase "nor" stays a cue whatever the plan writes: "neither ZQD nor ZQF", "chart NOR, nor ZQF")
-const capCue = (m, own) => m[0].trim() === up(m[0]) && own.has(up(m[0]))
-const symObjects = (words, plan) => { const s = String(words || ''); const own = new Set([...(plan || [])].map(up)); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
+const ownOf = (plan) => plan ? new Set([...plan].map(up)) : null
+const capCue = (m, own) => m[0].trim() === up(m[0]) && !!own?.has(up(m[0]))
+const symObjects = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
 // (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
 const SYM_CHART = /^(?:['’]s\b|\s+(?:one|ones|charts?|panels?|graphs?)\b)/i
-// (a token is never a list separator, an article or a chart noun: "not ZQF or ZQG" never sets OR aside; "not the AMD one", not THE)
+// (a separator, an article or a chart noun is never a symbol — "not ZQF or ZQG" never sets OR aside, "not the AMD one" never THE — unless
+//  it is a ticker: typed in CAPITALS and written by the plan (no plan: typed in capitals), or marked "$". "chart ZQD and A but not A"
+//  sets A aside. The list ends at its first word that is not a symbol: "neither ZQD nor ZQF, chart NOR and ZQA" ends before "chart")
 const SYM_STOP = /^(?:and|or|nor|the|an?|charts?|panels?|graphs?|ones?)$/i
-const notStop = (x) => !SYM_STOP.test(x)
-const symTokens = (t) => String(t || '').split(/[\s,&]+/).map(x => up(x.replace(/^\$/, ''))).filter(notStop)
+const SYM_NOUN = /^(?:charts?|panels?|graphs?)$/i
+const symToken = (raw, own) => { const S = up(raw.replace(/^\$/, '')); return !SYM_STOP.test(S) || raw[0] === '$' || (raw === up(raw) && (!own || own.has(S))) ? S : null }
+const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
+// → { items: the symbols the list names, ask: a separator typed in CAPITALS that the plan writes ("not ZQF OR ZQG") — ambiguous, ASKED }
+function symParts(o, own) {
+  const m = SYM_LIST.exec(o), res = { items: [], ask: [] }
+  if (!m || SYM_CHART.test(o.slice(m[0].length))) return res
+  for (const [, sep, item] of m[0].matchAll(SYM_PART)) {
+    const S = symToken(item, own)
+    if (!S) break
+    const w = /\b(?:and|or|nor)\b/i.exec(sep || '')?.[0]
+    if (w && w === up(w) && own?.has(w)) res.ask.push(w)
+    res.items.push(S)
+  }
+  return res
+}
 /** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
 export function symbolsSetAside(words, plan) {
-  return new Set(symObjects(words, plan).flatMap(o => {
-    const m = SYM_LIST.exec(o)
-    return m && !SYM_CHART.test(o.slice(m[0].length)) ? symTokens(m[0]) : []
-  }))
+  const own = ownOf(plan)
+  return new Set(symObjects(words, own).flatMap(o => symParts(o, own).items))
 }
-/** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only. */
+/** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only — and
+ *  a capitalised separator the plan writes, anywhere in the list. */
 export function symbolsNearExclusion(words, plan) {
-  return new Set(symObjects(words, plan).flatMap(o => {
-    const ws = [...o.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3)
-    return ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => up(w[0].replace(/^\$/, '').replace(/\.$/, ''))).filter(notStop)
+  const own = ownOf(plan)
+  return new Set(symObjects(words, own).flatMap(o => {
+    // (the window ends at a chart noun that is no ticker: "nor ZQF, chart NOR and ZQA" — "chart" starts the next clause; "not the ZQD" reads on)
+    const all = [...o.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3), end = all.findIndex(w => SYM_NOUN.test(w[0]) && !symToken(w[0], own))
+    const ws = end < 0 ? all : all.slice(0, end)
+    const near = ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => symToken(w[0].replace(/\.$/, ''), own)).filter(Boolean)
+    return [...near, ...symParts(o, own).ask]
   }))
 }

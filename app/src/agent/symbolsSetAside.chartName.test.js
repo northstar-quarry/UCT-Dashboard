@@ -124,6 +124,11 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     expect(near('NOT ZQF OR ZQG', ['ZQA'])).not.toContain('OR')
     expect([...symbolsSetAside('NOT A', ['ZQA'])]).toEqual([])
   })
+  it('an article before a symbol still ASKS ("chart ZQA but not the ZQD"); a chart noun ends the near window ("nor ZQF, chart NOR")', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart ZQA but not the ZQD']).unread).toEqual(['ZQD'])
+    expect(near('neither ZQD nor ZQF, chart NOR and ZQA', ['NOR', 'ZQA'])).not.toContain('NOR')
+    expect(near('neither ZQD nor ZQF, add NOR and ZQA', ['NOR', 'ZQA'])).toContain('NOR')            // no chart noun: asked, never guessed
+  })
   it('a $-marked stop word is a ticker in any case: "not $or" (plan OR)', () => {
     expect([...symbolsSetAside('chart ZQA but not $or', ['ZQA', 'OR'])]).toEqual(['OR'])
   })
