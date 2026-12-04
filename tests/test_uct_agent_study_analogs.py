@@ -216,3 +216,48 @@ def test_nothing_new_reaches_the_model(world):
     assert not re.search(r"\d", note)
     h = res["nodes"][0]["handle"]
     assert h["level"] == "none"                       # breadth and price sources: `none` for the model
+
+
+# ── self-mutant pins (premutant 2026-12-04: A2, A4, A10, P2, G1) ─────────────────────────────────────────────────
+
+def test_an_explicit_profile_is_refused_by_the_held_preset_even_when_it_is_available(monkeypatch):
+    from api.services.uct_agent.study.datasets import analogs as AN
+    monkeypatch.setattr(AN, "check_available", lambda: None)
+    spec = O.OPS["similar"]
+    why = spec.check_args({"preset": "analogs.breadth", "profile": True})
+    assert why and "dates only" in why
+    assert spec.check_args({"preset": "analogs.breadth"}) is None
+
+
+def test_a_field_two_series_share_names_its_series(world):
+    ny = {"ds": "breadth.daily", "key": {"universe": "nyse"}, "field": BREADTH[:1]}
+    plan = analog_plan()
+    plan["nodes"][0]["in"]["b"] = ny
+    _norm, res, ans = _run(plan, turn="t-shared")
+    labels = [m["label"] for m in res["tables"]["n1"].meta["analogs"]["measures"]]
+    lab = LABELS[BREADTH[0]]
+    assert f"{lab} (us)" in labels and f"{lab} (nyse)" in labels
+    assert LABELS[BREADTH[1]] in labels                     # an unshared field keeps its plain label
+    assert f"{lab} (nyse)" in " ".join(ans["research"]["criteria"])
+
+
+def test_the_criteria_count_only_the_analogs_reported_inside_the_dates(world):
+    _norm, res, ans = _run(analog_plan(dates={"to": "2020"}), turn="t-to")
+    rows = res["tables"]["n1"].rows
+    c = res["nodes"][0]["counts"]
+    assert c.get("outside_dates", 0) > 0                    # analogs after 2020 were found, then not reported
+    assert res["tables"]["n1"].meta["analogs"]["returned"] == len(rows)
+    assert ans["research"]["criteria"][0].startswith(f"Similarity: the {len(rows)} sessions most like ")
+
+
+def test_the_criteria_are_stated_with_no_outcome_series(world):
+    _norm, res, ans = _run(analog_plan(fwd=False), turn="t-nofwd")
+    rs = ans["research"]
+    assert rs["summary"] is None and rs["criteria"] and rs["criteria"][0].startswith("Similarity: ")
+
+
+def test_the_guide_lines_carry_the_analog_rule(monkeypatch):
+    from api.services.uct_agent.study import guide
+    from api.services.uct_agent.study import kinds as skinds
+    monkeypatch.setenv(skinds.STUDY_ENV, "1")
+    assert guide.ANALOG_RULE in guide.guide_lines()
