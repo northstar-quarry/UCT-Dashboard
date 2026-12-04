@@ -775,16 +775,19 @@ def _request_text(message: str, chart: Any) -> str:
                     for r in own_notes["own_data_reads"])
     data += (f" The member's own journal series ({own}) may be read with bar.data, listed in data: they are "
              f"{own_notes['own_data_limits']}. {own_notes['own_data_not_prices']}")
+    # ⭐⭐ (2026-12-03, frontier F046) and what UCT's data catalogue says of THIS request's data: data nobody holds, and
+    # data served on some charts only (pre-market bars), the facts the formula turn is given (`data_catalogue`)
+    data += data_catalogue.script_lane_facts(message)
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
-              prior: Optional[Mapping[str, Any]] = None) -> List[dict]:
+              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
-                                                    + _sc.edit_text(prior, "js"))}]
+                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -910,7 +913,8 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
-            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+            cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
+            kept: Optional[str] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
@@ -929,7 +933,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused, turns, prior)
+        messages = _messages(message, chart, refused, turns, prior, kept)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
