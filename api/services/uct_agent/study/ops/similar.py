@@ -352,8 +352,9 @@ def _generic(inputs: dict, a: dict, bound: Optional[dict] = None) -> Result:
     criteria = {"ref": ref, "preset": False, "returned": len(rows), "sessions": len(window),
                 "window_from": window[0], "window_to": window[-1], "min_gap": gap,
                 "measures": [{"key": n, "label": lab, "weight": w} for n, lab, w in zip(names, labels, weights)]}
-    if a.get("profile"):
-        # PROFILE: each similar session's own readings, and the reference session's, so the member sees WHY
+    if a.get("profile", True):
+        # PROFILE (the DEFAULT, owner 2026-12-04: showing why a session matched is the point; `profile: false` turns it
+        # off; the held preset never comes here): each similar session's own readings, and the reference session's
         from api.services.uct_agent.study import display as D
         ref_vals = []
         for j, ((k, f), name) in enumerate(zip(pairs, names)):
