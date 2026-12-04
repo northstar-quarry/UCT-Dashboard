@@ -2853,7 +2853,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // ⭐⭐ HOST WORKER — THE PANE ASKING: this chart's binder and this instance. A costly
             // host document is computed off the main thread for a chart's request only, and a
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).
-            hostPane: `${noticeScope}\u0001${inst.instanceId}` }))
+            hostPane: `${noticeScope}\u0001${inst.instanceId}`,
+            // ⚡ (2026-12-04) a hidden layer's chart: every host document to the worker (hostLaneAsync `hostOffMain`)
+            ...(ctx.hostOffMain === true ? { hostOffMain: true } : {}) }))
         if (!r.ok || !r.value) { computeMemo.delete(inst.instanceId); noteRuntimeErrorStop(inst.instanceId, null); runCols.set(inst.instanceId, null); continue }
         cols = r.value
         // ⛔ AN EMPTY COLUMN SET IS NOT MEMOIZED. Every native returns at least

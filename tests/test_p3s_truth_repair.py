@@ -37,7 +37,8 @@ def test_the_captured_first_pass_shape_is_accepted_on_the_first_call(conv, model
     client = model([emits({"args": inner})])
     r = conv.converse("make it 80", user_id="u1", view=view(1, [out("value", RSI_GT_70)]))
     assert r["ok"] is True and r["disposition"] == "change"
-    assert r["envelope"] == inner and r["attempts"] == 1 and len(client.calls) == 1
+    assert r["attempts"] == 1 and len(client.calls) == 1
+    assert {k: v for k, v in r["envelope"].items() if k != "reply" or "reply" in inner} == inner  # (T042/T149) the door writes a missing reply
     assert r["usage"]["repair_gate"] is None
     assert r["usage"]["input_wrapper"] == "args"
     assert r["usage"]["calls"] == 1

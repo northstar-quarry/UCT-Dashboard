@@ -1,5 +1,5 @@
 // (2026-11-30) the zoomed-out conflation switch (chart/conflationSwitch.js), on the real production build as patched.
-//   C1 the switch: off by default, the build constant turns it on, a per-browser '0' / '1' wins over the build
+//   C1 the switch: ON by default (2026-12-04), the build constant '0' turns it off, a per-browser '0' / '1' wins over the build
 //   C2 FAITHFUL: zoomed out with conflation on, a one-bar spike (high and low) is still drawn: the drawn candle extremes
 //      reach the spike's own coordinates, and the line through a spike reaches it (no hidden spike)
 //   C3 at a normal zoom conflation does nothing (the same drawing as off)
@@ -12,8 +12,11 @@ import { resolveConflationSwitch, conflationTimeScaleOptions, CONFLATION_STORAGE
 import { loadChartLibraryBuilds } from '../../testing/chartLibraryBuilds'
 
 describe('C1 the switch', () => {
-  it('off by default; build on; a browser value wins', () => {
-    expect(resolveConflationSwitch({})).toBe(false)
+  it('on by default; the build constant 0 turns it off; a browser value wins', () => {
+    expect(resolveConflationSwitch({})).toBe(true)
+    expect(resolveConflationSwitch({ buildConst: '' })).toBe(true)
+    expect(resolveConflationSwitch({ buildConst: '0' })).toBe(false)
+    expect(resolveConflationSwitch({ buildConst: '0', read: (k) => (k === CONFLATION_STORAGE_KEY ? '1' : null) })).toBe(true)
     expect(resolveConflationSwitch({ buildConst: '1' })).toBe(true)
     expect(resolveConflationSwitch({ buildConst: '1', read: (k) => (k === CONFLATION_STORAGE_KEY ? '0' : null) })).toBe(false)
     expect(resolveConflationSwitch({ read: () => '1' })).toBe(true)

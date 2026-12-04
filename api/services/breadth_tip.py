@@ -27,7 +27,7 @@ _log = logging.getLogger(__name__)
 
 ENV = "BREADTH_TIP_ENABLED"
 #: The scheduler's cadence (seconds) and the page's poll.
-TICK_S = 5
+TICK_S = 2   # owner 2026-12-04: every 2 s (was 5), the pace the shared snapshot itself refreshes at
 #: A tip older than this is not served (the job stopped, the session ended).
 STALE_AFTER_S = 30
 #: Regular session in ET minutes: 9:30 → 16:00.

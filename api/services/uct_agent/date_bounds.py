@@ -191,6 +191,10 @@ def _found(text: Any) -> list:
         return []
     hits = [(m.start(), -len(m.group(0)), m.group(0).strip().lower(), kind, m)
             for kind, rx in _PATTERNS for m in rx.finditer(text)]
+    # a prep whose DATE lies inside a between / range span defers to that span ("from 2022 to 2015" is the range
+    # 2015..2022, sorted; never a start of 2022): the range names both edges, the prep only re-reads one of them
+    spans = [(m.start(), m.end()) for _s, _n, _p, kind, m in hits if kind in ("between", "range")]
+    hits = [h for h in hits if not (h[3] == "prep" and any(a <= h[4].start("a") < b for a, b in spans))]
     out: list = []
     for _s, _n, p, kind, m in sorted(hits, key=lambda h: (h[0], h[1])):
         if not any(p in q for q, _k, _m in out):
@@ -244,7 +248,11 @@ def _expect(kind: str, m) -> Optional[list]:
     first, last = first_day(*a), last_day(*a)
     if kind in ("between", "range"):
         b = _parse(m.group("b"))
-        return None if b is None else [("lo", {first.isoformat()}), ("hi", {last_day(*b).isoformat()})]
+        if b is None:
+            return None
+        # either order ("between 2022 and 2015"): sorted by DATE, so month and day forms sort too
+        lo_p, hi_p = sorted((a, b), key=lambda p: first_day(*p))
+        return [("lo", {first_day(*lo_p).isoformat()}), ("hi", {last_day(*hi_p).isoformat()})]
     prep = re.sub(r"\s+", " ", m.group("prep").lower())
     if prep == "post" or prep == "after":
         return [("lo", {(last + timedelta(days=1)).isoformat()})]
