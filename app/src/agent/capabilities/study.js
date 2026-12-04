@@ -46,11 +46,29 @@ registerDomainGate('study', () => registered && studyArmed())
 
 const NO_TURN = "I couldn't run that: this needs the Agent's turn, which wasn't available."
 
-/** The member's view of one shown table (present.page: {columns: [{key, type, unit}], rows: [{key: value}]}). */
+/** The member's view of one shown table (present.page: {columns: [{key, type, unit, label, fmt}], rows, cells}). The
+ *  server's label and formatted CELLS are what the member reads (study/display.py: one label source, rounded by measure
+ *  type); an older answer without them shows its raw values under its keys. */
 function tableOf(t) {
   if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) return null
-  const cols = t.columns.filter(c => c && typeof c.key === 'string').map(c => ({ key: c.key, label: c.key }))
-  return { columns: cols, rows: t.rows.slice(0, MAX_TABLE_ROWS).map(r => Object.fromEntries(cols.map(c => [c.key, r?.[c.key] ?? null]))) }
+  const all = t.columns.map((c, i) => [c, i]).filter(([c]) => c && typeof c.key === 'string')
+  const cols = all.map(([c]) => ({ key: c.key, label: typeof c.label === 'string' && c.label ? c.label : c.key }))
+  const cells = Array.isArray(t.cells) && t.cells.length === t.rows.length ? t.cells : null
+  const rows = t.rows.slice(0, MAX_TABLE_ROWS).map((r, j) => Object.fromEntries(all.map(([c, i]) => [c.key, cells && typeof cells[j]?.[i] === 'string' ? cells[j][i] : (r?.[c.key] ?? null)])))
+  return { columns: cols, rows }
+}
+
+const strs = (xs, n = 12) => (Array.isArray(xs) ? xs : []).filter(x => typeof x === 'string' && x).slice(0, n)
+
+/** The research block (study/present.research: window, proxies, a server-computed summary, an interpretation grounded
+ *  in it, caveats) as a `study` view: shown at the top of the card, never under Details. Null when absent. */
+function researchView(r, title) {
+  if (!r || typeof r !== 'object') return null
+  const s = r.summary && Array.isArray(r.summary.columns) && Array.isArray(r.summary.rows) ? r.summary : null
+  const summary = s ? { columns: s.columns.filter(c => c && typeof c.key === 'string').map(c => ({ key: c.key, label: String(c.label || c.key) })), rows: s.rows } : null
+  const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, 6)].filter(Boolean)
+  const view = { kind: 'study', ...(title ? { title } : {}), facts, interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
+  return view.facts.length || view.interpretation.length || summary ? view : null
 }
 
 /** The symbols a plan ACTUALLY reads, in plan order: every series reference's `key.symbol` and every step's `args.symbols`.
@@ -80,10 +98,12 @@ export async function answerStudy(args) {
   }
   const a = env.data.answer
   const studied = symbolsStudied(plan)
-  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), a.text, ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
+  // (the server's template lines are a LIST: present.summary; a string is kept for an older answer)
+  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), ...(Array.isArray(a.text) ? a.text : [a.text]), ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
   const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
   const table = tableOf((a.tables || [])[0])
-  return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), studyRefs }
+  const present = researchView(a.research, studied.length ? `Study: ${studied.join(', ')}` : null)
+  return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), ...(present ? { present } : {}), studyRefs }
 }
 
 //: the plan travels as JSON TEXT: the args schema stays closed and fully required (turn.schema_problems), and the server's
