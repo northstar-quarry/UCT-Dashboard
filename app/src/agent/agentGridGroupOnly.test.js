@@ -2,7 +2,7 @@
 // chart's own symbol hidden behind its comparisons) that a grid RE-SYMBOLS must abandon that view, exactly as the member's
 // own ticker change does (ChartWidget handleSymbolChange) and as the Agent's chart.setSymbol does: otherwise the new base
 // ticker the member asked for is drawn hidden. A plain comparison view (base shown) keeps its overlays, as both do.
-// Every Agent ticker change shares one rule (components/chart/comparisonUtils.js withoutGroupOnly). Undo puts the view back.
+// Every Agent ticker change shares one rule (agent/groupOnly.js withoutGroupOnly, mirroring ChartWidget handleSymbolChange). Undo puts the view back.
 // chartGrid.set through the REAL planner, policy, runtime and Undo, on the fixture board.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { registerBuiltins } from './builtins'
