@@ -443,6 +443,28 @@ def path(rule: dict, session_date: Optional[str] = None) -> dict:
     return {"session": session_date, "points": pts, "last": last}
 
 
+MEMBERS_MAX = 60
+
+
+def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS_MAX) -> dict:
+    """The stocks meeting the rule at the latest stored minute, biggest volume today first (the Breadth Lab's
+    "stocks behind it"). For a net rule these are the `when` side. {"tickers": [...], "total": n}."""
+    session_date = session_date or latest_session()
+    if not session_date:
+        return {"tickers": [], "total": 0}
+    s = _session(session_date)
+    if not s["as_of"]:
+        return {"tickers": [], "total": 0}
+    fr = s["frames"][-1]
+    tickers, lv = s["levels"][s["fps"][-1]]
+    have = ~np.isnan(fr[_FI["price"]])
+    hit = _mask(rule["when"], fr, lv) & have
+    idx = np.flatnonzero(hit)
+    vol = np.nan_to_num(fr[_FI["volume"]][idx].astype(np.float64), nan=0.0)
+    order = idx[np.argsort(-vol, kind="stable")][:max(0, limit)]
+    return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
+
+
 def now(rule: dict) -> dict:
     """The value at the latest stored minute (what the read-back shows before the card is added)."""
     p = path(rule)

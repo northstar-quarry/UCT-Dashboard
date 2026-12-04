@@ -35,6 +35,8 @@ async function send(url, method, body) {
 
 export const compileMetric = text => send(`${CUSTOM_URL}/compile`, 'POST', { text })
 export const previewMetric = rule => send(`${CUSTOM_URL}/preview`, 'POST', { rule })
+/** The Breadth Lab: a question → { ok, rule, name, readback, now, points, open, members } in one call. */
+export const askBreadth = text => send(`${CUSTOM_URL}/ask`, 'POST', { text })
 
 export default function useCustomMetrics() {
   const { data, error, mutate } = useSWR(CUSTOM_URL, jsonFetcher, {

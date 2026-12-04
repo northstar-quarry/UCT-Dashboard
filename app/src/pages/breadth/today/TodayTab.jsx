@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
@@ -79,6 +79,11 @@ export default function TodayTab({ rows, live, cols, loading = false, headerSlot
 
   const intraday = useIntradaySession(safeRows, live)
   const panelsApi = useTodayPanels()
+  // the Breadth Lab's "Keep as card" / a metric row: chart a custom metric, once (owner 2026-12-04)
+  const { chartThis, panels: curPanels } = panelsApi
+  const chartCustom = useCallback(id => {
+    if (!curPanels.some(p => p.id === id)) chartThis(null, { id })
+  }, [chartThis, curPanels])
   const marketOpen = !!live?.row && !!live?.marketOpen
   // The feeds cover the charts AND a custom scoreboard's rows (a row may read a universe no chart uses).
   const railItems = panelsApi.rail.mode === 'custom' ? panelsApi.rail.items : null
@@ -148,7 +153,8 @@ export default function TodayTab({ rows, live, cols, loading = false, headerSlot
                              rail={panelsApi.rail} onChartThis={panelsApi.chartThis} canAddChart={panelsApi.panels.length < MAX_PANELS}
                              cursorT={cursorT} highlightUid={highlightUid} onHighlight={setHighlightUid} />
             {/* (owner 2026-12-02) the breadth module stack: Signals, Streaks & records, Breadth regime — the member's own */}
-            <RailModules modules={panelsApi.rail.modules} api={panelsApi.rail} data={moduleData} />
+            <RailModules modules={panelsApi.rail.modules} api={panelsApi.rail} data={moduleData}
+                         onChart={chartCustom} canAddChart={panelsApi.panels.length < MAX_PANELS} />
           </div>
         </aside>
       </div>
