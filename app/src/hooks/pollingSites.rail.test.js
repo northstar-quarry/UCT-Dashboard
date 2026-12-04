@@ -401,7 +401,9 @@ const BARE_POLL_SITES = {
   // loads rows on demand, which removed it again. Recorded rather than silently
   // reverted, because the SHRINK half of this rail is what caught the removal —
   // a census that only ever grows would still be claiming a poller that is gone.
-  'app/src/pages/Breadth.jsx': 2,
+  // 2 → 1 (2026-11-30): the inline admin analogues fetch (6-hour poll) left the page
+  // when Analogues became its own tab (`breadth/analogues/AnaloguesTab.jsx`).
+  'app/src/pages/Breadth.jsx': 1,
   'app/src/pages/FlowScoreboard.jsx': 1,
   'app/src/pages/ModelBook.jsx': 3,
   'app/src/pages/MorningWire.jsx': 1,

@@ -60,7 +60,7 @@ def test_understand_turn_is_what_converse_turn_runs():
     """The rail is only worth having if the turn really goes through it."""
     import inspect
     src = inspect.getsource(conv._converse_turn)
-    assert "understand_turn(message, chart)" in src
+    assert "understand_turn(message, chart, view)" in src       # (2026-12-03) the view: names already on the chart
     assert "conversation_preflight.check(" not in src  # no second, drifting copy
 
 

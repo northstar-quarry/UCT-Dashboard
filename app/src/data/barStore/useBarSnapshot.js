@@ -35,6 +35,27 @@ export function sameNonBarFields(a, b) {
  * @param {{depth?:number, session?:'rth'|'eth', priority?:'visible'|'urgent'|'grid'|'background', store?:object, wake?:'all'|'base'}} [opts]
  * @returns {import('./types').Snapshot|null}
  */
+/** (boardVisibility.forwardWhileCurrent `smallFromShown`) The most newest rows a SMALL catch-up adds. */
+export const SMALL_CATCHUP_ROWS = 8
+/**
+ * Is `next` a SMALL change of `shown` (the snapshot a chart last rendered)? The same history (history rev, cache key,
+ * adjustment basis), the same first row, every row `shown` held but its newest still at its time, and at most
+ * SMALL_CATCHUP_ROWS rows added: the newest rows moved, nothing older did. A chart renders it as an append.
+ */
+export function smallCatchUp(shown, next) {
+  if (!shown || !next || shown === next) return false
+  const a = shown.bars
+  const b = next.bars
+  // (review of #3843) the SAME bars array is no catch-up of rows (a status, tail or grid field moved): the normal path
+  if (a === b || !Array.isArray(a) || !Array.isArray(b) || !a.length || !b.length) return false
+  if (shown.historyRev !== next.historyRev || shown.cacheKey !== next.cacheKey || shown.adjBasis !== next.adjBasis) return false
+  const added = b.length - a.length
+  if (added < 0 || added > SMALL_CATCHUP_ROWS) return false
+  if (a[0]?.t !== b[0]?.t) return false
+  const k = a.length - 2
+  return k < 0 || a[k]?.t === b[k]?.t
+}
+
 export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all' } = {}) {
   const s = store ?? getBarStore()
   // wake 'base': re-render only on BASE changes (the registry's split notify); the snapshot
@@ -78,6 +99,9 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
       }, sameAsShown: () => {
         const sh = shownRef.current
         return !!sh && sh.key === key && sameNonBarFields(sh.snap, s.getBaseSnapshot(key))
+      }, smallFromShown: () => {
+        const sh = shownRef.current
+        return !!sh && sh.key === key && smallCatchUp(sh.snap, s.getBaseSnapshot(key))
       } })
       : forwardWhileShown(layer, cb, undefined, { idle: true })
     // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is

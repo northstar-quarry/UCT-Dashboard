@@ -121,27 +121,29 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
       STATICS_NOTE,
       'Only stocks still listed today are included.',
     ].filter(Boolean).join(' ')
+    // Option A, "quiet line" (owner 12-03): no card, one row on the widget's own canvas: the day in full, the count
+    // (fine print on hover), two soft buttons. Every colour comes from the widget theme; no gold (UCT Signature §2b).
     banner = (
       <div className={styles.banner} role="status">
-        <div className={styles.bannerTop}>
-          <span className={styles.kicker}>Historical scan results</span>
-          <span className={styles.actions}>
-            {startReplayAt && (
-              <button type="button" className={`${styles.chip}${replayingDay ? ' ' + styles.chipOn : ''}`} onClick={toggleReplay}
-                aria-pressed={replayingDay} title={replayingDay ? 'Show the linked charts up to today again' : `Stop the linked charts at ${fmtDay(day)}'s close`}>
-                {replayingDay ? 'Exit replay' : 'Replay this day'}
-              </button>
-            )}
-            <button type="button" className={styles.chip} onClick={goToday}>Back to today</button>
-          </span>
+        <div className={styles.line}>
+          <span className={styles.day}>{fmtLongDay(result.session)}</span>
+          {!result.refused && (
+            <span className={styles.count} title={notes}>
+              {' · '}{result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks matched{result.total > rows.length ? ` (first ${rows.length.toLocaleString()} shown)` : ''}
+            </span>
+          )}
+          {result.market_closed && <span className={styles.count}>{' · '}market closed {fmtDay(result.requested)}, showing the day before</span>}
         </div>
-        <div className={styles.day}>Screened on {fmtLongDay(result.session)}</div>
-        {result.market_closed && <div className={styles.sub}>Market closed {fmtDay(result.requested)}, showing the trading day before.</div>}
-        {!result.refused && (
-          <div className={styles.sub} title={notes}>
-            {result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks in the universe matched{result.total > rows.length ? ` (first ${rows.length.toLocaleString()} shown)` : ''}.
-          </div>
-        )}
+        <span className={styles.actions}>
+          {startReplayAt && (
+            <button type="button" className={`${styles.soft}${replayingDay ? ' ' + styles.softOn : ''}`} onClick={toggleReplay}
+              aria-pressed={replayingDay} title={replayingDay ? 'Show the linked charts up to today again' : `Stop the linked charts at ${fmtDay(day)}'s close`}>
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 1.5v7l6-3.5z" fill={replayingDay ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+              {replayingDay ? 'Replaying' : 'Replay this day'}
+            </button>
+          )}
+          <button type="button" className={styles.soft} onClick={goToday}>Back to today</button>
+        </span>
       </div>
     )
   }
@@ -152,7 +154,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
       <div className={styles.center}>
         <div className={styles.centerTitle}>This date isn't available</div>
         <div className={styles.centerHint}>{stale ? 'This result was measured the old way. Reload the page to run it again.' : (run.error || 'Try again.')}</div>
-        <button type="button" className={styles.today} onClick={goToday}>Back to today</button>
+        <button type="button" className={styles.soft} onClick={goToday}>Back to today</button>
       </div>
     )
   } else if (!result) {
@@ -169,7 +171,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
           {result.refused.map((r) => <li key={r.key}><b>{r.label}</b>: {r.reason}.</li>)}
         </ul>
         <div className={styles.centerHint}>Past dates cover price, volume and chart criteria, RS ratings and the main fundamentals (EPS and sales growth, margins, market cap). These criteria have no history; copy the scan without them to check it on a past date.</div>
-        <button type="button" className={styles.today} onClick={goToday}>Back to today</button>
+        <button type="button" className={styles.soft} onClick={goToday}>Back to today</button>
       </div>
     )
   }

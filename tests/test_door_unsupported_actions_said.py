@@ -165,7 +165,10 @@ def test_TRUTH_email_push_and_browser_notifications_ARE_alert_channels_so_they_a
     for row in cat.IMPOSSIBLE_ACTIONS:                        # no line declines a channel or an export UCT has
         declined = row[2].split(" (")[0]
         assert not re.search(r"\b(?:e-?mail|push|notif\w*|bell|png|export\w*|upload\w*)\b", declined, re.I), row[2]
-    assert "including on your phone" in cat.with_actions_line("", cat.actions_asked("text me"))
+    # (door follow-ups 2026-12-03) the phone gets PUSH, where the member turned it on: the line says what is on
+    line = cat.with_actions_line("", cat.actions_asked("text me"))
+    assert ("by email, as push or browser notifications, and on your phone where you have turned on push" in line
+            and "where they are on" not in line)
 
 
 def test_TRUTH_a_chart_DOES_download_as_a_png_from_share_chart_as_the_file_line_says():
@@ -355,3 +358,55 @@ def test_AT_THE_DOOR_the_script_lane_build_says_it_too(conv, clean_env, model, m
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=DAILY, accepts=["script", "note.by"])
     assert r["ok"] is True and r["turn"] == "script", json.dumps({k: r.get(k) for k in ("gate", "reason")})
     assert r["reply"].startswith(SCRIPT_BUILT["reply"] + " " + TEXT_LINE), r["reply"]
+
+
+# ── (door follow-ups 2026-12-03) the ONE "This does not:" line, however the lane laid it out ───────────────────────
+
+TEXT_REAL = next(f["real"] for f in cat.actions_asked("text me"))
+
+
+NL = chr(10)
+
+
+@pytest.mark.parametrize("reply", [
+    "Built a bar-based estimate." + NL + NL + "This does not: tick data.",     # the line opens a paragraph of its own
+    "Built a bar-based estimate." + NL + "This does not: tick data.",
+    "Built a bar-based estimate. This does not: tick data",           # no closing stop
+    "Built a bar-based estimate. This does not: tick data (e.g. bid and ask).",   # an abbreviation's stop
+])
+def test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits(reply):
+    got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
+    assert got.count("This does not:") == 1, got
+    assert got.endswith("tick data" + (" (e.g. bid and ask)" if "e.g." in reply else "") + "; " + TEXT_REAL + "."), got
+    assert got.startswith("Built a bar-based estimate.")
+
+
+def test_FOLLOWUP_a_line_written_as_a_list_gets_one_more_item():
+    reply = NL.join(["Built it.", "This does not:", "- tick data", "- the order book"])
+    got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
+    assert got == reply + NL + "- " + TEXT_REAL, got
+
+
+@pytest.mark.parametrize("head,items,after,want", [
+    ("Built it.", ["1. tick data", "2. the order book"], [], "3. "),            # a numbered list
+    ("Built it.", ["1) tick data"], ["", "It marks each cross."], "2) "),        # ... with a paragraph after it
+    ("Built it.", ["* tick data"], ["", "It marks each cross."], "* "),
+])
+def test_FOLLOWUP_REVIEW_a_numbered_list_or_a_list_before_a_paragraph_gets_one_more_item(head, items, after, want):
+    reply = NL.join([head, "This does not:"] + items + after)
+    got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
+    assert got.count("This does not:") == 1, got
+    assert got == NL.join([head, "This does not:"] + items + [want + TEXT_REAL] + after), got
+
+
+def test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own():
+    got = cat.with_actions_line("Built it." + NL + "It marks each cross.", cat.actions_asked("text me"))
+    assert got == "Built it." + NL + "It marks each cross." + NL + "This does not: " + TEXT_REAL + ".", got
+    # CONTROL: a one-line reply keeps the line after a space, as before
+    assert cat.with_actions_line("Built it.", cat.actions_asked("text me")) == "Built it. This does not: " + TEXT_REAL + "."
+
+
+def test_FOLLOWUP_CONTROL_a_this_does_not_sentence_with_more_after_it_is_not_joined():
+    reply = "Built. This does not: tick data. It marks each cross."
+    got = cat.with_actions_line(reply, cat.actions_asked("text me"))
+    assert got == reply + " This does not: " + TEXT_REAL + ".", got

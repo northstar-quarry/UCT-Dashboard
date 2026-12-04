@@ -15,7 +15,7 @@
    "id": "FF-20",
    "mutant": "\"the previous one\" is never a claim",
    "file": "api/services/definition_conversation.py",
-   "from": "                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_EMPTY_LEAD for w in words)\n                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))",
+   "from": "                claim = _lead_names_a_value(lead) or (any(w not in _PRIOR_NAMES_NOTHING for w in words)\n                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))",
    "to": "                claim = False",
    "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_the_previous_one\"",
    "expectRed": "test_ITEM3_CONTROL_the_previous_one"

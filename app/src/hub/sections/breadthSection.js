@@ -44,8 +44,9 @@ import { modesById } from '../registry'
 /**
  * The base tab strip, in display order.
  *
- * Monitor leads — it is what people come for (owner decision, 2026-08-26). "Daily" (key
- * `overview`) stays the mobile-default readable landing but sits demoted in the strip.
+ * Monitor leads — it is what people come for (owner decision, 2026-08-26). Redesign 2026-11-30:
+ * Today (key `overview`, the mobile default), Charts, Positioning (key `cot`), Analogues (now for
+ * every member). Views (key `heatmap`) was retired; its old links are redirected by Breadth.jsx.
  *
  * ⚠️ Moved here from `Breadth.jsx` so the hub can read the list without importing the page: the
  * page imports this module, and the reverse would be an import cycle through the whole page.
@@ -53,16 +54,13 @@ import { modesById } from '../registry'
  */
 export const BREADTH_TAB_ITEMS = Object.freeze([
   { key: 'breadth', label: 'Monitor' },
-  { key: 'heatmap', label: 'Views' },
-  { key: 'overview', label: 'Daily' },
-  { key: 'cot', label: 'COT data' },
-  { key: 'charts', label: 'Data charts' },
+  { key: 'overview', label: 'Today' },
+  { key: 'charts', label: 'Charts' },
+  { key: 'cot', label: 'Positioning' },
 ])
 
 /** Appended for admins only. Kept separate so "who sees it" is one name, not a spread buried in JSX. */
-export const BREADTH_ADMIN_TAB_ITEMS = Object.freeze([
-  { key: 'analogues', label: 'Analogues' },
-])
+export const BREADTH_ADMIN_TAB_ITEMS = Object.freeze([])
 
 /**
  * ⭐ THE RESOLVED LIST — the single authority for "which tabs exist right now".

@@ -3,10 +3,12 @@
 // under test; the send path is railed by lib/offline/doorFamilies.settle.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fmtDay } from '../breadth/signature/sigFormat'
 import { createRef } from 'react'
 import PositioningRail from './PositioningRail'
 import { composeWeek } from './cotCompose'
 import { buildCotCapture } from './cotNotebookCapture'
+import { sentenceCase } from './cotFormat'
 import { normalizeParams, validateParams, isReconstructable } from '../../widgets/registry'
 
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn(async () => 'ES COT positioning sent to “Plan”') }))
@@ -38,7 +40,7 @@ describe('COT rail — Save to Notebook (G-040)', () => {
   it('is a real, named button that freezes the LATEST week exactly as the rail shows it', async () => {
     const rows = mkRows()
     render(<PositioningRail rows={rows} symbol="ES" name="S&P 500 E-Mini" />)
-    const btn = screen.getByRole('button', { name: 'Save ES COT positioning for the week of 10/28/2025 to Notebook' })
+    const btn = screen.getByRole('button', { name: 'Save ES COT positioning for the week of Oct 28, 2025 to Notebook' })
     expect(btn.tagName).toBe('BUTTON')
     expect(btn.getAttribute('type')).toBe('button')
 
@@ -59,10 +61,10 @@ describe('COT rail — Save to Notebook (G-040)', () => {
     expect(capture.groups.largeSpecs).toMatchObject({ net: -9200, wow: -800 })
     expect(capture.groups.smallSpecs).toMatchObject({ net: 23000, wow: 1000 })
     expect(capture.openInterest).toMatchObject({ value: 2_098_500, wow: 1_500 })
-    // The verdicts are the ones on screen.
-    expect(screen.getByText(capture.bias.label)).toBeInTheDocument()
+    // The verdicts are the ones on screen (shown in sentence case; the capture keeps the stored label).
+    expect(screen.getByText(sentenceCase(capture.bias.label))).toBeInTheDocument()
     expect(capture.bias.label).toBe('Contrarian Bullish')
-    expect(screen.getByText(capture.crowding.label)).toBeInTheDocument()
+    expect(screen.getByText(sentenceCase(capture.crowding.label))).toBeInTheDocument()
     // And it is a capture the registry will render.
     const params = normalizeParams('cot', capture)
     expect(validateParams('cot', params).ok).toBe(true)
@@ -76,9 +78,8 @@ describe('COT rail — Save to Notebook (G-040)', () => {
     render(<PositioningRail ref={ref} rows={rows} symbol="ES" name="S&P 500 E-Mini" />)
     act(() => ref.current.setIndex(150))
     const week = rows[150].date
-    const [y, m, d] = week.split('-')
     fireEvent.click(screen.getByRole('button', {
-      name: `Save ES COT positioning for the week of ${parseInt(m)}/${parseInt(d)}/${y} to Notebook`,
+      name: `Save ES COT positioning for the week of ${fmtDay(week)} to Notebook`,
     }))
     await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1))
     expect(sendMock.mock.calls[0][1].reportDate).toBe(week)

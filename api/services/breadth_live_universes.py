@@ -868,6 +868,7 @@ def refresh(force: bool = False) -> dict:
             _last_good["rec"] = {"saved_at": now, "payload": p}
             _save_last_good(p)
             _record_intraday(p)
+            _record_intraday_samples(p)
         else:
             c = _carried(now)
             if c is not None:
@@ -1157,6 +1158,32 @@ def _record_intraday(p: dict) -> None:
         os.replace(tmp, INTRADAY_PATH)
     except Exception as e:
         _log.warning("[breadth_live_universes] intraday record failed: %s", e)
+
+
+def _record_intraday_samples(p: dict) -> None:
+    """Today's live row per universe → `breadth_intraday.record_universe`, one sample a minute —
+    the Today tab's per-universe intraday panels (2026-12-01). Rides the refresh that already
+    runs (~55 s, the cached compute), so it costs no extra computation. Regular hours only; a
+    universe that did not reconcile (`ok` false / degraded) records nothing; the kill switch
+    (`serving()`) records nothing. Never raises."""
+    try:
+        if not serving():
+            return
+        if "PYTEST_CURRENT_TEST" in os.environ and not os.environ.get("BREADTH_INTRADAY_DB"):
+            return                               # never write the real store from a test run
+        from api.services import breadth_live as bl
+        from api.services import breadth_intraday as bi
+        if not (bl._session_started() and bl._market_open()):
+            return
+        today = bl._now_et().date().isoformat()
+        for u, uv in (p.get("universes") or {}).items():
+            if u not in bi.UNIVERSE_IDS or not (uv or {}).get("ok") or uv.get("degraded"):
+                continue
+            for row in uv.get("rows") or []:
+                if row.get("date") == today and not row.get("final"):
+                    bi.record_universe(u, today, row.get("metrics") or {})
+    except Exception as e:                       # noqa: BLE001
+        _log.warning("[breadth_live_universes] intraday samples failed: %s", e)
 
 
 def _intraday_path(date_iso: str, universe: str, metric: str):

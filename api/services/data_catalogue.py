@@ -575,6 +575,70 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
             if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
 
 
+def impossible_notes(text: Any) -> List[Dict[str, str]]:
+    """The ``impossible_data`` note every lane is handed for a request asking for data nobody holds here (one entry per
+    family: ``{family, not_held, stand_in}``), [] for any other. ONE construction: the formula turn's notes and the
+    script lanes' request text (`script_lane_facts`) both read it."""
+    return [{"family": f["id"], "not_held": f["real"], "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
+            for f in impossible_asked(text)]
+
+
+# ── DATA UCT SERVES ONLY ON SOME CHARTS (2026-12-03, frontier F046) ──────────────────────────────────────────────────
+#: ⭐⭐ "premarket high and low lines on my 5 min chart" came back as a JavaScript tracker presented as working ("the
+#: levels update live while premarket is still building"), with no word of where it draws. WHAT IS TRUE (read from the
+#: code, 2026-12-03): UCT's intraday bars carry pre-market prints from 04:00 and after-hours prints to 20:00 New York
+#: (`bars_fetch` sizes every intraday fetch at 16 hours a day; `tests/test_bars_extended_hours_scope.py`), and a chart
+#: shows them, and every indicator on it reads them, ONLY while its Extended Hours session is on
+#: (`viewSession.js::resolveShowExtended`; `StockChart.sessionBars` and `binder.js::rthFrameBars` keep the regular
+#: session otherwise). Daily and longer bars never carry them (`api/index_bars.py` asks `prepost=False`). So such a
+#: build can be RIGHT and draws only on an intraday chart with Extended Hours on: every lane is told so
+#: (`script_lane_facts`, the formula turn's `served_only_where` note) and a built reply always says it
+#: (`served_where_asked` + `with_actions_line`: appended, never a refusal and never a cut).
+#: ⭐ (review of #3852) NO DISMISSAL WORDS. A per-word reading of "ignore premarket" misfired both ways ("don't use
+#: pre-market data" read as a request, "drop a premarket high line" as a dismissal). UCT's line is a TRUE CONDITIONAL
+#: statement, so it is said whenever the words name the session and the answer builds. Overnight (20:00 to 04:00) is
+#: not here: UCT serves no overnight bars at all, so no chart setting makes them appear.
+#: (id, the words that name it, what every lane is told, what a built reply says is not done)
+CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
+    ("extended_hours",
+     r"\bpre[\s-]?market\b|\bpost[\s-]?market\b|\bafter[\s-]?hours\b|\bextended[\s-]+(?:hours?|session|trading)\b|"
+     r"\boutside\s+(?:of\s+)?regular\s+(?:trading\s+)?(?:hours|session)\b",
+     "UCT's intraday bars carry pre-market prints from 04:00 and after-hours prints to 20:00 New York ONLY while the "
+     "chart shows Extended Hours; a chart on Regular Hours only, and every daily or longer chart, holds no such bar. "
+     "When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build "
+     "from them, and never put regular-session values under a pre-market or after-hours name (UCT adds where it "
+     "does not draw to the reply)",
+     "draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only "
+     "(UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on)"),
+)
+
+
+def served_where_asked(text: Any) -> List[Dict[str, str]]:
+    """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
+    s = str(text or "")
+    return [{"id": fid, "served": served, "real": real}
+            for fid, rx, served, real in CONDITIONAL_DATA if re.search(rx, s, re.I)]
+
+
+def served_where_notes(text: Any) -> List[str]:
+    """The formula turn's ``served_only_where`` note: what each lane is told, one entry per kind asked for."""
+    return [f["served"] for f in served_where_asked(text)]
+
+
+def script_lane_facts(text: Any) -> str:
+    """⭐⭐ (2026-12-03, frontier F046) What a SCRIPT lane (Pine, JavaScript) is told about THIS request's data, in its
+    request text, from the same catalogue the formula turn reads (`impossible_notes`, `served_where_asked`): the data
+    nobody holds that it asks for, and the data UCT serves only on some charts. '' when it asks for neither."""
+    parts: List[str] = []
+    for n in impossible_notes(text):
+        parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
+                     "rule says how one is named)")
+    parts += served_where_notes(text)
+    if not parts:
+        return ""
+    return " UCT DATA FOR THIS REQUEST (UCT's data catalogue, a fact): " + "; ".join(parts) + "."
+
+
 #: A reply that already says what a stand-in does not do.
 _THIS_DOES_NOT = re.compile(r"\bthis\s+does\s+not\b", re.I)
 
@@ -617,8 +681,10 @@ def with_stand_in_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
 #: already holds that family's own declined phrase VERBATIM (case ignored), as an earlier "This does not:" line would.
 #: An honest reply ("I can't send you a text") gets the line too: a sentence said twice is accepted, silence under a
 #: false claim is not.
-_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, and as push or browser notifications, including on "
-                  "your phone, where they are on")
+#: (door follow-ups 2026-12-03) "including on your phone, where they are on" left WHAT is on unsaid: it is push, on each
+#: device the member turned it on for (`web_push.dispatch`)
+_ALERTS_ARRIVE = ("UCT alerts arrive in the alert bell, by email, as push or browser notifications, and on your phone "
+                  "where you have turned on push")
 #: (review of #3804, M2) a verb whose object is a thing, not an order to UCT ("the message in discord", "a post on X")
 _NOT_A_THING = r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)(?<!\bmy\s)(?<!\byour\s)(?<!\bour\s)"
 #: (re-review of #3804, M) an order named as ADVICE to the member ("tell me when to sell when it fires"), never as an
@@ -626,6 +692,10 @@ _NOT_A_THING = r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)(?<!
 #: keeps "where I should exit my position" out, so it carries no second guard.)
 _NOT_ADVICE = r"(?<!\bto\s)(?<!\bshould\s)(?<!\bwould\s)(?<!\bcould\s)(?<!\bI\s)"
 _FIRES = r"when\s+(?:it|the\s+alert|the\s+signal)\s+(?:fires|triggers)\b"
+#: (follow-up review of #3804, A1) a trade named as a thing DRAWN ("place the trade arrows on the chart"), not an order
+_NOT_A_MARK = r"(?!\s*(?:arrows?|markers?|labels?|signals?|zones?|lines?)\b)"
+#: (A3) Discord named as a LOOK ("in the discord colours", "a discord webhook style message"), not a destination
+_NOT_A_LOOK = r"(?!\s*[-\w]*\s*(?:style|theme|colou?rs?)\b)"
 #: (id, the words that ask for it, what the reply says is not done)
 IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
     ("text_or_call",
@@ -646,25 +716,39 @@ IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
      r"\bnumber\s+(?:in|on|from)\s+my\s+(?:\w+\s+)?(?:profile|account|settings)\b",
      "read your profile or contact details (nothing an indicator runs reads them, and your account holds no phone number)"),
     ("discord_post",
-     _NOT_A_THING + r"\b(?:send|post|push|ping|dm|message|forward|notify|alert|put|go)(?:s|ing)?"
+     _NOT_A_THING + r"\b(?:send|post|push|ping|dm|message|forward|notify|alert|put)(?:s|ing)?"
      r"(?:\s+(?:me|it|this|that|them|the\s+alerts?|an?\s+alerts?|alerts?))?\s+(?:to|in|on|into|via|through|over)\s+"
-     r"(?:my\s+|our\s+|the\s+)?discord\b|"
-     r"\b(?:my\s+|a\s+)?discord\s+(?:notifications?|pings?|dms?|webhooks?)\b",
+     r"(?:my\s+|our\s+|the\s+)?discord\b" + _NOT_A_LOOK + r"|"
+     # (A3) "go" only with the alert as its subject ("can it go to discord"): "go to the discord and copy the setup" and
+     # "when I go on discord" are the member going there
+     r"\b(?:it|this|that|they|alerts?|the\s+alerts?|the\s+signals?)\s+go(?:es)?\s+(?:to|in|on|into)\s+"
+     r"(?:my\s+|our\s+|the\s+)?discord\b" + _NOT_A_LOOK + r"|"
+     # (A3) the member's own notifications DESCRIBED ("my discord notifications are noisy") ask for nothing
+     r"\b(?:my\s+|a\s+)?discord\b" + _NOT_A_LOOK + r"\s+(?:notifications?|pings?|dms?|webhooks?)\b"
+     r"(?!\s+(?:are|is|were|was|keep|kept|get|gets|got|have|has|seem|seems|feel|feels)\b)",
      "post to Discord (a member's own alert sends no Discord message)"),
     ("place_order",
      r"\b(?:(?:place|submit|send|execute)(?:s|ing)?|put\s+in)\s+(?:an?\s+|the\s+|my\s+)?(?:real\s+|live\s+)?"
      r"(?:buy\s+|sell\s+|market\s+|limit\s+|stop\s+)?orders?\b(?!\s*(?:blocks?|flows?|books?|imbalances?|zones?|signals?|arrows?))|"
-     r"\bplac(?:e|es|ing)\s+(?:the|a|my)\s+trades?\b|"
+     r"\bplac(?:e|es|ing)\s+(?:the|a|my)\s+trades?\b" + _NOT_A_MARK + r"|"
      r"\b(?:buy|sell|short)\s+(?:it|them|shares|the\s+stock)\s+for\s+me\b|\bbuy\s+\d[\d,]*\s+shares\b|\bauto[\s-]?trad\w*|"
-     r"\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b|\bgo\s+(?:long|short)\s+automatically\b|"
-     r"\bautomatically\s+(?:buy|sell|short|go\s+long|go\s+short|exit|close)\b|"
-     r"(?<!\ba\s)(?<!\bthe\s)" + _NOT_ADVICE + r"\b(?:buy|sell|short)(?:\s+(?:it|them))?\s+" + _FIRES + r"|"
+     r"\bexecute\s+(?:the\s+|a\s+|my\s+)?trades?\b" + _NOT_A_MARK + r"|\bgo\s+(?:long|short)\s+automatically\b|"
+     r"\bautomatically\s+(?:buy|sell|short|trade|go\s+long|go\s+short|exit|close)\b|"
+     # (A4) never the member describing themselves ("I trade it automatically")
+     r"(?<!\bI\s)(?<!\bwe\s)\btrad(?:e|es|ing)\s+(?:it|this|that|them)\s+automatically\b|"
+     r"(?<!\ba\s)(?<!\bthe\s)" + _NOT_ADVICE + r"\b(?:buy|sell|short)(?:\s+(?:it|them|shares|the\s+stock))?\s+"
+     + _FIRES + r"|"
      r"\b(?:exit|close|sell)\s+my\s+(?:position|shares|stock)\s+(?:for\s+me\b|automatically\b|in\s+my\s+"
-     r"account\b|" + _FIRES + r")",
+     r"account\b|" + _FIRES + r")|"
+     # (A2) "at the target" / "when it hits" say WHERE to exit, so this branch carries the advice guard: "where I should
+     # exit my position at the target" asks UCT for nothing
+     + _NOT_ADVICE + r"\b(?:exit|close|sell)\s+my\s+(?:position|shares|stock)\s+"
+     r"(?:at\s+(?:the\s+|my\s+|a\s+)?(?:target|stop|price)\b|when\s+it\s+hits\b)",
      "place an order or trade in a brokerage account (an indicator draws and alerts only)"),
     ("write_file",
      r"\b(?:write|save|log|dump|export|download)(?:s|ing)?\s+(?:the\s+|its\s+|each\s+|every\s+|all\s+)?(?:signals?|values?|"
-     r"alerts?|readings?|cross(?:es)?|crossovers?|levels|it|them|results?|data\s+points?)\s+(?:to|into|in|as)\s+"
+     r"alerts?(?:\s+history)?|history|"                                    # (A4) "save the alert history to a file"
+     r"readings?|cross(?:es)?|crossovers?|levels|it|them|results?|data\s+points?)\s+(?:to|into|in|as)\s+"
      r"(?:a\s+|an\s+|the\s+|my\s+)?(?:csv|excel|spreadsheet|text\s+file|json\s+file|txt\s+file|file)s?\b",
      "write indicator signals to a file (an indicator draws on the chart; a chart can be saved as a PNG from Share Chart)"),
 )
@@ -680,16 +764,34 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
     Appended, never cut; when the reply already ENDS with a "This does not: ..." line (a stand-in's, a script's), the
-    actions join it: one line."""
+    actions join it: one line. (door follow-ups 2026-12-03) That line may open a paragraph of its own (after a line
+    break) and may end without its full stop: it is still the one line, so the reply never carries two of them."""
     text = str(reply or "").strip()
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text
     at = text.lower().rfind("this does not:")
-    if at >= 0 and text.endswith(".") and not re.search(r"[.!?]\s", text[at:]) and (
-            at == 0 or re.match(r"[.!?]\s", text[at - 2:at])):
-        return text[:-1] + "; " + "; ".join(missing) + "."
-    return (text + " " if text else "") + f"This does not: {'; '.join(missing)}."
+    tail = text[at:] if at >= 0 else ""
+    opens = at == 0 or (at > 0 and (text[at - 1] == "\n" or re.match(r"[.!?]\s", text[at - 2:at])))
+    listed = re.match(r"this does not:[ \t]*(?:\n[ \t]*(?:[-*•]|\d+[.)])[^\n]*)+", tail, re.I) if at >= 0 else None
+    if listed and opens:
+        # the line is a list, one item a line (bullets or numbers, a paragraph after it or not): each action is one more
+        # item of it, written right after its last item
+        last = re.findall(r"\n([ \t]*)([-*•]|(\d+)([.)]))([ \t]*)", listed.group(0))[-1]
+        def item(n: int) -> str:
+            mark = f"{int(last[2]) + n}{last[3]}" if last[2] else last[1]
+            return f"\n{last[0]}{mark}{last[4] or ' '}"
+        end = at + listed.end()
+        return text[:end] + "".join(item(i + 1) + m for i, m in enumerate(missing)) + text[end:]
+    if (at >= 0 and opens and "\n" not in tail and not _SENTENCE_END.search(tail)
+            and (text.endswith(".") or text[-1].isalnum() or text.endswith(")"))):
+        return (text[:-1] if text.endswith(".") else text) + "; " + "; ".join(missing) + "."
+    # a reply laid out in lines gets the line on a line of its own
+    return (text + ("\n" if "\n" in text else " ") if text else "") + f"This does not: {'; '.join(missing)}."
+
+
+#: The end of a sentence inside a "This does not: ..." line: a stop and a space, never the stop of "e.g." / "i.e." / "vs."
+_SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)[.!?]\s", re.I)
 
 
 # ── T211 (live verify 2026-12-02): a quarter is never backed out of trailing twelve months ───────────────────────────

@@ -1,0 +1,149 @@
+/* ⭐ Breadth · UCT Signature kit — the ONE set of pieces every Breadth tab (Today, Charts, Positioning,
+   Analogues) builds from, so the tabs look like one product (owner 2026-11-30).
+   Spec: docs/uct-signature-style.md. Colors come from the page's Signature values (Breadth.module.css
+   .page); no hex: the Signature values are the global --signature-* tokens (styles/tokens.css).
+
+   Layout of every tab:
+     .tabBody            the scrolling column under the main tab bar (same gutters on every tab)
+       .toolbar          ONE row, 40px: left = sub-tabs / the main chooser, right = range + display
+       .stack            the content, 12px gaps
+         .card           a group: lighter card on the darker page, NO border, radius 9
+           .cardHead     title (13/600, sentence case) left · faint meta / actions right
+           .rows > .row  hairline rows inside a card (label left, value right)
+   Selected state: ALWAYS the 2px gold underline (.segOn) — never a gold outline, fill or border.
+   On/off: the soft square (.check). A choice from many: ChoiceMenu (components/chart/ChoiceMenu.jsx). */
+
+.tabBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-bright) 18%, transparent) transparent;
+}
+/* Full width (owner 2026-12-01: "all this empty space on each side"): the tabs use the whole screen. */
+.tabInner { width: 100%; min-height: 100%; display: flex; flex-direction: column; }
+
+/* ── Toolbar ─────────────────────────────────────────────────────────────── */
+.toolbar {
+  display: flex; align-items: center; gap: 16px;
+  min-height: 40px; margin: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.toolbarLeft, .toolbarRight { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.toolbarRight { margin-left: auto; }
+.toolbarDivider { width: 1px; height: 18px; background: var(--border); }
+
+/* ── Underline tabs: sub-tabs, ranges, metric switches ───────────────────── */
+.seg { display: inline-flex; align-items: stretch; gap: 2px; align-self: stretch; }
+.segBtn {
+  position: relative; height: 40px; box-sizing: border-box; padding: 0 8px;
+  border: 0; border-radius: 0; background: transparent; cursor: pointer;
+  font: 500 12.5px/1 var(--font-sans); color: var(--br-rest, var(--text-muted)); white-space: nowrap;
+  transition: color .12s;
+}
+.segSm .segBtn { height: 32px; padding: 0 6px; font-size: 12px; }
+.segBtn:hover { color: var(--text-bright); }
+.segBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: -2px; border-radius: 6px; }
+.segBtn:disabled { opacity: .35; cursor: default; }
+.segOn, .segOn:hover { color: var(--text-bright); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ut-gold); }
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: var(--br-soft); color: var(--text);
+  font: 600 12px/1 var(--font-sans); cursor: pointer; white-space: nowrap;
+}
+.btn:hover { background: var(--br-soft-hi); color: var(--text-bright); }
+.btn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.btnPrimary { background: var(--br-soft-top); color: var(--text-bright); font-size: 12.5px; }
+.btnPrimary:hover { background: var(--br-soft-top-hi); }
+.iconBtn {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--br-dim, var(--text-muted)); cursor: pointer;
+}
+.iconBtn:hover { background: color-mix(in srgb, var(--text-bright) 7%, transparent); color: var(--text); }
+.linkBtn {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: 500 12px/1.4 var(--font-sans); color: var(--br-rest, var(--text-muted));
+}
+.linkBtn:hover { color: var(--text-bright); }
+.chev { width: 10px; height: 10px; opacity: .7; }
+
+/* ── Soft square (on/off) — left of its label, the whole row toggles ─────── */
+.checkRow {
+  display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px;
+  border: 0; border-radius: 6px; background: transparent; width: 100%; text-align: left;
+  font: 500 13px/1.2 var(--font-sans); color: var(--text); cursor: pointer;
+}
+.checkRow:hover { background: var(--bg-surface); color: var(--text-bright); }
+.check {
+  flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-bright) 22%, transparent);
+}
+.checkRow:hover .check { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-bright) 50%, transparent); }
+.checkOn { background: var(--br-selected); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-bright) 28%, transparent); }
+.checkOn::after { content: '✓'; color: var(--text-bright); font-size: 11px; font-weight: 700; line-height: 1; }
+
+/* ── Popover (Display menu etc.) ─────────────────────────────────────────── */
+.popWrap { position: relative; }
+.pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 220px; padding: 5px;
+  background: var(--bg); border: 1px solid var(--border-accent); border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+}
+:global([data-theme='light']) .pop { background: var(--bg-elevated); }
+.popLabel { padding: 6px 10px 4px; font: 600 11px/1.2 var(--font-sans); color: var(--ink-faint); }
+
+/* ── Content ─────────────────────────────────────────────────────────────── */
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); } }
+
+.card {
+  background: var(--bg-surface); border-radius: 9px; padding: 14px 16px; min-width: 0;
+  display: flex; flex-direction: column;
+}
+.cardFlush { padding: 0; overflow: hidden; }
+.cardHead { display: flex; align-items: baseline; gap: 10px; min-height: 20px; margin: 0 0 10px; }
+.cardFlush > .cardHead { padding: 14px 16px 0; }
+.cardTitle { margin: 0; font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); }
+.cardMeta { font: 500 12px/1.3 var(--font-sans); color: var(--ink-faint); }
+.cardHeadRight { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.hint { font: 400 12px/1.45 var(--font-sans); color: var(--ink-faint); margin: 0; }
+.label { font: 600 11.5px/1.3 var(--font-sans); color: var(--br-rest, var(--text-muted)); }
+
+/* Rows: hairlines between, never boxes */
+.rows { display: flex; flex-direction: column; }
+.row {
+  display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 0;
+  font: 500 13px/1.3 var(--font-sans); color: var(--text);
+}
+.row + .row { border-top: 1px solid var(--border); }
+.rowValue { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-bright); font-weight: 600; }
+
+/* Tables inside a card: hairline rows, no column rules, header faint sentence case */
+.table { width: 100%; border-collapse: collapse; font: 500 13px/1.3 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.table th { text-align: left; font: 600 11.5px/1.2 var(--font-sans); color: var(--ink-faint); padding: 0 12px 8px 0; white-space: nowrap; }
+.table td { padding: 8px 12px 8px 0; border-top: 1px solid var(--border); white-space: nowrap; }
+.table th:last-child, .table td:last-child { padding-right: 0; }
+.table .num { text-align: right; }
+.table tbody tr:hover td { background: var(--br-hover); }
+
+/* Readouts */
+.big { font: 700 28px/1.05 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.mid { font: 700 20px/1.1 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.up { color: var(--br-up); }
+.down { color: var(--br-down); }
+.flat { color: var(--br-rest, var(--text-muted)); }
+.muted { color: var(--br-rest, var(--text-muted)); }
+.faint { color: var(--ink-faint); }
+
+/* A quiet status chip (e.g. "Provisional", "Under pressure") — grey, never gold */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px;
+  background: var(--br-soft); color: var(--text); font: 600 11.5px/1 var(--font-sans); white-space: nowrap;
+}
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }

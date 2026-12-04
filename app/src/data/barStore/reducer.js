@@ -112,7 +112,10 @@ function _gridFor(state) {
 /** Normalize a wire `t` (unix s | unix ms | 'YYYY-MM-DD') to the store's unix seconds. */
 export function normT(t, tf) {
   if (typeof t === 'string') {
-    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return dateLabelToUnix(t.slice(0, 10))
+    // A string whose first 10 characters are a date label is that date (dateLabelToUnix answers NaN for anything else,
+    // from its cache once seen: no regex or slice per daily row of a local copy).
+    const u = dateLabelToUnix(t.length > 10 ? t.slice(0, 10) : t)
+    if (u === u) return u
     t = Number(t)
   }
   if (!finite(t)) return NaN
@@ -671,7 +674,10 @@ const _stampOf = (p) => {
 function staleReason(state, p, action) {
   if (action.gen != null && action.gen !== state.gen) return 'gen'
   const h = numOrNull(p.history_rev ?? p.historyRev)
-  const held = Math.max(revOf(state.historyRev), revOf(state.pendingHistoryRev))
+  // (_unprovenRevFell) a SERVER answer is refused only on a history this page's answers proved (`restSeen`) or is waiting
+  // for (`pendingHistoryRev`); a saved copy's rev alone never refuses it. Local copies keep the whole rule.
+  const proven = state.restSeen || LOCAL_COPY_ACTIONS.has(action.type)
+  const held = Math.max(proven ? revOf(state.historyRev) : -Infinity, revOf(state.pendingHistoryRev))
   if (h != null && finite(held) && h < held) return 'history_rev'
   return null
 }
@@ -703,8 +709,24 @@ function _identityChange(state, p) {
   const inAdj = _stampOf(p)
   const ckDiff = inCk != null && state.cacheKey != null && inCk !== state.cacheKey
   const ckChanged = ckDiff || (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
-  return { ckChanged, ckWhy: ckDiff ? 'cache_key' : 'adj_basis', histRose: inHist != null && state.historyRev != null && inHist > state.historyRev }
+  return { ckChanged, ckWhy: ckDiff ? 'cache_key' : 'adj_basis', histRose: inHist != null && state.historyRev != null && inHist > state.historyRev,
+    histFell: _unprovenRevFell(state, inHist) }
 }
+
+/** ⛔⛔ (2026-12-03, the owner's daily chart on production BLANK after the close: ETSY / PCOR / TGTX / W) A HISTORY_REV ONLY A
+ *  RESTORED COPY CARRIES PROVES NOTHING AGAINST THE SERVER. The browser's saved copy of ETSY D carried history_rev
+ *  1796322044598 (an answer at 18:09Z); the server's stored history_rev had since gone BACK (1795235800000). Every answer
+ *  of this page was then refused 'history_rev' (staleReason: "a late answer from before a correction"), the entry stayed
+ *  the local copy (`restSeen` false), and after the bell the chart refuses a local daily copy saved mid-session
+ *  (useBarSnapshotBars `_dailyLocalRefused`): a blank chart, for good. A late answer is a question about THIS page's
+ *  answers; a rev the entry holds only from a saved copy (no server answer this life, `restSeen` false) is not one of
+ *  them, so an answer naming an OLDER history replaces that copy as a new identity would (true here: the server's
+ *  answer is the authority). An entry that has seen an answer this life keeps the refusal. Pure. */
+function _unprovenRevFell(state, inHist) {
+  return inHist != null && !state.restSeen && state.historyRev != null && inHist < state.historyRev
+}
+/** The action types that are LOCAL copies (they keep staleReason's refusal of an older history whatever the entry holds). */
+const LOCAL_COPY_ACTIONS = new Set([ACTION.SEED_FROM_PACK, ACTION.IDB_HIT, ACTION.LAKE_HIT, ACTION.DEVICE_HIT, ACTION.MEM_HIT])
 
 /**
  * ⭐ (2026-11-29, the history-replace rule) WOULD A FULL ANSWER REPLACE THIS ENTRY'S HISTORY WITH A SHALLOWER ONE? The
@@ -721,7 +743,9 @@ export function answerReplacesHistory(state, p, action = null) {
   if (isForeign(state, p) || staleReason(state, p, action || {})) return null
   const oldest = answerOldestT(state, p)
   if (!finite(oldest) || !(state.bars[0].t < oldest)) return null
-  const { ckChanged, ckWhy, histRose } = _identityChange(state, p)
+  const { ckChanged, ckWhy, histRose, histFell } = _identityChange(state, p)
+  // (_unprovenRevFell) an older history than a saved copy's unproven rev replaces it: its deeper rows are fetched first
+  if (!ckChanged && histFell) return 'history_rev'
   // a risen history_rev that left the held rows alone (keepsHeldBelow): applyRest keeps them, so the rise itself makes
   // nothing vanish. ⛔ It still FALLS THROUGH to the basis check below (review of #3272, R1): unproven unstamped local
   // rows below the answer are dropped by applyRest's basis judgement on a kept entry too, and must get the same hold.
@@ -839,7 +863,7 @@ function applyRest(state, action, ctx, kind) {
 
   // Identity / history change. A different price basis (P4 adj_basis) is a different row
   // series exactly like a different cache_key: nothing held on the old one is kept.
-  const { ckChanged, ckWhy, histRose: rose } = _identityChange(state, p)
+  const { ckChanged, ckWhy, histRose: rose, histFell } = _identityChange(state, p)
   // ⭐ (#3435) an ADDITIVE rise this copy may merge (riseClaim): every held row is still valid, so the answer merges like
   // one of the same history and its history_rev is adopted (below). Never a reset, never a forced full re-read.
   // ⛔ (review of #3438, B1) A STAGED RISE BACKS OFF. While the entry waits out its backoff (`stagedRise.skip` polls) a
@@ -847,7 +871,8 @@ function applyRest(state, action, ctx, kind) {
   // full read; the poll after the backoff asks it (needsFull below), and the reducer counts the try (_riseNeverShrinks).
   const sr = state.stagedRise
   const backoff = kind === 'delta' && rose && !ckChanged && sr != null && inHist === sr.rev && sr.skip > 0
-  const histRose = rose && !ckChanged && !additiveRise(state, p) && !backoff
+  // (_unprovenRevFell) an older history than a saved copy's unproven rev: that copy is replaced, as by a new identity
+  const histRose = (rose && !ckChanged && !additiveRise(state, p) && !backoff) || (histFell && !ckChanged)
   if ((ckChanged || histRose) && kind === 'delta') {
     // The held window is no longer the server's history. Keep showing it (no blank chart)
     // while a FULL read is fetched; refuse further deltas until it lands, and bump the

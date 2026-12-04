@@ -1,0 +1,276 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "FRONTIER SCRIPT LANES (fix/door-frontier-script-lanes, 2026-12-03): H1 the catalogue's facts reach the script lanes and a build for pre-market bars says where it does not draw; G1 a period's return from the prior period's last close (contract rule + bar.ta.periodReturn); G2 the patch engine vouches data reads before its marker verdict, and a repair keeps the refused answer's measured quantity; G3 the Pine prior-day idiom (x[1] with look-ahead on) and its one soft hint.",
+  "mutants": [
+    {
+      "id": "H1a",
+      "mutant": "a request for pre-market bars is never read",
+      "file": "api/services/data_catalogue.py",
+      "from": "for fid, rx, served, real in CONDITIONAL_DATA if re.search(rx, s, re.I)]",
+      "to": "for fid, rx, served, real in CONDITIONAL_DATA if False]",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k naming_extended_hours_is_read",
+      "expectRed": "extended_hours"
+    },
+    {
+      "id": "H1b",
+      "mutant": "overnight reads as the extended session (it is never served)",
+      "file": "api/services/data_catalogue.py",
+      "from": "r\"\\boutside\\s+(?:of\\s+)?regular\\s+(?:trading\\s+)?(?:hours|session)\\b\",",
+      "to": "r\"\\boutside\\s+(?:of\\s+)?regular\\s+(?:trading\\s+)?(?:hours|session)\\b|\\bovernight\\b\",",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k CONTROL_words_that_do_not_name",
+      "expectRed": "assert"
+    },
+    {
+      "id": "H1c",
+      "mutant": "the JavaScript lane is not told the catalogue's facts",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    data += data_catalogue.script_lane_facts(message)",
+      "to": "    data += \"\"",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k script_lanes_are_told",
+      "expectRed": "assert"
+    },
+    {
+      "id": "H1d",
+      "mutant": "the Pine lane is not told the catalogue's facts",
+      "file": "api/services/script_conversation.py",
+      "from": "    facts = data_catalogue.script_lane_facts(message)",
+      "to": "    facts = \"\"",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k script_lanes_are_told",
+      "expectRed": "assert"
+    },
+    {
+      "id": "H1e",
+      "mutant": "the formula turn is not told where pre-market bars are served",
+      "file": "api/services/definition_conversation.py",
+      "from": "    served_where = _catalogue.served_where_notes(message)",
+      "to": "    served_where = []",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k AT_THE_DOOR_a_built_formula",
+      "expectRed": "served_only_where"
+    },
+    {
+      "id": "H1f",
+      "mutant": "a built reply never says where it does not draw",
+      "file": "api/services/definition_conversation.py",
+      "from": "        result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where",
+      "to": "        pass",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k AT_THE_DOOR_a_built_formula",
+      "expectRed": "This does not"
+    },
+    {
+      "id": "H1g",
+      "mutant": "the script lanes lose the data nobody holds",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for n in impossible_notes(text):\n        parts.append(",
+      "to": "    for n in []:\n        parts.append(",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k script_lanes_are_told",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G1a",
+      "mutant": "the contract's period-return rule measures from the period's first close",
+      "file": "api/data/script_lane_contract.md",
+      "from": "is from the PRIOR period's LAST close to THIS period's LAST close",
+      "to": "is from the period's first close to its last close",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k period_return_starts",
+      "expectRed": "PRIOR period's LAST close"
+    },
+    {
+      "id": "G1b",
+      "mutant": "the contract stops naming the helper the prelude defines",
+      "file": "api/data/script_lane_contract.md",
+      "from": "`obv()`, `periodReturn(unit)`",
+      "to": "`obv()`, `periodRet(unit)`",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k every_helper_the_contract_names",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G1c",
+      "mutant": "the helper measures each period from its own first close",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "k !== null && m.key !== null && k !== m.key ? t - 1 : m.ends[t - 1]",
+      "to": "k !== null && m.key !== null && k !== m.key ? t : m.ends[t - 1]",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k helper_measures_from_the_prior",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G1d",
+      "mutant": "an unknown period answers null in place of a refusal",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (!keyOf) throw new Error(",
+      "to": "    if (!keyOf) return null; if (false) throw new Error(",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k unknown_period_is_refused",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G2a",
+      "mutant": "the patch engine judges a marker before the data read is vouched",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "  stampFormulaDataReads(def)\n\n  // ⭐ P3 — A BAND IS AREA BETWEEN TWO NUMBERS.",
+      "to": "\n  // ⭐ P3 — A BAND IS AREA BETWEEN TWO NUMBERS.",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/markerDataRead.test.js",
+      "expectRed": "not a symbol"
+    },
+    {
+      "id": "G2b",
+      "mutant": "the app's refusal is repaired 'another way' again",
+      "file": "api/services/definition_conversation.py",
+      "from": "nothing -- {words}. Emit a corrected patch. {REPAIR_KEEPS_RULE}\")",
+      "to": "nothing -- {words}. Emit a corrected patch that does what was asked another way.\")",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k every_repair_of_a_refused_patch",
+      "expectRed": "REPAIR_KEEPS_RULE"
+    },
+    {
+      "id": "G2c",
+      "mutant": "the door's own repair drops the keep-the-rule sentence",
+      "file": "api/services/definition_conversation.py",
+      "from": "    verdict = f\"{refused.for_model()}. Emit a corrected patch. {REPAIR_KEEPS_RULE}\"",
+      "to": "    verdict = f\"{refused.for_model()}. Emit a corrected patch.\"",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k every_repair_of_a_refused_patch",
+      "expectRed": "REPAIR_KEEPS_RULE"
+    },
+    {
+      "id": "G2d",
+      "mutant": "a script after the refused patch is not told what it measured",
+      "file": "api/services/definition_conversation.py",
+      "from": "    keep = kept if kept and trace.get(\"repair_gate\") == BROWSER_REFUSAL_GATE else None",
+      "to": "    keep = None",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k AT_THE_DOOR_a_script_answering",
+      "expectRed": "first answer to this request"
+    },
+    {
+      "id": "G2e",
+      "mutant": "the JavaScript lane drops the kept rule from its request",
+      "file": "api/services/script_js_conversation.py",
+      "from": "+ _sc.edit_text(prior, \"js\") + _sc.kept_text(kept))}]",
+      "to": "+ _sc.edit_text(prior, \"js\"))}]",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k AT_THE_DOOR_a_script_answering",
+      "expectRed": "first answer to this request"
+    },
+    {
+      "id": "G2f",
+      "mutant": "the kept rule loses the refused patch's outputs",
+      "file": "api/services/definition_conversation.py",
+      "from": "        text = said + (f\" (outputs: {', '.join(labels[:8])})\" if labels else \"\")",
+      "to": "        text = said",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k what_the_refused_patch_measured",
+      "expectRed": "outputs"
+    },
+    {
+      "id": "G3a",
+      "mutant": "the Pine contract stops teaching the prior-day idiom",
+      "file": "api/services/pine_authoring.py",
+      "from": ".replace(\"{prior_period}\", PRIOR_PERIOD_RULE)",
+      "to": ".replace(\"{prior_period}\", \"\")",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k teaches_the_prior_day_idiom",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3b",
+      "mutant": "look-ahead on no longer clears a read",
+      "file": "api/services/pine_authoring.py",
+      "from": "            if said is None or said in _LOOKAHEAD_ON_VALUES:       # on, or a value this cannot read: never hinted",
+      "to": "            if said is None:",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3c",
+      "mutant": "an expression that also reads a bar's own value is hinted (B1)",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if not offsets or _BAR_SERIES.search(text):",
+      "to": "    if not offsets:",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3d",
+      "mutant": "a daily chart's own-timeframe read is flagged",
+      "file": "api/services/pine_authoring.py",
+      "from": "        if kind != \"D\" or chart_kind not in (None, \"intraday\"):",
+      "to": "        if kind != \"D\":",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3e",
+      "mutant": "weekly reads are flagged although look-ahead on is withheld there",
+      "file": "api/services/pine_authoring.py",
+      "from": "        if kind != \"D\" or chart_kind not in (None, \"intraday\"):",
+      "to": "        if kind not in (\"D\", \"W\") or chart_kind not in (None, \"intraday\"):",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3f",
+      "mutant": "the script lane never asks for the prior-day idiom",
+      "file": "api/services/script_conversation.py",
+      "from": "            stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p[\"call\"] not in held]",
+      "to": "            stale = []",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k AT_THE_LANE_the_read_is_sent_back",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3g",
+      "mutant": "the hint is sent more than once",
+      "file": "api/services/script_conversation.py",
+      "from": "        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            held",
+      "to": "        if problem is None and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            held",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k hint_is_ONE",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G1e",
+      "mutant": "a prior period's bar with no close is read as the period's last close",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    while (e >= 0 && c1 === null) { c1 = __at(\"close\", e); e -= 1; }",
+      "to": "    if (e >= 0) c1 = __at(\"close\", e);",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k no_close_is_walked_past",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G2g",
+      "mutant": "the kept rule drops the app's own refusal words",
+      "file": "api/services/definition_conversation.py",
+      "from": "            text = text[:REFUSED_RULE_MAX_CHARS] + \" The app refused it for: \" + \"; \".join(why)",
+      "to": "            pass",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k what_the_refused_patch_measured",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3h",
+      "mutant": "a look-ahead given through a plain name is not read through it",
+      "file": "api/services/pine_authoring.py",
+      "from": "    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES or _CONSTANT.fullmatch(value):",
+      "to": "    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES:",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k found_by_its_shape",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3i",
+      "mutant": "an edit is hinted for a read the member's script already held",
+      "file": "api/services/script_conversation.py",
+      "from": "            stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p[\"call\"] not in held]",
+      "to": "            stale = pine_authoring.lookahead_problems(pine, chart)",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k edit_never_hints",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3j",
+      "mutant": "a failed hint repair loses the valid first script",
+      "file": "api/services/script_conversation.py",
+      "from": "                fallback = fallback or (answer, reply, pine)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k declines_ships_the_valid_first",
+      "expectRed": "assert"
+    },
+    {
+      "id": "G3k",
+      "mutant": "the repair hard-codes one offset",
+      "file": "api/services/pine_authoring.py",
+      "from": "examples = \"; \".join(f\"`[{k}]` reads {k + 1} days back, not {k}\" for k in ks)",
+      "to": "examples = \"; \".join(f\"`[1]` reads 2 days back, not 1\" for k in ks)",
+      "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k repair_names_the_read",
+      "expectRed": "assert"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+/* ⓘ and its popover (owner 2026-12-01). The dot is quiet until its row is hovered or focused; the popover is the
+   Signature popover look (the read's): graphite raised surface, radius 12, a soft shadow, no gold. */
+.dot {
+  all: unset; box-sizing: border-box; display: inline-grid; place-items: center; flex: none;
+  width: 20px; height: 20px; border-radius: 6px; cursor: pointer;
+  color: var(--ink-faint); opacity: 0; transition: opacity .12s ease, color .12s ease, background .12s ease;
+}
+:global([data-info-host]):hover .dot, :global([data-info-host]):focus-within .dot, .dot[data-open], .dot:focus-visible { opacity: 1; }
+.dot:hover, .dot[data-open] { color: var(--text-bright); background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
+.dot:focus-visible { outline: 2px solid var(--br-ring, var(--text-muted)); outline-offset: 1px; }
+@media (hover: none) { .dot { opacity: 1; } }
+
+/* UCT Signature floating menu (docs/uct-signature-style.md §3): graphite panel, 1px outline, radius 10, the menu
+   shadow; read-only, so no gold (gold marks only what is current or chosen, §2b) */
+.pop {
+  position: fixed; z-index: 1000; box-sizing: border-box; padding: 12px 14px 12px;
+  background: var(--bg, #111214); color: var(--text);
+  border: 1px solid var(--border-accent, #383b41); border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55); font: 400 13px/1.5 var(--font-sans);
+  animation: popIn .12s ease-out;
+}
+@keyframes popIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pop { animation: none; } }
+.title { font: 700 15px/1.3 var(--font-sans); color: var(--text-bright); margin-bottom: 6px; }
+.body { display: flex; flex-direction: column; gap: 8px; }
+.body p { margin: 0; color: var(--text); }
+.row { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 10px; font-variant-numeric: tabular-nums; }
+.k { color: var(--ink-faint); font-weight: 500; }
+.v { color: var(--text-bright); }
+.follow { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border, var(--border)); font-variant-numeric: tabular-nums; }
+.followHead, .followRow { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 8px; }
+.followHead { color: var(--ink-faint); font: 600 11px/1.4 var(--font-sans); margin-bottom: 4px; }
+.followHead > span + span, .followRow > :not(:first-child) { text-align: right; }
+.followRow { padding: 2px 0; color: var(--text); }
+.followRow b { font-weight: 600; color: var(--text-bright); }
+.followRow b[data-tone='gain'] { color: var(--br-up); }
+.followRow b[data-tone='loss'] { color: var(--br-down); }
+
+:global([data-theme='light']) .pop { background: var(--bg-elevated); }

@@ -512,6 +512,29 @@ export const SHORTCUTS = Object.freeze([
     why: 'In a Desk drill, a bare 1 to 4 picks that choice. Bound only while the drill is open; '
       + 'the handler leaves every key typed in a field alone.',
   }),
+  // -- the Breadth page (2026-12-03, #3825): its popovers and the Charts measure keys, migrated from raw listeners. --
+  decl({
+    id: 'breadth.popoverEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the open Breadth popover or menu (info dots, Today menus, chart card menus, the read, Charts '
+      + 'toolbar menus). Bound only while one is open; opening one closes the others. Window capture; it acts only with '
+      + 'no modal layer above the page, and stops propagation when it acts.',
+  }),
+  decl({
+    id: 'breadth.chartsMeasureKeys',
+    chord: { keys: ['Shift', 'Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Breadth Charts: holding Shift pauses drag-to-pan (so a drag measures); Escape clears the measure selection, '
+      + 'only with no modal layer above the page.',
+  }),
+  decl({
+    id: 'breadth.chartsPanRelease',
+    chord: { keys: ['Shift'] },
+    type: 'keyup',
+    target: 'window', capture: false, inEditable: true, repeat: true,
+    why: 'Breadth Charts: releasing Shift turns drag-to-pan back on.',
+  }),
   decl({
     id: 'archive.lightboxClose',
     chord: { keys: ['Escape'] },
@@ -574,7 +597,7 @@ export const shortcutById = (id) => BY_ID.get(id) || null
 const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
-const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card']
+const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -586,6 +609,8 @@ const SURFACE_WHAT = {
   'archive.lightboxClose': 'The archive lightbox closes on it while its image is open.',
   'screener.gridMenuClose': 'The screener layout menu closes on it while the menu is open.',
   'studyReview.card': 'The study review card leaves its fix or reject mode on it.',
+  'breadth.popoverEscape': 'The open Breadth popover or menu closes on it.',
+  'breadth.chartsMeasureKeys': 'The Breadth Charts measure selection clears on it.',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
@@ -679,6 +704,15 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   ack(['screener.gridMenuClose', 'studyReview.card'], 'surface',
     'Escape matches both. One is on the screener, the other on the admin pattern review; '
       + 'they are never mounted on the same page.'),
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card'].flatMap((other) => [
+    ack(['breadth.popoverEscape', other], 'surface', 'Escape matches both. The Breadth page mounts none of the archive '
+      + 'lightbox, the screener layout menu or the study review card, so the two are never live together.'),
+    ack(['breadth.chartsMeasureKeys', other], 'surface', 'Escape matches both. The Breadth Charts tab mounts none of the '
+      + 'archive lightbox, the screener layout menu or the study review card, so the two are never live together.'),
+  ]),
+  ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
+    + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
+    + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),
   ack(['studyReview.card', 'video.fullscreen'], 'propagation',
     'F matches both. The card listens in the window capture phase and stops propagation '
       + 'when it acts, so with the video player active F opens the card\'s fix mode only.'),

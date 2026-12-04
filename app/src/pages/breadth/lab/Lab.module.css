@@ -1,0 +1,164 @@
+/* Breadth Lab — Charts + Analogues in one section (owner 2026-12-02).
+   Built on the Signature kit (../signature/sig.module.css) and the app-theme tokens.
+   Gold only on what is current/chosen (the kit's underline). */
+
+.lab { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.modeBar { display: flex; align-items: center; padding: 10px 16px 0; }
+/* The mode switch: the same pill as One chart / Separate, so it never reads as a second row of page tabs. */
+.modeSwitch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
+.modeBtn {
+  all: unset; box-sizing: border-box; height: 26px; padding: 0 11px; border-radius: 6px; display: inline-flex; align-items: center;
+  cursor: pointer; font: 600 12.5px/1 var(--font-sans); color: var(--ink-faint); white-space: nowrap;
+}
+.modeBtn:hover { color: var(--text-bright); }
+.modeBtn[aria-selected='true'] { background: color-mix(in srgb, var(--text-bright) 11%, transparent); color: var(--text-bright); }
+.modeBtn:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.modeHint { font: 500 12px/1.3 var(--font-sans); color: var(--ink-faint); }
+.modeRight { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+.chartRow { display: flex; gap: 12px; min-height: 0; flex: 1 1 auto; }
+.chartMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+
+.body { padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (min-width: 1200px) {
+  .split { grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr); }
+}
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+.btnRow { display: flex; flex-wrap: wrap; gap: 8px; }
+.btnRow > * { flex: 1 1 auto; }
+
+/* ── condition builder ── */
+.builderHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lead { margin: 0 6px 0 0; font: 700 15px/1.3 var(--font-sans); color: var(--text-bright); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset {
+  height: 28px; padding: 0 11px; border: 1px solid var(--border); border-radius: 14px; background: transparent;
+  font: 500 12px/1 var(--font-sans); color: var(--text); cursor: pointer;
+}
+.preset:hover { background: var(--bg-hover); }
+.presetOn { background: var(--bg-hover); color: var(--text-bright); border-color: var(--border-accent, var(--border)); }
+.conds { display: flex; flex-direction: column; gap: 6px; }
+.cond { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 10px; background: var(--bg-elevated); }
+.and { padding-left: 10px; font: 600 11px/1 var(--font-sans); color: var(--ink-faint); letter-spacing: .04em; }
+.select, .num {
+  height: 30px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg);
+  color: var(--text-bright); font: 600 12.5px/1 var(--font-sans); padding: 0 8px;
+}
+.select:focus-visible, .num:focus-visible { outline: 2px solid var(--br-ring, var(--border-accent)); outline-offset: 1px; }
+.num { width: 76px; font-variant-numeric: tabular-nums; }
+.condMeta { font: 500 12px/1.3 var(--font-sans); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.dist { margin-left: auto; width: 150px; height: 26px; display: block; }
+.x { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 16px; cursor: pointer; }
+.x:hover { background: var(--bg-hover); color: var(--text-bright); }
+.options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; font: 500 12.5px/1.3 var(--font-sans); color: var(--text-muted); }
+.options label { display: inline-flex; align-items: center; gap: 6px; }
+.addBtn {
+  height: 28px; padding: 0 10px; border: 1px dashed var(--border-accent, var(--border)); border-radius: 7px;
+  background: transparent; color: var(--text); font: 500 12px/1 var(--font-sans); cursor: pointer;
+}
+.addBtn:hover { background: var(--bg-hover); }
+
+/* ── results ── */
+.count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.countBig { font: 700 22px/1.1 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.countSub { font: 500 12.5px/1.3 var(--font-sans); color: var(--text-muted); }
+.warn { margin-left: auto; padding: 3px 8px; border-radius: 6px; background: var(--bg-elevated); font: 600 11.5px/1.3 var(--font-sans); color: var(--text); }
+.state { margin: 0; padding: 10px 0; font: 500 13px/1.45 var(--font-sans); color: var(--text-muted); }
+.tableScroll { overflow-x: auto; }
+.rowBtn { all: unset; cursor: pointer; font-weight: 600; color: var(--text-bright); }
+.rowBtn:hover { text-decoration: underline; }
+.rowBtn:focus-visible { outline: 2px solid var(--br-ring, var(--border-accent)); outline-offset: 2px; border-radius: 3px; }
+.rowPicked { background: var(--bg-hover); }
+.check { width: 15px; height: 15px; accent-color: var(--text-bright); cursor: pointer; }
+.statGrid { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, minmax(56px, auto)); gap: 7px 12px;
+  font: 500 12.5px/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
+.statGrid > :not(:first-child) { text-align: right; }
+.statHead { color: var(--ink-faint); font-size: 11.5px; }
+.statOn { font-weight: 700; color: var(--text-bright); }
+.statBase { color: var(--text-muted); }
+.up { color: var(--br-up); }
+.down { color: var(--br-down); }
+.faint { color: var(--ink-faint); }
+
+/* ── compare ── */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip { height: 26px; padding: 0 6px 0 10px; border-radius: 13px; background: var(--bg-elevated);
+  display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--font-sans); color: var(--text); }
+.chipToday { color: var(--text-bright); font-weight: 600; }
+.swatch { width: 14px; height: 3px; border-radius: 2px; }
+.chipX { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 14px; padding: 0 2px; }
+.chipX:hover { color: var(--text-bright); }
+.dateInput { height: 26px; border: 1px dashed var(--border-accent, var(--border)); border-radius: 13px; background: transparent;
+  color: var(--text); font: 500 12px/1 var(--font-sans); padding: 0 10px; color-scheme: dark; }
+:global([data-theme='light']) .dateInput { color-scheme: light; }
+.multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+.empty { padding: 28px 16px; text-align: center; font: 500 13px/1.5 var(--font-sans); color: var(--text-muted); }
+
+/* ── regime map ── */
+.axisPick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 500 12px/1.3 var(--font-sans); color: var(--ink-faint); }
+.legendBar { display: inline-block; width: 120px; height: 8px; border-radius: 999px; vertical-align: middle; margin: 0 6px; }
+.mapFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px; font: 500 12px/1.3 var(--font-sans); color: var(--text-muted); }
+
+/* ── UX pass (owner 2026-12-02): tighter rows, balanced grids, buttons beside what they act on ── */
+
+/* condition rows: "When / and" leads the row; the histogram sits beside the threshold it marks */
+.and { flex: 0 0 38px; padding: 0; font: 600 12px/1 var(--font-sans); color: var(--ink-faint); letter-spacing: 0; }
+.conds { gap: 6px; }
+.cond { padding: 6px 8px 6px 12px; gap: 8px; }
+.dist { margin-left: 4px; width: 132px; }
+.xEnd { margin-left: auto; }
+.optionsNote { margin-left: auto; color: var(--ink-faint); font-size: 12px; }
+.signalPick { width: auto; max-width: 260px; height: 28px; border-radius: 14px; padding: 0 10px; font-weight: 500; font-size: 12px; color: var(--text); background: transparent; }
+.signalOn { background: var(--bg-hover); color: var(--text-bright); border-color: var(--border-accent, var(--border)); }
+
+/* results: a 2 × 2 grid so the two columns stay level */
+.results { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1200px) {
+  .results {
+    grid-template-columns: minmax(0, 1.65fr) minmax(360px, 1fr);
+    grid-template-areas: 'count stats' 'episodes path';
+    align-items: stretch;
+  }
+  .areaCount { grid-area: count; }
+  .areaStats { grid-area: stats; }
+  .areaEpisodes { grid-area: episodes; }
+  .areaPath { grid-area: path; }
+}
+.statLabel { text-align: left !important; color: var(--text-muted); }
+.statRule { padding-top: 7px; border-top: 1px solid var(--border); }
+.epTable th, .epTable td { vertical-align: middle; }
+.checkCol { width: 28px; padding-right: 0 !important; }
+
+/* the ledger scoreboard folds away under the results */
+.more { border-radius: 12px; }
+.more > summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px;
+  font: 600 12.5px/1.3 var(--font-sans); color: var(--text-muted);
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::before { content: '›'; display: inline-block; transition: transform .12s; font-size: 15px; }
+.more[open] > summary::before { transform: rotate(90deg); }
+.more > summary:hover { color: var(--text-bright); }
+.more[open] > summary { margin-bottom: 8px; }
+
+/* compare */
+.compareTable th, .compareTable td { vertical-align: middle; }
+.addDate { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border: 1px dashed var(--border-accent, var(--border));
+  border-radius: 13px; font: 500 12px/1 var(--font-sans); color: var(--text-muted); }
+.addDate .dateInput { border: 0; height: 22px; padding: 0 4px; }
+.chipsEnd { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+
+/* regime map: the side column carries its own button in the matches card */
+.cardBtn { white-space: nowrap; }
+
+.mapSel { padding: 8px 10px; border-radius: 9px; background: var(--bg-elevated); color: var(--text); }
+.mapSel b { color: var(--text-bright); }
+
+/* row headers (th scope=row) line up with their cells: the kit styles every th as a column head */
+.compareTable tbody th, .epTable tbody th {
+  padding: 8px 12px 8px 0; border-top: 1px solid var(--border);
+  font: 500 13px/1.3 var(--font-sans); color: var(--text); white-space: nowrap;
+}
+.epTable tbody td.checkCol { padding-right: 4px; }

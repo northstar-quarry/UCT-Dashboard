@@ -33,7 +33,8 @@
  * and to a rail. `collisionsWithin` reports it for a given selection so a caller can
  * separate the pair by panel or by mark instead of by hue.
  */
-import { ALL_METRICS, TONE_RAMP, toneOf } from '../chartMetrics'
+import { ALL_METRICS } from '../chartMetrics'
+import { SERIES } from '../signature/sigFormat'
 
 /**
  * key -> colour, computed ONCE over the registry in source order.
@@ -41,21 +42,16 @@ import { ALL_METRICS, TONE_RAMP, toneOf } from '../chartMetrics'
  * ⛔ Built from `ALL_METRICS`, never from a selection — that is the whole mechanism.
  */
 const STICKY = (() => {
-  const used = {}
+  // UCT Signature (2026-11-30): every line takes a SERIES color (no gold/amber, no
+  // green/red — those mean up/down), assigned by registry position.
   const out = {}
-  for (const m of ALL_METRICS) {
-    const tone = toneOf(m.key)
-    const ramp = TONE_RAMP[tone] ?? TONE_RAMP.neutral
-    used[tone] = used[tone] ?? 0
-    out[m.key] = ramp[used[tone] % ramp.length]
-    used[tone] += 1
-  }
+  ALL_METRICS.forEach((m, i) => { out[m.key] = SERIES[i % SERIES.length] })
   return Object.freeze(out)
 })()
 
 /** The colour for one metric. ⭐ Takes a KEY, not a selection — it cannot see rank. */
 export function stickyColour(key) {
-  return STICKY[key] ?? TONE_RAMP.neutral[0]
+  return STICKY[key] ?? SERIES[0]
 }
 
 /**
@@ -101,7 +97,7 @@ export const STICKY_COLOURS = STICKY
  * ⭐ The rule that keeps what the module above was written for: a metric that stays
  * selected KEEPS its colour (`previous`), so removing one never repaints the survivors.
  * Only a NEWLY added metric chooses — its registry colour if nobody on screen holds it,
- * else the first colour of its tone's ramp that is free. Rank never enters it.
+ * else the first free SERIES color. Rank never enters it.
  *
  * @param selected  keys in pick order
  * @param previous  { key: colour } from the last call (the component keeps it)
@@ -116,9 +112,8 @@ export function assignColours(selected, previous = {}) {
   }
   for (const key of selected ?? []) {
     if (out[key]) continue
-    const ramp = TONE_RAMP[toneOf(key)] ?? TONE_RAMP.neutral
     const own = stickyColour(key)
-    const pick = !used.has(own) ? own : (ramp.find(c => !used.has(c)) ?? own)
+    const pick = !used.has(own) ? own : (SERIES.find(c => !used.has(c)) ?? own)
     out[key] = pick
     used.add(pick)
   }

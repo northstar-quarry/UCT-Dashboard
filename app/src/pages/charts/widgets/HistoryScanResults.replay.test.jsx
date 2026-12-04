@@ -1,7 +1,7 @@
 /**
  * Scanner "As of" → "Replay this day" (owner 12-03): from a past-day result, one press stops every linked chart at
  * the screened day's close (the workspace's replay cutoff), so the member can walk the list and see where each
- * stock was that day. The chip turns into "Exit replay" while that replay is on; Back to today ends it too.
+ * stock was that day. The button reads "Replaying" (Selected tone) while that replay is on; Back to today ends it too.
  */
 import { render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useMemo, useState } from 'react'
@@ -46,7 +46,7 @@ describe('Replay this day', () => {
     render(<Host calls={calls} onToday={() => {}} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Replay this day' }))
     expect(calls).toEqual([['start', '2020-10-21']])
-    const on = await screen.findByRole('button', { name: 'Exit replay' })
+    const on = await screen.findByRole('button', { name: 'Replaying' })
     expect(on.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(on)
     expect(calls.at(-1)).toEqual(['exit'])

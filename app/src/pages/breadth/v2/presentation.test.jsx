@@ -12,6 +12,10 @@ import { AuthContext } from '../../../context/AuthContext'
 import BreadthChartsV2 from './BreadthChartsV2'
 import { CHART_PRESETS } from '../chartMetrics'
 
+// Research Lab (2026-12-01): the chart's own series requests — the signal detectors' (role 'signals') ride alongside
+const chartCalls = () => mockUseBreadthSeries.mock.calls.filter(c => !c[3]?.role)
+
+
 vi.mock('echarts-for-react', () => ({
   default: ({ option }) => <div data-testid="echart" data-option={JSON.stringify(option)} />,
 }))
@@ -59,8 +63,8 @@ function mount() {
   )
 }
 
-const lastKeys = () => mockUseBreadthSeries.mock.calls.at(-1)[0]
-const lastFrom = () => mockUseBreadthSeries.mock.calls.at(-1)[1]
+const lastKeys = () => chartCalls().at(-1)[0]
+const lastFrom = () => chartCalls().at(-1)[1]
 
 beforeEach(() => {
   mockUseBreadthSeries.mockReset()
@@ -73,8 +77,13 @@ describe('the presets V1 members had are on V2 too', () => {
     stubPrefs()
     mount()
     const preset = CHART_PRESETS.find(p => !p.group && p.metrics.length >= 2)
+    // Presets live in the Chart ▾ menu (UCT Signature toolbar).
+    fireEvent.click(screen.getByTestId('v2-chart-chooser'))
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${preset.label}`) }))
-    await waitFor(() => expect(lastKeys().filter(k => k !== 'universe_count').sort())
+    // Helper keys ride along (the era note's universe_count; the S&P context pane's
+    // sp500_close unless the preset picks it) — they are never the preset's metrics.
+    const helpers = new Set(['universe_count', ...(preset.metrics.includes('sp500_close') ? [] : ['sp500_close'])])
+    await waitFor(() => expect(lastKeys().filter(k => !helpers.has(k)).sort())
       .toEqual([...preset.metrics].sort()))
   })
 })
