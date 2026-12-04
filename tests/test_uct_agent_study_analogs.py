@@ -212,6 +212,18 @@ def test_the_criteria_never_pass_the_cap_and_every_reading_is_kept(label_len):
         assert any(D.CRITERIA_MOVED in x for x in lines) and not any(x.startswith("On ") for x in lines)
 
 
+def test_even_absurd_labels_never_pass_the_cap_and_nothing_is_lost():
+    m = _worst(label_len=400)                       # far past any catalog label: the measures themselves overflow
+    lines, moved = D.criteria_parts(m)
+    assert len(lines) == D.MAX_CRITERIA_LINES and moved
+    assert any(D.CRITERIA_MOVED in x for x in lines)
+    kept = " ".join(lines + moved)
+    for x in m["measures"]:
+        assert x["label"] in kept
+    for r in m["reference"]:
+        assert f"{r['label']} {r['value']}" in kept
+
+
 def test_reference_readings_that_fit_stay_on_the_card():
     m = _meta(n_measures=4, label_len=30, profile=True)
     lines, moved = D.criteria_parts(m)
