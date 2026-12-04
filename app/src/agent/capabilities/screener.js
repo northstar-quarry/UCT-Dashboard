@@ -57,6 +57,7 @@ import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
+import { COMPARE_KEEPS, compareSymbols, compareWords, tooWide } from './screenCompare'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -1032,6 +1033,50 @@ async function produceSymbols(spec, { name = null, savedId = null, notes: extra 
   }
 }
 
+// ── SC-7: COMPARE TWO SAVED SCREENS (screener.runSaved `compare`; the set logic is screenCompare.js) ──
+const savedSpecOf = (s) => ({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null })
+/** Before anything runs: the second screen exists, and NEITHER screen names a hidden rating (F-16, by its own name). */
+function comparePrecheck(lib, first, compare) {
+  const { s: second, why } = resolveSavedOrSay(lib, compare?.screen)
+  if (!second) return why || "I couldn't find that saved screen"
+  for (const x of [first, second]) {
+    const hidden = hiddenRefusal(savedSpecOf(x))
+    if (hidden) return `your screen “${x.name}” can't run here: ${hidden}`
+  }
+  if (!COMPARE_KEEPS.includes(compare?.keep)) return 'say which names you want: the ones in both, or the ones in only one of them'
+  return null
+}
+/** Both screens run fresh (the Screener's own route, every match up to FILL_MAX) → the set, or { error }. */
+async function compareSaved(lib, first, compare) {
+  const why = comparePrecheck(lib, first, compare)
+  if (why) return { error: why }
+  const second = resolveSavedOrSay(lib, compare.screen).s
+  const [ra, rb] = await Promise.all([first, second].map(x => resultOf(savedSpecOf(x), ['ticker'], FILL_MAX)))
+  const side = (r) => ({ symbols: r.rows.map(x => x.ticker).filter(Boolean), total: r.total, cut: !!r.cut })
+  const a = side(ra)
+  const b = side(rb)
+  const c = compareSymbols(a, b, compare.keep)
+  if (!c.ok) return { error: c.which ? tooWide(c.which === 'first' ? first.name : second.name, c.total, FILL_MAX) : 'say which names you want: the ones in both, or the ones in only one of them' }
+  return { first, second, a, b, symbols: c.symbols, res: ra.res }
+}
+async function answerCompare(lib, first, compare, show) {
+  let c
+  try { c = await compareSaved(lib, first, compare) } catch (e) { return `I didn't compare them: ${String(e?.message || 'the Screener could not answer').replace(/\.$/, '')}.` }
+  if (c.error) return `I didn't compare them: ${c.error}.`
+  const w = compareWords(compare.keep, c.first.name, c.second.name)
+  const of = ` (of ${c.a.total.toLocaleString()} in “${c.first.name}” and ${c.b.total.toLocaleString()} in “${c.second.name}”)`
+  const when = c.res?.snapshot_date ? ` Data: ${c.res.snapshot_date} snapshot.` : ''
+  if (!c.symbols.length) return `${w.none}${of}.${when}`
+  const shown = Math.min(SHOW_MAX, Math.max(1, show || SHOW_DEFAULT))
+  const rows = c.symbols.slice(0, shown)
+  const placeIn = (list, sym) => { const i = list.indexOf(sym); return i < 0 ? '—' : String(i + 1) }
+  return {
+    text: `${w.found(c.symbols.length)}${of}.${rows.length < c.symbols.length ? ` Showing the first ${rows.length}.` : ''}${when}`,
+    table: { columns: [{ key: 'ticker', label: 'Symbol' }, { key: 'a', label: `# in ${c.first.name}` }, { key: 'b', label: `# in ${c.second.name}` }],
+      rows: rows.map(sym => ({ ticker: sym, a: placeIn(c.a.symbols, sym), b: placeIn(c.b.symbols, sym) })) },
+  }
+}
+
 /** Can the Screener page itself hold this spec (no measure conditions)? */
 export const screenerExpressible = (spec) => !(spec?.post || []).length
 
@@ -1357,25 +1402,43 @@ export function registerScreenerCapabilities() {
     hints: 'target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). '
       + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
       + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
-      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.',
-    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, }, required: ['screen', 'show', 'as'], additionalProperties: false },
+      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.'
+      + ' TWO saved screens compared ("in both", "in X but not Y"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.',
+    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] },
+      // SC-7: compare with a second saved screen (screenCompare.js); null = run this one screen, exactly as before
+      compare: { type: ['object', 'null'], properties: { screen: { type: 'string' }, keep: { type: 'string', enum: COMPARE_KEEPS } }, required: ['screen', 'keep'], additionalProperties: false },
+    }, required: ['screen', 'show', 'as', 'compare'], additionalProperties: false },
+    // a plan written before `compare` existed (fast paths, stored plans) runs the one screen, exactly as before
+    absentAsNull: ['compare'],
     produces: SYMBOLS,
     // P4 SCAN-E2E: a screen that is not there is refused before any card (it used to be found missing only at Apply)
-    validateProduce({ screen }) {
+    validateProduce({ screen, compare }) {
       if (!cache.saved) return null
       const { s, why } = resolveSavedOrSay(cache.saved, screen)
-      return s ? null : (why || "I couldn't find that saved screen")
+      if (!s) return why || "I couldn't find that saved screen"
+      return compare ? comparePrecheck(cache.saved, s, compare) : null
     },
-    describeProduce({ screen }) {
+    describeProduce({ screen, compare }) {
+      if (compare && cache.saved) {
+        const a = resolveSavedOrSay(cache.saved, screen).s
+        const b = resolveSavedOrSay(cache.saved, compare.screen).s
+        if (a && b) return `${compareWords(compare.keep, a.name, b.name).card} — both run fresh when you apply`
+      }
       const s = cache.saved && resolveSavedOrSay(cache.saved, screen).s
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
-    async produce({ screen }) {
+    async produce({ screen, compare }) {
       await loadMeta()
       const lib = await loadSaved()
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) throw new Error(why || "that saved screen isn't there any more")
+      if (compare) {
+        const c = await compareSaved(lib, s, compare)
+        if (c.error) throw new Error(c.error)
+        const w = compareWords(compare.keep, c.first.name, c.second.name)
+        return { symbols: c.symbols, count: c.symbols.length, cap: FILL_MAX, summary: c.symbols.length ? w.found(c.symbols.length) : w.none }
+      }
       return produceSymbols({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
     },
     fast: ({ raw }) => {
@@ -1394,12 +1457,13 @@ export function registerScreenerCapabilities() {
       const one = f.kind === 'fuzzy' ? all.filter(s => s.name === f.name) : []
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
-    async answer(_snap, { screen, show }) {
+    async answer(_snap, { screen, show, compare }) {
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) return why ? `${why}.` : "I couldn't find that saved screen."
+      if (compare) return answerCompare(lib, s, compare, show)
       const sspec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
       // the member's OWN screen is run by id (the server resolves it among THEIR screens only); a starter by its spec
       if (usesGateway(sspec)) return runViaGateway(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null })
