@@ -152,8 +152,8 @@
       "file": "api/services/definition_conversation.py",
       "from": "    return (any(_beyond_built_in(m.group(1), parts) and not part_is_own(m.group(0), entry)\n",
       "to": "    return (any(_beyond_built_in(m.group(1), parts)\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_house_terms_bare_name_its_average",
-      "expectRed": "test_CONTROL_the_house_terms_bare_name_its_average"
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
+      "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
     },
     {
       "id": "CB-10",
