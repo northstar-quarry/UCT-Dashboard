@@ -102,6 +102,17 @@ def validate(plan: Any) -> tuple:
         why = B.check(plan["dates"])
         if why:
             return _refusal("bad_dates", why)
+        # an EVENT ANCHOR reads its series (study/anchors.py): the same access rail as a step's series reference
+        from api.services.uct_agent.study import anchors as A
+        from api.services.uct_agent.study import catalog
+        for _side, a in A.anchors_of(plan["dates"]):
+            ref = A.series_ref(a)
+            why = catalog.dataset_refusal(ref["ds"], gates=False)
+            if why:
+                return _refusal("dataset_unavailable", f"dates: {why}")
+            why = S.check_ref(ref, single=True)
+            if why:
+                return _refusal("bad_dates", f"dates: {why}")
     nodes = plan.get("nodes")
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         return _refusal("too_many_nodes", f"a plan has one to {MAX_NODES} steps")

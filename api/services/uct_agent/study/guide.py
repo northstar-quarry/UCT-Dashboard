@@ -100,7 +100,15 @@ DATES_RULE = (
     "from 2015 to 2020 = {\"from\": \"2015\", \"to\": \"2020\"}; after March 2020 = {\"after\": \"2020-03\"}; "
     "before 2010 = {\"before\": \"2010\"}; during 2022 = {\"from\": \"2022\", \"to\": \"2022\"}; "
     "in the last 5 years = {\"from\": \"-5Y\"}. UCT enforces it on every step's events and rows (earlier data is still "
-    "read as look-back) and states the dates it used; never drop or widen it.")
+    "read as look-back) and states the dates it used; never drop or widen it. "
+    "An EVENT names the date instead (UCT finds it in the data and states it; never guess the date): D = "
+    "{\"anchor\": \"low\" or \"high\", \"in\": YYYY or YYYY-MM} (the lowest / highest close; low = low / bottom, high = "
+    "high / peak / top) or {\"anchor\": \"correction\", \"depth\": N} (the last N% decline; add \"point\": \"peak\" or "
+    "\"low\" only when the member names one, else UCT asks); add \"symbol\": T for another series than SPY (the S&P 500 "
+    "stand-in). since the 2020 low = {\"from\": {\"anchor\": \"low\", \"in\": \"2020\"}}; since the March 2020 bottom = "
+    "{\"from\": {\"anchor\": \"low\", \"in\": \"2020-03\"}}; after the 2022 peak = {\"after\": {\"anchor\": \"high\", "
+    "\"in\": \"2022\"}}; since the last 10% correction = {\"from\": {\"anchor\": \"correction\", \"depth\": 10}}. When UCT "
+    "asked which session of a tied extreme, add \"tie\": \"first\" or \"last\".")
 
 RULE = (
     "STUDIES (study.run is listed: UCT studies are switched on for this member). A quantitative question about what "

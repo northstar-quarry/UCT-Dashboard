@@ -57,7 +57,9 @@ def _run(plan, turn="t-anchor"):
 
 
 def _closes(bars=None):
-    return [(b["t"], b["c"]) for b in (bars or _spy_bars())]
+    """The stored research history: price.daily is cut at its era floor (study/today.ERA_FLOOR)."""
+    floor = T.ERA_FLOOR["price.daily"]
+    return [(b["t"], b["c"]) for b in (bars or _spy_bars()) if b["t"] >= floor]
 
 
 def _extreme(window: str, low=True, bars=None):
@@ -236,9 +238,12 @@ def test_a_tied_extreme_asks_which_session(world, monkeypatch):
     ({"anchor": "low", "in": "1990"}, "before"),                 # before the stored history
     ({"anchor": "low", "in": "2030"}, "no_sessions"),            # no sessions held there
     ({"anchor": "low", "in": "2020", "symbol": "QQQ"}, "load"),  # a symbol not held
-    ({"anchor": "correction", "depth": 50}, "none"),             # no such correction in the history
+    ({"anchor": "correction", "depth": 10}, "none"),             # no such correction in the history (a rising series)
 ])
-def test_an_unresolvable_anchor_fails_closed(world, anchor, why):
+def test_an_unresolvable_anchor_fails_closed(world, monkeypatch, anchor, why):
+    if why == "none":
+        bars = _bars_with({})
+        monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
     _n, res = _run(drops_plan({"from": anchor}))
     assert all(n["status"] in ("refused", "unavailable") for n in res["nodes"]), res["nodes"]
     assert res["nodes"][0]["code"] == "anchor_unavailable"
@@ -266,6 +271,57 @@ def test_the_current_year_resolves_as_so_far(world):
     assert rs["window"]["text"].startswith(f"Since the 2026 low so far on {fmt_date(low)} (SPY): ")
 
 
+def test_a_window_that_ends_on_the_latest_session_is_complete_not_so_far(world, monkeypatch):
+    from datetime import datetime
+    monkeypatch.setattr(T, "now_et", lambda: datetime(2026, 9, 30, 18, 0, tzinfo=T.ET))    # Wed: Sep 30 is a session
+    world.price_last = "2026-09-30"
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2026-09"}}))
+    assert res["window"]["anchors"][0]["so_far"] is False
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2026"}}), turn="t-y")
+    assert res["window"]["anchors"][0]["so_far"] is True
+
+
+def test_a_tie_resolves_by_the_plans_tie_and_a_correction_names_its_own_symbol(world, monkeypatch):
+    bars = _bars_with({"2020-03-16": 50.0, "2020-03-17": 60.0, "2020-03-23": 50.0, "2020-03-24": 61.0})
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym in ("SPY", "QQQ") else [])
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "tie": "last"}}))
+    assert res["window"]["asked"]["from"] == "2020-03-23"
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "tie": "first"}}), turn="t-f")
+    assert res["window"]["asked"]["from"] == "2020-03-16"
+    _n, res = _run(drops_plan({"from": {"anchor": "low", "in": "2020-03", "symbol": "qqq", "tie": "first"}}), turn="t-q")
+    assert res["window"]["anchors"][0]["symbol"] == "QQQ"
+
+
+def test_a_correction_edge_cases_on_hand_built_closes(world, monkeypatch):
+    """peak 100 (and an equal close later: the LATER is the peak), down exactly 10% opens it, the low deepens to 85,
+    back to 100 closes it; a second dip of 9% is no correction."""
+    closes = {"2020-01-02": 100.0, "2020-01-03": 95.0, "2020-01-06": 100.0, "2020-01-07": 90.0, "2020-01-08": 88.0,
+              "2020-01-09": 85.0, "2020-01-10": 92.0, "2020-01-13": 100.0, "2020-01-14": 91.0, "2020-01-15": 95.0}
+    bars = [b for b in _bars_with(closes, "2019-12-02", "2020-01-15") if b["t"] >= "2020-01-02"]
+    for b in bars:
+        b["c"] = closes.get(b["t"], 100.0)
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    _n, res = _run(drops_plan({"from": {**CORR10, "point": "peak"}}))
+    assert res["window"]["asked"]["from"] == "2020-01-06"
+    _n, res = _run(drops_plan({"from": {**CORR10, "point": "low"}}), turn="t-l")
+    assert res["window"]["asked"]["from"] == "2020-01-09" and res["window"]["anchors"][0]["so_far"] is False
+    _n, res = _run(drops_plan({"from": {"anchor": "correction", "depth": 11, "point": "low"}}), turn="t-11")
+    assert res["window"]["asked"]["from"] == "2020-01-09"
+    _n, res = _run(drops_plan({"from": {"anchor": "correction", "depth": 16, "point": "low"}}), turn="t-16")
+    assert res["nodes"][0]["code"] == "anchor_unavailable"
+    # a decline of EXACTLY the depth is a correction
+    exact = {"2020-01-02": 100.0, "2020-01-03": 90.0}
+    for b in bars:
+        b["c"] = exact.get(b["t"], 100.0)
+    _n, res = _run(drops_plan({"from": {**CORR10, "point": "low"}}), turn="t-ex")
+    assert res["window"]["asked"]["from"] == "2020-01-03"
+
+
+def test_an_anchor_that_empties_the_dates_fails_closed(world):
+    _n, res = _run(drops_plan({"from": LOW20, "to": "2019"}))
+    assert res["nodes"][0]["code"] == "anchor_unavailable" and "empty" in res["nodes"][0]["detail"]
+
+
 def test_validate_checks_the_anchor_series_access(world, monkeypatch):
     from api.services.uct_agent.study import catalog
     monkeypatch.setenv(catalog.DATASETS_ENV, "breadth.daily")
@@ -289,3 +345,49 @@ def test_the_guide_teaches_anchors():
     from api.services.uct_agent.study import guide
     assert '"anchor"' in guide.DATES_RULE and "correction" in guide.DATES_RULE
     assert "since the 2020 low" in guide.DATES_RULE
+
+
+def test_every_anchor_shape_the_guide_shows_is_well_formed():
+    import json
+    from api.services.uct_agent.study import guide
+    shown = re.findall(r"= (\{\"(?:from|after|to|before)\": \{.*?\}\})", guide.DATES_RULE)
+    assert len(shown) == 4
+    for s in shown:
+        assert DB.check(json.loads(s)) is None, s
+
+
+# ── the turn: a plan that ignores the anchor gets the repair round (v1) / a tool error (v2) ─────────────────────
+
+ANCHOR_ASK = "How did SPY do after 5% drops since the 2020 low?"
+
+
+def test_v1_a_plan_that_ignores_the_anchor_gets_the_repair_round():
+    import json
+    from api.services.uct_agent import turn
+    from tests.test_uct_agent import _resp, caller_of
+    from tests.test_uct_agent_study_dates_turn import CTX, STUDY_RUN, _served_plan, _study_env
+    c = caller_of(_resp(_study_env(drops_plan({"from": "2020"}))), _resp(_study_env(drops_plan({"from": LOW20}))))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(turn, "_record_cost", lambda resp: 0.001)
+        out = turn.run_turn(message=ANCHOR_ASK, context=CTX, history=[], capabilities=[STUDY_RUN], caller=c)
+    assert out["usage"]["model_calls"] == 2 and out["usage"]["study_dates"] == "repaired"
+    repair = c.calls[1]["messages"][-1]["content"]
+    assert "since the 2020 low" in repair and '\\"anchor\\"' in repair
+    assert _served_plan(out)["dates"] == {"from": LOW20}
+    assert json.dumps(_served_plan(out))
+
+
+def test_v2_a_step_that_ignores_the_anchor_gets_a_tool_error():
+    import json
+    from api.services.uct_agent import turn_v2
+    from tests.test_uct_agent_study_dates_turn import CTX, STUDY_RUN
+
+    def use(plan):
+        return {"id": "tu1", "name": turn_v2.tool_name("study.run"),
+                "input": {"target": "stockData", "args": {"plan": json.dumps(plan)}}}
+    state = turn_v2._start(ANCHOR_ASK, CTX, [], [STUDY_RUN], None, None, None, None, None)
+    got = turn_v2._prepare(state, use(drops_plan({"from": "2020"})), None)
+    assert got[0] == "result" and got[1]["is_error"] is True and "since the 2020 low" in json.dumps(got[1])
+    ok = turn_v2._prepare(turn_v2._start(ANCHOR_ASK, CTX, [], [STUDY_RUN], None, None, None, None, None),
+                          use(drops_plan({"from": LOW20})), None)
+    assert ok[0] == "step"
