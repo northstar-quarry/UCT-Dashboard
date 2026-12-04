@@ -19252,53 +19252,73 @@
     },
     {
       "id": "refuse.bqa1.full-board-new-chart",
-      "source": "BROWSER-QA-1 (11-04): real-browser QA of production 29830442d0 — defects 1-4 (#1: a full board — the new chart is never placed off-screen; said honestly, nothing changes, nothing to undo)",
+      "source": "BROWSER-QA-1 (11-04): real-browser QA of production 29830442d0 — defects 1-4 (#1: a full board — the new chart is never placed off-screen; said honestly, nothing changes, nothing to undo) Owner D2 (12-04, BASELINE:refuse.bqa1.full-board-new-chart): no longer refused; the board is re-tiled with the new chart added (#3882), every step asserting D2's four properties (inside the workspace, the kept charts byte-identical, non-chart widgets kept, exact Undo).",
       "capabilities": [
-        "widget.add"
+        "widget.addCharts",
+        "chart.setTimeframe",
+        "agent.undo"
       ],
       "board": "FOUR_DEFAULT",
       "steps": [
         {
           "say": "open AMD on a new chart",
           "expect": {
-            "unchanged": true,
-            "receipt": false,
-            "refusal": true,
+            "receipt": true,
+            "refusal": false,
             "charts": {
-              "count": 4
+              "count": 5
             },
-            "modelTurns": 0,
-            "refusedAction": "widget.add"
-          }
-        },
-        {
-          "say": "open AMD on a new chart and switch it to the weekly",
-          "expect": {
-            "unchanged": true,
-            "receipt": false,
-            "refusal": true,
-            "charts": {
-              "count": 4
+            "bySymbol": {
+              "AMD": {}
             },
-            "modelTurns": 0,
-            "refusedAction": "widget.add"
+            "keepsBoard": true,
+            "undoable": true,
+            "modelTurns": 0
           }
         },
         {
           "say": "undo",
           "expect": {
-            "unchanged": true,
-            "receipt": false
+            "exactlyRestored": true,
+            "charts": {
+              "count": 4
+            },
+            "modelTurns": 0
+          }
+        },
+        {
+          "say": "open AMD on a new chart and switch it to the weekly",
+          "expect": {
+            "receipt": true,
+            "refusal": false,
+            "charts": {
+              "count": 5
+            },
+            "bySymbol": {
+              "AMD": {
+                "tf": "W"
+              }
+            },
+            "keepsBoard": true,
+            "undoable": true,
+            "modelTurns": 0
+          }
+        },
+        {
+          "say": "undo",
+          "expect": {
+            "exactlyRestored": true,
+            "charts": {
+              "count": 4
+            },
+            "modelTurns": 0
           }
         }
-      ],
-      "refuses": [
-        "widget.add"
       ]
     },
     {
       "id": "refuse.bqa1.full-board-new-chart.model",
-      "source": "BROWSER-QA-1 (11-04): real-browser QA of production 29830442d0 — defects 1-4 (#1, the model's plan: the same placement check refuses it)",
+      "source": "BROWSER-QA-1 (11-04): real-browser QA of production 29830442d0 — defects 1-4 (#1, the model's plan: the same placement check refuses it) Owner D2 (12-04): re-tiled with the new chart added, as BASELINE:refuse.bqa1.full-board-new-chart.",
       "capabilities": [
         "widget.add",
         "chart.setSymbol"
@@ -19327,19 +19347,25 @@
             ]
           },
           "expect": {
-            "unchanged": true,
-            "receipt": false,
-            "refusal": true,
+            "receipt": true,
+            "refusal": false,
             "charts": {
-              "count": 4
-            }
+              "count": 5
+            },
+            "bySymbol": {
+              "AMD": {}
+            },
+            "keepsBoard": true,
+            "undoable": true
           }
         },
         {
           "say": "undo",
           "expect": {
-            "unchanged": true,
-            "receipt": false
+            "exactlyRestored": true,
+            "charts": {
+              "count": 4
+            }
           }
         }
       ]

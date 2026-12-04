@@ -12,7 +12,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | args | 252 / 303 |
 | execution | 249 / 303 |
 | receipt | 218 / 303 |
-| refusal | 35 / 303 |
+| refusal | 36 / 303 |
 | permission | 295 / 303 |
 | undo | 87 / 147 |
 | multiStep | 46 / 303 |
@@ -327,7 +327,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | watchlist.sortColumn | lists | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | watchlist.step | lists | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | widget.add | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| widget.addCharts | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
+| widget.addCharts | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | widget.addTab | workspace | local | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |
 | widget.arrange | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ |
 | widget.closeTab | workspace | local | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |

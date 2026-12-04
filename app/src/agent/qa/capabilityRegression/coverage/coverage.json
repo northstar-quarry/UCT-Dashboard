@@ -30,7 +30,7 @@
     "applicable": 303
    },
    "refusal": {
-    "covered": 35,
+    "covered": 36,
     "applicable": 303
    },
    "permission": {
@@ -249,6 +249,7 @@
     "receipt": [],
     "refusal": [
      "refuse.undo-nothing",
+     "refuse.bqa1.full-board-new-chart",
      "refuse.undo-after-indicator-save",
      "GW-02.empty-board-honest"
     ],
@@ -2066,6 +2067,7 @@
     "refusal": [
      "refuse.missing-target",
      "refuse.empty-board-timeframe",
+     "refuse.bqa1.full-board-new-chart",
      "GW-02.empty-board-honest"
     ],
     "permission": [],
@@ -15722,7 +15724,6 @@
      "GW-09.two-new-charts"
     ],
     "refusal": [
-     "refuse.bqa1.full-board-new-chart",
      "refuse.bqa1.full-board-new-chart.model"
     ],
     "permission": [],
@@ -15755,7 +15756,7 @@
     "args": true,
     "execution": true,
     "receipt": true,
-    "refusal": false,
+    "refusal": true,
     "permission": true,
     "undo": true,
     "multiStep": true,
@@ -15803,7 +15804,9 @@
      "scan.chart-top (c)",
      "GW-22.new-chart-then-rsi-on-it"
     ],
-    "refusal": [],
+    "refusal": [
+     "refuse.bqa1.full-board-new-chart"
+    ],
     "permission": [],
     "undo": [
      "widget.addCharts: undo restores",
