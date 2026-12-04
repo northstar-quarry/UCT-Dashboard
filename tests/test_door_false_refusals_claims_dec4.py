@@ -226,6 +226,8 @@ NEVER_A_PART = [
     "historical volatility 10 day lookback", "HV 20", "hist volatility",
     "ma envelope 10 percent",
     "add the RS line where the RSI used to be", "same as when they were on my old chart",
+    # (review of #3886) a unit of the built-in's own number is its bare name too
+    "dollar volume in millions",
 ]
 #: ⭐⭐ (2026-12-04 sealed run, round 6, coordinator's ruling) MORE THAN THE BARE NAME IS THE MODEL'S DECISION. These were
 #: held to the one-tap offer because no positive reader found a part in them. The shortcut is now for a request that is
@@ -233,7 +235,6 @@ NEVER_A_PART = [
 #: and to offer it only if it covers everything asked (`built_in_facts`). They are not called parts: they are words a
 #: rule cannot settle, and the model may still offer the built-in for any of them.
 MORE_THAN_THE_NAME = [
-    "dollar volume in millions",
     # (re-review of #3869, N1) a "where" / "once" / "when" with no event, and a verb the built-in owns
     "put dollar volume in the pane where the volume is",
     "add rs rating once the chart loads", "atr bands that change with volatility", "rs phases that highlight leaders",

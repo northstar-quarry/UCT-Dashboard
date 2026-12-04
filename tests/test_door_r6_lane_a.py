@@ -226,7 +226,7 @@ def test_at_the_door_the_script_converts_in_one_call_and_says_it_draws_flat_on_s
     r = conv.converse(RS_WORDS, user_id="u1", view=empty_view(0), chart=SPY_CHART, admin=True,
                       accepts=["note.by", "offer", "script"])
     assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == RS_SCRIPT, (r.get("gate"), r.get("reason"))
-    assert pa.CHART_IS_BENCHMARK_LINE.format(sym="SPY") in r["reply"]
+    assert dc.CHART_IS_BENCHMARK_LINE.format(sym="SPY") in r["reply"]
 
 
 def test_CONTROL_on_any_other_chart_no_flat_line_is_said(conv, clean_env, model, lane):
@@ -242,7 +242,7 @@ def test_a_formula_relative_to_spy_built_on_spy_says_it_draws_flat_there(conv, c
             reply="The RS line against SPY.")
     model([emits(e)])
     r = conv.converse("relative strength line vs SPY", user_id="u1", view=empty_view(0), chart=SPY_CHART)
-    assert r["ok"] is True and r["reply"].endswith(pa.CHART_IS_BENCHMARK_LINE.format(sym="SPY"))
+    assert r["ok"] is True and r["reply"].endswith(dc.CHART_IS_BENCHMARK_LINE.format(sym="SPY"))
     assert r["envelope"]["reply"] == r["reply"]
     model([emits(e)])
     other = conv.converse("relative strength line vs SPY", user_id="u1", view=empty_view(0), chart=DAILY)
@@ -250,9 +250,54 @@ def test_a_formula_relative_to_spy_built_on_spy_says_it_draws_flat_there(conv, c
 
 
 def test_the_flat_line_is_said_only_for_the_charts_own_symbol_read_by_name():
-    assert pa.chart_is_benchmark_line(["SPY"], {"sym": "AMEX:SPY"}) == pa.CHART_IS_BENCHMARK_LINE.format(sym="SPY")
-    assert pa.chart_is_benchmark_line(["QQQ"], SPY_CHART) == ""
-    assert pa.chart_is_benchmark_line(["SPY"], None) == "" and pa.chart_is_benchmark_line([], SPY_CHART) == ""
+    assert dc.chart_is_benchmark_line(["SPY"], {"sym": "AMEX:SPY"}) == dc.CHART_IS_BENCHMARK_LINE.format(sym="SPY")
+    assert dc.chart_is_benchmark_line(["QQQ"], SPY_CHART) == ""
+    assert dc.chart_is_benchmark_line(["SPY"], None) == "" and dc.chart_is_benchmark_line([], SPY_CHART) == ""
+
+
+def _sym(t):
+    return {"type": "sym", "value": t, "args": [CLOSE]}
+
+
+def _one(tree):
+    return env(0, [{"op": "create", "name": "x", "placement": "pane", "outputs": [{"key": "a", "tree": tree}]}],
+               reply="Built it.")
+
+
+#: (review of #3886, B3) builds that READ the chart's symbol by name and are relative to nothing: never "draws flat"
+NOT_RELATIVE = {
+    "SPY above its 50-day SMA": op(">", _sym("SPY"), call("sma", _sym("SPY"), num(50))),
+    "RSI of SPY": call("rsi", _sym("SPY"), num(14)),
+    "QQQ / SPY ratio": op("/", _sym("QQQ"), _sym("SPY")),
+}
+
+
+@pytest.mark.parametrize("words", sorted(NOT_RELATIVE))
+def test_REVIEW_B3_a_build_that_only_reads_the_charts_symbol_says_nothing_of_flat(conv, clean_env, model, words):
+    assert dc.relative_symbols(_one(NOT_RELATIVE[words])) == []
+    model([emits(_one(NOT_RELATIVE[words]))])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=SPY_CHART)
+    assert r["ok"] is True and "draws flat" not in r["reply"], (r.get("gate"), r.get("reason"))
+
+
+def test_REVIEW_B3_relative_means_the_charts_own_bars_over_or_minus_that_symbol():
+    assert dc.relative_symbols(_one(op("/", CLOSE, _sym("SPY")))) == ["SPY"]
+    assert dc.relative_symbols(_one(op("*", op("-", CLOSE, _sym("SPY")), num(100)))) == ["SPY"]
+    assert pa.relative_symbols(RS_SCRIPT) == ["SPY"]
+    assert pa.relative_symbols('x = request.security("SPY", "D", ta.rsi(close, 14))\nplot(x)\n') == []
+    from api.services import script_js_conversation as sjs
+    assert sjs.relative_symbols("const spy = bar.symbol('SPY', 'close'); bar.plot('rs', bar.close / spy)") == ["SPY"]
+    assert sjs.relative_symbols("bar.plot('r', bar.symbol('SPY', 'close'))") == []
+    assert sjs.relative_symbols("const spy = bar.symbol('SPY', 'close'); bar.plot('r', spy)") == []   # held, never divided
+
+
+def test_REVIEW_B3_a_pine_script_that_reads_spys_rsi_on_spy_says_nothing_of_flat(conv, clean_env, model, lane):
+    rsi = ('//@version=5\nindicator("SPY RSI", overlay=false)\nr = request.security("SPY", timeframe.period, '
+           'ta.rsi(close, 14))\nplot(r, "RSI")\n')
+    model([pine_writes(rsi, reply="SPY's RSI, with a label of its value.")])
+    r = conv.converse("Show a label with SPY's RSI", user_id="u1", view=empty_view(0), chart=SPY_CHART, admin=True,
+                      accepts=["note.by", "offer", "script"])
+    assert r["ok"] is True and "draws flat" not in r["reply"], (r.get("gate"), r.get("reason"))
 
 
 # ── 6. the built-in shortcut is for the bare name; anything more is the model's decision ───────────────────────────
@@ -261,7 +306,9 @@ from api.services import named_indicators as ni  # noqa: E402
 
 BARE = ["UCT RS line vs QQQ", "ATR bands on NVDA", "HV 20", "add ATR Bands (20, 2.5) in a pane below please",
         "historical volatility 20 day on the weekly", "can you add my UCT RS line against SPY on the daily, thanks",
-        "show $nvda ATR Bands 14 x 2"]
+        "show $nvda ATR Bands 14 x 2",
+        # (review of #3886) units, an index benchmark and a purpose are the bare name too
+        "plot dollar volume in millions", "uct rs line vs the nasdaq", "atr bands asap", "ATR bands for swing trading"]
 COMPOUND = ["ATR bands, and give the upper one a glow so I can see it", "UCT RS line vs QQQ plus how many days since its high",
             "ATR bands but make the upper one thicker", "historical volatility next to its one year median"]
 
@@ -336,3 +383,50 @@ def test_a_house_terms_built_in_is_offered_for_its_bare_name_only():
     assert dc.understand_turn("mansfield relative strength", DAILY).get("house_built_in") is not None
     glow = dc.understand_turn("mansfield relative strength, and give it a glow so it stands out", DAILY)
     assert glow.get("house_built_in") is None
+
+
+# ── review of #3886, B2: a part the door's readers SAW is never the model's to wave through ─────────────────────────
+
+SEEN_PARTS = ["ATR bands that flash when price pierces them", "Plot ATR Bands in orange with dashed lines",
+              "Bollinger %B with horizontal lines at 0.2 and 0.8"]
+
+
+@pytest.mark.parametrize("words", SEEN_PARTS)
+def test_REVIEW_B2_a_part_the_readers_saw_gives_the_model_no_built_in_to_offer(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("customised_built_in") and u.get("beyond_built_in") is True, (words, u.get("customised_built_in"))
+    assert dc.customised_built_in_read(words, DAILY) == (u["customised_built_in"], True)
+
+
+def test_REVIEW_B2_the_model_saying_the_built_in_covers_it_is_ignored_and_never_offered(conv, clean_env, model, lane):
+    client = model([_decides(True)])
+    r = conv.converse(SEEN_PARTS[0], user_id="u1", view=empty_view(0), chart=DAILY, admin=True,
+                      accepts=["note.by", "offer", "script"], addable=["atrBands"])
+    assert "use_built_in" not in json.dumps(client.calls[0]["messages"]) or dc.BUILT_IN_DECISION_RULE not in json.dumps(
+        client.calls[0]["messages"])
+    assert dc.BUILT_IN_DECISION_RULE not in json.dumps(client.calls[0]["messages"])
+    assert r.get("turn") != "offer" and "offer" not in r
+
+
+def test_REVIEW_the_key_only_carries_the_earlier_word_and_the_note_says_so(conv, clean_env, model):
+    lie = env(0, [{"op": "create", "name": "Levels", "placement": "price",
+                   "outputs": [{"key": "pdh", "label": "High", "tree": HIGH}]}], reply="Levels.")
+    model([emits(lie), emits(lie)])
+    r = conv.converse("plot the prior day's high", user_id="u1", view=empty_view(0), chart=DAILY)
+    assert r["ok"] is True and dc.PRIOR_KEY_NOTE.format(label="High", key="pdh") in r["reply"]
+
+
+def test_REVIEW_a_raw_patch_resent_on_a_later_attempt_of_the_repair_turn_is_a_replay(conv, clean_env, model):
+    from tests.test_converse_browser_refusal import refusal, WORDS, LINE
+    wrong = env(0, [{**LINE, "outputs": [{"key": "ema", "tree": call("no_such_function", CLOSE)}]}])
+    with pytest.raises(dc._Refused):                                    # (the premise: the door refuses it on its own)
+        dc.check_envelope(wrong, 0, empty_view(0))
+    model([emits(wrong), emits(wrong)])
+    r = conv.converse(WORDS, user_id="u1", view=empty_view(0), browser_refusal=refusal())
+    assert r["ok"] is False and r.get("gate") == "envelope:replayed", (r.get("gate"), r.get("reason"))
+
+
+def test_REVIEW_a_build_with_no_fill_in_setting_gets_no_cant_read_sentence():
+    """(review of #3886 / #3887) the door's reply names a figure only the member has ONLY when the build holds one."""
+    said, mended = dc.mend_empty_reply(marked(None))
+    assert mended and "can't read" not in said["reply"] and "settings" not in said["reply"]

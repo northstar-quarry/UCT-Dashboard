@@ -123,6 +123,26 @@ def declared_symbols(source: str) -> List[str]:
     return list(dict.fromkeys(s.strip().upper() for s in _declared(_SYMBOLS_LIST_RX, source) if s.strip()))
 
 
+#: (review of #3886, B3) `const spy = bar.symbol('SPY', 'close')`
+_JS_SYMBOL_VAR = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*=\s*bar\.symbol\(\s*['\"]([^'\"]+)['\"]")
+_JS_CLOSE = r"bar\.close"
+
+
+def relative_symbols(source: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a program is RELATIVE to: `bar.symbol('<T>', ...)` divided by, or
+    differenced against, the chart's own `bar.close` (held in a variable or inline). [] when unsure."""
+    if not isinstance(source, str) or not source.strip():
+        return []
+    out: List[str] = []
+    for m in _JS_SYMBOL_VAR.finditer(source):
+        var = re.escape(m.group(1))
+        if re.search(_JS_CLOSE + r"\s*[-/]\s*" + var + r"\b|\b" + var + r"\s*[-/]\s*" + _JS_CLOSE + r"\b", source):
+            out.append(m.group(2).strip().upper().split(":")[-1])
+    for m in re.finditer(_JS_CLOSE + r"\s*[-/]\s*bar\.symbol\(\s*['\"]([^'\"]+)['\"]", source):
+        out.append(m.group(1).strip().upper().split(":")[-1])
+    return list(dict.fromkeys(out))
+
+
 def declared_timeframes(source: str) -> List[str]:
     """⭐⭐ (2026-11-30, gap #1) the codes a source declares in ``timeframes: [...]``, upper-cased."""
     return list(dict.fromkeys(s.strip().upper() for s in _declared(_TIMEFRAMES_LIST_RX, source) if s.strip()))
@@ -990,9 +1010,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = data_catalogue.with_ttm_quarter_line(said)
             said = with_pane_note(said, source)
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
-            # (2026-12-04 sealed run) a benchmark read by name on the benchmark's own chart draws flat here: said
-            from api.services import pine_authoring as _pa
-            bench = _pa.chart_is_benchmark_line(declared_symbols(source), chart)
+            # (2026-12-04 sealed run; review of #3886, B3) a program RELATIVE to the benchmark, on the benchmark's own
+            # chart, draws flat here: said (`relative_symbols`)
+            bench = dconv.chart_is_benchmark_line(relative_symbols(source), chart)
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = _sc.with_kept_line(said, prior, source)

@@ -628,8 +628,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
         # (2026-12-04 sealed run) a benchmark read by name on the benchmark's own chart draws flat here: said, never hidden
-        bench = pine_authoring.chart_is_benchmark_line(
-            [s for s, _tf in (pine_authoring.other_reads(pine) or []) if s not in pine_authoring._CHART_SYMBOLS], chart)
+        # (review of #3886, B3) only for a script RELATIVE to that symbol (its close over or minus the chart's own)
+        from api.services import definition_conversation as dconv
+        bench = dconv.chart_is_benchmark_line(pine_authoring.relative_symbols(pine), chart)
         if bench and bench not in said:
             said = f"{said} {bench}".strip()
         said = with_kept_line(said, prior, pine)

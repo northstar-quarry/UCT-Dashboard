@@ -51,8 +51,8 @@
       "id": "CB-1",
       "mutant": "the unchecked route reads the part words only, never the turn's understanding",
       "file": "api/services/definition_conversation.py",
-      "from": "                                          or asks_beyond_built_in(message, first, understanding.get(\"terms\")))\n",
-      "to": "                                          or asks_beyond_built_in(message, first))\n",
+      "from": "            beyond = is_built_in and asks_beyond_built_in(message, first, understanding.get(\"terms\"))\n",
+      "to": "            beyond = is_built_in and asks_beyond_built_in(message, first)\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_compound_ask_the_part_words_missed",
       "expectRed": "test_THE_FINDING_a_compound_ask_the_part_words_missed"
     },

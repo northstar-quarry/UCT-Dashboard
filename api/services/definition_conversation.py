@@ -2851,6 +2851,9 @@ PRIOR_AS_CURRENT_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":prior-as-
 #: (2026-12-04, round 6) said on the last attempt for a line whose name says an earlier value while it reads this bar's
 PRIOR_LABEL_NOTE = ("Note: the line \u201c{label}\u201d is drawn from each bar's own value, not an earlier bar's; ask "
                     "again to have it read the earlier value its name says.")
+#: (review of #3886) the same, when only the output's KEY says the earlier value ("pdh" under the label "High")
+PRIOR_KEY_NOTE = ("Note: the line “{label}” (its name “{key}” says an earlier value) is drawn from each "
+                  "bar's own value, not an earlier bar's; ask again to have it read the earlier value.")
 REPLY_PLACEHOLDER_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":reply-placeholder"))
 
 
@@ -2897,14 +2900,17 @@ def check_prior_reads(envelope: Mapping[str, Any], message: Any, chart: Any) -> 
         problem = (f"{where}: the line is called {words!r}, and its formula reads only the CURRENT bar, so it draws "
                    f"this bar's value under an earlier one's name. Read the earlier value: {_prior_how(below)}. Compare "
                    "today's bars with that line, never with themselves.")
-        named = _shown_label(envelope, where) or words
+        shown = _shown_label(envelope, where)
+        # (review of #3886) the note names what carries the earlier word: the label shown, or only the output's key
+        named = (PRIOR_LABEL_NOTE.format(label=shown[:80]) if shown and _PRIOR_WORDS.search(shown)
+                 else PRIOR_KEY_NOTE.format(label=(shown or words.split()[-1])[:80], key=words.split()[-1][:40]))
         break
     if problem is not None:
         # ⭐⭐ (2026-12-04 sealed run, round 6, coordinator's ruling: this gate is SOFT EVERYWHERE, never a hard refusal) a
         # LABEL that names an earlier value (T117) is sent back while a call is left; on the last attempt the build ships
         # and the reply says, in the door's words, which value the line really reads, so the name is never left as a claim
         refused = _Refused("envelope:prior-as-current", problem,
-                           soft={"note": PRIOR_LABEL_NOTE.format(label=str(named)[:80])})
+                           soft={"note": named})
         if not _soft_refusal(refused):
             raise refused
     # ⭐⭐ (2026-12-04 re-measure, T077, coordinator's ruling) AN ASSUMPTION'S SENTENCE IS SOFT: sent back while a call is
@@ -5989,8 +5995,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                                                "removal-unmade",
                                                # (review of #3869, S1) a draft: sent back, never a dead end
                                                "stub-answer",
-                                               # (2026-12-04 re-measure, T077) an assumption's sentence only: the
-                                               # label branch carries no `soft` and stays hard
+                                               # (2026-12-04, T077 + round 6) soft everywhere: an assumption's
+                                               # sentence is cut, a label's real read is said (`PRIOR_LABEL_NOTE`)
                                                "prior-as-current"))
 #: how many times one check is re-run on its degraded answer before it ships as it stands
 _SOFT_ROUNDS = 6
@@ -9566,6 +9572,7 @@ enable insert make slap throw stick bring pull set place drop overlay overlaid s
 indicator indicators study chart my
 pane panel window below above under beneath separate own new lower bottom price overlay subchart
 length lengths period periods lookback setting settings input inputs default defaults parameter parameters percent
+pct million millions thousand thousands billion billions asap
 multiplier mult x
 day days daily week weeks weekly month months monthly year years bar bars candle candles minute minutes min mins
 hour hours hourly intraday timeframe tf session
@@ -9574,9 +9581,13 @@ using uses based via its own instead type kind
 moving average averages ma ema sma wma rma hma vwma exponential simple weighted smoothed hull
 """.split())
 #: a number with at most a unit after it: "20", "2.5", "20d", "5m", "2x", "20-day", "20/2", "1.5%"
-_BARE_NUMBER = re.compile(r"^\d+(?:[.,/]\d+)*(?:x|%|[dwmhy]|-?(?:day|bar|week|month|minute|min|hour|period|length)s?)?$",
+_BARE_SETTING_NUMBER = re.compile(r"^\d+(?:[.,/]\d+)*(?:x|%|[dwmhy]|-?(?:day|bar|week|month|minute|min|hour|period|length)s?)?$",
                           re.I)
 _BARE_TOKEN = re.compile(r"[$A-Za-z0-9][\w$.%:/'-]*")
+_BARE_PURPOSE = re.compile(r"\bfor\s+(?:my\s+)?(?:swing|day|position|momentum|trend|options?|long[\s-]term|short[\s-]term)"
+                           r"\s+trad(?:ing|es?|ers?)\b|\bfor\s+(?:my\s+)?(?:scalping|scalps|swings|investing)\b", re.I)
+#: (review of #3886) a benchmark named by its index after "vs" / "versus" / "against" (and "the"): "vs the nasdaq"
+_BARE_INDEX_WORDS = frozenset({"nasdaq", "s&p", "sp500", "spx", "dow", "russell", "ndx", "market", "index"})
 _BARE_WINDOW = re.compile(r"\b(?:over|across|for|within|on)\s+(?:the\s+)?(?:last|past|prior)?\s*\d+(?:[.,]\d+)?\s*"
                           r"(?:bars?|days?|sessions?|weeks?|months?|years?|candles?|periods?)\b", re.I)
 
@@ -9607,12 +9618,13 @@ def bare_built_in_request(message: Any, entry: Any, wrote: Any = None) -> bool:
                       | {w[:-1] + "ing" for w in own_words if len(w) > 3 and w.endswith("e")}
                       | {w[:-1] + "ed" if w.endswith("e") else w + "ed" for w in own_words if len(w) > 3})
         text = _BARE_WINDOW.sub(" ", message)      # "over 252 bars", "for the last 20 days": a length
+        text = _BARE_PURPOSE.sub(" ", text)        # (review of #3886) "for swing trading": why, never what
         tokens = _BARE_TOKEN.findall(text)
         for i, tok in enumerate(tokens):
             word = (re.sub(r"'s$", "", tok.strip(".,;:!?'\"()")) if not tok[:1].isdigit()
                     else tok.strip(".,;:!?()"))
             low = word.lower()
-            if not word or low in _BARE_NAME_WORDS or low in own_words or _BARE_NUMBER.match(word):
+            if not word or low in _BARE_NAME_WORDS or low in own_words or _BARE_SETTING_NUMBER.match(word):
                 continue
             if all(p.lower() in own_words or p.lower() in _BARE_NAME_WORDS for p in re.split(r"[/-]", low) if p):
                 continue
@@ -9622,9 +9634,14 @@ def bare_built_in_request(message: Any, entry: Any, wrote: Any = None) -> bool:
             # ... or in any case right after "vs" / "versus" / "against" ("uct rs line vs qqq"), or after "on" / "for"
             # when the symbol universe serves it ("atr bands on nvda")
             before = tokens[i - 1].lower() if i else ""
+            if before == "the" and i > 1:                # "vs the nasdaq": the word before "the" decides
+                before = tokens[i - 2].lower()
             if re.fullmatch(r"[A-Za-z]{1,5}", word) and (
                     before in ("vs", "vs.", "versus", "against")
                     or (before in ("on", "for") and _served_ticker(word))):
+                continue
+            if before in ("vs", "vs.", "versus", "against") and low.rstrip("0123456789") in _BARE_INDEX_WORDS | {
+                    w.replace("&", "") for w in _BARE_INDEX_WORDS}:
                 continue
             return False
         return True
@@ -9709,12 +9726,17 @@ def customised_built_in(message: Any, chart: Any) -> bool:
 
 def customised_built_in_entry(message: Any, chart: Any) -> Optional[str]:
     """The id of the built-in such a request names (`customised_built_in`), or None."""
+    return customised_built_in_read(message, chart)[0]
+
+
+def customised_built_in_read(message: Any, chart: Any) -> Tuple[Optional[str], bool]:
+    """``(the built-in's id or None, whether the door's own readers saw a part beyond it)``. Never raises."""
     try:
         understood = understand_turn(message, chart)
     except Exception:                              # noqa: BLE001 -- the ordinary turn decides
-        return None
+        return None, False
     got = understood.get("customised_built_in") if understood.get("refusal") is not None else None
-    return got if isinstance(got, str) and got else None
+    return (got if isinstance(got, str) and got else None), bool(understood.get("beyond_built_in"))
 
 
 def described_in_own_words(plain: str, chart: Any) -> bool:
@@ -11658,6 +11680,45 @@ def view_tickers(view: Any) -> set:
     return out
 
 
+#: ⭐⭐ (2026-12-04 sealed run, round 6) said after a build RELATIVE to the very symbol the chart shows (every lane)
+CHART_IS_BENCHMARK_LINE = ("On {sym} itself it compares {sym} with {sym}, so it draws flat on this chart: open it on any "
+                           "other chart to see it move.")
+
+
+def chart_is_benchmark_line(relative_to: Any, chart: Any) -> str:
+    """`CHART_IS_BENCHMARK_LINE` when the build is relative to the very symbol the chart shows (``relative_to``: the
+    tickers its lane read as relative, `relative_symbols`); '' otherwise."""
+    sym = str(chart.get("sym") or "").strip().upper().split(":")[-1] if isinstance(chart, Mapping) else ""
+    if not sym:
+        return ""
+    read = {str(s or "").strip().upper().split(":")[-1] for s in relative_to or () if s}
+    return CHART_IS_BENCHMARK_LINE.format(sym=sym) if sym in read else ""
+
+
+def relative_symbols(envelope: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a formula change is RELATIVE to: a `/` or `-` whose one side reads that
+    symbol (a `sym` node of it) and whose other side reads only the chart's own bars (no `sym` at all). "close /
+    sym(SPY)" is relative to SPY; "sym(SPY) > sma(sym(SPY))", "rsi(sym(SPY))" and "sym(QQQ) / sym(SPY)" are not."""
+    out: List[str] = []
+
+    def syms(node: Any) -> List[str]:
+        return [str(n.get("value") or "").upper() for n in _walk(node) if n.get("type") == "sym"]
+
+    def own(node: Any) -> bool:
+        return not syms(node) and any(n.get("type") == "series" for n in _walk(node))
+
+    for _where, tree in _trees_of(envelope) if isinstance(envelope, Mapping) else ():
+        for n in _walk(tree):
+            args = n.get("args") if n.get("type") == "op" and n.get("name") in ("/", "-") else None
+            if not isinstance(args, list) or len(args) != 2:
+                continue
+            for a, b in ((args[0], args[1]), (args[1], args[0])):
+                read = set(syms(a))
+                if len(read) == 1 and own(b):
+                    out.append(next(iter(read)).split("@")[0].split(":")[-1])
+    return list(dict.fromkeys(out))
+
+
 def unasked_tickers(envelope: Mapping[str, Any], message: str, view: Any) -> List[str]:
     """⭐ PHASE 5 -- THE OTHER HALF OF NO-SUBSTITUTION. A change may read another
     symbol only when the member NAMED it this turn (as a whole word, any case) or
@@ -13542,6 +13603,9 @@ def replays_refused_patch(own_ops: Any, raw: Any, checked: Optional[Mapping[str,
     return mine in theirs
 
 
+REPLAYED_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":replayed"))
+
+
 def browser_refusal_codes(raw: Any) -> Optional[str]:
     """The browser engine's own codes for a refusal it sent back (each line begins `code: `), as
     the comma-separated value the turn's telemetry stores -- or None. SHAPE ONLY: a line that does
@@ -14699,9 +14763,12 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
             # ⭐⭐ (round 6, coordinator's ruling) and ANY request that is more than the bare name: the model decides,
             # with the built-in's facts (`bare_built_in_request`, `built_in_facts`)
             # (another publisher's own number is answered by name with UCT's own, as before: `their_number`)
+            # ⭐⭐ (review of #3886, B2) a part the door's own readers SAW (`asks_beyond_built_in`) is beyond the built-in by
+            # the door's reading: the model is never asked whether the built-in covers it (`beyond_built_in` below)
+            beyond = is_built_in and asks_beyond_built_in(message, first, understanding.get("terms"))
             customised = is_built_in and ((not bare_built_in_request(message, first, unchecked[0].get("wrote"))
                                            and not named_indicators.their_number(message, first, True))
-                                          or asks_beyond_built_in(message, first, understanding.get("terms")))
+                                          or beyond)
             return {"refusal": {"ok": False, "gate": NAMED_BUILT_IN_GATE if is_built_in else NAMED_UNCHECKED_GATE,
                                 "reason": named_indicators.their_number(message, first, False) or named_indicators.way_forward(first),
                                 "not_understood": not_understood, "unavailable": unavailable},
@@ -14709,7 +14776,8 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
                     # ⭐ one of UCT's own built-in indicators: the turn may be ANSWERED with an offer
                     # to add it (`_converse_turn`), for a browser that can
                     **({"built_in": first} if is_built_in and not customised else {}),
-                    **({"customised_built_in": first["id"]} if customised else {})}
+                    **({"customised_built_in": first["id"]} if customised else {}),
+                    **({"beyond_built_in": True} if beyond else {})}
         own_words = [u["entry"] for u in unchecked]
     elif unchecked:
         discussed = discussed + [{"phrase": u["wrote"], "gate": NAMED_UNCHECKED_GATE,
@@ -15289,10 +15357,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                               strategy=asks_for_strategy(words) or bool(pine_prior and pine_prior.get("strategy")),
                               turns=turns, prior=pine_prior, kept=keep, built_in=built_in)
 
-    def built_in_or_build(result: Dict[str, Any], entry_id: str) -> Dict[str, Any]:
+    def built_in_or_build(result: Dict[str, Any], entry_id: Optional[str]) -> Dict[str, Any]:
         # ⭐⭐ (round 6) the model said the built-in covers everything asked: the door's own offer (or, for a browser that
         # cannot add it, the door's way to it), with what that decision cost; anything else is the model's build
-        if result.get("use_built_in") != entry_id:
+        # (review of #3886, B2: never for a request the door's readers found a part beyond the built-in in: `entry_id` None)
+        if entry_id is None or result.get("use_built_in") != entry_id:
             return result
         pointer = named_indicators.entry(entry_id)
         spent = {k: result[k] for k in ("tokens", "cost_usd", "attempts", "model") if k in result}
@@ -15380,9 +15449,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
             return handed_on(script())
-        named_built_in = customised_built_in_entry(words, chart)
+        named_built_in, beyond = customised_built_in_read(words, chart)
         if named_built_in is not None:
-            return built_in_or_build(handed_on(script(built_in=named_built_in)), named_built_in)
+            # (review of #3886, B2) the model decides only what the door's readers did not settle: a part they SAW beyond
+            # the built-in is built, with no built-in facts and no `use_built_in` honoured
+            decide = None if beyond else named_built_in
+            return built_in_or_build(handed_on(script(built_in=decide)), decide)
         # ⭐⭐ (2026-12-01, capability sweep S194 / S195) a measure the formula lane holds a recipe for (a put/call ratio,
         # the market cap, P/S) is built there first, even where the catalogue calls it a method: the script turn could
         # only say UCT has no options data, and it has
@@ -16013,6 +16085,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     tokens = {"input": 0, "output": 0}
     cost_usd = 0.0
     attempts = 0
+    raw_patches: List[Optional[str]] = []          # (review of #3886) each attempt's own ops, canonical, for the replay guard
     last: Optional[_Refused] = None
     refused_msg: Any = None                        # the answer `last` refused (T199: checked again as the last)
     refusals: List[Dict[str, Any]] = []
@@ -16091,6 +16164,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 return _refusal(SIZE_GATE, oversize, **extra)
         candidate = _own_notes_only(candidate)             # the assistant may not sign a note as UCT's
         own_ops = copy.deepcopy(candidate.get("ops")) if isinstance(candidate, Mapping) else None   # (the replay guard's)
+        raw_patches.append(_canonical_ops(own_ops))
         if wrapper:
             # shape only: the wrapper NAME and the attempt, never its content
             logger.info("[converse] unwrapped %r on attempt=%d", wrapper, attempts)
@@ -16160,6 +16234,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # answers with its own reason, and no repair is started that would end in "took too long"
         final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)
         try:
+            # (review of #3886) in a repair of the app's refusal, the very patch the model already sent on an earlier
+            # attempt of this turn is a replay too, whatever gate refused it then (checked first: its own gate would
+            # only say again what the model was already told)
+            if replayed and raw_patches[-1] is not None and raw_patches[-1] in raw_patches[:-1]:
+                raise _Refused(REPLAYED_GATE, "this is the patch you already sent on an earlier attempt; change it")
             envelope = check_envelope(candidate, revision, view)
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
@@ -16321,10 +16400,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             turn = "noop"
         reply = envelope.get("reply")
         # ⭐⭐ (2026-12-04 sealed run, round 6) a formula relative to a benchmark, built while the chart is ON that benchmark,
-        # draws flat here: the reply says so (`pine_authoring.chart_is_benchmark_line`, the one sentence every lane says)
+        # draws flat here: the reply says so (`chart_is_benchmark_line`, the one sentence every lane says). (review of
+        # #3886, B3) only a build RELATIVE to it: "SPY above its 50-day", "RSI of SPY" and "QQQ / SPY" say nothing
         if envelope.get("disposition") == "change" and isinstance(reply, str):
-            from api.services import pine_authoring as _pa
-            bench = _pa.chart_is_benchmark_line(envelope_tickers(envelope), chart)
+            bench = chart_is_benchmark_line(relative_symbols(envelope), chart)
             if bench and bench not in reply:
                 reply = f"{reply.strip()} {bench}".strip()
                 envelope = {**envelope, "reply": reply}

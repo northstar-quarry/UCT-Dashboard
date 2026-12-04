@@ -33,7 +33,7 @@
       "id": "R6A-4",
       "mutant": "a label that names an earlier value is hard on the last attempt (T117 dead end, round 6)",
       "file": "api/services/definition_conversation.py",
-      "from": "                           soft={\"note\": PRIOR_LABEL_NOTE.format(label=str(named)[:80])})",
+      "from": "                           soft={\"note\": named})",
       "to": "                           soft=None)",
       "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_a_label_that_names_an_earlier_value_is_sent_back_then_ships",
       "expectRed": "test_a_label_that_names_an_earlier_value_is_sent_back_then_ships"
@@ -85,12 +85,12 @@
     },
     {
       "id": "R6A-10",
-      "mutant": "the label note names the output's key beside its label",
+      "mutant": "the note calls a key-only earlier word the label's claim",
       "file": "api/services/definition_conversation.py",
-      "from": "        named = _shown_label(envelope, where) or words\n",
-      "to": "        named = words\n",
-      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_a_label_that_names_an_earlier_value_is_sent_back_then_ships",
-      "expectRed": "test_a_label_that_names_an_earlier_value_is_sent_back_then_ships"
+      "from": "        named = (PRIOR_LABEL_NOTE.format(label=shown[:80]) if shown and _PRIOR_WORDS.search(shown)\n",
+      "to": "        named = (PRIOR_LABEL_NOTE.format(label=shown[:80]) if shown\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_the_key_only_carries_the_earlier_word",
+      "expectRed": "test_REVIEW_the_key_only_carries_the_earlier_word"
     },
     {
       "id": "R6A-11",
@@ -150,7 +150,7 @@
       "id": "R6A-17",
       "mutant": "the formula answer never says it draws flat on the benchmark's chart",
       "file": "api/services/definition_conversation.py",
-      "from": "            bench = _pa.chart_is_benchmark_line(envelope_tickers(envelope), chart)\n",
+      "from": "            bench = chart_is_benchmark_line(relative_symbols(envelope), chart)\n",
       "to": "            bench = \"\"\n",
       "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_a_formula_relative_to_spy_built_on_spy",
       "expectRed": "test_a_formula_relative_to_spy_built_on_spy"
@@ -158,7 +158,7 @@
     {
       "id": "R6A-18",
       "mutant": "the flat line is said for any symbol read",
-      "file": "api/services/pine_authoring.py",
+      "file": "api/services/definition_conversation.py",
       "from": "    return CHART_IS_BENCHMARK_LINE.format(sym=sym) if sym in read else \"\"\n",
       "to": "    return CHART_IS_BENCHMARK_LINE.format(sym=sym) if read else \"\"\n",
       "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_the_flat_line_is_said_only",
@@ -222,7 +222,7 @@
       "id": "R6A-25",
       "mutant": "the door never offers on the model's decision",
       "file": "api/services/definition_conversation.py",
-      "from": "        if result.get(\"use_built_in\") != entry_id:\n            return result\n",
+      "from": "        if entry_id is None or result.get(\"use_built_in\") != entry_id:\n            return result\n",
       "to": "        if True:\n            return result\n",
       "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_when_the_model_says_the_built_in_covers_it",
       "expectRed": "test_when_the_model_says_the_built_in_covers_it"
