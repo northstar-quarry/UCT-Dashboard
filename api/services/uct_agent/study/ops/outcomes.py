@@ -37,8 +37,8 @@ from typing import Optional
 
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import today as T
-from api.services.uct_agent.study.ops import (SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
-                                              UNKNOWN_LINEAGE, reads_nothing, register_op)
+from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
+                                              UNKNOWN_LINEAGE, after_event, reads_nothing, register_op)
 from api.services.uct_agent.study.ops import series_ops as SO
 
 MAX_IN_ROWS = 10000
@@ -308,6 +308,12 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
             c = t.column(k)
             if c is None:
                 raise OpRefused("unknown_column", f"the table has no column {k!r}", "refused", "rail")
+            # ⛔ TIMING (AUDIT-2 NO-GO 2026-12-04): the groups are the condition AS IT STOOD ON EACH EVENT'S SESSION
+            # (present.ALIGN_SPLIT), so a column measured after the event (an outcome) is never a split: a look-ahead
+            if after_event(c):
+                raise OpRefused("split_after_event", "a split can only use what was known on each event's own session; "
+                                "this condition uses a value measured after the event (an outcome), so the groups "
+                                "would look ahead", "refused", "rail")
             srcs.add(tuple(c["source"]) if c.get("source") else UNKNOWN_LINEAGE)
         split_truth = {id(r): W.evaluate(split, r) for r in t.rows}
     rows, unknown = [], {}
@@ -475,8 +481,10 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
     psrc = next((c.get("source") for c in s.columns if c["key"] == f), None)
     from api.services.uct_agent.study import display as D
     pcol = next((c for c in s.columns if c["key"] == f), {"key": f})
-    cols = [{"key": "date", "type": "date", "role": "event"}, {"key": "entry", "type": "date", **({"source": psrc} if psrc else {})},
-            {"key": "entry_close", "type": "number", **({"source": psrc} if psrc else {})}]
+    late = AFTER_EVENT if entry_mode == "next_close" else {}      # TIMING: a next-close entry is the session after
+    cols = [{"key": "date", "type": "date", "role": "event"},
+            {"key": "entry", "type": "date", **({"source": psrc} if psrc else {}), **late},
+            {"key": "entry_close", "type": "number", **({"source": psrc} if psrc else {}), **late}]
     cols += [{**c, "key": c["key"] if c["key"] not in ("entry", "entry_close") else f"at.{c['key']}"} for c in carried]
     for h in hs:
         ps = {"source": psrc} if psrc else {}
