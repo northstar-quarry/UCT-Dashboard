@@ -179,6 +179,33 @@ describe('1 · ADD + a count on a board with charts: the model\'s plan is ASKED,
   })
 })
 
+// AUDIT-2 NO-GO (#3882 at 5886e7f158): the 1-ticker re-tile must not turn "just show AMD" into an ADD. A single ticker the model
+// planned as an add is re-tiled only when the member's words say add / new / another / more / open (the existing readers:
+// ADD_VERB, ASKS_NEW); without that intent it gets the SAME replace-or-add question two tickers get ("just show AMD and MU"), or,
+// where that question does not apply (one ticker, one chart), stays refused as on master. Nothing changes until a choice.
+describe('2b · ONE ticker with NO add intent ("just show AMD") is asked, never silently added', () => {
+  for (const text of ['just show AMD', 'show me AMD']) {
+    it(`full 2×2: "${text}" with the model's add plan → the replace-or-add question (as two tickers get); board unchanged`, () => {
+      const b = QUAD()
+      const before = JSON.stringify(b.state)
+      const q = modelAsk(b, text, addCharts(['AMD']))
+      expect(q?.kind, `"${text}" must be asked`).toBe('ask')
+      expect(q.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
+      expect(JSON.stringify(b.state)).toBe(before)
+    })
+  }
+  it('the same words with TWO tickers ("just show AMD and MU") were already asked: one question for both', () => {
+    const two = modelAsk(QUAD(), 'just show AMD and MU', addCharts(['AMD', 'MU']))
+    const one = modelAsk(QUAD(), 'just show AMD', addCharts(['AMD']))
+    expect(two.choices.map(c => c.ref)).toEqual(one.choices.map(c => c.ref))
+  })
+  it('one full chart: "just show AMD" with the model\'s add plan → not re-tiled into a 2nd chart (left as planned: refused, as on master)', () => {
+    const r = screenChartGrid(addCharts(['AMD']), 'just show AMD', FULL().host)
+    expect(r.corrected).toBe(false)
+    expect(r.ask).toBeUndefined()
+  })
+})
+
 describe('2 · ONE chart added to a full board is re-tiled beside the board\'s charts, not refused', () => {
   for (const [bn, mk, kept] of [['one full chart', FULL, ['NVDA']], ['a full 2×2', QUAD, ['NVDA', 'QQQ', 'SPY', 'TSLA']]]) {
     for (const text of ['add a chart with AMD', 'add an AMD chart', 'give me another chart for AMD', 'open AMD on a new chart', 'could you squeeze one more chart in for AMD']) {
