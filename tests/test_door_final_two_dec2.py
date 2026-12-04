@@ -189,13 +189,16 @@ def test_REVIEW_H2_the_previous_days_range_on_todays_bar_is_refused():
     assert got is not None and got.gate == "envelope:prior-as-current"
 
 
-def test_CONTROL_T081_a_line_named_for_an_earlier_value_stays_hard_on_the_last_attempt():
+def test_CONTROL_T081_a_line_named_for_an_earlier_value_is_sent_back_and_on_the_last_attempt_ships_said():
+    """(2026-12-04, round 6, coordinator's ruling: the gate is SOFT EVERYWHERE) sent back while a call is left; on the
+    last attempt the build ships and the door says which value the line reads (it used to be a hard refusal)."""
     named = patch(create([{"key": "pdh", "label": "Prev Day High", "tree": S("high")}]))
     got = refused_by(dc.check_prior_reads, named, "levels", DAILY)
-    assert got is not None and got.soft is None
-    with pytest.raises(dc._Refused) as hard:
-        dc.check_formula_shapes(named, "levels", DAILY, final=True, softened=[])
-    assert hard.value.gate == "envelope:prior-as-current"
+    assert got is not None and got.gate == "envelope:prior-as-current" and "Prev Day High" in got.soft["note"]
+    softened = []
+    shipped = dc.check_formula_shapes(named, "levels", DAILY, final=True, softened=softened)
+    assert softened == ["envelope:prior-as-current"] and shipped["ops"] == named["ops"]
+    assert dc.PRIOR_LABEL_NOTE.format(label="Prev Day High") in shipped["reply"]
 
 
 # ── T129: a reply never describes a timeframe the build does not serve ────────────────────────────────────────────

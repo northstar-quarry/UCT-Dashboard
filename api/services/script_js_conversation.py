@@ -990,6 +990,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = data_catalogue.with_ttm_quarter_line(said)
             said = with_pane_note(said, source)
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
+            # (2026-12-04 sealed run) a benchmark read by name on the benchmark's own chart draws flat here: said
+            from api.services import pine_authoring as _pa
+            bench = _pa.chart_is_benchmark_line(declared_symbols(source), chart)
+            if bench and bench not in said:
+                said = f"{said} {bench}".strip()
             said = _sc.with_kept_line(said, prior, source)
             trace["js"]["chars"] = len(source)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,

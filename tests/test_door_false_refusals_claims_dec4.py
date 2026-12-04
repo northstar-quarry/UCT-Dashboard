@@ -223,12 +223,21 @@ NEVER_A_PART = [
     "atr bands on the 1 hour", "atr bands 4h", "atr bands 15 min", "atr bands intraday", "I'd like ATR bands",
     "atr bands thx", "give me some atr bands", "atr bands set to 21", "enable atr bands", "turn on atr bands",
     "insert atr bands", "make me atr bands", "add two atr bands", "slap on atr bands", "atr bands overlaid on the candles",
-    "historical volatility 10 day lookback", "HV 20", "hist volatility", "dollar volume in millions",
+    "historical volatility 10 day lookback", "HV 20", "hist volatility",
     "ma envelope 10 percent",
+    "add the RS line where the RSI used to be", "same as when they were on my old chart",
+]
+#: ⭐⭐ (2026-12-04 sealed run, round 6, coordinator's ruling) MORE THAN THE BARE NAME IS THE MODEL'S DECISION. These were
+#: held to the one-tap offer because no positive reader found a part in them. The shortcut is now for a request that is
+#: essentially the name (`bare_built_in_request`); for these the model decides, told the built-in's parts and settings
+#: and to offer it only if it covers everything asked (`built_in_facts`). They are not called parts: they are words a
+#: rule cannot settle, and the model may still offer the built-in for any of them.
+MORE_THAN_THE_NAME = [
+    "dollar volume in millions",
     # (re-review of #3869, N1) a "where" / "once" / "when" with no event, and a verb the built-in owns
-    "put dollar volume in the pane where the volume is", "add the RS line where the RSI used to be",
+    "put dollar volume in the pane where the volume is",
     "add rs rating once the chart loads", "atr bands that change with volatility", "rs phases that highlight leaders",
-    "same as when they were on my old chart", "uct rs exit warnings that mark the warnings",
+    "uct rs exit warnings that mark the warnings",
     # (#3869 follow-up) an event needs an indicator or price subject, and a present one
     "add dollar volume when the market closes", "show atr bands once I hit refresh",
     "atr bands, where the bands touched last week",
@@ -239,6 +248,13 @@ NEVER_A_PART = [
 def test_CONTROL_REVIEW_B2_a_benchmark_ticker_timeframe_number_or_polite_word_is_never_a_part(words):
     u = dc.understand_turn(words, DAILY)
     assert not u.get("customised_built_in"), (words, u.get("customised_built_in"))
+
+
+@pytest.mark.parametrize("words", MORE_THAN_THE_NAME)
+def test_ROUND6_more_than_the_bare_name_is_the_models_decision_never_the_shortcut(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is None and u.get("customised_built_in"), (words, u.get("built_in"))
+    assert dc.built_in_facts(u["customised_built_in"]).count("use_built_in") == 2      # the facts and the rule
 
 
 @pytest.mark.parametrize("words", [

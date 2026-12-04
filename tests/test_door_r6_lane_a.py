@@ -77,13 +77,28 @@ def test_on_the_last_attempt_the_build_ships_with_the_assumption_sentence_cut(co
     assert "previous close" not in json.dumps(r["envelope"].get("assumptions") or [])
 
 
-def test_CONTROL_a_label_that_names_an_earlier_value_stays_hard_on_the_last_attempt(conv, clean_env, model):
-    """(T117) "Prev Day High" drawn from today's high: the name on the chart is the claim, so nothing ships."""
+def test_a_label_that_names_an_earlier_value_is_sent_back_then_ships_with_the_door_saying_what_it_reads(conv, clean_env, model):
+    """(T117, round 6: the gate is SOFT EVERYWHERE) "Prev Day High" drawn from today's high is sent back while a call is
+    left; on the last attempt it ships, and the door's own sentence says the line reads each bar's own value, so the
+    name is never left standing as a claim. (It used to end the turn with nothing.)"""
     lie = env(0, [{"op": "create", "name": "Prior day", "placement": "price",
                    "outputs": [{"key": "pdh", "label": "Prev Day High", "tree": HIGH}]}], reply="The prior day's high.")
-    model([emits(lie), emits(lie)])
+    client = model([emits(lie), emits(lie)])
     r = conv.converse("plot the prior day's high", user_id="u1", view=empty_view(0), chart=DAILY)
-    assert r["ok"] is False and r["gate"] == "envelope:prior-as-current"
+    assert len(client.calls) == 2 and r["ok"] is True and r["envelope"]["ops"], (r.get("gate"), r.get("reason"))
+    assert "envelope:prior-as-current" in (r.get("softened") or [])
+    assert dc.PRIOR_LABEL_NOTE.format(label="Prev Day High") in r["reply"]
+
+
+def test_CONTROL_a_label_that_names_an_earlier_value_is_still_sent_back_before_the_last_attempt():
+    lie = env(0, [{"op": "create", "name": "Prior day", "placement": "price",
+                   "outputs": [{"key": "pdh", "label": "Prev Day High", "tree": HIGH}]}])
+    with pytest.raises(dc._Refused) as got:
+        dc.check_prior_reads(lie, "plot the prior day's high", DAILY)
+    assert got.value.gate == "envelope:prior-as-current" and "Prev Day High" in got.value.soft["note"]
+    right = env(0, [{"op": "create", "name": "Prior day", "placement": "price",
+                     "outputs": [{"key": "pdh", "label": "Prev Day High", "tree": back(HIGH)}]}])
+    dc.check_prior_reads(right, "plot the prior day's high", DAILY)          # an earlier read: nothing to say
 
 
 def test_the_gate_is_a_soft_one_for_its_sentence_only():
@@ -136,3 +151,188 @@ def test_CONTROL_the_door_writes_only_facts_of_the_build_and_never_over_a_reply(
     assert not again and kept["reply"] == "My own words."
     left, not_yet = dc.mend_empty_reply(marked(""), final=False)
     assert not not_yet and left["reply"] == ""                  # (sent back by the gate while a call is left)
+
+
+# ── 4. the replay guard fires only on the same patch ────────────────────────────────────────────────────────────────
+
+S = lambda n: {"type": "series", "name": n}  # noqa: E731
+ONE_CLAUSE = {"op": "add_clause", "output": "go", "clause": op(">", VOLUME, call("sma", VOLUME, num(50)))}
+OTHER_CLAUSE = {"op": "add_clause", "output": "go", "clause": op(">", CLOSE, call("sma", CLOSE, num(50)))}
+
+
+def test_THE_FINDING_a_different_clause_is_never_the_patch_the_app_refused():
+    refused = {"envelope": env(0, [ONE_CLAUSE]), "errors": ["clause:x: no"]}
+    assert dc.replays_refused_patch([OTHER_CLAUSE], refused, {"ops": [ONE_CLAUSE]}) is False
+    lengths = {**ONE_CLAUSE, "clause": op(">", VOLUME, call("sma", VOLUME, num(20)))}
+    assert dc.replays_refused_patch([lengths], refused, {"ops": [ONE_CLAUSE]}) is False     # one number differs
+    assert dc.replays_refused_patch([ONE_CLAUSE, OTHER_CLAUSE], refused, {"ops": [ONE_CLAUSE]}) is False
+
+
+def test_the_same_patch_byte_for_byte_or_in_another_spelling_is_a_replay():
+    refused = {"envelope": env(0, [ONE_CLAUSE]), "errors": ["clause:x: no"]}
+    assert dc.replays_refused_patch([ONE_CLAUSE], refused, None) is True
+    spelt = json.loads(json.dumps(ONE_CLAUSE).replace("50", "50.0"))
+    assert dc.replays_refused_patch([dict(reversed(list(spelt.items())))], refused, None) is True
+    assert dc.replays_refused_patch([], refused, {"ops": [ONE_CLAUSE]}) is False      # no patch: nothing replayed
+    assert dc.replays_refused_patch(None, refused, {"ops": [ONE_CLAUSE]}) is False
+
+
+def test_the_guard_reads_the_models_own_patch_never_the_doors_mended_one():
+    """A patch the model changed can be mended by the door back into the one the app refused: the model is never
+    blamed for the door's edit (the guard reads `own_ops`, taken before any mend)."""
+    import inspect
+    src = inspect.getsource(dc._converse_turn)
+    assert "replays_refused_patch(own_ops, refused_by_browser, replayed[0])" in src
+    assert 'envelope.get("ops") == replayed[0].get("ops")' not in src
+
+
+# ── 5. a benchmark script built on the benchmark's own chart ────────────────────────────────────────────────────────
+
+from api.services import pine_authoring as pa  # noqa: E402
+from api.services import script_conversation as sc  # noqa: E402
+from tests.test_p2_truth_server import _B  # noqa: E402
+
+SPY_CHART = {"sym": "SPY", "tf": "D"}
+RS_SCRIPT = ('//@version=5\nindicator("RS vs SPY", overlay=false)\nbench = input.symbol("SPY", "Benchmark")\n'
+             'b = request.security(bench, timeframe.period, close)\nplot(close / b * 100, "RS")\n')
+RS_WORDS = "Show a label with this stock's relative strength against SPY, for any chart"
+
+
+def pine_writes(pine, reply="The RS line against SPY, with a label of its value."):
+    answer = {"disposition": "script", "reply": reply, "name": "RS vs SPY", "pine": pine, "not_built": []}
+    return _B(content=[_B(type="tool_use", id="tu_s", name=sc.TOOL_NAME, input=answer)], stop_reason="tool_use",
+              usage=_B(input_tokens=900, output_tokens=400))
+
+
+def test_THE_FINDING_a_benchmark_named_by_its_ticker_is_asked_for_on_the_benchmarks_own_chart():
+    assert pa.other_read_asked(RS_WORDS, RS_SCRIPT, SPY_CHART) == (pa.OTHER_READ_ASKED, [])
+    assert pa.other_read_asked(RS_WORDS, RS_SCRIPT, {"sym": "NVDA", "tf": "D"}) == (pa.OTHER_READ_ASKED, [])
+
+
+def test_CONTROL_the_charts_own_symbol_nobody_named_is_still_not_asked_for():
+    own = RS_SCRIPT.replace('input.symbol("SPY", "Benchmark")', "syminfo.tickerid")
+    assert pa.other_read_asked("Show a label with the close", own, SPY_CHART)[0] == pa.OTHER_READ_NOT_ASKED
+    typed = RS_SCRIPT.replace('input.symbol("SPY", "Benchmark")', '"SPY"')
+    assert pa.other_read_asked("Show a label with the close", typed, SPY_CHART)[0] == pa.OTHER_READ_NOT_ASKED
+
+
+@pytest.fixture
+def lane(monkeypatch):
+    monkeypatch.setenv(sc.SCRIPT_ENABLED_ENV, "admin")
+
+
+def test_at_the_door_the_script_converts_in_one_call_and_says_it_draws_flat_on_spy(conv, clean_env, model, lane):
+    client = model([pine_writes(RS_SCRIPT)])
+    r = conv.converse(RS_WORDS, user_id="u1", view=empty_view(0), chart=SPY_CHART, admin=True,
+                      accepts=["note.by", "offer", "script"])
+    assert r["ok"] is True and len(client.calls) == 1 and r["script"]["pine"] == RS_SCRIPT, (r.get("gate"), r.get("reason"))
+    assert pa.CHART_IS_BENCHMARK_LINE.format(sym="SPY") in r["reply"]
+
+
+def test_CONTROL_on_any_other_chart_no_flat_line_is_said(conv, clean_env, model, lane):
+    model([pine_writes(RS_SCRIPT)])
+    r = conv.converse(RS_WORDS, user_id="u1", view=empty_view(0), chart={"sym": "NVDA", "tf": "D"}, admin=True,
+                      accepts=["note.by", "offer", "script"])
+    assert r["ok"] is True and "draws flat" not in r["reply"]
+
+
+def test_a_formula_relative_to_spy_built_on_spy_says_it_draws_flat_there(conv, clean_env, model):
+    rs = op("/", CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]})
+    e = env(0, [{"op": "create", "name": "RS vs SPY", "placement": "pane", "outputs": [{"key": "rs", "tree": rs}]}],
+            reply="The RS line against SPY.")
+    model([emits(e)])
+    r = conv.converse("relative strength line vs SPY", user_id="u1", view=empty_view(0), chart=SPY_CHART)
+    assert r["ok"] is True and r["reply"].endswith(pa.CHART_IS_BENCHMARK_LINE.format(sym="SPY"))
+    assert r["envelope"]["reply"] == r["reply"]
+    model([emits(e)])
+    other = conv.converse("relative strength line vs SPY", user_id="u1", view=empty_view(0), chart=DAILY)
+    assert "draws flat" not in other["reply"]                         # (control: NVDA's chart)
+
+
+def test_the_flat_line_is_said_only_for_the_charts_own_symbol_read_by_name():
+    assert pa.chart_is_benchmark_line(["SPY"], {"sym": "AMEX:SPY"}) == pa.CHART_IS_BENCHMARK_LINE.format(sym="SPY")
+    assert pa.chart_is_benchmark_line(["QQQ"], SPY_CHART) == ""
+    assert pa.chart_is_benchmark_line(["SPY"], None) == "" and pa.chart_is_benchmark_line([], SPY_CHART) == ""
+
+
+# ── 6. the built-in shortcut is for the bare name; anything more is the model's decision ───────────────────────────
+
+from api.services import named_indicators as ni  # noqa: E402
+
+BARE = ["UCT RS line vs QQQ", "ATR bands on NVDA", "HV 20", "add ATR Bands (20, 2.5) in a pane below please",
+        "historical volatility 20 day on the weekly", "can you add my UCT RS line against SPY on the daily, thanks",
+        "show $nvda ATR Bands 14 x 2"]
+COMPOUND = ["ATR bands, and give the upper one a glow so I can see it", "UCT RS line vs QQQ plus how many days since its high",
+            "ATR bands but make the upper one thicker", "historical volatility next to its one year median"]
+
+
+@pytest.mark.parametrize("words", BARE)
+def test_CONTROL_the_bare_name_with_settings_ticker_timeframe_and_polite_words_keeps_the_shortcut(words):
+    u = dc.understand_turn(words, DAILY)
+    assert not u.get("customised_built_in"), (words, u.get("customised_built_in"))
+
+
+@pytest.mark.parametrize("words", COMPOUND)
+def test_THE_FINDING_a_compound_ask_no_reader_names_is_never_the_shortcut(words):
+    u = dc.understand_turn(words, DAILY)
+    assert u.get("built_in") is None, (words, u.get("built_in"))
+
+
+@pytest.mark.parametrize("words", [COMPOUND[0], COMPOUND[2]])
+def test_THE_FINDING_a_compound_ask_no_part_reader_sees_goes_to_the_model_with_the_built_ins_facts(words):
+    """No positive reader names a part in these (`asks_beyond_built_in` is False): before round 6 they got the one-tap
+    offer of the bare built-in. They are more than the bare name, so the model decides."""
+    assert dc.asks_beyond_built_in(words, ni.entry("builtin_atr_bands")) is False
+    assert dc.understand_turn(words, DAILY).get("customised_built_in") == "builtin_atr_bands"
+
+
+def test_the_model_is_told_the_built_ins_parts_settings_and_the_rule():
+    said = dc.built_in_facts("builtin_bollinger_percent_b")
+    assert "Bollinger %B draws" in said and "guide levels at 0, 1" in said and dc.BUILT_IN_DECISION_RULE in said
+    assert dc.built_in_facts("not_an_entry") == "" and dc.built_in_facts(None) == ""
+    request = sc._request_text("ATR bands with a glow", DAILY, built_in="builtin_atr_bands")
+    assert dc.built_in_facts("builtin_atr_bands") in request
+    assert dc.built_in_facts("builtin_atr_bands") not in sc._request_text("ATR bands with a glow", DAILY)
+    assert "use_built_in" in sc.TOOL["input_schema"]["properties"]
+
+
+def _decides(use, reply="ATR Bands covers that."):
+    answer = {"disposition": "unsupported", "reply": reply, "not_built": [], **({"use_built_in": True} if use else {})}
+    return _B(content=[_B(type="tool_use", id="tu_s", name=sc.TOOL_NAME, input=answer)], stop_reason="tool_use",
+              usage=_B(input_tokens=900, output_tokens=40))
+
+
+def test_when_the_model_says_the_built_in_covers_it_the_door_offers_it_with_what_the_call_cost(conv, clean_env, model, lane):
+    client = model([_decides(True)])
+    r = conv.converse(COMPOUND[0], user_id="u1", view=empty_view(0), chart=DAILY, admin=True,
+                      accepts=["note.by", "offer", "script"], addable=["atrBands"])
+    assert len(client.calls) == 1 and dc.BUILT_IN_DECISION_RULE in json.dumps(client.calls[0]["messages"])
+    assert r["ok"] is True and r["turn"] == "offer" and r.get("offer") and r["answered_by"] == "model"
+    assert r["cost_usd"] > 0 and r["attempts"] == 1
+
+
+def test_CONTROL_when_the_model_builds_the_build_stands(conv, clean_env, model, lane):
+    model([pine_writes('//@version=5\nindicator("ATR glow", overlay=true)\nplot(ta.atr(14))\n', reply="ATR bands with a glow.")])
+    r = conv.converse(COMPOUND[0], user_id="u1", view=empty_view(0), chart=DAILY, admin=True,
+                      accepts=["note.by", "offer", "script"], addable=["atrBands"])
+    assert r["ok"] is True and r["turn"] == "script" and "offer" not in r
+
+
+def test_CONTROL_the_bare_name_is_still_offered_with_no_model_call(conv, clean_env, model, lane):
+    client = model([])
+    r = conv.converse("ATR bands on NVDA", user_id="u1", view=empty_view(0), chart=DAILY, admin=True,
+                      accepts=["note.by", "offer", "script"], addable=["atrBands"])
+    assert client.calls == [] and r["turn"] == "offer"
+
+
+def test_use_built_in_counts_only_for_the_built_in_the_turn_was_told_of():
+    assert ni.built_in(ni.entry("builtin_atr_bands"))["indicator"] == "atrBands"
+    import inspect
+    src = inspect.getsource(sc.script_turn)
+    assert 'if built_in and isinstance(answer, dict) and answer.get("use_built_in") is True and not prior:' in src
+
+
+def test_a_house_terms_built_in_is_offered_for_its_bare_name_only():
+    assert dc.understand_turn("mansfield relative strength", DAILY).get("house_built_in") is not None
+    glow = dc.understand_turn("mansfield relative strength, and give it a glow so it stands out", DAILY)
+    assert glow.get("house_built_in") is None

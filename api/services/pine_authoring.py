@@ -305,6 +305,13 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
             unsure = True
             continue
         own_symbol = sym in _CHART_SYMBOLS or (chart_sym and sym.upper().split(":")[-1] == chart_sym)
+        # ⭐⭐ (2026-12-04 sealed run, round 6) A BENCHMARK NAMED BY ITS TICKER IS ASKED FOR, WHATEVER CHART IS OPEN. A
+        # reusable script relative to SPY, written while the chart is ON SPY, read `request.security("SPY", ...)`: that
+        # was taken for "the chart's own symbol on its own timeframe" (a read nobody asked for), sent back, and the
+        # repair declined it. A symbol written by its letters (never `syminfo.tickerid`) that the member's words name is
+        # the benchmark the script is for: on this chart it draws flat, and the reply says so (`chart_is_benchmark_line`).
+        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(":")[-1] in named:
+            continue
         if not own_symbol:
             ticker = sym.upper().split(":")[-1]
             if ticker not in named:
@@ -323,6 +330,20 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
     if unsure:
         return OTHER_READ_UNSURE, []
     return (OTHER_READ_NOT_ASKED, sorted(set(unasked))) if unasked else (OTHER_READ_ASKED, [])
+
+
+#: (2026-12-04 sealed run, round 6) said after a script built on the very chart of the benchmark it reads by name
+CHART_IS_BENCHMARK_LINE = ("On {sym} itself it compares {sym} with {sym}, so it draws flat on this chart: open it on any "
+                           "other chart to see it move.")
+
+
+def chart_is_benchmark_line(read_symbols: Any, chart: Any) -> str:
+    """`CHART_IS_BENCHMARK_LINE` when the script reads, by its letters, the very symbol the chart shows; '' otherwise."""
+    sym = str(chart.get("sym") or "").strip().upper().split(":")[-1] if isinstance(chart, Mapping) else ""
+    if not sym:
+        return ""
+    read = {str(s or "").strip().upper().split(":")[-1] for s in read_symbols or () if s}
+    return CHART_IS_BENCHMARK_LINE.format(sym=sym) if sym in read else ""
 
 
 def other_read_repair(unasked: List[str], chart: Any = None) -> str:
