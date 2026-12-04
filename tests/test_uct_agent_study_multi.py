@@ -406,3 +406,80 @@ def test_stats_split_lineage_carries_the_split_columns_source():
     t.columns[2] = {k: v for k, v in t.columns[2].items() if k != "source"}
     res = O.OPS["stats"].run({"t": t}, {"of": "ret", "split": {"s": "regime", "op": "gt", "v": 0}}, {})
     assert O.UNKNOWN_LINEAGE in res.table.sources
+
+
+# ── self-mutant pins (decision points the cases above leave open) ────────────────────────────────────────────
+
+def test_period_events_refuses_a_table_that_is_not_company_periods():
+    t = Table(type="table", columns=[{"key": "symbol", "type": "text"}, {"key": "filed", "type": "date"},
+                                     {"key": "g", "type": "number"}], rows=[{"symbol": SYM, "filed": "2024-08-02", "g": -1.0}])
+    with pytest.raises(O.OpRefused) as e:
+        _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert e.value.code == "not_periods"
+
+
+def test_warm_up_periods_are_previous_periods_only_never_events():
+    t = _ptable([_r("2025-03-31", "2025-05-01", -1.0)])
+    t.meta["warmup_rows"] = [_r("2024-09-30", "2024-11-01", -1.0), _r("2024-12-31", "2025-02-14", 1.0)]
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [r["period_end"] for r in res.table.rows] == ["2025-03-31"]
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True})    # the warm-up period is its previous one
+    assert [r["period_end"] for r in res.table.rows] == ["2025-03-31"] and res.counts["no_prior"] == 0
+
+
+def test_turned_with_a_previous_period_of_unknown_filing_day_is_never_dated():
+    t = _ptable([_r("2024-06-30", None, 1.0), _r("2024-09-30", "2024-11-01", -1.0)])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}, "turned": True})
+    assert res.table.rows == [] and res.counts["no_filing_date"] == 1
+
+
+def test_events_of_several_companies_come_out_in_date_order():
+    t = _ptable([_r("2024-09-30", "2024-11-01", -1.0, sym="BBB"), _r("2024-06-30", "2024-08-02", -1.0, sym="BBB"),
+                 _r("2024-06-30", "2024-09-03", -1.0, sym="AAA")])
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert [(r["date"], r["symbol"]) for r in res.table.rows] == [("2024-08-05", "BBB"), ("2024-09-04", "AAA"),
+                                                                 ("2024-11-04", "BBB")]
+
+
+def test_period_events_sources_gain_what_it_read():
+    none_src = ("fixture", "unauthorized")
+    t = _ptable([_r("2024-06-30", "2024-08-02", -1.0)])
+    t.columns[-1] = {**t.columns[-1], "source": none_src}        # the condition column; the table's sources say SEC
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert none_src in res.table.sources
+    t.columns[2] = {**t.columns[2], "source": none_src}          # the filing-day column
+    t.columns[-1] = {**t.columns[-1], "source": SEC_SRC}
+    res = _pe(t, {"when": {"s": "g", "op": "lt", "v": 0}})
+    assert none_src in res.table.sources
+
+
+def _regime_plan():
+    return next(p for w, p in guide.EXAMPLES if any("split" in (n.get("args") or {}) for n in p["nodes"]))
+
+
+def test_alignment_lines_name_only_the_rules_a_plan_uses():
+    al = present.alignment_lines(E_FUND)
+    assert al == [present.ALIGN_SESSION, present.ALIGN_FILING]       # fundamentals' as_of TABLE gets no release line
+    al = present.alignment_lines(_regime_plan())
+    assert al == [present.ALIGN_SESSION, present.ALIGN_VALUES_AT, present.ALIGN_SPLIT]
+    cot = {"ds": "cot.positioning", "key": {"market": "x", "group": "y"}, "field": "net"}
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "find", "in": {"c": cot}, "args": {}},
+                              {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"}, "args": {}}]}
+    al = present.alignment_lines(plan)
+    from api.services.uct_agent.study import catalog
+    src = catalog.resolve("cot.positioning").member_source_name
+    assert al == [present.ALIGN_SESSION, present.ALIGN_AS_OF.format(src=src)]
+    one = {"v": 1, "nodes": [{"id": "n1", "op": "find", "in": {"c": cot}, "args": {}}]}
+    assert present.alignment_lines(one) == []
+
+
+def test_alignment_is_stated_even_when_no_outcome_table_is_shown(fworld):
+    nh = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "net_new_high_low"}
+    aaa_day = {"ds": "price.daily", "key": {"symbol": SYM}, "field": "day_pct"}
+    plan = {"v": 1, "nodes": [
+        {"id": "n1", "op": "find", "in": {"x": aaa_day, "b": nh},
+         "args": {"cond": {"all": [{"s": "x", "op": "lte", "v": -2}, {"s": "b", "op": "gt", "v": 0}]}, "episodes": "all"}}],
+        "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    norm, res = _run(plan)
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert rs["summary"] is None and rs["alignment"] == [present.ALIGN_SESSION]
