@@ -23,6 +23,8 @@ registry reads them):
   * `flip_reason`: how a built stop leaves that side (it ratchets the other way, or sits on the other side of price);
   * `constrained_names`: a named library entry whose checked formula flips is taken away from a one-sided ask, and the
     model is handed it as a starting point instead (`CONSTRAINED_NAME_RULE`);
+  * `variant_names` (review of #3817): a named library entry whose words change ONE component of it (an average kind, a
+    source, a scale) is kept, and the build is held to the member's variant of it (`variant_entry`, `VARIANT_RULE`);
   * `listed_rules` / `house_version_asked` / `held_numbers` / `house_extras`: an explicit list of rules beside a
     published house term, and the house RATIO conditions a build adds to it that the member's list never asks for.
     The door never cuts them: it asks for them to be dropped, and on the last attempt discloses them.
@@ -53,11 +55,12 @@ ONE_SIDED_STOP_RULE = (
 
 # ── the side a member's words fix for a stop ──────────────────────────────────────────────────────────────────────────
 
-#: words that ask for the flip (both sides): the house stop is what they asked for
+#: words that ask for the flip (both sides) WITHOUT naming the other side: the house stop is what they asked for. ("longs
+#: and shorts", "reverses to short", "turns into a short stop" name the other side outside a denial, so the one rule in
+#: `stop_side` already gives None for them: a second copy here could never be proved, review of #3814's mutants)
 _FLIP_ASK = re.compile(
     r"\b(?:flips?|flipping|flipped|revers(?:es?|ing)\s+(?:sides?|direction)|"
-    r"switch(?:es)?\s+sides?|longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?|"
-    r"both\s+(?:sides|directions|ways))\b", re.I)
+    r"switch(?:es)?\s+sides?|both\s+(?:sides|directions|ways))\b", re.I)
 #: (review of #3800, item 1) "reverses on / when / after a close below" names WHEN the stop restarts, never WHERE: a flip
 #: ask unless the member says where it restarts, on its own side (`_OWN_SIDE_RESTART`)
 _WEAK_FLIP_ASK = re.compile(r"\brevers(?:es?|ing)\s+(?:on|after|when|once|if)\b", re.I)
@@ -67,29 +70,42 @@ _RESTART = r"\b(?:re-?starts?|re-?starting|resets?|resetting|re-?seeds?|starts?\
 _OWN_SIDE_RESTART = {
     "long": re.compile(_RESTART + r"(?:below|under(?:neath)?)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I),
     "short": re.compile(_RESTART + r"(?:above|over)\s+(?:the\s+)?(?:price|close|bars?|candles?)\b", re.I)}
-#: (review of #3800, item 1) words about the MEMBER, never about the stop: "(I trade longs and shorts)", "the short side
-#: I handle myself", "I manage the short side on my own". They name no side the stop is for and ask for no flip.
-_SELF_DONE = r"(?:myself|on\s+my\s+own|by\s+hand|manually|separately)"
-_SELF_VERB = r"(?:handle|manage|do|trade|run|cover|watch|take\s+care\s+of|deal\s+with)"
-_ABOUT_THE_MEMBER = re.compile(
-    r"\bI\s+(?:also\s+|both\s+)?(?:trade|take|play|swing|run|hold|do)\s+(?:both\s+)?"
-    r"(?:longs?\s*(?:/|and|or|&)\s*shorts?|shorts?\s*(?:/|and|or|&)\s*longs?)\b"
-    r"|\b(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+I\s+(?:will\s+|['’]ll\s+|can\s+)?" + _SELF_VERB
-    + r"\s+(?:it\s+|them\s+)?" + _SELF_DONE + r"\b"
-    r"|\bI(?:['’]ll|\s+will|\s+can)?\s+" + _SELF_VERB + r"\s+(?:the\s+|my\s+)?(?:longs?|shorts?)(?:[\s-]+side)?\s+"
-    + _SELF_DONE + r"\b", re.I)
-#: a flip the words DENY ("never flips", "does not flip", "without flipping") is no flip ask
+#: a flip the words DENY ("never flips", "does not flip", "without flipping", "never switches to short") is no flip ask
 _FLIP_DENIED = re.compile(
-    r"\b(?:never|not|no|without|don'?t|doesn'?t|does\s+not|do\s+not|won'?t|shouldn'?t|must\s+not|instead\s+of)\s+"
-    r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b(?:\s+sides?)?", re.I)
+    r"\b(?:never|not|no|without|don['’]?t|doesn['’]?t|does\s+not|do\s+not|won['’]?t|shouldn['’]?t|"
+    r"must\s+not|instead\s+of)\s+"
+    r"(?:\w+\s+){0,2}?(?:flips?|flipping|flipped|revers\w*|switch\w*)\b"
+    r"(?:\s+sides?|\s+(?:to|into)\s+(?:an?\s+)?(?:longs?|shorts?)\b)?", re.I)
+#: ⭐⭐ (coordinator's ruling on #3814) ONE RULE, NO SELF-STATEMENT READING. Every reading of words about the member
+#: ("(I trade longs and shorts)", "the short side I handle myself") was beaten in the next round, both ways, and this is
+#: a HARD gate: a false side dead-ends the build the member asked for. So a side is fixed only when the OTHER side's
+#: word ("short", "shorts", "short side", "short positions", ...; the long mirror) appears NOWHERE in the message except
+#: inside a denial ("never short", "no shorts", "I don't trade shorts"). Named anywhere else, it is None: the house
+#: flip, as before any self-statement reading (fail-open is the safe direction).
+#: (follow-up of #3814, F2) a curly apostrophe is an apostrophe: "I don’t short"
+_DENIER = r"\b(?:never|no|not|don['’]?t|doesn['’]?t|won['’]?t|without)\s+"
+#: (follow-up of #3814, F1) the only words that may sit between a denier and the side: trading verbs and quantifiers
+#: ("I never trade shorts", "never go short", "won't turn short", "never take any shorts"). Any other word makes the
+#: negation one of something else ("no different on shorts", "never mind shorts", "should not differ on shorts"); so do
+#: want / need / do ("I don't want shorts treated differently", "I don't do shorts any differently": re-review of #3833)
+_DENIAL_GAP = (r"(?:(?:trad(?:e|es|ed|ing)|tak(?:e|es|en|ing)|go|goes|going|play(?:s|ing)?|"
+               r"turns?|turning|any|ever|really|to|a|an)\s+){0,2}?")
+_OTHER = {"long": r"shorts?", "short": r"longs?"}
+#: (re-review of #3833) the denied side ENDS its phrase: a word it modifies after it ("without any shorts logic
+#: changes") makes the denial one of that thing, not of the side
+_DENIAL_END = (r"(?=\s*(?:$|[.,;:!?)]|(?:and|or|but|either|ever|too|also|at|here|with|in|on|for|then|so|because|"
+               r"anyway|myself|please|positions?|trades?|side|setups?|entries)\b))")
+_DENIED_OTHER = {side: re.compile(_DENIER + _DENIAL_GAP + r"\b" + word + r"\b" + _DENIAL_END, re.I)
+                 for side, word in _OTHER.items()}
+_OTHER_NAMED = {side: re.compile(r"\b" + word + r"\b", re.I) for side, word in _OTHER.items()}
 _SIDE_WORDS = {
     "long": re.compile(
         # (review of #3794, M1) a SIDE is "longs", "long only", the long side or long positions: never a bare
         # "long" ("for the long haul", "for long periods", "long swings")
         r"\bfor\s+(?:my\s+|the\s+)?longs\b|\blongs?[\s-]+(?:side[\s-]+)?only\b|"
         # (review of #3800, item 1) "for my long", ending its clause ("for my long-term ...", "for my long haul" are
-        # not); (re-review H2) and never with a short named anywhere after it ("for my long, short too")
-        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*\bshorts?\b)|"
+        # not). A short named anywhere else in the message is `_OTHER_NAMED`'s, in `stop_side`
+        r"\bfor\s+my\s+long(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?longs\b|\blong[\s-]+side\b|"
         r"\blong\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|drops?|ratchets?|ticks?|comes?)\s+(?:back\s+)?down\b|"
@@ -98,7 +114,7 @@ _SIDE_WORDS = {
         r"\bratchets?\s+(?:only\s+)?up(?:wards?)?\b", re.I),
     "short": re.compile(
         r"\bfor\s+(?:my\s+|the\s+)?shorts\b|\bshorts?[\s-]+(?:side[\s-]+)?only\b|"
-        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))(?![\s\S]*\blongs?\b)|"
+        r"\bfor\s+my\s+short(?=\s*(?:[.,;:!?)]|$))|"
         r"\bonly\s+(?:for\s+)?shorts\b|\bshort[\s-]+side\b|"
         r"\bshort\s+(?:positions?|trades?|entr(?:y|ies)|setups?)\b|"
         r"\bnever\s+(?:moves?|goes?|steps?|ratchets?|ticks?|comes?)\s+(?:back\s+)?up\b|"
@@ -110,8 +126,9 @@ _SIDE_WORDS = {
 
 def stop_side(message: Any) -> Optional[str]:
     """``"long"`` or ``"short"`` when the member's words fix ONE side for a stop ("a trailing stop for longs", "it never
-    moves down"; the mirror), else None: when they ask for the flip ("flips", "long and short", "both sides"), name
-    both sides, or name neither. Pure; never raises."""
+    moves down"; the mirror) and never name the other side outside a denial ("for my long, never short"), else None:
+    when they ask for the flip ("flips", "long and short", "both sides"), name both sides, name the other side's word
+    anywhere ("the short side I handle myself", "short positions too"), or name neither. Pure; never raises."""
     if not isinstance(message, str) or not message.strip():
         return None
     text = _side_text(message)
@@ -120,15 +137,16 @@ def stop_side(message: Any) -> Optional[str]:
     sides = [side for side, rx in _SIDE_WORDS.items() if rx.search(text)]
     if len(sides) != 1:
         return None
+    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(" ", text)):
+        return None                                # the other side is named, undenied: no side is fixed
     if _WEAK_FLIP_ASK.search(text) and not _OWN_SIDE_RESTART[sides[0]].search(text):
         return None                                # it reverses, and nothing says it restarts on its own side
     return sides[0]
 
 
 def _side_text(message: Any) -> str:
-    """The member's words a side is read from: a flip they deny, and words about THEMSELVES (`_ABOUT_THE_MEMBER`),
-    taken out."""
-    return _ABOUT_THE_MEMBER.sub(" ", _FLIP_DENIED.sub(" ", str(message or "")))
+    """The member's words a side is read from: a flip they deny taken out."""
+    return _FLIP_DENIED.sub(" ", str(message or ""))
 
 
 def side_words(message: Any, side: str) -> str:
@@ -259,42 +277,45 @@ _FLIP_CALL_NAMED = re.compile(r"\bsuper[\s-]*trend\b|\bparabolic\b|\bp?sar\b", r
 
 def flip_call_reason(tree: Any, message: Any = None) -> Optional[str]:
     """Why ``tree`` puts a flip built-in (`FLIP_CALLS`) where a one-sided stop should be, or None: a supertrend or SAR
-    that IS the drawn level (`_plotted`: never one only compared with), not shown only on one side of a choice that reads its direction or
-    itself (``supertrendDirection(3, 10) < 0 ? supertrend(3, 10) : na`` is the member's one-sided view). A member who
-    names the built-in gets it."""
+    that IS the drawn level (`_plotted_paths`: never one only compared with), not shown only on one side of a choice
+    that reads its direction or itself (``supertrendDirection(3, 10) < 0 ? supertrend(3, 10) : na`` is the member's
+    one-sided view). A member who names the built-in gets it."""
     if _FLIP_CALL_NAMED.search(str(message or "")):
         return None
-    gated = [n for n in _nodes(tree) if n.get("type") == "op" and n.get("name") == "?:" and (n.get("args") or [])
-             and any(m.get("type") == "call" and m.get("name") in FLIP_CALLS | _DIRECTION_CALLS
-                     for m in _nodes(n["args"][0]))]
-    if gated:
-        return None
-    for n in _plotted(tree):
-        if n.get("type") == "call" and n.get("name") in FLIP_CALLS:
+    # (follow-up review of #3800) judged per DRAWN PATH: a choice that reads the flip gates only the values under it,
+    # never a supertrend drawn beside it ("any gated choice anywhere" let `(dir < 0 ? 1 : 0) + supertrend(...)` through)
+    for n, gated in _plotted_paths(tree):
+        if not gated and n.get("type") == "call" and n.get("name") in FLIP_CALLS:
             return f"it is a {n['name']}(...) line, which moves to the other side of price after a close through it"
     return None
+
+
+def _reads_a_flip(node: Any) -> bool:
+    return any(m.get("type") == "call" and m.get("name") in FLIP_CALLS | _DIRECTION_CALLS for m in _nodes(node))
+
+
+def _plotted_paths(node: Any):
+    """Every node of a tree that IS the drawn level (through arithmetic, ``nz`` / ``max`` / ``min`` and the values a
+    ``?:`` picks; a comparison or any other call ends the walk), each with whether a ``?:`` above it on its drawn path
+    reads a flip built-in or its direction (the member's one-sided view of it)."""
+    stack = [(node, False)]
+    while stack:
+        n, gated = stack.pop()
+        if not isinstance(n, Mapping):
+            continue
+        yield n, gated
+        args = n.get("args") if isinstance(n.get("args"), list) else []
+        if n.get("type") == "op" and n.get("name") == "?:":
+            under = gated or bool(args and _reads_a_flip(args[0]))
+            stack.extend((a, under) for a in args[1:])
+        elif (n.get("type") == "op" and n.get("name") in _LEVEL_OPS) or (
+                n.get("type") == "call" and n.get("name") in _LEVEL_CALLS):
+            stack.extend((a, gated) for a in args)
 
 
 #: the ops and calls a drawn line passes through and stays a price level (never a comparison: its yes / no is no line)
 _LEVEL_OPS = frozenset({"+", "-", "*", "/", "u-"})
 _LEVEL_CALLS = frozenset({"nz", "max", "min"})
-
-
-def _plotted(node: Any):
-    """Every node of a tree that IS the drawn level: through arithmetic, ``nz`` / ``max`` / ``min`` and the values a
-    ``?:`` picks; a comparison or any other call ends the walk."""
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Mapping):
-            continue
-        yield n
-        args = n.get("args") if isinstance(n.get("args"), list) else []
-        if n.get("type") == "op" and n.get("name") == "?:":
-            stack.extend(args[1:])
-        elif (n.get("type") == "op" and n.get("name") in _LEVEL_OPS) or (
-                n.get("type") == "call" and n.get("name") in _LEVEL_CALLS):
-            stack.extend(args)
 
 
 def flips_in_entry(entry: Mapping[str, Any]) -> bool:
@@ -362,6 +383,353 @@ def constrained_notes(dropped: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """What the model is handed for each taken-away name (`uct_language_notes.constrained_names`)."""
     return [{"wrote": d["wrote"], "not": d["name"], "constraint": d["constraint"], "start_from": d["start_from"],
              "rule": CONSTRAINED_NAME_RULE} for d in dropped]
+
+
+# ── a named library entry with ONE component the member's words change (their variant) ──────────────────────────────
+#
+# ⭐⭐ (review of #3817, B1) THE MEMBER MAY ASK FOR A VARIANT BY NAME. "Williams Alligator using EMA instead of SMMA",
+# "Ehlers super smoother of hl2", "market facilitation index times 100000": each names a checked entry AND changes one
+# component of it. "Copy it exactly" (`NAMED_RULE`) refused every one of them, where the same words built before the name
+# was checked. Like `constrained_names`, the member's words win over the checked formula; unlike it, the match is NOT
+# taken away: the door works out the variant itself (the checked trees with exactly that component changed) and holds the
+# build to THAT, so a build that differs anywhere the member did not ask is still refused. Three components, each read
+# only from words that name it explicitly:
+#   * the average kind: "using / with EMA | SMA | WMA | RMA | HMA (SMMA, Wilder's)", "instead of <kind>";
+#   * the source: "of / on hl2 | hlc3 | ohlc4 | close | open | high | low | typical price | median price";
+#   * a scale of each value line: "times N", "x N", "scaled by N", "multiplied by N".
+# Only when the turn names ONE library entry (two names leave the words' owner unknown), and only when the change applies
+# to that entry's formula (a source on a formula that reads several prices, a kind on one with no average, is no variant).
+# The variant is named for what it is ("Williams Alligator (EMA variant)") and said as the member's own, never as UCT's
+# checked formula.
+
+#: the average kinds a variant may swap between (same arguments: a series and a whole length)
+AVERAGE_KINDS = ("sma", "ema", "wma", "rma", "hma")
+_KIND_WORDS = {"sma": "sma", "simple": "sma", "ema": "ema", "exponential": "ema", "wma": "wma", "weighted": "wma",
+               "rma": "rma", "smma": "rma", "wilder": "rma", "wilders": "rma", "wilder's": "rma", "hma": "hma",
+               "hull": "hma"}
+#: (re-review of #3817, V3) an abbreviation is a kind on its own (EMAs, SMAs too); a word ("simple", "weighted") is a kind
+#: only before "average(s)", "moving average(s)", "MA" or "smoothing": "simple settings", "weighted colors" are no kind
+_ABBR = r"(sma|ema|wma|rma|smma|hma)s?"
+_WORDY = r"(simple|exponential|weighted|hull|wilder(?:'?s)?)\s+(?:moving\s+averages?|averages?|mas?|smoothing)"
+_KIND_USED = re.compile(r"\b(?:using|with|uses|use)\s+(?:an?\s+|the\s+)?(?:" + _ABBR + "|" + _WORDY + r")\b"
+                        r"(?:\s+(?:moving\s+averages?|averages?|mas?|smoothing)\b)?(?:\s+(\d{1,4})(?![\w.]))?"
+                        # an average the member ADDS (a signal line, a cross, one on the chart as well) is no variant (V4)
+                        r"(?!\s*(?:[\w-]+\s+){0,2}?(?:signals?|lines?|cross\w*|overlay|filter|trigger|"
+                        r"on\s+(?:the\s+|this\s+)?chart|as\s+well|too|plus|also|beside)\b)", re.I)
+_KIND_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than)\s+(?:an?\s+|the\s+)?(?:" + _ABBR + "|" +
+                           r"(simple|exponential|weighted|hull|wilder(?:'?s)?))\b", re.I)
+_SOURCES = {"hl2": "hl2", "median price": "hl2", "midpoint": "hl2", "hlc3": "hlc3", "typical price": "hlc3",
+            "ohlc4": "ohlc4", "close": "close", "open": "open", "high": "high", "low": "low"}
+#: (re-review of #3817, V2) a composite price names a source wherever it is written ...
+_SOURCE_ANY = re.compile(r"\b(hl2|hlc3|ohlc4|typical\s+price|median\s+price|midpoint)\b", re.I)
+#: ... and close / open / high / low only right after the name ("of", "applied to") or after "applied to" / "source",
+#: never before a timeframe, a chart, a bar or a time word ("the high timeframe", "from the open")
+_PRICE_WORD = r"(close|open|high|low)s?\b(?!\s*(?:time\s*frames?|tf|charts?|bars?|candles?|sessions?|minutes?|hours?|days?)\b)"
+_SOURCE_LEAD = r"(?:\bapplied\s+to\s+(?:the\s+)?|\bsource\s*(?:=|:|is|of)?\s*(?:the\s+)?)"
+#: (re-review of #3817, V1) a scale is "times / multiplied by / scaled by N" right after the name or its line
+_SCALE_TAIL = r"\s+(?:times|multiplied\s+by|scaled\s+by)\s*(\d+(?:\.\d+)?)(?![\w.])"
+_LINE_WORDS = r"\b(?:the\s+)?(?:line|lines|value|values|result|it)"
+
+
+def _said(wrote: Any) -> Optional[str]:
+    """The member's spelling of the name, as a pattern (any spacing), or None."""
+    text = str(wrote or "").strip()
+    return re.escape(text).replace(r"\ ", r"\s+") if text else None
+
+
+VARIANT_RULE = (
+    "the member named this indicator AND changed one part of it (`variant`): build THEIR variant. Copy each output's "
+    "`tree` exactly: it is UCT's checked formula with only that part changed. The only numbers that may differ are the "
+    "ones in `numbers`. Name the indicator `named_indicator`, and say in `reply` which part differs from UCT's checked "
+    "formula. If the member's words did not in fact ask to change it, build `checked_outputs` instead and name it "
+    "`checked_named_indicator`: both are accepted. Change nothing else.")
+
+
+def _s(name: str) -> Dict[str, Any]:
+    return {"type": "series", "name": name}
+
+
+def _n(v: float) -> Dict[str, Any]:
+    return {"type": "num", "value": v}
+
+
+def _o(name: str, *args: Any) -> Dict[str, Any]:
+    return {"type": "op", "name": name, "args": list(args)}
+
+
+#: each source the words can name, as the tree the formulas write it with
+SOURCE_TREES: Mapping[str, Dict[str, Any]] = {
+    "close": _s("close"), "open": _s("open"), "high": _s("high"), "low": _s("low"),
+    "hl2": _o("/", _o("+", _s("high"), _s("low")), _n(2)),
+    "hlc3": _o("/", _o("+", _o("+", _s("high"), _s("low")), _s("close")), _n(3)),
+    "ohlc4": _o("/", _o("+", _o("+", _o("+", _s("open"), _s("high")), _s("low")), _s("close")), _n(4)),
+}
+_PRICES = frozenset(("open", "high", "low", "close"))
+
+
+def _walk(node: Any):
+    if isinstance(node, dict):
+        yield node
+        for a in node.get("args") or []:
+            yield from _walk(a)
+
+
+def _replace(node: Any, find: Any, put: Any) -> Any:
+    if node == find:
+        return put
+    if isinstance(node, dict) and node.get("args"):
+        return {**node, "args": [_replace(a, find, put) for a in node["args"]]}
+    return node
+
+
+def _prices_outside(node: Any, source: Any) -> bool:
+    """Does `node` read a price series anywhere but inside `source`?"""
+    if node == source:
+        return False
+    if isinstance(node, dict):
+        if node.get("type") == "series" and node.get("name") in _PRICES:
+            return True
+        return any(_prices_outside(a, source) for a in node.get("args") or [])
+    return False
+
+
+def entry_source(e: Mapping[str, Any]) -> Optional[str]:
+    """The ONE source every output of an entry reads its prices through (`SOURCE_TREES`), or None (a formula that reads
+    several prices, as a range or a true range does, has no one source to swap)."""
+    trees = [o["tree"] for o in e.get("outputs") or []]
+    for name in ("hl2", "hlc3", "ohlc4", "close", "open", "high", "low"):
+        src = SOURCE_TREES[name]
+        if any(any(n == src for n in _walk(t)) for t in trees) and not any(_prices_outside(t, src) for t in trees):
+            return name
+    return None
+
+
+def _kinds_in(e: Mapping[str, Any]) -> List[str]:
+    return sorted({n["name"] for o in e.get("outputs") or [] for n in _walk(o["tree"])
+                   if n.get("type") == "call" and n.get("name") in AVERAGE_KINDS})
+
+
+def _average_calls(e: Mapping[str, Any]) -> List[Tuple[str, Optional[str], Any]]:
+    """(kind, the setting at its length or None, the length's number) for every average call of the entry."""
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+    out = []
+    for o in e.get("outputs") or []:
+        sites = {tuple(p): k for k, paths in (o.get("sites") or {}).items() for p in paths}
+
+        def walk(node: Any, path: Tuple[int, ...]) -> None:
+            if not isinstance(node, dict):
+                return
+            args = node.get("args") or []
+            if node.get("type") == "call" and node.get("name") in AVERAGE_KINDS and len(args) > 1:
+                key = sites.get(path + (1,))
+                out.append((node["name"], key, defaults.get(key) if key else (args[1] or {}).get("value")))
+            for i, a in enumerate(args):
+                walk(a, path + (i,))
+        walk(o["tree"], ())
+    return out
+
+
+def trend_settings(e: Mapping[str, Any]) -> Optional[List[str]]:
+    """(re-review of #3817, V5) The settings whose averages a kind word with no length changes: every one when the
+    entry's averages are all one role (a single length setting), else the ones it names as its trend
+    (``trend_averages``: Elder's 13-bar EMA, never its MACD's); None when it names none."""
+    keys = {k for _kind, k, _n in _average_calls(e)}
+    if len(keys) <= 1:
+        return sorted(k for k in keys if k)
+    named = e.get("trend_averages")
+    return list(named) if isinstance(named, list) and named else None
+
+
+def variant_of(words: Any, e: Mapping[str, Any], wrote: Any = None) -> Optional[Dict[str, Any]]:
+    """The component(s) the member's words change in entry `e` (written ``wrote``): ``{kind?: {from, to, length? |
+    settings?}, source?: {from, to}, scale?: N}``, or None when the words change nothing in it (or name a change its
+    formula cannot take). Read only from clear asks (V1-V5 of the re-review of #3817)."""
+    text = str(words or "")
+    name = _said(wrote)
+    spec: Dict[str, Any] = {}
+    calls = _average_calls(e)
+    kinds = sorted({k for k, _key, _n in calls})
+    used = _KIND_USED.search(text)
+    if used and kinds:
+        to = _KIND_WORDS[(used.group(1) or used.group(2)).lower()]
+        length = int(used.group(3)) if used.group(3) else None
+        instead = _KIND_INSTEAD.search(text)
+        frm = _KIND_WORDS[(instead.group(1) or instead.group(2)).lower()] if instead else None
+        if length is not None:
+            pick = [c for c in calls if c[2] == length and (frm is None or c[0] == frm)]
+            extra = {"length": length}
+        else:
+            keys = trend_settings(e)
+            pick = [c for c in calls if keys is not None and c[1] in keys and (frm is None or c[0] == frm)]
+            extra = {"settings": keys} if keys and len({c[1] for c in calls}) > 1 else {}
+        froms = sorted({c[0] for c in pick})
+        if len(froms) == 1 and froms[0] != to:
+            spec["kind"] = {"from": froms[0], "to": to, **extra}
+    have = entry_source(e)
+    said = _SOURCE_ANY.search(text)
+    if not said:
+        lead = (r"\b" + name + r"\s+(?:of|applied\s+to)\s+(?:the\s+)?|" if name else "") + _SOURCE_LEAD
+        said = re.search(r"(?:" + lead + r")" + _PRICE_WORD, text, re.I)
+    if said and have:
+        to = _SOURCES[re.sub(r"\s+", " ", said.group(1).lower())]
+        if to != have:
+            spec["source"] = {"from": have, "to": to}
+    scale = re.search(r"(?:\b" + name + "|" + _LINE_WORDS + ")" + _SCALE_TAIL, text, re.I) if name else \
+        re.search(_LINE_WORDS + _SCALE_TAIL, text, re.I)
+    multiplier = any(not p.get("integer") or "multipl" in str(p.get("label")).lower() for p in e["params"])
+    if scale and not multiplier and any(o.get("type") == "value" for o in e.get("outputs") or []):
+        n = float(scale.group(1))
+        if n not in (0.0, 1.0) and n not in {float(p["default"]) for p in e["params"]}:
+            spec["scale"] = int(n) if n.is_integer() else n
+    # a component that changes no tree of the entry (a length no average of it has) is no variant
+    for part in list(spec):
+        trees = [o["tree"] for o in variant_entry(e, {part: spec[part]})["outputs"]]
+        if trees == [o["tree"] for o in e["outputs"]]:
+            del spec[part]
+    return spec or None
+
+
+def _renamed(node: Any, path: Tuple[int, ...], kind: Mapping[str, Any], sites: Mapping, defaults) -> Any:
+    if not isinstance(node, dict):
+        return node
+    out = dict(node)
+    if node.get("type") == "call" and node.get("name") == kind["from"] and len(node.get("args") or []) > 1:
+        key = sites.get(path + (1,))
+        n = defaults.get(key) if key else (node["args"][1] or {}).get("value")
+        if ("length" not in kind or n == kind["length"]) and ("settings" not in kind or key in kind["settings"]):
+            out["name"] = kind["to"]
+    if node.get("args"):
+        out["args"] = [_renamed(a, path + (i,), kind, sites, defaults) for i, a in enumerate(node["args"])]
+    return out
+
+
+def _render(node: Any, path: Tuple[int, ...], sites: Mapping[Tuple[int, ...], str]) -> str:
+    """A formula text for `node` with `{param}` at each site (the library's own form of a formula)."""
+    from api.services import named_indicators
+    key = sites.get(path)
+    t = node.get("type")
+    if t == "num":
+        return "{" + key + "}" if key else named_indicators.number_text(node.get("value"))
+    if t == "series":
+        return str(node.get("name"))
+    args = node.get("args") or []
+    inner = [_render(a, path + (i,), sites) for i, a in enumerate(args)]
+    if t == "offset":
+        v = "{" + key + "}" if key else named_indicators.number_text(node.get("value"))
+        bare = args and isinstance(args[0], dict) and args[0].get("type") in ("series", "call")
+        return f"{inner[0]}[{v}]" if bare else f"({inner[0]})[{v}]"
+    if t == "call":
+        return f"{node.get('name')}({', '.join(inner)})"
+    if t == "op":
+        wrap = [f"({s})" if isinstance(a, dict) and a.get("type") == "op" else s for a, s in zip(args, inner)]
+        name = node.get("name")
+        if name == "u-":
+            return f"-{wrap[0]}"
+        if name == "!":
+            return f"!{wrap[0]}"
+        if name == "?:":
+            return f"{wrap[0]} ? {wrap[1]} : {wrap[2]}"
+        return f" {name} ".join(wrap)
+    raise ValueError(f"no formula text for a {t} node")
+
+
+def variant_words(spec: Mapping[str, Any]) -> str:
+    """The variant in a few words, for its name: "EMA", "hl2", "x 100000"."""
+    parts = []
+    if "kind" in spec:
+        parts.append(spec["kind"]["to"].upper())
+    if "source" in spec:
+        parts.append(spec["source"]["to"])
+    if "scale" in spec:
+        parts.append(f"x {spec['scale']}")
+    return ", ".join(parts)
+
+
+def _an(letters: str) -> str:
+    """'an' before a letter said with a vowel sound (an EMA, an SMA, an RMA, an HMA), else 'a' (a WMA)."""
+    return "an" if letters[:1].upper() in "AEFHILMNORSX" else "a"
+
+
+def variant_change(spec: Mapping[str, Any], e: Optional[Mapping[str, Any]] = None) -> str:
+    """What differs from the checked formula, in the member's words."""
+    labels = {p["key"]: str(p.get("label") or p["key"]).lower() for p in (e or {}).get("params") or []}
+    out = []
+    if "kind" in spec:
+        k = spec["kind"]
+        at = f" (the {k['length']}-bar one)" if k.get("length") else (
+            f" ({', '.join(labels.get(x, x) for x in k['settings'])})" if k.get("settings") else "")
+        to = k["to"].upper()
+        out.append(f"its {k['from'].upper()} average{at} is {_an(to)} {to}")
+    if "source" in spec:
+        out.append(f"it reads {spec['source']['to']} in place of {spec['source']['from']}")
+    if "scale" in spec:
+        out.append(f"each value line is multiplied by {spec['scale']}")
+    return "; ".join(out)
+
+
+def variant_entry(e: Mapping[str, Any], spec: Mapping[str, Any]) -> Dict[str, Any]:
+    """The member's variant of library entry `e`: a copy whose output trees (and sites, and formula texts) carry exactly
+    the components `spec` changes, named for what it is, with ``variant`` saying what differs. Every other part is the
+    checked formula's, so `named_indicators.held` holds a build to the variant and refuses any other change."""
+    defaults = {p["key"]: p["default"] for p in e["params"]}
+    outputs = []
+    for o in e["outputs"]:
+        tree = o["tree"]
+        sites = {tuple(p): k for k, paths in (o.get("sites") or {}).items() for p in paths}
+        if "kind" in spec:
+            tree = _renamed(tree, (), spec["kind"], sites, defaults)
+        if "source" in spec:
+            tree = _replace(tree, SOURCE_TREES[spec["source"]["from"]], SOURCE_TREES[spec["source"]["to"]])
+        if "scale" in spec and o.get("type") == "value":
+            if spec.get("scale_left"):                 # (re-review 2 of #3817, R4) N * line, the same scale
+                tree = _o("*", _n(spec["scale"]), tree)
+                sites = {(1,) + p: k for p, k in sites.items()}
+            else:
+                tree = _o("*", tree, _n(spec["scale"]))
+                sites = {(0,) + p: k for p, k in sites.items()}
+        new_sites: Dict[str, List[List[int]]] = {}
+        for p, k in sorted(sites.items()):
+            new_sites.setdefault(k, []).append(list(p))
+        try:
+            formula = _render(tree, (), sites)
+        except ValueError:
+            formula = o["formula"]
+        outputs.append({**o, "tree": tree, "sites": new_sites, "formula": formula})
+    return {**e, "name": f"{e['name']} ({variant_words(spec)} variant)", "outputs": outputs,
+            "variant": {"of": e["name"], "spec": dict(spec), "change": variant_change(spec, e)}}
+
+
+def variant_names(understanding: Mapping[str, Any], words: Any) -> Tuple[Mapping[str, Any], List[Dict[str, Any]]]:
+    """``(understanding, [{wrote, entry, spec}])``: the planner's reading with the ONE named library entry's term marked
+    with the member's variant (`variant_of`), when the words change a component of it. Two or more library names, or
+    words that change nothing in the entry: the reading stands. Pure; never raises."""
+    try:
+        from api.services import named_indicators
+        terms = understanding.get("terms") or []
+        named = [t for t in terms if isinstance(t, Mapping) and t.get("section") == named_indicators.SECTION]
+        if len({t.get("name") for t in named}) != 1:
+            return understanding, []
+        e = named_indicators.entry(named[0].get("name"))
+        if e is None or not named_indicators.passes(e):
+            return understanding, []
+        spec = variant_of(words, e, named[0].get("matched_as"))
+        if spec is None:
+            return understanding, []
+        marked = [{**t, "variant": spec} if t in named else t for t in terms]
+        return {**understanding, "terms": marked}, [{"wrote": named[0].get("matched_as") or e["name"], "entry": e["id"],
+                                                     "spec": spec}]
+    except Exception:                              # noqa: BLE001 -- the planner's reading stands
+        return understanding, []
+
+
+def variant_sentence(e: Mapping[str, Any], values: Mapping[str, Any]) -> str:
+    """What the member is told about a build of their variant: it is THEIR version, with what differs; never UCT's."""
+    v = e["variant"]
+    numbers = ", ".join(f"{p['label'].lower()} {values[p['key']]:g}" for p in e["params"]
+                        if isinstance(values.get(p["key"]), (int, float)))
+    at = f" ({numbers})" if numbers else ""
+    return (f"Built as your variant of {v['of']}{at}: {v['change']}. That makes it your own version, not UCT's checked "
+            f"formula; every other part is the checked one.")
 
 
 # ── an explicit list of rules beside a published house term ──────────────────────────────────────────────────────────

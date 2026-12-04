@@ -66,7 +66,7 @@ def _freeze(monkeypatch, when):
     monkeypatch.setattr(main, "datetime", _Clock)
 
 
-def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10)):
+def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None):
     import api.main as main
     from api.services.screener import snapshot_builder, snapshot_db
     calls = []
@@ -80,11 +80,13 @@ def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10)):
     monkeypatch.setattr(snapshot_builder, "run_build",
                         lambda max_tickers=None, through_ymd=None:
                         calls.append((max_tickers, through_ymd)) or
-                        {"built": max_tickers, "skipped": 0, "errors": 0})
+                        (result or {"built": max_tickers, "skipped": 0, "errors": 0}))
     from api.services.screener import distribution, volume_curve
     post = []
     monkeypatch.setattr(distribution, "distributions", lambda: post.append("dist"))
     monkeypatch.setattr(volume_curve, "nightly_job", lambda: post.append("curve") or {})
+    monkeypatch.setattr(main, "_record_screen_membership", lambda source: post.append(f"membership:{source}"))
+    monkeypatch.setattr(main, "_archive_screener_history", lambda source: post.append(f"archive:{source}"))
     main._run_snapshot_resume()
     return calls, post
 
@@ -92,13 +94,80 @@ def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10)):
 def test_the_job_finishes_a_killed_nightly_through_the_last_completed_session(monkeypatch):
     calls, post = _job(monkeypatch, _et(5, 0), [9230, 0])
     assert calls == [(9230, 20261110)]
-    assert post == ["dist", "curve"]          # caught up: the nightly's after-steps run once
+    # caught up: the nightly's after-steps run once -- INCLUDING membership and the history
+    # archive, which a killed nightly never reached (12-02: the archive had never written a session)
+    assert post == ["dist", "curve", "membership:resume", "archive:resume"]
 
 
 def test_a_partial_run_does_not_run_the_after_steps(monkeypatch):
     calls, post = _job(monkeypatch, _et(9, 0), [9230, 6830])
     assert calls == [(2400, 20261110)]
     assert post == []
+
+
+def test_a_refused_run_does_not_archive(monkeypatch):
+    # The builder refused (another build holds the lock): the rows are not this run's, so
+    # neither membership nor the archive may read them as a complete build.
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0], result={"skipped_reason": "in flight"})
+    assert calls == [(9230, 20261110)]
+    assert post == []
+
+
+def test_a_catch_up_on_old_prices_runs_the_cheap_steps_but_not_membership_or_the_archive(monkeypatch):
+    # Every row touched, but the settled bars could not be fetched: the rows hold the previous
+    # session's prices. Archiving them would overwrite that session's file as "nightly".
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0],
+                       result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
+                               "settled_bars": {"session": 20261110, "error": "timeout"}})
+    assert calls == [(9230, 20261110)]
+    assert post == ["dist", "curve"]
+
+
+def test_a_catch_up_with_most_rows_on_an_older_session_does_not_archive(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0],
+                       result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
+                               "settled_bars": {"session": 20261110, "current_rows": 1500}})
+    assert post == ["dist", "curve"]
+
+
+def test_CONTROL_a_catch_up_on_current_prices_archives(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0],
+                       result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
+                               "settled_bars": {"session": 20261110, "current_rows": 9200}})
+    assert post == ["dist", "curve", "membership:resume", "archive:resume"]
+
+
+def test_the_archive_runs_in_its_own_process_and_honours_its_switch(monkeypatch):
+    import subprocess
+    import api.main as main
+    ran = []
+
+    class _Done:
+        returncode = 0
+        stdout = '{"archived": 11000, "session": 20261201}'
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: ran.append(cmd) or _Done())
+    monkeypatch.delenv("SCREENER_HISTORY_ARCHIVE_ENABLED", raising=False)
+    main._archive_screener_history("resume")
+    assert len(ran) == 1
+    assert ran[0][-3:] == ["-m", "api.services.screener.asof_archive", "--tonight"]
+    monkeypatch.setenv("SCREENER_HISTORY_ARCHIVE_ENABLED", "0")
+    main._archive_screener_history("resume")
+    assert len(ran) == 1
+
+
+def test_the_after_steps_never_raise(monkeypatch):
+    import subprocess
+    import api.main as main
+    from api.services.screener import membership
+
+    def boom(*a, **kw):
+        raise RuntimeError("r2 down")
+    monkeypatch.setattr(subprocess, "run", boom)
+    monkeypatch.setattr(membership, "job_enabled", lambda: True)
+    monkeypatch.setattr(membership, "record_all", boom)
+    monkeypatch.delenv("SCREENER_HISTORY_ARCHIVE_ENABLED", raising=False)
+    main._archive_screener_history("nightly")
+    main._record_screen_membership("nightly")
 
 
 def test_CONTROL_the_job_never_builds_in_the_session(monkeypatch):

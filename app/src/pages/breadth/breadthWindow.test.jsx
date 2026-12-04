@@ -7,8 +7,8 @@ import jsx from 'acorn-jsx'
 import { render as rtlRender, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
-// The page reads and writes `?view/date/days/compare` through React Router's
-// `useSearchParams` (spec §5), so it needs a router in the tree. MemoryRouter
+// The page reads `?tab=` and the retired Views link through React Router's
+// `useSearchParams`, so it needs a router in the tree. MemoryRouter
 // keeps the shell hermetic — no real URL is touched.
 const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>)
 
@@ -16,9 +16,10 @@ const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>)
 // Everything here is a dependency of the SHELL, not of the pills. The pill
 // derivation is the thing under test; these exist so it can be reached.
 vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="echart" /> }))
-vi.mock('../CotData', () => ({ default: () => <div /> }))
+vi.mock('../positioning/PositioningTab', () => ({ default: () => <div /> }))
 vi.mock('../BreadthCharts', () => ({ default: () => <div /> }))
-vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
+vi.mock('./today/TodayTab', () => ({ default: () => <div /> }))
+vi.mock('./analogues/AnaloguesTab', () => ({ default: () => <div /> }))
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'user' } }) }))
 vi.mock('../../hooks/useFlagged', () => ({
   useFlagged: () => ({ flagged: [], toggle: () => {}, remove: () => {}, isFlagged: () => false,
@@ -46,65 +47,43 @@ import Breadth, { VIEWS_DAY_CHOICES, MONITOR_WINDOW } from '../Breadth'
 const pills = () => screen.getAllByRole('button')
   .map(b => b.textContent).filter(t => /^\d+d$/.test(t))
 
-describe('breadth window choices', () => {
-  it('offers deeper windows on the Views tab than the monitor sheet', () => {
-    expect(VIEWS_DAY_CHOICES).toEqual([90, 180, 365])
+describe('breadth window', () => {
+  it('every tab reads the fixed Monitor window', () => {
     // The Monitor no longer offers a WIDTH choice — its Time Navigator moves
-    // WHERE a fixed span ends. That span is the old 90d default.
+    // WHERE a fixed span ends. The Views tab, the only one with its own
+    // 90/180/365 pills, was retired 2026-11-30, so this is the one window.
     expect(MONITOR_WINDOW).toBe(90)
-  })
-  it('starts the Views tab at the shallowest of its own choices', () => {
-    expect(Math.min(...VIEWS_DAY_CHOICES)).toBe(90)
+    // Kept ONLY to parse an old Views link's `?days=` before it is dropped.
+    expect(VIEWS_DAY_CHOICES[0]).toBe(MONITOR_WINDOW)
   })
 })
 
-// 🔴 THE ARRAYS ABOVE WERE PINNED AND THE DERIVATION WAS NOT. `Breadth.jsx`
-// gated the pills behind `activeTab !== 'heatmap'` for their whole life, so the
-// Views tab had no window control at all — and a test that only reads the two
-// exported constants cannot tell that state from the fixed one. The spec asks
-// for this in as many words: "a test that the Views tab renders the pills".
-describe('the Views tab actually renders its own pills', () => {
-  it('shows 90/180/365 on Views, and none of the monitor-only choices', () => {
-    render(<Breadth />)
-    fireEvent.click(screen.getByRole('button', { name: 'Views' }))
-
-    for (const d of VIEWS_DAY_CHOICES) {
-      expect(screen.getByRole('button', { name: `${d}d` }), `${d}d pill missing`).toBeInTheDocument()
-    }
-    expect(screen.queryByRole('button', { name: '30d' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '60d' })).toBeNull()
-    expect(pills()).toEqual(VIEWS_DAY_CHOICES.map(d => `${d}d`))
-  })
-
-  // The Monitor sheet dropped its 30/60/90 width pills for the Time Navigator
-  // date box (type/pick any date; the sheet teleports so that day is the top
-  // row). So the Monitor shows the date field and NO `Nd` pill at all.
+// The Monitor sheet dropped its 30/60/90 width pills for the Time Navigator
+// date box, and the Views tab (which carried 90/180/365) is gone — so no tab
+// renders an `Nd` window pill any more, and the status line can never pair a
+// count with a window it no longer describes (the retired staleWindowLabel rail).
+describe('no tab renders a window pill', () => {
   it('the Monitor tab shows the Time Navigator date box, not window pills', () => {
     render(<Breadth />)
     expect(screen.getByPlaceholderText('M/D/YYYY')).toBeInTheDocument()
     expect(pills()).toEqual([])
-    expect(screen.queryByRole('button', { name: '30d' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '90d' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '365d' })).toBeNull()
   })
 
-  it('the Views window is its own — a monitor tab switch never renders it', () => {
+  it('…and neither does any other tab', () => {
     const { container } = render(<Breadth />)
-    fireEvent.click(within(container).getByRole('button', { name: 'Views' }))
-    fireEvent.click(within(container).getByRole('button', { name: '365d' }))
-    fireEvent.click(within(container).getByRole('button', { name: 'Monitor' }))
-    // Back on the monitor: the date box, and none of the Views width pills.
-    expect(within(container).getByPlaceholderText('M/D/YYYY')).toBeInTheDocument()
-    expect([...container.querySelectorAll('button')].map(b => b.textContent)
-      .filter(t => /^\d+d$/.test(t))).toEqual([])
+    for (const label of ['Today', 'Charts', 'Positioning']) {
+      fireEvent.click(within(container).getByRole('button', { name: label }))
+      expect(pills(), `${label} rendered a window pill`).toEqual([])
+    }
+    expect(within(container).queryByRole('button', { name: 'Views' })).toBeNull()
   })
 })
 
 /**
- * 🔴 A WINDOW CHANGE BLANKED THE WHOLE PAGE, AND ON THE VIEWS TAB IT UNMOUNTED
- * THE VIEWS.
+ * 🔴 A WINDOW CHANGE BLANKED THE WHOLE PAGE (history: on the since-retired Views
+ * tab it also UNMOUNTED the views).
  *
- * Every pill above changes the page's SWR key, and without `keepPreviousData`
+ * Every window pill changed the page's SWR key, and without `keepPreviousData`
  * `data` is `undefined` for the whole of the new (successful) fetch — so `rows`
  * empties, the monitor table and the Daily hero blank and rebuild, and
  * `BreadthViews`, which is gated on `rows.length > 0`, unmounts and remounts.

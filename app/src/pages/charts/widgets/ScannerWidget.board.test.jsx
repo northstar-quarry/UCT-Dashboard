@@ -137,12 +137,20 @@ describe('Scanner widget on the board', () => {
     expect(p.scanColumns['h:fwd1m'].cells.AAA.t).toBe('+12.5%')
     expect(p.scanColumns['h:fwd3m'].cells.AAA.t).toBe('-3.0%')
     render(p.pickSubHeader)
-    // ⛔ the receipt names the screened day AND the entry day (the next session's close), never "as of T close"
-    expect(screen.getByText(/Screened on Wed, Nov 27, 2024's data \(published the next morning\), entered at Fri, Nov 29, 2024's close/)).toBeTruthy()
-    expect(screen.queryByText(/As of Wed, Nov 27, 2024 close/)).toBeNull()
-    expect(screen.getByText(/market closed Nov 28, 2024/)).toBeTruthy()
-    // the today-sourced classification is disclosed where the member reads the result
-    expect(screen.getByText(/Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's./)).toBeTruthy()
+    // owner 12-03, option A "quiet line": the day in full, then how many matched, on one row
+    expect(screen.getByText('Wednesday, November 27, 2024')).toBeTruthy()
+    expect(screen.getByText(/market closed Nov 28, 2024, showing the day before/)).toBeTruthy()
+    const count = screen.getByText(/1 of 3,381 stocks matched$/)
+    // ⛔ the fine print is still there, one hover away: the entry day (the next session's close, never the screened
+    // day's) and the today-sourced classification
+    expect(count.getAttribute('title')).toMatch(/measured from Fri, Nov 29, 2024's close/)
+    expect(count.getAttribute('title')).toMatch(/Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's\./)
+    expect(screen.queryByText(/published the next morning\), entered at/)).toBeNull()
+    // the footer is one short line
+    render(p.scanFooter)
+    expect(screen.getByText('1 stock · Nov 27, 2024')).toBeTruthy()
+    // no workspace replay here (a bare board): no replay chip
+    expect(screen.queryByRole('button', { name: 'Replay this day' })).toBeNull()
   })
 
   it('B5b a past-day result measured the old way (no entry rule) is never shown', async () => {

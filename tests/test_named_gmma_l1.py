@@ -34,8 +34,10 @@ def test_the_entry_is_guppys_twelve_from_the_page_read():
     assert pub["by"] == "Daryl Guppy" and "3, 5, 8, 10, 12, and 15-day EMAs" in pub["says"]
     assert "30, 35, 40, 45, 50, and 60-day EMAs" in pub["says"] and pub["url"].startswith("https://chartschool.stockcharts.com/")
     assert ni.twin_keys(GMMA) == {o["key"] for o in GMMA["outputs"]}
-    # no other entry has lines of one shape: the rule changes nothing else
-    assert [e["id"] for e in ni.entries() if ni.twin_keys(e)] == ["guppy_multiple_moving_average"]
+    # no other entry has lines of one shape but the Williams Alligator (2026-12-03): its jaw, teeth and lips are each a
+    # shifted Wilder average of the midpoint, so one of them alone is no Alligator, the ribbon rule's own reading
+    assert [e["id"] for e in ni.entries() if ni.twin_keys(e)] == ["guppy_multiple_moving_average", "williams_alligator"]
+    assert ni.twin_keys(ni.entry("williams_alligator")) == {"jaw", "teeth", "lips"}
 
 
 def test_a_lone_ema_or_a_few_is_not_guppys_indicator():

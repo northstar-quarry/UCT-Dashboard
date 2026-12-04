@@ -876,6 +876,19 @@ def _apply_nhnl(result_asc: list, part: str) -> None:
         print(f"[breadth_monitor] nhnl overlay skipped: {type(e).__name__}: {e}")
 
 
+def _oneil_ftd(dates: list) -> Optional[list]:
+    """O'Neil follow-through days for `dates` (oldest first) from the stored SPY / QQQ daily bars; None when the
+    bars are not there (then the collector's older rule stands)."""
+    try:
+        from api.services import breadth_bottoming as bot
+        spy, qqq = bot.load_spy_ohlc(), bot.load_qqq_ohlc()
+        if not spy and not qqq:
+            return None
+        return bot.follow_through(dates, spy, qqq)[0]
+    except Exception:                                   # noqa: BLE001 - the older rule stands
+        return None
+
+
 def _derive_ascending(result_asc: list, adv_decline_seed: float) -> None:
     """Add the derived block to an OLDEST-FIRST list of raw-metric rows, in place.
 
@@ -888,6 +901,10 @@ def _derive_ascending(result_asc: list, adv_decline_seed: float) -> None:
     identically to a collected one.
     """
     adv_decline_cum = adv_decline_seed  # running total from the FIRST snapshot
+    # ⭐ (2026-12-03, owner) O'Neil's Follow-Through Day on the index bars: day 4+ of a rally attempt, the S&P 500
+    # or the Nasdaq 100 up 1.25%+ on higher volume than the session before (breadth_bottoming.oneil_ftd). None
+    # where no bars are stored (a dev box): the collector's older rule below stands in.
+    ftd_bars = _oneil_ftd([r.get("date") for r in result_asc])
 
     for i, row in enumerate(result_asc):
         w5  = result_asc[max(0, i - 4):  i + 1]
@@ -944,8 +961,8 @@ def _derive_ascending(result_asc: list, adv_decline_seed: float) -> None:
         else:
             row["adv_decline_cum"] = None
 
-        # FTD detection: simplified O'Neil Follow-Through Day
-        # Criteria: QQQ up >= 1.25% on above-avg volume, on Day 4+ of rally from a prior trough
+        # FTD detection: O'Neil's rule on the index bars when they are stored (above); else the collector's
+        # older approximation — QQQ up >= 1.25% on above-avg breadth volume, Day 4+ of a rally from a trough
         row["is_ftd"] = False
         qqq_pct = row.get("qqq_day_pct")
         up_vol   = row.get("up_vol_ratio")
@@ -967,6 +984,9 @@ def _derive_ascending(result_asc: list, adv_decline_seed: float) -> None:
                 drawdown = (recent_low - recent_high) / recent_high * 100
                 if rally_days >= 4 and drawdown <= -3.0:
                     row["is_ftd"] = True
+
+        if ftd_bars is not None and ftd_bars[i] is not None:
+            row["is_ftd"] = ftd_bars[i] is True
 
         # Manual override: allow PATCH /field to force is_ftd on a specific date
         if row.get("manual_ftd") is True:

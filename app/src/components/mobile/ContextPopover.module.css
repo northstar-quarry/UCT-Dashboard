@@ -163,3 +163,12 @@
   }
   .sheetList .icon { font-size: var(--text-xl); width: 24px; }
 }
+
+/* `themed` (Breadth, 2026-12-02): the Signature menu in the active app theme's own tones (Slate, OLED, …) */
+.menu.signature.themed:not(:has([data-legend-head="readout"])) { background: var(--bg-elevated); border-color: var(--border-accent); }
+.menu.signature.themed:not(:has([data-legend-head="readout"])) .item { color: var(--text); }
+.menu.signature.themed:not(:has([data-legend-head="readout"])) .item:hover:not(:disabled), .menu.signature.themed:not(:has([data-legend-head="readout"])) .item:focus-visible { background: var(--bg-hover); }
+.menu.signature.themed:not(:has([data-legend-head="readout"])) .item:not(.danger):hover:not(:disabled), .menu.signature.themed:not(:has([data-legend-head="readout"])) .item:not(.danger):focus-visible { color: var(--text-bright); }
+.menu.signature.themed:not(:has([data-legend-head="readout"])) .groupLabel { color: var(--ink-faint); }
+.menu.signature.themed:not(:has([data-legend-head="readout"])) .separator { background: var(--border); }
+.menu.signature.themed:not(:has([data-legend-head="readout"])) .item:disabled { color: var(--text-muted); }

@@ -131,8 +131,8 @@ export default function HeatRibbonView({
          style={{ height: '100%', minHeight: 0, padding: '12px 18px', position: 'relative',
                   display: 'flex', flexDirection: 'column' }}>
       <div data-testid="ribbon-basis"
-           style={{ fontWeight: 600, fontSize: 'var(--text-xs)', fontFamily: 'var(--font-sans)', color: 'var(--text-muted)',
-                    letterSpacing: '.4px', marginBottom: 8, flex: '0 0 auto' }}>
+           style={{ fontWeight: 400, fontSize: 12, fontFamily: 'var(--font-sans)', color: 'var(--ink-faint, var(--text-muted))',
+                    marginBottom: 8, flex: '0 0 auto' }}>
         {basis}
       </div>
       {/* ⭐ TWO BOXES, NOT ONE, AND THE SPLIT IS LOAD-BEARING. The outer one
@@ -160,8 +160,7 @@ export default function HeatRibbonView({
           <div key={m.key} style={{ display: 'flex', alignItems: 'stretch', gap: LABEL_GAP,
                                     ...fillsRow(minH, maxH) }}>
             <div style={{ width: LABEL_W, flex: `0 0 ${LABEL_W}px`, textAlign: 'right',
-                          font: '700 var(--text-xs) var(--font-sans)', letterSpacing: '.4px',
-                          textTransform: 'uppercase', color: 'var(--text-muted)',
+                          font: '500 12px var(--font-sans)', color: 'var(--text-muted)',
                           display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                           cursor: m.drillKey ? 'pointer' : 'default' }}

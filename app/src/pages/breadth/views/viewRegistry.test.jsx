@@ -43,6 +43,7 @@ const SERVED = {
 
 import { STYLES, VIEW_CONFIG, optionDefaults, optionsSchema } from './viewMetricConfig'
 import { VIEW_COMPONENTS, viewsByKind } from './viewRegistry'
+import { STUDIES } from '../studies/studies'
 import { PALETTES } from './breadthViewShared'
 import { HM_METRICS } from '../heatmapMetrics'
 
@@ -72,15 +73,12 @@ const mkRows = (n = 60) => Array.from({ length: n }, (_, i) => ({
 const rows = mkRows()
 
 /**
- * ⚠️ THIS IS A SECOND COPY OF THE BUNDLE `BreadthViews.jsx` ACTUALLY PASSES,
- * and it must track that file. A rail that asserts against its own copy of the
- * contract is asserting nothing about the app: if `BreadthViews` started
- * handing lenses the RAW `rows` instead of `filledRows`, or dropped `rowIdx`,
- * every render below would still be green.
- *
- * ⭐ SO THE COPY IS PINNED TO THE ORIGINAL, by AST, in
- * `describe('the props bundle is the one BreadthViews passes')` below — an
- * added, removed or renamed prop on either side fails by name.
+ * ⚠️ THIS IS A SECOND COPY OF THE BUNDLE THE APP ACTUALLY PASSES. The Views tab
+ * (`BreadthViews.jsx`, the original container) was retired 2026-11-30; the one
+ * mounted container left is the Charts tab's `studies/StudyPanel.jsx`. A rail
+ * that asserts against its own copy of the contract is asserting nothing about
+ * the app — so the copy is pinned to StudyPanel's `<Lens …/>` by AST in
+ * `describe('the props bundle covers what StudyPanel passes')` below.
  */
 // The cursor contract the container hands every view: `canSeek` is asked before
 // paint, `onSeek` on click, and here both answer for any date the fixture rows
@@ -102,25 +100,19 @@ const propsFor = (style) => {
   }
 }
 
-// ── reading the REAL bundle out of BreadthViews.jsx ──────────────────────────
+// ── reading the REAL bundle out of StudyPanel.jsx ────────────────────────────
 //
-// ⛔ AN AST, NOT A GREP (`lesson_probe_names_must_be_derived_not_typed`): a grep
-// for `rowIdx` in that file matches the state hook, the keyboard handler and
-// three memo deps before it reaches the bundle.
-// `__dirname` does not exist in an ES module — this file is one, and the bare
-// reference only ever resolved because vitest's transform happened to leave a
-// CJS shim in scope. Derived from `import.meta.url`, which is the module's own
-// authority on where it lives.
+// ⛔ AN AST, NOT A GREP (`lesson_probe_names_must_be_derived_not_typed`).
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const CONTAINER = path.join(HERE, '..', 'BreadthViews.jsx')
+const CONTAINER = path.join(HERE, '..', 'studies', 'StudyPanel.jsx')
 
-function bundlesFromContainer() {
+function bundleFromStudyPanel() {
   const src = fs.readFileSync(CONTAINER, 'utf8').replace(/\r\n/g, '\n')
   const tree = Parser.extend(jsx()).parse(src, { ecmaVersion: 'latest', sourceType: 'module' })
   let node = null
   const walk = (n) => {
     if (!n || typeof n.type !== 'string') return
-    if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.id.name === 'viewProps') node = n
+    if (n.type === 'JSXOpeningElement' && n.name.type === 'JSXIdentifier' && n.name.name === 'Lens') node = n
     for (const k of Object.keys(n)) {
       const v = n[k]
       if (Array.isArray(v)) v.forEach(c => c && typeof c.type === 'string' && walk(c))
@@ -128,18 +120,11 @@ function bundlesFromContainer() {
     }
   }
   walk(tree)
-  if (!node) throw new Error('BreadthViews.jsx no longer declares `viewProps` — this rail cannot read the contract')
-  if (node.init?.type !== 'ConditionalExpression') {
-    throw new Error('`viewProps` is no longer a kind ternary — re-read it before trusting this rail')
-  }
-  const readObject = (obj) => {
-    if (obj.type !== 'ObjectExpression') throw new Error('a `viewProps` branch is not an object literal')
-    return Object.fromEntries(obj.properties.map(pr => [
-      pr.key.name ?? pr.key.value,
-      src.slice(pr.value.start, pr.value.end),
-    ]))
-  }
-  return { lens: readObject(node.init.consequent), board: readObject(node.init.alternate) }
+  if (!node) throw new Error('StudyPanel.jsx no longer renders <Lens …/> — this rail cannot read the contract')
+  return Object.fromEntries(node.attributes.map(a => [
+    a.name.name,
+    a.value?.type === 'JSXExpressionContainer' ? src.slice(a.value.expression.start, a.value.expression.end) : null,
+  ]))
 }
 
 describe('view registry', () => {
@@ -354,35 +339,34 @@ describe('every registered style, rendered against both server states', () => {
   })
 })
 
-describe('the props bundle is the one BreadthViews passes', () => {
-  const real = bundlesFromContainer()
+describe('the props bundle covers what StudyPanel passes', () => {
+  const real = bundleFromStudyPanel()
+  // The lenses StudyPanel actually mounts — derived from the studies list, never typed here.
+  const studyStyles = () => STUDIES.map(st => st.id)
 
-  it('the lens bundle this rail builds carries exactly the container props', () => {
-    expect(Object.keys(real.lens).length, 'the AST read an empty lens bundle').toBeGreaterThan(3)
-    const built = propsFor(STYLES.find(s => VIEW_CONFIG[s].kind === 'lens'))
-    expect(Object.keys(built).sort()).toEqual(Object.keys(real.lens).sort())
+  it('reads a real bundle (non-vacuity)', () => {
+    expect(Object.keys(real).length, 'the AST read an empty <Lens> bundle').toBeGreaterThan(5)
+    expect(studyStyles().length).toBeGreaterThan(0)
   })
 
-  it('the board bundle this rail builds carries exactly the container props', () => {
-    expect(Object.keys(real.board).length).toBeGreaterThan(6)
-    const built = propsFor(STYLES.find(s => VIEW_CONFIG[s].kind === 'board'))
-    expect(Object.keys(built).sort()).toEqual(Object.keys(real.board).sort())
-  })
-
-  // ⛔ THE SPEC IS EXPLICIT: a lens reads the FORWARD-FILLED window (`filledRows`),
-  // "so the two kinds can never disagree about what a session's value was".
-  // Handing it the raw `rows` prop instead is a one-word edit that no render
-  // test on either side of this file could see.
-  it('both kinds are fed the FORWARD-FILLED window, never the raw prop', () => {
-    expect(real.lens.rows).toBe('filledRows')
-    expect(real.board.rows).toBe('filledRows')
-  })
-
-  it('the board bundle is a SUPERSET of the lens bundle, as the spec says', () => {
-    for (const k of Object.keys(real.lens)) {
-      if (k === 'rows') continue
-      expect(Object.keys(real.board), `board bundle lost "${k}"`).toContain(k)
+  it('every prop StudyPanel hands a study, this rail hands it too', () => {
+    for (const style of studyStyles()) {
+      const built = Object.keys(propsFor(style))
+      // `metrics` is only read by board-kind lenses (the ribbon); a lens-kind study ignores it.
+      const needed = Object.keys(real).filter(k => k !== 'metrics' || VIEW_CONFIG[style].kind === 'board')
+      for (const k of needed) expect(built, `${style}: rail bundle lacks "${k}"`).toContain(k)
     }
+  })
+
+  it('every study style has a registered component', () => {
+    for (const style of studyStyles()) expect(VIEW_COMPONENTS[style], style).toBeTruthy()
+  })
+
+  // ⛔ A lens reads the FORWARD-FILLED window — StudyPanel builds it with `prepareRows`.
+  it('studies are fed the prepared (forward-filled) window, never the raw payload', () => {
+    expect(real.rows).toBe('rows')
+    const src = fs.readFileSync(CONTAINER, 'utf8')
+    expect(src).toMatch(/const rows = useMemo\(\s*\(\) => prepareRows\(/)
   })
 })
 

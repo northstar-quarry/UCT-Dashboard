@@ -993,6 +993,72 @@
       ]
     },
     {
+      "key": "uct.breadth.today.brief.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today: Breadth summary settings (numbers, Watch line, earlier versions, text size)",
+      "files": [
+        "app/src/pages/breadth/today/briefPrefs.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.layouts.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today: saved chart layouts",
+      "files": [
+        "app/src/pages/breadth/today/todayLayouts.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.panels.v2",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today intraday panels (earlier format, migrated)",
+      "files": [
+        "app/src/pages/breadth/today/intradayPanels.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.panels.v3",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today intraday panels (earlier format, migrated)",
+      "files": [
+        "app/src/pages/breadth/today/intradayPanels.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.panels.v4",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today intraday panels",
+      "files": [
+        "app/src/pages/breadth/today/intradayPanels.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.rail.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today: the right rail (Today's moves rows and sort, rail modules)",
+      "files": [
+        "app/src/pages/breadth/today/todayRail.js"
+      ]
+    },
+    {
       "key": "uct.communityGate.v1",
       "store": "localStorage",
       "scope": "device-local",

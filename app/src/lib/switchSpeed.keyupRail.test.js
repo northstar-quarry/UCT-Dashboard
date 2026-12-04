@@ -44,7 +44,11 @@ const SWITCHERS = new Set([
 /** Key-up handlers this scan cannot see into, each READ by a person: 'repo path :: how' -> why it switches no symbol. */
 const UNSEEN_OK = new Map([])
 /** Key-up shortcuts of the registry, each READ by a person: id -> why its handler switches no symbol. */
-const KEYUP_SHORTCUTS_OK = new Map([])
+const KEYUP_SHORTCUTS_OK = new Map([
+  // pages/breadth/v2/BreadthChartsV2.jsx (2026-12-03, #3825): releasing Shift turns the Breadth chart's drag-to-pan
+  // back on (one setOption on its dataZoom). It reads and sets no symbol; the Breadth Charts tab has none to switch.
+  ['breadth.chartsPanRelease', 'Shift released: drag-to-pan back on for the Breadth chart; no symbol is read or set'],
+])
 const MAX_DEPTH = 4
 
 const rel = (abs) => path.relative(ROOT, abs).split(path.sep).join('/')

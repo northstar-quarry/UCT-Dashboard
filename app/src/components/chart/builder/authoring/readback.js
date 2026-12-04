@@ -288,7 +288,8 @@ export function readback(def, state = {}, gateCtx = {}) {
   const helperKeys = helpersOfDefinition(def)
   // (lane L1 part 3) the lines are read together, in order: a line of Guppy's ribbon is one only in the whole ribbon
   const ribbonOf = () => {
-    try { return ribbonContext(rb.outputs.filter((o) => !helperKeys.has(o.key)).map((o) => collapseExpansions(outputTreeOf(def, o.key))), Object.keys(scope)) } catch { return null }
+    const shown = rb.outputs.filter((o) => !helperKeys.has(o.key))
+    try { return ribbonContext(shown.map((o) => collapseExpansions(outputTreeOf(def, o.key))), Object.keys(scope), shown.map((o) => ({ key: o.key, label: o.label }))) } catch { return null }
   }
   const libCtx = ribbonOf()
   const outputs = rb.outputs.filter((o) => !helperKeys.has(o.key)).map((o) => {

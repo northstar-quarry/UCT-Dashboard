@@ -53,7 +53,9 @@ export function rowsFromSnapshot(data, hidden) {
     if (skip.has(sym)) continue
     const e = pickEntry(data, sym)
     if (!e) continue
-    out.push({ sym, price: e.price, chg: e.chg })
+    // `source` rides along only when the server named one (BTC: CoinGecko / FMP / Yahoo), so a
+    // frozen note keeps the CoinGecko credit its value needs; every other row is unchanged.
+    out.push(e.source ? { sym, price: e.price, chg: e.chg, source: e.source } : { sym, price: e.price, chg: e.chg })
   }
   return out
 }

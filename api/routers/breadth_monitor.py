@@ -1277,12 +1277,196 @@ def get_breadth_dates(universe: str = Query(default="uct"),
 
 @router.get("/api/breadth-monitor/analogues")
 def get_breadth_analogues(top_n: int = Query(default=5, ge=3, le=10),
+                          date_: str = Query(default="", alias="date"),
                           _user: dict = Depends(require_paid)):
-    """Return the top_n historical dates most similar to the current breadth regime."""
+    """The top_n historical sessions (since 2008) most similar to the current breadth
+    regime, plus a 20-match summary and the base rate (`breadth_analogues.find_deep_analogues`).
+
+    `date=live` matches the provisional live row `/api/breadth-monitor/live` serves;
+    when there is no live row (market closed, collector already wrote today, live
+    compute unavailable) it answers for the latest stored session and says so in
+    `reference_kind`. Omitted = the latest stored session (the Analogue Deck's key).
+    """
+    from api.services.breadth_analogues import find_deep_analogues
+    which = (date_ or "").strip().lower()
+    if which not in ("", "live"):
+        raise HTTPException(status_code=400, detail="date must be 'live' or omitted")
     try:
-        return find_analogues(top_n=top_n)
+        live_row = _analogue_live_row() if which == "live" else None
+        return find_deep_analogues(top_n=top_n, live_row=live_row)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+def _analogue_live_row():
+    """The live derived row, or None when it is not a live reading worth matching."""
+    try:
+        payload = _live_payload(force=False, persist=False)
+    except Exception:
+        return None
+    row = payload.get("row") or {}
+    if payload.get("superseded") or not row:
+        return None
+    return {**row, "date": payload.get("session_date") or row.get("date")}
+
+
+@router.get("/api/breadth-monitor/event-studies")
+def get_breadth_event_studies(_user: dict = Depends(require_paid)):
+    """Every Event Ledger signal's occurrences since 2008 (de-duplicated with a
+    cooldown) and SPY's forward 5/10/20/60-session record after them, beside the
+    base rate (`breadth_event_studies.event_studies`)."""
+    from api.services.breadth_event_studies import event_studies
+    try:
+        return event_studies()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+def _brief_snapshot(session_date: str | None) -> dict:
+    """Everything `breadth_brief` needs for one session, from the stores: UCT's daily rows (260, newest first), the
+    latest intraday reading in every universe with its prior close, the S&P / Nasdaq 100 move, UCT's path so far."""
+    from api.services import breadth_intraday as bi
+    # a past session reads the history AS OF that session (its records, streaks and prior close), not the latest
+    rows = (svc.get_history(days=260, end=session_date) if session_date else svc.get_history(days=260)) or []
+    # (2026-12-03 readiness check) TODAY is the live read's session, not the intraday store's newest day: a store that
+    # stopped writing (it did, Dec 2-3) must not turn the live brief into an old session's. A degraded or superseded
+    # live read is not today's reading (the page refuses it too).
+    live_read = None
+    if not session_date:
+        try:
+            lp = _live_payload(force=False, persist=False) or {}
+            if lp.get("session_live") and lp.get("row") and not lp.get("degraded") and not lp.get("superseded"):
+                live_read = lp
+        except Exception:
+            live_read = None
+    # no live session (after the close, or a degraded read): the LATER of the newest stored row and the intraday
+    # store's newest session — a stalled store (12-02/12-03) must never pull the brief back to an older day
+    fallback = max((d for d in ((rows[0].get("date") if rows else None), bi.latest_session()) if d), default=None)
+    date = session_date or (live_read or {}).get("session_date") or fallback
+    today, prior, uct_path, spy_path = {}, {}, {}, []
+    for u in ("uct",) + tuple(bi.UNIVERSE_IDS):
+        try:
+            p = bi.session_path(date, bi.PANEL_METRICS, limit=400, universe=u) or {}
+        except Exception:
+            p = {}
+        if p:
+            today[u] = {k: v[-1][1] for k, v in p.items() if v}
+        if u == "uct":
+            uct_path = {k: p.get(k) for k in ("advancing", "declining") if p.get(k)}
+            spy_path = p.get("spy_close") or []
+        else:
+            prior[u] = _universe_prior_close(u, date, bi.PANEL_METRICS)
+    # no recorded path for the live session (the sampler skipped it): the live read's own figures stand in
+    if live_read and not today.get("uct") and live_read.get("session_date") == date:
+        today["uct"] = {k: v for k, v in (live_read.get("row") or {}).items() if isinstance(v, (int, float))}
+    prev = next((r for r in rows if (r.get("date") or "") < (date or "")), {})
+    cur = today.get("uct") or next((r for r in rows if r.get("date") == date), {})
+
+    def move(now_key, prior_keys):
+        now = cur.get(now_key)
+        for k in prior_keys:
+            if prev.get(k) is not None:
+                return {"now": now if now is not None else cur.get(k), "prior": prev.get(k)}
+        return {}
+
+    live = bool(today.get("uct")) and not any(r.get("date") == date for r in rows) and (
+        bool(live_read and live_read.get("session_date") == date) or date == bi.latest_session())
+    # "Updated 1:05 PM": the newest sample's clock (ET), else the live read's
+    as_of = None
+    if live:
+        try:
+            from datetime import datetime, timezone
+            from zoneinfo import ZoneInfo
+            last_t = max((pts[-1][0] for pts in uct_path.values() if pts), default=None)
+            stamp = (datetime.fromtimestamp(last_t, tz=timezone.utc) if last_t
+                     else datetime.fromisoformat(str((live_read or {}).get("as_of")).replace("Z", "+00:00")))
+            et = stamp.astimezone(ZoneInfo("America/New_York"))
+            as_of = f"{et.hour % 12 or 12}:{et.minute:02d} {'AM' if et.hour < 12 else 'PM'}"
+        except Exception:
+            as_of = None
+    # SPY daily bars for the upside reversal (the bottoming sequence); today's from the intraday prices until it closes
+    from api.services import breadth_bottoming
+    ohlc = {d: b for d, b in breadth_bottoming.load_spy_ohlc(400).items() if not date or d <= date}
+    if date and date not in ohlc:
+        bar = breadth_bottoming.ohlc_from_path(spy_path)
+        if bar:
+            ohlc[date] = bar
+    # the Nasdaq 100 (QQQ) too: a Follow-Through Day is the S&P 500 OR the Nasdaq (owner 2026-12-03)
+    qqq_ohlc = {d: b for d, b in breadth_bottoming.load_qqq_ohlc(400).items() if not date or d <= date}
+    return {
+        "date": date, "live": live, "as_of": as_of, "rows": rows, "today": today, "prior": prior, "path": uct_path,
+        "ohlc": ohlc, "qqq_ohlc": qqq_ohlc,
+        "index": {"spy": move("spy_close", ("spy_close", "sp500_close")), "qqq": move("qqq_close", ("qqq_close",))},
+    }
+
+
+@router.get("/api/breadth-monitor/brief")
+def get_breadth_brief(date: str = Query(default=""), cp: str = Query(default=""),
+                      _user: dict = Depends(require_paid)):
+    """Today's brief (owner 2026-12-02): the ranked fact sheet, written by Claude and checked number by number
+    (`breadth_brief_writer.current`; the template when the writer is off or a draft fails). `?date=` a past session
+    (default the latest); `?cp=` an earlier checkpoint's version of that day."""
+    if date:
+        _require_iso_date(date)
+    from api.services import breadth_brief_writer as writer
+    # (2026-12-03) behind its switch: off → 404 (the page hides the section), `admin` → admins only
+    if not writer.served_to(_user):
+        raise HTTPException(status_code=404, detail="Not Found")
+    try:
+        snap = _brief_snapshot(date or None)
+        if cp:
+            got = writer.version(snap.get("date") or "", cp)
+            if got is None:
+                raise HTTPException(status_code=404, detail="no brief at that checkpoint")
+            return got
+        # a member's read never waits on Claude: the scheduler (`brief_scheduler_tick`) writes each checkpoint
+        return writer.current(snap, may_write=False)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+def brief_scheduler_tick() -> dict:
+    """The Breadth summary's writer on a CLOCK (2026-12-03 readiness check): every checkpoint gets its version
+    whether or not anyone has the page open, so the morning's versions exist and no member waits on Claude.
+    `current` writes only when the checkpoint changed (or a major fact appeared, ≥15 min apart) — otherwise a cheap
+    no-op. Off with the summary's switch."""
+    from api.services import breadth_brief_writer as writer
+    if writer.enabled_for() == "off":
+        return {"ran": False, "reason": "off"}
+    snap = _brief_snapshot(None)
+    out = writer.current(snap, may_write=True)
+    res = {"ran": True, "date": snap.get("date"), "live": bool(snap.get("live")), "rows": len(snap.get("rows") or []),
+           "checkpoint": (out.get("checkpoint") or {}).get("cp"), "source": out.get("source"),
+           "versions": len(out.get("history") or []), "note": out.get("note")}
+    # (2026-12-03, found live) the tick "succeeded" in 0.05 s and wrote nothing: say what it decided, every time
+    import logging
+    logging.getLogger(__name__).info("[breadth-brief] tick %s", res)
+    return res
+
+
+@router.post("/api/breadth-monitor/brief/compose")
+async def post_breadth_brief_compose(request: Request):
+    """⛔ DEV ONLY (BREADTH_BRIEF_COMPOSE_ENABLED=1): compose a brief from a snapshot the CALLER sends — how the
+    localhost demo data runs through the real `breadth_brief` code. Off (404) everywhere else."""
+    if os.environ.get("BREADTH_BRIEF_COMPOSE_ENABLED") != "1":
+        raise HTTPException(status_code=404, detail="Not Found")
+    from api.services import breadth_brief_writer as writer
+    snap = await request.json()
+    if not isinstance(snap, dict):
+        raise HTTPException(status_code=400, detail="a snapshot object is required")
+    cp = request.query_params.get("cp")
+    if cp:
+        got = writer.version(snap.get("date") or "", cp)
+        if got is None:
+            raise HTTPException(status_code=404, detail="no brief at that checkpoint")
+        return got
+    # the writer calls Claude synchronously: off the event loop
+    import anyio
+    return await anyio.to_thread.run_sync(writer.current, snap)
 
 
 _METRIC_KEY = re.compile(r"[a-z][a-z0-9_]{0,47}")
@@ -1472,6 +1656,21 @@ def _live_payload(force: bool, persist: bool) -> dict:
                 breadth_daily_ohlc.update_intraday(payload["session_date"], payload["row"])
             except Exception:
                 pass
+        # (2026-12-04) custom breadth metrics: keep this minute's per-stock arrays. Gated only on a live session
+        # (not on anchored/degraded): a custom metric counts stocks directly, so a coverage drift that degrades
+        # the headline read does not make its per-stock prices wrong.
+        if persist and payload.get("session_live") and not payload["superseded"]:
+            try:
+                from api.services import breadth_custom
+                lf = live.LAST_FRAME
+                if lf and lf.get("levels"):
+                    breadth_custom.record_frame(
+                        payload["session_date"],
+                        breadth_custom.build_frame(lf["levels"], lf["prices"], lf["opens"], lf["highs"],
+                                                   lf["lows"], lf["vols"]),
+                        lf["levels"])
+            except Exception as e:  # noqa: BLE001 - never breaks the live payload
+                print(f"[breadth_custom] frame not recorded: {e}")
         # Perf wave 2: these four reads scan the session's stored rows (three full scans with a
         # json.loads per row, each on a fresh sqlite connection) on EVERY member poll, which is
         # most of the ~1.1 s warm read. The store only gains a row once a minute (the sampler),
@@ -1514,6 +1713,8 @@ def _live_payload(force: bool, persist: bool) -> dict:
 
 @router.get("/api/breadth-monitor/session-path/{session_date}")
 def get_breadth_session_path(session_date: str,
+                             limit: int = Query(60, ge=2, le=400),
+                             universe: str = Query("uct"),
                              _user: dict = Depends(require_paid)):
     """A finished session's intraday shape, straight from the store.
 
@@ -1522,15 +1723,64 @@ def get_breadth_session_path(session_date: str,
     and the Daily Overview hero still wants it after the close. Retention is
     `breadth_intraday.RETENTION_DAYS`; an unrecorded day is `ok: False`, not an
     error, so the surface can fall back without treating it as an outage.
+
+    `?limit=` (2..400, default 60) is how many points each metric is thinned to; the Today tab's
+    intraday panels ask for a point a minute. This route serves `PANEL_METRICS` (the panels' choices),
+    a superset of the `/live` payload's `PATH_METRICS`.
+
+    `?universe=` (default uct): us / nyse / nasdaq read the per-minute samples recorded from the
+    live library rows (`breadth_live_universes`), and carry `prior` — each metric's previous
+    session close in THAT universe — since the page only holds UCT's daily rows. A UCT answer is
+    unchanged in shape.
     """
     _require_iso_date(session_date)
     from api.services import breadth_intraday
+    universe = _resolve_universe(universe)
+    if universe != "uct" and universe not in breadth_intraday.UNIVERSE_IDS:
+        raise HTTPException(status_code=400,
+                            detail="intraday paths are recorded for uct, us, nyse and nasdaq")
     try:
-        path = breadth_intraday.session_path(session_date)
-        opens = breadth_intraday.session_open(session_date)
+        metrics = breadth_intraday.PANEL_METRICS
+        path = breadth_intraday.session_path(session_date, metrics,
+                                             limit=min(limit, breadth_intraday.PANEL_LIMIT_MAX),
+                                             universe=universe)
+        opens = breadth_intraday.session_open(session_date, metrics, universe=universe)
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
-    return {"ok": bool(path), "date": session_date, "path": path, "open": opens}
+    if universe == "uct":
+        return {"ok": bool(path), "date": session_date, "path": path, "open": opens}
+    return {"ok": bool(path), "date": session_date, "universe": universe, "path": path,
+            "open": opens, "prior": _universe_prior_close(universe, session_date, metrics)}
+
+
+def _universe_prior_close(universe: str, session_date: str, metrics) -> dict:
+    """Each metric's close on the session BEFORE `session_date`, in `universe`: the newest of the
+    live engine's provisional completed sessions and the universe's stored rows. {} on any
+    failure — a missing prior close draws no dotted line, it never fails the path."""
+    best_date, best = None, {}
+    try:
+        from api.services import breadth_live_universes as blu
+        for row in blu.rows_for(universe):
+            d = row.get("date")
+            if row.get("final") and d and d < session_date and (best_date is None or d > best_date):
+                best_date, best = d, row.get("metrics") or {}
+    except Exception:
+        pass
+    try:
+        from api.services import breadth_universe_monitor as bum
+        before = [d for d in bum.dates(universe) if d < session_date]
+        if before and (best_date is None or before[-1] > best_date):
+            got = bum.rows_for_dates(universe, [before[-1]]).get(before[-1])
+            if got:
+                best_date, best = before[-1], got
+    except Exception:
+        pass
+    out = {}
+    for k in metrics:
+        v = best.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[k] = v
+    return out
 
 
 @router.get("/api/breadth-monitor/live/reconcile")
@@ -2046,3 +2296,167 @@ async def patch_breadth_field(date_str: str, request: Request):
     if not ok:
         raise HTTPException(status_code=404, detail=f"No snapshot for {date_str}")
     return {"status": "ok", "date": date_str, "key": key, "value": value}
+
+
+# ── custom breadth metrics (owner 2026-12-04) ────────────────────────────────────────────────────────
+# A member describes a metric in plain English; it becomes a rule counted across the UCT universe each
+# minute (api/services/breadth_custom.py). The path route answers in the session-path shape
+# ({path: {key: [[t, v], ...]}, open: {key: v}}) so a Today card reads it exactly like a built-in metric.
+
+CUSTOM_COMPILE_LIMIT = 30          # compiles per member per hour (a Claude call on the long tail)
+_custom_compiles: dict = {}
+
+
+def _custom_rate(user_id: str) -> None:
+    now_s = time.time()
+    hits = [t for t in _custom_compiles.get(user_id, []) if now_s - t < 3600]
+    if len(hits) >= CUSTOM_COMPILE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many metric builds this hour. Try again later.")
+    hits.append(now_s)
+    _custom_compiles[user_id] = hits
+
+
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="expected a JSON body")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="expected a JSON object")
+    return body
+
+
+def _custom_demo() -> None:
+    """DEV ONLY: a synthetic session for the localhost demo (no-op unless BREADTH_CUSTOM_DEMO=1)."""
+    from api.services import breadth_custom_demo
+    breadth_custom_demo.ensure_session()
+
+
+def _custom_now(rule: dict) -> dict:
+    from api.services import breadth_custom as bc
+    _custom_demo()
+    try:
+        return bc.now(rule)
+    except Exception as e:      # noqa: BLE001 - the read-back still works without a number
+        print(f"[breadth_custom] now failed: {e}")
+        return {}
+
+
+@router.post("/api/breadth-monitor/custom/compile")
+async def post_breadth_custom_compile(request: Request, user: dict = Depends(require_paid)):
+    """Plain English → a rule, its read-back, and the value at the latest recorded minute."""
+    from api.services import breadth_custom as bc
+    body = await _json_body(request)
+    text = str(body.get("text") or "")
+    hit = bc.template(text)
+    if not hit:
+        _custom_rate(str(user["id"]))
+    out = bc.compile_text(text)
+    if out.get("ok"):
+        out["now"] = _custom_now(out["rule"])
+    return out
+
+
+@router.post("/api/breadth-monitor/custom/preview")
+async def post_breadth_custom_preview(request: Request, _user: dict = Depends(require_paid)):
+    """A rule the member edited: validated, read back, valued now."""
+    from api.services import breadth_custom as bc
+    body = await _json_body(request)
+    try:
+        rule = bc.validate(body.get("rule"))
+    except bc.RuleError as e:
+        return {"ok": False, "reason": str(e)}
+    return {"ok": True, "rule": rule, "readback": bc.readback(rule), "now": _custom_now(rule)}
+
+
+@router.get("/api/breadth-monitor/custom")
+def get_breadth_custom(user: dict = Depends(require_paid)):
+    from api.services import breadth_custom as bc
+    return {"metrics": bc.list_metrics(str(user["id"])), "max": bc.MAX_METRICS_PER_MEMBER}
+
+
+@router.post("/api/breadth-monitor/custom")
+async def post_breadth_custom(request: Request, user: dict = Depends(require_paid)):
+    from api.services import breadth_custom as bc
+    body = await _json_body(request)
+    try:
+        return bc.save_metric(str(user["id"]), str(body.get("name") or ""), body.get("rule"),
+                              str(body.get("text") or ""))
+    except bc.RuleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/api/breadth-monitor/custom/{mid}")
+async def put_breadth_custom(mid: str, request: Request, user: dict = Depends(require_paid)):
+    """Edit a custom metric in place (owner 2026-12-04: hover → edit)."""
+    from api.services import breadth_custom as bc
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    body = await _json_body(request)
+    try:
+        m = bc.update_metric(str(user["id"]), mid, str(body.get("name") or ""), body.get("rule"),
+                             str(body.get("text") or ""))
+    except bc.RuleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return m
+
+
+@router.delete("/api/breadth-monitor/custom/{mid}")
+def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
+    from api.services import breadth_custom as bc
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not bc.delete_metric(str(user["id"]), mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return {"ok": True}
+
+
+@router.get("/api/breadth-monitor/custom/{mid}/path")
+def get_breadth_custom_path(mid: str, limit: int = Query(400, ge=2, le=400), user: dict = Depends(require_paid)):
+    """The metric over the latest recorded session, every minute (the card's line, from the open)."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_intraday
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    m = bc.get_metric(str(user["id"]), mid)
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    _custom_demo()
+    p = bc.path(m["rule"])
+    key = m["key"]
+    pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+    if not p["session"] or not pts:
+        return {"ok": False, "date": p["session"], "key": key, "path": {}, "open": {}}
+    return {"ok": True, "date": p["session"], "key": key,
+            "path": {key: breadth_intraday._downsample(pts, limit)}, "open": {key: pts[0][1]},
+            "last": p["last"]}
+
+
+@router.post("/api/breadth-monitor/custom/ask")
+async def post_breadth_custom_ask(request: Request, user: dict = Depends(require_paid)):
+    """The Breadth Lab (owner 2026-12-04): a plain-English question answered in one call — the rule and its
+    read-back, the value now, the line from the open, and the stocks behind it. "Keep as card" then saves the
+    returned rule with POST /api/breadth-monitor/custom."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_intraday
+    body = await _json_body(request)
+    text = str(body.get("text") or "")
+    if not bc.template(text):
+        _custom_rate(str(user["id"]))
+    out = bc.compile_text(text)
+    if not out.get("ok"):
+        return out
+    _custom_demo()
+    try:
+        p = bc.path(out["rule"])
+        pts = [[pt["t"], pt["v"]] for pt in p["points"] if pt["v"] is not None]
+        who = bc.members(out["rule"], p["session"])
+    except Exception as e:      # noqa: BLE001 - the read-back still answers
+        print(f"[breadth_custom] ask failed: {e}")
+        p, pts, who = {"session": None, "last": None}, [], {"tickers": [], "total": 0}
+    out.update({"date": p["session"], "now": {"session": p["session"], **(p.get("last") or {})},
+                "points": breadth_intraday._downsample(pts, 120), "open": pts[0][1] if pts else None,
+                "members": who})
+    return out

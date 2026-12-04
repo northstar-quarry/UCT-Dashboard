@@ -506,6 +506,8 @@ def replay_gate(text: str, chart: Optional[Mapping[str, Any]] = None) -> Optiona
     held = conv.unheld_market_turn(text)
     if held is not None:
         return str(held.get("gate") or "") or None
+    # (no view here: a demand row stores the words and the chart only, so a name of the member's own chart line replays
+    # as unknown; `understand_turn(text, chart, view)` reads it once rows carry their view)
     out = conv.understand_turn(text, dict(chart or {}))
     ref = out.get("refusal") if isinstance(out, Mapping) else None
     return str(ref.get("gate") or "") or None if isinstance(ref, Mapping) else None

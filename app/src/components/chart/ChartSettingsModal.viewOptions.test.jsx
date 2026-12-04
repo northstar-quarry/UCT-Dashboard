@@ -6,6 +6,8 @@ import ChartSettingsModal from './ChartSettingsModal'
 import { mergeChartSettings, CHART_DEFAULTS } from './chartDefaults'
 
 const base = () => mergeChartSettings(JSON.stringify({}))
+// (owner 12-03) the Arrow color row shows only in the Margin arrows movement style
+const arrowsOn = () => mergeChartSettings(JSON.stringify({ scaleTime: { navStyle: 'arrows' } }))
 const openTab = (name) => fireEvent.click(screen.getByRole('tab', { name }))
 const last = (fn) => fn.mock.calls.at(-1)[0]
 const pick = (menu, option) => {
@@ -429,7 +431,7 @@ describe('Chart Settings — My trades is live', () => {
 describe('Chart Settings: the color of the margin arrows (owner 12-02)', () => {
   const withColor = (c) => mergeChartSettings(JSON.stringify({ scaleTime: { handleColor: c } }))
   it('the Margins card has an Arrow color swatch; untouched it shows Auto and offers no Auto button', () => {
-    render(<ChartSettingsModal open settings={base()} onChange={vi.fn()} />)
+    render(<ChartSettingsModal open settings={arrowsOn()} onChange={vi.fn()} />)
     openTab('Canvas')
     expect(screen.getByTitle('Arrow color')).toBeTruthy()
     expect(screen.getByTestId('margin-arrow-color-value').textContent).toBe('Auto')
@@ -437,7 +439,7 @@ describe('Chart Settings: the color of the margin arrows (owner 12-02)', () => {
   })
   it('a pick from the color panel saves #rrggbb (an alpha pick is normalized, never dropped)', () => {
     const onChange = vi.fn()
-    render(<ChartSettingsModal open settings={base()} onChange={onChange} />)
+    render(<ChartSettingsModal open settings={arrowsOn()} onChange={onChange} />)
     openTab('Canvas')
     fireEvent.click(screen.getByTitle('Arrow color'))
     const hex = screen.getByRole('textbox', { name: 'Hex color' })
@@ -447,17 +449,17 @@ describe('Chart Settings: the color of the margin arrows (owner 12-02)', () => {
   })
   it('a saved color shows on the swatch with an Auto button that clears only the color', () => {
     const onChange = vi.fn()
-    const s = mergeChartSettings(JSON.stringify({ scaleTime: { handleColor: '#e3008c', topMargin: 20 } }))
+    const s = mergeChartSettings(JSON.stringify({ scaleTime: { navStyle: 'arrows', handleColor: '#e3008c', topMargin: 20 } }))
     render(<ChartSettingsModal open settings={s} onChange={onChange} />)
     openTab('Canvas')
     expect(screen.getByTitle('Arrow color').style.background).toBe('rgb(227, 0, 140)')
     fireEvent.click(screen.getByRole('button', { name: 'Arrow color: back to Auto' }))
-    expect(last(onChange).scaleTime).toEqual({ topMargin: 20 })
+    expect(last(onChange).scaleTime).toEqual({ topMargin: 20, navStyle: 'arrows' })
     expect(withColor('#e3008c').scaleTime.handleColor).toBe('#e3008c')
   })
   it('on the light theme (Shift+T paints the canvas white) the Auto swatch shows the ink the arrows wear on white', async () => {
     const { marginInkFor, hex6Of } = await import('./marginArrowInk')
-    const s = mergeChartSettings(JSON.stringify({ theme: 'light', background: '#17181a' }))
+    const s = mergeChartSettings(JSON.stringify({ theme: 'light', background: '#17181a', scaleTime: { navStyle: 'arrows' } }))
     expect(s.theme).toBe('light')
     render(<ChartSettingsModal open settings={s} onChange={vi.fn()} />)
     openTab('Canvas')
@@ -468,11 +470,31 @@ describe('Chart Settings: the color of the margin arrows (owner 12-02)', () => {
   })
   it('on Auto, opening the color panel and leaving it unchanged saves nothing (Auto keeps following the canvas)', () => {
     const onChange = vi.fn()
-    render(<ChartSettingsModal open settings={base()} onChange={onChange} />)
+    render(<ChartSettingsModal open settings={arrowsOn()} onChange={onChange} />)
     openTab('Canvas')
     fireEvent.click(screen.getByTitle('Arrow color'))
     fireEvent.blur(screen.getByRole('textbox', { name: 'Hex color' }))
     const wrote = onChange.mock.calls.some(([s]) => s?.scaleTime?.handleColor)
     expect(wrote).toBe(false)
+  })
+})
+
+describe('Chart Settings: Chart movement (owner 12-03)', () => {
+  it('untouched = Drag the chart, and the Arrow color row is not offered (no arrows on the chart)', () => {
+    render(<ChartSettingsModal open settings={base()} onChange={vi.fn()} />)
+    openTab('Canvas')
+    expect(screen.getByRole('button', { name: /^Chart movement:/ }).getAttribute('aria-label')).toBe('Chart movement: Drag the chart')
+    expect(screen.queryByTitle('Arrow color')).toBeNull()
+  })
+  it('Margin arrows writes scaleTime.navStyle; Drag the chart removes it (an untouched blob again)', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<ChartSettingsModal open settings={base()} onChange={onChange} />)
+    openTab('Canvas')
+    pick('Chart movement', 'Margin arrows')
+    expect(last(onChange).scaleTime).toEqual({ navStyle: 'arrows' })
+    rerender(<ChartSettingsModal open settings={last(onChange)} onChange={onChange} />)
+    expect(screen.getByTitle('Arrow color')).toBeTruthy()
+    pick('Chart movement', 'Drag the chart')
+    expect(last(onChange).scaleTime).toEqual({})
   })
 })

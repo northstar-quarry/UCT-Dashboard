@@ -4,9 +4,10 @@ Each item is an UNDER-reach (a wrong build or a false reply slipped through) or 
 or build was refused). Every rule reads only the words ABOUT the term, or judges what is BUILT, and every rail below
 has its CONTROL. Texts are paraphrases written here by hand (the repository is public); no paid calls.
 
-  1. STOP SIDE (`check_stop_side`, HARD). A side the member fixes is read past words about THEMSELVES ("(I trade longs
-     and shorts)", "the short side I handle myself"), past "reverses on a close below" when they say it restarts on its
-     own side, and from "for my long". A flip written as a supertrend / SAR, or as an accum2 direction state, is held.
+  1. STOP SIDE (`check_stop_side`, HARD). A side the member fixes is read past "reverses on a close below" when they
+     say it restarts on its own side, and from "for my long". A flip written as a supertrend / SAR, or as an accum2
+     direction state, is held. (The reading past words about THEMSELVES was retired by the coordinator's ruling on
+     #3814: the other side named anywhere outside a denial is the house flip.)
   2. EVENT-AS-STATE (`check_event_words`, SOFT). "above the 20 SMA after it crossed" is a state asked for (the window
      word comes BEFORE the event); an event the member watches for themselves asks the build for nothing.
   3. PRIOR-AS-CURRENT (`says_a_prior_value`, HARD) and REPLY-TIMEFRAME (SOFT). "The previous one is replaced." names no
@@ -36,10 +37,12 @@ SIDE_GATE = "envelope:stop-flips-side"
 
 # ── 1. stop side ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+#: (coordinator's ruling on #3814) words about the member are no longer read: a short named anywhere outside a denial
+#: is the house flip (None), so "(I trade longs and shorts)" and "the short side I handle myself" moved to the CONTROL
+#: list below (tests/test_door_wording_gaps_dec3.py holds the rule)
 SIDE_FIXED = [
     "a stop for longs; restart below price when it reverses on a close below",
-    "for longs: 3 ATR under the close, never moves down (I trade longs and shorts)",
-    "a trailing stop for my longs, the short side I handle myself",
+    "for longs: 3 ATR under the close, never moves down (I never short)",
     "a trailing stop for my long",
 ]
 
@@ -62,6 +65,9 @@ def test_ITEM1_a_side_said_beside_words_about_the_member_is_still_fixed_and_the_
     "a trailing stop for my long, short too", "a 3 ATR trailing stop for my long, and my short",
     "a stop for my long; my short too", "a stop for my long. And my short.",
     "a stop for my short, and my long",                                   # the mirror
+    # (coordinator's ruling on #3814) the other side named about the member: the house flip, fail-open
+    "for longs: 3 ATR under the close, never moves down (I trade longs and shorts)",
+    "a trailing stop for my longs, the short side I handle myself",
 ])
 def test_ITEM1_CONTROL_no_side_is_read_where_none_was_fixed(words):
     assert spec.stop_side(words) is None
@@ -70,7 +76,8 @@ def test_ITEM1_CONTROL_no_side_is_read_where_none_was_fixed(words):
 
 def test_ITEM1_the_short_mirror_for_my_short_and_a_long_side_the_member_handles():
     assert spec.stop_side("a trailing stop for my short.") == "short"
-    assert spec.stop_side("I handle the long side myself; a stop for my shorts") == "short"
+    assert spec.stop_side("a stop for my shorts, never long") == "short"
+    assert spec.stop_side("I handle the long side myself; a stop for my shorts") is None    # (ruling on #3814)
 
 
 SUPERTREND = call("supertrend", num(3), num(10))

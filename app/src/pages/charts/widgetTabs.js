@@ -91,6 +91,18 @@ export function resolveActiveTab(widget) {
   return { isMain: false, tabId: t.id, index: active, type: t.type, color: t.color, opts: t.opts || {} }
 }
 
+const NO_TAB_OPTS = Object.freeze({})
+// The type/color/opts of one tab by its id ('__main__' the base tab), or null when the slot has no such tab. The same
+// shape as resolveActiveTab, with ONE empty-opts object for every tab that has none (a kept tab's memoized body is not
+// handed a new `{}` on every render: WidgetHost keeps visited tabs mounted).
+export function resolveWidgetTab(widget, tabId) {
+  const w = widget && typeof widget === 'object' ? widget : {}
+  if (tabId === '__main__') return { isMain: true, tabId, type: w.type, color: w.color, opts: w.opts || NO_TAB_OPTS }
+  const { tabs } = sanitizeWidgetTabs(widget)
+  const t = tabs.find((x) => x.id === tabId)
+  return t ? { isMain: false, tabId: t.id, type: t.type, color: t.color, opts: t.opts || NO_TAB_OPTS } : null
+}
+
 // Add a new EXTRA tab and make it active. `color` defaults to the base color so a
 // new tab starts on the same symbol you're already viewing. `opts` is the tab's own
 // settings: a widget MOVED into tabs (float → "Move into another widget's tabs") or a

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { warmMemFromIDB, prefetchBarsToIDB, prefetchBars, createNeighborHold } from '../utils/barsWarm'
 import { registerTickers } from './livePriceStore'
+import { afterPaint } from '../utils/afterPaint'
 
 // ── Shared "instant scan" neighbor-warm ──────────────────────────────────────
 // The ONE step that makes arrow/click scanning through ANY ticker list paint the
@@ -54,8 +55,15 @@ export function useNeighborWarm(orderedSymbols, selectedSym, tf, { radius = 6 } 
   useEffect(() => () => holdRef.current.clear(), [])
 
   // Warm the neighbors' BARS into sync-mem + IDB → same-frame HISTORY paint.
+  // ⚡ (2026-12-04, the owner's board: a symbol switch's frame carried the Themes widget's warm, IndexedDB reads and
+  // fetch bookkeeping, before its paint) AFTER THE FRAME THE SWITCH PAINTS (utils/afterPaint), as the watchlist's warm:
+  // the effects of a click or key update run before that paint. A selection that moves on before the frame drops it.
   useEffect(() => {
-    if (!neighbors.length) return
+    if (!neighbors.length) return undefined
+    const cancel = afterPaint(() => warmNeighbors())
+    return () => { cancel() }
+  }, [neighborsKey, tf])  // eslint-disable-line react-hooks/exhaustive-deps
+  function warmNeighbors() {
     const onTf = tf || 'D'
     // Pinned in the store's memory; the row on either side also loads its older history once the
     // member rests here (`deep`, createNeighborHold), so a flip paints it deep.
@@ -69,7 +77,7 @@ export function useNeighborWarm(orderedSymbols, selectedSym, tf, { radius = 6 } 
     // `neighbors` starts with the +1 / -1 rows (the loop above adds them first). Only the
     // latest urgent call stays urgent, so a fast scan aborts the rows it has passed.
     prefetchBars(neighbors.slice(0, 2), onTf, { urgent: true })
-  }, [neighborsKey, tf])  // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   // Pre-poll the WHOLE list's LIVE PRICE (incl. day_open) into livePriceStore, keyed
   // on the list itself (NOT the moving selection) so it registers ONCE when the list
