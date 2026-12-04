@@ -17,7 +17,7 @@
   "chart.setCandleColors": "charts",
   "volume.setState": "charts",
   "chart.setSetting": "charts",
-  "chart.applyTemplate": "charts",
+  "chart.applyTemplate": "chartSetup",
   "chart.resetDefaults": "charts",
   "chart.goToDate": "charts",
   "chart.replay": "chartSetup",
@@ -151,7 +151,7 @@
   "chartSetup.copyLook": "chartSetup",
   "chartSetup.removeTimeframe": "chartSetup",
   "chartSetup.favoriteTimeframe": "chartSetup",
-  "chartSetup.compareDisplay": "chartSetup",
+  "chartSetup.compareDisplay": "charts",
   "chartSetup.setRange": "chartSetup",
   "chartSetup.resetView": "chartSetup",
   "chartSetup.openSettings": "chartSetup",
@@ -211,11 +211,11 @@
  "groups": [
   {
    "id": "charts",
-   "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+   "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
   },
   {
    "id": "chartSetup",
-   "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+   "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
   },
   {
    "id": "compareGroups",
@@ -385,7 +385,6 @@
     "chart.setCandleColors",
     "volume.setState",
     "chart.setSetting",
-    "chart.applyTemplate",
     "chart.resetDefaults",
     "chart.goToDate",
     "chart.compare",
@@ -411,6 +410,7 @@
     "indicator.saveDraft",
     "indicator.undoDraft",
     "indicator.discardDraft",
+    "chartSetup.compareDisplay",
     "agent.capabilities"
    ],
    "routing": {
@@ -418,11 +418,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -601,7 +601,6 @@
     "chart.setCandleColors",
     "volume.setState",
     "chart.setSetting",
-    "chart.applyTemplate",
     "chart.resetDefaults",
     "chart.goToDate",
     "chart.compare",
@@ -627,6 +626,7 @@
     "indicator.saveDraft",
     "indicator.undoDraft",
     "indicator.discardDraft",
+    "chartSetup.compareDisplay",
     "agent.capabilities",
     "layout.current",
     "layout.list",
@@ -643,11 +643,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -828,7 +828,6 @@
     "chart.setCandleColors",
     "volume.setState",
     "chart.setSetting",
-    "chart.applyTemplate",
     "chart.resetDefaults",
     "chart.goToDate",
     "chart.compare",
@@ -854,6 +853,7 @@
     "indicator.saveDraft",
     "indicator.undoDraft",
     "indicator.discardDraft",
+    "chartSetup.compareDisplay",
     "agent.capabilities",
     "watchlist.list",
     "watchlist.show",
@@ -882,11 +882,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -1068,7 +1068,6 @@
     "chart.setCandleColors",
     "volume.setState",
     "chart.setSetting",
-    "chart.applyTemplate",
     "chart.resetDefaults",
     "chart.goToDate",
     "chart.compare",
@@ -1094,6 +1093,7 @@
     "indicator.saveDraft",
     "indicator.undoDraft",
     "indicator.discardDraft",
+    "chartSetup.compareDisplay",
     "agent.capabilities",
     "widget.add",
     "widget.addCharts",
@@ -1132,11 +1132,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -1315,7 +1315,6 @@
     "chart.setCandleColors",
     "volume.setState",
     "chart.setSetting",
-    "chart.applyTemplate",
     "chart.resetDefaults",
     "chart.goToDate",
     "chart.compare",
@@ -1341,6 +1340,7 @@
     "indicator.saveDraft",
     "indicator.undoDraft",
     "indicator.discardDraft",
+    "chartSetup.compareDisplay",
     "agent.capabilities",
     "stock.profile",
     "stock.earnings",
@@ -1353,11 +1353,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",

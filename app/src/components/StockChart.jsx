@@ -1984,7 +1984,7 @@ import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
-import { RANGE_OPTS } from './chart/rangeOptions'
+import { RANGE_OPTS, RANGE_REST_MS, rangeWindow } from './chart/rangeOptions'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
 import KeyboardHelpOverlay from './chart/KeyboardHelpOverlay'
@@ -4243,7 +4243,7 @@ function StockChartBody({
   // Overlay here is TradingView's: bars in the bottom ~22% of the price pane, behind the
   // candles, on an invisible scale, at reduced opacity. See engine/volumePresentation.js.
   volumePaneByDefault = false,
-  breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): daily-only, no live tick, no today-seed
+  breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): no today-seed; breadth intraday is server-paced (live_poll_ms)
   blankVolume = false,        // reserve an EMPTY, labeled volume pane (TC2000-style). For symbols with no volume (UCT breadth indicators): the pane still occupies its space + shows a "Volume" label, but renders no bars/line and no axis values (the vol series is fed whitespace, so the price scale has nothing to label). Implies a separate volume pane.
   breadthLine = false,        // UCT breadth line-chart mode: paint the price LINE a single canvas-contrasting ink (black on a light canvas, white on a dark one), ignoring the user's candle/net-change colors. The 'line' chart TYPE itself is forced by the surface via settingsOverride={{chartType:'line'}}; this flag only governs that one auto-color. No-op unless the chart type is already 'line'.
   priceScaleBottomMargin = null, // small gap below price (above a separate vol pane)
@@ -20845,6 +20845,25 @@ function StockChartBody({
 
   // The window the last range button framed: getDateMeta reports that range only while the chart still shows it.
   const appliedRangeRef = useRef(null)
+  // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
+  // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
+  // THE MOUSE RESTING ON A RANGE BUTTON WIDENS THE RENDER WINDOW TO THAT RANGE, the view untouched (windowedChart
+  // `ensureFrom`: the same extension a pan left makes before paint). The press that follows only moves the view.
+  // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
+  const prepareRange = (val) => {
+    try {
+      if (val === 'origin' || pendingNavRef.current) return
+      const _bars = __heavy.committed.filteredBars
+      if (!chartRef.current || !_bars || _bars.length < 2) return
+      const lastIdx = _bars.length - 1
+      const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
+      if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
+    } catch { /* a chart mid-teardown: the press extends as before */ }
+  }
+  const rangeRestRef = useRef(0)
+  const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
+  const armRangeRest = (val) => { cancelRangeRest(); rangeRestRef.current = setTimeout(() => { rangeRestRef.current = 0; prepareRange(val) }, RANGE_REST_MS) }
+  useEffect(() => cancelRangeRest, [])
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
@@ -23322,7 +23341,9 @@ function StockChartBody({
               type="button"
               className={styles.rangeBtn}
               title={`Show ${label} of price history`}
-              onClick={() => applyRange(val)}
+              onPointerEnter={(e) => { if (e.pointerType === 'mouse') armRangeRest(val) }}
+              onPointerLeave={cancelRangeRest}
+              onClick={() => { cancelRangeRest(); applyRange(val) }}
             >{label}</button>
           ))}
         </div>

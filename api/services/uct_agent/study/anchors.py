@@ -14,7 +14,9 @@ session, deterministically, from the symbol's stored daily closes. The model nev
 * CORRECTION: a running peak (a close at or above it becomes the new peak); a close depth% or more below the peak opens
   a correction; its low is the lowest close until a close gets back to the peak. The LAST one over the stored history
   is used; still open, it is "the current N% correction, ongoing since <peak>" (its low "so far"). With no `point` it
-  is AMBIGUOUS (its peak or its low?): ask, both dates in the question.
+  is AMBIGUOUS (its peak or its low?): ask, both dates in the question. Every NYSE session from its run-up's start (the
+  last stored close strictly above the peak's, else the first stored session) to the last stored close must be held (a
+  gap could hide a higher peak, move its low or hide a later correction): FAIL CLOSED, naming that span.
 * FAIL CLOSED everywhere else: unreadable series, no sessions, no correction of that depth.
 * VALUE-FREE CHOICES: an ask's choices are words only (no date, no price), because a pick is sent back as the member's
   message; the dates are in the question, which only the member reads.
@@ -114,7 +116,15 @@ def _extreme(a: dict, rows: list, latest: str) -> tuple:
     return {"on": on[0], "so_far": hi > latest, "tied": len(on) > 1}
 
 
-def _correction(a: dict, rows: list) -> tuple:
+def _runup_start(rows: list, peak_i: int) -> str:
+    """The RUN-UP to a peak (AUDIT-2 ruling 2026-12-04): from the last stored close STRICTLY ABOVE the peak's close
+    before it, else the first stored session. A running peak is the highest close so far, so on the correction scan
+    this is the first stored session: the whole history before the peak is relied on."""
+    pc = _q(rows[peak_i][1])
+    return next((rows[j][0] for j in range(peak_i - 1, -1, -1) if _q(rows[j][1]) > pc), rows[0][0])
+
+
+def _correction(a: dict, rows: list, latest: str) -> tuple:
     sym, depth = symbol_of(a), a["depth"]
     peak, cur, out = 0, None, []
     for i, (_d, c) in enumerate(rows):
@@ -130,6 +140,16 @@ def _correction(a: dict, rows: list) -> tuple:
         raise Unresolved("refuse", f"{sym}'s stored history (from {_fmt(rows[0][0])}) holds no decline of {depth}% or "
                                    "more, so there is no such correction to start from")
     pk, lo = rows[out[-1][0]][0], rows[out[-1][1]][0]
+    # ⛔ NO GAP over the span the answer relies on (AUDIT-2 NO-GO + ruling, 2026-12-04): from the run-up's start
+    # (_runup_start) through the last correction's peak to the last stored close, every NYSE session must be held. A
+    # missing one could be a higher peak, move its low, hide its recovery, or hide a LATER correction (so "the last"
+    # would be wrong): FAIL CLOSED, naming the span.
+    from api.services.uct_agent.study import today as T
+    held, start, end = {d for d, _c in rows}, _runup_start(rows, out[-1][0]), rows[-1][0]
+    missing = [d for d in T.calendar_through(latest) if start <= d <= end and d not in held]
+    if missing:
+        raise Unresolved("refuse", f"{len(missing)} session(s) between {_fmt(start)} and {_fmt(end)} are missing from "
+                                   f"{sym}'s stored history, so the {label(a)} can't be placed")
     # still OPEN (no close back at the peak): "the current N% correction, ongoing since <peak>" (owner 2026-12-04)
     ongoing = cur is not None
     point = a.get("point")
@@ -146,7 +166,7 @@ def resolve_one(a: dict, now=None) -> dict:
     """{"on": ISO session, "so_far": bool, "symbol": T, and "tied" (low / high) or "ongoing" + "peak" (correction)},
     or raises Unresolved."""
     rows, latest = _closes(a, now)
-    r = _correction(a, rows) if a["anchor"] == "correction" else _extreme(a, rows, latest)
+    r = _correction(a, rows, latest) if a["anchor"] == "correction" else _extreme(a, rows, latest)
     return {**r, "symbol": symbol_of(a)}
 
 

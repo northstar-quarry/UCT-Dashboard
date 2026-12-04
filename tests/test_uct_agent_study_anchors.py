@@ -371,6 +371,70 @@ def test_a_correction_edge_cases_on_hand_built_closes(world, monkeypatch):
     assert res["window"]["asked"]["from"] == "2020-01-03"
 
 
+# ── AUDIT-2 NO-GO on #3867 (2026-12-04): the LAST correction of several, and NO gap over the span it relies on ─────
+
+#: invented closes: an OLDER, DEEPER correction (2019), then TWO qualifying 10% corrections (2020, 2021), each recovered
+SEVERAL = {"2019-06-03": 50.0, "2019-06-04": 200.0,                              # -50%, back above the peak at once
+           "2020-03-02": 175.0, "2020-03-03": 170.0, "2020-03-04": 300.0,        # about -15%, recovered
+           "2021-06-01": 265.0, "2021-06-02": 260.0, "2021-06-03": 400.0}        # about -13%, recovered: the LAST
+LAST_PEAK, LAST_LOW = "2021-05-28", "2021-06-02"                                 # (2021-05-31 is Memorial Day)
+
+
+def _several(monkeypatch, drop=()):
+    bars = [b for b in _bars_with(SEVERAL) if b["t"] not in set(drop)]
+    monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars if sym == "SPY" else [])
+    return bars
+
+
+def test_since_the_last_correction_is_the_most_recent_of_several_never_the_first(world, monkeypatch):
+    bars = _several(monkeypatch)
+    assert _last_correction(10, bars)[:2] == (LAST_PEAK, LAST_LOW)        # the independent scan agrees
+    for point, on in (("peak", LAST_PEAK), ("low", LAST_LOW)):
+        _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-s-{point}")
+        assert res["window"]["asked"]["from"] == on, (point, res["nodes"][0])
+        assert res["window"]["anchors"][0]["ongoing"] is False
+
+
+FIRST_HELD, LAST_HELD = "2019-01-02", "2021-12-31"        # _bars_with's first and last stored sessions
+
+
+@pytest.mark.parametrize("gap", [
+    LAST_LOW,              # the low itself: the next close would silently become the low
+    "2021-06-01",          # between the peak and the low
+    "2021-09-01",          # after its recovery: a later correction could be hidden there, so "the last" is unknown
+    # AUDIT-2 ruling (2026-12-04): the RUN-UP to the peak too, from the last stored close STRICTLY ABOVE the peak's close
+    # (else the first stored session): a hidden higher close there would be the real peak. The running peak is the
+    # highest close so far, so no stored close before it is above it: the run-up is the whole stored history before it
+    "2021-05-27", "2020-09-01", "2019-06-05",
+])
+def test_a_missing_session_over_the_span_the_last_correction_relies_on_fails_closed(world, monkeypatch, gap):
+    _several(monkeypatch, drop=[gap])
+    for point in ("peak", "low"):
+        _n, res = _run(drops_plan({"from": {**CORR10, "point": point}}), turn=f"t-g-{point}")
+        n0 = res["nodes"][0]
+        assert n0["code"] == "anchor_unavailable" and res["tables"] == {}, (gap, point, n0)
+        # it states the span: from the run-up's start (here the first stored session) to the last stored close
+        assert "missing" in n0["detail"] and fmt_date(FIRST_HELD) in n0["detail"] and fmt_date(LAST_HELD) in n0["detail"], \
+            n0["detail"]
+
+
+def test_the_run_up_starts_at_the_last_close_strictly_above_the_peak():
+    """The run-up's start, on hand-built closes (a stored close above a later running peak cannot come out of the
+    correction scan, so the rule's 'earlier higher close' is pinned on the helper): strictly above, never at or above;
+    the first stored session when there is none; never the peak itself."""
+    from api.services.uct_agent.study import anchors as A
+    rows = [("2020-01-02", 90.0), ("2020-01-03", 120.0), ("2020-01-06", 100.0), ("2020-01-07", 110.0),
+            ("2020-01-08", 105.0), ("2020-01-09", 110.0)]
+    assert A._runup_start(rows, 5) == "2020-01-03"         # 120 > 110; the equal 110 on 01-07 is not above it
+    assert A._runup_start(rows, 1) == "2020-01-02"         # nothing above 120 before it: the first stored session
+    assert A._runup_start(rows, 0) == "2020-01-02"
+    # a gap BEFORE that higher close is not relied on (the span starts at it), one after it is
+    assert A._runup_start(rows[:1] + rows[2:], 4) == "2020-01-02"       # without the 120 close: the first stored session
+    # two higher closes before the peak: the LAST of them (the nearest), never the first
+    two = [("2019-12-31", 150.0)] + rows
+    assert A._runup_start(two, 6) == "2020-01-03"
+
+
 def test_an_anchor_that_empties_the_dates_fails_closed(world):
     _n, res = _run(drops_plan({"from": LOW20, "to": "2019"}))
     assert res["nodes"][0]["code"] == "anchor_unavailable" and "empty" in res["nodes"][0]["detail"]

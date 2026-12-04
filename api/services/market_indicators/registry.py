@@ -288,8 +288,11 @@ EXCHANGE_START = {"nyse": "2009-06-11", "nasdaq": "2008-01-02"}
 #: Pinned from the accepted artifact (it is the DEFINITION of the level, never re-derived).
 EXCHANGE_MCS_EPOCH = {"nyse": "2009-12-01", "nasdaq": "2008-06-24"}
 _EXCH_ALIAS = {("nyse", "MCO"): ("NYMO", "$NYMO"), ("nyse", "MCS"): ("NYSI", "$NYSI"),
-               ("nyse", "AD"): ("NYAD", "$NYAD"), ("nasdaq", "MCO"): ("NAMO", "$NAMO"),
-               ("nasdaq", "MCS"): ("NASI", "$NASI"), ("nasdaq", "AD"): ("NAAD", "$NAAD")}
+               ("nyse", "AD"): ("NYADL", "$NYADL"), ("nasdaq", "MCO"): ("NAMO", "$NAMO"),
+               ("nasdaq", "MCS"): ("NASI", "$NASI"), ("nasdaq", "AD"): ("NSADL", "$NSADL", "NAAD", "$NAAD")}
+# ⭐ (owner 2026-12-04) the CUMULATIVE A/D lines read NYADL / NSADL (and US:AD reads USADL). NYAD / NSAD now name the
+# DAILY-RESETTING net advancers (`breadth_symbols.AD_TICKERS`: NYSE:NA / NASDAQ:NA), as TC2000's $NYAD does. `NAAD`
+# stays a resolvable alias of the Nasdaq line so nothing that typed it changes meaning.
 _EXCH_POP = ("UCT calculation using point-in-time exchange membership and the UCT operating-equity "
              "breadth universe (common stock + ADRs, as US Breadth V2). %s means %s-listed on that "
              "session (NYSE excludes NYSE American, NYSE Arca and Cboe). NOT the vendor's %s: the "
@@ -545,6 +548,7 @@ _ROWS: list[Series] = [
     # ── Breadth family ──────────────────────────────────────────────────────
     Series(
         id="US:AD", family=FAM_BREADTH, source_type=SRC_BREADTH_DERIVED,
+        display_symbol="USADL", aliases=("USADL", "$USADL"),
         frequency=FREQ_DAILY, unit=UNIT_COUNT, domain=DOMAIN_SIGNED,
         universe="us", metric_name="Advance/Decline Line", metric_short="A/D Line",
         presentation=PRES_LINE,
