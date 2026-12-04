@@ -1,0 +1,240 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The Create Indicator door after the 2026-12-03 frontier set (tests/test_door_frontier_routing_gates.py): (A) a formula too large once its functions are written out says so, naming them, and is handed to the script lanes; (B1) a checked library formula read on another timeframe is that formula, and a whole indicator calculated on a timeframe may say so; (B2) a label that only follows the type the member asked for is not an unrequested rename; (B3) the door's own note is cut to the schema's length; (C) the view the assistant reads is made smaller, in the browser's order, before a turn is refused for size; (D) the other placement is written as a second indicator on the script lane. Every rule, broken once, must turn its rail red; the controls must stay green.",
+ "mutants": [
+  {
+   "id": "FRG-1",
+   "mutant": "an expansion refusal is no longer handed to the script lanes",
+   "file": "api/services/definition_conversation.py",
+   "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_GATE})",
+   "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_A_THE_FINDING_an_expansion_refusal\"",
+   "expectRed": "test_A_THE_FINDING_an_expansion_refusal"
+  },
+  {
+   "id": "FRG-2",
+   "mutant": "a formula too large once written out is said as the browser's list of other functions again",
+   "file": "api/services/definition_conversation.py",
+   "from": "member = (call_expansions.size_refusal_words(tree, declared) if str(exc) == call_expansions.TOO_LARGE",
+   "to": "member = (call_expansions.size_refusal_words(tree, declared) if str(exc) != call_expansions.TOO_LARGE",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_A_THE_FINDING_a_formula_too_large or test_A_CONTROL_a_length\"",
+   "expectRed": "test_A_"
+  },
+  {
+   "id": "FRG-3",
+   "mutant": "the expansion gate's phrase says 'a length it cannot use' again",
+   "file": "api/services/definition_conversation.py",
+   "from": "\"a formula function the assistant used could not be written out as given\"),",
+   "to": "\"a formula function was given a length it cannot use (a whole number is needed)\"),",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_A_THE_FINDING_a_formula_too_large\"",
+   "expectRed": "test_A_THE_FINDING_a_formula_too_large"
+  },
+  {
+   "id": "FRG-4",
+   "mutant": "the size words stop saying how many times a function is used",
+   "file": "api/services/call_expansions.py",
+   "from": "f\" {counts[k]} times\" if counts[k] > 1 else \"\"",
+   "to": "f\" {counts[k]} times\" if counts[k] > 99 else \"\"",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_A_THE_FINDING_a_formula_too_large or test_A_the_size_words\"",
+   "expectRed": "test_A_"
+  },
+  {
+   "id": "FRG-5",
+   "mutant": "a checked formula read on another timeframe is matched only as written again",
+   "file": "api/services/definition_conversation.py",
+   "from": "    for t in (tree, _timeframe_unwrapped(tree)):",
+   "to": "    for t in (tree,):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B1_THE_FINDING_a_checked_formula_on_the_monthly\"",
+   "expectRed": "test_B1_THE_FINDING_a_checked_formula_on_the_monthly"
+  },
+  {
+   "id": "FRG-6",
+   "mutant": "any one-argument root is unwrapped as if it were a timeframe read",
+   "file": "api/services/definition_conversation.py",
+   "from": "if (isinstance(tree, Mapping) and tree.get(\"type\") in _TIMEFRAME_WRAPPERS and isinstance(tree.get(\"args\"), list)",
+   "to": "if (isinstance(tree, Mapping) and isinstance(tree.get(\"args\"), list)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B1_CONTROL_the_checked_formula_inside\"",
+   "expectRed": "test_B1_CONTROL_the_checked_formula_inside"
+  },
+  {
+   "id": "FRG-7",
+   "mutant": "the whole indicator's calculation timeframe no longer holds a timeframe claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if code in (chart_code, calc_code):",
+   "to": "            if code == chart_code:",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B1_THE_FINDING_a_whole_indicator or test_B1_THE_FINDING_at_the_door\"",
+   "expectRed": "test_B1_THE_FINDING_"
+  },
+  {
+   "id": "FRG-8",
+   "mutant": "the indicator's calculation timeframe in the view is not read",
+   "file": "api/services/definition_conversation.py",
+   "from": "        calc = view[\"requests\"].get(\"calculationTimeframe\")",
+   "to": "        calc = None",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B1_THE_FINDING_a_whole_indicator or test_B1_THE_FINDING_at_the_door\"",
+   "expectRed": "test_B1_THE_FINDING_"
+  },
+  {
+   "id": "FRG-9",
+   "mutant": "this patch's set_calculation_timeframe is not read (and 'chart' no longer clears the view's)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    calc: Any = None\n    for o in envelope.get(\"ops\") or []:",
+   "to": "    calc: Any = None\n    for o in []:",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B1_THE_FINDING_a_whole_indicator or test_B1_CONTROL_monthly_said\"",
+   "expectRed": "test_B1_"
+  },
+  {
+   "id": "FRG-10",
+   "mutant": "the door does not hand the view to the timeframe-claim gate",
+   "file": "api/services/definition_conversation.py",
+   "from": "            check_timeframe_claims(envelope, chart, view)       #",
+   "to": "            check_timeframe_claims(envelope, chart)             #",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B1_THE_FINDING_at_the_door\"",
+   "expectRed": "test_B1_THE_FINDING_at_the_door"
+  },
+  {
+   "id": "FRG-11",
+   "mutant": "a label that follows the new type is refused as an unrequested rename again",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if _type_only_relabel(current.get(o.get(\"output\")), label, current_trees.get(o.get(\"output\")),",
+   "to": "        if False and _type_only_relabel(current.get(o.get(\"output\")), label, current_trees.get(o.get(\"output\")),",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B2_THE_FINDING\"",
+   "expectRed": "test_B2_THE_FINDING"
+  },
+  {
+   "id": "FRG-12",
+   "mutant": "a relabel passes when the line keeps its function",
+   "file": "api/services/definition_conversation.py",
+   "from": "old and new and before and after and before != after):",
+   "to": "old and new and before and after):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B2_CONTROL\"",
+   "expectRed": "test_B2_CONTROL"
+  },
+  {
+   "id": "FRG-13",
+   "mutant": "a function's own words (Hull, Arnaud Legoux) are not read from the table",
+   "file": "api/services/definition_conversation.py",
+   "from": "    m = _FN_WORDS.search(str(spec.get(\"sentence\") or \"\"))",
+   "to": "    m = None",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B2_THE_FINDING\"",
+   "expectRed": "test_B2_THE_FINDING"
+  },
+  {
+   "id": "FRG-14",
+   "mutant": "a door note over the schema's limit is passed through whole",
+   "file": "api/services/definition_conversation.py",
+   "from": "notes = [{**n, \"text\": _shortened(n[\"text\"], ASSUMPTION_MAX_CHARS)} if",
+   "to": "notes = [{**n, \"text\": n[\"text\"]} if",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_B3_THE_FINDING\"",
+   "expectRed": "test_B3_THE_FINDING"
+  },
+  {
+   "id": "FRG-15",
+   "mutant": "a turn over the cap is refused without making the view smaller",
+   "file": "api/services/definition_conversation.py",
+   "from": "        for step, smaller in compacted_views(view):",
+   "to": "        for step, smaller in []:",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_THE_FINDING\"",
+   "expectRed": "test_C_THE_FINDING"
+  },
+  {
+   "id": "FRG-16",
+   "mutant": "the smaller view is built but the full view is still sent",
+   "file": "api/services/definition_conversation.py",
+   "from": "            content = user_turn(request_text, notes, smaller, state, turns)",
+   "to": "            content = user_turn(request_text, notes, view, state, turns)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_THE_FINDING\"",
+   "expectRed": "test_C_THE_FINDING"
+  },
+  {
+   "id": "FRG-17",
+   "mutant": "the steps run in another order than the browser's",
+   "file": "api/services/definition_conversation.py",
+   "from": "VIEW_COMPACT_STEPS = (\"trees\", \"readbacks\", \"clauses\")",
+   "to": "VIEW_COMPACT_STEPS = (\"readbacks\", \"trees\", \"clauses\")",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_the_view_is_made_smaller\"",
+   "expectRed": "test_C_the_view_is_made_smaller"
+  },
+  {
+   "id": "FRG-18",
+   "mutant": "a smaller view does not say it was truncated",
+   "file": "api/services/definition_conversation.py",
+   "from": "    work[\"truncated\"] = True",
+   "to": "    work[\"truncated\"] = False",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_the_view_is_made_smaller\"",
+   "expectRed": "test_C_the_view_is_made_smaller"
+  },
+  {
+   "id": "FRG-19",
+   "mutant": "making the view smaller edits the view every gate reads",
+   "file": "api/services/definition_conversation.py",
+   "from": "    work = copy.deepcopy(dict(view))",
+   "to": "    work = dict(view)",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_C_the_view_is_made_smaller\"",
+   "expectRed": "test_C_the_view_is_made_smaller"
+  },
+  {
+   "id": "FRG-20",
+   "mutant": "a second indicator handed on is not written (the formula answer stands)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        return with_second_indicator(formula_turn(), user_id=user_id,",
+   "to": "        return formula_turn() or with_second_indicator(formula_turn(), user_id=user_id,",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_THE_FINDING\"",
+   "expectRed": "test_D_THE_FINDING"
+  },
+  {
+   "id": "FRG-21",
+   "mutant": "any unsupported note is taken as a second indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not isinstance(note, str) or not note.strip().startswith(SECOND_INDICATOR_NOTE):",
+   "to": "    if not isinstance(note, str):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_CONTROL_every_other_answer\"",
+   "expectRed": "test_D_CONTROL_every_other_answer"
+  },
+  {
+   "id": "FRG-22",
+   "mutant": "an answer that is not unsupported is taken as a second indicator",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not isinstance(result, Mapping) or not result.get(\"ok\") or result.get(\"disposition\") != \"unsupported\":",
+   "to": "    if not isinstance(result, Mapping) or not result.get(\"ok\"):",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_CONTROL_every_other_answer\"",
+   "expectRed": "test_D_CONTROL_every_other_answer"
+  },
+  {
+   "id": "FRG-23",
+   "mutant": "a second indicator that was not written replaces the formula answer anyway",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if not written.get(\"ok\") or not isinstance(written.get(\"script\"), Mapping):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_CONTROL_a_second_indicator_that_is_not_written\"",
+   "expectRed": "test_D_CONTROL_a_second_indicator_that_is_not_written"
+  },
+  {
+   "id": "FRG-24",
+   "mutant": "the member is not told the indicator on the bench stays",
+   "file": "api/services/definition_conversation.py",
+   "from": "    said = sc.said_with_line(written.get(\"reply\"), SECOND_INDICATOR_LINE)",
+   "to": "    said = str(written.get(\"reply\"))",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_THE_FINDING\"",
+   "expectRed": "test_D_THE_FINDING"
+  },
+  {
+   "id": "FRG-25",
+   "mutant": "the engine's refusal of that second indicator goes to the formula turn instead of its repair",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if refused is not None:\n            return script(refused)\n        return with_second_indicator(",
+   "to": "        if refused is not None:\n            pass\n        return with_second_indicator(",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_the_engine_refusing\"",
+   "expectRed": "test_D_the_engine_refusing"
+  },
+  {
+   "id": "FRG-26",
+   "mutant": "the assistant is no longer told how to hand a second indicator on",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"\\\"\" + SECOND_INDICATOR_NOTE + \" \\\" followed by",
+   "to": "    \"\\\"Second:\" + \" \\\" followed by",
+   "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_the_assistant_is_told\"",
+   "expectRed": "test_D_the_assistant_is_told"
+  }
+ ]
+}

@@ -158,6 +158,8 @@ def test_B1_THE_FINDING_a_checked_formula_on_the_monthly_timeframe_is_the_checke
 
 def test_B1_CONTROL_the_checked_formula_inside_something_else_is_still_refused():
     assert "holds it inside" in (_named_problem(_create(call("ema", copy.deepcopy(COPPOCK_TREE), num(3)))) or "")
+    # (one argument around it is not a timeframe read either: the negative of the line is not the line)
+    assert "holds it inside" in (_named_problem(_create(op("u-", copy.deepcopy(COPPOCK_TREE)))) or "")
 
 
 def test_B1_CONTROL_a_timeframe_read_inside_the_formula_is_another_formula():
@@ -197,6 +199,30 @@ def test_B1_CONTROL_monthly_said_of_a_formula_on_the_charts_bars_is_still_refuse
                           {"sym": "XLE", "tf": "D"}) == "envelope:timeframe-claim"
 
 
+def _monthly_bench(calculated_monthly):
+    v = view(1, [out("coppock", copy.deepcopy(COPPOCK_TREE), label="Coppock Curve", type_="series")],
+             name="Coppock Curve")
+    if calculated_monthly:
+        v["requests"] = {**v["requests"], "calculationTimeframe": "M"}
+    zero = {"op": "add_output", "key": "zero", "label": "Zero", "tree": num(0)}
+    said = {"text": "The zero line is calculated on monthly bars like the rest of the indicator.", "output": "zero"}
+    return v, env(1, [zero], disposition="change", reply="Added a zero line.", assumptions=[said])
+
+
+def test_B1_THE_FINDING_at_the_door_an_indicator_on_monthly_bars_may_say_monthly(conv, model):
+    v, answer = _monthly_bench(True)
+    model([emits(answer)])
+    got = conv.converse("add a zero line", user_id="u1", view=v, chart={"sym": "XLE", "tf": "W"})
+    assert got.get("ok") and got.get("disposition") == "change", got
+
+
+def test_B1_CONTROL_at_the_door_monthly_said_of_an_indicator_on_the_charts_bars_is_refused(conv, model):
+    v, answer = _monthly_bench(False)
+    model([emits(answer), emits(copy.deepcopy(answer))])
+    got = conv.converse("add a zero line", user_id="u1", view=v, chart={"sym": "XLE", "tf": "W"})
+    assert got.get("gate") == "envelope:timeframe-claim", got
+
+
 # ═══ B2. a label that only follows the type the member asked for ═════════════════════════════════════════════════════
 
 HLC3 = op("/", op("+", op("+", S("high"), S("low")), S("close")), num(3))
@@ -224,9 +250,9 @@ def test_B2_THE_FINDING_a_label_that_follows_the_new_type_is_not_an_unrequested_
     [{"op": "set_output_tree", "output": "hull", "tree": ALMA}, {"op": "rename_output", "output": "hull", "label": "Fast Line 21"}],
     # the label names a new type the line was not given
     [{"op": "rename_output", "output": "hull", "label": "ALMA 21"}],
-    # the line was given a new tree of the SAME function: no type changed
+    # the line was given a new tree of the SAME function: no type changed, so another word for it is a rename
     [{"op": "set_output_tree", "output": "hull", "tree": call("hma", HLC3, num(34))},
-     {"op": "rename_output", "output": "hull", "label": "ALMA 34"}],
+     {"op": "rename_output", "output": "hull", "label": "Hull 34"}],
 ])
 def test_B2_CONTROL_any_other_rename_is_still_refused(ops):
     assert _rename_problem(ops) == "envelope:rename-unrequested"
