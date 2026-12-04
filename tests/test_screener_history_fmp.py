@@ -55,15 +55,15 @@ def test_f1_builder_formulas_match_the_store_metrics():
     assert _at(s["revenue_ttm"], day) == pytest.approx(sum(100 + 10 * i for i in range(5, 9)))
     assert _at(s["net_income_ttm"], day) == pytest.approx(sum(10 + i for i in range(5, 9)))
     assert _at(s["eps_diluted_ttm"], day) == pytest.approx(sum(1 + 0.1 * i for i in range(5, 9)))
-    assert _at(s["revenue_growth_yoy_q"], day) == pytest.approx(180 / 140 - 1)
-    assert _at(s["eps_growth_yoy_q"], day) == pytest.approx(1.8 / 1.4 - 1)
+    assert _at(s["revenue_growth_yoy_q"], day) == pytest.approx(100 * (180 / 140 - 1))
+    assert _at(s["eps_growth_yoy_q"], day) == pytest.approx(100 * (1.8 / 1.4 - 1))
     rev = sum(100 + 10 * i for i in range(5, 9))
-    assert _at(s["gross_margin_ttm"], day) == pytest.approx(sum(40 + 4 * i for i in range(5, 9)) / rev)
-    assert _at(s["operating_margin_ttm"], day) == pytest.approx(sum(20 + i for i in range(5, 9)) / rev)
-    assert _at(s["net_margin_ttm"], day) == pytest.approx(sum(10 + i for i in range(5, 9)) / rev)
+    assert _at(s["gross_margin_ttm"], day) == pytest.approx(100 * sum(40 + 4 * i for i in range(5, 9)) / rev)
+    assert _at(s["operating_margin_ttm"], day) == pytest.approx(100 * sum(20 + i for i in range(5, 9)) / rev)
+    assert _at(s["net_margin_ttm"], day) == pytest.approx(100 * sum(10 + i for i in range(5, 9)) / rev)
     ni = sum(10 + i for i in range(5, 9))
-    assert _at(s["roe_ttm"], day) == pytest.approx(ni / ((280 + 240) / 2))
-    assert _at(s["roa_ttm"], day) == pytest.approx(ni / ((660 + 580) / 2))
+    assert _at(s["roe_ttm"], day) == pytest.approx(100 * ni / ((280 + 240) / 2))
+    assert _at(s["roa_ttm"], day) == pytest.approx(100 * ni / ((660 + 580) / 2))
     assert _at(s["equity"], day) == pytest.approx(280)
     assert _at(s["assets"], day) == pytest.approx(660)
     assert _at(s["cash"], day) == pytest.approx(50)
@@ -161,8 +161,18 @@ def test_c3_seam_mismatch_drops_that_series_only():
 
 
 def test_c4_seam_on_a_fraction_uses_the_floor():
-    assert F.seam_ok("net_margin_ttm", [[0, 0.012, "2010-03-31", "fmp"]], [[1, 0.010, "2010-03-31", "x"]])
-    assert not F.seam_ok("net_margin_ttm", [[0, 0.20, "2010-03-31", "fmp"]], [[1, 0.10, "2010-03-31", "x"]])
+    assert F.seam_ok("net_margin_ttm", [[0, 1.2, "2010-03-31", "fmp"]], [[1, 1.0, "2010-03-31", "x"]])
+    assert not F.seam_ok("net_margin_ttm", [[0, 20.0, "2010-03-31", "fmp"]], [[1, 10.0, "2010-03-31", "x"]])
+
+
+def test_u1_fraction_series_come_out_in_the_stores_percent_unit():
+    # 12-04: the SEC store holds growths / margins / returns in PERCENT; a fraction here was 100x too small
+    s = F.series(_doc())
+    for k in F.FRACTION_SERIES:
+        v = next((p[1] for p in s.get(k, []) if p[1] is not None), None)
+        if v is not None:
+            assert abs(v) > 1.0, k                                   # every fixture value is >= 1% as percent
+    assert _at(s["revenue_ttm"], "2009-06-01") == pytest.approx(sum(100 + 10 * i for i in range(5, 9)))  # levels unscaled
     assert F.seam_ok("equity", [[0, 5.0, "2010-03-31", "fmp"]], [[1, None, "2010-03-31", "gap"]])
 
 

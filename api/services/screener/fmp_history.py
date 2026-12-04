@@ -63,7 +63,10 @@ DATE_ONLY_HOUR_ET = 20            # a filing with no time of day is known after 
 QUARTER_GAP_DAYS = (75, 125)      # fundamentals_pit.quarters.QUARTER_DAYS: consecutive quarter ends
 YEAR_BACK_DAYS = (358, 372)       # metrics.prior_quarter_end / avg_level: the quarter one fiscal year back
 SEAM_MAX_OFF = 0.10               # FMP vs the store's first value for the same period: further off -> drop series
-FRACTION_FLOOR = 0.05             # a growth / margin / return is compared relative to max(|sec|, this)
+FRACTION_FLOOR = 5.0              # a growth / margin / return (in PERCENT) is compared relative to max(|sec|, this)
+#: The store holds growths, margins and returns in PERCENT (45.0 = 45%; measured 12-04: store/FMP = 100.0 on every
+#: fraction series over 369 tickers). The formulas below give fractions, so series() scales them by this.
+PERCENT = 100.0
 SEC_ERA_START = datetime.datetime(2012, 1, 1, tzinfo=ET)   # the old FMP-only stop (kept for callers passing a cutoff)
 METHOD = "fmp"
 GAP = "gap"
@@ -395,6 +398,8 @@ def series(doc: dict, want=None) -> dict:
         events = []
         for end, (_v, a_ts) in anchor.items():
             val = _value(prims, s, end)
+            if val is not None and s in FRACTION_SERIES:
+                val = (val[0] * PERCENT, val[1])                # the store's unit: percent
             if val is None:
                 events.append((a_ts, end, None))
             else:
