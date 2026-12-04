@@ -63,6 +63,16 @@ describe('a grid re-symbol abandons "Group only", as every other ticker change d
     expect(JSON.stringify(b.state.widgets[0].opts)).toBe(stored)          // nothing but the ticker was written
   })
 
+  it('a chart UNLINKED by the grid and re-committed on its OWN ticker is no ticker change: its Group only view stays', async () => {
+    // c1 and c2 share link group A (both SMH); the grid moves c1 to TSLA, so c2 is taken out of the group and committed on SMH
+    const linked = (id, x, settings) => ({ ...chartAt(id, x, 12, settings), color: 'A' })
+    const b = makeBoard([linked('c1', 0), linked('c2', 12, { comparisonSymbols: COMPS, compareHideBase: true })], { A: 'SMH' })
+    await run(b, [grid(['TSLA', 'SMH'])], ['board'])
+    expect(b.state.widgets.find(w => w.id === 'c2').color).toBe('N')                  // the grid did unlink and re-commit it
+    expect(view(b, 'c1').symbol).toBe('TSLA')
+    expect(view(b, 'c2')).toEqual({ symbol: 'SMH', hideBase: true, comps: ['SPY', 'QQQ'] })
+  })
+
   it('a chart in Group only that the grid does NOT re-symbol (already on its ticker) keeps the view', async () => {
     const b = makeBoard([chartAt('c1', 0, 12, { comparisonSymbols: COMPS, compareHideBase: true }), chartAt('c2', 12, 12)], { 'N:c1': 'SMH', 'N:c2': 'AMD' })
     await run(b, [grid(['SMH', 'TSLA'])], ['board'])
