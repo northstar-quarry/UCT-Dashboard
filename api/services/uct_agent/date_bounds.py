@@ -72,7 +72,8 @@ def _check_anchor(v: dict) -> Optional[str]:
         if not set(v) <= {"anchor", "depth", "point", "symbol"} or "depth" not in v:
             return ANCHOR_FORM
         d = v["depth"]
-        if not isinstance(d, int) or isinstance(d, bool) or not DEPTH_MIN <= d <= DEPTH_MAX:
+        # (a bool is an int of 0 or 1, below DEPTH_MIN: refused by the range, so no separate bool check)
+        if not isinstance(d, int) or not DEPTH_MIN <= d <= DEPTH_MAX:
             return f"a correction's depth is a whole percent from {DEPTH_MIN} to {DEPTH_MAX}"
         return None if v.get("point", "peak") in POINTS else "a correction's point is peak or low"
     if not set(v) <= {"anchor", "in", "symbol", "tie"} or "in" not in v:
