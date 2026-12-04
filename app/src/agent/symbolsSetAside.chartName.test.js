@@ -144,6 +144,8 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     ['chart THE, not the AMD one', ['THE'], 'THE'],
     ['chart ZQD and THE, not the AMD one', ['ZQD', 'THE'], 'THE'],
     ['chart ZQD and A but not a ZQF', ['ZQD', 'A'], 'A'],
+    ['chart zqd and or but not or zqf', ['ZQD', 'OR'], 'OR'],                            // first: nothing before it, so no separator
+    ['chart zqd and or but not zqf or', ['ZQD', 'OR'], 'OR'],                            // last: nothing after it, so no separator
     ['chart zqd and a but not a', ['ZQD', 'A'], 'A'],
     ['chart zqd and or, but not or', ['ZQD', 'OR'], 'OR'],
     ['chart my list except an', ['ZQD', 'AN'], 'AN'],
