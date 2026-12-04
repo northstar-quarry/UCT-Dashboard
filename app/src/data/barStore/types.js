@@ -220,11 +220,24 @@ export function bucketGridOf(serverGrid) {
   return null
 }
 
-/** Unix seconds of 00:00 UTC on 'YYYY-MM-DD' (the D/W/M `t`), or NaN. */
+const LABEL_CACHE_MAX = 40000
+
+/** Unix seconds of 00:00 UTC on 'YYYY-MM-DD' (the D/W/M `t`), or NaN.
+ *  ⭐ PERF (owner's board, 2026-12-04 profile): every local copy a chart loads re-normalizes its daily rows (`normT`), so
+ *  a timeframe press spent ~37% of its 140-190 ms after-paint block in this regex + split + Date.UTC (and normT's own regex), about 30 times
+ *  per press over the same few thousand dates. A date's unix second never changes, so each valid label is parsed once
+ *  and kept (bounded like `unixToDateLabel`'s cache: emptied, never trimmed). Invalid input is never kept. */
+const _unixOf = new Map()
 export function dateLabelToUnix(iso) {
-  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return NaN
+  if (typeof iso !== 'string') return NaN
+  let u = _unixOf.get(iso)
+  if (u !== undefined) return u
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return NaN
   const [y, m, d] = iso.split('-').map(Number)
-  return Date.UTC(y, m - 1, d) / 1000
+  u = Date.UTC(y, m - 1, d) / 1000
+  if (_unixOf.size >= LABEL_CACHE_MAX) _unixOf.clear()
+  _unixOf.set(iso, u)
+  return u
 }
 
 /** The D/W/M label of a store `t`.
@@ -232,7 +245,6 @@ export function dateLabelToUnix(iso) {
  *  daily bar for every new bars array): a store D/W/M `t` is 00:00 UTC of its date (a whole multiple of 86400), and its
  *  label never changes, so each is built once and kept (bounded: emptied, never trimmed, past `LABEL_CACHE_MAX`). Any
  *  other `t` is labelled as before; a `t` that cannot be labelled throws as before (nothing is kept for it). */
-const LABEL_CACHE_MAX = 40000
 const _labelOf = new Map()
 export function unixToDateLabel(t) {
   if (typeof t !== 'number' || t % 86400 !== 0) return new Date(t * 1000).toISOString().slice(0, 10)
