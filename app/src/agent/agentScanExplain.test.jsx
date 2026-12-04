@@ -123,6 +123,21 @@ describe('screener.explain: which screen', () => {
     } finally { noteConversation(null) }
   })
 
+  // AUDIT-2 J4 (licensing, F-16): the last screen is checked whole, before anything is read. A hidden rating only in `post`
+  // never reaches the server's refusal (this path sends criteria() only), so the browser's own refusal is the one that holds.
+  it.each([
+    ['in its filters', { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }, { key: 'adr_pct', op: 'gt', min: 5 }], post: [], sort: null }],
+    ['ONLY in its latest-session measures (post)', { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], post: [{ key: 'rs_rank', op: 'gte', min: 80 }], sort: null }],
+  ])('F-16: a last screen with a hidden rating %s is refused by the owner\'s sentence, nothing read', async (_where, spec) => {
+    noteConversation('ac_zq')
+    try {
+      restored = { value: { spec, name: null } }
+      const a = await explain({ symbol: 'ZQAB', screen: null })
+      expect(calls.filter(c => c[0] === '/api/agent/data')).toEqual([])
+      expect(a).toMatch(/^I didn't check it: UCT Agent can't screen on UCT's proprietary ratings and scores/)
+    } finally { noteConversation(null) }
+  })
+
   it('outside a member turn: refuses and reads nothing (the turn is the server budget key, never minted)', async () => {
     await loadSaved()
     const a = await getCapability('screener.explain').answer(null, { symbol: 'ZQAB', screen: '7' }, null, { surface: 'charts' })
@@ -219,6 +234,19 @@ describe('screener.explain: the member\'s answer (pure, from the computed facts 
     const ahead = cond({ key: 'chg_pct_1m', label: '1M %', unit: '%', op: 'gt_col', text: '1M % is above 1W %', other: 'chg_pct_1w', other_label: '1W %', other_value: 2, value: 6, result: 'pass', margin: 4 })
     const rows = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 4, failed: 0, conditions: [at, band, out, ahead] }), { name: NAME }).table.rows
     expect(rows.map(r => r.margin)).toEqual(['exactly at the line', '$10.00 inside the range', '$60.00 outside the range', 'ahead by 4 pts'])
+  })
+
+  it('AUDIT-2 J9: a value that is null but not flagged missing (e.g. an arithmetic condition) reads "no value", never "null"', () => {
+    const arith = cond({ kind: 'filter', key: 'arith', label: 'arith', unit: null, op: 'gt', text: 'A custom formula is above 1', min: 1, value: null, missing: false, result: 'fail', margin: null })
+    const a = explainAnswer(envOf({ verdict: 'out', passed: 0, failed: 1, conditions: [arith] }), { name: NAME })
+    expect(a.table.rows[0].value).toBe('no value')
+    expect(JSON.stringify(a)).not.toMatch(/\bnull\b|undefined/)
+  })
+
+  it('AUDIT-2 J13: a stale snapshot says so; a current one does not', () => {
+    const STALE = 'This snapshot is more than one session old.'
+    expect(explainAnswer(envOf({}, { stale: true }), { name: NAME }).text).toContain(STALE)
+    expect(explainAnswer(envOf({}, { stale: false }), { name: NAME }).text).not.toContain(STALE)
   })
 
   it('never says live or now', () => {
