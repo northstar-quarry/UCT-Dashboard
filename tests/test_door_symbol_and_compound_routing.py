@@ -25,7 +25,6 @@ No paid calls: every model call is a scripted stub. Test texts are paraphrased.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -167,24 +166,31 @@ def test_the_own_terms_are_derived_from_the_vocabulary_and_the_native_registry()
     assert dc.draws_a_selectable_average(ni.entry("builtin_uct_relative_strength"))   # the RS line's average
     assert not dc.draws_a_selectable_average(ni.entry("builtin_percent_from_ma"))   # a maType input, no line drawn
     assert not dc.draws_a_selectable_average(ni.entry("builtin_atr_bands"))         # an RMA inside, no line drawn
-    # every native definition that declares a moving-average type input is in MA_TYPE_INDICATORS, and nothing else
-    source = (ROOT / "app/src/components/chart/engine/nativeRegistry.js").read_text(encoding="utf-8")
-    starts = [(m.start(), m.group(1) or m.group(2))
-              for m in re.finditer(r"nativeDef\('([A-Za-z0-9]+)'|\n  id: '([A-Za-z0-9]+)'", source)]
-    declares = set()
-    for i, (at, ind) in enumerate(starts):
-        block = source[at:starts[i + 1][0] if i + 1 < len(starts) else len(source)]
-        if "key: 'maType'" in block or "'maType'" in block:
-            declares.add(ind)
+    # the moving-average TYPE inputs are READ from the native registry: these three built-ins declare one, no other does
     built_ins = {ni.built_in(e)["indicator"] for e in ni.built_ins()}
-    assert declares & built_ins == set(dc.MA_TYPE_INDICATORS), sorted(declares & built_ins)
+    assert dc.ma_type_indicators() & built_ins == {"envelope", "percentFromMa", "rsLine"}, sorted(dc.ma_type_indicators())
+    # and the source file names none of them by hand (`enumerationSites.test.js`: a Python module that lists four
+    # indicator ids is an enumeration site)
+    source = (ROOT / "api/services/definition_conversation.py").read_text(encoding="utf-8")
+    assert "frozenset({\"envelope\"" not in source and "MA_TYPE_INDICATORS" not in source
+
+
+def test_an_unreadable_registry_reads_no_moving_average_input_so_a_joined_average_builds(monkeypatch, tmp_path):
+    monkeypatch.setattr(dc, "NATIVE_REGISTRY_PATH", tmp_path / "missing.js")
+    dc.ma_type_indicators.cache_clear()
+    try:
+        assert dc.ma_type_indicators() == frozenset()
+        assert not dc.draws_a_selectable_average(ni.entry("builtin_uct_relative_strength"))
+    finally:
+        dc.ma_type_indicators.cache_clear()
 
 
 def test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting(monkeypatch):
     bbp = ni.entry("builtin_bull_bear_power")                 # no maType input in its native definition
     monkeypatch.setitem(dc.BUILT_IN_DRAWS, "builtin_bull_bear_power", ("moving_average",))
     assert not dc.draws_a_selectable_average(bbp)
-    monkeypatch.setattr(dc, "MA_TYPE_INDICATORS", dc.MA_TYPE_INDICATORS | {"bullBearPower"})
+    read = dc.ma_type_indicators()
+    monkeypatch.setattr(dc, "ma_type_indicators", lambda: read | {"bullBearPower"})
     assert dc.draws_a_selectable_average(bbp)
 
 

@@ -87,7 +87,7 @@
       "id": "CB-5",
       "mutant": "the native formula's internals are not read",
       "file": "api/services/definition_conversation.py",
-      "from": "    return frozenset(_term_names(words) | set(BUILT_IN_COMPUTES.get(entry_id, ())))\n",
+      "from": "    return frozenset(_term_names(words) | _term_names(BUILT_IN_COMPUTES.get(entry_id, \"\")))\n",
       "to": "    return frozenset(_term_names(words))\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_the_members_words_for_a_built_ins_own_maths",
       "expectRed": "test_CONTROL_the_members_words_for_a_built_ins_own_maths"
@@ -123,7 +123,7 @@
       "id": "CB-15",
       "mutant": "a drawn average counts without a maType input",
       "file": "api/services/definition_conversation.py",
-      "from": "    return bool(b) and b.get(\"indicator\") in MA_TYPE_INDICATORS and bool(drawn",
+      "from": "    return bool(b) and b.get(\"indicator\") in ma_type_indicators() and bool(drawn",
       "to": "    return bool(b) and bool(drawn",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting",
       "expectRed": "test_a_drawn_average_is_selectable_only_where_its_kind_is_a_setting"
@@ -166,10 +166,10 @@
     },
     {
       "id": "CB-11",
-      "mutant": "the moving-average-type registry drifts from the native definitions",
+      "mutant": "the moving-average type inputs are not read from the native registry",
       "file": "api/services/definition_conversation.py",
-      "from": "MA_TYPE_INDICATORS = frozenset({\"envelope\", \"percentFromMa\", \"rsLine\"})",
-      "to": "MA_TYPE_INDICATORS = frozenset({\"percentFromMa\", \"rsLine\"})",
+      "from": "        if \"'maType'\" in block:\n",
+      "to": "        if \"'maTypeX'\" in block:\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_own_terms_are_derived",
       "expectRed": "test_the_own_terms_are_derived"
     },

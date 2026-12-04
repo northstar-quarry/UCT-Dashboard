@@ -8917,19 +8917,21 @@ def customises_beyond_built_in(message: Any, entry: Any) -> bool:
 PART_TERM_SECTIONS = frozenset({"functions", GENERIC_SECTION})
 #: What each built-in COMPUTES that its own words (name, aliases, `what`) do not say, by entry id: the internals of its
 #: native formula (`nativeRegistry.js`). They keep `terms_beyond_built_in` quiet ("ATR Bands using the true range") and
-#: are never a line it draws. Term ids of the formula vocabulary, never member words.
-BUILT_IN_COMPUTES: Mapping[str, Tuple[str, ...]] = {
-    "builtin_atr_bands": ("atr", "true_range", "rma"),
-    "builtin_historical_volatility": ("stdev",),
-    "builtin_bollinger_percent_b": ("bbUpper", "sma", "stdev"),
-    "builtin_bull_bear_power": ("ema",),
-    "builtin_chaikin_oscillator": ("ema", "accumulation_distribution_line"),
-    "mansfield_relative_strength": ("sma",),
-    "builtin_uct_relative_strength": ("ema", "sma"),
-    "builtin_uct_rs_vs_21_ema": ("ema",),
-    "builtin_uct_rs_exit_warnings": ("ema",),
-    "rs_phases": ("ema", "sma"),
-    "session_vwap_bands": ("vwap", "stdev"),
+#: are never a line it draws. Written in the vocabulary's own words and read by the same planner as the request
+#: (`_term_names`), so each is held to a term id the vocabulary serves (ATR Bands: `atr`, `true_range`, `rma`), never
+#: a second spelling of one.
+BUILT_IN_COMPUTES: Mapping[str, str] = {
+    "builtin_atr_bands": "average true range, true range, smoothed moving average",
+    "builtin_historical_volatility": "standard deviation",
+    "builtin_bollinger_percent_b": "bollinger bands, simple moving average, standard deviation",
+    "builtin_bull_bear_power": "exponential moving average",
+    "builtin_chaikin_oscillator": "exponential moving average, accumulation distribution",
+    "mansfield_relative_strength": "simple moving average",
+    "builtin_uct_relative_strength": "exponential moving average, simple moving average",
+    "builtin_uct_rs_vs_21_ema": "exponential moving average",
+    "builtin_uct_rs_exit_warnings": "exponential moving average",
+    "rs_phases": "exponential moving average, simple moving average",
+    "session_vwap_bands": "volume weighted average price, standard deviation",
 }
 #: The lines each built-in DRAWS, by entry id, as term ids: the MA Envelope's basis and the UCT RS line's own moving
 #: average. % From MA reads an average and draws none of it, so it has no row.
@@ -8937,9 +8939,30 @@ BUILT_IN_DRAWS: Mapping[str, Tuple[str, ...]] = {
     "builtin_ma_envelope": ("moving_average",),
     "builtin_uct_relative_strength": ("moving_average",),
 }
-#: The native indicators whose definition declares a moving-average TYPE input (`maType`): every kind is a setting of
-#: theirs. Held equal to the native registry by `tests/test_door_symbol_and_compound_routing.py`.
-MA_TYPE_INDICATORS = frozenset({"envelope", "percentFromMa", "rsLine"})
+#: The native registry, read for which definitions declare a moving-average TYPE input (`ma_type_indicators`).
+NATIVE_REGISTRY_PATH = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
+                        / "nativeRegistry.js")
+_NATIVE_DEF_START = re.compile(r"nativeDef\('([A-Za-z0-9]+)'|\n  id: '([A-Za-z0-9]+)'")
+
+
+@functools.lru_cache(maxsize=1)
+def ma_type_indicators() -> frozenset:
+    """The native definition ids whose definition declares a moving-average TYPE input (`maType`): every kind is a
+    setting of theirs. READ FROM THE REGISTRY, never listed here: each definition's block, from its `nativeDef('<id>'` or
+    `id: '<id>'` to the next one, is asked whether it declares `maType`. ⛔ Unreadable: empty, so no average counts as a
+    line a built-in draws and a joined average is the member's own build (the build, never the bare built-in)."""
+    try:
+        source = NATIVE_REGISTRY_PATH.read_text(encoding="utf-8")
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the native registry could not be read for its moving-average inputs")
+        return frozenset()
+    starts = [(m.start(), m.group(1) or m.group(2)) for m in _NATIVE_DEF_START.finditer(source)]
+    out = set()
+    for i, (at, ind) in enumerate(starts):
+        block = source[at:starts[i + 1][0] if i + 1 < len(starts) else len(source)]
+        if "'maType'" in block:
+            out.add(ind)
+    return frozenset(out)
 
 
 @functools.lru_cache(maxsize=1)
@@ -8970,7 +8993,7 @@ def _own_terms_of(entry_id: str) -> frozenset:
     words = " . ".join(str(x) for x in (e.get("name"), *(e.get("aliases") or ()), b.get("name"), b.get("what"),
                                         setting.get("label")) if x)
     # (its own name and aliases are read as its own named term: the built-in is always among its own terms)
-    return frozenset(_term_names(words) | set(BUILT_IN_COMPUTES.get(entry_id, ())))
+    return frozenset(_term_names(words) | _term_names(BUILT_IN_COMPUTES.get(entry_id, "")))
 
 
 def built_in_own_terms(entry: Any) -> frozenset:
@@ -8986,7 +9009,7 @@ def draws_a_selectable_average(entry: Any) -> bool:
     it draws: the MA Envelope's basis, the UCT RS line's average)?"""
     b = named_indicators.built_in(entry) if isinstance(entry, Mapping) else None
     drawn = set(BUILT_IN_DRAWS.get(entry.get("id"), ())) if isinstance(entry, Mapping) else set()
-    return bool(b) and b.get("indicator") in MA_TYPE_INDICATORS and bool(drawn & moving_average_kinds())
+    return bool(b) and b.get("indicator") in ma_type_indicators() and bool(drawn & moving_average_kinds())
 
 
 def part_is_own(words: Any, entry: Any) -> bool:
