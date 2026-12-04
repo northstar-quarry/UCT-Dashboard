@@ -82,7 +82,7 @@ describe('LabModule', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("News isn't")
     const idea = await screen.findByTestId('lab-idea-hod')
     expect(idea).toHaveTextContent('130')
-    expect(idea).toHaveTextContent('+30 in the last 30 min')
+    expect(idea).toHaveTextContent('+30')
     fireEvent.click(idea)
     expect(await screen.findByTestId('lab-answer')).toBeInTheDocument()
   })
@@ -91,7 +91,7 @@ describe('LabModule', () => {
     const { onChart } = mount({ metrics: [{ id: '0123456789ab', key: KEY, name: 'HOD', measure: 'count', readback: 'r' }] })
     const row = await screen.findByRole('button', { name: 'HOD: chart it' })
     await waitFor(() => expect(row).toHaveTextContent('14'))
-    expect(row).not.toHaveTextContent('in the last 30 min')       // the line is not 30 minutes long yet
+    expect(row).not.toHaveAttribute('title')       // no 30-minute change yet: the line is shorter than that
     fireEvent.click(row)
     expect(onChart).toHaveBeenCalledWith(KEY)
   })

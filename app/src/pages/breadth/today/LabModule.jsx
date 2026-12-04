@@ -75,22 +75,18 @@ function Spark({ points, height = 20, tone, label }) {
   )
 }
 
-/** One mini chart: name, value now, the last 30 minutes, the line from 9:30. */
+/** One list row (owner 2026-12-04: rows, not cards): name · the line from 9:30 · value now · last 30 min. */
 function Tile({ name, measure, points, value, idea, onClick, label, testid }) {
   const d = change30(points)
   const now = value ?? (points?.length ? points[points.length - 1][1] : null)
   return (
     <li>
-      <button type="button" className={styles.tile} data-idea={idea || undefined} onClick={onClick} aria-label={label}
-              data-testid={testid}>
-        <span className={styles.tileTop}>
-          <span className={styles.tileName}>{name}</span>
-          <b className={styles.tileValue}>{fmtValue(now, measure)}</b>
-        </span>
-        <span className={styles.tileChange} data-tone={toneOf(d)}>
-          {d != null ? `${fmtChange(d, measure)} in the last 30 min` : idea ? 'Preview' : ' '}
-        </span>
-        <Spark points={points} height={34} tone={toneOf(d)} />
+      <button type="button" className={styles.row} data-idea={idea || undefined} onClick={onClick} aria-label={label}
+              data-testid={testid} title={d != null ? `${fmtChange(d, measure)} in the last 30 min` : undefined}>
+        <span className={styles.rowName}>{name}</span>
+        <Spark points={points} height={18} tone={toneOf(d)} />
+        <b className={styles.rowValue}>{fmtValue(now, measure)}</b>
+        <span className={styles.rowChange} data-tone={toneOf(d)}>{d != null ? fmtChange(d, measure) : ''}</span>
       </button>
     </li>
   )
@@ -269,9 +265,9 @@ export default function LabModule({ head, open, onChart, canAddChart = true, dat
             <section className={styles.section} aria-label="Your metrics">
               <div className={styles.sectionHead}>
                 <span>Your metrics</span>
-                <button type="button" className={styles.link} onClick={() => setBuilding(true)}>+ New</button>
+                <span className={styles.colHead} aria-hidden="true">Last 30 min</span>
               </div>
-              <ul className={styles.tiles}>
+              <ul className={styles.rows}>
                 {metrics.map(m => {
                   const pts = byKey[m.key]?.path?.[m.key] ?? []
                   return (
@@ -287,8 +283,9 @@ export default function LabModule({ head, open, onChart, canAddChart = true, dat
             <section className={styles.section} aria-label="Ideas">
               <div className={styles.sectionHead}>
                 <span>{metrics.length ? 'More ideas, live now' : 'Start from one, live now'}</span>
+                {!metrics.length && <span className={styles.colHead} aria-hidden="true">Last 30 min</span>}
               </div>
-              <ul className={styles.tiles}>
+              <ul className={styles.rows}>
                 {ideas.map(s => (
                   <Tile key={s.id} name={s.name} measure={s.measure} points={s.points} value={s.value} idea
                         onClick={() => preview(s)} label={`${s.name}: preview`} testid={`lab-idea-${s.id}`} />

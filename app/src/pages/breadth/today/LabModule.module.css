@@ -56,20 +56,22 @@
 .root { display: flex; flex-direction: column; height: 100%; }
 .section { display: flex; flex-direction: column; gap: 8px; }
 .sectionHead { display: flex; align-items: center; justify-content: space-between; font: 500 11.5px/1.2 var(--font-sans); color: var(--ink-faint); }
-/* mini charts, two across (UCT Signature: quiet surfaces, hover lifts) */
-.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.tile {
-  box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 8px;
-  border: 0; border-radius: 10px; background: var(--br-soft); cursor: pointer; text-align: left;
-  font-family: var(--font-sans); color: var(--text);
+/* rows, not cards (owner 2026-12-04): name · line · value · last 30 min, hairlines between, like Today's moves */
+.colHead { font: 500 11px/1.2 var(--font-sans); color: var(--ink-faint); }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rows > li + li { border-top: 1px solid var(--br-row, var(--br-line)); }
+.row {
+  box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 88px 58px 52px;
+  align-items: center; gap: 12px; height: 36px; padding: 0 6px; margin: 0; border: 0; border-radius: 6px;
+  background: none; cursor: pointer; text-align: left; font: 500 12.5px/1 var(--font-sans); color: var(--text);
 }
-.tile:hover { background: var(--br-soft-hi); }
-.tile[data-idea] { background: var(--br-hover); }
-.tile[data-idea]:hover { background: var(--br-soft); }
-.tile:focus-visible, .close:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
-.tileTop { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.tileName { flex: 1 1 auto; min-width: 0; font: 600 12.5px/1.3 var(--font-sans); color: var(--text-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tileValue { flex: none; font: 700 15px/1 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
-.tileChange { min-height: 15px; font: 400 11.5px/1.3 var(--font-sans); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.tileChange[data-tone='gain'] { color: var(--br-up); }
-.tileChange[data-tone='loss'] { color: var(--br-down); }
+.row:hover { background: var(--br-hover); }
+.row[data-idea] { color: var(--text-muted); }
+.row[data-idea]:hover { color: var(--text); }
+.row:focus-visible, .close:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.rowName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowValue { text-align: right; font-weight: 650; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.row[data-idea] .rowValue { color: var(--text); }
+.rowChange { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.rowChange[data-tone='gain'] { color: var(--br-up); }
+.rowChange[data-tone='loss'] { color: var(--br-down); }
