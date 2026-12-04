@@ -397,6 +397,109 @@ def test_every_multi_dataset_guide_example_validates(fworld):
         assert why is None, (what, why)
 
 
+# ── stats.split is KNOWN AT THE EVENT SESSION (AUDIT-2 NO-GO, 2026-12-04): never a look-ahead ─────────────────
+# A split groups each event by a condition "as it stood on its own session" (present.ALIGN_SPLIT). A column measured
+# AFTER the event (forward / event_study outcomes, their exit and status, a next-close entry, and anything a metric or
+# rank derives from one) is refused, by the measure each operator declares on its column, never by a name list.
+
+#: AUDIT-2's probe: SPY fell 2% while net new highs were positive -> SPY 20 sessions later -> split by that outcome
+NH = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "net_new_high_low"}
+PROBE = {"v": 1, "nodes": [
+    {"id": "n1", "op": "find", "in": {"x": SPY_DAY, "b": NH},
+     "args": {"cond": {"all": [{"s": "x", "op": "lte", "v": -2}, {"s": "b", "op": "gt", "v": 0}]}, "episodes": "all"}},
+    {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"},
+     "args": {"horizons": [{"sessions": 20}], "kind": "return", "entry": "event_close"}},
+    {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s", "split": {"s": "close.20s", "op": "gt", "v": 0}}}],
+    "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}
+
+
+def test_a_split_over_the_forward_outcome_is_refused_never_a_look_ahead(fworld):
+    _norm, res = _run(PROBE)
+    assert _rec(res, "n2")["status"] == "ok"
+    rec = _rec(res, "n3")
+    assert rec["status"] != "ok" and rec.get("code") == "split_after_event", rec
+    assert "after the event" in rec.get("detail", "") and "close.20s" not in rec.get("detail", "")
+    assert "n3" not in res["tables"]
+
+
+def _with(cols_extra: dict, key: str = "fwd") -> Table:
+    t = _outcomes()
+    t.columns.append({"key": key, "type": "percent", "unit": "percent", "source": ("massive", "bars"), **cols_extra})
+    for r, v in zip(t.rows, (1.0, -1.0, 2.0, -2.0, 1.0, 0.5)):
+        r[key] = v
+    return t
+
+
+def _split_on(t: Table, key: str = "fwd"):
+    return O.OPS["stats"].run({"t": t}, {"of": "ret", "split": {"s": key, "op": "gt", "v": 0}}, {})
+
+
+@pytest.mark.parametrize("decl", [
+    {"measure": "return", "of": "close", "horizon": "20 sessions", "direction": "after"},    # forward / event_study ret
+    {"role": "exit", "horizon": "20 sessions"},                                              # event_study exit date
+    {"role": "status", "horizon": "20 sessions"},                                            # event_study outcome
+])
+def test_a_split_over_any_column_measured_after_the_event_is_refused(decl):
+    with pytest.raises(O.OpRefused) as e:
+        _split_on(_with(decl))
+    assert e.value.code == "split_after_event"
+    with pytest.raises(O.OpRefused):          # nested in a compound condition too
+        O.OPS["stats"].run({"t": _with(decl)}, {"of": "ret", "split": {"any": [{"s": "regime", "op": "gt", "v": 0},
+                                                                                {"not": {"s": "fwd", "op": "gt", "v": 0}}]}}, {})
+
+
+def test_a_split_over_a_column_derived_from_an_outcome_is_refused():
+    after = {"measure": "return", "of": "close", "horizon": "20 sessions", "direction": "after"}
+    m = O.OPS["metric"].run({"t": _with(after)}, {"expr": "fwd * 2", "name": "dbl"}, {}).table
+    with pytest.raises(O.OpRefused) as e:
+        _split_on(m, "dbl")
+    assert e.value.code == "split_after_event"
+    r = O.OPS["rank"].run({"t": _with(after)}, {"by": "fwd"}, {}).table
+    with pytest.raises(O.OpRefused):
+        _split_on(r, "rank")
+    b = Table(type="table", columns=[{"key": "date", "type": "date"}, _with(after).column("fwd")], rows=[{"date": "2020-01-02", "fwd": 1.0}])
+    j = O.OPS["join"].run({"a": _outcomes(), "b": b}, {"on": "date"}, {}).table
+    with pytest.raises(O.OpRefused):
+        _split_on(j)
+    # a metric over a column known at the event (the regime) still splits
+    ok = O.OPS["metric"].run({"t": _outcomes()}, {"expr": "regime * 2", "name": "dbl"}, {}).table
+    assert {r["group"] for r in _split_on(ok, "dbl").table.rows} >= {"condition met", "condition not met"}
+
+
+def test_a_split_over_a_column_known_at_the_event_still_works():
+    before = {"measure": "return", "of": "close", "horizon": "20 sessions", "direction": "before"}   # backward
+    res = _split_on(_with(before))
+    assert {r["group"] for r in res.table.rows} == {"all", "condition met", "condition not met"}
+
+
+def test_a_next_close_entry_is_after_the_event_but_an_event_close_entry_is_not(fworld):
+    for entry, refused in (("event_close", False), ("next_close", True)):
+        plan = {"v": 1, "nodes": [PROBE["nodes"][0],
+                                  {"id": "n2", "op": "event_study", "in": {"s": SPY_CLOSE, "at": "$n1"},
+                                   "args": {"horizons": [{"sessions": 20}], "entry": entry}},
+                                  {"id": "n3", "op": "stats", "in": {"t": "$n2"},
+                                   "args": {"of": "ret.20s", "split": {"s": "entry_close", "op": "gt", "v": 0}}}],
+                "show": {"tables": ["$n3"], "summary": "stats.v1"}}
+        _norm, res = _run(plan)
+        assert _rec(res, "n2")["status"] == "ok", _rec(res, "n2")
+        rec = _rec(res, "n3")
+        assert (rec.get("code") == "split_after_event") is refused, (entry, rec)
+        if not refused:
+            assert rec["status"] == "ok", rec
+
+
+def test_the_guide_split_example_runs_and_states_the_split_alignment(fworld):
+    import copy
+    plan = copy.deepcopy(_regime_plan())
+    plan["nodes"][0]["args"]["cond"]["v"] = 70          # the guide's plan, its threshold inside the invented breadth range
+    norm, res = _run(plan)
+    assert all(n["status"] == "ok" for n in res["nodes"]), [(n["id"], n.get("code"), n.get("detail")) for n in res["nodes"]]
+    split_step = next(n["id"] for n in plan["nodes"] if "split" in (n.get("args") or {}))
+    assert {"condition met", "condition not met"} <= {r["group"] for r in res["tables"][split_step].rows}
+    rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
+    assert present.ALIGN_SPLIT in rs["alignment"]
+
+
 def test_stats_split_lineage_carries_the_split_columns_source():
     t = _outcomes()
     none_src = ("fixture", "unauthorized")
