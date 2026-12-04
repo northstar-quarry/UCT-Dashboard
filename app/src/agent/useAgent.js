@@ -1423,7 +1423,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           return
         }
         if (r.empty) {
-          const text = `${r.lines.join(' · ')}, so I didn't create or change anything.`
+          // SC-6: emptied only because every row the cut could take was set aside → #3802's own sentence for it
+          const text = r.skipped?.length ? setAsideNoneLeft(r.skipped) : `${r.lines.join(' · ')}, so I didn't create or change anything.`
           push({ role: 'outcome', text })
           record({ member, outcome: text, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
           return
@@ -1693,6 +1694,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // SC-6: a standing source's set-aside symbols skipped before the cut are said on the card, as at Apply
         else if (pv.skipped?.length) {
           const kept = writtenSymbols(pv.ops).length
+          // every row the cut could take was set aside (and the preview read every source): no card, #3802's sentence
+          if (!kept && pv.complete) {
+            push({ role: 'outcome', text: setAsideNoneLeft(pv.skipped) })
+            record({ member, outcome: SET_ASIDE_NOTHING_LEFT, outcomeData: { kind: 'noop', actions }, telemetry: { path, disposition: 'apply', voice } })
+            return
+          }
           push({ role: 'agent', text: pv.short ? setAsideLeaves(pv.skipped, kept, kept + pv.skipped.length) : setAsideTookNext(pv.skipped) })
         }
       }

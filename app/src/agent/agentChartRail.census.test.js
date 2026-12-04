@@ -48,6 +48,8 @@ function fixture() {
 const STRINGS = ['c1', 'c2', 'wl', 'AAPL', 'main', '1', 'Swing', 'Tech', 'Semis', 'grid', 'D', 'g0', '12', 'ovl:0', '#ff0000', '2026-01-02', '3M', 'W', 'in', 'companyOpen']
 const ARRAYS = [['AAPL'], ['AAPL', 'MSFT'], ['SPY', 'NVDA', 'AAPL', 'MSFT'], ['c1'], ['c1', 'c2']]
 function candidates(prop) {
+  // SC-6: a property that takes one of several shapes (chartGrid.set's symbols: tickers OR {from, top}) is sampled in every shape
+  if (Array.isArray(prop?.anyOf)) return [...new Set(prop.anyOf.flatMap(candidates))]
   const types = [].concat(prop?.type || [])
   const out = []
   if (Array.isArray(prop?.enum)) out.push(...prop.enum)
