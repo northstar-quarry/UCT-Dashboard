@@ -620,10 +620,14 @@ describe('routing words', () => {
     expect(texts('fials to delivr for ZQAA')).toEqual(['fails to deliver for ZQAA'])
     expect(texts('show the fail to deliver data for ZQAA')).toContain('show the fails to deliver data for ZQAA')
     expect(texts('NVDA fails to deliver')).toEqual([])                     // a scoped word as typed is known, never "corrected"
-    for (const q of ['failures to deliver for ZQAA', 'FTD for ZQAA', 'fails to deliver for ZQAA', 'fails-to-deliver for ZQAA']) {
+    for (const q of ['failures to deliver for ZQAA', 'fails to deliver for ZQAA', 'fails-to-deliver for ZQAA', 'fail to deliver for ZQAA']) {
       expect(wordKeys(q), q).toEqual(['ftd'])
       expect(selectGroups(q, { correct: (t) => texts(t) }).selected, q).toContain(ROUTE_GROUP)
     }
+    // the abbreviation is untouched by the lexicon (a word in CAPITALS is a ticker to it), so the scope cannot change how it
+    // routes; no route word names "ftd" (it is also a follow-through day): that was so before the scope too
+    expect(correctTypos('FTD for ZQAA', lex)).toBeNull()
+    expect(wordKeys('FTD for ZQAA')).toEqual([])
   })
 
   it('a scoped word is a correction only inside its phrase, and only while its capability is registered', async () => {
