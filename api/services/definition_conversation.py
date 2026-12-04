@@ -4465,7 +4465,11 @@ _EVENT_ASK = re.compile(
     r"|\bflips\b|\bflip(?:s|ped|ping)?\s+(?:to|from|over|bullish|bearish|positive|negative|up|down|long|short)\b"
     r"|\bcross(?:es|ed|ing)?\b|\bcross(?:over|under)s?\b"
     # ⭐⭐ (2026-12-03, frontier F069) the second step of an event in two steps: "above 27 then back below 26.5"
-    r"|\bthen\s+(?:back\s+)?(?:below|above|under|over)\b"
+    # ⭐⭐ (review of #3848) "back", or a step the OPPOSITE way from a level earlier in the clause: two levels the same
+    # way ("a dot below 30, then below 20 a bigger dot") are tiers of a state
+    r"|\bthen\s+back\s+(?:below|above|under|over)\b"
+    r"|\b(?:above|over)\b[^.;!?\n]{0,40}?\bthen\s+(?:below|under)\b"
+    r"|\b(?:below|under)\b[^.;!?\n]{0,40}?\bthen\s+(?:above|over)\b"
     r"|\b(?:falls?|drops?|dips?|slips?|rises?|climbs?|moves?|comes?|goes?|gets?)\s+back\s+(?:below|above|under|over)\b",
     re.I)
 #: Words in the SAME clause that ask for every bar the condition holds (`_EVERY_BAR_ASK` and its kin).
@@ -4534,7 +4538,8 @@ def _event_said(clause: str) -> List[str]:
 def _event_clause_rows(message: Any) -> List[Tuple[str, List[str]]]:
     text = _EVENT_SELF_WATCHED.sub(" ", message) if isinstance(message, str) else ""
     out = []
-    for clause in re.split(r"[.;!?\n]+|,\s*(?:\b(?:and|but|then)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
+    # (review of #3848) ", then" no longer ends a clause: "above 27, then below 26.5" is one event in two steps
+    for clause in re.split(r"[.;!?\n]+|,(?!\s*then\b)\s*(?:\b(?:and|but)\b\s*)?|\s+\b(?:and|but)\b\s+", text):
         if _EVENT_EVERY_BAR.search(clause):
             continue
         stems = _event_said(clause)
@@ -6921,8 +6926,9 @@ def check_picture_numbers(envelope: Mapping[str, Any], message: Any) -> None:
 
 
 #: ⭐⭐ (2026-12-03, frontier F115) what a weekly or monthly chart's fact says of a length in days: settled, never asked
-_DAYS_ON_A_HIGHER_CHART = ("a length in days is days, never a question: build the same span in these bars (N days / "
-                           "{per}, see day_lengths_above_a_day), named in {unit}s, with the equivalence in assumptions")
+_DAYS_ON_A_HIGHER_CHART = ("a length in days is never a question (see day_lengths_above_a_day): a window is about the "
+                           "same span in these bars (about N days / {per}), named in {unit}s; an indicator's period "
+                           "keeps its number on these bars, with the daily chart offered")
 
 
 def chart_turn_notes(chart: Any) -> Dict[str, Any]:

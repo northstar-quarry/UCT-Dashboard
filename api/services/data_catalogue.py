@@ -43,10 +43,11 @@ MEANS_MAX = 80
 #: this says that a window the member names, and the read does not, is built from the bars.
 WINDOW_RULE = ("A READ MEASURES ITS OWN WINDOW: each series here is what its words say over the window its words give "
                "(\"past years\" is every past year UCT holds). When the member names a window the read does not measure "
-               "(\"in at least 7 of the last 10 years\", \"over the last 3 years\", \"since 2020\"), build it from the "
-               "bars over the member's window (a calendar month's record over the last 10 years is that month in each "
-               "of those 10 years, from monthly closes), never stand the read in for it, and say the window in "
-               "`assumptions`.")
+               "(\"in at least 7 of the last 10 years\", \"over the last 3 years\", \"since 2020\"), never stand the read "
+               "in for it: a price record is built from the bars over the member's window (a calendar month's record "
+               "over the last 10 years is that month in each of those 10 years, from monthly closes); a financial or "
+               "earnings figure over the member's periods reads its earlier-period variants (-QB1 to -QB8 the quarters "
+               "before the latest, -YB1 to -YB3 the years before it). Say the window in `assumptions`.")
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
 
