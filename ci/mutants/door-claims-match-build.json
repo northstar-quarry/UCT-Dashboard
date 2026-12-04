@@ -15,7 +15,7 @@
       "id": "CM-2",
       "mutant": "the JavaScript lane never reads the build rules",
       "file": "api/services/script_js_conversation.py",
-      "from": "            + \"\\n\\n\" + door_build_rules.text())                 # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
+      "from": "            + \"\\n\\n\" + door_build_rules.text(\"js\"))             # \u2b50\u2b50 (2026-12-04) the build rules every lane reads\n",
       "to": "            )\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_every_lane_reads_every_build_rule\"",
       "expectRed": "test_THE_RULES_every_lane_reads_every_build_rule"
@@ -33,10 +33,19 @@
       "id": "CM-4",
       "mutant": "the formula lane is told its up-day ruling twice",
       "file": "api/services/door_build_rules.py",
-      "from": "OWN_IN = {\"formula\": (UP_DOWN_DAY_RULE,)}\n",
-      "to": "OWN_IN = {}\n",
-      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_the_formula_lane_keeps_its_own_up_day\"",
-      "expectRed": "test_THE_RULES_the_formula_lane_keeps_its_own_up_day"
+      "from": "OWN_IN = {\"formula\": (up_day_rule(),), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "to": "OWN_IN = {\"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_the_up_day_ruling\"",
+      "expectRed": "test_THE_RULES_the_up_day_ruling"
+    },
+    {
+      "id": "CM-22",
+      "mutant": "the JavaScript lane reads the anchor and the placement twice",
+      "file": "api/services/door_build_rules.py",
+      "from": "OWN_IN = {\"formula\": (up_day_rule(),), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "to": "OWN_IN = {\"formula\": (up_day_rule(),)}\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_AGREES_the_javascript_lane\"",
+      "expectRed": "test_AGREES_the_javascript_lane"
     },
     {
       "id": "CM-5",
@@ -121,21 +130,30 @@
     },
     {
       "id": "CM-14",
-      "mutant": "the read-back is added to a program that draws nothing",
+      "mutant": "the read-back is added when the read only filters (no drawing depends on it)",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n        return reply\n",
-      "to": "",
+      "from": "        if direct.search(args) or any(re.search(r\"(?<![\\w$.])\" + re.escape(n) + r\"(?![\\w$])\", args_code) for n in names):\n",
+      "to": "        if True:\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
       "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
     },
     {
       "id": "CM-15",
-      "mutant": "a drawing in a comment counts as a drawing",
+      "mutant": "the read's name inside a string counts as a read",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):\n",
-      "to": "    if not _DRAWING_CALL_RX.search(source):\n",
-      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_a_drawing_only_in_a_comment\"",
-      "expectRed": "test_CONTROL_T164_a_drawing_only_in_a_comment"
+      "from": "r\"(?![\\w$])\", args_code) for n in names):\n",
+      "to": "r\"(?![\\w$])\", args) for n in names):\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_CONTROL_T164_no_next_schedule_read_or_no_drawing\"",
+      "expectRed": "test_CONTROL_T164_no_next_schedule_read_or_no_drawing"
+    },
+    {
+      "id": "CM-23",
+      "mutant": "a name assigned from the read is not followed",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                names.add(m.group(1))\n                changed = True\n",
+      "to": "                pass\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_READ_BACK_T164\"",
+      "expectRed": "test_THE_READ_BACK_T164"
     },
     {
       "id": "CM-16",
@@ -150,8 +168,8 @@
       "id": "CM-17",
       "mutant": "the read-back is said again on a reply that already carries it",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if not future_schedule_reads(source) or FUTURE_DATE_NOTE in (reply or \"\"):\n",
-      "to": "    if not future_schedule_reads(source):\n",
+      "from": "    if FUTURE_DATE_NOTE in (reply or \"\") or not drawing_reads_next_schedule(source):\n",
+      "to": "    if not drawing_reads_next_schedule(source):\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_READ_BACK_T164\"",
       "expectRed": "test_THE_READ_BACK_T164"
     },

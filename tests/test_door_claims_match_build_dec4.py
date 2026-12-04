@@ -62,7 +62,7 @@ def op(name, *args):
 
 LANES = {
     "formula": lambda: dc.system_prompt(),
-    "javascript": lambda: sjs.system_blocks()[0]["text"],
+    "js": lambda: sjs.system_blocks()[0]["text"],
     "pine": lambda: pine_lane.system_blocks()[0]["text"],
 }
 
@@ -76,9 +76,58 @@ def test_THE_RULES_every_lane_reads_every_build_rule(lane, rule):
     assert rule in LANES[lane]()
 
 
-def test_THE_RULES_the_formula_lane_keeps_its_own_up_day_ruling_once():
-    text = dc.system_prompt()
-    assert text.count("AN UP DAY is a close above the PREVIOUS close") == 1 and rules.UP_DOWN_DAY_RULE not in text
+def test_THE_RULES_the_up_day_ruling_is_one_text_every_lane_reads():
+    # (review of #3870, B3) the owner's wording, once per lane, the formula lane's in its own spelling
+    formula = dc.system_prompt()
+    assert formula.count("AN UP DAY is a close above the PREVIOUS close") == 1
+    assert rules.up_day_rule(" (close > offset 1 of close)") in formula
+    for lane in ("js", "pine"):
+        text = LANES[lane]()
+        assert text.count("AN UP DAY is a close above the PREVIOUS close") == 1 and rules.up_day_rule() in text
+    # never a looser reading than the owner's: a colour alone says nothing about which
+    assert 'candle, an up or down bar, or "above its open"' in rules.UP_DAY_RULE
+    assert "A colour alone" in rules.UP_DAY_RULE and "green or red" not in rules.text()
+
+
+# ── review of #3870: each new rule against the rule it sits beside in the same lane ──
+
+def test_AGREES_B1_a_regression_channel_keeps_the_owner_ruling_and_is_told_nothing_else():
+    formula = dc.system_prompt()
+    assert dc.VWAP_BANDS_RULE in formula and "a formula here cannot hold them" in dc.VWAP_BANDS_RULE
+    assert rules.STANDARD_ERROR_RULE in formula
+    # the standard error rule is for an explicit ask, never a channel: no build rule speaks of a regression channel
+    assert all("channel" not in r.lower() for r in rules.RULES)
+    assert 'ASKED BY NAME ("standard error", "standard error bands")' in rules.STANDARD_ERROR_RULE
+
+
+def test_AGREES_B1_the_standard_error_reads_no_running_total():
+    # cum(1) would make the build window-dependent (no alert, share or listing) and draw the running-total note
+    assert "cum(" not in rules.STANDARD_ERROR_RULE
+
+
+def test_AGREES_B2_the_clamp_is_the_parabolic_sars_alone():
+    for word in ("chandelier", "atr", "trailing stop"):
+        assert word not in rules.PARABOLIC_SAR_RULE.lower(), word
+    assert "ranges of the two bars BEFORE it" in rules.PARABOLIC_SAR_RULE
+
+
+def test_AGREES_B5_an_added_condition_stays_add_clause_and_only_an_alert_is_its_own_output():
+    formula = dc.system_prompt()
+    assert "Another condition -> add_clause" in formula and rules.LATER_ALERT_RULE in formula
+    assert "add_clause on it" in rules.LATER_ALERT_RULE and "ALERT" in rules.LATER_ALERT_RULE
+    assert "NEVER FOLDS" not in rules.text()
+    assert "add_clause on it" in dc.KEEP_COLOURING_RULE and "An ALERT" in dc.KEEP_COLOURING_RULE
+
+
+def test_AGREES_the_returns_rule_leaves_a_distance_and_the_correlation_of_closes_alone():
+    assert "A DISTANCE is not a return" in rules.RETURNS_RULE
+    assert "unless the member asks for the correlation of returns" in dc.system_prompt()
+
+
+def test_AGREES_the_javascript_lane_reads_the_anchor_and_the_placement_once():
+    text = LANES["js"]()
+    assert rules.ANCHORED_SUM_RULE not in text and rules.PLACEMENT_RULE not in text
+    assert "15. AN ANCHOR CONFIRMED LATER" in text and "16. AN EVENT KNOWN THE SESSION AFTER" in text
 
 
 @pytest.mark.parametrize("words", [
@@ -87,27 +136,28 @@ def test_THE_RULES_the_formula_lane_keeps_its_own_up_day_ruling_once():
     "Never start the sums at the confirmation",                  # 2
     "every statistic is computed on that return series",         # 3
     "Never each bar's close minus ITS OWN regression endpoint",  # 4
-    "this bar's own high and low are never in that limit",       # 8
-    "close < close[1]",                                          # 9
-    "never narrow it to carry the new alert",                    # 7 (the later turn)
+    "this bar's own high and low are never in that clamp",       # 8
+    "a down day a close below it",                               # 9
+    "leave every output that colours, marks or shades as it was",  # 7 (the later alert)
 ])
 def test_THE_RULES_say_the_finding(words):
     assert words in rules.text()
 
 
-# ── 4. a regression channel's scatter is around the CURRENT fit (F012) ────────
+# ── 4. a standard error is around the CURRENT fit (F012) ─────────────────────
 
 def _standard_error_tree(n):
-    """The formula REGRESSION_SCATTER_RULE gives, as a tree."""
-    r = call("correlation", S("close"), call("cum", N(1)), N(n))
-    return op("*", call("stdev", S("close"), N(n)),
-              call("sqrt", op("/", op("*", op("-", N(1), call("pow", r, N(2))), N(n)), N(n - 2))))
+    """The formula STANDARD_ERROR_RULE gives, as a tree."""
+    slope = op("-", call("linreg", S("close"), N(n), N(0)), call("linreg", S("close"), N(n), N(1)))
+    var = op("-", call("pow", call("stdev", S("close"), N(n)), N(2)),
+             op("/", op("*", call("pow", slope, N(2)), op("-", op("*", N(n), N(n)), N(1))), N(12)))
+    return call("sqrt", op("*", var, op("/", N(n), op("-", N(n), N(2)))))
 
 
 def test_THE_FORMULA_F012_the_rules_standard_error_is_the_current_fits():
     n = 21
-    assert ("stdev(close, N) * sqrt((1 - pow(correlation(close, cum(1), N), 2)) * N / (N - 2))"
-            in rules.REGRESSION_SCATTER_RULE)
+    assert ("sqrt((pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12) "
+            "* N / (N - 2))" in rules.STANDARD_ERROR_RULE)
     bars = dc._probe_bars()
     got = ast_interpret.interpret(call_expansions.expand_calls(_standard_error_tree(n)), bars, inputs={})
     closes = [b["c"] for b in bars]
@@ -163,7 +213,8 @@ def test_THE_READ_BACK_F024_each_days_since_reads_words_say_it_resets():
     reads = json.loads((ROOT / "app/src/components/chart/engine/ast/formulaDataReads.json").read_text(encoding="utf-8"))
     rows = [r for r in reads["reads"] if r["field"] == "UCT_EARNINGS_DAYS_SINCE"]
     assert len(rows) == 8                                         # the latest report and the 7 before it
-    assert all("is LOWER than on the bar before (x < x[1])" in r["words"] for r in rows)
+    assert all("only its fall (or its first value) marks a report" in r["words"] for r in rows)
+    assert not any("x[1]" in r["words"] for r in rows)            # model-facing jargon stays out of member words
 
 
 # ── 7. a volume pane's bars and a later alert (F105) ──────────────────────────
@@ -220,7 +271,7 @@ FUTURE_SOURCE = """indicator({
   outputs: { days: { type: 'value', label: 'Days to next earnings' } },
   compute(bar) {
     const days = bar.data('EV-FNE-D0')
-    if (bar.isLast && days !== null) bar.line('next', bar.index, bar.low, bar.index, bar.high, { extend: 'both' })
+    if (bar.isLast && days !== null) bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')
     return { days }
   },
 })"""
@@ -228,13 +279,18 @@ FUTURE_SOURCE = """indicator({
 
 def test_THE_READ_BACK_T164_a_future_dates_drawing_says_it_stands_on_the_newest_bar():
     said = sjs.with_placement_note("A dashed line marks the next earnings date.", FUTURE_SOURCE)
-    assert said.endswith(sjs.FUTURE_DATE_NOTE) and "stands on the newest bar" in said
+    assert said.endswith(sjs.FUTURE_DATE_NOTE) and "stands on the chart's newest bar" in said
     assert sjs.with_placement_note(said, FUTURE_SOURCE) == said                     # said once
 
 
 @pytest.mark.parametrize("source", [
-    FUTURE_SOURCE.replace("bar.line('next', bar.index, bar.low, bar.index, bar.high, { extend: 'both' })",
+    FUTURE_SOURCE.replace("bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')",
                           "bar.state.seen = true"),                                  # no drawing
+    # (review of #3870, B4) the read only FILTERS; the drawing says nothing of the report
+    FUTURE_SOURCE.replace("bar.label('next', bar.index, bar.high, 'Earnings in ' + days + 'd')",
+                          "bar.label('bo' + bar.index, bar.index, bar.low, 'BO')"),
+    # the read's name inside a string is no read
+    FUTURE_SOURCE.replace("'Earnings in ' + days + 'd'", "'days'"),
     FUTURE_SOURCE.replace("'EV-FNE-D0', 'EV-FND-D0'", "'EV-FRD-D0'").replace("EV-FNE-D0", "EV-FRD-D0"),   # past read
 ])
 def test_CONTROL_T164_no_next_schedule_read_or_no_drawing_no_note(source):
@@ -242,7 +298,7 @@ def test_CONTROL_T164_no_next_schedule_read_or_no_drawing_no_note(source):
 
 
 def test_CONTROL_T164_a_drawing_only_in_a_comment_is_no_drawing():
-    source = FUTURE_SOURCE.replace("if (bar.isLast && days !== null) bar.line(", "// bar.line(")
+    source = FUTURE_SOURCE.replace("if (bar.isLast && days !== null) bar.label(", "// bar.label(")
     assert sjs.with_placement_note("x", source) == "x"
 
 

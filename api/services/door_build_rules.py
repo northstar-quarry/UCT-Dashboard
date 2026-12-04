@@ -5,6 +5,17 @@ Each rule is a FACT about a build plus what to build or say, handed to the model
 and the Pine lane's `script_conversation.system_blocks`). None reads the member's words: there is no classifier here,
 and nothing is cut from a member's build -- a lane that cannot draw what was asked says where it lands instead.
 
+ONE AUTHORITY PER LANE (review of #3870): a rule a lane's own instructions already state in that lane's terms is left
+out of the block there (`OWN_IN`), and a rule that touches an owner ruling is scoped so it never contradicts it:
+
+  * the standard error rule is for an explicit "standard error" ask; a regression channel's bands stay as the owner
+    ruled (`definition_conversation.VWAP_BANDS_RULE`: a formula cannot hold them);
+  * the clamp rule is the Parabolic SAR's own two-prior-bar clamp, never the chandelier or the house ATR trailing stop
+    (both read this bar by definition);
+  * the up-day rule is ONE text (`UP_DAY_RULE`, the owner's wording) that the formula lane's instructions and the
+    script lanes both read;
+  * the later-turn rule is for an ALERT: a condition added to an existing signal stays add_clause on it.
+
 The findings they answer, each a build that disagreed with its own reply or with the request:
 
   * placement (T164 / a calendar marker): a line for the next earnings date drawn on the newest bar under a reply that
@@ -12,9 +23,8 @@ The findings they answer, each a build that disagreed with its own reply or with
   * anchored sums (T042): an AVWAP anchored at a pivot confirmed 10 bars later summed from the confirmation bar, under
     a reply that said "accumulated from its anchor bar".
   * returns: "returns" asked, a statistic of price levels built (said, but in place of the explicit ask).
-  * regression scatter (F012): standard error bands from each bar's close minus ITS OWN regression endpoint, not the
-    residuals of the current fit.
-  * trailing flips (F002): a Parabolic SAR clamped with the CURRENT bar's low, so price could never cross it.
+  * standard error (F012): standard error bands from each bar's close minus ITS OWN regression endpoint.
+  * the Parabolic SAR (F002): clamped with the CURRENT bar's low, so price could never cross it.
   * up / down days (F080): "down day" built as a red candle.
   * a later turn (F105): an alert asked on a later turn folded INTO an existing colour rule, which then lost its own.
 """
@@ -29,9 +39,9 @@ PLACEMENT_RULE = (
     "is on the report day. Where the lane can place a drawing on an earlier bar (a JavaScript indicator's bar.label / "
     "bar.line / bar.box take any bar index up to this one), put it back on the event's own bar and say so. (2) In a "
     "formula or a JavaScript indicator nothing is drawn on a bar that does not exist yet: a line or label for a FUTURE "
-    "date (the next earnings date, an upcoming release) sits on the chart's newest bar with the date in its label, and "
-    "the reply says it sits on the newest bar, never that it stands on the date or appears there once the chart "
-    "scrolls; extend 'right' / 'both' only lengthens a line, it never moves it.")
+    "date (the next earnings date, an upcoming release) sits on the chart's newest bar, and the reply says it sits on "
+    "the newest bar, never that it stands on the date or appears there once the chart scrolls; extend 'right' / "
+    "'both' only lengthens a line, it never moves it.")
 
 #: (T042) a running sum from an anchor found later starts at the anchor
 ANCHORED_SUM_RULE = (
@@ -42,49 +52,60 @@ ANCHORED_SUM_RULE = (
     "bar: that leaves out the anchor and the bars after it. The line itself can only show from the bar the anchor is "
     "known (no earlier bar is redrawn); the reply says both: summed from the anchor bar, drawn from the confirmation.")
 
-#: (sealed, generic) an explicit ask for returns is built on returns
+#: (sealed, generic) an explicit ask for returns is built on returns; a distance is not a return
 RETURNS_RULE = (
-    "RETURNS MEAN RETURNS. When the request asks for returns, percent changes or log returns (the volatility, "
-    "correlation, z-score, average or distribution OF returns), every statistic is computed on that return series: "
-    "close / close[1] - 1 (or the member's period), ln(close / close[1]) for log returns. Never on the price levels: a "
-    "statistic of price levels is a different number, and it is never built in place of the ask, said or not.")
+    "RETURNS MEAN RETURNS. When the request asks for returns, bar-to-bar percent changes or log returns (the "
+    "volatility, correlation, z-score, average or distribution OF returns), every statistic is computed on that return "
+    "series: close / close[1] - 1 (or the member's period), ln(close / close[1]) for log returns. Never on the price "
+    "levels: a statistic of price levels is a different number, and it is never built in place of the ask, said or "
+    "not. A DISTANCE is not a return: \"percent from the 52-week high\" or \"percent above the 50 SMA\" is this bar's "
+    "price against that level, as asked.")
 
-#: (F012) a regression channel's width comes from the current fit's residuals
-REGRESSION_SCATTER_RULE = (
-    "A REGRESSION CHANNEL'S SCATTER IS AROUND THE CURRENT FIT. A standard error, standard error bands or a regression "
-    "channel's width comes from the residuals of the ONE N-bar line fitted on this bar: each of the last N closes "
-    "minus that same line's value at its own bar, squared, summed, divided by N - 2, square-rooted. Never each bar's "
-    "close minus ITS OWN regression endpoint (sum((close - linreg(close, N))^2, N): N different fits). In a formula "
-    "the current fit's standard error is stdev(close, N) * sqrt((1 - pow(correlation(close, cum(1), N), 2)) * N / "
-    "(N - 2)) (stdev is the population form; cum(1) counts the bars); in a script, fit the window and sum the squared "
-    "gaps to that line.")
+#: (F012) an explicit standard error is the scatter around the current fit (a regression CHANNEL keeps its own ruling)
+STANDARD_ERROR_RULE = (
+    "A STANDARD ERROR, ASKED BY NAME (\"standard error\", \"standard error bands\"), IS AROUND THE CURRENT FIT. It is "
+    "the residuals of the ONE N-bar line fitted on this bar: each of the last N closes minus that same line's value at "
+    "its own bar, squared, summed, divided by N - 2, square-rooted. Never each bar's close minus ITS OWN regression "
+    "endpoint (sum((close - linreg(close, N))^2, N): N different fits). In a formula it is "
+    "sqrt((pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12) * N / "
+    "(N - 2)) (stdev is the population form; linreg(close, N, 0) - linreg(close, N, 1) is the fit's slope); in a "
+    "script, fit the window and sum the squared gaps to that line.")
 
-#: (F002) a trailing level that flips is limited by the PRIOR bars only
-TRAILING_FLIP_RULE = (
-    "A TRAILING LEVEL THAT FLIPS WHEN PRICE CROSSES IT (the Parabolic SAR, a chandelier or ATR trailing stop) is "
-    "limited by the bars BEFORE this one only. The Parabolic SAR for this bar may not sit inside the ranges of the two "
-    "PRIOR bars (no higher than their lows while long, no lower than their highs while short); this bar's own high and "
-    "low are never in that limit, because the flip compares this bar's price with the level, and a level held below "
-    "this bar's low can never be crossed by it. Keep the prior bars' highs and lows before updating them for this bar.")
+#: (F002) the Parabolic SAR's own clamp: the two PRIOR bars only
+PARABOLIC_SAR_RULE = (
+    "THE PARABOLIC SAR IS CLAMPED BY THE TWO PRIOR BARS ONLY (Wilder). The SAR for this bar may not sit inside the "
+    "ranges of the two bars BEFORE it (no higher than their lows while long, no lower than their highs while short); "
+    "this bar's own high and low are never in that clamp, because the flip compares this bar's price with the SAR, "
+    "and a SAR held below this bar's low can never be crossed by it. Keep the prior bars' highs and lows before "
+    "updating them for this bar.")
 
-#: (F080) an up / down day is the close against the prior close
-UP_DOWN_DAY_RULE = (
-    "AN UP DAY OR A DOWN DAY is the close against the PRIOR close (close > close[1], close < close[1]). A green or red "
-    "candle (the close against the bar's own open) only when the request says candle, open, green or red.")
+#: (F080) THE OWNER'S UP-DAY RULING (2026-11-18), one text for every lane; `{formula}` is the lane's own spelling
+UP_DAY_RULE = (
+    "AN UP DAY is a close above the PREVIOUS close{formula}, a down day a "
+    "close below it; the same for an up or down week or month. That is what up/down volume, "
+    "accumulation and distribution days, and \"up on volume\" count. A close above its own OPEN "
+    "is an up BAR (a green candle): use that only when the member says candle, an up or down "
+    "bar, or \"above its open\". A colour alone (\"green shading\") says nothing about which.")
 
-#: (F105) a later turn's new condition is its own output; existing colouring stays
-LATER_TURN_RULE = (
-    "A LATER TURN ADDS; IT NEVER FOLDS. An alert or a condition asked for on a later turn is built as its OWN output "
-    "(in a script, its own variable and output) from the conditions it names, \"combine that with X and alert\" being "
-    "that condition AND X. An output that already colours, marks or shades keeps its rule exactly as it was unless the "
-    "member asks to change THAT rule: never narrow it to carry the new alert.")
 
-RULES = (PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, REGRESSION_SCATTER_RULE, TRAILING_FLIP_RULE,
-         UP_DOWN_DAY_RULE, LATER_TURN_RULE)
+def up_day_rule(formula: str = "") -> str:
+    """`UP_DAY_RULE` in a lane's spelling (the formula lane: " (close > offset 1 of close)")."""
+    return UP_DAY_RULE.format(formula=formula)
+
+
+#: (F105) an ALERT asked on a later turn is its own output; a condition added to a signal stays add_clause on it
+LATER_ALERT_RULE = (
+    "AN ALERT ASKED FOR ON A LATER TURN IS ITS OWN OUTPUT. Build it from the conditions it names (\"combine that with "
+    "X and alert\" is that condition AND X; in a script, its own variable and output), and leave every output that "
+    "colours, marks or shades as it was. A condition the member adds to an existing signal without asking for an "
+    "alert still narrows that signal (add_clause on it).")
+
+RULES = (PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE,
+         up_day_rule(), LATER_ALERT_RULE)
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
-#: authority per lane): the formula lane's instructions hold the owner's up-day ruling with its formula
-#: (`tests/test_converse_up_day_instruction.py`).
-OWN_IN = {"formula": (UP_DOWN_DAY_RULE,)}
+#: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling; the JavaScript
+#: contract states the anchored sum and the placement in its own terms (its rules 15 and 16).
+OWN_IN = {"formula": (up_day_rule(),), "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}
 
 
 def text(lane: str = "script") -> str:
