@@ -1437,6 +1437,31 @@
     }
    }
   },
+  "screener.compareSaved": {
+   "digest": "549185ab7f978473",
+   "phrasings": {
+    "which names are in both my Momentum Screen and my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "what do my Momentum Screen and Pullback Screen have in common": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me the stocks that are in my Momentum Screen and also in my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "overlap between my Momentum Screen and my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "breadth.history.nhnl": {
    "digest": "4483d516d04490da",
    "phrasings": {

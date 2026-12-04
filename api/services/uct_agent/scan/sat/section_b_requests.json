@@ -484,7 +484,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -502,12 +502,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -1659,7 +1684,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -1677,12 +1702,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -3063,7 +3113,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -3081,12 +3131,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -5099,7 +5174,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -5117,12 +5192,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -6252,7 +6352,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -6270,12 +6370,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -7746,7 +7871,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -7764,12 +7889,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -8829,7 +8979,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -8847,12 +8997,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -9571,7 +9746,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -9589,12 +9764,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -10236,7 +10436,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -10254,12 +10454,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
