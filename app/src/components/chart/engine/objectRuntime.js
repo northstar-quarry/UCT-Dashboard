@@ -61,6 +61,11 @@ import { formatMessageNumber, messageNumberWhy, formatPlainNumber, formatPattern
  *  prototype chain (`constructor`, `toString`) and read as a declared pool. */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
+/** ⭐⭐ (2026-12-04, F066) how far past the bar being computed TradingView lets an `xloc.bar_index` drawing sit, and the
+ *  properties of each family that are such a bar index (`tooFarAhead` in `evaluateObjects`). */
+export const FUTURE_BAR_LIMIT = 500
+const FUTURE_X_PROPS = Object.freeze({ box: ['left', 'right'], line: ['x1', 'x2'], label: ['x'] })
+
 export const OBJECT_STATUS = Object.freeze({
   OK: 'ok',
   LIMIT_EXCEEDED: 'OBJECT_LIMIT_EXCEEDED',
@@ -621,6 +626,23 @@ export function beginObjects(program, ctx) {
   const runtimeError = (why) => {
     if (status === OBJECT_STATUS.OK) { status = OBJECT_STATUS.RUNTIME_ERROR; reason = why }
   }
+  /** ⭐⭐ (2026-12-04, frontier F066) TRADINGVIEW STOPS A DRAWING PLACED MORE THAN `FUTURE_BAR_LIMIT` BARS PAST THE BAR
+   *  BEING COMPUTED (`xloc.bar_index`): "objects positioned using xloc.bar_index cannot be drawn further than 500 bars
+   *  into the future". A Renko script that placed each brick at `bar_index + slot`, with `slot` growing over the whole
+   *  history, drew bricks ever further right of their bars; here it stops by name, as it does there. An `xloc.bar_time`
+   *  coordinate is a time and is not counted. Returns the offending property, or null. */
+  const tooFarAhead = (family, props, bar) => {
+    if (!props || props.xloc === 'bar_time' || props.xloc === 'xloc.bar_time') return null
+    for (const k of FUTURE_X_PROPS[family] || []) {
+      const x = props[k]
+      if (typeof x === 'number' && Number.isFinite(x) && x > bar + FUTURE_BAR_LIMIT) return { k, x }
+    }
+    return null
+  }
+  const refuseTooFarAhead = (family, far, bar) => runtimeError(
+    `a ${family} is placed at bar ${far.x} (its ${far.k}) on bar ${bar}, more than ${FUTURE_BAR_LIMIT} bars into the `
+    + 'future: TradingView stops the script there (objects positioned using xloc.bar_index cannot be drawn further than '
+    + `${FUTURE_BAR_LIMIT} bars into the future)`)
   /** ⭐ C48 — the families a create of which this PROGRAM lost (`lostCreates`;
    *  `*` = one whose family could not be named): TradingView holds objects of
    *  them this run never made, so a POSITION in `<family>.all` is unknown. */
@@ -1844,6 +1866,7 @@ export function beginObjects(program, ctx) {
           // ⭐ Resolved BEFORE the capacity test, because for a table the new
           // object's own position decides whether an old one leaves first.
           const props = resolveProps(op.props, {})
+          { const far = tooFarAhead(op.family, props, bar); if (far) { refuseTooFarAhead(op.family, far, bar); break } }
           const createdText = lastTextWrite
           if (op.family === 'table') replaceTableAt(tablePosition(props), bar)
           if (op.family === 'linefill' && fillBetween(props, bar).skip) {
@@ -1930,6 +1953,7 @@ export function beginObjects(program, ctx) {
           const inst = target === null ? null : live.get(target)
           if (!inst) { writesToDeleted += 1; break }
           resolveProps(op.props, inst.props)
+          { const far = tooFarAhead(inst.family, inst.props, bar); if (far) { refuseTooFarAhead(inst.family, far, bar); break } }
           markFmt(inst.id, lastTextWrite)
           // ⭐ C17 — a clean write clears its property; a tainted value marks it.
           const um = unmeasuredProps(op)

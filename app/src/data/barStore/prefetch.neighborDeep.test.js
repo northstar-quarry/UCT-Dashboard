@@ -166,8 +166,7 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
   })
 
   // (review of #3710, F2) a background lake join waits for input-quiet, and the rows deepen one at a time
-  // ⚡ (2026-12-04) asked `flip`: no quiet wait (F2), its pieces decoded off the main thread (network.lakeFlip)
-  it('the rows a hidden layer prepares (`deepAwaited`) ask the lake FLIP (no quiet wait); a row farther off stays a background join', async () => {
+  it('the rows a hidden layer prepares (`deepAwaited`) ask the lake AWAITED; a row farther off stays a background join', async () => {
     const t = await boot()
     t.store.lakeCarries = () => true
     t.store.lakeSeed = vi.fn(async () => 'join')
@@ -175,9 +174,9 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     const hold = t.pf.createNeighborHold()
     hold.set(['AAA', 'BBB', 'CCC'], '5', { deep: ['AAA', 'BBB', 'CCC'], deepAwaited: ['AAA', 'BBB'] })
     await t.fire()
-    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { flip: true }], [t.k('BBB'), { flip: true }], [t.k('CCC')]])
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { awaited: true }], [t.k('BBB'), { awaited: true }], [t.k('CCC')]])
   })
-  it('(review of #3710, F2) a local copy the hidden layer prepares gets the lake depth FLIP too', async () => {
+  it('(review of #3710, F2) a local copy the hidden layer prepares gets the lake depth AWAITED too', async () => {
     const t = await boot()
     t.store.lakeCarries = () => true
     t.store.lakeSeed = vi.fn(async () => 'seed')
@@ -187,7 +186,7 @@ describe('the neighbor hold deepens the next rows once the member rests', () => 
     const hold = t.pf.createNeighborHold()
     hold.set(['AAA'], '5', { deep: ['AAA'], deepAwaited: ['AAA'] })
     await t.fire()
-    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { flip: true }]])
+    expect(t.store.lakeSeed.mock.calls).toEqual([[t.k('AAA'), { awaited: true }]])
   })
 
   it('one request at a time', async () => {

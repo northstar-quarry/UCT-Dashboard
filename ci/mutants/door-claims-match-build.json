@@ -39,15 +39,6 @@
       "expectRed": "test_THE_RULES_the_up_day_ruling"
     },
     {
-      "id": "CM-22",
-      "mutant": "the JavaScript lane reads the anchor and the placement twice",
-      "file": "api/services/door_build_rules.py",
-      "from": "OWN_IN = {\"formula\": (up_day_rule(),), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
-      "to": "OWN_IN = {\"formula\": (up_day_rule(),)}\n",
-      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_AGREES_the_javascript_lane\"",
-      "expectRed": "test_AGREES_the_javascript_lane"
-    },
-    {
       "id": "CM-5",
       "mutant": "an offset inside tf is not said to count from the last closed period",
       "file": "api/services/definition_conversation.py",
@@ -147,15 +138,6 @@
       "expectRed": "test_CONTROL_T164_a_drawing_only_in_a_comment"
     },
     {
-      "id": "CM-23",
-      "mutant": "a history that starts mid-quarter marks its first bar (no size limit on the first report)",
-      "file": "api/services/data_catalogue.py",
-      "from": "\"and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts \"",
-      "to": "\"and na(x[1]): a weekend or holiday after the report); without that limit a history that starts \"",
-      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_N1\"",
-      "expectRed": "test_THE_RULE_N1"
-    },
-    {
       "id": "CM-16",
       "mutant": "any UCT read counts as a next-schedule read",
       "file": "api/services/script_js_conversation.py",
@@ -208,6 +190,69 @@
       "to": "    return notes\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_NOTE_F015\"",
       "expectRed": "test_THE_NOTE_F015"
+    },
+    {
+      "id": "CM-22",
+      "mutant": "the JavaScript lane reads the anchor and the placement twice",
+      "file": "api/services/door_build_rules.py",
+      "from": "OWN_IN = {\"formula\": (up_day_rule(),), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "to": "OWN_IN = {\"formula\": (up_day_rule(),)}\n",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_AGREES_the_javascript_lane\"",
+      "expectRed": "test_AGREES_the_javascript_lane"
+    },
+    {
+      "id": "CM-23",
+      "mutant": "a history that starts mid-quarter marks its first bar (no size limit on the first report)",
+      "file": "api/services/data_catalogue.py",
+      "from": "\"and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts \"",
+      "to": "\"and na(x[1]): a weekend or holiday after the report); without that limit a history that starts \"",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_N1\"",
+      "expectRed": "test_THE_RULE_N1"
+    },
+    {
+      "id": "CM-24",
+      "mutant": "a drawing created more than 500 bars ahead is drawn (no future limit)",
+      "file": "app/src/components/chart/engine/objectRuntime.js",
+      "from": "          { const far = tooFarAhead(op.family, props, bar); if (far) { refuseTooFarAhead(op.family, far, bar); break } }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFutureLimit.test.js",
+      "expectRed": "bricks at bar_index + a slot that grows"
+    },
+    {
+      "id": "CM-25",
+      "mutant": "an update that moves an edge more than 500 bars ahead stands",
+      "file": "app/src/components/chart/engine/objectRuntime.js",
+      "from": "          { const far = tooFarAhead(inst.family, inst.props, bar); if (far) { refuseTooFarAhead(inst.family, far, bar); break } }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFutureLimit.test.js",
+      "expectRed": "an update that moves an edge past the limit"
+    },
+    {
+      "id": "CM-26",
+      "mutant": "an xloc.bar_time coordinate is counted as bars ahead",
+      "file": "app/src/components/chart/engine/objectRuntime.js",
+      "from": "    if (!props || props.xloc === 'bar_time' || props.xloc === 'xloc.bar_time') return null\n",
+      "to": "    if (!props) return null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFutureLimit.test.js",
+      "expectRed": "an xloc.bar_time coordinate"
+    },
+    {
+      "id": "CM-27",
+      "mutant": "a drawing exactly at the limit is refused",
+      "file": "app/src/components/chart/engine/objectRuntime.js",
+      "from": "      if (typeof x === 'number' && Number.isFinite(x) && x > bar + FUTURE_BAR_LIMIT) return { k, x }\n",
+      "to": "      if (typeof x === 'number' && Number.isFinite(x) && x >= bar + FUTURE_BAR_LIMIT) return { k, x }\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectFutureLimit.test.js",
+      "expectRed": "exactly the limit is allowed"
+    },
+    {
+      "id": "CM-28",
+      "mutant": "the Pine lane is never told where a drawing sits",
+      "file": "api/services/pine_authoring.py",
+      "from": ", f\"- {DRAWING_X_RULE}\"])",
+      "to": "])",
+      "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_F066_the_pine_lane\"",
+      "expectRed": "test_THE_RULE_F066_the_pine_lane"
     }
   ]
 }
