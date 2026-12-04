@@ -4,7 +4,7 @@
 // research at the TOP of the card; the full table, labelled and formatted, stays under Details.
 // Made-up figures only.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, cleanup as cleanupRender } from '@testing-library/react'
 
 vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
 vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
@@ -98,6 +98,25 @@ describe('study answers: research at the top, the full table under Details', () 
     const top = screen.getByTestId('agent-result-study')
     expect(top.textContent).toContain('never by the period end')
     expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
+  })
+
+  it('no disclosure is silently dropped: window, every proxy and every alignment rule (13 facts, one long) all show', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    const r = env.data.answer.research
+    r.proxies = Array.from({ length: 5 }, (_, i) => `Using P${i} (index ETF ${i}) as the index ${i} stand-in.`)
+    r.alignment = Array.from({ length: 7 }, (_, i) => `Alignment rule ${i}: matched on the trading calendar, never filled.`)
+    r.alignment[6] = `Alignment rule 6: ${'a long rule clause, '.repeat(18)}end of rule six.`           // ~380 characters
+    readData.mockResolvedValue(env)
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    const want = [r.window.text, ...r.proxies, ...r.alignment]
+    expect(want).toHaveLength(13)
+    expect(view.facts).toEqual(want)
+    for (const v of [view, compactView(view)]) {
+      cleanupRender()
+      render(<AgentResult view={v} />)
+      const top = screen.getByTestId('agent-result-study')
+      for (const s of want) expect(top.textContent).toContain(s)
+    }
   })
 
   it('an answer with no research block keeps the old shape (labels from the server, raw values when no cells)', async () => {
