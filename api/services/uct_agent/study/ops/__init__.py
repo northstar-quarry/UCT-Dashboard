@@ -22,6 +22,19 @@ UNKNOWN_LINEAGE = ("unknown", "lineage")
 IDENTITY_KEYS = ("symbol", "date")
 
 
+#: ⛔ TIMING (AUDIT-2 NO-GO, 2026-12-04): a column MEASURED AFTER its row's event session. Read from what each operator
+#: already declares on the columns it makes: a measure looking forward (`direction: "after"`: forward, event_study),
+#: event_study's exit and status (`role`), and `after_event: True`, stamped on a next-close entry and on every column
+#: an operator derives from such a column (metric, rank). Copies (join, values carried along) keep the declaration.
+AFTER_EVENT = {"after_event": True}
+
+
+def after_event(col: Optional[dict]) -> bool:
+    """True when `col` holds a value measured after its row's event session (see AFTER_EVENT)."""
+    return bool(col) and (col.get("direction") == "after" or col.get("role") in ("exit", "status")
+                          or col.get("after_event") is True)
+
+
 def reads_nothing(a: dict) -> tuple:
     """`OpSpec.reads` for an op whose ARGS name no dataset (it reads only its inputs; an inline series reference is
     read by the plan validator itself, plan.datasets_of)."""

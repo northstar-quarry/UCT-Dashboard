@@ -4,12 +4,12 @@
 // research at the TOP of the card; the full table, labelled and formatted, stays under Details.
 // Made-up figures only.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, cleanup as cleanupRender } from '@testing-library/react'
 
 vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
 vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
 import { readData } from '../marketdata/client'
-import { answerStudy } from './study'
+import { answerStudy, symbolsStudied } from './study'
 import { presentOf, compactView, isView } from '../present'
 import AgentResult from '../AgentResult'
 
@@ -86,6 +86,44 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(kept.kind).toBe('study')
     expect(kept.summary.rows).toHaveLength(1)
     expect(isView(kept)).toBe(true)
+  })
+
+  it('a multi-dataset answer shows its alignment rules at the top, outside Details', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    env.data.answer.research.alignment = ['Company results are placed in time by the day their SEC filing became public, never by the period end.']
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.present.facts).toContain(env.data.answer.research.alignment[0])
+    render(<AgentResult view={presentOf(a)} />)
+    const top = screen.getByTestId('agent-result-study')
+    expect(top.textContent).toContain('never by the period end')
+    expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
+  })
+
+  it('no disclosure is silently dropped: window, every proxy and every alignment rule (13 facts, one long) all show', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    const r = env.data.answer.research
+    r.proxies = Array.from({ length: 5 }, (_, i) => `Using P${i} (index ETF ${i}) as the index ${i} stand-in.`)
+    r.alignment = Array.from({ length: 7 }, (_, i) => `Alignment rule ${i}: matched on the trading calendar, never filled.`)
+    r.alignment[6] = `Alignment rule 6: ${'a long rule clause, '.repeat(18)}end of rule six.`           // ~380 characters
+    readData.mockResolvedValue(env)
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    const want = [r.window.text, ...r.proxies, ...r.alignment]
+    expect(want).toHaveLength(13)
+    expect(view.facts).toEqual(want)
+    for (const v of [view, compactView(view)]) {
+      cleanupRender()
+      render(<AgentResult view={v} />)
+      const top = screen.getByTestId('agent-result-study')
+      for (const s of want) expect(top.textContent).toContain(s)
+    }
+  })
+
+  it('symbols studied are named whatever case the plan wrote them in (probe Q09)', () => {
+    const plan = { v: 1, nodes: [{ id: 'n1', op: 'read', in: { s: { ds: 'price.daily', key: { symbol: 'spy' }, field: 'close' } }, args: {} },
+      { id: 'n2', op: 'read_periods', args: { symbols: [' aaa ', 'BRK.B'] } }] }
+    expect(symbolsStudied(plan)).toEqual(['SPY', 'AAA', 'BRK.B'])
+    expect(symbolsStudied({ nodes: [{ in: { s: { key: { symbol: 'not a ticker!' } } } }] })).toEqual([])
   })
 
   it('an answer with no research block keeps the old shape (labels from the server, raw values when no cells)', async () => {

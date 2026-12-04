@@ -100,7 +100,9 @@ _ROWS = [
     # ⭐ "(Raw)" since 2026-10-07: the ratio-adjusted US/NYSE/NASDAQ McClellans now sit beside it in
     # search, and a member cannot tell raw from ratio-adjusted by the curve. Name only — symbol unchanged.
     ("UCTMC",   "mcclellan_osc",    "McClellan Oscillator (Raw)",   G_REG),
-    ("UCTAD",   "adv_decline_cum",  "Advance/Decline Line",         G_REG),
+    # ⭐ (owner 2026-12-04) `UCTADL`, was `UCTAD`: the bare `UCTAD` now names the DAILY-RESETTING net advancers
+    # (`UCTNA`, TC2000 $NYAD style; see AD_TICKERS). `UCT:AD` still resolves to this cumulative line.
+    ("UCTADL",  "adv_decline_cum",  "Advance/Decline Line",         G_REG),
     ("UCTNA",   "adv_decline",      "Net Advancers (Daily)",        G_REG),
     ("UCTS2",   "stage2_count",     "Stage 2 Uptrend Count",        G_REG),
     ("UCTS4",   "stage4_count",     "Stage 4 Downtrend Count",      G_REG),
@@ -242,7 +244,21 @@ def library_aliases() -> dict:
         m = _bm.get(metric)
         if m:
             out[f"{_bu.label(_bu.DEFAULT_UNIVERSE)}:{m['code']}"] = legacy
+    for canon, ticker in AD_TICKERS.items():
+        if ticker != canon:
+            out[ticker] = canon
+            out["$" + ticker] = canon
     return out
+
+
+#: ⭐⭐ (owner 2026-12-04) THE CONVENTIONAL ADVANCE/DECLINE TICKERS, canonical id → the ticker a member reads.
+#: NYAD / NSAD / USAD / UCTAD = net advancers (advancers − decliners vs the prior close), which RESETS every session
+#: (TC2000 $NYAD / $NSAD, TradingView ADD). The cumulative A/D LINE reads NYADL / NSADL / USADL / UCTADL (the US /
+#: NYSE / Nasdaq lines are market-indicator rows, `market_indicators.registry`).
+#: ⛔ PRESENTATION + ALIASES ONLY. The submitted symbol stays the colon id (`NYSE:NA`): a bare word goes to the bars
+#: tier at the edge, where it can be a real (delisted) ticker — the NASI lesson in the registry. `UCTNA` keeps its id.
+#: ⚠️ Our counts are common stock + ADRs, not the vendors' all-issues counts: values differ from TC2000 by design.
+AD_TICKERS = {"UCTNA": "UCTAD", "US:NA": "USAD", "NYSE:NA": "NYAD", "NASDAQ:NA": "NSAD", "UCTADL": "UCTADL"}
 
 
 _DISPLAY_SYMBOLS: Optional[dict] = None
@@ -266,8 +282,15 @@ def display_symbols() -> dict:
         # matcher (`search`, the client's `canonicalTicker`) ignores spaces and colons.
         _DISPLAY_SYMBOLS = {target.upper(): alias.upper().replace("UCT:", DISPLAY_UCT_PREFIX, 1)
                             for alias, target in library_aliases().items()
-                            if target.upper() in SYMBOLS}
+                            if target.upper() in SYMBOLS and alias.upper().startswith("UCT:")}
+        _DISPLAY_SYMBOLS.update(AD_TICKERS)
     return _DISPLAY_SYMBOLS
+
+
+def ad_aliases() -> dict:
+    """`{conventional A/D ticker: canonical symbol}` for the PUBLISHED targets only (`UCTAD` → `UCTNA`)."""
+    published = {r["symbol"] for r in list_breadth_symbols()}
+    return {t: c for c, t in AD_TICKERS.items() if t != c and c in published}
 
 
 #: How UCT's display tickers begin: `UCT`, a hair space (U+200A), the colon.
@@ -1063,6 +1086,19 @@ def _append_today_candle(daily: list[dict], metric: str) -> list[dict]:
     today = _et_today()
     if not (today and daily and daily[-1]["t"] < today):
         return daily
+    # ⭐ (2026-12-04) TODAY'S CANDLE FROM THE INTRADAY RECORD. The minute candles (`breadth_minute_bars`, every tip
+    # tick, shared by every worker through its store) ARE the session so far: open = the first reading, high/low =
+    # the extremes at the tip's cadence, close = the newest reading. So today's daily candle and the 1m chart beside
+    # it are one observation, not two (the per-minute accumulator below only saw one reading a minute).
+    md = _minute_day(DEFAULT_UNIVERSE, today, metric, base=daily[-1]["c"])
+    if md is not None:
+        o, h, l, c = md
+        bar = {"t": today, "o": round(o, 4), "h": round(h, 4), "l": round(l, 4), "c": round(c, 4), "v": 0}
+        if any(b.get(OHLC_OBSERVED_KEY) == 1 for b in daily):
+            from api.services import breadth_daily_ohlc
+            if breadth_daily_ohlc.ohlc_is_observed("live", metric):
+                bar[OHLC_OBSERVED_KEY] = 1
+        return daily + [bar]
     live = _live_map()
     if metric == "adv_decline_cum":
         # The cumulative line continues from ITS OWN last sealed level by today's net
@@ -1090,8 +1126,47 @@ def _append_today_candle(daily: list[dict], metric: str) -> list[dict]:
     return daily + [bar]
 
 
+def _minute_day(universe: str, session_date: str, metric: str, base: Optional[float] = None):
+    """(o, h, l, c) of one session from the recorded minute candles, or None when the session was not recorded.
+
+    `adv_decline_cum` is not recorded per minute (the cumulative continues the SERVED line, not the collector's): its
+    day is the served level `base` plus the day's net-advancers candle — the same continuation `_append_today_candle`
+    applies to the close."""
+    try:
+        from api.services import breadth_minute_bars as bmb
+        if metric == "adv_decline_cum":
+            if base is None:
+                return None
+            got = bmb.session_ohlc(universe, session_date, ["adv_decline"]).get("adv_decline")
+            if not got:
+                return None
+            return tuple(base + x for x in got[:4])
+        got = bmb.session_ohlc(universe, session_date, [metric]).get(metric)
+        return tuple(got[:4]) if got else None
+    except Exception:                                # noqa: BLE001 - no record is an answer
+        return None
+
+
+#: ⭐ (2026-12-04) Breadth counts that RESET every session: net advancers (TC2000 $NYAD, TradingView ADD) starts each
+#: day near 0. A day with no observed open (a body: one value a day) is drawn as its close alone (o=h=l=c), never as
+#: a body from the PRIOR session's close: yesterday's close is not where a resetting count opened.
+RESETS_DAILY = frozenset(("adv_decline",))
+
+
+def _close_only_bodies(daily: list) -> list:
+    """A resetting count's unobserved days as close-only candles. Observed days are untouched."""
+    out = []
+    for b in daily:
+        if b.get(OHLC_OBSERVED_KEY) == 1:
+            out.append(b)
+        else:
+            c = b["c"]
+            out.append({**b, "o": c, "h": c, "l": c})
+    return out
+
+
 #: UCT metrics that exist only as a derivation of other stored metrics.
-_DERIVED_FILL = ("ratio_5day", "ratio_10day", "hi_ratio", "lo_ratio", "breadth_score")
+_DERIVED_FILL =("ratio_5day", "ratio_10day", "hi_ratio", "lo_ratio", "breadth_score")
 _RATIO_WINDOW = {"ratio_5day": 5, "ratio_10day": 10}
 
 
@@ -1333,7 +1408,7 @@ def _kick_series_refresh(sym: str, metric: str,
             _bg_inflight.discard(key)
 
 
-def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
+def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional[int] = None) -> dict:
     """Serve close-to-close OHLC candles for a breadth pseudo-ticker — CACHE-FIRST.
 
     Returns {ticker, tf, bars:[{t,o,h,l,c,v}]} with `t` a 'YYYY-MM-DD' string. The SEALED
@@ -1345,8 +1420,10 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
     sym = (sym or "").strip().upper()
     req_sym = sym
     tf = (tf or "D").upper()
-    if tf not in ("D", "W", "M"):
-        tf = "D"  # breadth is daily-basis; intraday requests collapse to daily
+    from api.services import breadth_minute_bars as _bmb
+    intraday_min = _bmb.TF_MINUTES.get(tf)
+    if tf not in ("D", "W", "M") and not intraday_min:
+        tf = "D"  # an unknown tf collapses to daily
     # ⭐ THE REGISTRY RESOLVES BOTH HALVES. `_METRIC_OF` answers for the 44 shipped
     # UCT symbols on the identical fast path it always did; anything else is a
     # registry lookup that yields a UNIVERSE as well as a metric, so a published
@@ -1362,6 +1439,9 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
         # ⭐ ONE CACHE IDENTITY PER SERIES: a typed alias (`UCT:A50`) reads the canonical
         # symbol's entry (`UCTA50`) — the one the warm loop keeps hot — instead of a cold key.
         sym = (row.get("symbol") or sym).upper()
+
+    if intraday_min:
+        return _intraday_response(req_sym, tf, universe, metric, intraday_min, bars, since)
 
     cache = _breadth_cache
     now = time.time()
@@ -1414,6 +1494,8 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
             body = _blu.append_library_bars(body, universe, metric, state_out=live_state)
         except Exception:
             live_state = None
+    if metric in RESETS_DAILY:
+        body = _close_only_bodies(body)
     series = _resample(body, tf)
 
     try:
@@ -1440,6 +1522,42 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400) -> dict:
         # (2026-10-12) what happened to today's developing bar on a US / NYSE / Nasdaq series:
         # drawn, withheld (stale / carried / unstamped — `reason` says which) or none. Additive.
         res["live"] = live_state
+    return res
+
+
+def _intraday_response(req_sym: str, tf: str, universe: str, metric: str, minutes: int, bars: int,
+                       since: Optional[int]) -> dict:
+    """⭐ (2026-12-04, owner) INTRADAY CANDLES FOR A BREADTH SERIES: 1m from the minute record
+    (`breadth_minute_bars`, every live tip reading folded into its minute), 5/15/30/60 aggregated from it.
+
+    Going forward only: a session the record did not see has no intraday bars (no backfill). `t` is unix SECONDS,
+    the bucket start, exactly what every other intraday lane of `/api/bars` emits. `since` (the client's tail poll)
+    returns only bars at/after it, marked `delta`. `live` says whether the newest candle is forming right now
+    ('live'), forming but no longer fed ('stale') or done ('closed'); the chart ticks only on 'live'.
+    `adv_decline_cum` has no minute record of its own and serves none."""
+    from api.services import breadth_minute_bars as _bmb
+    from api.services import breadth_tip as _tip
+    got = _bmb.bars(universe, metric, minutes, limit=bars or 400)
+    out = got["bars"]
+    res = {"ticker": req_sym, "tf": tf, "bars": out, "live": got["live"], "provisional": got["provisional"],
+           "intraday_as_of": got["as_of"], "newest_bar_is_forming": got["live"] == "live"}
+    if got["live"] == "live":
+        # The client's tail poll follows this cadence (`intradayTailPoll.livePollOf`) while, and only while, the
+        # newest candle is forming: a closed market or a stalled feed answers without it and the chart stops ticking.
+        res["live_poll_ms"] = int(_tip.TICK_S * 1000)
+    if since:
+        try:
+            s = int(since)
+            s = s // 1000 if s > 10_000_000_000 else s
+            res["bars"] = [b for b in out if b["t"] >= s]
+            res["delta"] = True
+        except (TypeError, ValueError):
+            pass
+    try:
+        from api.services.bars_fetch import _mark_serve
+        _mark_serve("breadth-intraday")
+    except Exception:
+        pass
     return res
 
 

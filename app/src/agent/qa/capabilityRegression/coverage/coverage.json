@@ -53,46 +53,6 @@
  },
  "knownGaps": [
   {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"put QQQ on the same scale\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.sameScale",
-   "phrasing": "put QQQ on the same scale"
-  },
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1+v2",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.sameScale",
-   "phrasing": "move QQQ to the main price scale"
-  },
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"make QQQ share the price scale\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.sameScale",
-   "phrasing": "make QQQ share the price scale"
-  },
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"show only the comparisons\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.groupOnly",
-   "phrasing": "show only the comparisons"
-  },
-  {
    "id": "GAP-HISTORY-PERIODS-ROUTE",
    "router": "v1+v2",
    "owner": "hist-builder",
@@ -978,7 +938,7 @@
   },
   "chart.applyTemplate": {
    "domain": "chart",
-   "group": "charts",
+   "group": "chartSetup",
    "target": "chart",
    "risk": "confirm",
    "reversible": true,
@@ -2566,7 +2526,7 @@
   },
   "chartSetup.compareDisplay": {
    "domain": "chartSetup",
-   "group": "chartSetup",
+   "group": "charts",
    "target": "chart",
    "risk": "local",
    "reversible": true,
@@ -2588,7 +2548,7 @@
     "multiStep": true,
     "phrasings": true
    },
-   "phrasings": 6,
+   "phrasings": 10,
    "evidence": {
     "nl": [
      "compare.display.sameScale: \"put QQQ on the same scale\"",
@@ -2599,20 +2559,30 @@
      "compare.display.groupOnly: \"show only the comparisons\""
     ],
     "routing": [
+     "compare.display.sameScale: \"put QQQ on the same scale\"",
+     "compare.display.sameScale: \"move QQQ to the main price scale\"",
+     "compare.display.sameScale: \"make QQQ share the price scale\"",
      "compare.display.groupOnly: \"hide the base symbol\"",
-     "compare.display.groupOnly: \"group only\""
+     "compare.display.groupOnly: \"group only\"",
+     "compare.display.groupOnly: \"show only the comparisons\""
     ],
     "args": [
      "corpus compare.display.sameScale",
-     "corpus compare.display.groupOnly"
+     "corpus compare.display.groupOnly",
+     "corpus compare.display.onBoard.sameScale",
+     "corpus compare.display.onBoard.groupOnly"
     ],
     "execution": [
      "compare.display.sameScale (c)",
-     "compare.display.groupOnly (c)"
+     "compare.display.groupOnly (c)",
+     "compare.display.onBoard.sameScale (c)",
+     "compare.display.onBoard.groupOnly (c)"
     ],
     "receipt": [
      "compare.display.sameScale (c)",
-     "compare.display.groupOnly (c)"
+     "compare.display.groupOnly (c)",
+     "compare.display.onBoard.sameScale (c)",
+     "compare.display.onBoard.groupOnly (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -9326,28 +9296,35 @@
     "multiStep": false,
     "phrasings": true
    },
-   "phrasings": 4,
+   "phrasings": 8,
    "evidence": {
     "nl": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
-     "screener.runSaved: \"open my saved Momentum Screen and run it\""
+     "screener.runSaved: \"open my saved Momentum Screen and run it\"",
+     "screener.compareSaved: \"which names are in both my Momentum Screen and my Pullback Screen\"",
+     "screener.compareSaved: \"what do my Momentum Screen and Pullback Screen have in common\""
     ],
     "routing": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
-     "screener.runSaved: \"open my saved Momentum Screen and run it\""
+     "screener.runSaved: \"open my saved Momentum Screen and run it\"",
+     "screener.compareSaved: \"which names are in both my Momentum Screen and my Pullback Screen\"",
+     "screener.compareSaved: \"what do my Momentum Screen and Pullback Screen have in common\""
     ],
     "args": [
-     "corpus screener.runSaved"
+     "corpus screener.runSaved",
+     "corpus screener.compareSaved"
     ],
     "execution": [
-     "screener.runSaved (c)"
+     "screener.runSaved (c)",
+     "screener.compareSaved (c)"
     ],
     "receipt": [
-     "screener.runSaved (c)"
+     "screener.runSaved (c)",
+     "screener.compareSaved (c)"
     ],
     "refusal": [],
     "permission": [],

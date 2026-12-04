@@ -199,7 +199,7 @@
   },
   "chart.applyTemplate": {
    "domain": "chart",
-   "group": "charts",
+   "group": "chartSetup",
    "target": "chart",
    "risk": "confirm",
    "reversible": true,
@@ -550,7 +550,7 @@
   },
   "chartSetup.compareDisplay": {
    "domain": "chartSetup",
-   "group": "chartSetup",
+   "group": "charts",
    "target": "chart",
    "risk": "local",
    "reversible": true,

@@ -40,8 +40,8 @@ _NAMESPACE_CODE = {"US": "US", "NYSE": "NY", "NASDAQ": "NQ", "SENT": "", "CBOE":
 
 #: The exchange McClellan / A/D rows keep the names the market already uses (NAMO is
 #: NAMO), so they become UCTNAMO rather than UCTNQMCO.
-_ESTABLISHED = {"NYSE:MCO": "NYMO", "NYSE:MCS": "NYSI", "NYSE:AD": "NYAD",
-                "NASDAQ:MCO": "NAMO", "NASDAQ:MCS": "NASI", "NASDAQ:AD": "NAAD"}
+_ESTABLISHED = {"NYSE:MCO": "NYMO", "NYSE:MCS": "NYSI", "NYSE:AD": "NYADL",
+                "NASDAQ:MCO": "NAMO", "NASDAQ:MCS": "NASI", "NASDAQ:AD": "NSADL"}
 
 #: AAII's components, short enough to fit 12 characters beside "UCTAAII".
 _AAII = {"BULLS": "BULL", "BEARS": "BEAR", "NEUTRAL": "NEUT"}

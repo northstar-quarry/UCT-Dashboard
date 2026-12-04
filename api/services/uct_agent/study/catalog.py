@@ -194,6 +194,10 @@ def proxy_of(ds: Any, key: Any) -> Optional[dict]:
     if not isinstance(key, dict):
         return None
     for name, value in key.items():
+        if name == "symbol":
+            # the loader normalises a ticker ("spy" is studied as SPY), so the disclosure must too (probe Q09)
+            from api.services.market_intel import price_reads
+            value = price_reads.normalize_symbol(value)
         p = PROXIES.get((ds, name, value))
         if p is not None:
             return {**p, "symbol": value}

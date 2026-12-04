@@ -20,6 +20,7 @@ import { studyRefsOf } from '../studyRefs'
 import { registerStudyCatalog } from './studyCatalog'
 import { registerStudyResults, keepStudyResult, STUDY_ROWS, LAST, NAME } from './studyResults'
 import { registerStudyCharts } from './studyCharts'
+import { STUDY_MAX_FACTS } from '../present'
 
 export const CATALOG_KIND = 'catalog.describe'
 export const RUN_KIND = 'study.run'
@@ -87,13 +88,14 @@ function rawTableOf(t) {
 
 const strs =(xs, n = 12) => (Array.isArray(xs) ? xs : []).filter(x => typeof x === 'string' && x).slice(0, n)
 
-/** The research block (study/present.research: window, proxies, a server-computed summary, an interpretation grounded
- *  in it, caveats) as a `study` view: shown at the top of the card, never under Details. Null when absent. */
+/** The research block (study/present.research: window, proxies, alignment rules of a multi-dataset study, a
+ *  server-computed summary, an interpretation grounded in it, caveats) as a `study` view: shown at the top of the card,
+ *  never under Details. Null when absent. */
 function researchView(r, title) {
   if (!r || typeof r !== 'object') return null
   const s = r.summary && Array.isArray(r.summary.columns) && Array.isArray(r.summary.rows) ? r.summary : null
   const summary = s ? { columns: s.columns.filter(c => c && typeof c.key === 'string').map(c => ({ key: c.key, label: String(c.label || c.key) })), rows: s.rows } : null
-  const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, 6)].filter(Boolean)
+  const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, STUDY_MAX_FACTS), ...strs(r.alignment, STUDY_MAX_FACTS)].filter(Boolean).slice(0, STUDY_MAX_FACTS)
   const view = { kind: 'study', ...(title ? { title } : {}), facts, interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
   return view.facts.length || view.interpretation.length || summary ? view : null
 }
@@ -103,7 +105,8 @@ function researchView(r, title) {
  *  names what was studied (2026-12-02 review F2). Value-free: tickers the model wrote, never a market value. */
 export function symbolsStudied(plan) {
   const out = []
-  const add = (s) => { if (typeof s === 'string' && /^[A-Z][A-Z0-9.]{0,9}$/.test(s) && !out.includes(s)) out.push(s) }
+  // the server normalises a ticker (price_reads.normalize_symbol: trimmed, upper case), so "spy" is studied as SPY
+  const add = (raw) => { const s = typeof raw === 'string' ? raw.trim().toUpperCase() : null; if (s && /^[A-Z][A-Z0-9.]{0,9}$/.test(s) && !out.includes(s)) out.push(s) }
   for (const n of Array.isArray(plan?.nodes) ? plan.nodes : []) {
     for (const ref of Object.values(n?.in && typeof n.in === 'object' ? n.in : {})) add(ref?.key?.symbol)
     for (const s of Array.isArray(n?.args?.symbols) ? n.args.symbols : []) add(s)

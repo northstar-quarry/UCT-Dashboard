@@ -775,7 +775,7 @@ def chart_help_text() -> str:
         "\u2022 `/chart NVDA compare:SPY QQQ` - overlays them as % lines against NVDA.",
         "\u2022 `/chart NVDA tf:5` - five-minute chart (also 15m, 60m, W).",
         "\u2022 **Market breadth** charts too: type `UCT` in `/chart` for the list - `UCTA50` (% above the 50-day), "
-        "`UCTNH` / `UCTNL` (new highs / lows), `UCTAD` (A/D line), `UCTS2` (Stage 2 count) and more. "
+        "`UCTNH` / `UCTNL` (new highs / lows), `UCTADL` (A/D line), `UCTAD` (net advancers), `UCTS2` (Stage 2 count) and more. "
         "Daily or Weekly; most of them update their latest point through the session.",
         "• The same breadth for **US / NYSE / Nasdaq** stocks: `UCTUSA50`, `UCTNYA50`, `UCTNQA50`, "
         "`UCTUSNETHL` (net new highs - lows). **McClellan**: `UCTNYMO` `UCTNYSI` `UCTNAMO` `UCTNASI`. "
