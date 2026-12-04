@@ -141,8 +141,8 @@
       "id": "VR-16",
       "mutant": "the per-entry parts list is never read (exit warnings' markers, %B's levels)",
       "file": "api/services/definition_conversation.py",
-      "from": " | set(BUILT_IN_PARTS.get(e.get(\"id\"), ()))",
-      "to": "",
+      "from": "    return seq, set(seq) | set(BUILT_IN_PARTS.get(e.get(\"id\"), ()))",
+      "to": "    return seq, set(seq)",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name",
       "expectRed": "test_CONTROL_the_bare_name"
     },

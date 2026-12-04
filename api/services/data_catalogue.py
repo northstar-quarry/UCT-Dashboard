@@ -37,6 +37,17 @@ COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures c
                     # ⭐⭐ (lane D2, 2026-12-01) the Breadth Library's US / NYSE / Nasdaq identities (US:A50 ...)
                     "breadth_library": "breadth series over US, NYSE and Nasdaq (<UNIVERSE>:<CODE>, e.g. US:A50)"}
 MEANS_MAX = 80
+#: ⭐⭐ (2026-12-03, frontier F023) A READ MEASURES ITS OWN WINDOW. "Shade the month when it has been up in at least 7 of
+#: the last 10 years" was built on the seasonality up percent (the share of EVERY past year UCT holds), held to 70: a
+#: different number whenever the older years disagree with the last ten. The catalogue says what each read measures;
+#: this says that a window the member names, and the read does not, is built from the bars.
+WINDOW_RULE = ("A READ MEASURES ITS OWN WINDOW: each series here is what its words say over the window its words give "
+               "(\"past years\" is every past year UCT holds). When the member names a window the read does not measure "
+               "(\"in at least 7 of the last 10 years\", \"over the last 3 years\", \"since 2020\"), never stand the read "
+               "in for it: a price record is built from the bars over the member's window (a calendar month's record "
+               "over the last 10 years is that month in each of those 10 years, from monthly closes); a financial or "
+               "earnings figure over the member's periods reads its earlier-period variants (-QB1 to -QB8 the quarters "
+               "before the latest, -YB1 to -YB3 the years before it). Say the window in `assumptions`.")
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
 
@@ -249,16 +260,46 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
             "rule": VARIANT_RULE}
 
 
+#: ⭐⭐ (2026-12-04, frontier F024) A DAYS-SINCE READ COUNTS UP AND RESETS. "Earnings reaction day" was built as
+#: EV-FRD-D0 != EV-FRD-D0[1]: calendar days since the report changes on EVERY session, so every bar was marked. The
+#: index shows a read's words up to their first bracket, so the reset is said here, for the reads the catalogue derives
+#: as days since (`derive: daysSince`), never a list typed here.
+DAYS_SINCE_RULE = (
+    "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
+    "session and falls back to a small number on the session each report becomes known (the session after its report "
+    "date). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
+    "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
+    "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
+    "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
+    "a report.")
+
+
+def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:
+    """The latest-report reads whose catalogue field counts days since an event (``derive: daysSince``), asked of the
+    vocabulary's owner (`definition_conversation.days_since_fields`, which reads the catalogue)."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    from api.services import definition_conversation as dc
+    counters = dc.days_since_fields()
+    return sorted(t for t, r in vocabulary.items() if r.get("field") in counters and not VARIANT.search(t))
+
+
+def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
+    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none)."""
+    tickers = days_since_reads(vocabulary)
+    return DAYS_SINCE_RULE.format(tickers=", ".join(tickers)) if tickers else ""
+
+
 def index_text(code: Optional[str] = None) -> str:
     """The index as one paragraph for a lane's instructions (a constant for a given vocabulary: it is cached with
     them). ``code`` None: every read, whatever chart it is served on (the turn's own notes say what this chart serves)."""
     got = index(code)
     listed = "; ".join(f"{r['ticker']}: {r['means']}" for r in got["reads"])
     more = (" Also " + ", ".join(got["counted"]) + ".") if got["counted"] else ""
+    more += (" " + days_since_rule()) if days_since_reads() else ""     # ⭐⭐ (F024) where a days-since read resets
     return (f"EVERY UCT DATA SERIES (id: what it is), whether or not a turn lists it for its request: {listed}.{more} "
             f"{got['rule']} Most are served on daily, weekly and monthly charts (below a day, as of the last finished "
             "day). Never say UCT does not have, hold, serve or read one of these: build with it, or say which chart "
-            "serves it.")
+            "serves it. " + WINDOW_RULE)
 
 
 def claim_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Tuple[str, "re.Pattern[str]", str]]:
@@ -613,6 +654,60 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
 )
 
 
+# ── MARKETS UCT SERVES NO BARS FOR, AS FACTS (2026-12-04 verify, T265 / T277; review of #3869, B3) ──────────────────
+#: ⭐⭐ "hang seng index" and "coinbase premium index btc" reached the script lanes, whose refusals blamed the ENGINE ("a
+#: script reads only its own chart's bars") and offered a study "on a Hang Seng chart" / "on a Coinbase BTC chart", charts
+#: UCT does not serve. What is TRUE is a catalogue fact: UCT serves no bars for the level of an index outside the US, and
+#: one price series per crypto pair (never an exchange's own feed, premium or funding). ⛔ FACTS, NEVER A REFUSAL: a
+#: mention ("FXI vs the Hang Seng", "I trade BTC on Coinbase, add a 20 EMA", "DAX" the US ETF) is no request for that
+#: market, and only the model reading the whole request can tell. So every lane is TOLD the fact with its rule (the
+#: formula turn's `markets_not_served` note, `script_lane_facts`), and nothing here refuses or cuts anything.
+_NON_US_INDEX = re.compile(
+    r"\b(?:hang\s+seng|nikkei(?:\s*225)?|n225|dax(?:\s*40)?|ftse(?:\s*100)?|cac\s*40|euro\s*stoxx(?:\s*50)?|stoxx\s*600|"
+    r"kospi|asx\s*200|sensex|nifty\s*50|shanghai\s+composite|csi\s*300|s&p/tsx|tsx\s+composite|ibovespa|ibex\s*35)\b",
+    re.I)
+#: a US-listed fund that tracks such an index, named beside it ("iShares Nikkei 225 ETF", "Hang Seng index fund")
+_INDEX_FUND_NEAR = re.compile(r"\b(?:etfs?|funds?|trackers?|ishares|spdr|vanguard|invesco|xtrackers|wisdomtree|"
+                              r"franklin|global\s+x|developed|emerging|all[\s-]world)\b", re.I)
+#: An exchange's own crypto feed (its price, premium, funding or book): UCT serves one price series per crypto pair.
+_CRYPTO_EXCHANGE = re.compile(
+    r"\b(?:coinbase|binance|kraken|bitfinex|bybit|okx|bitstamp|gemini|deribit|bitmex|kucoin|huobi|upbit)\b", re.I)
+_EXCHANGE_FEED_WORD = re.compile(r"\b(?:premium|funding|perps?|perpetuals?|order\s+book|basis|spread|feed)\b", re.I)
+MARKETS_NOT_SERVED_RULE = (
+    "UCT serves no bars for these markets. Only when the member asks to BUILD on one of them (its own level or feed, not "
+    "a mention beside a symbol UCT serves) answer unsupported: say UCT does not carry that market's data, never blame the "
+    "formula or script engine, and never offer to open or plot anything on a chart of that market (UCT has no such "
+    "chart); a US-listed ETF that tracks an index is a US fund UCT serves.")
+
+
+def markets_not_served(text: Any) -> List[Dict[str, str]]:
+    """``[{what, kind}]``: each market the words NAME that UCT serves no bars for (an index outside the US, by its own
+    level; an exchange's own crypto feed). FACTS for the lanes, never a refusal (`MARKETS_NOT_SERVED_RULE`)."""
+    s = str(text or "")
+    out: List[Dict[str, str]] = []
+    for m in _NON_US_INDEX.finditer(s):
+        near = s[max(0, m.start() - 30):m.end() + 40]
+        # (re-review of #3869, N2) a bare capitalised name ("DAX") is also a US ticker: an index only with its word
+        bare_caps = m.group(0).isupper() and not re.match(r"\s+(?:index|average|composite)\b", s[m.end():], re.I)
+        if not _INDEX_FUND_NEAR.search(near) and not bare_caps:
+            out.append({"what": m.group(0).strip(), "kind": "an index outside the US (its own level)"})
+    if _EXCHANGE_FEED_WORD.search(s):
+        for m in _CRYPTO_EXCHANGE.finditer(s):
+            out.append({"what": m.group(0).strip(), "kind": "an exchange's own crypto feed"})
+    seen, kept = set(), []
+    for o in out:
+        if o["what"].lower() not in seen:
+            seen.add(o["what"].lower())
+            kept.append(o)
+    return kept
+
+
+def markets_not_served_notes(text: Any) -> Dict[str, Any]:
+    """The formula turn's ``markets_not_served`` note ({markets, rule}), or {} when the words name none."""
+    found = markets_not_served(text)
+    return {"markets_not_served": {"markets": found, "rule": MARKETS_NOT_SERVED_RULE}} if found else {}
+
+
 def served_where_asked(text: Any) -> List[Dict[str, str]]:
     """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
     s = str(text or "")
@@ -634,6 +729,11 @@ def script_lane_facts(text: Any) -> str:
         parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
                      "rule says how one is named)")
     parts += served_where_notes(text)
+    # (T265 / T277; review of #3869, B3) a market UCT serves no bars for, named: a FACT with its rule, never a refusal
+    named = markets_not_served(text)
+    if named:
+        parts.append("it names " + ", ".join(f"{m['what']} ({m['kind']})" for m in named) + ". "
+                     + MARKETS_NOT_SERVED_RULE)
     if not parts:
         return ""
     return " UCT DATA FOR THIS REQUEST (UCT's data catalogue, a fact): " + "; ".join(parts) + "."

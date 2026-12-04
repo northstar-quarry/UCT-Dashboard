@@ -162,7 +162,7 @@ const _last = new Map()      // `${pane}\u0001${sig}` -> the pane's latest pictu
 let _realigned = new WeakMap() // picture columns -> {rows, answer}
 let _costs = new WeakMap()   // specialised document -> hostLaneCostOf
 const _stats = { posted: 0, landed: 0, superseded: 0, cancelled: 0, retired: 0, dropped: 0, toMain: 0, refused: 0,
-  starts: 0, lost: 0, workerMs: 0, mainComputed: 0, memoHits: 0, lastFallback: null, firstPages: 0, firstPageFailed: 0, firstPageDiscarded: 0 }
+  starts: 0, lost: 0, workerMs: 0, mainComputed: 0, memoHits: 0, contentHits: 0, lastFallback: null, firstPages: 0, firstPageFailed: 0, firstPageDiscarded: 0 }
 
 const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 
@@ -199,6 +199,7 @@ export function resetHostLaneAsync() {
   _workerDocs.clear()
   _docIds = new WeakMap()
   _memo = new WeakMap()
+  _byContent = new Map()
   _last.clear()
   _realigned = new WeakMap()
   _costs = new WeakMap()
@@ -310,7 +311,7 @@ export function barsRevisionOf(rows) {
 }
 
 /** Everything the values read beyond the bars array, as one key (the bars' own revision included). */
-function jobKeyOf(docId, plan, asked) {
+function jobKeyOf(docId, plan, asked, byContent = false) {
   const c = plan.valueCtx || {}
   // each as the values read it: `tf` as given, the tri-state `newestBarIsForming ?? null`, and the
   // three statements only when `=== true` / truthy (`historyFromListingFor`, `barIndexAbsoluteFor`,
@@ -320,7 +321,8 @@ function jobKeyOf(docId, plan, asked) {
   const sym = c.symbol && typeof c.symbol === 'object' ? JSON.stringify(c.symbol) : null
   const entry = (map, k) => {
     const e = map && typeof map.get === 'function' ? map.get(k) : undefined
-    return [k, e ? serialOf(e) : 0, e ? serialOf(e.bars) : 0, e && e.status != null ? String(e.status) : null,
+    // ⭐ `byContent` (the content memo's key): an entry is named by what it holds, never by which object holds it
+    return [k, e && !byContent ? serialOf(e) : 0, e && !byContent ? serialOf(e.bars) : 0, e && e.status != null ? String(e.status) : null,
       e && Array.isArray(e.bars) ? barsRevisionOf(e.bars) : null, e ? (e.newestBarIsForming ?? null) : null]
   }
   return JSON.stringify([docId, plan.scalars, plain, sym,
@@ -429,7 +431,7 @@ const workerUsable = () => !_broken && !!(_factory || browserCanWork())
  * same rule the worker's landed values follow, railed byte-equal to `astLaneColumns` over the corpus.
  * ⛔ A THROW is remembered as thrown, for these bars and this key (the same arguments throw again), and thrown.
  */
-function answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras) {
+function answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras, ckey = null) {
   const t0 = clock()
   let out
   try {
@@ -441,6 +443,7 @@ function answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extra
   learnCost(docId, tfOf(plan, ctx), plan.valueRows.length, clock() - t0)
   _stats.mainComputed += 1
   per.set(key, { state: 'done', out })
+  if (ckey) keepByContent(ckey, plan.rows, { state: 'done', out })
   const cols = astLaneFinish(plan, copyOut(out), inputs, ctx, extras)
   rememberPicture(pane, sig, { rows: plan.rows, cols })
   return cols
@@ -514,7 +517,15 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
   const key = jobKeyOf(docId, plan, asked)
   let per = _memo.get(plan.rows)
   if (!per) { per = new Map(); _memo.set(plan.rows, per) }
-  const hit = per.get(key)
+  let hit = per.get(key)
+  // ⭐ the same rows in a new array (a row shown again): the answer already computed, never a second compute
+  // (built only on a miss: a pass over the same array never hashes the rows twice)
+  let ckey = null
+  if (!hit) {
+    ckey = jobKeyOf(docId, plan, asked, true)
+    const kept = recallByContent(ckey, plan.rows)
+    if (kept) { per.set(key, kept); hit = kept }
+  }
   if (hit) {
     if (hit.state === 'done') {
       _stats.memoHits += 1
@@ -524,7 +535,7 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
     }
     if (hit.state === 'failed') throw errorFromImage(hit.error, HOST_LANE_FAILED)
     if (hit.state === 'threw') throw hit.error
-    if (hit.state === 'main') return answerOnMain(plan, per, key, hit.stop ?? null, pane, sig, docId, inputs, ctx, extras)
+    if (hit.state === 'main') return answerOnMain(plan, per, key, hit.stop ?? null, pane, sig, docId, inputs, ctx, extras, ckey || jobKeyOf(docId, plan, asked, true))
     if (hit.state === 'refused') return refusedAnswer(plan, hit.guard, hit.sentence)
     return pendingAnswer(pane, sig, plan.rows)
   }
@@ -533,8 +544,8 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
   // this tab measured it cheap here (`computesOnMain`); with no worker, the main thread, as before
   const offThread = workerUsable() && (_routeAll || hostLaneRunsOffThread(plan.def)
     || !computesOnMain(docId, tfOf(plan, ctx), plan.valueRows.length))
-  if (!offThread) return answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras)
-  const job = { kind: 'values', pane, sig, key, per, plan, inputs, ctx, extras, asked, stop, docId,
+  if (!offThread) return answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras, ckey)
+  const job = { kind: 'values', pane, sig, key, ckey, per, plan, inputs, ctx, extras, asked, stop, docId,
     rows: plan.rows, sendDef: plan.def, postRows: plan.valueRows, postCtx: plan.valueCtx }
   per.set(key, { state: 'pending', job })
   // ⭐⭐ THE FIRST PAGE: no picture of this pane yet (a cold timeframe or symbol): a small page job goes to the worker
@@ -545,7 +556,7 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
   // ⛔ a job the worker could not take at once (no worker could be started, the post was refused)
   // is computed NOW on this thread, today's path, never left pending
   const now = per.get(key)
-  if (now && now.state === 'main') return answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras)
+  if (now && now.state === 'main') return answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras, ckey)
   return pendingAnswer(pane, sig, plan.rows)
 }
 
@@ -581,11 +592,11 @@ function objectsSigOf(docId, inputs, opts) {
   return JSON.stringify([docId, plainInputs(inputs), s, o.tf ?? null])
 }
 
-function objectsKeyOf(docId, inputs, opts, asked, bars) {
+function objectsKeyOf(docId, inputs, opts, asked, bars, byContent = false) {
   const o = opts || {}
   const entry = (map, k) => {
     const e = map && typeof map.get === 'function' ? map.get(k) : undefined
-    return [k, e ? serialOf(e) : 0, e ? serialOf(e.bars) : 0, e && e.status != null ? String(e.status) : null,
+    return [k, e && !byContent ? serialOf(e) : 0, e && !byContent ? serialOf(e.bars) : 0, e && e.status != null ? String(e.status) : null,
       e && Array.isArray(e.bars) ? barsRevisionOf(e.bars) : null, e ? (e.newestBarIsForming ?? null) : null]
   }
   return JSON.stringify(['objects', docId, plainInputs(inputs), o.tf ?? null, o.newestBarIsForming ?? null,
@@ -620,7 +631,13 @@ export function hostObjectsOffThread(def, bars, readerOpts, pane) {
   const key = objectsKeyOf(docId, inputs, readerOpts, asked, bars)
   let per = _memo.get(bars)
   if (!per) { per = new Map(); _memo.set(bars, per) }
-  const hit = per.get(key)
+  let hit = per.get(key)
+  let ckey = null
+  if (!hit) {
+    ckey = objectsKeyOf(docId, inputs, readerOpts, asked, bars, true)
+    const kept = recallByContent(ckey, bars)
+    if (kept) { per.set(key, kept); hit = kept }
+  }
   const served = (answer) => { _objServed.set(opane, sig); return answer }
   if (hit) {
     if (hit.state === 'done') return served({ done: true, host: hit.host })
@@ -629,7 +646,7 @@ export function hostObjectsOffThread(def, bars, readerOpts, pane) {
     if (hit.state === 'refused') return served({ refused: hit.sentence })
     return objectsPending(opane, sig)
   }
-  const job = { kind: 'objects', pane: opane, sig, key, per, docId, rows: bars, asked, inputs,
+  const job = { kind: 'objects', pane: opane, sig, key, ckey, per, docId, rows: bars, asked, inputs,
     sendDef: def, postRows: bars, postCtx: readerOpts }
   per.set(key, { state: 'pending', job })
   submit(job)
@@ -756,6 +773,54 @@ function forget(job) {
 function settleEntry(job, entry) {
   const e = job.per.get(job.key)
   if (e && e.job === job) job.per.set(job.key, entry)
+  if (entry.state === 'done' && job.ckey) keepByContent(job.ckey, job.rows, entry)
+}
+
+// ─── ⭐⭐ THE SAME BARS IN A NEW ARRAY (2026-12-04, the owner's board) ───────────────────────────────────
+//
+// The chart hands the binder `filteredBars`, which is built again every time a symbol is SHOWN. So a row the
+// member just left and comes straight back to (an arrow reversal: each widget keeps two layers, the front and
+// the next row's, so going back redraws the previous row) arrived as a NEW array with the SAME rows, the memo
+// above (per bars array) missed, and the values were computed again inside the key press (measured on the
+// board: 26-32 ms of script per reversal press, `mainComputed`), or, for a document routed to the worker, the
+// pane drew NO column until the job landed: a visible indicator pop-in. Owner ruling 2026-12-04: candles and
+// indicators appear together, never one before the other.
+// So a finished answer is also kept by its KEY alone (`jobKeyOf` / `objectsKeyOf`: the document, settings,
+// symbol, context entries and `barsRevisionOf` of the rows), bounded and least-recently-used, and a miss on a
+// new array recalls it when the rows are the SAME rows (`sameRows`: compared exactly, field by field, so a hash
+// collision can never hand one symbol's values to another).
+export const HOST_CONTENT_MEMO = 48
+let _byContent = new Map()   // key -> {rows, entry}
+
+function keepByContent(key, rows, entry) {
+  if (!Array.isArray(rows)) return
+  _byContent.delete(key)
+  _byContent.set(key, { rows, entry })
+  while (_byContent.size > HOST_CONTENT_MEMO) _byContent.delete(_byContent.keys().next().value)
+}
+
+const ROW_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
+function sameRows(a, b) {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]
+    const y = b[i]
+    if (x === y) continue
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return false
+    for (const f of ROW_FIELDS) { if (!Object.is(x[f], y[f])) return false }
+  }
+  return true
+}
+
+/** The finished answer kept for `key` over rows equal to `rows`, or null. */
+function recallByContent(key, rows) {
+  const k = _byContent.get(key)
+  if (!k || !sameRows(k.rows, rows)) return null
+  _byContent.delete(key)
+  _byContent.set(key, k)
+  _stats.contentHits += 1
+  return k.entry
 }
 
 function pump() {

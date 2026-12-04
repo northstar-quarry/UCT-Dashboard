@@ -209,15 +209,16 @@ describe('an intraday timeframe press never paints a page short of the view it w
   // (review of #3710, the lead's ruling) ...on a SHOWN board only: a double buffer's shadow there is the next flip's paint
   // (awaited); a chart on a board that is itself hidden (a kept board) keeps the quiet background join
   for (const [name, mk, want] of [
-    ['a shadow slot of the visible board asks AWAITED', () => { const board = createBoardVisibility({ layer: true }); const slot = createBoardVisibility({ layer: true, parent: board }); slot.set('hidden'); return slot }, true],
-    ['a chart on a kept (hidden) board asks a background join', () => { const board = createBoardVisibility({ layer: true, kept: true }); board.set('hidden'); return createBoardVisibility({ layer: true, parent: board }) }, false],
-    ['a chart on a board of a workspace that is away asks a background join', () => { const board = createBoardVisibility({ layer: true }); board.away = true; return createBoardVisibility({ layer: true, parent: board }) }, false],
+    // ⚡ (2026-12-04) the shadow asks FLIP: no quiet wait (the next flip paints it), decoded off the main thread (network.lakeFlip)
+    ['a shadow slot of the visible board asks FLIP', () => { const board = createBoardVisibility({ layer: true }); const slot = createBoardVisibility({ layer: true, parent: board }); slot.set('hidden'); return slot }, 'flip'],
+    ['a chart on a kept (hidden) board asks a background join', () => { const board = createBoardVisibility({ layer: true, kept: true }); board.set('hidden'); return createBoardVisibility({ layer: true, parent: board }) }, 'background'],
+    ['a chart on a board of a workspace that is away asks a background join', () => { const board = createBoardVisibility({ layer: true }); board.away = true; return createBoardVisibility({ layer: true, parent: board }) }, 'background'],
   ]) {
     it(`I1c ${name}`, async () => {
       world({ lakeDelayMs: 500, restDelayMs: 80 })
       const asks = []
       const real = S.store.lakeSeed
-      S.store.lakeSeed = (key, opts) => { asks.push({ key, awaited: opts?.awaited === true }); return real(key, opts) }
+      S.store.lakeSeed = (key, opts) => { asks.push({ key, mode: opts?.awaited === true ? 'awaited' : opts?.flip === true ? 'flip' : 'background' }); return real(key, opts) }
       const vis = mk()
       const wrapper = ({ children }) => <BoardVisibilityContext.Provider value={vis}>{children}</BoardVisibilityContext.Provider>
       const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
@@ -228,7 +229,7 @@ describe('an intraday timeframe press never paints a page short of the view it w
       // the chart's own ask is the last one for the key (the switch hold's earlier ask is awaited on every board)
       const mine = asks.filter((a) => a.key === K)
       expect(mine.length, 'CONTROL: the chart asked the lake').toBeGreaterThan(0)
-      expect(mine.at(-1).awaited).toBe(want)
+      expect(mine.at(-1).mode).toBe(want)
     })
   }
 

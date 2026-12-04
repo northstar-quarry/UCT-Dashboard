@@ -359,6 +359,12 @@ export function createNetwork({
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
+  // ⚡ (2026-12-04, the owner's board: a Scanner arrow walk's hidden layers decoded their rows' whole depth INLINE, one
+  // 59-252 ms main-thread task per row, `Worker.onmessage` -> decode, and the next arrow waited behind it) keys whose lake
+  // load a HIDDEN layer on a shown board waits on (lakeSeed `flip`: the next flip paints it): no input-quiet wait, as an
+  // awaited load (review of #3710, F1/F2), but nothing paints NOW, so its pieces decode in the worker, one per task, and
+  // the join runs in a task of its own. A display that starts waiting on the same load (`awaited`) makes it urgent at once.
+  const lakeFlip = new Set()
   /** key -> the wake of its running load's input-quiet wait (`lakeSeed`): a caller that WAITS on the load ends the wait */
   const lakeWake = new Map()
   // (review of #3254) key -> the typed load's state while it runs: `strong` once a caller that must not lose it joined
@@ -2040,7 +2046,7 @@ export function createNetwork({
       if (r && r.refs > 0 && !opts.awaited && registry.peek(key)?.bars?.length) { _deferShown(r, 'lake'); return Promise.resolve(false) }
       return api.lakeSeed(key, opts)
     },
-    lakeSeed(key, { awaited = false, signal = null } = {}) {
+    lakeSeed(key, { awaited = false, flip = false, signal = null } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
       const target = lakeTargetBars(parseKey(key)?.tf)
@@ -2057,12 +2063,13 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
+      else if (flip) lakeFlip.add(key)
       if (running) {
         // (review of #3254, F1) a joiner that waits on it, or carries no signal of its own, keeps the typed load alive
         const t = lakeTyped.get(key)
-        if (t && (awaited || !signal)) t.strong = true
-        if (t && awaited) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
-        else if (awaited) { try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ } }
+        if (t && (awaited || flip || !signal)) t.strong = true
+        if (t && (awaited || flip)) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
+        else if (awaited || flip) { try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ } }
         return running
       }
       // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
@@ -2091,7 +2098,7 @@ export function createNetwork({
         const check = () => {
           if (done) return
           if (timer != null) { clearTimer(timer); timer = null }
-          if (aborted() || lakeAwaited.has(key)) { done = true; return resolve() }
+          if (aborted() || lakeAwaited.has(key) || lakeFlip.has(key)) { done = true; return resolve() }
           const left = since() + TYPED_JOIN_QUIET_MS - now()
           if (left > 0 && now() - t0 < TYPED_JOIN_HOLD_MAX_MS) { timer = setTimer(check, Math.min(left, TYPED_JOIN_QUIET_MS)); return }
           done = true
@@ -2138,7 +2145,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeFlip.delete(key); lakeWake.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.

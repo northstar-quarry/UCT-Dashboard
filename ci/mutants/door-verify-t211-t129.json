@@ -159,8 +159,8 @@
       "id": "VT18",
       "mutant": "the formula lane is not handed the rule",
       "file": "api/services/definition_conversation.py",
-      "from": "            + \"\\n\\n\" + data_catalogue.TTM_QUARTER_RULE)           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
-      "to": "            + \"\\n\\n\" + \"\")           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "from": "            + \"\\n\\n\" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "to": "            + \"\\n\\n\" + \"\"           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "handed_to_both_lanes"
     },
@@ -168,8 +168,8 @@
       "id": "VT19",
       "mutant": "the script lane is not handed the rule",
       "file": "api/services/script_js_conversation.py",
-      "from": "            + \"\\n\\n\" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
-      "to": "            + \"\\n\\n\" + \"\")          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "from": "            + \"\\n\\n\" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
+      "to": "            + \"\\n\\n\" + \"\"           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM",
       "rail": "python -m pytest tests/test_door_verify_t211_t129.py -q -p no:cacheprovider",
       "expectRed": "handed_to_both_lanes"
     },
