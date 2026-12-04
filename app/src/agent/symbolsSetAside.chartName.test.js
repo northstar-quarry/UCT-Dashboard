@@ -2,7 +2,11 @@
 // "the AMD one") is #988's excluded chart, never a symbol set aside; the same ticker as a bare item ("not AMD") IS set aside.
 // Pure; made-up / plain tickers only.
 import { describe, it, expect } from 'vitest'
-import { symbolsSetAside } from './chartRail'
+import { symbolsSetAside, symbolsNearExclusion } from './chartRail'
+import { excludedSymbolPlan } from './symbolExclusion'
+import { registerBuiltins } from './builtins'
+
+registerBuiltins()
 
 const aside = (t) => [...symbolsSetAside(t)].sort()
 
@@ -22,5 +26,38 @@ describe('symbolsSetAside: a chart named by its ticker is not a symbol set aside
     ['make it SPY, not ZQD', ['ZQD']],
   ])('control: %j sets %j aside', (t, want) => {
     expect(aside(t)).toEqual(want)
+  })
+})
+
+// #3802 separators / articles / chart nouns / a cue that is the plan's own ticker (PL fix, 12-04). `plan`: the symbols the plan writes.
+// A: a separator is never a token; B*: "NOR" typed in capitals is the plan's ticker, not the cue; C: "the AMD one" names a chart.
+const near = (t, plan) => [...symbolsNearExclusion(t, plan)].sort()
+const addCharts = (symbols) => [{ action: 'widget.addCharts', target: 'workspace', args: { symbols, timeframe: null, chart_type: null, exact: null } }]
+describe('symbolsSetAside: never a separator, article or chart noun; a capitalised cue the plan writes is its ticker', () => {
+  it.each([
+    ['A', 'chart OR and ZQD but not ZQF or ZQG', ['OR', 'ZQD'], ['ZQF', 'ZQG']],
+    ['B', 'neither ZQD nor ZQF, chart NOR and ZQA', ['NOR', 'ZQA'], ['ZQD', 'ZQF']],
+    ['B2', 'chart NOR and ZQA, but neither ZQD nor ZQF', ['NOR', 'ZQA'], ['ZQD', 'ZQF']],
+    ['B3', 'neither ZQD nor ZQF. chart NOR and ZQA', ['NOR', 'ZQA'], ['ZQD', 'ZQF']],
+    ['C', 'chart THE, not the AMD one', ['THE'], []],
+    ['pin: lowercase nor stays a cue', 'chart NOR, nor ZQF', ['NOR', 'ZQF'], ['ZQF']],
+    ['caps NOT', 'CHART ZQA AND ZQC, NOT ZQD', ['ZQA', 'ZQC', 'ZQD'], ['ZQD']],
+    ['caps EXCEPT', 'CHART ZQA AND ZQC EXCEPT ZQD', ['ZQA', 'ZQC', 'ZQD'], ['ZQD']],
+    ['control', 'chart ZQA and ZQD but not ZQD', ['ZQA', 'ZQD'], ['ZQD']],
+  ])('%s: %j (plan %j) sets %j aside; nothing the plan keeps is near a cue', (_k, t, plan, want) => {
+    expect([...symbolsSetAside(t, plan)].sort()).toEqual(want)
+    const kept = plan.filter(s => !want.includes(s))
+    expect(near(t, plan).filter(s => kept.includes(s))).toEqual([])
+    for (const w of ['AND', 'OR', 'NOR', 'THE', 'A', 'AN', 'CHART', 'ONE']) expect(near(t, plan)).not.toContain(w)
+    const sx = excludedSymbolPlan(addCharts(plan), [t])
+    expect(sx.unread).toEqual([])
+    expect(sx.dropped.sort()).toEqual(plan.filter(s => want.includes(s)).sort())
+  })
+  it('control: "chart ZQA except maybe ZQD" still ASKS about ZQD', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart ZQA except maybe ZQD']).unread).toEqual(['ZQD'])
+  })
+  it('the reader without a plan still reads (the deixis call site): "NOT ZQD" / "EXCEPT ZQD" set ZQD aside', () => {
+    expect(aside('NOT ZQD')).toEqual(['ZQD'])
+    expect(aside('EXCEPT ZQD')).toEqual(['ZQD'])
   })
 })
