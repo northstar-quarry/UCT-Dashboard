@@ -471,6 +471,22 @@ def test_a_shard_past_its_wall_timeout_is_killed_and_fails(tmp_path, monkeypatch
     assert res[0]["rc"] == sh.TIMEOUT_RC and __import__("time").time() - t0 < 30
 
 
+def test_a_stale_report_is_never_read_as_this_runs(tmp_path, monkeypatch):
+    """AUDIT-2 W2: a shard that exits 0 WITHOUT writing a report, over a report.json left by an earlier run (a clean,
+    passing one), is refused: the old file is gone before the launch, so the shard reads as 'no JSON report'."""
+    files = ["src/agent/a.test.jsx"]
+    stale = tmp_path / "shard-1" / "report.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text(json.dumps(_report(files)), encoding="utf-8")
+    assert sh.reconcile(files, [files], [sh._load(stale)])["ok"]  # the stale report on its own WOULD pass
+    monkeypatch.setattr(sh, "vitest_cmd", lambda: [sys.executable, "-c", "pass"])  # exits 0, writes nothing
+    res = sh.run_shards([files], [1], tmp_path, tmp_path / "c", log=lambda m: None)
+    assert res[0]["rc"] == 0
+    assert not stale.exists()
+    rec = sh.reconcile(files, [files], [sh._load(r["report"]) for r in res])
+    assert not rec["ok"] and "shard 1: no JSON report" in rec["errors"], rec["errors"]
+
+
 @pytest.mark.skipif(os.name != "nt", reason="a .cmd script only runs through cmd.exe on Windows (the local lock's platform)")
 def test_run_passes_spaces_and_quotes_through_a_cmd_script(tmp_path):
     """`run --who x -- npx vitest run f -t "some name"`: npx is a .cmd under a path with a space (C:\Program Files).
