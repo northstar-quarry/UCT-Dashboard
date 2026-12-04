@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { useUniverseFeeds } from './useIntradaySession'
 import { PANEL_CATALOG, sessionOpenEpoch, priorCloseOf, feedUniverse, universeShort, isCustomId } from './intradayPanels'
 import { useCustomPaths } from './useCustomMetrics'
+import { mergeTip } from './useBreadthTip'
 
 /**
  * What every panel reads, resolved once for the whole Today tab — the cards AND the "Your charts"
@@ -12,18 +13,24 @@ import { useCustomPaths } from './useCustomMetrics'
  *   emptyNoteFor(u) the quiet line for a universe with no samples yet
  *   nowT           the newest sample of a live session (the faint "now" line), else null
  */
-export default function usePanelFeeds(panels, sessionIn, rows, marketOpen) {
+export default function usePanelFeeds(panels, sessionIn, rows, marketOpen, tip = null) {
   // Custom metrics (owner 2026-12-04): each one's line joins UCT's session path under its own key, so a card
   // and a Today's moves row read it exactly like a built-in metric. Only the same session's line is merged.
   const customIds = useMemo(() => [...new Set(panels.map(p => p?.id).filter(isCustomId))], [panels])
   const customFeeds = useCustomPaths(customIds, !!sessionIn.live && marketOpen)
   const session = useMemo(() => {
     const mine = customFeeds.filter(f => f?.ok && f.path && (!sessionIn.date || f.date === sessionIn.date))
-    if (!mine.length) return sessionIn
-    const path = { ...(sessionIn.path ?? {}) }
-    for (const f of mine) Object.assign(path, f.path)
-    return { ...sessionIn, date: sessionIn.date ?? mine[0].date, path }
-  }, [sessionIn, customFeeds])
+    let merged = sessionIn
+    if (mine.length) {
+      const path = { ...(sessionIn.path ?? {}) }
+      for (const f of mine) Object.assign(path, f.path)
+      merged = { ...sessionIn, date: sessionIn.date ?? mine[0].date, path }
+    }
+    // the live tip (owner 2026-12-04): every UCT line's forming end, seconds old, between the minute points
+    if (!tip || !merged.live || !marketOpen) return merged
+    const path = mergeTip(merged.path, tip, merged.date)
+    return path === merged.path ? merged : { ...merged, path }
+  }, [sessionIn, customFeeds, tip, marketOpen])
   const openEpoch = useMemo(() => sessionOpenEpoch(session.date), [session.date])
   const priorCloses = useMemo(() => {
     const out = {}

@@ -35,6 +35,10 @@ export function sameNonBarFields(a, b) {
  * @param {{depth?:number, session?:'rth'|'eth', priority?:'visible'|'urgent'|'grid'|'background', store?:object, wake?:'all'|'base'}} [opts]
  * @returns {import('./types').Snapshot|null}
  */
+/** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition */
+const _olderStats = { transitions: 0 }
+export function olderRowsStats() { return { ..._olderStats } }
+
 /** (boardVisibility.forwardWhileCurrent `smallFromShown`) The most newest rows a SMALL catch-up adds. */
 export const SMALL_CATCHUP_ROWS = 8
 /**
@@ -54,6 +58,28 @@ export function smallCatchUp(shown, next) {
   if (a[0]?.t !== b[0]?.t) return false
   const k = a.length - 2
   return k < 0 || a[k]?.t === b[k]?.t
+}
+
+/**
+ * ⚡ (2026-12-04, the owner's board: after a fresh ticker the SHOWN charts re-rendered synchronously on every step of its
+ * deeper history, 100-250 ms tasks, and a key pressed in the 3-4 s after waited behind them) Is `next` only OLDER rows
+ * added in front of what `shown` held? More rows, the shown rows at the end of the new ones (the first shown row at its
+ * offset), the newest row unchanged by value, and every other rendered field the same. Such a change moves nothing on
+ * screen (the rows are left of the render window), so the shown chart renders it as an interruptible TRANSITION. A
+ * predicate of PRIORITY only: whatever it answers, the render reads the store's snapshot of now.
+ */
+export function olderRowsOnly(shown, next) {
+  if (!shown || !next || shown === next) return false
+  const a = shown.bars
+  const b = next.bars
+  if (a === b || !Array.isArray(a) || !Array.isArray(b) || !a.length || b.length <= a.length) return false
+  if (!sameNonBarFields(shown, next)) return false
+  const off = b.length - a.length
+  if (a[0]?.t !== b[off]?.t) return false
+  const x = a[a.length - 1], y = b[b.length - 1]
+  if (!x || !y) return false
+  if (x !== y) for (const k of DEV_FIELDS) if (x[k] !== y[k]) return false
+  return true
 }
 
 export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all' } = {}) {
@@ -87,12 +113,25 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   // the base feed's forwarder (a flip that proved the shown data current defers its catch-up: `deferring()`)
   const shownRef = useRef(null)
   const fwdRef = useRef(null)
-  const sub = useCallback((cb) => {
+  const sub = useCallback((syncCb) => {
     if (!key) return () => {}
+    // ⚡ (2026-12-04) the SHOWN chart: a change that only adds older rows (olderRowsOnly) renders as a transition (React
+    // yields to a key every few ms); every other change, and every catch-up a show or a flush runs, stays synchronous
+    const cb = (...args) => {
+      const sh = shownRef.current
+      let older = false
+      if (sh && sh.key === key && !(layer && boardHiddenNow(layer))) {
+        try { older = olderRowsOnly(sh.snap, base ? s.getBaseSnapshot(key) : s.getSnapshot(key)) } catch { older = false }
+      }
+      if (!older) { syncCb(...args); return }
+      _olderStats.transitions += 1
+      const tick = ++idleSeqRef.current
+      startTransition(() => setIdleTick(tick))
+    }
     // a CURRENT layer (the double-buffered row) keeps its BASE feed: re-rendered in an idle task while hidden
     // (Lane G) on a KEPT current board every other feed is caught up in an idle task about once a second
     const f = base && layer?.current
-      ? forwardWhileCurrent(layer, cb, undefined, { idleNotify: (done) => {
+      ? forwardWhileCurrent(layer, cb, () => syncCb(), { idleNotify: (done) => {
         const tick = ++idleSeqRef.current
         idleDoneRef.current.push({ tick, done })
         startTransition(() => setIdleTick(tick))
@@ -103,7 +142,7 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
         const sh = shownRef.current
         return !!sh && sh.key === key && smallCatchUp(sh.snap, s.getBaseSnapshot(key))
       } })
-      : forwardWhileShown(layer, cb, undefined, { idle: true })
+      : forwardWhileShown(layer, cb, () => syncCb(), { idle: true })
     // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is
     // shown, or a quiet moment (network `_owe`); its first answer comes as any other's. The layer's show / hide is told on.
     const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer) })
