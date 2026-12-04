@@ -87,10 +87,11 @@ def _contract_values() -> Dict[str, str]:
 
 def system_blocks() -> List[Dict[str, Any]]:
     """The contract and the ONE data catalogue every lane reads (`data_catalogue.index_text`), as one cached block."""
-    from api.services import data_catalogue
+    from api.services import data_catalogue, door_build_rules
     text = (contract() + "\n\n## UCT data (each read with bar.data('<id>'), listed in data: [...])\n\n" + data_catalogue.index_text()
             + "\n\n" + data_catalogue.STAND_IN_RULE              # ⭐⭐ (2026-12-01) one stand-in rule for every lane
-            + "\n\n" + data_catalogue.TTM_QUARTER_RULE)          # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + data_catalogue.TTM_QUARTER_RULE           # ⭐⭐ (live verify 2026-12-02, T211) never a quarter from TTM
+            + "\n\n" + door_build_rules.text("js"))             # ⭐⭐ (2026-12-04) the build rules every lane reads
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -149,6 +150,36 @@ def with_pane_note(reply: str, source: Any) -> str:
     if declared_pane(source) == "own" and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or ""):
         return f"{reply} {PANE_OWN_NOTE}".strip()
     return reply
+
+
+# ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
+# drawing placed after the bar being computed (`prelude.js`: script:object-future), so a line for the next earnings date
+# stands on the chart's newest bar however the reply puts it ("marks the day once the chart scrolls there" was false).
+# A FACT read off the program, never its words: a program that reads a next-schedule read (a catalogue field
+# UCT_NEXT_*) and draws gets the door's sentence after its reply. The sentence is true whatever the program draws
+# (re-review of #3870: a trigger that needed the read inside a drawing's own arguments missed T164's own line).
+FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled report stands on the chart's newest "
+                    "bar, not on the report date itself (a drawing here is only ever placed on a bar the chart "
+                    "already has).")
+_DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
+
+
+def future_schedule_reads(source: Any) -> List[str]:
+    """The next-schedule reads (catalogue fields UCT_NEXT_*) a source declares in ``data: [...]``."""
+    if not isinstance(source, str):
+        return []
+    reads = data_catalogue.reads()
+    return [t for t in declared_data(source) if str((reads.get(t) or {}).get("field") or "").startswith("UCT_NEXT_")]
+
+
+def with_placement_note(reply: str, source: Any) -> str:
+    """The reply, with `FUTURE_DATE_NOTE` added when the program reads a next-schedule read and draws (in code, not a
+    comment or a string)."""
+    if FUTURE_DATE_NOTE in (reply or "") or not future_schedule_reads(source):
+        return reply
+    if not _DRAWING_CALL_RX.search(_code_views(source)[1]):
+        return reply
+    return f"{reply} {FUTURE_DATE_NOTE}".strip()
 
 
 # ⭐⭐ (2026-12-02, variety set dev V144) THE REPLY NEVER CONTRADICTS WHAT THE PROGRAM DECLARES. A divergence finder
@@ -958,6 +989,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
                 said = data_catalogue.with_ttm_quarter_line(said)
             said = with_pane_note(said, source)
+            said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
             said = _sc.with_kept_line(said, prior, source)
             trace["js"]["chars"] = len(source)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,

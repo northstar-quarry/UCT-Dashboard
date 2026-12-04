@@ -10,6 +10,7 @@ import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
 import { WL_COLS_LS } from '../../watchlist/watchlistTemplates'
 import { runScan } from './scanLibrary'
+import { fmtScanTime } from './captures/scannerCapture'
 import { criteriaColumns, columnsToFetch, scanColumnsFor, defaultColsFor, specKey } from './scanColumns'
 import styles from './ScannerResults.module.css'
 
@@ -21,12 +22,8 @@ const POLL_MS = 60_000
 // criteria opens it on its NEW criteria columns (the member's edits to the old set stay with it).
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
-const fmtTime = (iso) => {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
-}
+// (2026-12-04) one formatter for both scanner views: `as_of` arrives in epoch seconds (see fmtScanTime)
+const fmtTime = (v) => fmtScanTime(v) || null
 
 export default function ScreenScanResults({ scanKey, scanName, spec, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}

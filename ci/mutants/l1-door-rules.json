@@ -15,8 +15,8 @@
    "id": "L1-2",
    "mutant": "an assumption about one output is held to the whole change instead of that output",
    "file": "api/services/definition_conversation.py",
-   "from": "        trees = [by_key[output]] if output in by_key else [t for _w, _x, t in outputs]",
-   "to": "        trees = [t for _w, _x, t in outputs]",
+   "from": "        trees = (_trees_about(envelope, output, by_key) if output in by_key\n",
+   "to": "        trees = ([t for _w, t in _trees_of(envelope)] if output in by_key\n",
    "rail": "python -m pytest tests/test_door_l1_rules.py -q -p no:cacheprovider",
    "expectRed": "test_an_assumption_about_one_output_is_held_to_that_output"
   },
@@ -150,8 +150,8 @@
    "id": "L1-18",
    "mutant": "a running-value refusal is the answer again, never handed to the JavaScript lane",
    "file": "api/services/definition_conversation.py",
-   "from": "    beyond_a_formula = (not result.get(\"ok\")) and result.get(\"gate\") in SCRIPT_LANE_GATES",
-   "to": "    beyond_a_formula = False",
+   "from": "    beyond_a_formula = ((not result.get(\"ok\")) and result.get(\"gate\") in SCRIPT_LANE_GATES",
+   "to": "    beyond_a_formula = (False and result.get(\"gate\") in SCRIPT_LANE_GATES",
    "rail": "python -m pytest tests/test_door_l1_final_sweep.py -q -p no:cacheprovider",
    "expectRed": "test_THE_FINDING_a_running_value_refusal_is_handed_to_the_javascript_lane"
   }

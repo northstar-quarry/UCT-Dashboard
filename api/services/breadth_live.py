@@ -1902,7 +1902,10 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
     with _live_lock:
         hit = _live_cache.get("payload")
         age = now - _live_cache.get("at", 0)
-        if hit and not force and age < ttl:
+        # (2026-12-04, found live) a read computed before 9:30 is not reused after it: the 9:30:00 tick took the
+        # 9:29:55 pre-open read and the day's first point waited for 9:31.
+        crossed_open = bool(hit) and _live_cache.get("pre_open") and _session_started()
+        if hit and not force and age < ttl and not crossed_open:
             return hit
         # ⭐ (2026-10-08) A cache-only reader takes a payload up to CACHED_ONLY_GRACE old. The
         # per-minute sampler refreshes a 55 s TTL, so a strict TTL left a few seconds every minute
@@ -1918,29 +1921,53 @@ def compute_live(force: bool = False, cached_only: bool = False) -> dict:
             # A racer may have computed while we queued: take its answer, not a second market pull.
             with _live_lock:
                 hit = _live_cache.get("payload")
-                if hit and _time.time() - _live_cache.get("at", 0) < ttl:
+                fresh = hit and _time.time() - _live_cache.get("at", 0) < ttl
+                if fresh and not (_live_cache.get("pre_open") and _session_started()):
                     return hit
         return _compute_fresh(now)
+
+
+#: How old a shared whole-market snapshot the 5-second tip accepts (the live scanners refresh it every ~2 s).
+TIP_SNAPSHOT_TTL_S = 4.0
+
+
+def refresh_from_shared_snapshot(now: Optional[float] = None) -> dict:
+    """The live read off the SHARED whole-market snapshot (`massive.get_full_market_snapshot_hl_cached`, the one the
+    live scanners already pull every ~2 s), so a refresh every few seconds costs no extra vendor call while they run.
+    Same compute, same cache as `compute_live`: the minute sampler and every member read then get a read seconds old.
+    (owner 2026-12-04: breadth that moves like a ticker, not once a minute.)"""
+    if not enabled():
+        return {"ok": False, "reason": "breadth live disabled (BREADTH_LIVE_ENABLED=0)"}
+    import time as _time
+    from api.services import massive
+    snap = massive.get_full_market_snapshot_hl_cached(ttl=TIP_SNAPSHOT_TTL_S)
+    if not snap:
+        return {"ok": False, "reason": "empty market snapshot"}
+    fetched = massive.hl_snapshot_fetched_at() or None
+    with _live_flight:
+        return _compute_fresh(now if now is not None else _time.time(), snap=snap, data_at=fetched)
 
 
 #: the latest fresh snapshot's per-stock dicts + its levels (custom breadth metrics read it)
 LAST_FRAME: Optional[dict] = None
 
 
-def _compute_fresh(now: float) -> dict:
-    """The uncached live compute (one full-market snapshot); caches its payload at `now`."""
+def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[float] = None) -> dict:
+    """The uncached live compute; caches its payload at `now`. `snap` = a whole-market snapshot already in hand
+    (the shared one, `refresh_from_shared_snapshot`); else this pulls its own."""
     levels = reference_levels()
     if not levels:
         return {"ok": False, "reason": "reference levels unavailable"}
 
-    from api.services.massive import _get_client
-    try:
-        _client = _get_client()
-        snap = _client.get_full_market_snapshot()
-    except Exception as e:
-        return {"ok": False, "reason": f"snapshot failed: {e}"}
-    # the vendor's observation time of this snapshot (None = unstamped / unknown)
-    data_at = (getattr(_client, "last_full_snapshot_meta", None) or {}).get("data_at")
+    if snap is None:
+        from api.services.massive import _get_client
+        try:
+            _client = _get_client()
+            snap = _client.get_full_market_snapshot()
+        except Exception as e:
+            return {"ok": False, "reason": f"snapshot failed: {e}"}
+        # the vendor's observation time of this snapshot (None = unstamped / unknown)
+        data_at = (getattr(_client, "last_full_snapshot_meta", None) or {}).get("data_at")
     if not snap:
         return {"ok": False, "reason": "empty market snapshot"}
 
@@ -2013,6 +2040,7 @@ def _compute_fresh(now: float) -> dict:
     with _live_lock:
         _live_cache["payload"] = payload
         _live_cache["at"] = now
+        _live_cache["pre_open"] = not _session_started()
         # Beside the payload, never IN it: this endpoint is polled every 60s by
         # every user on the Dashboard against a single-process pod, and the
         # lists are only wanted on a click.

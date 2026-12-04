@@ -55,7 +55,7 @@ describe('BTCUSD the server does not admit', () => {
     jsonFetcher.mockImplementation(answer)
     draw('Financials', { sym: 'BTCUSD' })
     await screen.findByTestId('own-Financials')
-    await waitFor(() => expect(jsonFetcher).toHaveBeenCalledWith('/api/crypto/pairs'))
+    await waitFor(() => expect(jsonFetcher).toHaveBeenCalledWith('/api/crypto/pairs?symbol=BTCUSD'))
     await new Promise((r) => setTimeout(r, 20))
     expect(ownSpy.mock.calls.at(-1)).toEqual(['Financials', { sym: 'BTCUSD' }])
     expect(pairSpy).not.toHaveBeenCalled()
@@ -74,7 +74,7 @@ describe('BTCUSD the server admits', () => {
     expect([got.sym, got.tf, got.onRun, got.panel]).toEqual(['BTCUSD', 'W', 'x', name])
     expect(typeof got.Panel).toBe('object')                 // the panel's own lazy component, for GP to draw
     expect(screen.queryByTestId(`own-${name}`)).toBeNull()
-    expect(jsonFetcher.mock.calls.map(([u]) => u)).toEqual(['/api/crypto/pairs'])
+    expect(jsonFetcher.mock.calls.map(([u]) => u)).toEqual(['/api/crypto/pairs?symbol=BTCUSD'])
   })
 
   it('a lower-case symbol is the same pair', async () => {
