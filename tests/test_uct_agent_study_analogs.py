@@ -185,6 +185,49 @@ def test_no_criteria_without_an_analog_table():
     assert D.criteria_lines(None) == [] and D.criteria_lines({}) == []
 
 
+# ── AUDIT-2 NO-GO on #3878 (2026-12-04): the criteria are NEVER more than MAX_CRITERIA_LINES, at run time ─────────
+# With profile on (the default) and 16 measures, labels of 54+ characters ran the criteria past the cap, and the card
+# dropped its last facts. Now the reference readings move to Details when they would overflow, and a line says so.
+
+def _worst(label_len=100, value="+123,456,789.00 percent of the index"):
+    m = _meta(n_measures=16, label_len=label_len, profile=True)
+    for r in m["reference"]:
+        r["value"] = value
+    return m
+
+
+@pytest.mark.parametrize("label_len", [30, 48, 52, 54, 56, 80, 100])
+def test_the_criteria_never_pass_the_cap_and_every_reading_is_kept(label_len):
+    m = _worst(label_len)
+    lines, moved = D.criteria_parts(m)
+    assert lines == D.criteria_lines(m)
+    assert 1 <= len(lines) <= D.MAX_CRITERIA_LINES, (label_len, len(lines))
+    assert all(len(x) <= present.STUDY_MAX_FACT_CHARS for x in lines + moved)
+    joined, kept = " ".join(lines), " ".join(lines + moved)
+    for x in m["measures"]:
+        assert x["label"] in joined                   # every measure is named on the card
+    for r in m["reference"]:
+        assert f"{r['label']} {r['value']}" in kept   # every reference reading is kept: on the card or in Details
+    if moved:
+        assert any(D.CRITERIA_MOVED in x for x in lines) and not any(x.startswith("On ") for x in lines)
+
+
+def test_reference_readings_that_fit_stay_on_the_card():
+    m = _meta(n_measures=4, label_len=30, profile=True)
+    lines, moved = D.criteria_parts(m)
+    assert moved == [] and any(x.startswith("On ") for x in lines)
+    assert not any(D.CRITERIA_MOVED in x for x in lines)
+
+
+def test_the_research_block_carries_the_moved_readings_for_details():
+    from api.services.uct_agent.study.ops import Table
+    m = _worst()
+    t = Table(type="table", columns=[{"key": "date", "type": "date"}], rows=[], meta={"analogs": m})
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "similar", "in": {}, "args": {}}], "show": {"tables": ["$n1"]}}
+    rs = present.research(plan, [{"id": "n1", "status": "ok"}], {"n1": t}, None)
+    assert len(rs["criteria"]) <= D.MAX_CRITERIA_LINES and rs["criteria_details"] == D.criteria_parts(m)[1] != []
+
+
 def test_the_card_bound_covers_criteria_too():
     from tests.test_uct_agent_study_multi import _worst_case_plan
     plan = _worst_case_plan()

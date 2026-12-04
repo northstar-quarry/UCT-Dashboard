@@ -10,7 +10,7 @@ vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
 vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
 import { readData } from '../marketdata/client'
 import { answerStudy, symbolsStudied } from './study'
-import { presentOf, compactView, isView } from '../present'
+import { presentOf, compactView, isView, STUDY_MAX_FACTS, moreFactsLine } from '../present'
 import AgentResult from '../AgentResult'
 
 const PLAN = JSON.stringify({ v: 1, nodes: [{ id: 'n1', op: 'find', in: { x: { ds: 'price.daily', key: { symbol: 'SPY' }, field: 'day_pct' } }, args: {} }], show: { tables: ['$n2'], summary: 'stats.v1' } })
@@ -130,6 +130,42 @@ describe('study answers: research at the top, the full table under Details', () 
       const top = screen.getByTestId('agent-result-study')
       for (const s of want) expect(top.textContent).toContain(s)
     }
+  })
+
+  // AUDIT-2 NO-GO on #3878 (2026-12-04): a fact list past STUDY_MAX_FACTS lost its LAST facts with no sign. Now the card
+  // says how many more there are and they are under Details: never dropped silently (a backstop for the whole class)
+  it('an oversized fact list on a plain study is never cut silently: "N more in Details", and they are there', () => {
+    const facts = Array.from({ length: 25 }, (_, i) => `Disclosure ${i + 1}: a fixed sentence about the study.`)
+    const view = presentOf({ text: 'Study done.', present: { kind: 'study', title: 'Study: SPY', facts } })
+    expect(view.facts).toHaveLength(STUDY_MAX_FACTS)
+    expect(view.facts.slice(0, STUDY_MAX_FACTS - 1)).toEqual(facts.slice(0, STUDY_MAX_FACTS - 1))
+    expect(view.facts[STUDY_MAX_FACTS - 1]).toBe(moreFactsLine(6))
+    expect(moreFactsLine(6)).toMatch(/^6 more .*Details/)
+    expect(view.details.facts).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
+    render(<AgentResult view={view} />)
+    const det = screen.getByTestId('agent-result-details')
+    for (const s of facts.slice(STUDY_MAX_FACTS - 1)) expect(det.textContent).toContain(s)
+    // at the bound exactly: nothing moves
+    const exact = presentOf({ text: 'x', present: { kind: 'study', facts: facts.slice(0, STUDY_MAX_FACTS) } })
+    expect(exact.facts).toEqual(facts.slice(0, STUDY_MAX_FACTS))
+    expect(exact.details?.facts).toBeUndefined()
+  })
+
+  it('a study answer past the bound keeps every fact, and moved criteria readings land under Details', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    const r = env.data.answer.research
+    r.alignment = Array.from({ length: 15 }, (_, i) => `Alignment rule ${i}: matched on the trading calendar, never filled.`)
+    r.criteria = Array.from({ length: 6 }, (_, i) => `Criteria line ${i}: what was compared and how.`)
+    r.criteria_details = ['On Nov 24, 2026: Measure one 1.00%; Measure two 2.00%.']
+    readData.mockResolvedValue(env)
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    const all = [r.window.text, ...r.proxies, ...r.alignment, ...r.criteria]          // 23 facts
+    expect(view.facts).toHaveLength(STUDY_MAX_FACTS)
+    expect(view.facts[STUDY_MAX_FACTS - 1]).toBe(moreFactsLine(all.length - STUDY_MAX_FACTS + 1))
+    expect([...view.facts.slice(0, -1), ...view.details.facts.filter(s => all.includes(s))]).toEqual(all)
+    expect(view.details.facts).toContain(r.criteria_details[0])
+    render(<AgentResult view={view} />)
+    expect(screen.getByTestId('agent-result-details').textContent).toContain(r.criteria_details[0])
   })
 
   it('symbols studied are named whatever case the plan wrote them in (probe Q09)', () => {
