@@ -166,6 +166,17 @@ const _stats = { posted: 0, landed: 0, superseded: 0, cancelled: 0, retired: 0, 
 
 const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 
+/** ⚡ (2026-12-04) Does the worker still hold a job (queued, running or retiring) of a pane whose name starts with
+ *  `prefix` (a chart binder's notice scope and a separator)? A landed answer is settled before the chart is told, so the
+ *  pass the landing causes reads false. */
+export function hostLanePendingFor(prefix) {
+  if (typeof prefix !== 'string' || !prefix) return false
+  const mine = (j) => !!j && typeof j.pane === 'string' && j.pane.startsWith(prefix)
+  if (mine(_inFlight)) return true
+  if (_retiring && mine(_retiring.job)) return true
+  return _queue.some(mine)
+}
+
 /** What this tab's host worker has done (diagnostics, the probe and the rails). */
 export function hostLaneStats() {
   return { ..._stats, broken: _broken, inFlight: !!_inFlight, retiring: !!_retiring, queued: _queue.length,
@@ -542,7 +553,12 @@ export function hostLaneColumns(def, bars, inputs, ctx, extras) {
   const stop = astRuntimeErrorStop(plan.def, plan.valueRows, plan.scalars, plan.valueCtx)
   // ⭐⭐ THE ROUTE: a document over #1711's estimate always goes to the worker; any other, to the worker unless
   // this tab measured it cheap here (`computesOnMain`); with no worker, the main thread, as before
-  const offThread = workerUsable() && (_routeAll || hostLaneRunsOffThread(plan.def)
+  // ⚡ (2026-12-04, the owner's board: 45% of a hidden layer's preparation pass was a member document's values computed on
+  // the main thread, `interpret` for the row ahead, the pass a press made 0.25-0.8 s later landed on) a chart that is a
+  // HIDDEN LAYER (`ctx.hostOffMain`, StockChart: nothing paints it now) sends every host document to the worker; its
+  // layer reports ready only once nothing of it is left there (`hostLanePendingFor`), so a flip never shows candles
+  // without their values
+  const offThread = workerUsable() && (_routeAll || ctx.hostOffMain === true || hostLaneRunsOffThread(plan.def)
     || !computesOnMain(docId, tfOf(plan, ctx), plan.valueRows.length))
   if (!offThread) return answerOnMain(plan, per, key, stop, pane, sig, docId, inputs, ctx, extras, ckey)
   const job = { kind: 'values', pane, sig, key, ckey, per, plan, inputs, ctx, extras, asked, stop, docId,

@@ -64,7 +64,8 @@ export default function ScreenScanResults({ scanKey, scanName, spec, metaByKey, 
     : 'No stocks match every criterion right now.'
   const scanFooter = (
     <div className={styles.scanFooter}>
-      <span className={styles.scanCount}>{symbols.length} {symbols.length === 1 ? 'stock' : 'stocks'}</span>
+      {/* (2026-12-04) "0 stocks" while the scan still runs read as "nothing matched" (the owner's board: ~20 s after a load) */}
+      <span className={styles.scanCount}>{data ? `${symbols.length} ${symbols.length === 1 ? 'stock' : 'stocks'}` : (error ? 'Scan failed' : 'Running the scan…')}</span>
       {total != null && total > symbols.length && <span className={styles.scanUpdated}>· first {symbols.length} of {total}</span>}
       {updated && <span className={styles.scanUpdated}>· Updated {updated} ET</span>}
       {!updated && data?.snapshot_date && <span className={styles.scanUpdated}>· As of {data.snapshot_date}</span>}

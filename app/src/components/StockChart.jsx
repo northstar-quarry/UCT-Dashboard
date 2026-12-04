@@ -6,6 +6,7 @@ import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
+import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
@@ -12797,7 +12798,13 @@ function StockChartBody({
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
         anchor: reportAnchorRef.current }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
-      return () => { lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
+      return () => {
+        // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
+        // a flip to it would show candles without their values. Not reported; the landing repaints it (serverColumns-
+        // Generation) and that pass reports. A visible chart computes them in its own pass and reports as before.
+        try { if (boardHiddenNow(boardVisibilityRef.current) && hostLanePendingFor(`${binderNoticeScope}\u0001`)) return } catch { /* report */ }
+        lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ }
+      }
     })()
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
@@ -14679,6 +14686,8 @@ function StockChartBody({
     if (engineRef.current) {
       engineRef.current.binder.sync({
         enabled: engineNeeded,
+        // ⚡ (2026-12-04) a hidden layer's chart (nothing paints it now): member documents to the worker (hostLaneAsync)
+        hostOffMain: boardHiddenNow(boardVisibilityRef.current),
         cs,
         instances: engineInstances,
         // ⭐ THE THIRD SOURCE FAMILY'S DATA. Bars for any canonical symbol the
