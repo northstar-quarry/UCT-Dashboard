@@ -517,6 +517,29 @@ def ticker_search(
         except Exception:  # noqa: BLE001
             pass
 
+    # ⭐⭐ (2026-12-04) CRYPTO PAIRS (BTCUSD · Bitcoin · Crypto), every pair the chart serves
+    # (`crypto_bars.search_pairs`: exact FMP-listed symbols only, a site ticker with the same symbol
+    # wins). Only while CRYPTO_BARS_ENABLED is `1` for everyone (off or `admin`: no row, so the
+    # answer is byte-identical to the one before). A pair whose symbol, coin or whole name was typed
+    # ("BTCUSD", "btc", "bitcoin") comes right after the typed text's own exact ticker (BTC the fund
+    # stays first for "BTC"); the rest follow the live tickers.
+    if chip in ("", "all", "crypto"):
+        try:
+            from api import crypto_bars as _cb
+            if _cb.mode() == "on":
+                c_front, c_back = [], []
+                for tier, row in _cb.search_pairs(qq, 8 if chip != "crypto" else limit):
+                    if row["ticker"] in live_syms:
+                        continue
+                    (c_front if tier == 0 else c_back).append(row)
+                if chip == "crypto":
+                    results = c_front + c_back
+                else:
+                    lead = 1 if results and str(results[0].get("ticker", "")).upper() == qq else 0
+                    results = results[:lead] + c_front + results[lead:] + c_back
+        except Exception:  # noqa: BLE001 -- a crypto fault never breaks search
+            pass
+
     # DELISTED tickers (Yahoo, Twitter, Lehman…) — a live ticker sharing a symbol wins.
     if want_delisted:
         try:
