@@ -63,13 +63,29 @@ describe('chartSetup.copyLookAll: "make every chart look like this one" = Chart 
 
   it('a chart that was never edited starts from the member\'s chart settings (the seed), as the button does', async () => {
     const b = makeBoard([C('c1', 0, { ...LOOK }), { id: 'c2', type: 'chart', x: 8, y: 0, w: 8, h: 20, color: 'N', opts: {} }], { 'N:c1': 'NVDA', 'N:c2': 'AMD' })
-    const seedPref = { chartType: 'candles', textSize: 13 }
+    // logScale is NOT part of the look: a never-edited chart keeps the seed's own value (the defaults would say linear)
+    const seedPref = { chartType: 'candles', textSize: 13, logScale: true }
     b.host.prefs = { ...(b.host.prefs || {}), read: () => ({ chart_settings: JSON.stringify(seedPref) }) }
     const oracle = applyAppearanceToOtherCharts(JSON.parse(JSON.stringify(b.state.widgets)), { chartId: 'c1', tabId: null }, b.host.charts.read('c1').cs, mergeChartSettings(seedPref))
     const { p, env } = await plan(b, [op('c1')])
     expect(p.ok, JSON.stringify(p.errors || p)).toBe(true)
     expect((await commitPlan(b.host, p, { env })).ok).toBe(true)
     expect(settingsOf(b, 'c2')).toEqual(oracle.widgets.find(w => w.id === 'c2').opts.settings)
+    expect(settingsOf(b, 'c2').logScale).toBe(true)
+  })
+
+  it("the source is an added chart TAB: the button's source is that tab, so the widget's main chart takes the look too", async () => {
+    const tabbed = { chartTabs: [{ id: 't1', symbol: 'MSFT', settings: { ...OWN(4), ...LOOK } }] }
+    const b = makeBoard([C('c1', 0, OWN(1)), C('c2', 8, OWN(2), tabbed)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' })
+    const list = b.host.charts.list
+    b.host.charts.list = () => [...list(), { ref: 'c2~t1', label: 'Chart (MSFT)', cs: mergeChartSettings({ ...OWN(4), ...LOOK }), surface: { chartId: 'c2', tabId: 't1' } }]
+    const { p, env } = await plan(b, [op('c2~t1')])
+    expect(p.ok, JSON.stringify(p.errors || p)).toBe(true)
+    expect((await commitPlan(b.host, p, { env })).ok).toBe(true)
+    expect(settingsOf(b, 'c1').chartType).toBe('line')
+    expect(settingsOf(b, 'c2').chartType).toBe('line')                                     // the tab's own widget, main tab
+    expect(settingsOf(b, 'c2').indicatorInstances).toEqual(OWN(2).indicatorInstances)
+    expect(p.lines.join(' ')).toMatch(/2 other charts/)
   })
 
   it('a chart\'s extra chart tabs are charts too (the button walks every surface)', async () => {
@@ -93,6 +109,17 @@ describe('chartSetup.copyLookAll: "make every chart look like this one" = Chart 
     const r2 = await plan(b, [op('zz')])
     expect(r2.p.ok).toBe(false)
     expect(JSON.stringify(r2.p.errors || r2.p)).toMatch(/which chart/i)
+    // a chart the Agent sees that is not one of the layout's chart surfaces (a Multi Chart cell: no surface; a gone widget)
+    for (const surface of [null, { chartId: 'gone', tabId: null }]) {
+      const c = THREE()
+      const list = c.host.charts.list
+      c.host.charts.list = () => list().map(x => (x.ref === 'c1' ? { ...x, surface } : x))
+      const before = JSON.stringify(c.state.widgets)
+      const r3 = await plan(c, [op('c1')])
+      expect(r3.p.ok, JSON.stringify(surface)).toBe(false)
+      expect(JSON.stringify(r3.p.errors || r3.p)).toMatch(/isn't one of this layout's charts/)
+      expect(JSON.stringify(c.state.widgets)).toBe(before)
+    }
   })
 
   // (the source's look is what it DRAWS — its merged settings, as the button reads chartCs — so a chart whose sparse stored blob
