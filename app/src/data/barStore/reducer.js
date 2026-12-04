@@ -112,7 +112,10 @@ function _gridFor(state) {
 /** Normalize a wire `t` (unix s | unix ms | 'YYYY-MM-DD') to the store's unix seconds. */
 export function normT(t, tf) {
   if (typeof t === 'string') {
-    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return dateLabelToUnix(t.slice(0, 10))
+    // A string whose first 10 characters are a date label is that date (dateLabelToUnix answers NaN for anything else,
+    // from its cache once seen: no regex or slice per daily row of a local copy).
+    const u = dateLabelToUnix(t.length > 10 ? t.slice(0, 10) : t)
+    if (u === u) return u
     t = Number(t)
   }
   if (!finite(t)) return NaN
