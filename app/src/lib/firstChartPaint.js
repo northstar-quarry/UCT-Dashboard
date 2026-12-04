@@ -7,6 +7,9 @@
 
 export const FIRST_CHART_PAINT_EVENT = 'uct:first-chart-paint'
 
+/** Has the page's first chart painted (its buffered mark is there)? */
+export function firstChartPaintedYet() { return painted() }
+
 function painted() {
   try { return typeof performance !== 'undefined' && performance.getEntriesByName(FIRST_CHART_PAINT_EVENT).length > 0 } catch { return false }
 }

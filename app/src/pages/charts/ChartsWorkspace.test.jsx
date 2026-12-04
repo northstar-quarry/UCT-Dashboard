@@ -11,6 +11,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 // internals. WidgetHost surfaces the widget type so tests can assert which
 // widgets are on the board.
 const hostReady = vi.hoisted(() => new Map())
+// (2026-11-29) this file tests the workspace and its mount CAP; the chart-first gate (the board's other widgets wait for
+// the first chart frame) has its own rails: useChartFirstFrame.test.jsx, WidgetHost.chartFirst.test.jsx
+vi.mock('./useChartFirstFrame', () => ({ default: () => true, useStagedRest: () => ({ has: () => true }), CHART_FIRST_MAX_WAIT_MS: 1500, BOARD_COMPLETE_MARK: 'uct:board-complete' }))
 vi.mock('./WidgetHost', () => ({
   // `data-mounted` surfaces the S1 CP3 mount-cap prop for
   // test_board_mount_count_is_bounded_by_staggered_mount below; every other
