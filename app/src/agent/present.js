@@ -31,7 +31,7 @@ export const VIEW_VERSION = 1
 export const HEADLINES_SHOWN = 5
 //: a study view's disclosure facts (window, proxies, alignment rules): the server's bound (study/present.py
 //: STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS), so the card never drops one
-export const STUDY_MAX_FACTS = 16
+export const STUDY_MAX_FACTS = 20
 export const STUDY_MAX_FACT_CHARS = 600
 
 const str = (v, n = 400) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n))

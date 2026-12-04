@@ -137,7 +137,8 @@ def used(nodes: list, tables: dict, shown: list) -> Optional[dict]:
         return None
     k = date_key(pick)
     ds = sorted(str(r[k])[:10] for r in pick.rows if isinstance(r.get(k), str))
-    kind = "events" if pick.type == "events" else "periods" if k == "period_end" else "rows"
+    kind = ("events" if pick.type == "events" else "periods" if k == "period_end"
+            else "analogs" if isinstance(pick.meta.get("analogs"), dict) else "rows")
     return {"kind": kind, "first": ds[0] if ds else None, "last": ds[-1] if ds else None, "n": len(pick.rows)}
 
 
@@ -156,7 +157,8 @@ def window_sentence(window: Optional[dict]) -> str:
             out.append(f"Dates asked: up to {a['to']}.")
     u = window.get("used")
     if u:
-        noun = {"events": ("Events", "event"), "periods": ("Periods ending", "period"), "rows": ("Rows dated", "row")}[u["kind"]]
+        noun = {"events": ("Events", "event"), "periods": ("Periods ending", "period"), "rows": ("Rows dated", "row"),
+                "analogs": ("Similar sessions", "similar session")}[u["kind"]]
         if u["n"] and u["first"]:
             out.append(f"{noun[0]} from {u['first']} to {u['last']}, {u['n']} {noun[1]}{'s' if u['n'] != 1 else ''}.")
         else:

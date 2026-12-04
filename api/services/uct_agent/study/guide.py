@@ -79,7 +79,26 @@ EXAMPLES = (
          {"id": "n5", "op": "stats", "in": {"t": "$n4"},
           "args": {"of": "close.20s", "split": {"s": "pct_from_sma", "op": "gt", "v": 0}}}],
       "show": {"tables": ["$n4", "$n5"], "summary": "stats.v1"}}),
+    # ── analog studies (2026-12-04): sessions most like a reference, and what followed ──
+    ("when a series looked most like today (analogs), with each session's readings, and what followed",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "similar",
+          "in": {"a": {"ds": "breadth.daily", "key": {"universe": "us"},
+                       "field": ["pct_above_50sma", "pct_above_200sma", "net_new_high_low"]},
+                 "fwd": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}},
+          "args": {"ref": "today", "top_n": 5, "min_gap": "20S", "profile": True,
+                   "horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return"}}],
+      "show": {"tables": ["$n1"], "summary": "similar.v1"}}),
 )
+
+#: analog studies (2026-12-04): how to write one; UCT states the similarity criteria to the member
+ANALOG_RULE = (
+    "STUDY ANALOGS (\"when has breadth looked like today\", \"similar periods\"): one similar step; its inputs are the "
+    "measures to compare (1-16 fields of series datasets that list similar) plus \"fwd\": the one series whose outcome "
+    "follows, with horizons; args ref (today or a date token), top_n, min_gap (NS: how far apart the sessions are), "
+    "weights {field: weight} only when the member says one measure matters more, and \"profile\": true so the member "
+    "sees each similar session's readings beside today's. The plan's dates limit which sessions may be similar. UCT "
+    "states the similarity criteria (measures, weights, how closeness is measured, the sessions compared) in the answer.")
 
 #: multi-dataset research (JAN1 12-14): how to join, and the alignment UCT enforces (and states to the member)
 JOIN_RULE = (
@@ -181,6 +200,7 @@ def guide_lines() -> list:
              "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
              DATES_RULE,
              JOIN_RULE,
+             ANALOG_RULE,
              "STUDY OPERATORS (inputs -> output):",
              *operator_lines(),
              "STUDY EXAMPLES (valid plans; change datasets, keys, fields, thresholds and horizons to fit the question):"]

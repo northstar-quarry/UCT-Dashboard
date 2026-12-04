@@ -374,6 +374,50 @@ def asked_words(dates, anchors=None) -> Optional[str]:
     return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
+# ── analog studies: the similarity criteria (trader-grade analogs, 2026-12-04) ────────────────────────────────
+
+#: the most criteria lines an analog answer states (measures may run onto a second line, the reference readings too)
+MAX_CRITERIA_LINES = 6
+_LINE_BUDGET = 590
+
+
+def _packed(head: str, cont: str, items: list) -> list:
+    """`items` joined after `head`, running onto `cont` lines so that no line passes the card's length; never cut."""
+    lines, cur = [], head
+    for i, it in enumerate(items):
+        sep = "" if cur in (head, cont) else "; "
+        if cur not in (head, cont) and len(cur) + len(sep) + len(it) + 1 > _LINE_BUDGET:
+            lines.append(cur + ".")
+            cur, sep = cont, ""
+        cur += sep + it
+    lines.append(cur + ".")
+    return lines
+
+
+def criteria_lines(c: Optional[dict]) -> list:
+    """The member-facing similarity criteria of an analog study (ops/similar.py meta["analogs"]), in UCT's fixed words:
+    what was compared and with what weight, how closeness is measured, over which sessions, the gap and missing-data
+    rules, and (profile) the reference session's own readings. [] when there is no analog table."""
+    if not isinstance(c, dict) or not c.get("measures"):
+        return []
+    ref, ms = fmt_date(c.get("ref")), c["measures"]
+    items = [f"{m['label']} (weight {m['weight']:g})" for m in ms]
+    out = _packed(f"Similarity: the {c.get('returned', 0)} sessions most like {ref}, across {len(ms)} measures: ",
+                  "Measures compared (continued): ", items)
+    if c.get("preset"):
+        out.append("The similar sessions are as UCT holds them for the analogue deck (the Breadth Monitor's weighted "
+                   "measures); this study does not search again.")
+    else:
+        out.append(f"Closeness is the weighted distance between the measures' scaled readings (0 = identical): each "
+                   f"measure is scaled to its average and spread over the {c['sessions']:,} sessions compared "
+                   f"({fmt_date(c['window_from'])} to {fmt_date(c['window_to'])}). Each similar session is at least "
+                   f"{c['min_gap']} sessions before {ref} and from the others; a session missing more than 40% of the "
+                   "measures is left out.")
+    if c.get("reference"):
+        out += _packed(f"On {ref}: ", f"On {ref} (continued): ", [f"{r['label']} {r['value']}" for r in c["reference"]])
+    return out
+
+
 def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> list:
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]

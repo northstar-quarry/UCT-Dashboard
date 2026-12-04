@@ -123,7 +123,8 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
             searched = {"from": w["from"], "to": w["to"]}
             break
     noun = {"events": ("events", "event"), "periods": ("periods ending", "period"),
-            "rows": ("rows dated", "row")}.get((used or {}).get("kind"), ("events", "event"))
+            "rows": ("rows dated", "row"), "analogs": ("similar sessions", "similar session")}.get(
+        (used or {}).get("kind"), ("events", "event"))
     if used:
         n = used["n"]
         body = (f"{noun[0]} from {D.fmt_date(used['first'])} to {D.fmt_date(used['last'])}, "
@@ -157,10 +158,10 @@ ALIGN_FILING = ("Company results are placed in time by the day their SEC filing 
 ALIGN_VALUES_AT = ("A value shown for an event is from that session, or the nearest earlier session with data, never a "
                    "later one.")
 ALIGN_SPLIT = "Each event is grouped by the split condition as it stood on its own session, never by later data."
-#: the card's bound on disclosure facts (window + proxies + alignment rules) and on each one's length; the browser's
-#: present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the most a plan can produce
-#: fits under them (pinned), so no disclosure is ever cut
-STUDY_MAX_FACTS = 16
+#: the card's bound on disclosure facts (window + proxies + alignment rules + an analog study's criteria) and on each
+#: one's length; the browser's present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the
+#: most a plan can produce fits under them (pinned), so no disclosure is ever cut
+STUDY_MAX_FACTS = 20
 STUDY_MAX_FACT_CHARS = 600
 
 
@@ -199,10 +200,13 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
     align = alignment_lines(plan)
+    # an ANALOG study states its similarity criteria (the first analog table shown or computed)
+    analog = next((tables[i] for i in order if i in tables and isinstance(tables[i].meta.get("analogs"), dict)), None)
+    criteria = D.criteria_lines(analog.meta["analogs"]) if analog is not None else []
     if src is None:
-        if proxies or align or (win and plan.get("dates")):
-            return {"window": win, "proxies": proxies, "alignment": align, "summary": None, "interpretation": [],
-                    "caveats": []}
+        if proxies or align or criteria or (win and plan.get("dates")):
+            return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "summary": None,
+                    "interpretation": [], "caveats": []}
         return None
     summ = D.outcome_summary(src)
     # COVERAGE (research-dates, #3820): the outcome step's table meta["coverage"] = {too_recent, before_history,
@@ -221,7 +225,7 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
     rows = D.summary_rows(summ)
-    return {"window": win, "proxies": proxies, "alignment": align,
+    return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
             "interpretation": [x["text"] for x in D.interpret(summ, rows, win)
