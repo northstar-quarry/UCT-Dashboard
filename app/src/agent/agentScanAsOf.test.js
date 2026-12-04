@@ -9,6 +9,7 @@ import { registerBuiltins } from './builtins'
 import { getCapability, shapeError } from './capabilities'
 import { _resetScreenerCache, loadMeta, loadSaved } from './capabilities/screener'
 import { resolveAsOfDate } from './capabilities/screenAsOf'
+import { selectGroups, wordsSelect } from './routing'
 
 registerBuiltins()
 const NOW = '2026-12-04T17:00:00Z'                           // Fri Dec 4 2026, 12:00 ET
@@ -153,6 +154,23 @@ describe('honest refusals from the server and F-16', () => {
     expect(a.text).toMatch(/RS Leaders/)
     expect(a.text).toMatch(/proprietary/)
     expect(calls()).toEqual([])
+  })
+})
+
+describe('routing: "as of <date>" with a scan / screen named is the screen\'s day, never Replay Mode crowding out the charts', () => {
+  it.each([
+    'chart the top 4 from my momentum scan as of last friday',
+    'open charts for the top 5 of my breakout screen as of nov 20',
+  ])('“%s” → the charts and the screener, not chartSetup', (q) => {
+    const g = selectGroups(q).selected
+    expect(g).toEqual(expect.arrayContaining(['charts', 'screener']))
+    expect(g).not.toContain('chartSetup')
+    expect(wordsSelect('chartSetup', q)).toBe(false)
+  })
+  it.each([
+    'show me the chart as of last friday', 'show NVDA bars as of nov 20', 'replay my scan charts as of nov 20',
+  ])('“%s” (no scan named, or replay said) → still Replay Mode\'s words (chartSetup)', (q) => {
+    expect(wordsSelect('chartSetup', q)).toBe(true)
   })
 })
 

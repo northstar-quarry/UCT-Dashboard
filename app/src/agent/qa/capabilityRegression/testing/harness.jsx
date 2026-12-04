@@ -1091,6 +1091,23 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
       const rows = sortedRows(UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
       return json({ total: rows.length, rows: rows.slice(0, body.page_size || 25), snapshot_date: '2026-10-07' })
     }
+    // SC-8: the past-day scan (asof_scan.run's shape): the requested day's session (a weekend day → the Friday before,
+    // `market_closed`), the fixture universe through the same filters, and the forward-return fields the Agent must
+    // NEVER show (made-up values). `seed.asof` overrides the answer (a refusal, an error) for honest-refusal cases.
+    if (u === '/api/screener/asof' && method === 'POST') {
+      st.asofBodies = [...(st.asofBodies || []), body]
+      if (seed.asof?.status) return json(seed.asof.body || {}, seed.asof.status)
+      if (seed.asof?.body) return json(seed.asof.body)
+      const want = Date.UTC(+body.date.slice(0, 4), +body.date.slice(5, 7) - 1, +body.date.slice(8, 10))
+      const wd = new Date(want).getUTCDay()
+      const session = new Date(want - (wd === 6 ? 1 : wd === 0 ? 2 : 0) * 86400000).toISOString().slice(0, 10)
+      const ok = seed.sortRows ? scopedMatch : rowMatches
+      const rows = sortedRows(UNIVERSE.filter(r => (body.spec?.filters || []).every(f => ok(r, f))), seed.sortRows ? body.spec?.sort : null)
+      return json({ job: null, state: 'done', done: 1, total: 1, result: {
+        requested: body.date, session, market_closed: session !== body.date, universe: UNIVERSE.length, source: 'nightly', entry: session,
+        entry_rule: 'next_session_close', notes: ['Only stocks still listed today are included.'], total: rows.length,
+        rows: rows.map(r => ({ ticker: r.ticker, close_then: r.price, price: r.price, chg_pct_1d: 1, fwd_1w: 1, fwd_1m: 2, fwd_3m: 3, fwd_6m: 4, since_pct: 5 })) } })
+    }
     // every other read answers EMPTY / unavailable: the corpus asserts WHICH canonical read ran, never a figure
     // instrument.resolve as the server answers it (MD-1 §4.7, instruments.py): a symbol typed in capitals resolves; a lowercase
     // one resolves only when §4.7.5 confirms it ('nvda' yes; 'spy', 'gold' no — the neutral ask)
