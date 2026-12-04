@@ -654,3 +654,18 @@ def test_b8_a_timestamped_row_is_bounded_by_its_date():
     assert B.inside("2015-12-31T15:00", {"from": None, "to": "2015-12-31"})    # AUDIT-1's repro, the to-edge
     assert B.inside("2020-12-31T15:30:00", b) and B.inside("2015-01-01T00:00:00-05:00", b)
     assert not B.inside("2021-01-01T09:30:00", b) and not B.inside("2014-12-31T23:59:59", b)
+
+
+def test_b9_a_one_day_bound_is_not_empty():
+    """B9: from == to is a one-day window, never empty; only a start AFTER the end is."""
+    from api.services.uct_agent.study import bounds as B
+    assert B.empty({"from": "2015-06-01", "to": "2015-06-01"}) is False
+    assert B.empty({"from": "2015-06-02", "to": "2015-06-01"}) is True
+    assert B.empty({"from": "2015-06-01", "to": None}) is False and B.empty(None) is False
+
+
+def test_b9_a_one_day_study_runs_and_returns_its_rows(world):
+    _n, res = _run(incident_plan({"from": "2015-08-24", "to": "2015-08-24"}), turn="t-b9")
+    assert all(v == ("ok", None) for v in _status(res).values()), _status(res)
+    assert [r["date"] for r in res["tables"]["n1"].rows] == ["2015-08-24"]
+    assert [r["date"] for r in res["tables"]["n2"].rows] == ["2015-08-24"]
