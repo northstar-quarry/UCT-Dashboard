@@ -206,8 +206,8 @@
       "file": "api/services/definition_conversation.py",
       "from": "        if isinstance(wrote, str) and _beyond_built_in(wrote, parts):\n",
       "to": "        if isinstance(wrote, str):\n",
-      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_CONTROL_every_built_ins_bare_name",
-      "expectRed": "test_CONTROL_every_built_ins_bare_name"
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_the_term_reader_reads_only_computations",
+      "expectRed": "test_the_term_reader_reads_only_computations"
     },
     {
       "id": "CB-8",

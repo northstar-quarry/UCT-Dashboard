@@ -193,6 +193,9 @@ MANSFIELD_COMPOUND = [
     "mansfield relative strength and alert me when it crosses zero",
     "mansfield relative strength plus a 10 week ema of it",
     "mansfield relative strength, green above zero and red below",
+    # (only the turn's own understanding reads these: no part word is in them)
+    "mansfield relative strength and the macd",
+    "mansfield relative strength and its rate of change",
 ]
 
 
