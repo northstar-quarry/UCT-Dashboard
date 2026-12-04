@@ -1792,42 +1792,9 @@
         "refusal": false
       },
       "phrasings": [
-        {
-          "text": "put QQQ on the same scale",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"put QQQ on the same scale\" → chartSetup.compareDisplay"
-            }
-          }
-        },
-        {
-          "text": "move QQQ to the main price scale",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1+v2",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay"
-            }
-          }
-        },
-        {
-          "text": "make QQQ share the price scale",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"make QQQ share the price scale\" → chartSetup.compareDisplay"
-            }
-          }
-        }
+        "put QQQ on the same scale",
+        "move QQQ to the main price scale",
+        "make QQQ share the price scale"
       ]
     },
     {
@@ -1891,18 +1858,115 @@
       "phrasings": [
         "hide the base symbol",
         "group only",
-        {
-          "text": "show only the comparisons",
-          "gaps": {
-            "a": {
-              "id": "GAP-COMPARE-DISPLAY-ROUTE",
-              "router": "v1",
-              "owner": "pl-compare",
-              "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-              "mode": "\"show only the comparisons\" → chartSetup.compareDisplay"
+        "show only the comparisons"
+      ]
+    },
+    {
+      "id": "compare.display.onBoard.sameScale",
+      "source": "GAP-COMPARE-DISPLAY-ROUTE family (pl-cgap 12-03): the comparison display controls (chartSetup.compareDisplay) on a chart that IS comparing (board ONE_COMPARED: SPY + QQQ compared, as 'compare it with SPY and QQQ' leaves it), so level (a) routes on the board's real state. Paraphrases the model reads; routing carries the controls because the board has comparisons, not because of a word.",
+      "capabilities": [
+        "chartSetup.compareDisplay"
+      ],
+      "board": "ONE_COMPARED",
+      "needs": [
+        "chartSetup.compareDisplay"
+      ],
+      "deterministic": {
+        "plan": [
+          {
+            "action": "chartSetup.compareDisplay",
+            "args": {
+              "symbols": [
+                "QQQ"
+              ],
+              "scale": "same",
+              "visible": null,
+              "groupOnly": null
             }
           }
-        }
+        ]
+      },
+      "model": {
+        "ops": [
+          {
+            "action": "chartSetup.compareDisplay",
+            "args": {
+              "symbols": [
+                "QQQ"
+              ],
+              "scale": "same",
+              "visible": null,
+              "groupOnly": null
+            },
+            "target": "$charts[0]"
+          }
+        ]
+      },
+      "expect": {
+        "setting": {
+          "key": "comparisonSymbols.1.scaleMode",
+          "value": "same"
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "phrasings": [
+        "put QQQ on the same scale",
+        "move QQQ to the main price scale",
+        "make QQQ share the price scale",
+        "let QQQ use the same axis as NVDA",
+        "can QQQ sit on the left axis with the candles"
+      ]
+    },
+    {
+      "id": "compare.display.onBoard.groupOnly",
+      "source": "GAP-COMPARE-DISPLAY-ROUTE family (pl-cgap 12-03): the comparison display controls (chartSetup.compareDisplay) on a chart that IS comparing (board ONE_COMPARED: SPY + QQQ compared, as 'compare it with SPY and QQQ' leaves it), so level (a) routes on the board's real state. Paraphrases the model reads; routing carries the controls because the board has comparisons, not because of a word.",
+      "capabilities": [
+        "chartSetup.compareDisplay"
+      ],
+      "board": "ONE_COMPARED",
+      "needs": [
+        "chartSetup.compareDisplay"
+      ],
+      "deterministic": {
+        "plan": [
+          {
+            "action": "chartSetup.compareDisplay",
+            "args": {
+              "symbols": [],
+              "scale": null,
+              "visible": null,
+              "groupOnly": true
+            }
+          }
+        ]
+      },
+      "model": {
+        "ops": [
+          {
+            "action": "chartSetup.compareDisplay",
+            "args": {
+              "symbols": [],
+              "scale": null,
+              "visible": null,
+              "groupOnly": true
+            },
+            "target": "$charts[0]"
+          }
+        ]
+      },
+      "expect": {
+        "setting": {
+          "key": "compareHideBase",
+          "value": true
+        },
+        "receipt": true,
+        "refusal": false
+      },
+      "phrasings": [
+        "show only the comparisons",
+        "leave just the overlay lines on screen",
+        "I only want to see the compared lines"
       ]
     },
     {
