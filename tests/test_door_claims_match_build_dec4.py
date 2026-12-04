@@ -218,24 +218,38 @@ def test_THE_READ_BACK_F024_each_days_since_reads_words_say_it_resets():
     assert not any("x[1]" in r["words"] for r in rows)            # model-facing jargon stays out of member words
 
 
-def _reaction_marks(days):
-    """The days-since rule as written, on a column of the read (None before it has a value)."""
-    out = []
-    for i, x in enumerate(days):
-        prev = days[i - 1] if i else None
-        out.append(x is not None and ((prev is not None and x < prev) or (prev is None and x <= 4)))
-    return out
+ENGINE_RAIL = ROOT / "app/src/components/chart/engine/daysSinceReactionDay.test.js"
 
 
-def test_THE_RULE_N1_a_history_that_starts_mid_quarter_marks_no_first_bar():
-    # (re-review of #3870, N1) x[1] is always na on bar 0: without a size limit the first bar is marked on nearly
-    # every chart. The rule bounds the first report to a few days.
-    assert "not na(x) and na(x[1]) and x <= 4" in data_catalogue.DAYS_SINCE_RULE
-    mid_quarter = [40, 41, 42, 45, 46, 1, 2, 3]                   # the chart starts 40 days after a report
-    assert _reaction_marks(mid_quarter) == [False] * 5 + [True, False, False]
-    just_after = [1, 2, 3, 6]                                     # the chart starts on the report's session
-    assert _reaction_marks(just_after) == [True, False, False, False]
-    assert _reaction_marks([None, None, 3, 4]) == [False, False, True, False]   # the read's first value, small
+def test_THE_RULE_N1_the_engine_rail_runs_the_rule_exactly_as_the_model_is_told_it():
+    """(re-review of #3870, N1) The rule is RUN by the chart's own formula interpreter on a history that starts
+    mid-quarter (`daysSinceReactionDay.test.js`, a vitest: no mark on the first bar). Here: that rail spells the rule's
+    two clauses exactly as `DAYS_SINCE_RULE` hands them to the model, so the two cannot drift apart."""
+    rule = data_catalogue.DAYS_SINCE_RULE
+    assert "(x < x[1])" in rule and "(not na(x) and na(x[1]) and x <= 4" in rule
+    js = ENGINE_RAIL.read_text(encoding="utf-8")
+    x = "${X}"
+    assert f"const RULE_FORMULA = `{x} < {x}[1] or (not na({x}) and na({x}[1]) and {x} <= 4)`" in js
+    assert "const X = \"sym('EV-FRD-D0', close)\"" in js
+    assert "weekdays('2026-02-02', '2026-03-06')" in js and "['2026-02-02', false]" in js     # starts mid-quarter
+
+
+# ── F066: a Pine drawing sits on the bar that formed it, within the 500-bar limit ──
+
+def test_THE_RULE_F066_the_pine_lane_is_told_where_a_drawing_sits():
+    from api.services import pine_authoring
+    text = pine_lane.system_blocks()[0]["text"]
+    assert pine_authoring.DRAWING_X_RULE in text
+    for words in ("never more than 500 bars past the bar being computed", "Never `bar_index + a counter`",
+                  "an approximation built from closes"):
+        assert words in pine_authoring.DRAWING_X_RULE, words
+
+
+def test_THE_RULE_F066_says_the_engines_own_limit():
+    from api.services import pine_authoring
+    engine = (ROOT / "app/src/components/chart/engine/objectRuntime.js").read_text(encoding="utf-8")
+    assert "export const FUTURE_BAR_LIMIT = 500" + chr(10) in engine
+    assert "500 bars past" in pine_authoring.DRAWING_X_RULE
 
 
 # ── 7. a volume pane's bars and a later alert (F105) ──────────────────────────
