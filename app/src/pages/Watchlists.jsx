@@ -3549,7 +3549,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clearTimeout(pressNameRef.current)
     pressNameRef.current = setTimeout(() => {
       pressNameRef.current = 0
-      if (rowStateRef.current.hubSym === cur) nameRowNext(cur, sym)
+      // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
+      // timer's update would wait at default priority, behind whatever else is queued, until the click
+      if (rowStateRef.current.hubSym === cur) flushSync(() => nameRowNext(cur, sym))
     }, 0)
   }, [])
   // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the

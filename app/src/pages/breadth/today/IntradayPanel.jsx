@@ -296,6 +296,12 @@ function IntradayPanel({
                 {single && <InfoRow k="The chart">{asNet ? 'The net (first minus second) through the session; the dashed line is the prior close’s net.' : 'The session from 9:30 to 4:00 ET; the dashed line is the prior close. Green above it, red below.'}</InfoRow>}
               </InfoDot>
             )}
+            {def.custom && def.about && (
+              <InfoDot title={def.label}>
+                <p>{def.about}</p>
+                <InfoRow k="Your metric">Built from your description and counted across the UCT universe every minute.</InfoRow>
+              </InfoDot>
+            )}
             {/* (owner 2026-12-01) the default universe's chip is quiet until the card is hovered: on all six it was noise */}
             {!def.market && (
               <span className={styles.uniWrap} data-default={universe === 'uct' || undefined}>

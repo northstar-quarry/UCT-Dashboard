@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  PANEL_BY_ID, MAX_PANELS, loadPanels, savePanels, defaultPanels, isDefaultLayout, metricInUniverse,
+  panelDef, MAX_PANELS, loadPanels, savePanels, defaultPanels, isDefaultLayout, metricInUniverse,
 } from './intradayPanels'
 import {
   BUILTIN, loadLayouts, saveLayouts, recordPanels, panelsOf, switchLayout, saveAsLayout, renameLayout,
@@ -53,7 +53,7 @@ export default function useTodayPanels() {
   const change = useCallback((uid, id) => setPanels(ps => ps.map(p => {
     if (p.uid !== uid) return p
     const next = { uid, id, ...(p.opts ? { opts: p.opts } : {}) }
-    if (p.universe && metricInUniverse(PANEL_BY_ID[id], p.universe)) next.universe = p.universe
+    if (p.universe && metricInUniverse(panelDef(id), p.universe)) next.universe = p.universe
     return next
   })), [])
   const changeUniverse = useCallback((uid, u) => setPanels(ps => ps.map(p => (p.uid === uid ? { ...p, universe: u } : p))), [])
@@ -147,7 +147,7 @@ export default function useTodayPanels() {
     setPanels(ps => ps.map(p => {
       if (p.uid !== uid) return p
       const next = { uid, id: item.id, ...(p.opts ? { opts: p.opts } : {}) }
-      if (item.universe && metricInUniverse(PANEL_BY_ID[item.id], item.universe)) next.universe = item.universe
+      if (item.universe && metricInUniverse(panelDef(item.id), item.universe)) next.universe = item.universe
       return next
     }))
   }, [])

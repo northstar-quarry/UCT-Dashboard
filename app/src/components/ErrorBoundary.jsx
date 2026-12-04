@@ -5,16 +5,21 @@ import { reportError } from '../lib/errorBeacon'
 export default class ErrorBoundary extends Component {
   constructor(props) {
     super(props)
-    this.state = { hasError: false, error: null }
+    this.state = { hasError: false, error: null, resetKey: props.resetKey }
   }
 
   static getDerivedStateFromError(error) {
     return { hasError: true, error }
   }
 
-  // `resetKey`: a change of the thing that broke tries again, instead of leaving the fallback up for good
-  componentDidUpdate(prev) {
-    if (this.state.hasError && prev.resetKey !== this.props.resetKey) this.setState({ hasError: false, error: null })
+  // `resetKey`: a change of the thing that broke tries again, instead of leaving the fallback up for good.
+  // ⚡ (2026-12-04, review of #3845) DECIDED WHILE RENDERING (getDerivedStateFromProps), not after a commit: a boundary
+  // inside a hidden <Activity> (a kept widget tab) runs no lifecycle while hidden, and its reveal is a re-mount of its
+  // effects, not an update, so componentDidUpdate never saw the key change and the fallback stayed up. The same rule,
+  // one render earlier everywhere (a new key, a tripped boundary: tried again in that very render).
+  static getDerivedStateFromProps(props, state) {
+    if (props.resetKey === state.resetKey) return null
+    return state.hasError ? { hasError: false, error: null, resetKey: props.resetKey } : { resetKey: props.resetKey }
   }
 
   componentDidCatch(error, info) {
