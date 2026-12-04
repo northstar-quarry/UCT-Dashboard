@@ -85,7 +85,8 @@ def test_through_the_door_it_builds_in_one_call_and_the_record_says_it_was_mende
     r = conv.converse("Add a 20 day EMA", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r.get("reason")
     assert isinstance(r["envelope"]["ops"], list) and r["envelope"]["ops"][0]["op"] == "create"
-    assert r["usage"]["mended"] == "list-as-text" and r["usage"]["repair_gate"] is None
+    # (round 6) the scripted answer carries no reply, so the door also writes one from its ops (`empty-reply`)
+    assert r["usage"]["mended"] == "list-as-text,empty-reply" and r["usage"]["repair_gate"] is None
     assert last_turn()["failure_class"] == "ok"
 
 

@@ -191,7 +191,36 @@ var __ta = {
     }
     return a[__i];
   },
-  barssince: function (name) { var a = __src(name); for (var j = __i; j >= 0; j--) { if (a[j]) return __i - j; } return null; }
+  barssince: function (name) { var a = __src(name); for (var j = __i; j >= 0; j--) { if (a[j]) return __i - j; } return null; },
+  // ⭐⭐ (2026-12-03, frontier F022) A PERIOD'S RETURN IS FROM THE PRIOR PERIOD'S LAST CLOSE: a seasonality table that
+  // measured each month from its first close to its last dropped the first session's move. The percent change from the
+  // last close of the previous New York week / month / quarter / year to this bar's close (on a period's last bar, the
+  // whole period's return); null in the chart's first period. Pure in the history: one forward pass, kept per unit.
+  periodReturn: function (unit) {
+    var keyOf = __PERIOD_KEYS[unit];
+    if (!keyOf) throw new Error("bar.ta.periodReturn(unit): unit is 'W', 'M', 'Q' or 'Y', not " + JSON.stringify(unit));
+    var m = __memo["__period|" + unit];
+    if (!m) { m = __memo["__period|" + unit] = { i: -1, key: null, ends: [] }; }
+    while (m.i < __i) {
+      var t = m.i + 1, s0 = __sessionAt ? __sessionAt(t) : null, k = s0 ? keyOf(s0.day) : null;
+      m.ends[t] = t === 0 ? -1 : (k !== null && m.key !== null && k !== m.key ? t - 1 : m.ends[t - 1]);
+      if (k !== null) m.key = k;
+      m.i = t;
+    }
+    // the prior period's LAST close: its last bar that has one (a bar with no close is walked past, never read as 0)
+    var e = m.ends[__i], c0 = __at("close", __i), c1 = null;
+    while (e >= 0 && c1 === null) { c1 = __at("close", e); e -= 1; }
+    return c0 === null || c1 === null || c1 === 0 ? null : (c0 / c1 - 1) * 100;
+  }
+};
+// the New York session of bar j (set by each run: __session), for a helper that splits periods
+var __sessionAt = null;
+// a period's key from a session's day ("2026-11-27"): the week is the one starting on its Monday
+var __PERIOD_KEYS = {
+  W: function (day) { var y = +day.slice(0, 4), mo = +day.slice(5, 7), d = +day.slice(8, 10); var ms = Date.UTC(y, mo - 1, d); var wd = new Date(ms).getUTCDay(); return new Date(ms - ((wd + 6) % 7) * 86400000).toISOString().slice(0, 10); },
+  M: function (day) { return day.slice(0, 7); },
+  Q: function (day) { return day.slice(0, 4) + "Q" + Math.floor((+day.slice(5, 7) - 1) / 3); },
+  Y: function (day) { return day.slice(0, 4); }
 };
 // a helper's own derived series, filled for every bar up to the current one (pure in j)
 function __series(name, f) {
@@ -403,6 +432,7 @@ function __run(IN) {
     }
     return __sess[i];
   }
+  __sessionAt = __session;
   var bar = {
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
@@ -411,7 +441,13 @@ function __run(IN) {
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
     label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
-    past: function (src, k) { return __at(src, __i - (k === undefined ? 1 : k)); },
+    // ⭐⭐ (2026-12-02 variety set, class 4) A COUNT BACK IS NEVER BELOW ZERO: bar.past(close, -3) read the bar three
+    // AHEAD (the columns hold every bar), a look-ahead under a reply saying "3 bars ago". Refused by name.
+    past: function (src, k) {
+      var n = k === undefined ? 1 : k;
+      if (typeof n === "number" && n < 0) __refuse("script:past-ahead", "bar.past(" + JSON.stringify(src) + ", " + n + ") counts " + (-n) + " bars AHEAD: a count is bars BACK, 0 for this bar and 1 for the bar before, never negative (no look-ahead); " + (-n) + " bars ago is bar.past(" + JSON.stringify(src) + ", " + (-n) + ")");
+      return __at(src, __i - n);
+    },
     set: function (name, value) {
       if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("bar.set needs a plain name");
       if (__S[name] && !userSet[name]) throw new Error("'" + name + "' is a built-in series and cannot be set");

@@ -24,9 +24,10 @@ import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { RATES_URL, SOURCE as RATES_SOURCE, ratesRead, unavailableWords } from './ratesModel'
 import {
   MKTS_CODE, MKTS_PAIR, MKTS_POLL_MS, MKTS_RATES_HELD_POLL_MS, MKTS_RATES_WARMING_POLL_MS, MKTS_SNAPSHOT_SOURCE, MKTS_SNAPSHOT_URL, MKTS_WHAT, bitcoinRow, missingLine, ratesAsOf, ratesRows,
-  snapshotAsOf, snapshotRead,
+  snapshotAsOf, snapshotBtcSourceName, snapshotRead,
 } from './marketsBoardModel'
 import styles from './marketPanels.module.css'
+import CoinGeckoCredit, { isCoinGeckoSource } from '../../../components/attribution/CoinGeckoCredit'
 
 const RATES_WHAT = 'Treasury yields'
 
@@ -175,7 +176,7 @@ export default function MarketsBoardPanel() {
 
   const btcAsOf = btc.from === 'quote'
     ? `${pairSourceLine(pairView)}${pairView.stale && !pairView.failed ? ', the last price the server holds' : ''}`
-    : btc.from === 'snapshot' ? `Source: Yahoo Finance, ${snapWords}` : null
+    : btc.from === 'snapshot' ? `Source: ${snapshotBtcSourceName(btc.source)}, ${snapWords}` : null
   const showCrypto = btc.from !== 'none' || snapOk || btc.asked
 
   return wrap(snapOk ? 'ok' : 'partial', (
@@ -232,6 +233,9 @@ export default function MarketsBoardPanel() {
                 <PriceRow testId="terminal-mkts-row-BTC" price={btc.price} chg={btc.chg} dir={btc.dir}
                   name={btc.linked ? <><PanelSymbol sym={MKTS_PAIR} /> <span className={styles.muted}>Bitcoin in US dollars</span></> : 'Bitcoin'} />
               )}
+              {btc.from === 'snapshot' && isCoinGeckoSource(btc.source) ? (
+                <WordsRow testId="terminal-mkts-btc-credit"><CoinGeckoCredit source={btc.source} /></WordsRow>
+              ) : null}
               {btc.asked && btc.from !== 'none' ? (
                 <WordsRow testId="terminal-mkts-btc-fallback">The FMP quote gave no price just now, so this is the snapshot&apos;s Bitcoin price.</WordsRow>
               ) : null}

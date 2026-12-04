@@ -19,8 +19,15 @@ const RUM_TF = 3
 const RUM_MENU = 5
 const markRum = (type) => { try { window.__uctInteractionSpeed?.mark?.(type) } catch { /* a measurement only */ } }
 const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: '0 0 auto' }
+/** ⚡ (2026-12-03, the owner's locked D chart: D -> 30m / 15m prepared on the press but not reported by the release,
+ *  'shadow-unreported') THE MOUSE RESTING ON A TIMEFRAME BUTTON this long names it too: a hand rests 150-300 ms before it
+ *  presses, so the preparation starts that much earlier. A pass over the bar names nothing (the rest is cancelled when the
+ *  pointer leaves or moves on); a name with no press expires as a pressed one does (useDoubleBuffer TF_INTENT_MS). */
+export const TF_HOVER_REST_MS = 80
 
-export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
+// ⚡ (2026-12-03) `onTfIntent(code)`: a LEFT MOUSE PRESS on a timeframe button, before its click (~80-120 ms later): the
+// double buffer prepares that timeframe in its hidden layer so the click flips (useDoubleBuffer `prepareTf`)
+export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
   // the pick's deferred close (below): a chevron press inside its frame, or the bar leaving, cancels it, so a reopen made
@@ -28,6 +35,11 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
   const pendingCloseRef = useRef(null)
   const cancelPendingClose = () => { pendingCloseRef.current?.(); pendingCloseRef.current = null }
   useEffect(() => cancelPendingClose, [])
+  // the resting pointer's timer (TF_HOVER_REST_MS): one at a time, gone when the pointer leaves, presses or the bar unmounts
+  const restRef = useRef(0)
+  const cancelRest = () => { if (restRef.current) { clearTimeout(restRef.current); restRef.current = 0 } }
+  const armRest = (code) => { cancelRest(); restRef.current = setTimeout(() => { restRef.current = 0; onTfIntent?.(code) }, TF_HOVER_REST_MS) }
+  useEffect(() => cancelRest, [])
   return (
     // data-guide: stable targets for UCT Agent's product guide (agent/guide/registry.js) — no behaviour
     <div ref={rootRef} className={styles.tfBar}>
@@ -40,6 +52,9 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             // (follow-up of #3033) the pressed timeframe whose chart still shows the previous frame: pending, not painted
             data-pending={tf === code && pending ? 'true' : undefined}
             aria-busy={tf === code && pending ? 'true' : undefined}
+            onPointerDown={onTfIntent ? (e) => { cancelRest(); if (e.button === 0 && e.pointerType === 'mouse' && tf !== code) onTfIntent(code) } : undefined}
+            onPointerEnter={onTfIntent ? (e) => { if (e.pointerType === 'mouse' && tf !== code) armRest(code) } : undefined}
+            onPointerLeave={onTfIntent ? cancelRest : undefined}
             onClick={() => { markRum(RUM_TF); onTf(code) }}
           >{label}</button>
         ))}
@@ -76,6 +91,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, menu = {}, showMenu =
             cancelPendingClose()
             pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
           }}
+          onIntent={onTfIntent}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}

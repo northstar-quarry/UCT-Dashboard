@@ -434,7 +434,8 @@ describe('useDoubleBuffer: the timeframe flip under a VIEW LOCK (T1)', () => {
       expect(db.tfViewParity(front, shadow, ctx), JSON.stringify(ctx)).toBe('view-dwm')
       expect(db.tfMirrorFrameFor(front, bare, ctx), JSON.stringify(ctx)).toBe(null)
     }
-    for (const ctx of [{ tf: '60', fromTf: '1' }, { tf: '30', fromTf: '15' }, { tf: '1', fromTf: '60' }, { tf: '15', fromTf: '5' }]) {
+    // (2026-12-03, R8) FROM D / W into a native intraday timeframe: proved on the real component, flips
+    for (const ctx of [{ tf: '60', fromTf: '1' }, { tf: '30', fromTf: '15' }, { tf: '1', fromTf: '60' }, { tf: '15', fromTf: '5' }, { tf: '60', fromTf: 'D' }, { tf: '15', fromTf: 'W' }, { tf: '5', fromTf: 'D' }]) {
       expect(db.tfViewParity(front, shadow, ctx), 'an intraday pair ' + JSON.stringify(ctx)).toBe('ok')
     }
     expect(['1', '5', '15', '30', '60', 1, 5].every(db.lockedFlipTf)).toBe(true)

@@ -133,9 +133,21 @@ describe('useLiveBreadth polling cadence', () => {
     // The hook is mounted on the Dashboard — the busiest page. Polling a
     // payload that cannot change until tomorrow's open is pure cost.
     const { refreshIntervalFor } = await import('./useLiveBreadth')
-    expect(refreshIntervalFor(payload())).toBe(60_000)
-    expect(refreshIntervalFor(payload({ superseded: true }))).toBe(15 * 60_000)
-    expect(refreshIntervalFor(null)).toBe(15 * 60_000)
+    const evening = Date.parse('2026-12-03T22:00:00Z')            // Thu 5:00 PM ET
+    expect(refreshIntervalFor(payload(), evening)).toBe(60_000)
+    expect(refreshIntervalFor(payload({ superseded: true }), evening)).toBe(15 * 60_000)
+    expect(refreshIntervalFor(null, evening)).toBe(15 * 60_000)
+  })
+
+  it('asks every minute around the open, so a page opened pre-open goes live on time (owner 2026-12-04)', async () => {
+    const { refreshIntervalFor, nearTheOpen } = await import('./useLiveBreadth')
+    const at = iso => Date.parse(iso)
+    expect(refreshIntervalFor(payload({ superseded: true }), at('2026-12-04T14:20:00Z'))).toBe(60_000)  // Fri 9:20 ET
+    expect(refreshIntervalFor(null, at('2026-12-04T14:29:00Z'))).toBe(60_000)                         // 9:29 ET
+    expect(nearTheOpen(at('2026-12-04T13:59:00Z'))).toBe(false)                                       // 8:59 ET
+    expect(nearTheOpen(at('2026-12-04T14:45:00Z'))).toBe(false)                                       // 9:45 ET
+    expect(nearTheOpen(at('2026-12-05T14:20:00Z'))).toBe(false)                                       // Saturday
+    expect(nearTheOpen(at('2026-07-06T13:20:00Z'))).toBe(true)                                        // 9:20 EDT
   })
 })
 

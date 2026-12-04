@@ -65,19 +65,19 @@ describe('a security that is not a pair', () => {
   })
 
   it('BTCUSD with the switch off gets the stock line, as today, and never the quote', async () => {
-    routes['/api/crypto/pairs'] = 404
+    routes['/api/crypto/pairs?symbol=BTCUSD'] = 404
     fresh(<SecurityHeadline sym="BTCUSD" />)
-    await waitFor(() => expect(urls()).toContain('/api/crypto/pairs'))
+    await waitFor(() => expect(urls()).toContain('/api/crypto/pairs?symbol=BTCUSD'))
     await waitFor(() => expect(urls().some((u) => u.startsWith('/api/research/snapshot'))).toBe(true))
     expect(line().getAttribute('data-pair')).toBeNull()
     expect(urls()).not.toContain('/api/crypto/quote/BTCUSD')
-    expect(urls().filter((u) => u === '/api/crypto/pairs')).toHaveLength(1)
+    expect(urls().filter((u) => u === '/api/crypto/pairs?symbol=BTCUSD')).toHaveLength(1)
   })
 })
 
 describe('BTCUSD the server admits', () => {
   it('shows the price, the change, the name, the source and the source\'s own time', async () => {
-    routes['/api/crypto/pairs'] = PAIRS
+    routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
     routes['/api/crypto/quote/BTCUSD'] = QUOTE
     fresh(<SecurityHeadline sym="btcusd" />)
     await waitFor(() => expect(line().getAttribute('data-state')).toBe('priced'))
@@ -92,17 +92,17 @@ describe('BTCUSD the server admits', () => {
   })
 
   it('once admitted, the stock line\'s requests stop and the quote is read', async () => {
-    routes['/api/crypto/pairs'] = PAIRS
+    routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
     routes['/api/crypto/quote/BTCUSD'] = QUOTE
     fresh(<><SecurityHeadline sym="BTCUSD" /><SecurityHeadline sym="BTCUSD" /></>)
     await waitFor(() => expect(screen.getAllByTestId('security-headline-source')).toHaveLength(2))
-    expect(urls().filter((u) => u === '/api/crypto/pairs')).toHaveLength(1)        // two panels, one ask
+    expect(urls().filter((u) => u === '/api/crypto/pairs?symbol=BTCUSD')).toHaveLength(1)        // two panels, one ask
     expect(urls().filter((u) => u === '/api/crypto/quote/BTCUSD')).toHaveLength(1)  // and one quote
     expect(urls().filter((u) => u.includes('volume-curve'))).toEqual([])
   })
 
   it('a quote with no time says so; a held price after a failed read is marked', async () => {
-    routes['/api/crypto/pairs'] = PAIRS
+    routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
     routes['/api/crypto/quote/BTCUSD'] = { ...QUOTE, as_of: null, state: 'failed' }
     fresh(<SecurityHeadline sym="BTCUSD" />)
     await waitFor(() => expect(line().getAttribute('data-state')).toBe('stale'))
@@ -110,7 +110,7 @@ describe('BTCUSD the server admits', () => {
   })
 
   it('no price is said in words, never drawn as 0', async () => {
-    routes['/api/crypto/pairs'] = PAIRS
+    routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
     routes['/api/crypto/quote/BTCUSD'] = { symbol: 'BTCUSD', source: 'FMP', state: 'failed', price: null }
     fresh(<SecurityHeadline sym="BTCUSD" />)
     await waitFor(() => expect(line().getAttribute('data-state')).toBe('unavailable'))
@@ -120,7 +120,7 @@ describe('BTCUSD the server admits', () => {
 
   it('the server still reading, and a failed quote read, are loading and unavailable', async () => {
     const quoteUrl = '/api/crypto/quote/BTCUSD'
-    routes['/api/crypto/pairs'] = PAIRS
+    routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
     routes[quoteUrl] = { symbol: 'BTCUSD', source: 'FMP', state: 'warming', price: null }
     fresh(<SecurityHeadline sym="BTCUSD" />)
     await waitFor(() => expect(line().getAttribute('data-pair')).toBe('true'))

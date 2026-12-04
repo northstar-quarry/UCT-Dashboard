@@ -207,48 +207,35 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     await waitFor(() => { expect(lw.last.to).toBeGreaterThan(AAA.length - 1) })
     view.unmount()
   })
-  // ⭐ (2026-12-02, the date layer) THE PARITY RAIL OF A DATE FLIP, ON THE REAL CHART. Go on the front (the date arrives on a
-  // chart at the present) and the hidden layer's two ways to the same date (re-targeted from another row with the date; a
-  // chart that never drew the present) END AT ONE FRAME, each reports the anchor, and doubleBuffer.dateViewParity (the
-  // flip's view proof) says 'ok' for the hidden ways against the front as it stood BEFORE Go. A symbol with no bar at the
-  // date, and another width, are refused.
-  it('V9 Go on the front and a hidden layer prepared at the date end at one frame; dateViewParity proves it', async () => {
-    const { dateViewParity } = await import('./chart/doubleBuffer')
-    const want = { date: '2006-01-03', width: 120 }
-    const run = async (steps, bars = AAA) => {
-      let api = null
-      const seen = []
-      const el = (p) => <LayerPaintContext.Provider value={(r) => { seen.push(r) }}><Chart {...p} onApi={(a) => { api = a }} /></LayerPaintContext.Provider>
-      const view = render(el(steps[0]))
-      await waitFor(() => expect(lw.last).toBeTruthy())
-      const before = api.getDateMeta()
-      for (const st of steps.slice(1)) view.rerender(el(st))
-      if (bars) await framedAt(bars, want.date, want.width)
-      else await waitFor(() => expect(api.getDateMeta().anchor).toEqual(want))
-      const m = api.getDateMeta()
-      const rep = seen[seen.length - 1]
-      view.unmount(); cleanup(); lw.last = null
-      return { m, rep, before }
-    }
-    const go = await run([{ sym: 'AAA', bars: AAA, date: null }, { sym: 'AAA', bars: AAA }])               // Go on the front
-    const moved = await run([{ sym: 'BBB', bars: BBB, date: null }, { sym: 'AAA', bars: AAA }])            // a layer re-targeted
-    const cold = await run([{ sym: 'AAA', bars: AAA }])                                                     // a layer that never drew the present
-    expect(go.before.anchor ?? null, 'NON-VACUITY: the front was at the present before Go').toBe(null)
-    for (const [name, x] of [['re-targeted', moved], ['cold', cold]]) {
-      expect(x.m.frame.fromRight, `${name}: fromRight`).toBeCloseTo(go.m.frame.fromRight, 6)
-      expect(x.m.frame.toRight, `${name}: toRight`).toBeCloseTo(go.m.frame.toRight, 6)
-      expect(x.m.anchor, name).toEqual(want)
-      expect(x.rep.anchor, `${name}: the pass reports its anchor`).toBe('2006-01-03|120')
-      expect(dateViewParity(go.before, x.m, want), `${name}: the flip's view proof`).toBe('ok')
-    }
-    expect(go.rep.anchor).toBe('2006-01-03|120')
-    expect(dateViewParity(go.before, moved.m, { date: '2006-01-03', width: 90 }), 'another width than Go set').toBe('view-anchor')
-    expect(dateViewParity(go.before, moved.m, { date: '2006-01-04', width: 120 }), 'another date').toBe('view-anchor')
-    expect(dateViewParity(go.before, go.before, want), 'CONTROL: a chart at the present is not the dated view').toBe('view-anchor')
-    // a symbol with no bar at the date shows its earliest bars: never flipped to
-    const late = await run([{ sym: 'BBB', bars: BBB, date: null }, { sym: 'LATE', bars: LATE }], null)
-    expect(late.m.anchorEarliest).toBe(true)
-    expect(dateViewParity(go.before, late.m, want)).toBe('view-short')
+  it('N1 on D a re-target that changes ONLY the date reports the committed pass at the new date (no data pass runs)', async () => {
+    const seen = []
+    // ONE reporter for the chart's life, as the double buffer's (a new function per render is a new updateChart: a pass)
+    const report = (r) => { seen.push(r) }
+    const el = (p) => <LayerPaintContext.Provider value={report}><Chart {...p} /></LayerPaintContext.Provider>
+    const view = render(el({ sym: 'AAA', bars: AAA, date: '2006-01-03' }))
+    await framedAt(AAA, '2006-01-03', 120)
+    await waitFor(() => expect(seen.at(-1)?.anchor).toBe('2006-01-03|120'))
+    const setData0 = lw.setData
+    const n0 = seen.length
+    view.rerender(el({ sym: 'AAA', bars: AAA, date: '2006-06-01' }))
+    await framedAt(AAA, '2006-06-01', 120)
+    await waitFor(() => expect(seen.at(-1)?.anchor, 'no report at the new date').toBe('2006-06-01|120'))
+    expect(lw.setData, 'NON-VACUITY: a date-only re-target runs no data pass').toBe(setData0)
+    expect(seen.length).toBe(n0 + 1)
+    expect(seen.at(-1).bars, 'the report names the bars the chart drew').toBe(seen[n0 - 1].bars)
+    expect(seen.at(-1).sym).toBe('AAA')
+    // ...and a Go to that date flips to it (the flip rule on this report; the date before is refused 'anchor')
+    const { flipDecision } = await import('./chart/doubleBuffer')
+    const rep = seen.at(-1)
+    const want = (anchor) => ({ sym: 'AAA', tf: rep.tf, ext: rep.ext, settings: undefined, cutoff: null, anchor })
+    expect(flipDecision(want('2006-06-01|120'), rep, () => rep.bars, () => 'ok')).toMatchObject({ flip: true })
+    expect(flipDecision(want('2006-06-01|120'), seen[n0 - 1], () => rep.bars, () => 'ok'), 'CONTROL: the report before the move').toMatchObject({ flip: false, why: 'anchor' })
+    // back to the present (the date cleared): reported again, at no date
+    view.rerender(el({ sym: 'AAA', bars: AAA, date: null }))
+    await waitFor(() => expect(seen.at(-1)?.anchor, 'no report at the present').toBe(null))
+    expect(lw.setData, 'NON-VACUITY: no data pass').toBe(setData0)
+    expect(seen.at(-1).bars).toBe(rep.bars)
+    view.unmount()
   })
   it('V5 a range button or Reset view hands the date back (onAnchorRelease); the chart reports its anchor and the frame it gives', async () => {
     const onRelease = vi.fn()

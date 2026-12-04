@@ -7,6 +7,7 @@
 //     become a ✓ column: every stock on the list met it, so the cell is a quiet check.
 // The member's own column edits win after the first open (per-scan column storage).
 import { COLUMN_DEFS } from '../../screener/columnDefs'
+import { formatCompact, formatNumber } from '../../../lib/presentation/presentationPrimitives'
 
 /** Screener filter key → the watchlist column that already shows that value. */
 export const LIBRARY_COLUMN_FOR = {
@@ -23,15 +24,22 @@ const NOT_A_COLUMN = new Set(['security_type', 'scan', 'list', 'tickers'])
 const BASE_ORDER = ['flag', 'sym', 'chg', 'price']
 
 const fin = (v) => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
+// (TERM-066) formatted through lib/presentation, rendering exactly what #3140's hand-rolled code did (the strings are
+// pinned in scanColumns.format.test.js): `toFixed` rounding, ungrouped; the "$" written OUTSIDE the ladder so a negative
+// amount still reads "$-2.5B"; a value that rounds to the next tier stays in its own ("$1000K", `promote: false`)
+const fixed = (n, decimals) => formatNumber(n, { decimals, grouping: false })
+const MONEY_TIERS = Object.freeze([
+  Object.freeze({ at: 1e12, suffix: 'T', decimals: 1 }),
+  Object.freeze({ at: 1e9, suffix: 'B', decimals: 1 }),
+  Object.freeze({ at: 1e6, suffix: 'M', decimals: 1 }),
+  Object.freeze({ at: 1e3, suffix: 'K', decimals: 0 }),
+])
 const fmtGeneric = (unit) => (v) => {
   const n = fin(v)
   if (n == null) return v == null || v === '' ? '—' : String(v)
-  if (unit === '%') return `${n.toFixed(Math.abs(n) >= 100 ? 0 : 1)}%`
-  if (unit === '$') {
-    const a = Math.abs(n)
-    return a >= 1e12 ? `$${(n / 1e12).toFixed(1)}T` : a >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : a >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : a >= 1e3 ? `$${(n / 1e3).toFixed(0)}K` : `$${n.toFixed(2)}`
-  }
-  return Number.isInteger(n) ? String(n) : n.toFixed(2)
+  if (unit === '%') return `${fixed(n, Math.abs(n) >= 100 ? 0 : 1)}%`
+  if (unit === '$') return `$${Math.abs(n) >= 1e3 ? formatCompact(n, { tiers: MONEY_TIERS, promote: false }) : fixed(n, 2)}`
+  return Number.isInteger(n) ? String(n) : fixed(n, 2)
 }
 
 /** The scan's criteria, one entry each: what column shows it. `metaByKey` = the screener
@@ -126,9 +134,9 @@ export function specKey(spec) {
 // rows are published the next morning, asof_scan.entry_session), never from the screened close: the move
 // from the screened close to the entry, then the week / month / quarter / half-year after the entry, and
 // the move since the entry to the newest close.
-const signedPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${Number(v).toFixed(1)}%`)
+const signedPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${fixed(Number(v), 1)}%`)
 const HISTORY_LEAD = [
-  { key: 'h:close', column: 'close_then', scan: { label: 'Close that day', short: 'Close', width: 76, fmt: (v) => (v == null ? '—' : Number(v).toFixed(2)) } },
+  { key: 'h:close', column: 'close_then', scan: { label: 'Close that day', short: 'Close', width: 76, fmt: (v) => (v == null ? '—' : fixed(Number(v), 2)) } },
   { key: 'h:chg', column: 'chg_pct_1d', scan: { label: '% Chg that day', short: 'Day %', width: 70, signed: true, fmt: signedPct } },
 ]
 const HISTORY_TAIL = [

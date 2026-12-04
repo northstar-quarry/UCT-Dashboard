@@ -39,7 +39,7 @@ except Exception:  # pragma: no cover - zoneinfo always present on 3.9+
 
 # One sample a minute is finer than the data moves and still only ~390 rows a
 # session. Tighter would be noise; looser would miss the open.
-MIN_SAMPLE_SECONDS = 55
+MIN_SAMPLE_SECONDS = 45     # (2026-12-04) 45, not 55: a first point at ~9:30:05 must not push 9:31 to 9:32
 
 # A week keeps "how did today compare with Monday" answerable without the file
 # ever becoming something anyone has to think about.
@@ -59,6 +59,39 @@ PATH_METRICS = (
     # already holds the count (`record` keeps every metric), so serving it here adds no write.
     "new_52w_lows",
 )
+
+# The Today tab's intraday panels (2026-12-01) let a member pick the metric each panel draws, so the
+# session-path ROUTE serves a wider set than the `/live` payload carries. The sample row already holds
+# every one of these (`record` keeps every metric), so this adds no write; `/live` keeps the lean set.
+PANEL_METRICS = PATH_METRICS + (
+    "pct_above_10sma",
+    "pct_above_20sma",
+    "pct_above_40sma",
+    "pct_above_200sma",
+    # Round 3 (2026-12-01, owner: "are these the only metrics worth displaying intraday?"). Every
+    # key below is a LIVE reading in the stored sample row (`breadth_live.compute_metrics` +
+    # `compute_index_metrics`, run through `derive_live_row`) — none is a NOT_LIVE carried field,
+    # which would draw a flat line all day.
+    "pct_above_5sma", "pct_above_100sma", "pct_above_150sma",
+    "advancing", "declining",
+    "up_from_open", "down_from_open",
+    "up_on_volume", "down_on_volume",
+    "up_vol_ratio",                     # PARTIAL_SESSION: grows through the day
+    "mcclellan_osc",
+    "up_20pct_5d", "down_20pct_5d",
+    "new_20d_highs", "new_20d_lows",
+    "near_52w_high", "new_ath",
+    "stage2_count", "stage4_count",
+    "spy_close", "qqq_close",
+)
+
+#: The library universes recorded beside UCT (breadth_live_universes.UNIVERSES). UCT keeps its own
+#: table, untouched; these share one table keyed by universe.
+UNIVERSE_IDS = ("us", "nyse", "nasdaq")
+
+# Panels draw up to one point a minute: a full session is ~390 samples. The default stays 60 (the
+# sparkline surfaces); the route accepts up to this many on request.
+PANEL_LIMIT_MAX = 400
 
 _lock = threading.Lock()
 _last_prune = 0.0
@@ -111,6 +144,17 @@ def _init_schema(c: sqlite3.Connection) -> None:
         """)
     c.execute("CREATE INDEX IF NOT EXISTS idx_intraday_session "
               "ON breadth_intraday(session_date, as_of)")
+    # US / NYSE / Nasdaq (2026-12-01): their own table, so the UCT table, its key and every UCT
+    # read stay exactly what they were. CREATE IF NOT EXISTS is the whole migration.
+    c.execute("""
+            CREATE TABLE IF NOT EXISTS breadth_intraday_universe (
+                universe     TEXT    NOT NULL,
+                session_date TEXT    NOT NULL,
+                as_of        INTEGER NOT NULL,   -- unix seconds, UTC
+                metrics      TEXT    NOT NULL,   -- JSON, the anchored values
+                PRIMARY KEY (universe, session_date, as_of)
+            )
+        """)
     c.commit()
 
 
@@ -156,6 +200,43 @@ def record(session_date: str, metrics: dict, now: Optional[float] = None) -> boo
         return False
 
 
+_universe_health: dict = {"writes": 0, "last_error": None}
+
+
+def record_universe(universe: str, session_date: str, metrics: dict,
+                    now: Optional[float] = None) -> bool:
+    """Store one US / NYSE / Nasdaq sample (same one-a-minute rule as UCT). Never raises."""
+    if universe not in UNIVERSE_IDS or not session_date or not metrics:
+        return False
+    ts = int(now if now is not None else time.time())
+    try:
+        with _lock, _conn() as c:
+            row = c.execute(
+                "SELECT MAX(as_of) FROM breadth_intraday_universe "
+                "WHERE universe = ? AND session_date = ?",
+                (universe, session_date),
+            ).fetchone()
+            last = int(row[0]) if row and row[0] else None
+            if last is not None and ts - last < MIN_SAMPLE_SECONDS:
+                return False
+            keep = {k: v for k, v in metrics.items()
+                    if not str(k).startswith("_") and v is not None}
+            c.execute(
+                "INSERT OR REPLACE INTO breadth_intraday_universe "
+                "(universe, session_date, as_of, metrics) VALUES (?, ?, ?, ?)",
+                (universe, session_date, ts, json.dumps(keep)),
+            )
+            c.commit()
+        _universe_health["writes"] += 1
+        _universe_health["last_error"] = None
+        _maybe_prune(ts)
+        return True
+    except Exception as e:
+        _universe_health["last_error"] = f"{type(e).__name__}: {e}"
+        print(f"[breadth_intraday] record_universe failed: {e}")
+        return False
+
+
 def _maybe_prune(now_ts: int) -> None:
     """Drop sessions past the retention window, at most once an hour."""
     global _last_prune
@@ -167,6 +248,7 @@ def _maybe_prune(now_ts: int) -> None:
                                time.gmtime(now_ts - RETENTION_DAYS * 86400))
         with _conn() as c:
             c.execute("DELETE FROM breadth_intraday WHERE session_date < ?", (cutoff,))
+            c.execute("DELETE FROM breadth_intraday_universe WHERE session_date < ?", (cutoff,))
             c.commit()
     except Exception as e:
         print(f"[breadth_intraday] prune failed: {e}")
@@ -187,17 +269,27 @@ def _downsample(points: list, limit: int) -> list:
 
 
 def session_path(session_date: str, metrics=PATH_METRICS,
-                 limit: int = 60) -> dict[str, list]:
-    """`{metric: [[epoch_seconds, value], ...]}` for one session, oldest first."""
+                 limit: int = 60, universe: str = "uct") -> dict[str, list]:
+    """`{metric: [[epoch_seconds, value], ...]}` for one session, oldest first.
+
+    `universe` "uct" (the default) reads the UCT table exactly as always; us / nyse / nasdaq read
+    their own recorded samples."""
     if not session_date:
         return {}
     try:
         with _conn() as c:
-            rows = c.execute(
-                "SELECT as_of, metrics FROM breadth_intraday "
-                "WHERE session_date = ? ORDER BY as_of",
-                (session_date,),
-            ).fetchall()
+            if universe and universe != "uct":
+                rows = c.execute(
+                    "SELECT as_of, metrics FROM breadth_intraday_universe "
+                    "WHERE universe = ? AND session_date = ? ORDER BY as_of",
+                    (universe, session_date),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT as_of, metrics FROM breadth_intraday "
+                    "WHERE session_date = ? ORDER BY as_of",
+                    (session_date,),
+                ).fetchall()
     except Exception as e:
         print(f"[breadth_intraday] read failed: {e}")
         return {}
@@ -275,14 +367,14 @@ def session_last(session_date: str, keys=None,
     return {}
 
 
-def session_open(session_date: str, metrics=PATH_METRICS) -> dict:
+def session_open(session_date: str, metrics=PATH_METRICS, universe: str = "uct") -> dict:
     """The FIRST sample of the session, per metric.
 
     "Up 6 points since the open" is the reading a trader actually wants, and it
     is only honest if the baseline is the earliest sample we really took — not
     yesterday's close, which is a different measurement entirely.
     """
-    path = session_path(session_date, metrics, limit=0) or {}
+    path = session_path(session_date, metrics, limit=0, universe=universe) or {}
     return {k: v[0][1] for k, v in path.items() if v}
 
 

@@ -1,0 +1,83 @@
+/* Breadth Lab (owner 2026-12-04), UCT Signature inside the Breadth page (its --br-* roles follow the app theme).
+   Gold only on the ✦ (UCT Intelligence's ask mark). */
+.actions { display: inline-flex; align-items: center; gap: 2px; }
+.body { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
+.askRow {
+  display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 11px; border-radius: 9px;
+  border: 1px solid var(--br-line); background: var(--br-well);
+}
+.askRow:focus-within { border-color: var(--br-ring); }
+.mark { flex: none; color: var(--ut-gold); }
+.askInput {
+  flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; padding: 0;
+  font: 400 13.5px/1 var(--font-sans); color: var(--text-bright);
+}
+.askInput::placeholder { color: var(--ink-faint); }
+.hint { flex: none; font: 500 11px/1 var(--font-sans); color: var(--ink-faint); }
+.error { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--br-down); }
+.note { margin: 0; font: 400 12px/1.45 var(--font-sans); color: var(--ink-faint); }
+.answer { display: flex; flex-direction: column; gap: 9px; padding: 12px; border-radius: 10px; background: var(--br-soft); }
+.answerTop { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.answerName { font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); }
+.answerValue { font: 700 20px/1 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.answerSub { font: 400 12px/1.3 var(--font-sans); color: var(--ink-faint); }
+.answerSub b { font-weight: 650; }
+.answerSub b[data-tone='gain'], .rowChange[data-tone='gain'] { color: var(--br-up); }
+.answerSub b[data-tone='loss'], .rowChange[data-tone='loss'] { color: var(--br-down); }
+.answerTop .btn, .answerTop .kept { margin-left: auto; }
+.close { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ink-faint); cursor: pointer; }
+.close:hover { color: var(--text-bright); background: var(--br-soft); }
+.btn {
+  height: 28px; padding: 0 11px; border: 0; border-radius: 7px; cursor: pointer; white-space: nowrap;
+  background: var(--br-soft-top); color: var(--text-bright); font: 600 12px/28px var(--font-sans);
+}
+.btn:hover:not(:disabled) { background: var(--br-soft-top-hi); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.kept { font: 500 12px/28px var(--font-sans); color: var(--text-muted); }
+.readback { margin: 0; font: 400 12.5px/1.5 var(--font-sans); color: var(--text); text-wrap: pretty; }
+.spark { display: block; width: 100%; color: var(--text-muted); }
+.spark[data-tone='gain'] { color: var(--br-up); }
+.spark[data-tone='loss'] { color: var(--br-down); }
+.sparkEmpty { display: block; width: 100%; }
+.members { display: flex; flex-direction: column; gap: 6px; }
+.tickers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.tk {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; text-decoration: none;
+  background: var(--br-soft-top); color: var(--text-bright); font: 600 11.5px/24px var(--font-sans); white-space: nowrap;
+}
+.tk:hover { background: var(--br-soft-top-hi); }
+.more, .link, .tryBtn { border: 0; background: none; padding: 0; cursor: pointer; font: 500 12px/24px var(--font-sans); color: var(--text-muted); }
+.more:hover, .link:hover, .tryBtn:hover { color: var(--text-bright); }
+.tryBtn { line-height: inherit; color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--br-line); }
+.tk:focus-visible, .btn:focus-visible, .more:focus-visible, .link:focus-visible, .tryBtn:focus-visible, .row:focus-visible {
+  outline: 2px solid var(--br-ring); outline-offset: 1px;
+}
+.section { display: flex; flex-direction: column; gap: 8px; }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; font: 500 11.5px/1.2 var(--font-sans); color: var(--ink-faint); }
+/* your metrics: a plain list (owner 2026-12-04): name, what it counts, when it was made; ✎ / × on hover */
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rows > li + li { border-top: 1px solid var(--br-row, var(--br-line)); }
+.mrow { position: relative; display: flex; align-items: center; gap: 8px; border-radius: 7px; }
+.mrow:hover { background: var(--br-hover); }
+.mmain {
+  flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: fit-content(75%) minmax(0, 1fr);
+  align-items: baseline; column-gap: 8px; row-gap: 3px;   /* the date sits right after the name (owner 2026-12-04) */
+  padding: 9px 6px; border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left; font-family: var(--font-sans);
+}
+.mname { font: 600 13px/1.3 var(--font-sans); color: var(--text-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdate { grid-row: 1; grid-column: 2; font: 400 11.5px/1.3 var(--font-sans); color: var(--ink-faint); white-space: nowrap; }
+.mdesc { grid-column: 1 / -1; font: 400 12px/1.4 var(--font-sans); color: var(--text-muted); text-wrap: pretty; }
+.mactions, .mconfirm { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; }
+.mactions { opacity: 0; }
+.mrow:hover .mactions, .mrow:focus-within .mactions { opacity: 1; }
+@media (hover: none) { .mactions { opacity: 1; } }
+.mconfirm { gap: 10px; }
+.icon {
+  width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-faint); cursor: pointer;
+}
+.icon:hover { color: var(--text-bright); background: var(--br-soft); }
+.mdanger { border: 0; background: none; padding: 0; cursor: pointer; font: 600 12px/24px var(--font-sans); color: var(--br-down); }
+.mmain:focus-visible, .icon:focus-visible, .mdanger:focus-visible, .close:focus-visible {
+  outline: 2px solid var(--br-ring); outline-offset: 1px;
+}

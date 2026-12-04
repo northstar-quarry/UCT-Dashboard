@@ -48,11 +48,11 @@ const WEIGHT = { [UNIT.PCT]: 1.25, [UNIT.COUNT]: 1, [UNIT.INDEX]: 0.8, [UNIT.VIX
  *
  * @returns [{ unit, label, keys, scaled, weight }] — stable order, no empty panels.
  */
-export function panelsFor(selected) {
+export function panelsFor(selected, unitFn = unitOf) {
   const keys = (selected ?? []).filter(Boolean)
   const byUnit = new Map()
   for (const key of keys) {
-    const u = unitOf(key)
+    const u = unitFn(key)
     if (!byUnit.has(u)) byUnit.set(u, [])
     byUnit.get(u).push(key)
   }
@@ -73,6 +73,43 @@ export function panelsFor(selected) {
 }
 
 /**
+ * ⭐ (owner 2026-12-04) ONE UNIT, VERY DIFFERENT SIZES → SEPARATE PANES. Health (0–100) and "% at 52W Highs" (~0–9)
+ * are both percentages, so they shared one axis and the small line drew flat along the floor. Inside a family, keys
+ * whose typical size (`scaleOf`, e.g. the 90th percentile of |value|) differs by more than `SCALE_SPLIT`× are put in
+ * their own pane, the larger first; keys of a similar size still share. A key with no measurable size stays with the
+ * first group — never dropped.
+ */
+export const SCALE_SPLIT = 6
+
+export function splitByScale(panels, scaleOf) {
+  if (typeof scaleOf !== 'function') return panels
+  return panels.flatMap(p => {
+    if (p.keys.length < 2) return [p]
+    const sized = p.keys.map((k, i) => ({ k, i, s: scaleOf(k) }))
+    const known = sized.filter(x => Number.isFinite(x.s) && x.s > 0).sort((a, b) => b.s - a.s)
+    if (known.length < 2) return [p]
+    const groups = [[known[0]]]
+    for (let j = 1; j < known.length; j++) {
+      const prev = groups[groups.length - 1]
+      if (prev[prev.length - 1].s / known[j].s > SCALE_SPLIT) groups.push([known[j]])
+      else prev.push(known[j])
+    }
+    if (groups.length < 2) return [p]
+    for (const x of sized) if (!known.includes(x)) groups[0].push(x)
+    return groups.map(g => ({ ...p, keys: g.sort((a, b) => a.i - b.i).map(x => x.k), scaleSplit: true }))
+  })
+}
+
+/** The typical size of a series: the 90th percentile of |value| over its finite readings (null when none). */
+export function typicalSize(values) {
+  const a = []
+  for (const v of values ?? []) if (typeof v === 'number' && Number.isFinite(v)) a.push(Math.abs(v))
+  if (!a.length) return null
+  a.sort((x, y) => x - y)
+  return a[Math.floor(0.9 * (a.length - 1))]
+}
+
+/**
  * ECharts `grid` rectangles for a stack of panels, in percent of the chart box.
  *
  * ⛔ THE GAP IS NOT DECORATION. Adjacent fills need a visible surface gap or two panels
@@ -80,13 +117,26 @@ export function panelsFor(selected) {
  * confusion A-05 is about, reintroduced by layout after being fixed by structure.
  *
  * @param panels  from `panelsFor`
- * @param opts    { top, bottom, gap } in percent; `endLabels: false` drops the label gutter
+ * @param opts    { top, bottom, gap, contextMin } in percent; `endLabels: false` drops the label gutter
  */
-export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = true } = {}) {
+export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = true, contextMin = 0 } = {}) {
   const n = panels.length
   if (!n) return []
   const totalWeight = panels.reduce((s, p) => s + p.weight, 0)
   const usable = 100 - top - bottom - gap * (n - 1)
+  // The slim price pane keeps a floor (its axis labels overlapped when squashed); the
+  // other panes share what is left by weight. Never more than 40% of the stack.
+  const ctx = panels.filter(p => p.context)
+  const ctxWeight = ctx.reduce((s, p) => s + p.weight, 0)
+  const ctxShare = ctx.length && n > ctx.length
+    ? Math.min(usable * 0.4, Math.max((usable * ctxWeight) / totalWeight, contextMin * ctx.length))
+    : null
+  const heightOf = p => {
+    if (ctxShare === null) return (usable * p.weight) / totalWeight
+    return p.context
+      ? (ctxShare * p.weight) / ctxWeight
+      : ((usable - ctxShare) * p.weight) / (totalWeight - ctxWeight)
+  }
   // ⛔⛔ ONE RIGHT EDGE FOR THE WHOLE STACK. A per-panel margin gave each panel its own
   // plot width, so one date landed at different x in each panel and the linked crosshair
   // visibly broke into two lines (found on production 2026-09-19: 430px vs 417px). The
@@ -94,7 +144,7 @@ export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = tru
   const right = endLabels ? Math.max(...panels.map(rightMarginFor)) : NO_LABEL_RIGHT_MARGIN_PX
   let y = top
   return panels.map(p => {
-    const h = (usable * p.weight) / totalWeight
+    const h = heightOf(p)
     const rect = { top: `${round(y)}%`, height: `${round(h)}%`, left: 56, right }
     y += h + gap
     return rect
@@ -141,4 +191,41 @@ export function panelIndexByKey(panels) {
   const out = {}
   panels.forEach((p, i) => { for (const k of p.keys) out[k] = i })
   return { indexOf: key => (key in out ? out[key] : -1), map: out }
+}
+
+/**
+ * ⭐ LONG-RANGE SPLIT + THE PRICE CONTEXT PANE (Charts redesign, 2026-11-30).
+ *
+ * On a multi-year window a single family panel stops being readable: a step line like
+ * UCT Exposure spans the whole 0–100 band and covers every other percentage drawn with
+ * it. `split: true` gives each SERIES its own pane (still in `PANEL_ORDER` family order,
+ * pick order within a family), all on one shared time axis — `buildOption` already links
+ * every pane's x axis, zoom and crosshair.
+ *
+ * `priceKey` appends a slim context pane (S&P 500) under the stack so breadth always
+ * reads against price. ⛔ Only when the member did not pick that key themselves — a
+ * metric they chose is drawn where they chose it, never twice.
+ */
+export const PRICE_PANE_WEIGHT = 0.45
+
+export function layoutPanels(selected, { split = false, priceKey = null, priceLabel = null, unitFn = unitOf, scaleOf = null } = {}) {
+  const base = split ? panelsFor(selected, unitFn) : splitByScale(panelsFor(selected, unitFn), scaleOf)
+  const panels = split
+    ? base.flatMap(p => p.keys.map(key => ({ ...p, label: shortOf(key), keys: [key], split: true })))
+    : base
+  const keys = (selected ?? []).filter(Boolean)
+  if (priceKey && !keys.includes(priceKey)) {
+    // A price pane is a price level whatever its key: an index close the picker offers
+    // need not be a picker metric with a registry unit of its own.
+    const unit = UNIT.INDEX
+    panels.push({
+      unit,
+      label: priceLabel ?? shortOf(priceKey),
+      keys: [priceKey],
+      scaled: scaleForUnit(unit),
+      weight: PRICE_PANE_WEIGHT,
+      context: true,
+    })
+  }
+  return panels
 }

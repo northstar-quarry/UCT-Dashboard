@@ -47,7 +47,9 @@ import { sharedRaf, sharedCaf } from './adaptiveFrameLoop'
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 /** The gap handle's box height (StockChart.module.css `.marginHandleX`): its box ENDS on the candles' pane bottom. */
-const GAP_BOX_H = 20   // the arrow's 11 px row + the 9 px bar count under it (StockChart.module.css .marginHandleX/.marginGapLabel)
+// Owner 12-02: no bar count under the gap arrow (it is still dragged, Auto on double-click). The arrow keeps the spot it
+// had when the 9 px count sat under its 11 px row, so nothing on the chart moves.
+const GAP_BOX_H = 20
 const LONG_PRESS_MS = 450
 const LONG_PRESS_SLOP = 10
 /** No observer callback by then (a realm whose observer never reports): measure once, outside any frame. */
@@ -56,13 +58,12 @@ const MEASURE_FALLBACK_MS = 250
 export default function ChartMarginHandles({
   styles, chartRef, containerRef, candleSeriesRef, mainPriceScale, ready,
   topPct, bottomPct, gapBars, onVerticalStart, onCommit,
-  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null,
+  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null, showGap = true,
 }) {
   const layerRef = useRef(null)
   const topRef = useRef(null)
   const botRef = useRef(null)
   const gapRef = useRef(null)
-  const gapLabelRef = useRef(null)
   const guideRef = useRef(null)
   const dragRef = useRef(null)      // { which, ... } while a handle is held
   const placeRef = useRef(() => {})
@@ -70,7 +71,6 @@ export default function ChartMarginHandles({
   const scrollRef = useRef(null)    // the page-scroll listener a held handle keeps
   const placedRef = useRef('')      // what the last place() wrote (its inputs, joined)
   const inkRef = useRef({})         // the last ink written per handle
-  const labelRef = useRef('')       // the last bar count written
   const pressRef = useRef(null)     // a touch long-press in progress: { timer, x, y }
   const scheduleRef = useRef(null)  // the follow effect's one frame request (every reason to re-place shares it)
   const saved = useRef({ topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor })
@@ -136,7 +136,7 @@ export default function ChartMarginHandles({
   const place = () => {
     const g = geom()
     const t = topRef.current, b = botRef.current, r = gapRef.current
-    if (!t || !b || !r) return
+    if (!t || !b) return
     if (!g || !(g.paneH > 8) || !(g.axisW > 0)) { placedRef.current = ''; layerRef.current?.setAttribute('data-off', ''); return }
     const d = dragRef.current
     const s = saved.current
@@ -156,15 +156,13 @@ export default function ChartMarginHandles({
     b.style.transform = `translate(${x}px, ${g.oy + botY}px)`
     const gap = d?.which === 'gap' ? d.value : g.scrollPos
     const gx = g.plotW - (Number.isFinite(gap) ? gap : 0) * g.barSpacing - g.barSpacing / 2
-    r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + gapY}px)`
+    if (r) r.style.transform = `translate(${g.ox + clamp(gx, 0, g.plotW)}px, ${g.oy + gapY}px)`
     paintInk(t, 'top', topY, g.chartH, s)
     paintInk(b, 'bottom', botY, g.chartH, s)
-    paintInk(r, 'gap', gapY + GAP_BOX_H / 2, g.chartH, s)
+    if (r) paintInk(r, 'gap', gapY + GAP_BOX_H / 2, g.chartH, s)
     t.toggleAttribute('data-set', s.topPct != null)
     b.toggleAttribute('data-set', s.bottomPct != null)
-    r.toggleAttribute('data-set', s.gapBars != null)
-    const label = String(Math.max(0, Math.round(gap || 0)))
-    if (gapLabelRef.current && label !== labelRef.current) { labelRef.current = label; gapLabelRef.current.textContent = label }
+    if (r) r.toggleAttribute('data-set', s.gapBars != null)
     const guide = guideRef.current
     if (guide) {
       if (d && d.which !== 'gap') {
@@ -370,11 +368,13 @@ export default function ChartMarginHandles({
         {...handleProps('bottom', 'bottomMargin', 'Bottom margin')}>
         {arrow('M8.5 1.5 L1.5 5 L8.5 8.5 Z')}
       </div>
-      <div ref={gapRef} className={`${styles.marginHandle} ${styles.marginHandleX}`} data-which="gap"
-        {...handleProps('gap', 'rightMargin', 'Right margin')}>
-        {arrow('M1.5 8.5 L5 1.5 L8.5 8.5 Z')}
-        <span ref={gapLabelRef} className={styles.marginGapLabel} />
-      </div>
+      {/* (owner 12-03) the Margin arrows style has no bottom arrow: the right gap holds its pixels through a zoom instead */}
+      {showGap && (
+        <div ref={gapRef} className={`${styles.marginHandle} ${styles.marginHandleX}`} data-which="gap"
+          {...handleProps('gap', 'rightMargin', 'Right margin')}>
+          {arrow('M1.5 8.5 L5 1.5 L8.5 8.5 Z')}
+        </div>
+      )}
     </div>
   )
 }

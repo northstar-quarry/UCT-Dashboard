@@ -48,9 +48,21 @@ def test_three_dedicated_market_kinds_are_registered_default_off(monkeypatch):
     gw._reset_for_test(None)
 
 
-def test_every_kind_has_a_licensing_row_and_none_is_in_force():
+#: Kinds whose licensing row is in force: crypto.quote since 2026-12-04 (CoinGecko AI use, register T-111).
+IN_FORCE = {"crypto.quote"}
+
+
+def _hold_rows_out_of_force(monkeypatch):
+    """The decline paths below are proven with every in-force row held at U, as they were before it moved."""
+    monkeypatch.setitem(plc._TABLE, ("coingecko", "ai_processing"), plc.LicensingClassEntry("U", "test", "T-111"))
+
+
+def test_every_kind_has_a_licensing_row_and_only_the_ruled_ones_are_in_force():
     for kind, mod in ADAPTERS.items():
         assert mod.SOURCES, kind
+        if kind in IN_FORCE:
+            assert asset_quotes.licensed_source(mod.SOURCES) is not None, kind
+            continue
         for vendor, data_class, _fetch in mod.SOURCES:
             e = plc.entry_for(vendor, data_class)
             assert e.register_row != "n/a", (vendor, data_class, "no explicit licensing row")
@@ -67,7 +79,8 @@ def test_an_unknown_asset_is_refused_before_admission_and_spends_nothing(on, kin
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_without_a_licensed_source_the_read_is_an_honest_decline_never_a_guess(on, kind):
+def test_without_a_licensed_source_the_read_is_an_honest_decline_never_a_guess(on, kind, monkeypatch):
+    _hold_rows_out_of_force(monkeypatch)
     out = _read(kind, {"asset": ASSET[kind]})
     assert env.validate_envelope(out) == []
     assert out["status"] == "refused" and out["data"] is None and out["provider_calls"] == 0
@@ -100,6 +113,7 @@ def test_a_licensed_source_is_served_as_a_normal_envelope(on, monkeypatch):
 def test_the_fetchers_are_never_called_while_their_rows_are_out_of_force(on, monkeypatch):
     def boom(_asset):
         raise AssertionError("a fetch ran without a licensed row")
+    _hold_rows_out_of_force(monkeypatch)
     for kind, mod in ADAPTERS.items():
         monkeypatch.setattr(mod, "SOURCES", [(v, c, boom) for v, c, _f in mod.SOURCES])
         assert _read(kind, {"asset": ASSET[kind]}, turn=f"t-nf-{kind}")["status"] == "refused"

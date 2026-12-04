@@ -8,14 +8,23 @@
 //   H2b the same for a show of the BOARD the layer sits in (a kept board's return: its slot is shown within it)
 //   H3 a NEWER pass mid-split cancels the old split: the old row's remaining series are never applied, and the newer pass
 //      applies every series in full
-//   H3b the same for a newer pass over the SAME row: it applies every series again (never a noop over the dropped ones)
+//   H3b the same for a newer pass over the SAME row: every series ends applied (never a noop over dropped ones)
+//   H3c (rig 47041480971: 13 of 216 tf presses restaged a hidden layer twice, the same row 5-50 ms apart) a re-run over
+//       the SAME row with nothing new does not cancel the split: candles and volume are not set again, the split's own
+//       tasks apply the averages, one report
+//   H3d ...inside a SYNCHRONOUS pass (the press's freshener) the kept split's rest is applied and reported in it
 //   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
 //   H5 the switch uct.splitHidden.off = '1' turns it off
+//   H8 (2026-12-04) a hidden layer whose member documents are still in the worker (hostLanePendingFor) does NOT report
+//      its row: a flip would show candles without their values; with nothing pending the same pass reports (H1)
+//   H7 (rig 46981299642 owner@3: 'stale' with NOTHING waiting) a split still applying is the layer's PENDING work: the
+//      press's freshener (flushCurrentNow) applies the rest and reports in its task; done, cancelled (a newer pass) or
+//      unmounted, nothing is pending, and a cancelled split never reports its older row
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act, waitFor } from '@testing-library/react'
 
-const lw = vi.hoisted(() => ({ log: [], tick: 0, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 }))
+const lw = vi.hoisted(() => ({ log: [], writes: [], ids: 0, tick: 0, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 }))
 // every adaptive frame loop made under the chart, with the options it was made with
 const loops = vi.hoisted(() => [])
 vi.mock('./chart/adaptiveFrameLoop', async (orig) => {
@@ -34,8 +43,10 @@ const track = vi.hoisted(() => (obj) => {
 
 vi.mock('lightweight-charts', () => {
   const mk = (kind) => ({
-    kind,
-    setData(d) { lw.setData++; lw.log.push({ kind: this.kind, n: Array.isArray(d) ? d.length : 0, tick: lw.tick }) }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
+    kind, id: ++lw.ids,
+    // (`writes`: every setData AND update, in order, with the point it ends on: what the series holds last)
+    setData(d) { lw.setData++; lw.log.push({ kind: this.kind, n: Array.isArray(d) ? d.length : 0, tick: lw.tick }); lw.writes.push({ op: 'set', id: this.id, kind: this.kind, n: Array.isArray(d) ? d.length : 0, last: Array.isArray(d) ? [...d].reverse().find((x) => x && (x.close !== undefined || x.value !== undefined)) || null : null, tick: lw.tick }) },
+    update(p) { if (p && (p.close !== undefined || p.value !== undefined)) lw.writes.push({ op: 'update', id: this.id, kind: this.kind, last: p, tick: lw.tick }) }, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
     createPriceLine: () => ({}), removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {},
     detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => ({}),
     dataByIndex: () => { lw.reads++; return null }, getPane: () => { lw.reads++; return { getHeight: () => 300, paneIndex: () => 0 } },
@@ -85,6 +96,9 @@ vi.mock('lightweight-charts', () => {
 })
 
 // Realtime feeds open EventSource/WS — jsdom has neither. Neutralize them.
+// ⚡ (2026-12-04) H8: the worker's pending state for this chart's member documents, set by the test
+const hostPend = vi.hoisted(() => ({ on: false }))
+vi.mock('./chart/engine/hostLaneAsync', async (orig) => ({ ...(await orig()), hostLanePendingFor: () => hostPend.on }))
 vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
 vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
@@ -106,7 +120,7 @@ const FIXTURE_BARS = BAR_DATES.map((t, i) => ({ t, o: 10 + i, h: 11 + i, l: 9 + 
 
 beforeEach(() => {
   cleanup()
-  Object.assign(lw, { log: [], tick: 0, throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
+  Object.assign(lw, { log: [], writes: [], tick: 0, throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
   loops.length = 0
   try { localStorage.clear() } catch { /* jsdom always has it */ }
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
@@ -138,6 +152,18 @@ function Pane({ vis, bars = FIXTURE_BARS, sym = 'AAPL', onReport }) {
   )
 }
 const lines = () => lw.log.filter((x) => x.kind === 'line')
+/** What every average ends on after a clean, visible (never split) pass over `bars`: per line series, in creation order. */
+async function referenceLines(bars) {
+  const from = lw.writes.length
+  const vis = createBoardVisibility({ layer: true })
+  const v = render(<Pane vis={vis} sym="BBBB" bars={bars} />)
+  await waitFor(() => expect(lw.writes.length).toBeGreaterThan(from))
+  await act(async () => { await new Promise((r) => setTimeout(r, 200)) })
+  const fin = new Map()
+  for (const w of lw.writes.slice(from)) if (w.kind === 'line') fin.set(w.id, w)
+  v.unmount()
+  return [...fin.values()].map((w) => w.last?.value).sort((a, b) => a - b)
+}
 const idle = () => act(async () => { await new Promise((r) => setTimeout(r, 120)) })
 
 /** Mount a hidden layer, let its first pass (which creates the series) settle, then hand it a NEW row: the split pass. */
@@ -229,6 +255,111 @@ describe('a hidden layer full pass is split across tasks', () => {
     view.unmount()
   })
 
+  it('H3c (rig 47041480971: the same row restaged twice) a re-run over the SAME row with nothing new lets the split finish: candles and volume are not set again, each average once, one report', async () => {
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    const atPass = lw.log.filter((x) => x.tick === 1).map((x) => x.kind)
+    expect(atPass, 'NON-VACUITY: the pass set the candles').toContain('candle')
+    expect(atPass.filter((k) => k === 'line'), 'NON-VACUITY: the pass was split').toEqual([])
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })
+    expect(lw.log.filter((x) => x.tick === 4 && (x.kind === 'candle' || x.kind === 'histogram')), 'the re-run set the candles / volume again: a second full pass of the same row').toEqual([])
+    lw.tick = 5
+    await idle()
+    // the split's own tasks applied the averages (tick 5: after the re-run), and the re-run applied none itself
+    expect(lw.log.filter((x) => x.kind === 'line' && x.tick === 4), 'the re-run applied averages itself').toEqual([])
+    expect(lw.log.filter((x) => x.kind === 'line' && x.tick === 5).length, 'the split finished: every average applied').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'one report of the row').toBe(1)
+    view.unmount()
+  })
+
+  // H3e (review of #3801) the keep is for a NOOP re-run only: a re-run whose bars moved (the newest close changed, a row
+  // appended) ends the split; the old row's averages never land over the new writes, and the one report names the new bars
+  for (const [name, change] of [
+    ['(i) the newest close changed', (bars) => bars.map((b, i) => (i === bars.length - 1 ? { ...b, c: b.c + 7, h: b.h + 7 } : b))],
+    ['(ii) one row appended', (bars) => [...bars, { ...bars[bars.length - 1], t: '2026-02-21', o: 300, h: 301, l: 299, c: 300.5 }]],
+  ]) {
+    it(`H3e a same-symbol re-run mid-split whose bars moved, ${name}: written, no old average lands after it, one report of the new bars`, async () => {
+      const reports = []
+      const NEXT = change(BARS_B)
+      const ref = await referenceLines(NEXT)   // (first: nothing else mounted writes while it reads)
+      const { vis, view } = await hiddenNewRow(reports)
+      expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line'), 'NON-VACUITY: the pass was split').toEqual([])
+      lw.tick = 4
+      const from = lw.writes.length
+      act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={NEXT} onReport={(r) => reports.push(r)} />) })
+      lw.tick = 5
+      await idle()
+      const after = lw.writes.slice(from)
+      const lastC = NEXT[NEXT.length - 1].c
+      // the candles carry the new newest bar
+      const candleLast = after.filter((w) => w.kind === 'candle').at(-1)
+      expect(candleLast?.last?.close, 'the re-run did not write the new newest candle').toBe(lastC)
+      // per series, what it holds last: never an old-row set landing over a newer write
+      const finalOf = new Map()
+      for (const w of after) finalOf.set(w.id, w)
+      // every average ends on what a clean pass over the NEW bars draws (a reference mount, visible: never split)
+      const mineLines = [...finalOf.values()].filter((w) => w.kind === 'line').sort((a, b) => a.id - b.id).map((w) => w.last?.value).sort((a, b) => a - b)
+      const pool = [...ref]
+      for (const v of mineLines) {
+        const k = pool.indexOf(v)
+        expect(k, `an average ends on ${v}: not a value a clean pass over the new bars draws (${ref.join(', ')}): the OLD row landed`).toBeGreaterThanOrEqual(0)
+        pool.splice(k, 1)
+      }
+      expect(after.filter((x) => x.kind === 'line').length, 'NON-VACUITY: the averages were written for the new bars').toBeGreaterThanOrEqual(OVERLAYS.length)
+      const mine = reports.filter((r) => r.sym === 'BBBB')
+      expect(mine.length, 'one report of the row').toBe(1)
+      expect(mine[0].bars.length, 'the report names the new bars').toBe(NEXT.length)
+      expect(mine[0].bars[mine[0].bars.length - 1].c).toBe(lastC)
+      view.unmount()
+    })
+  }
+
+  it('H3f (review of #3801) a KEPT split reports the newer pass: after a same-content re-run its report holds the latest committed bars', async () => {
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    const REBUILT = BARS_B.map((b) => ({ ...b }))   // the same rows, a new array (a rebuilt answer of the same content)
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={REBUILT} onReport={(r) => reports.push(r)} />) })
+    expect(lw.log.filter((x) => x.tick === 4 && x.kind === 'candle'), 'NON-VACUITY: the split was kept (no second full pass)').toEqual([])
+    lw.tick = 5
+    await idle()
+    const mine = reports.filter((r) => r.sym === 'BBBB')
+    expect(mine.length).toBe(1)
+    expect(mine[0].bars[0], 'the kept split reported the ORIGINAL pass (its bars), not the newer one').toBe(REBUILT[0])
+    view.unmount()
+  })
+
+  it('H3g (review of #3801) a kept split on a layer that is SHOWN is applied in the re-run own task, never left pending', async () => {
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    lw.tick = 3
+    // shown without the layer's own show hook running (the hardening: a re-run on a visible chart flushes by itself)
+    vis.state = 'visible'
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })
+    expect(lw.log.filter((x) => x.tick === 4 && x.kind === 'line').length, 'a visible chart kept the previous averages waiting').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length).toBe(1)
+    view.unmount()
+  })
+
+  it('H3d ...and a same-row re-run inside a SYNCHRONOUS pass (the press freshener) applies the split rest and reports in it, never a second full pass', async () => {
+    const { runSyncPass } = await import('./chart/boardVisibility')
+    const { flushSync } = await import('react-dom')
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    lw.tick = 4
+    act(() => { runSyncPass(() => flushSync(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })) })
+    expect(lw.log.filter((x) => x.tick === 4 && x.kind === 'line').length, 'the synchronous pass left the split rest unapplied').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'the synchronous pass did not report the row').toBe(1)
+    expect(lw.log.filter((x) => x.tick === 4 && (x.kind === 'candle' || x.kind === 'histogram')), 'a second full pass of the same row').toEqual([])
+    lw.tick = 5
+    await idle()
+    expect(lw.log.filter((x) => x.tick === 5 && x.kind === 'line'), 'a series applied again after the flush').toEqual([])
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'reported twice').toBe(1)
+    view.unmount()
+  })
+
   it('H6 (review of #3141) a hidden pass inside a SYNCHRONOUS pass (the freshener) is never split: every series and the report in it', async () => {
     const { runSyncPass } = await import('./chart/boardVisibility')
     const { flushSync } = await import('react-dom')
@@ -247,6 +378,23 @@ describe('a hidden layer full pass is split across tasks', () => {
     view.unmount()
   })
 
+  it('H8 member documents still in the worker: the hidden pass reports nothing; nothing pending, it reports', async () => {
+    hostPend.on = true
+    try {
+      const reports = []
+      const { view } = await hiddenNewRow(reports)
+      await idle()
+      expect(lw.log.filter((x) => x.kind === 'line').length, 'NON-VACUITY: the split ran to its last series').toBeGreaterThanOrEqual(OVERLAYS.length)
+      expect(reports.filter((r) => r.sym === 'BBBB'), 'reported while its values were in the worker').toEqual([])
+      view.unmount()
+    } finally { hostPend.on = false }
+    const reports2 = []
+    const r2 = await hiddenNewRow(reports2)
+    await idle()
+    expect(reports2.filter((r) => r.sym === 'BBBB').length, 'control: nothing pending, one report').toBe(1)
+    r2.view.unmount()
+  })
+
   it('H4 a visible pass is never split', async () => {
     const reports = []
     const vis = createBoardVisibility({ layer: true })
@@ -258,6 +406,51 @@ describe('a hidden layer full pass is split across tasks', () => {
     lw.tick = 2
     expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line').length).toBeGreaterThanOrEqual(OVERLAYS.length)
     expect(reports.filter((r) => r.sym === 'BBBB').length).toBe(1)
+    view.unmount()
+  })
+
+  it("H7 mid-split the layer has pending work; the freshener's flush applies the rest and reports in its own task", async () => {
+    const { hasPendingCurrent, flushCurrentNow } = await import('./chart/boardVisibility')
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    expect(reports.filter((r) => r.sym === 'BBBB'), 'NON-VACUITY: mid-split, not yet reported').toEqual([])
+    expect(hasPendingCurrent(vis), 'a split still applying is not pending work').toBe(true)
+    lw.tick = 3
+    let n = 0
+    act(() => { n = flushCurrentNow(vis) })
+    expect(n).toBeGreaterThanOrEqual(1)
+    expect(lw.log.filter((x) => x.tick === 3 && x.kind === 'line').length, 'the flush left averages unapplied').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.map((r) => r.sym), 'the flush did not report the row in its task').toEqual(['BBBB'])
+    expect(hasPendingCurrent(vis), 'still pending after the flush').toBe(false)
+    await idle()
+    expect(reports.map((r) => r.sym), 'reported twice').toEqual(['BBBB'])
+    view.unmount()
+  })
+
+  it('H7b a split that finishes on its own, or is unmounted, leaves nothing pending', async () => {
+    const { hasPendingCurrent } = await import('./chart/boardVisibility')
+    const reports = []
+    const a = await hiddenNewRow(reports)
+    expect(hasPendingCurrent(a.vis), 'NON-VACUITY').toBe(true)
+    await idle()
+    expect(reports.map((r) => r.sym)).toEqual(['BBBB'])
+    expect(hasPendingCurrent(a.vis)).toBe(false)
+    a.view.unmount()
+    const b = await hiddenNewRow([])
+    expect(hasPendingCurrent(b.vis), 'NON-VACUITY').toBe(true)
+    b.view.unmount()
+    expect(hasPendingCurrent(b.vis)).toBe(false)
+  })
+
+  it('H7c a split a newer pass cancelled is never flushed: only the newer row reports', async () => {
+    const { flushCurrentNow } = await import('./chart/boardVisibility')
+    const reports = []
+    const { vis, view } = await hiddenNewRow(reports)
+    lw.tick = 4
+    act(() => { view.rerender(<Pane vis={vis} sym="CCCC" bars={FIXTURE_BARS.slice(0, 150)} onReport={(r) => reports.push(r)} />) })
+    act(() => { flushCurrentNow(vis) })
+    await idle()
+    expect(reports.map((r) => r.sym)).toEqual(['CCCC'])
     view.unmount()
   })
 

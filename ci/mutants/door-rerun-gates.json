@@ -60,8 +60,8 @@
    "id": "RG7",
    "mutant": "a named formula is matched only as its house name again (S029)",
    "file": "api/services/definition_conversation.py",
-   "from": "    return [tree] if house == tree else [tree, house]",
-   "to": "    return [house]",
+   "from": "        out.extend([t] if house == t else [t, house])",
+   "to": "        out.extend([house])",
    "rail": "python -m pytest tests/test_door_rerun_gates_dec1.py -q -p no:cacheprovider",
    "expectRed": "S029"
   },

@@ -7,16 +7,21 @@
 import { describe, it, expect } from 'vitest'
 import { assignColours, stickyColour } from './stickyColours'
 import { V2_DEFAULT_SELECTED } from './defaults'
-import { ALL_METRICS, toneOf, TONE_RAMP } from '../chartMetrics'
+import { ALL_METRICS } from '../chartMetrics'
+import { SERIES } from '../signature/sigFormat'
 
 const distinct = map => new Set(Object.values(map)).size === Object.keys(map).length
 
 describe('assignColours', () => {
   it('⚰️ the default view draws every line in its own colour', () => {
-    // CONTROL: the registry map alone really does collide here — the defect is live input.
-    const raw = V2_DEFAULT_SELECTED.map(stickyColour)
-    expect(new Set(raw).size).toBeLessThan(raw.length)
     expect(distinct(assignColours(V2_DEFAULT_SELECTED))).toBe(true)
+  })
+
+  it('a newly added metric whose registry colour is taken picks a free one', () => {
+    const keys = ALL_METRICS.map(m => m.key)
+    const [a] = keys
+    const b = keys.find(k => k !== a && stickyColour(k) === stickyColour(a))
+    expect(distinct(assignColours([a, b]))).toBe(true)
   })
 
   it('a metric that stays selected keeps its colour when another is removed', () => {
@@ -34,10 +39,10 @@ describe('assignColours', () => {
     expect(distinct(after)).toBe(true)
   })
 
-  it('stays inside the metric\'s tone — a bearish series is never drawn in a bullish green', () => {
-    const neutrals = ALL_METRICS.map(m => m.key).filter(k => toneOf(k) === 'neutral').slice(0, 6)
-    const out = assignColours(neutrals)
-    for (const k of neutrals) expect(TONE_RAMP.neutral).toContain(out[k])
+  it('UCT Signature: lines take the SERIES palette (no gold/amber, no up/down green or red)', () => {
+    const six = ALL_METRICS.map(m => m.key).slice(0, 6)
+    const out = assignColours(six)
+    for (const k of six) expect(SERIES).toContain(out[k])
     expect(distinct(out)).toBe(true)
   })
 })

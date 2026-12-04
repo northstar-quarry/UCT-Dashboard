@@ -56,19 +56,19 @@ describe('PositioningRail', () => {
     render(<PositioningRail rows={rows} symbol="ES" name="S&P 500 E-Mini" />)
     expect(screen.getByText('Latest report')).toBeInTheDocument()
     expect(rows[199].date).toBe('2025-10-28')
-    expect(screen.getByText('10/28/2025')).toBeInTheDocument()
+    expect(screen.getByText('Oct 28, 2025')).toBeInTheDocument()
     expect(screen.getByText('Commercials')).toBeInTheDocument()
-    expect(screen.getByText('Large Specs')).toBeInTheDocument()
-    expect(screen.getByText('Small Specs')).toBeInTheDocument()
-    expect(screen.getByText('Open Interest')).toBeInTheDocument()
+    expect(screen.getByText('Large specs')).toBeInTheDocument()
+    expect(screen.getByText('Small specs')).toBeInTheDocument()
+    expect(screen.getByText('Open interest')).toBeInTheDocument()
     // latest commercial net = -200000 + 199*1000 = -1000 → "(1,000)"
     expect(screen.getByText('(1,000)')).toBeInTheDocument()
   })
 
   it('renders the bias and crowding read for the latest week', () => {
     render(<PositioningRail rows={mkRows()} symbol="ES" name="S&P 500 E-Mini" />)
-    expect(screen.getByText('Contrarian Bullish')).toBeInTheDocument()
-    expect(screen.getByText('Crowded Short')).toBeInTheDocument()
+    expect(screen.getByText('Contrarian bullish')).toBeInTheDocument()
+    expect(screen.getByText('Crowded short')).toBeInTheDocument()
     expect(screen.getByText(/What to watch/i)).toBeInTheDocument()
   })
 
@@ -79,7 +79,7 @@ describe('PositioningRail', () => {
 
     act(() => ref.current.setIndex(100))
     expect(screen.getByText('Week of')).toBeInTheDocument()
-    expect(screen.getByText('12/5/2023')).toBeInTheDocument()    // rows[100].date
+    expect(screen.getByText('Dec 5, 2023')).toBeInTheDocument()    // rows[100].date
     // commercial net at 100 = -200000 + 100000 = -100000
     expect(screen.getByText('(100,000)')).toBeInTheDocument()
 

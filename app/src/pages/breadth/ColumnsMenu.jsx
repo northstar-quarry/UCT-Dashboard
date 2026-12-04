@@ -270,6 +270,7 @@ export default function ColumnsMenu({
         </span>
       </button>
       <ContextPopover
+        themed
         open={open}
         anchor={anchor}
         onClose={onPopoverClose}
@@ -277,6 +278,7 @@ export default function ColumnsMenu({
         width={WIDTH}
         signature
         title="Columns"
+        titleClassName={s.popTitle}
         guide="breadth.columnsMenu"
         sheetClassName={s.sheet}
       >

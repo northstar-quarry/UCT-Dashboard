@@ -1124,6 +1124,31 @@ def _yfinance_snapshot(ticker: str) -> dict:
         return {}
 
 
+def _btc_strip_snapshot(yahoo_ticker: str = "BTC-USD") -> tuple[dict, Optional[str]]:
+    """Bitcoin for the dashboard strip: (snapshot dict as `_yfinance_snapshot` shapes it, source).
+
+    CoinGecko first (licensed, register T-110), then FMP's crypto quote (`crypto_bars.quote`,
+    register T-109), then Yahoo last (class X, kept as the last fallback: removing it is the
+    owner's call). Each answer is labelled with its source. With no CoinGecko key this is
+    exactly the old path: Yahoo only, and no label (source None)."""
+    from api.services import coingecko
+    if not coingecko.is_configured():
+        return _yfinance_snapshot(yahoo_ticker), None
+    q = coingecko.quote("btc")
+    if q and q.get("price"):
+        return {"close": q["price"], "vwap": q["price"], "change_pct": q.get("change_pct") or 0.0}, coingecko.SOURCE
+    try:
+        from api import crypto_bars
+        fq = crypto_bars.quote("BTCUSD")
+        if fq.get("price") and fq.get("state") in ("fresh", "stale"):
+            return ({"close": fq["price"], "vwap": fq["price"], "change_pct": fq.get("change_pct") or 0.0},
+                    crypto_bars.SOURCE)
+    except Exception:  # noqa: BLE001 - a failed fallback falls through to Yahoo
+        pass
+    snap = _yfinance_snapshot(yahoo_ticker)
+    return snap, ("Yahoo" if snap else None)
+
+
 def _detect_session() -> str:
     """Detect current market session based on ET time.
 
@@ -1915,7 +1940,8 @@ def get_snapshot() -> dict:
     """Return formatted market snapshot for the FuturesStrip tile (QQQ/SPY/IWM/DIA/BTC/VIX).
 
     ETFs (QQQ, SPY, IWM, DIA): Massive REST API snapshot.
-    BTC: yfinance (BTC-USD) — crypto not in Massive equities API.
+    BTC: CoinGecko -> FMP -> yfinance (BTC-USD), labelled in `futures.BTC.source`
+         (`_btc_strip_snapshot`); yfinance alone, unlabelled, when COINGECKO_API_KEY is unset.
     VIX: yfinance (^VIX) — index not in Massive equities API.
 
     Returns:
@@ -1961,8 +1987,13 @@ def get_snapshot() -> dict:
     # Fetch all yfinance quotes in parallel so the extra calls don't serialize.
     jobs = list(fast_targets.items())
 
+    btc_source: list = [None]
+
     def _fetch(job):
         lbl, yft = job
+        if lbl == "BTC":
+            snap, btc_source[0] = _btc_strip_snapshot(yft)
+            return lbl, snap
         return lbl, _yfinance_snapshot(yft)
 
     with _cf.ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="snap-yf", initializer=_cpu_pin.to_background) as ex:
@@ -1972,6 +2003,10 @@ def get_snapshot() -> dict:
     # "futures" is now BTC only. The key name stays because MorningWireIndexes
     # and FuturesStrip read BTC from data.futures.BTC.
     futures = {"BTC": _make_entry(yf_snaps["BTC"]) if yf_snaps.get("BTC") else dict(_EMPTY)}
+    # `source` names where a priced BTC came from (CoinGecko -> FMP -> Yahoo), so the client
+    # can show CoinGecko's required credit. Absent when no CoinGecko key is set: today's payload.
+    if btc_source[0] and yf_snaps.get("BTC"):
+        futures["BTC"]["source"] = btc_source[0]
 
     data = {"futures": futures, "etfs": etfs}
     # cache_policy's rule (TERM-082): a snapshot with ANY leg unpriced is a
