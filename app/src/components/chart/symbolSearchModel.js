@@ -236,7 +236,8 @@ export function canonicalTicker(typed, breadthRows) {
 // `economic/econSearch` module, and only for a member `/api/econ/catalog` answers
 // 200 — so a dark deploy renders exactly these five. `economic` below is only the
 // LABEL for a row the server already decided this member may see.
-export const TYPE_LABEL = { stock: 'stock', etf: 'ETF', index: 'index', breadth: 'breadth', delisted: 'delisted', economic: 'Economic' }
+// `crypto`: a currency pair (BTCUSD · Bitcoin · Crypto), /api/ticker-search since 2026-12-04 (api/crypto_bars.search_pairs)
+export const TYPE_LABEL = { stock: 'stock', etf: 'ETF', index: 'index', breadth: 'breadth', delisted: 'delisted', economic: 'Economic', crypto: 'Crypto' }
 
 
 /**
