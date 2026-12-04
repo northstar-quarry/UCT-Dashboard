@@ -62,9 +62,11 @@ describe('symbolsSetAside: never a separator, article or chart noun; a capitalis
     expect(aside('EXCEPT ZQD')).toEqual(['ZQD'])
   })
   it('every separator, article and chart noun, as a list item, is never set aside nor near a cue', () => {
-    const t = 'not ZQD, and, or, nor, the, a, an, chart, charts, panel, panels, graph, graphs, one, ones'
-    expect(aside(t)).toEqual(['ZQD'])
+    const t = 'not ZQD, and, or, nor, the, a, an, chart, charts, panel, panels, graph, graphs, one, ones, ZQG'
+    expect(aside(t)).toEqual(['ZQD'])                                                  // the list ends at "and": ZQG is past it
     expect(aside('not ORZQ or ZQAN')).toEqual(['ORZQ', 'ZQAN'])                       // a whole token only, never part of one
+    expect(aside('not orzq or zqan')).toEqual(['ORZQ', 'ZQAN'])                       // … typed in lowercase too
+    expect(near('NOT ZQF, CHART NOR', ['NOR'])).not.toContain('NOR')                  // a chart noun in capitals ends the window too
     for (const w of ['and', 'or', 'nor', 'the', 'a', 'an', 'chart', 'charts', 'panel', 'panels', 'graph', 'graphs', 'one', 'ones']) {
       expect(aside(`not ${w}`), w).toEqual([])
       expect(near(`not ${w}`), w).toEqual([])

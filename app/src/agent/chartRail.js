@@ -1203,7 +1203,7 @@ function symParts(o, own) {
     const S = symToken(item, own)
     if (!S) break
     const w = /\b(?:and|or|nor)\b/i.exec(sep || '')?.[0]
-    if (w && w === up(w) && own?.has(w)) res.ask.push(w)
+    if (w && own?.has(w)) res.ask.push(w)                    // (`own` is upper case: a lowercase "or" is never the plan's OR)
     res.items.push(S)
   }
   return res
