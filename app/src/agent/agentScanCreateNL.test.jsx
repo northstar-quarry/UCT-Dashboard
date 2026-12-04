@@ -86,6 +86,13 @@ describe('a screen that did NOT run in this request never lets the earlier one b
       expect: { proposal: false, says: ['no field', "didn't run, so I won't save the earlier one"], noCalls: ['^POST /api/screener/saved-screens'] },
     }] }, 'failed run')
   }, 40000)
+  it('the same for a SAVED screen that is not there (screener.runSaved answered "couldn\'t find"): no card', async () => {
+    await replay({ board: 'SCAN', seed, steps: [earlier, {
+      say: 'run my breakout scan and save it as Swing',
+      model: { disposition: 'propose', ops: [{ action: 'screener.runSaved', target: '$screener', args: { screen: '99', show: null, as: null } }, SAVE('Swing')] },
+      expect: { proposal: false, says: ["didn't run, so I won't save the earlier one"], noCalls: ['^POST /api/screener/saved-screens'] },
+    }] }, 'failed runSaved')
+  }, 40000)
   it('the run DID run after an earlier screen: the card is the NEW screen, and that is what is saved', async () => {
     const m = await replay({ board: 'SCAN', seed, steps: [earlier, {
       say: 'build me a screen for stocks above their 50-day with ADR over 4% and price over $10, call it Swing',
@@ -115,9 +122,9 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
         if (mode === 'gateway') return json({}, 504)
         if (mode === 'refused') return json({ detail: 'saved screens are limited' }, 400)
         const body = JSON.parse(init.body)
-        const row = { id: 55, name: body.name, spec: mode === 'mangled' ? { filters: body.spec.filters.slice(1) } : body.spec }
+        const row = { id: 55, name: mode === 'renamed' ? `${body.name} (2)` : body.name, spec: mode === 'mangled' ? { filters: body.spec.filters.slice(1) } : body.spec }
         list = [...list, row]
-        return json(row)
+        return json(mode === 'noid' ? {} : row)
       }
       if (url === '/api/screener/saved-screens') {
         if (mode === 'readfail' && posts.length) return json({}, 500)
@@ -134,12 +141,17 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
     expect(out).toEqual({ created: { '#Swing': '55' } })
     expect(posts).toEqual([{ name: 'Swing', spec: SWING_SPEC }])
   })
+  it('a POST answered without the row: the new screen is found by its name in the read-back', async () => {
+    mode = 'noid'
+    expect(await commit()).toEqual({ created: { '#Swing': '55' } })
+  })
   it('key order alone never reads as a different definition', () => {
     expect(canonicalSpec({ sort: { dir: 'desc', key: 'x' }, filters: [] })).toBe(canonicalSpec({ filters: [], sort: { key: 'x', dir: 'desc' } }))
     expect(canonicalSpec({ filters: [{ key: 'a', op: 'gt', min: 1 }] })).not.toBe(canonicalSpec({ filters: [{ key: 'a', op: 'gt', min: 2 }] }))
   })
   it.each([
     ['mangled', CREATE_NOT_AS_PROPOSED('Swing'), true],
+    ['renamed', CREATE_NOT_AS_PROPOSED('Swing'), true],
     ['readfail', CREATE_UNCONFIRMED('Swing'), true],
     ['network', CREATE_MAYBE('Swing'), true],
     ['gateway', CREATE_MAYBE('Swing'), true],
