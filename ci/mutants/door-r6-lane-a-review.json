@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Review of #3886: a part the door's readers saw is never the model's to wave through (B2); 'draws flat' only for a build relative to the chart's own symbol (B3); a raw patch resent in a repair turn is a replay; units, an index benchmark and a purpose phrase are the bare name. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "R6R-1",
+      "mutant": "B2: a part the readers saw still hands the model the built-in to offer",
+      "file": "api/services/definition_conversation.py",
+      "from": "            decide = None if beyond else named_built_in\n",
+      "to": "            decide = named_built_in\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_B2_the_model_saying_the_built_in_covers_it",
+      "expectRed": "test_REVIEW_B2_the_model_saying_the_built_in_covers_it"
+    },
+    {
+      "id": "R6R-2",
+      "mutant": "B2: the readers' sighting of a part is never passed on",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    **({\"beyond_built_in\": True} if beyond else {})}",
+      "to": "                    }",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_B2_a_part_the_readers_saw",
+      "expectRed": "test_REVIEW_B2_a_part_the_readers_saw"
+    },
+    {
+      "id": "R6R-3",
+      "mutant": "B3: a formula that reads two symbols is called relative to one",
+      "file": "api/services/definition_conversation.py",
+      "from": "                if len(read) == 1 and own(b):\n",
+      "to": "                if len(read) == 1:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_B3_a_build_that_only_reads",
+      "expectRed": "test_REVIEW_B3_a_build_that_only_reads"
+    },
+    {
+      "id": "R6R-4",
+      "mutant": "B3: a Pine script that only reads the symbol is called relative",
+      "file": "api/services/pine_authoring.py",
+      "from": "        if t and re.search(r\"\\bclose\\s*[-/]\\s*\" + var + r\"\\b|\\b\" + var + r\"\\s*[-/]\\s*close\\b\", code):\n",
+      "to": "        if t:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_B3_a_pine_script_that_reads_spys_rsi",
+      "expectRed": "test_REVIEW_B3_a_pine_script_that_reads_spys_rsi"
+    },
+    {
+      "id": "R6R-5",
+      "mutant": "B3: a JavaScript program that only reads the symbol is called relative",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if re.search(_JS_CLOSE + r\"\\s*[-/]\\s*\" + var + r\"\\b|\\b\" + var + r\"\\s*[-/]\\s*\" + _JS_CLOSE + r\"\\b\", source):\n",
+      "to": "        if True:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_B3_relative_means",
+      "expectRed": "test_REVIEW_B3_relative_means"
+    },
+    {
+      "id": "R6R-6",
+      "mutant": "a raw patch resent in a repair turn goes on to its own gate again",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if replayed and raw_patches[-1] is not None and raw_patches[-1] in raw_patches[:-1]:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_a_raw_patch_resent",
+      "expectRed": "test_REVIEW_a_raw_patch_resent"
+    },
+    {
+      "id": "R6R-7",
+      "mutant": "a purpose phrase takes a bare name off the shortcut",
+      "file": "api/services/definition_conversation.py",
+      "from": "        text = _BARE_PURPOSE.sub(\" \", text)",
+      "to": "        text = text",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name_with_settings",
+      "expectRed": "test_CONTROL_the_bare_name_with_settings"
+    },
+    {
+      "id": "R6R-8",
+      "mutant": "an index benchmark after vs takes a bare name off the shortcut",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if before in (\"vs\", \"vs.\", \"versus\", \"against\") and low.rstrip(\"0123456789\") in _BARE_INDEX_WORDS | {\n",
+      "to": "            if False and low.rstrip(\"0123456789\") in _BARE_INDEX_WORDS | {\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name_with_settings",
+      "expectRed": "test_CONTROL_the_bare_name_with_settings"
+    },
+    {
+      "id": "R6R-9",
+      "mutant": "a unit (millions) takes a bare name off the shortcut",
+      "file": "api/services/definition_conversation.py",
+      "from": "pct million millions thousand thousands billion billions asap\n",
+      "to": "pct thousand thousands billion billions\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name_with_settings",
+      "expectRed": "test_CONTROL_the_bare_name_with_settings"
+    }
+  ]
+}

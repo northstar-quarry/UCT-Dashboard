@@ -42,6 +42,16 @@ RUNS_STATES = ("runs", "runs-with-notes")
 #: The longest script the assistant may write (characters). Far under the runtime document's own
 #: cap (`runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES`), which a test holds this below.
 SCRIPT_MAX_CHARS = 24_000
+#: ⭐⭐ (2026-12-04, frontier F066) WHERE A DRAWING SITS. A Renko script placed each brick at `bar_index + slot` with `slot`
+#: growing over the whole history: the bricks drifted right of the bars that formed them, past the 500-bar future limit
+#: (the engine stops a script there, as TradingView does: `objectRuntime.FUTURE_BAR_LIMIT`).
+DRAWING_X_RULE = (
+    "a drawing's x (xloc.bar_index) is the bar that formed it, `bar_index` or an earlier bar, and never more than 500 "
+    "bars past the bar being computed (the script stops there). Never `bar_index + a counter` that keeps growing over "
+    "the history: drawings laid out in a row drift right of their bars and stop the script. Bricks or boxes laid out "
+    "from the chart's closes (Renko, point and figure) sit at the bar each one formed on (several formed on one bar "
+    "share that bar's x: a bar coordinate is a whole number, and a fraction is dropped), and the reply says they are an "
+    "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
 
@@ -295,6 +305,14 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
             unsure = True
             continue
         own_symbol = sym in _CHART_SYMBOLS or (chart_sym and sym.upper().split(":")[-1] == chart_sym)
+        # ⭐⭐ (2026-12-04 sealed run, round 6) A BENCHMARK NAMED BY ITS TICKER IS ASKED FOR, WHATEVER CHART IS OPEN. A
+        # reusable script relative to SPY, written while the chart is ON SPY, read `request.security("SPY", ...)`: that
+        # was taken for "the chart's own symbol on its own timeframe" (a read nobody asked for), sent back, and the
+        # repair declined it. A symbol written by its letters (never `syminfo.tickerid`) that the member's words name is
+        # the benchmark the script is for: relative to it, it draws flat on this chart, and the reply says so
+        # (`definition_conversation.chart_is_benchmark_line` over `relative_symbols`).
+        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(":")[-1] in named:
+            continue
         if not own_symbol:
             ticker = sym.upper().split(":")[-1]
             if ticker not in named:
@@ -313,6 +331,39 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
     if unsure:
         return OTHER_READ_UNSURE, []
     return (OTHER_READ_NOT_ASKED, sorted(set(unasked))) if unasked else (OTHER_READ_ASKED, [])
+
+
+#: (review of #3886, B3) a symbol input's default, and a request whose symbol is a literal or such an input
+_SYMBOL_INPUT = re.compile(r"\b(\w+)\s*=\s*input(?:\.symbol|\.string)?\(\s*(?:defval\s*=\s*)?[\"']([^\"']+)[\"']")
+_REQUEST_VAR = re.compile(r"\b(\w+)\s*=\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,")
+
+
+def relative_symbols(script: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a script is RELATIVE to: a `request.security` of a symbol written by its
+    letters (or a symbol input's default) whose value is divided by, or differenced against, the chart's own `close`
+    (`close / spy`, `spy - close`, inline too). A script that only reads that symbol (its RSI, its own average, another
+    symbol over it) is relative to nothing here. Read from the code, never the prose; [] when unsure."""
+    if not isinstance(script, str) or not script.strip():
+        return []
+    code = _code_only(script)
+    inputs = {m.group(1): m.group(2) for m in _SYMBOL_INPUT.finditer(code)}
+    out: List[str] = []
+
+    def ticker(expr: str) -> Optional[str]:
+        expr = expr.strip()
+        lit = re.fullmatch(r"[\"']([^\"']+)[\"']", expr)
+        raw = lit.group(1) if lit else inputs.get(expr)
+        return raw.strip().upper().split(":")[-1] if raw else None
+
+    for m in _REQUEST_VAR.finditer(code):
+        t, var = ticker(m.group(2)), re.escape(m.group(1))
+        if t and re.search(r"\bclose\s*[-/]\s*" + var + r"\b|\b" + var + r"\s*[-/]\s*close\b", code):
+            out.append(t)
+    for m in re.finditer(r"\bclose\s*[-/]\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,", code):
+        t = ticker(m.group(1))
+        if t:
+            out.append(t)
+    return list(dict.fromkeys(out))
 
 
 def other_read_repair(unasked: List[str], chart: Any = None) -> str:
@@ -866,7 +917,7 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
     limits = ref.get("limits") or {}
     out += _lines("LIMITS", [f"- {family}: {row['default']} kept by default, at most {row['most']} "
                              f"(declare with `{row['declare']}` in `indicator(...)`)" for family, row in limits.items()]
-                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters"])
+                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters", f"- {DRAWING_X_RULE}"])
 
     out += _lines("TEXT", [", ".join(f"`{t}`" for t in ref.get("text") or [])])
     out += _lines("ARRAYS", [", ".join(f"`{a}`" for a in ref.get("arrays") or [])])

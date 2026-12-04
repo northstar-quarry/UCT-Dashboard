@@ -3,7 +3,7 @@
 // history joined behind it; short of the view it stays 'stale'.
 //   H1 the hidden chart drew 700 newest rows; the store then holds 2,000 (older rows joined): the press flips
 //   H2 CONTROL: it drew 300 (short of the 600-row view): 'stale', the normal switch
-//   H3 CONTROL: the newest bar moved after it drew: 'stale'
+//   H3 (2026-12-04) the newest bar ticked after it drew: a TAIL flip; H3b CONTROL an older bar moved: 'stale'
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -77,8 +77,13 @@ describe('useDoubleBuffer: the view\'s need reaches the flip rule', () => {
     expect(db.doubleBufferStats().flips).toBe(0)
     expect(db.doubleBufferStats().why.stale).toBe(1)
   })
-  it('H3 CONTROL: the newest bar moved: stale', () => {
+  it('H3 the newest bar ticked: a tail flip', () => {
     const { h } = setup(700, (d) => Object.freeze([...rows(0, 1300), ...d.slice(0, -1), bar(1999, 12)]))
+    h.rerender(<Widget sym="BBB" />)
+    expect(db.doubleBufferStats().flips).toBe(1)
+  })
+  it('H3b CONTROL: an older bar moved: stale', () => {
+    const { h } = setup(700, (d) => { const x = [...rows(0, 1300), ...d]; x[x.length - 10] = bar(x[x.length - 10].t, 99); return Object.freeze(x) })
     h.rerender(<Widget sym="BBB" />)
     expect(db.doubleBufferStats().flips).toBe(0)
     expect(db.doubleBufferStats().why.stale).toBe(1)

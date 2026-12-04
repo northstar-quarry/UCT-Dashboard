@@ -1,7 +1,8 @@
 // The chart's "no data" sentence for a timeframe a symbol is not charted on.
 //
-// The server answers `{ no_data: true, reason: 'timeframe_not_carried' }` for an intraday
-// timeframe of a currency pair (api/crypto_bars.py): the symbol IS carried, on D, W and M. The
+// The server answers `{ no_data: true, reason: 'timeframe_not_carried' }` for a timeframe of a
+// currency pair it does not serve (api/crypto_bars.py; since 2026-12-04 every native timeframe,
+// intraday included, IS served, so no intraday pane shows this note any more). The
 // chart's stock sentence ("The data provider doesn't carry this symbol. It may be delisted...")
 // would be untrue there, so that one reason gets its own sentence.
 //
@@ -29,10 +30,20 @@ describe('the chart\'s no-data block', () => {
 
   it('a timeframe that is not carried gets its own true sentence, keyed on the server\'s word', () => {
     expect(block).toMatch(/data\?\.reason === 'timeframe_not_carried' \? \(/)
-    expect(block).toContain('This symbol is charted on daily, weekly and monthly bars only. Pick D, W or M.')
+    expect(block).toContain('This symbol is not charted on this timeframe. Pick another timeframe.')
     expect(block).toContain('data-testid="chart-tf-not-carried"')
     // the true sentence comes first, the stock sentence is the other arm
-    expect(block.indexOf('charted on daily, weekly and monthly')).toBeLessThan(block.indexOf("doesn't carry this symbol"))
+    expect(block.indexOf('not charted on this timeframe')).toBeLessThan(block.indexOf("doesn't carry this symbol"))
+  })
+
+  // 2026-12-04 (owner: "does it work as charts on all timeframes"): a pair is charted on intraday, so the old
+  // D/W/M-only sentence must not come back anywhere a member reads it
+  it('no longer tells a member a pair is daily, weekly and monthly only', () => {
+    expect(src).not.toContain('charted on daily, weekly and monthly bars only')
+  })
+
+  it('a pair is drawn round the clock: no pre/post-market shading when roundTheClock is set', () => {
+    expect(src).toMatch(/const _shadeOn = !!cs\.extendedHoursShading && _intradayLike && !roundTheClock/)
   })
 
   // 2026-12-01: ODP 5m/1m answered `{ no_data: true, reason: 'delisted' }` (bars-api: the registry's delisted

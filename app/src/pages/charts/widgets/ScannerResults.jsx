@@ -296,7 +296,8 @@ export default function ScannerResults({ scanKey, scanName, color, settingsOverr
   const scanFooter = (
     <>
     <div className={styles.scanFooter}>
-      <span className={styles.scanCount}>{symbols.length} {symbols.length === 1 ? 'stock' : 'stocks'}</span>
+      {/* (2026-12-04) "0 stocks" while the scan still runs read as "nothing matched" (the owner's board: ~20 s after a load) */}
+      <span className={styles.scanCount}>{data ? `${symbols.length} ${symbols.length === 1 ? 'stock' : 'stocks'}` : (error ? 'Scan failed' : 'Running the scan…')}</span>
       {data?.as_of && <span className={styles.scanUpdated}>· Updated {fmtScanTime(data.as_of)} ET</span>}
       <button
         type="button"

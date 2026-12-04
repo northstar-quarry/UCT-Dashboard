@@ -528,6 +528,13 @@ export function handleDemoRequest(rawUrl, init = {}, nowMs = Date.now()) {
     if (p === '/api/breadth-monitor/dates') return ok(datesAnswer(state, q))
     if (p === '/api/breadth-monitor/series') return ok(seriesAnswer(state, q))
     if (p === '/api/breadth-monitor/live') return ok(liveAnswer(state, nowMs))
+    // the 5-second live tip (2026-12-04): the live row, a little different each ask
+    if (p === '/api/breadth-monitor/live/tip') {
+      const l = liveAnswer(state, nowMs)
+      if (!l.session_live || l.superseded) return ok({ ok: false })
+      const row = Object.fromEntries(Object.entries(l.row).filter(([, v]) => typeof v === 'number' && Number.isFinite(v)))
+      return ok({ ok: true, session_date: l.session_date, t: Math.round(nowMs / 1000), as_of: l.as_of, row, custom: {} })
+    }
     if (p === '/api/breadth-monitor/event-studies') return ok(eventStudies(state))
     if (p === '/api/breadth-monitor/analogues') {
       const topN = clamp(Number(q.get('top_n')) || 5, 3, 10)

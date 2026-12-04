@@ -67,6 +67,11 @@ def test_the_repair_is_accepted_and_the_member_gets_the_calculator(conv, clean_e
     assert r["usage"]["repair_gate"] == GATE
     told = str(client.calls[1]["messages"][-1]["content"][0]["content"])
     assert "hidden output" in told and "entry" in told           # the model is told how to fix it
+    # (round 6, re-review of #3887) the repaired answer carries NO reply: the door writes one, and it says the true fact
+    # the member-figure guard asks for (a figure only the member has), so the calculator ships on this call
+    said = r["reply"]
+    assert "entry" in said.lower() and "indicator's settings" in said and any(
+        w in said for w in ("can't", "cannot")), said
 
 
 def test_a_cell_pointing_at_nothing_names_the_outputs_there_are(conv):

@@ -15,8 +15,8 @@
    "id": "AE-2",
    "mutant": "the recent turns never reach the Pine writer",
    "file": "api/services/script_conversation.py",
-   "from": "(_request_text(message, chart, strategy) + recent_turns_text(turns)",
-   "to": "(_request_text(message, chart, strategy) + \"\"",
+   "from": "(_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)",
+   "to": "(_request_text(message, chart, strategy, built_in) + \"\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "recent_turns_reach_a_new_script"
   },
@@ -69,8 +69,8 @@
    "id": "AE-8",
    "mutant": "where the script lane is closed, a follow-up about a script is rebuilt by the formula turn",
    "file": "api/services/definition_conversation.py",
-   "from": "return _script_lane_closed() if prior is not None else formula_turn()",
-   "to": "return formula_turn()",
+   "from": "return _script_lane_closed() if prior is not None else with_second_indicator(",
+   "to": "return with_second_indicator(",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "lane_is_closed"
   },

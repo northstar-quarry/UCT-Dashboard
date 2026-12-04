@@ -184,7 +184,8 @@ def test_every_cta_goes_to_the_whop_link_and_there_are_no_prices():
     assert ctas and set(ctas) == {WHOP}, f"a CTA button points somewhere else: {ctas}"
     text = re.sub(r"<script.*?</script>|<style.*?</style>", "", PAGE.read_text(encoding="utf-8"), flags=re.S)
     assert not re.search(r"\$\s?\d", text), "a price appeared on the page"
-    assert "JOINUCT" in text
+    # Owner 2026-12-04: JOINUCT is paused everywhere ("just focus on good content"); no page names it.
+    assert "JOINUCT" not in text
 
 
 def test_every_image_exists_and_has_dimensions_and_alt():
@@ -649,7 +650,7 @@ def test_v4_h1_is_the_locked_headline():
 def test_v4_intro_is_two_locked_paragraphs_and_keeps_the_cta_lines():
     assert _blocks("p", "lede") == V4_INTRO
     hero = _norm(_hero())
-    assert "Use code JOINUCT for a nice discount to join the group." in hero
+    assert "JOINUCT" not in hero   # owner 2026-12-04: the code is paused everywhere
     assert "4.9 stars from 180 reviews on Whop." in hero
     assert "Join the live trading room" in hero
 
