@@ -45,15 +45,17 @@ describe('BriefModule', () => {
     expect(screen.queryByRole('group', { name: 'Earlier briefs today' })).toBeNull()
   })
 
-  it('puts the chips on the verdict line, before the story', async () => {
+  it('puts the story first, then the verdict line with the chips, then Watch', async () => {
     mount(async () => ({
       verdict: 'Washout', tone: 'loss', live: false, story: 'New lows piled up.', watch: 'Look for an upside reversal.',
       chips: [{ id: 'share', label: 'Stocks up', value: '0.4%', tone: 'loss' }], history: [],
     }))
     const verdict = await screen.findByTestId('brief-verdict')
-    // (owner 2026-12-03) the numbers sit on the verdict's line, ahead of the paragraph
+    // (owner 2026-12-04, option B) the paragraph opens the card; the numbers sit on the verdict's line under it
     expect(verdict.parentElement).toContainElement(screen.getByTestId('brief-chip-share'))
-    expect(screen.getByTestId('brief-chip-share').compareDocumentPosition(screen.getByTestId('brief-story'))
+    expect(screen.getByTestId('brief-story').compareDocumentPosition(screen.getByTestId('brief-chip-share'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('brief-chip-share').compareDocumentPosition(screen.getByTestId('brief-watch'))
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByTestId('brief-watch')).toHaveTextContent('Look for an upside reversal.')
   })
