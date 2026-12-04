@@ -109,7 +109,7 @@ def test_not_in_productions_lists_so_it_ships_off():
 
 
 @pytest.mark.parametrize("params", [{"spec": SPEC}, {"symbol": "", "spec": SPEC}, {"symbol": "ZQAA,ZQAB", "spec": SPEC},
-                                    {"symbol": "ZQ AA", "spec": SPEC}, {"symbol": "ZQAA"},
+                                    {"symbol": "ZQ AA", "spec": SPEC}, {"symbol": "ZQAA"}, {"symbol": "ZQAA,", "spec": SPEC},
                                     {"symbol": "ZQAA", "spec": {"filters": [{"key": "nope", "op": "gt", "min": 1}]}}])
 def test_a_malformed_request_is_refused_before_admission(snap, armed, params):
     out = _read(params)
@@ -171,6 +171,8 @@ def test_between_gives_the_room_to_the_nearest_edge_or_the_distance_outside(snap
     above = _cond(_read({"symbol": "ZQAG", "spec": {"filters": [band]}}), "price")
     assert inside["result"] == "pass" and inside["margin"] == pytest.approx(10.0)
     assert above["result"] == "fail" and above["margin"] == pytest.approx(-60.0)
+    below = _cond(_read({"symbol": "ZQAB", "spec": {"filters": [band]}}), "price")     # price 8.5
+    assert below["result"] == "fail" and below["margin"] == pytest.approx(-1.5)
 
 
 def test_an_upper_bound_gives_room_below_it_or_the_distance_above_it(snap, armed):
@@ -228,6 +230,11 @@ def test_a_field_against_a_field_reads_both_values(snap, armed):
     assert ok["result"] == "pass" and ok["other_value"] == 2.0 and ok["margin"] == pytest.approx(4.0)
     assert ok["other_label"] and ok["other"] == "chg_pct_1w"
     assert bad["result"] == "fail" and bad["margin"] == pytest.approx(-1.0)
+    below = {"key": "chg_pct_1w", "op": "lt_col", "other": "chg_pct_1m"}          # 1W below 1M
+    ok_lo = _cond(_read({"symbol": "ZQAA", "spec": {"filters": [below]}}), "chg_pct_1w")   # 2 vs 6
+    bad_lo = _cond(_read({"symbol": "ZQAF", "spec": {"filters": [below]}}), "chg_pct_1w")  # 2 vs 1
+    assert ok_lo["result"] == "pass" and ok_lo["margin"] == pytest.approx(4.0)
+    assert bad_lo["result"] == "fail" and bad_lo["margin"] == pytest.approx(-1.0)
 
 
 def test_an_earnings_exclusion_keeps_a_stock_with_no_known_date_when_groups_are_on(snap, armed, monkeypatch):
@@ -240,6 +247,8 @@ def test_an_earnings_exclusion_keeps_a_stock_with_no_known_date_when_groups_are_
     assert kept["data"]["verdict"] == "in"
     soon = _cond(_read({"symbol": "ZQAE", "spec": {"filters": [excl]}}), "days_to_earnings")
     assert soon["result"] == "fail" and soon["margin"] == pytest.approx(-3)
+    known = _cond(_read({"symbol": "ZQAA", "spec": {"filters": [excl]}}), "days_to_earnings")   # 30 days out
+    assert known["result"] == "pass" and known["kept_unknown"] is False and known["margin"] == pytest.approx(25)
     monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "0")
     dropped = _read({"symbol": "ZQAD", "spec": {"filters": [excl]}})
     assert _cond(dropped, "days_to_earnings")["result"] == "fail" and dropped["data"]["verdict"] == "out"
@@ -297,6 +306,15 @@ def test_F16_a_screen_naming_a_hidden_rating_is_refused_and_no_value_is_read(sna
     assert out["status"] == "refused" and out["data"] is None
     assert out["notes"][0] in (hidden.RATINGS_REFUSAL, hidden.FLOW_REFUSAL)
     assert ran == []
+
+
+def test_F16_is_refused_before_admission_so_the_turns_one_scan_is_not_spent(snap, armed):
+    """The hidden-rating refusal is the pre-admission check (precheck), not only the adapter's re-validation."""
+    turn = "f16-turn"
+    bad = gw.read(KIND, {"symbol": "ZQAA", "spec": {"filters": [{"key": "rs_rank", "op": "gte", "min": 80}]}},
+                  user_id=7, turn_id=turn, purpose="answer")
+    ok = gw.read(KIND, {"symbol": "ZQAA", "spec": SPEC}, user_id=7, turn_id=turn, purpose="answer")
+    assert bad["status"] == "refused" and ok["status"] == "ok"
 
 
 def test_the_members_own_saved_screen_by_id(snap, armed, monkeypatch):

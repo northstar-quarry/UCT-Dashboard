@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { getCapability, allCapabilityNames } from './capabilities'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import { _resetScreenerCache, loadMeta, loadSaved } from './capabilities/screener'
-import { loadAgentConfig, _resetAgentConfig } from './agentClient'
+import { loadAgentConfig, _resetAgentConfig, noteConversation } from './agentClient'
 import { turnStart, turnEnd, currentTurnId, _resetTurns } from './trace'
 import handshake from './__fixtures__/program/isolation.json'
 import { EXPLAIN_KIND, explainAnswer, _resetScanExplainForTest } from './capabilities/scanExplain'
@@ -25,7 +25,9 @@ const META = { fields: [
 ] }
 const SAVED = { saved: [{ id: 7, name: 'ZQ Momentum', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } },
   { id: 9, name: 'ZQ Rated', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } }],
-starters: [{ id: 'starter_zq', name: 'ZQ Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } }] }
+starters: [{ id: 'starter_zq', name: 'ZQ Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } },
+  // a starter whose id LOOKS numeric: never sent as saved_id (the server would read the MEMBER's screen 12)
+  { id: '12', name: 'ZQ Numbered Starter', spec: { filters: [{ key: 'adr_pct', op: 'gte', min: 3 }] } }] }
 
 const NOTE = 'an envelope note that must never be echoed 987654'
 const cond = (over) => ({ kind: 'filter', depth: 0, missing: false, kept_unknown: false, other: null, other_label: null, other_value: null, isolated: true, ...over })
@@ -41,10 +43,10 @@ const envOf = (data, over = {}) => ({
   ...over,
 })
 
-let calls, kinds, scan, nextExplain
+let calls, kinds, scan, nextExplain, restored
 beforeEach(async () => {
   _resetScreenerCache(); _resetAgentConfig(); _resetTurns(); _resetScanExplainForTest()
-  calls = []; kinds = ['screen.run', 'screen.saved', EXPLAIN_KIND]; scan = true; nextExplain = null
+  calls = []; kinds = ['screen.run', 'screen.saved', EXPLAIN_KIND]; scan = true; nextExplain = null; restored = null
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null
     calls.push([String(url), body])
@@ -52,6 +54,7 @@ beforeEach(async () => {
     if (url === '/api/agent/config') return json({ stream: false, nl1: false, data: true, scan, data_kinds: kinds })
     if (url === '/api/screener/fields') return json(META)
     if (url === '/api/screener/saved-screens') return json(SAVED)
+    if (url === '/api/agent/conversations/ac_zq/state/lastScreen') return restored ? json(restored) : json({}, 404)
     if (url === '/api/agent/data' && body?.kind === 'screen.run') {
       return json({ contract: 'MD-1.0', kind: 'screen.run', params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: '2026-10-30T20:00:00Z',
         fetched_at: '2026-11-01T15:00:00Z', delay_s: null, stale: false, source: 'uct-screener', coverage: { evaluated: 10, answered: 10, dropped: 0, not_computable: 0 },
@@ -109,6 +112,24 @@ describe('screener.explain: which screen', () => {
     expect(a.text).toMatch(/^ZQAB is not in the results of your last screen: it misses 2 of 3 conditions\./)
   })
 
+  it('a last screen restored for this chat: its latest-session measures are named as not checked, never sent or dropped', async () => {
+    noteConversation('ac_zq')
+    try {
+      restored = { value: { spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5, label: 'ADR' }], post: [{ key: 'sess_dv', op: 'gte', min: 1e7, label: 'Session $ Volume (latest session) is at least $10M' }], sort: null }, name: null } }
+      const a = await explain({ symbol: 'ZQAB', screen: null })
+      expect(explainCalls().map(c => c[1].params)).toEqual([{ symbol: 'ZQAB', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } }])
+      expect(a.text).toContain("couldn't be checked here (Session $ Volume (latest session) is at least $10M)")
+      expect(a.table.rows.at(-1)).toEqual({ condition: 'Session $ Volume (latest session) is at least $10M', value: '—', result: 'Not checked here', margin: '—' })
+    } finally { noteConversation(null) }
+  })
+
+  it('outside a member turn: refuses and reads nothing (the turn is the server budget key, never minted)', async () => {
+    await loadSaved()
+    const a = await getCapability('screener.explain').answer(null, { symbol: 'ZQAB', screen: '7' }, null, { surface: 'charts' })
+    expect(explainCalls()).toEqual([])
+    expect(a).toMatch(/needs the Agent's turn/)
+  })
+
   it('no last screen: says so and reads nothing', async () => {
     const a = await explain({ symbol: 'ZQAB', screen: null })
     expect(explainCalls()).toEqual([])
@@ -120,6 +141,12 @@ describe('screener.explain: which screen', () => {
     await explain({ symbol: 'ZQAB', screen: '7' })
     await explain({ symbol: 'ZQAB', screen: 'ZQ Starter' })
     expect(explainCalls().map(c => c[1].params)).toEqual([{ symbol: 'ZQAB', saved_id: 7 }, { symbol: 'ZQAB', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } }])
+  })
+
+  it('only the member\'s OWN screen with a numeric id goes by id: a numeric-looking starter id goes by its spec', async () => {
+    await loadSaved()
+    await explain({ symbol: 'ZQAB', screen: '12' })
+    expect(explainCalls().map(c => c[1].params)).toEqual([{ symbol: 'ZQAB', spec: { filters: [{ key: 'adr_pct', op: 'gte', min: 3 }] } }])
   })
 
   it('an unknown saved screen is refused with the member\'s real names, nothing read', async () => {
@@ -180,6 +207,18 @@ describe('screener.explain: the member\'s answer (pure, from the computed facts 
     const r = explainAnswer({ status: 'refused', data: null, notes: [NOTE] }, { name: NAME })
     expect(r).not.toContain('987654')
     expect(r).toMatch(/couldn't check ZQAB|couldn't check that stock/)
+    // a non-ok envelope is never read for figures, even if it carries data
+    const u = explainAnswer(envOf({}, { status: 'unavailable' }), { name: NAME, symbol: 'ZQAB' })
+    expect(u).toMatch(/^I couldn't check ZQAB against your last screen: the Screener couldn't answer just now\. Nothing is stated\.$/)
+  })
+
+  it('a value exactly on the line, room inside a range and a field ahead of another are worded by sign', () => {
+    const at = cond({ key: 'adr_pct', label: 'ADR %', unit: '%', op: 'gte', text: 'ADR % is at least 5%', min: 5, value: 5, result: 'pass', margin: 0 })
+    const band = cond({ key: 'price', label: 'Price', unit: '$', op: 'between', text: 'Price is between $10 and $60', min: 10, max: 60, value: 50, result: 'pass', margin: 10 })
+    const out = cond({ key: 'price', label: 'Price', unit: '$', op: 'between', text: 'Price is between $10 and $60', min: 10, max: 60, value: 120, result: 'fail', margin: -60 })
+    const ahead = cond({ key: 'chg_pct_1m', label: '1M %', unit: '%', op: 'gt_col', text: '1M % is above 1W %', other: 'chg_pct_1w', other_label: '1W %', other_value: 2, value: 6, result: 'pass', margin: 4 })
+    const rows = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 4, failed: 0, conditions: [at, band, out, ahead] }), { name: NAME }).table.rows
+    expect(rows.map(r => r.margin)).toEqual(['exactly at the line', '$10.00 inside the range', '$60.00 outside the range', 'ahead by 4 pts'])
   })
 
   it('never says live or now', () => {
