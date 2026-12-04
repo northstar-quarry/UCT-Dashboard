@@ -23,7 +23,11 @@ from api.services import data_catalogue as cat
 from api.services import definition_conversation as conv_mod
 
 HELD = ["Small Speculators", "Aluminum COT", "McClellan Oscillator", "Gold COT", "Commercials"]
-NOT_HELD = ["Schaff Trend Cycle", "Klinger Volume Oscillator", "Spec", "Moon Phase Index"]
+#: (review of the first cut) a run of words from inside a read's sentence, and a publisher's number whose words sit in
+#: UCT's own name ("the UCT Composite Rating"), are no holds: test_relation_words_are_not_a_name and
+#: test_door_a_publishers_number_uct_has_no_name_for keep refusing them
+NOT_HELD = ["Schaff Trend Cycle", "Klinger Volume Oscillator", "Spec", "Moon Phase Index", "Day Average",
+            "Composite Rating"]
 
 
 @pytest.mark.parametrize("phrase", HELD)
