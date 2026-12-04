@@ -4565,8 +4565,11 @@ def _event_clause_rows(message: Any) -> List[Tuple[str, List[str]]]:
     out = []
     # (review of #3848) ", then" ends no clause ONLY before the second step of a two-step level ("above 27, then below
     # 26.5"); anywhere else it splits as before, so an earlier event keeps its own clause ("crosses its signal, then
-    # colour the bars while above zero")
-    for clause in re.split(r"[.;!?\n]+|,(?!\s*then\s+(?:back\s+)?(?:below|above|under|over)\s+-?\d)\s*(?:\b(?:and|but|then)\b\s*)?"
+    # colour the bars while above zero"). (final delta, N1) "then BACK below it" is that second step too ("crosses above
+    # the 50 day, then back below it"): a pronoun only after "back", so "then below it, a second line" still splits
+    for clause in re.split(r"[.;!?\n]+|,(?!\s*then\s+(?:back\s+)?(?:below|above|under|over)\s+-?\d"
+                           r"|\s*then\s+back\s+(?:below|above|under|over)\s+(?:it|that|the\s+line)\b)"
+                           r"\s*(?:\b(?:and|but|then)\b\s*)?"
                            r"|\s+\b(?:and|but)\b\s+", text):
         if _EVENT_EVERY_BAR.search(clause):
             continue

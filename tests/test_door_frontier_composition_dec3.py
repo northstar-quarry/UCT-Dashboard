@@ -100,20 +100,53 @@ def test_E_an_indicators_period_keeps_its_number_on_this_charts_bars(words, char
     assert f"keep {row['days']} as its length" in row["say"] and "offer the daily chart" in row["say"]
 
 
-#: (re-review of #3848, R1) each was read as a WINDOW and converted (an RSI of 3): a period word ANYWHERE in the
-#: clause makes the length a period, and "," ")" "and" or the end of the words are no evidence of a window
-PERIOD_ANYWHERE = [
+#: (re-review of #3848, R1) each was read as a WINDOW and converted (an RSI of 3). (final delta, B1) the period word
+#: is read in the LENGTH'S OWN PHRASE: up to four words before it ("rsi over 14 days", "ATR (14 day)"), or after it
+#: across a chain of lengths ("a 14 day and 28 day RSI") or ", applied to" -- never anywhere in the clause
+PERIOD_OWN_PHRASE = [
     ("rsi over 14 days", [14]), ("stochastic of 14 days", [14]), ("ATR over the last 20 days", [20]),
     ("ATR (14 day)", [14]), ("a 14 day and 28 day RSI", [14, 28]), ("a 10 day and 20 day ATR", [10, 20]),
     ("the 14 day, applied to RSI", [14]), ("a 20 day average true range", [20]),
+    ("rsi over the 14 day", [14]),                     # the indicator in its own phrase beats the bare-line form
+    ("plot RSI with a 14 day", [14]),                  # "with" joins the length to its own indicator
+    ("a 10 day, 20 day ATR", [10, 20]),                # a chain joined by a comma
 ]
 
 
-@pytest.mark.parametrize("words, days", PERIOD_ANYWHERE)
-def test_E_R1_a_period_word_anywhere_in_the_clause_makes_the_length_a_period(words, days):
+@pytest.mark.parametrize("words, days", PERIOD_OWN_PHRASE)
+def test_E_R1_a_period_word_in_the_lengths_own_phrase_makes_the_length_a_period(words, days):
     got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
     assert [(r["days"], r["kind"]) for r in got] == [(n, "period") for n in days]
     assert all("bars" not in r for r in got)
+
+
+#: ⭐⭐ (final delta of #3848, B1) the bare moving-average line with an RSI elsewhere in the clause was read as an
+#: RSI's period: "price above the 200 day, RSI over 50" -> (200, period) -> sma(200) of weekly bars (the F115 misbuild)
+BARE_LINE_WITH_A_PERIOD_WORD_ELSEWHERE = [
+    ("price above the 200 day, RSI over 50", 200, 40),
+    ("color bars when price is above the 200 day and rsi above 50", 200, 40),
+    ("price over the 50 day while rsi > 50", 50, 10),
+    ("mark when RSI is above 70 and price is above its 50 day", 50, 10),
+    ("the 50 day, with RSI under 30", 50, 10),
+]
+
+
+@pytest.mark.parametrize("words, days, bars", BARE_LINE_WITH_A_PERIOD_WORD_ELSEWHERE)
+def test_E_B1_a_bare_moving_average_line_is_a_window_whatever_else_the_clause_names(words, days, bars):
+    got = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
+    assert [(r["days"], r["kind"], r.get("bars")) for r in got] == [(days, "window", bars)], got
+    assert got[0]["say"] == f"{bars} weeks, about {days} trading days"     # said with "about"
+
+
+@pytest.mark.parametrize("words, bars", [
+    ("the 200 day on my weekly", 40),                   # B1: the bare line, said before "on"
+    ("add an RSI. Then the 200 day on my weekly", 40),  # a period word in ANOTHER clause makes no period
+    ("close above the 50 day", 10), ("its 50 day", 10), ("above the 50 day.", 10),
+    ("above the 50 day, then back below it", 10),
+])
+def test_E_B1_the_bare_line_form_is_the_evidence_of_a_window(words, bars):
+    row, = comp.day_lengths_above_a_day(words, WEEKLY)["day_lengths_above_a_day"]
+    assert row["kind"] == "window" and row["bars"] == bars
 
 
 @pytest.mark.parametrize("words, bars", [
@@ -145,8 +178,11 @@ def test_E_a_period_and_a_window_in_one_request_are_each_read_for_what_they_are(
     ("up 3 days in a row", WEEKLY),                        # a count of bars, not a window
     ("mark 4 days straight of gains", MONTHLY),            # a count
     ("a 20 day thing I made up", WEEKLY),                  # no window or period word: nothing guessed
-    ("the 200 day on my weekly", WEEKLY),                  # no window word after it: the instructions decide
-    ("add an RSI. Then the 200 day on my weekly", WEEKLY),  # a period word in ANOTHER clause makes no period
+    ("200 day on my weekly", WEEKLY),                      # no article: not the bare-line form, nothing guessed
+    ("add an rsi. Plot 200 day on my weekly", WEEKLY),     # a period word in ANOTHER clause makes no period
+    ("price over 50 day while rsi > 50", WEEKLY),          # an RSI after the length is not its own phrase
+    ("RSI up, close above 50 day", WEEKLY),                # an RSI before a comma is not this length's phrase
+    ("rsi above 70 means price is above 50 day", WEEKLY),  # an RSI five words back is not this length's phrase
 ])
 def test_E_CONTROL_nothing_is_handed_where_no_window_or_period_in_days_meets_a_weekly_or_monthly_chart(words, chart):
     assert comp.day_lengths_above_a_day(words, chart) == {}
@@ -252,6 +288,15 @@ def test_F_R2_an_earlier_event_keeps_its_own_clause_before_a_then_that_is_no_two
     assert dc.event_clauses(words) == ["mark when MACD crosses its signal"]
     got = refused_by(dc.check_event_words, bulge_patch(MACD_ABOVE_SIGNAL, label="MACD cross"), words)
     assert got is not None and got.gate == EVENT_GATE
+
+
+def test_F_N1_then_back_below_it_is_the_second_step_of_one_event_clause():
+    # (final delta of #3848, N1) "then BACK below it" joins its clause like "then back below 26.5"; without "back" a
+    # pronoun after ", then" is a new clause ("then below it add a line")
+    assert dc.event_clauses("mark when price crosses above the 50 day, then back below it") == [
+        "mark when price crosses above the 50 day, then back below it"]
+    assert dc.event_clauses("mark when price crosses above the 50 day, then below it add a line") == [
+        "mark when price crosses above the 50 day"]
 
 
 def test_F_the_instructions_say_a_cross_in_a_zone_is_its_usual_direction_and_an_event_in_two_steps(conv):

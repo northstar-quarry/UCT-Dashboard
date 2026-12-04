@@ -60,9 +60,9 @@
    "id": "FC-E7",
    "mutant": "a period phrase directly after the length is not read first (\"a 20 day average true range\" reads as a window: its \"average\" is taken for the window word)",
    "file": "api/services/definition_composition.py",
-   "from": "    if _PERIOD_AFTER.match(rest):",
-   "to": "    if False:",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_anywhere\"",
+   "from": "    if _PERIOD_AFTER.match(rest) or _PERIOD_AFTER_CHAIN.match(rest):",
+   "to": "    if _PERIOD_AFTER_CHAIN.match(rest):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
    "expectRed": "average true range"
   },
   {
@@ -105,8 +105,8 @@
    "id": "FC-F5",
    "mutant": "\", then\" always ends a clause (the two steps of a level are read apart)",
    "file": "api/services/definition_conversation.py",
-   "from": ",(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d)\\s*(?:\\b(?:and|but|then)\\b\\s*)?",
-   "to": ",\\s*(?:\\b(?:and|but|then)\\b\\s*)?",
+   "from": "r\"[.;!?\\n]+|,(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d\"\n                           r\"|\\s*then\\s+back\\s+(?:below|above|under|over)\\s+(?:it|that|the\\s+line)\\b)\"\n",
+   "to": "r\"[.;!?\\n]+|,\"\n",
    "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_THE_FINDING\"",
    "expectRed": "then below"
   },

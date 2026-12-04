@@ -1,14 +1,14 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Formula composition, part b (re-review of #3848, R1 / R2 / N4 / N5): a period word anywhere in the clause makes a length a period, and only a window word directly after it is evidence of a window; \", then\" stays joined only before the second step of a two-step level; the read-back fires only on a state made an event, judged with the settings at their defaults. Part a is ci/mutants/door-frontier-composition.json (at the 30 cap).",
+ "about": "Formula composition, part b (re-review of #3848, R1 / R2 / N4 / N5; final delta B1 / N1): a period word in the length's own phrase (up to four words before it, or after it across a chain of lengths or \", applied to\") makes a length a period; a window word directly after it, or the bare moving-average line (\"the 200 day\", \"its 50 day\"), makes a window; \", then\" stays joined only before the second step of a two-step level (a number, or \"back below it\"); the read-back fires only on a state made an event, judged with the settings at their defaults. Part a is ci/mutants/door-frontier-composition.json (at the 30 cap).",
  "mutants": [
   {
    "id": "FCB-R1a",
-   "mutant": "a period word elsewhere in the clause makes no period (\"rsi over 14 days\" gets nothing)",
+   "mutant": "a period word in the length's own phrase BEFORE it makes no period (\"rsi over 14 days\" gets nothing)",
    "file": "api/services/definition_composition.py",
-   "from": "    return \"period\" if _PERIOD_ANYWHERE.search(clause) else None",
-   "to": "    return None",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_anywhere\"",
+   "from": "    return bool(_PERIOD_WORD.search(\" \".join(head.split()[-_BEFORE_WORDS:])))",
+   "to": "    return False",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
    "expectRed": "rsi over 14 days"
   },
   {
@@ -17,26 +17,107 @@
    "file": "api/services/definition_composition.py",
    "from": "    r\"lines?|highs?|lows?|highest|lowest|returns?|changes?|range)\\b\", re.I)",
    "to": "    r\"lines?|highs?|lows?|highest|lowest|returns?|changes?|range)\\b|\\s*(?:$|[,)]|and\\b)\", re.I)",
-   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_anywhere\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
    "expectRed": "ATR (14 day)"
   },
   {
    "id": "FCB-R1c",
-   "mutant": "a period word in ANOTHER clause makes a period (the clause is the whole message)",
+   "mutant": "a period word in ANOTHER clause is read as this length's phrase (the clause start is not honoured)",
    "file": "api/services/definition_composition.py",
-   "from": "    clause = message[starts[-1] if starts else 0:end.start() if end else len(message)]",
-   "to": "    clause = message",
+   "from": "    head = message[starts[-1] if starts else 0:m.start()]",
+   "to": "    head = message[:m.start()]",
    "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
-   "expectRed": "add an RSI"
+   "expectRed": "add an rsi"
+  },
+  {
+   "id": "FCB-B1a",
+   "mutant": "a period word ANYWHERE in the message makes a period again (the F115 misbuild: \"price above the 200 day, RSI over 50\" -> sma(200) of weeks)",
+   "file": "api/services/definition_composition.py",
+   "from": "    if _period_before(message, m):",
+   "to": "    if _PERIOD_WORD.search(message):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_B1_a_bare_moving_average_line\"",
+   "expectRed": "price above the 200 day, RSI over 50"
+  },
+  {
+   "id": "FCB-B1b",
+   "mutant": "the bare moving-average line is no evidence of a window (\"the 200 day\" gets nothing)",
+   "file": "api/services/definition_composition.py",
+   "from": "_BARE_LINE_BEFORE = re.compile(r\"\\b(?:the|its|a|his|her|their|my)\\s+$\", re.I)",
+   "to": "_BARE_LINE_BEFORE = re.compile(r\"(?!)\", re.I)",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_B1_the_bare_line_form\"",
+   "expectRed": "the 200 day on my weekly"
+  },
+  {
+   "id": "FCB-B1c",
+   "mutant": "anything after an article-and-length is the bare line (\"a 20 day thing I made up\" is guessed a window)",
+   "file": "api/services/definition_composition.py",
+   "from": "_BARE_LINE_AFTER = re.compile(r\"\\s*(?:$|[,.;:!?)\\n]|(?:and|or|while|with|on|then|but)\\b)\", re.I)",
+   "to": "_BARE_LINE_AFTER = re.compile(r\"\", re.I)",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
+   "expectRed": "a 20 day thing"
+  },
+  {
+   "id": "FCB-B1d",
+   "mutant": "the bare line is read before the length's own period phrase (\"rsi over the 14 day\" is converted to a window)",
+   "file": "api/services/definition_composition.py",
+   "from": "    if _period_before(message, m):",
+   "to": "    if _period_before(message, m) and not _BARE_LINE_BEFORE.search(message, 0, m.start()):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
+   "expectRed": "rsi over the 14 day"
+  },
+  {
+   "id": "FCB-B1e",
+   "mutant": "a period word after the length across a chain of lengths makes no period (\"a 14 day and 28 day RSI\": the 14 is taken for a bare line)",
+   "file": "api/services/definition_composition.py",
+   "from": "    r\"(?:\\s*(?:,|/|&|\\band\\b|\\bor\\b)\\s*(?:(?:a|the)\\s+)?\\d{1,3}[\\s-]*(?:day|session)s?\\b)+\\s*\" + _PERIOD + r\"\\b\"",
+   "to": "    r\"(?!)\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
+   "expectRed": "a 14 day and 28 day RSI"
+  },
+  {
+   "id": "FCB-B1f",
+   "mutant": "\", applied to RSI\" makes no period (\"the 14 day, applied to RSI\" is taken for a bare line)",
+   "file": "api/services/definition_composition.py",
+   "from": "    r\"|\\s*,?\\s*applied\\s+to\\s+(?:(?:an?|the)\\s+)?\" + _PERIOD + r\"\\b\", re.I)",
+   "to": "    , re.I)",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_R1_a_period_word_in_the_lengths_own_phrase\"",
+   "expectRed": "applied to RSI"
+  },
+  {
+   "id": "FCB-B1g",
+   "mutant": "the length's own phrase reaches back without limit (an RSI five words back makes a period)",
+   "file": "api/services/definition_composition.py",
+   "from": "_BEFORE_WORDS = 4",
+   "to": "_BEFORE_WORDS = 99",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
+   "expectRed": "means price is above"
+  },
+  {
+   "id": "FCB-B1h",
+   "mutant": "the length's own phrase reaches back across a comma or a joining word (\"RSI up, close above 50 day\" makes a period)",
+   "file": "api/services/definition_composition.py",
+   "from": "_BEFORE_STOP = re.compile(r\"[,;]|\\b(?:and|or|while|then|but|when|if)\\b\", re.I)",
+   "to": "_BEFORE_STOP = re.compile(r\"(?!)\", re.I)",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
+   "expectRed": "RSI up, close above 50 day"
   },
   {
    "id": "FCB-R2",
    "mutant": "\", then\" never ends a clause (an earlier event is hidden behind a later \"while\")",
    "file": "api/services/definition_conversation.py",
-   "from": ",(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d)\\s*(?:\\b(?:and|but|then)\\b\\s*)?",
-   "to": ",(?!\\s*then\\b)\\s*(?:\\b(?:and|but)\\b\\s*)?",
+   "from": ",(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d\"",
+   "to": ",(?!\\s*then\\b\"",
    "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_R2_an_earlier_event\"",
    "expectRed": "test_F_R2_an_earlier_event"
+  },
+  {
+   "id": "FCB-N1",
+   "mutant": "\"then back below it\" ends the clause (the second step of one event is read apart)",
+   "file": "api/services/definition_conversation.py",
+   "from": "\\s+(?:it|that|the\\s+line)\\b)\"",
+   "to": "\\s+(?!)\\b)\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_N1\"",
+   "expectRed": "test_F_N1"
   },
   {
    "id": "FCB-N4",
