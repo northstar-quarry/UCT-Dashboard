@@ -558,3 +558,99 @@ def test_d6_years_outside_1900_to_2100_are_refused():
     assert D.check({"from": "1850"}) and D.check({"to": "2500"})
     assert D.check({"from": "1899"}) and D.check({"to": "2101"})
     assert D.check({"from": "1900"}) is None and D.check({"to": "2100"}) is None
+
+
+# ── AUDIT-1 round 2 on #3819: N1 / D13 / D12 / B3 / B7 / B8 pins ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("text,dates,ok", [
+    # N1: two dates in the SAME year, months descending: only a date sort (never a year-only one) orders them
+    ("events between June 2022 and March 2022", {"from": "2022-03", "to": "2022-06"}, True),
+    ("events between June 2022 and March 2022", {"from": "2022-06", "to": "2022-03"}, False),
+    ("events between June 2022 and March 2022", {"from": "2022-06", "to": "2022-06"}, False),
+    ("events between 2022-06-15 and 2022-06-01", {"from": "2022-06-01", "to": "2022-06-15"}, True),
+    ("events between March 2022 and June 2022", {"from": "2022-03", "to": "2022-06"}, True),
+    # AUDIT-1's repro, the day form
+    ("events between 2022-06-15 and 2022-03-01", {"from": "2022-03-01", "to": "2022-06-15"}, True),
+    ("events between 2022-06-15 and 2022-03-01", {"from": "2022-06-15", "to": "2022-06-15"}, False),
+])
+def test_n1_a_same_year_range_is_sorted_by_date(text, dates, ok):
+    from api.services.uct_agent import date_bounds as D
+    why = D.plan_problem(incident_plan(dates), text)
+    assert (why is None) == ok, why
+
+
+@pytest.mark.parametrize("v", ["2022-02-30", "2022-13", "2022-00", "2022-04-31", "2021-02-29", "2022-13-01", "2022-1"])
+def test_d13_an_invalid_date_is_refused_by_the_check_and_the_validator(v):
+    from api.services.uct_agent import date_bounds as D
+    assert D.abs_parts(v) is None
+    assert D.check({"from": v}) and D.check({"to": v})
+    _n, why = P.validate(incident_plan({"from": v}))
+    assert why is not None and why["code"] == "bad_dates"
+
+
+@pytest.mark.parametrize("dates", [{"from": "2015", "after": "2014"}, {"to": "2015-13"}, {"to": "soon"},
+                                   {"from": "2015-02-30"}])
+def test_d13_plan_problem_refuses_an_invalid_dates_bound_for_a_stated_bound(dates):
+    """D13 (AUDIT-1's repro): plan_problem itself refuses a malformed bound for "since 2015" (never a crash, never a pass)."""
+    from api.services.uct_agent import date_bounds as D
+    why = D.plan_problem(incident_plan(dates), INCIDENT)
+    assert why is not None and "no valid dates bound" in why
+
+
+def test_d13_a_valid_leap_day_and_month_edges_are_accepted():
+    from api.services.uct_agent import date_bounds as D
+    assert D.abs_parts("2020-02-29") == (2020, 2, 29)
+    assert D.abs_parts("2022-01") == (2022, 1, None) and D.abs_parts("2022-12") == (2022, 12, None)
+
+
+@pytest.mark.parametrize("text,dates,ok", [
+    # D12: several stated periods with NO compared pair among them (nothing else supplies the outer start)
+    ("in 2008, in 2015, in 2022, how did breadth behave", {"from": "2008", "to": "2022"}, True),
+    ("in 2008, in 2015, in 2022, how did breadth behave", {"from": "2008-12-31", "to": "2022"}, False),
+    ("in 2008, in 2015, in 2022, how did breadth behave", {"from": "2015", "to": "2022"}, False),
+    ("in 2022, in 2015, in 2008, how did breadth behave", {"from": "2008", "to": "2022"}, True),
+    ("during 2022, during 2008", {"from": "2008", "to": "2022"}, True),
+    ("during 2022, during 2008", {"from": "2022", "to": "2022"}, False),
+    ("in the 2010s, in 2022", {"from": "2010", "to": "2022"}, True),
+    ("in the 2010s, in 2022", {"from": "2010-12-31", "to": "2022"}, False),
+    # AUDIT-1's repro
+    ("how did SPY trade during 2008, and then during 2022", {"from": "2008", "to": "2022"}, True),
+    ("how did SPY trade during 2008, and then during 2022", {"from": "2022", "to": "2022"}, False),
+])
+def test_d12_the_outer_span_starts_at_the_earliest_periods_first_day(text, dates, ok):
+    from api.services.uct_agent import date_bounds as D
+    why = D.plan_problem(incident_plan(dates), text)
+    assert (why is None) == ok, why
+
+
+def test_b3_an_undated_row_is_never_inside_the_dates():
+    from api.services.uct_agent.study import bounds as B
+    b = {"from": "2015-01-01", "to": None}
+    for d in (None, 20150102, "", {"date": "2015-06-01"}):
+        assert B.inside(d, b) is False, d
+    assert B.inside(None, None) is True                 # no bound: nothing is cut
+    t = O.Table(type="events", columns=[{"key": "date", "type": "date"}],
+                rows=[{"date": "2016-01-04"}, {"date": None}, {}], sources=frozenset())
+    assert B.outside(t, b) == 2 and [r.get("date") for r in B.cut(t, b).rows] == ["2016-01-04"]
+
+
+def test_b7_relative_sessions_count_back_from_the_anchor_session():
+    """-NS is the N-th session BEFORE the latest completed one (the anchor is -0S): both boundary sessions pinned."""
+    from api.services.uct_agent.study import bounds as B
+    from api.services.uct_agent.study import today as T
+    from tests.test_uct_agent_study_series import NOW
+    cal = list(T.calendar_through("2026-11-25"))
+    assert cal[-1] == "2026-11-25"
+    assert B.resolve({"from": "-0S"}, now=NOW)["from"] == "2026-11-25"
+    assert B.resolve({"from": "-1S"}, now=NOW)["from"] == cal[-2] == "2026-11-24"
+    assert B.resolve({"from": "-5S"}, now=NOW)["from"] == cal[-6]
+    assert B.resolve({"from": "-600S"}, now=NOW)["from"] == cal[-601]
+    assert B.resolve({"to": "-1S"}, now=NOW)["to"] == "2026-11-24"
+
+
+def test_b8_a_timestamped_row_is_bounded_by_its_date():
+    from api.services.uct_agent.study import bounds as B
+    b = {"from": "2015-01-01", "to": "2020-12-31"}
+    assert B.inside("2015-12-31T15:00", {"from": None, "to": "2015-12-31"})    # AUDIT-1's repro, the to-edge
+    assert B.inside("2020-12-31T15:30:00", b) and B.inside("2015-01-01T00:00:00-05:00", b)
+    assert not B.inside("2021-01-01T09:30:00", b) and not B.inside("2014-12-31T23:59:59", b)
