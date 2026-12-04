@@ -14,6 +14,8 @@ import { makeBoard } from './__fixtures__/board'
 import { applyAppearanceToOtherCharts } from '../pages/charts/chartAppearanceAll'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { routedNames } from './qa/capabilityRegression/testing/route'
+import { buildChartSource } from './host'
+import { GRID_BOARD_KEY, gridCellKey } from '../pages/charts/grid/gridAgentAdapter'
 
 registerBuiltins()
 const CTX = { surface: 'charts' }
@@ -119,4 +121,21 @@ describe('chartSetup.copyLookAll: "make every chart look like this one" = Chart 
       })
     }
   }
+})
+
+// the REAL host: each chart's `surface` is the address ChartWidget gives the button ({ chartId: the widget id, tabId: the open
+// extra chart tab or null }); a Multi Chart cell has none, so copyLookAll refuses it (the button is not offered there)
+describe("host.buildChartSource: a chart's surface is the button's own source address", () => {
+  const adapter = (r) => ({ agent: { read: () => ({ symbol: 'NVDA', tf: 'D', cs: {}, stored: null, ...r }), view: () => null, commit: () => true } })
+  it('a board chart: { widget id, null }; an added chart tab: { widget id, its tab id }', () => {
+    const apis = new Map([['a', adapter({ chartId: 'w1', tabId: null })], ['b', adapter({ chartId: 'w2', tabId: 't9' })]])
+    const src = buildChartSource({ chartApiById: { current: apis }, getWidgets: () => [{ id: 'w1', type: 'chart', x: 0, y: 0, w: 12, h: 10 }, { id: 'w2', type: 'chart', x: 12, y: 0, w: 12, h: 10 }] })
+    expect(src.list().map(s => [s.ref, s.surface])).toEqual([['w1', { chartId: 'w1', tabId: null }], ['w2~t9', { chartId: 'w2', tabId: 't9' }]])
+  })
+  it('a Multi Chart cell: no surface', () => {
+    const grid = { cells: () => [{ id: 'k1', sym: 'NVDA', tf: 'D' }], shape: () => ({ rows: 1, cols: 1 }), selected: () => null }
+    const apis = new Map([[GRID_BOARD_KEY, { agent: { gridBoard: grid } }], [gridCellKey('k1'), adapter({})]])
+    const src = buildChartSource({ chartApiById: { current: apis }, getWidgets: () => [] })
+    expect(src.list().map(s => s.surface ?? null)).toEqual([null])
+  })
 })
