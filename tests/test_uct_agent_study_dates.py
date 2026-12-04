@@ -518,3 +518,43 @@ def test_relative_dates_resolve_against_the_latest_session_and_after_before_shif
     assert B.resolve({"after": "-1Y"}, now=NOW) == {"from": "2025-11-26", "to": None}
     assert B.resolve({"to": "-1Y"}, now=NOW) == {"from": None, "to": "2025-11-25"}
     assert B.resolve({"before": "-1Y"}, now=NOW) == {"from": None, "to": "2025-11-24"}
+
+
+# ── AUDIT-1 on #3819: a DESCENDING range is sorted (by date); a prep inside a range defers to it; D6 / D8 pins ────
+
+ORDER_CASES = [
+    # descending "between" / "range" (years and month forms): only the sorted span satisfies them
+    ("events between 2022 and 2015", {"from": "2015", "to": "2022"}, True),
+    ("events between 2022 and 2015", {"from": "2022", "to": "2015"}, False),       # not even a valid bound
+    ("events between 2022 and 2015", {"from": "2022"}, False),
+    ("SPY 2022 to 2015 after a 3% drop", {"from": "2015", "to": "2022"}, True),
+    ("SPY 2022 to 2015 after a 3% drop", {"from": "2015", "to": "2021"}, False),
+    ("events between March 2022 and June 2015", {"from": "2015-06", "to": "2022-03"}, True),
+    ("events between March 2022 and June 2015", {"from": "2015", "to": "2022"}, False),
+    # a prep date INSIDE a range defers to the range, which is sorted ("from 2022 to 2015" = 2015..2022)
+    ("SPY after 3% drops from 2022 to 2015", {"from": "2015", "to": "2022"}, True),
+    ("SPY after 3% drops from 2022 to 2015", {"from": "2022", "to": "2022"}, False),
+    # ascending controls, unchanged
+    ("events between 2015 and 2022", {"from": "2015", "to": "2022"}, True),
+    ("SPY 2015 to 2022 after a 3% drop", {"from": "2015", "to": "2022"}, True),
+    ("SPY after 3% drops from 2015 to 2022", {"from": "2015", "to": "2022"}, True),
+    ("SPY after 3% drops from 2015 to 2022", {"from": "2016", "to": "2022"}, False),
+    # D8: a descending compared PAIR is sorted
+    ("compare 2022 vs 2015", {"from": "2015", "to": "2022"}, True),
+    ("compare 2022 vs 2015", {"from": "2022", "to": "2022"}, False),
+]
+
+
+@pytest.mark.parametrize("text,dates,ok", ORDER_CASES, ids=[f"{t[:30]}|{d}" for t, d, _ok in ORDER_CASES])
+def test_a_descending_range_or_pair_is_checked_as_its_sorted_span(text, dates, ok):
+    from api.services.uct_agent import date_bounds as D
+    why = D.plan_problem(incident_plan(dates), text)
+    assert (why is None) == ok, why
+
+
+def test_d6_years_outside_1900_to_2100_are_refused():
+    """D6: the plan grammar reads years 1900 to 2100 only; both edges are inclusive."""
+    from api.services.uct_agent import date_bounds as D
+    assert D.check({"from": "1850"}) and D.check({"to": "2500"})
+    assert D.check({"from": "1899"}) and D.check({"to": "2101"})
+    assert D.check({"from": "1900"}) is None and D.check({"to": "2100"}) is None
