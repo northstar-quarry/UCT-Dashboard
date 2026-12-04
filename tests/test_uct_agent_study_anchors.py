@@ -177,7 +177,7 @@ def test_since_the_2020_low_resolves_from_spy_closes_and_is_stated(world):
     assert [r["date"] for r in res["tables"]["n1"].rows] == [d for d in DROPS if d >= low]
     assert res["window"]["asked"]["from"] == low
     assert res["window"]["anchors"] == [{"side": "from", "anchor": "low", "in": "2020", "symbol": "SPY", "on": low,
-                                         "so_far": False}]
+                                         "so_far": False, "tied": False}]
     rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
     assert rs["window"]["text"].startswith(f"Since the 2020 low on {fmt_date(low)} (SPY): ")
     assert "Using SPY (S&P 500 ETF) as the S&P 500 stand-in." in rs["proxies"]
@@ -244,7 +244,7 @@ def test_a_tied_extreme_takes_the_first_session_and_says_so_never_asks(world, mo
     rs = present.for_member(res, norm, res["tables"])["answer"]["research"]
     assert rs["window"]["text"].startswith(f"Since the Mar 2020 low on {fmt_date('2020-03-23')} (SPY): ")
     # a high tie: the first too
-    bars3 = _bars_with({"2020-03-16": 500.0, "2020-03-17": 60.0, "2020-03-23": 500.0})
+    bars3 = _bars_with({"2020-03-16": 500.0, "2020-03-17": 60.0, "2020-03-23": 500.0, "2020-03-24": 61.0})
     monkeypatch.setattr(price_reads, "_load_bars", lambda sym, max_bars=None: bars3 if sym == "SPY" else [])
     _n, res = _run(drops_plan({"from": {"anchor": "high", "in": "2020-03"}}), turn="t-t3")
     assert res["window"]["asked"]["from"] == "2020-03-16"

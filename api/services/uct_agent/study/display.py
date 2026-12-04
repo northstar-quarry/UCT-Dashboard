@@ -335,7 +335,14 @@ def _anchor_words(a: dict, rec: Optional[dict]) -> Optional[str]:
     if not isinstance(rec, dict) or not isinstance(rec.get("on"), str):
         return None
     from api.services.uct_agent.study import anchors as A
-    return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''} on {fmt_date(rec['on'])} ({rec.get('symbol')})"
+    sym, on = rec.get("symbol"), fmt_date(rec["on"])
+    if a.get("anchor") == "correction" and rec.get("ongoing"):
+        # still open (owner 2026-12-04): "the current N% correction, ongoing since <peak>"
+        cur = f"the current {a['depth']}% correction, ongoing since {fmt_date(rec.get('peak'))}"
+        return (f"the low so far of {cur}, on {on} ({sym})" if a.get("point") == "low" else f"the peak of {cur} ({sym})")
+    if rec.get("tied"):
+        return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''}, first reached {on} ({sym})"
+    return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''} on {on} ({sym})"
 
 
 def asked_words(dates, anchors=None) -> Optional[str]:

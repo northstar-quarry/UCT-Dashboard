@@ -1,7 +1,7 @@
 """EVENT-ANCHORED date bounds (2026-12-04): resolving a plan's anchor ("the 2020 low", "the last 10% correction") to a
 session, deterministically, from the symbol's stored daily closes. The model never computes the date.
 
-  {"anchor": "low" | "high", "in": "YYYY" | "YYYY-MM", "symbol"?: T, "tie"?: "first" | "last"}
+  {"anchor": "low" | "high", "in": "YYYY" | "YYYY-MM", "symbol"?: T}
   {"anchor": "correction", "depth": N, "point"?: "peak" | "low", "symbol"?: T}
 
 * SERIES: price.daily `close` of `symbol` (default DEFAULT_SYMBOL, SPY: the S&P 500 stand-in, disclosed by present), read
@@ -9,11 +9,12 @@ session, deterministically, from the symbol's stored daily closes. The model nev
 * LOW / HIGH: the session with the lowest / highest close in the window. The window must lie wholly inside the stored
   history (its first NYSE session on or after the first stored close) with NO session of it missing from the store,
   else nothing is known about its extreme: FAIL CLOSED. A window still open (it runs past the latest completed
-  session) resolves "so far", and says so. The extreme on more than one session (closes equal to 8 places) is
-  AMBIGUOUS: ask which (the member's pick becomes the plan's `tie`: first or last).
+  session) resolves "so far", and says so. The extreme on more than one session (closes equal to 8 places) is NOT
+  ambiguous (owner 2026-12-04): the FIRST session at it, stated "first reached <date>".
 * CORRECTION: a running peak (a close at or above it becomes the new peak); a close depth% or more below the peak opens
-  a correction; its low is the lowest close until a close gets back to the peak. The LAST one is used (still open:
-  "so far"). With no `point` it is AMBIGUOUS (its peak or its low?): ask, both dates in the question.
+  a correction; its low is the lowest close until a close gets back to the peak. The LAST one over the stored history
+  is used; still open, it is "the current N% correction, ongoing since <peak>" (its low "so far"). With no `point` it
+  is AMBIGUOUS (its peak or its low?): ask, both dates in the question.
 * FAIL CLOSED everywhere else: unreadable series, no sessions, no correction of that depth.
 * VALUE-FREE CHOICES: an ask's choices are words only (no date, no price), because a pick is sent back as the member's
   message; the dates are in the question, which only the member reads.
@@ -109,11 +110,8 @@ def _extreme(a: dict, rows: list, latest: str) -> tuple:
                                    f"stored history, so the {words} can't be known")
     best = (min if a["anchor"] == "low" else max)(_q(c) for c in held.values())
     on = [d for d in cal if _q(held[d]) == best]
-    if len(on) > 1 and a.get("tie") is None:
-        raise Unresolved("ask", f"{sym} closed at its {words} on {len(on)} sessions ("
-                                + ", ".join(_fmt(d) for d in on[:4]) + "): which one should the dates start from?",
-                         [f"From the first session at that {a['anchor']}", f"From the last session at that {a['anchor']}"])
-    return (on[-1] if a.get("tie") == "last" else on[0]), hi > latest
+    # a TIE is the first session at the extreme, stated as "first reached" (owner 2026-12-04: never asked)
+    return {"on": on[0], "so_far": hi > latest, "tied": len(on) > 1}
 
 
 def _correction(a: dict, rows: list) -> tuple:
@@ -132,21 +130,24 @@ def _correction(a: dict, rows: list) -> tuple:
         raise Unresolved("refuse", f"{sym}'s stored history (from {_fmt(rows[0][0])}) holds no decline of {depth}% or "
                                    "more, so there is no such correction to start from")
     pk, lo = rows[out[-1][0]][0], rows[out[-1][1]][0]
+    # still OPEN (no close back at the peak): "the current N% correction, ongoing since <peak>" (owner 2026-12-04)
     ongoing = cur is not None
     point = a.get("point")
     if point is None:
-        so_far = " so far" if ongoing else ""
-        raise Unresolved("ask", f"The last {depth}% correction in {sym} ran from its peak on {_fmt(pk)} to its low"
-                                f"{so_far} on {_fmt(lo)}: should the dates start from its peak or its low?",
+        q = (f"The current {depth}% correction in {sym}, ongoing since its peak on {_fmt(pk)}, has its low so far on "
+             f"{_fmt(lo)}" if ongoing else
+             f"The last {depth}% correction in {sym} ran from its peak on {_fmt(pk)} to its low on {_fmt(lo)}")
+        raise Unresolved("ask", q + ": should the dates start from its peak or its low?",
                          [f"Since the peak of the last {depth}% correction", f"Since the low of the last {depth}% correction"])
-    return (pk, False) if point == "peak" else (lo, ongoing)
+    return {"on": pk if point == "peak" else lo, "so_far": ongoing and point == "low", "ongoing": ongoing, "peak": pk}
 
 
 def resolve_one(a: dict, now=None) -> dict:
-    """{"on": ISO session, "so_far": bool, "symbol": T} or raises Unresolved."""
+    """{"on": ISO session, "so_far": bool, "symbol": T, and "tied" (low / high) or "ongoing" + "peak" (correction)},
+    or raises Unresolved."""
     rows, latest = _closes(a, now)
-    on, so_far = _correction(a, rows) if a["anchor"] == "correction" else _extreme(a, rows, latest)
-    return {"on": on, "so_far": so_far, "symbol": symbol_of(a)}
+    r = _correction(a, rows) if a["anchor"] == "correction" else _extreme(a, rows, latest)
+    return {**r, "symbol": symbol_of(a)}
 
 
 def resolve(dates: Any, now=None) -> tuple:
@@ -158,8 +159,8 @@ def resolve(dates: Any, now=None) -> tuple:
     for side, a in anchors_of(dates):
         r = resolve_one(a, now)
         out[side] = r["on"]
-        rec = {"side": side, "anchor": a["anchor"], "symbol": r["symbol"], "on": r["on"], "so_far": r["so_far"]}
-        rec.update({k: a[k] for k in ("in", "depth", "point", "tie") if k in a})
+        rec = {"side": side, "anchor": a["anchor"], **r}
+        rec.update({k: a[k] for k in ("in", "depth", "point") if k in a})
         recs.append(rec)
     lo, hi = DB.static(out)
     if lo and hi and lo > hi:

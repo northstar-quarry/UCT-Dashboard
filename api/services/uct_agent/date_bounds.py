@@ -46,15 +46,14 @@ def abs_parts(v: Any) -> Optional[tuple]:
 
 
 # ── EVENT ANCHORS (2026-12-04): a side may name an event instead of a date; study/anchors.py resolves it from data ──
-#   {"anchor": "low" | "high", "in": "YYYY" | "YYYY-MM", "symbol"?: T, "tie"?: "first" | "last"}
-#       the lowest / highest close in that window (`tie` picks among sessions closing at the same extreme)
+#   {"anchor": "low" | "high", "in": "YYYY" | "YYYY-MM", "symbol"?: T}
+#       the lowest / highest close in that window (a tie is the FIRST session at it: owner 2026-12-04, never asked)
 #   {"anchor": "correction", "depth": N, "point"?: "peak" | "low", "symbol"?: T}  the last decline of N% or more
 ANCHORS = ("low", "high", "correction")
 POINTS = ("peak", "low")
-TIES = ("first", "last")
 DEPTH_MIN, DEPTH_MAX = 5, 50
 TICKER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9.]{0,9}$")
-ANCHOR_FORM = ('an anchor is {"anchor": "low" or "high", "in": YYYY or YYYY-MM, "symbol"?, "tie"?} or '
+ANCHOR_FORM = ('an anchor is {"anchor": "low" or "high", "in": YYYY or YYYY-MM, "symbol"?} or '
                '{"anchor": "correction", "depth": N, "point"?: "peak" or "low", "symbol"?}')
 
 
@@ -76,10 +75,8 @@ def _check_anchor(v: dict) -> Optional[str]:
         if not isinstance(d, int) or not DEPTH_MIN <= d <= DEPTH_MAX:
             return f"a correction's depth is a whole percent from {DEPTH_MIN} to {DEPTH_MAX}"
         return None if v.get("point", "peak") in POINTS else "a correction's point is peak or low"
-    if not set(v) <= {"anchor", "in", "symbol", "tie"} or "in" not in v:
+    if not set(v) <= {"anchor", "in", "symbol"} or "in" not in v:
         return ANCHOR_FORM
-    if v.get("tie", "first") not in TIES:
-        return "an anchor's tie is first or last"
     p = abs_parts(v["in"])
     return None if p and p[2] is None else "an anchor's window (in) is YYYY or YYYY-MM"
 

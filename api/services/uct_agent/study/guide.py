@@ -107,8 +107,7 @@ DATES_RULE = (
     "\"low\" only when the member names one, else UCT asks); add \"symbol\": T for another series than SPY (the S&P 500 "
     "stand-in). since the 2020 low = {\"from\": {\"anchor\": \"low\", \"in\": \"2020\"}}; since the March 2020 bottom = "
     "{\"from\": {\"anchor\": \"low\", \"in\": \"2020-03\"}}; after the 2022 peak = {\"after\": {\"anchor\": \"high\", "
-    "\"in\": \"2022\"}}; since the last 10% correction = {\"from\": {\"anchor\": \"correction\", \"depth\": 10}}. When UCT "
-    "asked which session of a tied extreme, add \"tie\": \"first\" or \"last\".")
+    "\"in\": \"2022\"}}; since the last 10% correction = {\"from\": {\"anchor\": \"correction\", \"depth\": 10}}.")
 
 RULE = (
     "STUDIES (study.run is listed: UCT studies are switched on for this member). A quantitative question about what "
