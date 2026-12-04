@@ -128,6 +128,9 @@ describe('symbolsSetAside: a ticker that spells a stop word, typed in capitals, 
     expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart ZQA but not the ZQD']).unread).toEqual(['ZQD'])
     expect(near('neither ZQD nor ZQF, chart NOR and ZQA', ['NOR', 'ZQA'])).not.toContain('NOR')
     expect(near('neither ZQD nor ZQF, add NOR and ZQA', ['NOR', 'ZQA'])).toContain('NOR')            // no chart noun: asked, never guessed
+    for (const n of ['charts', 'panel', 'panels', 'graph', 'graphs']) expect(near(`neither ZQD nor ZQF, ${n} NOR`, ['NOR']), n).not.toContain('NOR')
+    // a chart noun that IS the plan's ticker does not end the window: "except maybe CHART" still asks about CHART
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'CHART']), ['chart ZQA except maybe CHART']).unread).toEqual(['CHART'])
   })
   it('a $-marked stop word is a ticker in any case: "not $or" (plan OR)', () => {
     expect([...symbolsSetAside('chart ZQA but not $or', ['ZQA', 'OR'])]).toEqual(['OR'])
