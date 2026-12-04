@@ -57,7 +57,10 @@ export function writtenSymbols(ops) {
 // that starts a new clause ("neither ZQD nor ZQF, chart NOR and ZQA"); a comma before another symbol or and / or / nor continues it,
 // for a symbol typed in CAPITALS ("except the ZQF chart, and the big old ZQG one" — never "except zqf, and put zqd first").
 const CLAUSE_END = /[,;:–—](?!\s*(?:(?:and|or|nor)\b|\$?[A-Z][A-Z0-9]*\b))/
-const namedInExclusion = (t, plan) => exclusionObjects(t, plan).flatMap(o => o.split(CLAUSE_END)[0].split(/[,;:–—]/).flatMap((seg, i) =>
+// A cue with NO object before its clause break ("except, honestly, the ZQF chart", "but not — like — ZQF") reads on to the sentence end
+// (a break right after the cue word is spaced off first, so "except," / "not—" are still read as the cue).
+const clauseOf = (o) => { const head = o.split(CLAUSE_END)[0]; return /[A-Za-z]/.test(head) ? head.split(/[,;:–—]/) : [o] }
+const namedInExclusion = (t, plan) => exclusionObjects(t.replace(/(\w)(?=[,;:–—])/g, '$1 '), plan).flatMap(o => clauseOf(o).flatMap((seg, i) =>
   [...seg.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].filter(w => !i || w[0] === up(w[0])).map(w => symbolToken(w[0].replace(/\.$/, ''), plan))))
 
 /**

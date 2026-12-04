@@ -327,7 +327,7 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     expect(sx.unread).toEqual(['ZQF'])
   })
   // AUDIT-2 NO-GO on ec42f738fa: a cue with NO object before its clause break ("except, honestly, …") reads on to the sentence end
-  const EMPTY = ['chart ZQD and ZQF except, honestly, the ZQF chart', 'chart ZQD and ZQF but not, like, ZQF', 'chart ZQD and ZQF except - you know - ZQF', 'chart ZQD and ZQF except — honestly — ZQF chart', 'chart ZQD and ZQF except, honestly, zqf']
+  const EMPTY = ['chart ZQD and ZQF except, honestly, the ZQF chart', 'chart ZQD and ZQF but not, like, ZQF', 'chart ZQD and ZQF except - you know - ZQF', 'chart ZQD and ZQF except — honestly — ZQF chart', 'chart ZQD and ZQF except, honestly, zqf', 'chart ZQD and ZQF except—honestly—ZQF chart']
   it.each(EMPTY)('%j: an empty object before the break — ZQF set aside or asked, never written', (t) => {
     const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t])
     expect(sx.unread.includes('ZQF') || sx.dropped.includes('ZQF'), JSON.stringify(sx)).toBe(true)
