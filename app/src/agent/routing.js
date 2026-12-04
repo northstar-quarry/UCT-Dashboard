@@ -834,7 +834,9 @@ export function routingEnabled() {
 // ⭐ Gate B (0C): the member's OWN names route too — "open swing board", "put the first 3 in swing",
 // "take smci off momentum": a layout / watchlist / saved screen named in the message (whole words,
 // from live state the caller passes in) brings its group. Pure: nothing here reads state.
-const NAME_GROUPS = { layouts: 'layouts', watchlists: 'lists', screens: 'screener', indicatorTemplates: 'chartSetup' }
+// `templates` (AUDIT-2 on #3861): the member's saved CHART and INDICATOR template names (routingNames) — both kinds apply in
+// chartSetup (chart.applyTemplate joined its save / delete there), so "apply Swing" / "load Swing on this chart" reach it
+const NAME_GROUPS = { layouts: 'layouts', watchlists: 'lists', screens: 'screener', templates: 'chartSetup' }
 // Execution family W (pl-exec): a widget ON THIS BOARD named by its registry label ("the theme tracker", "options flow") brings
 // boardEdit, where its one-control action lives. `names.widgetTypes` = the board's types; widgetNames.js holds the names.
 const SURFACE_GROUPS = ['charts', 'chartSetup', 'indicators', 'drawings']
@@ -937,10 +939,16 @@ export function routingNames(host) {
     replayOn: (() => { try { return !!host?.charts?.list?.()?.some(s => s?.view?.replay?.mode === true) } catch { return false } })(),
     // gap audit N-A1: the page host is the UCT Terminal's (absent on every other page, so their names are unchanged)
     ...(host?.terminalBoard ? { terminal: true } : {}),
-    indicatorTemplates: read(() => {
-      const raw = host?.prefs?.read?.()?.indicator_templates
-      const list = typeof raw === 'string' ? JSON.parse(raw) : raw
-      return Array.isArray(list) ? list.map(t => t?.name).filter(Boolean) : []
+    // the member's saved template names, chart (pref chart_templates) and indicator (pref indicator_templates) — each pref read
+    // on its own, so one unreadable pref never hides the other's names (an unreadable one gives none: fail closed)
+    templates: read(() => {
+      const p = host?.prefs?.read?.() || {}
+      return [p.chart_templates, p.indicator_templates].flatMap(raw => {
+        try {
+          const list = typeof raw === 'string' ? JSON.parse(raw) : raw
+          return Array.isArray(list) ? list.map(t => t?.name).filter(Boolean) : []
+        } catch { return [] }
+      })
     }),
   }
 }
