@@ -49,6 +49,10 @@ FIND_KEYS = ("episodes",)                 # find's own arg; `last` goes to event
 
 def _engine(series, op, thr, extra):
     from api.services.market_intel import event_study
+    if series == "breadth":
+        # KNOWABILITY (2026-12-05): the study's DEFAULT entry for an event published after the close (UCT breadth) is the
+        # next session's close; the engine is asked for it explicitly, so the study side pins the default
+        extra = {"entry": "next_close", **extra}
     out = event_study.run({"condition": {"series": ENGINE_SERIES[series], "op": op, "threshold": thr},
                            "symbol": "SPY", "horizons": HORIZONS, "episodes": "first", **extra}, deadline_s=30)
     assert out["status"] == "ok", out.get("reason")
@@ -113,7 +117,8 @@ FWD_CASES = [c for c in CASES if "entry" not in c[4] and "non_overlapping" not i
 
 @pytest.mark.parametrize("name,series,op,thr,extra", FWD_CASES, ids=[c[0] for c in FWD_CASES])
 def test_forward_returns_equal_the_engine(world, name, series, op, thr, extra):
-    """`forward` (event close entry) gives the engine's per-event returns on every shared horizon."""
+    """`forward` (its default entry: the event close, or the next close for a breadth event) gives the engine's
+    per-event returns on every shared horizon."""
     world.price_first = "2004-01-02"
     eng = _engine(series, op, thr, extra)
     res = _study(series, op, thr, extra, f"t-fm-{name}", outcome_op="forward")

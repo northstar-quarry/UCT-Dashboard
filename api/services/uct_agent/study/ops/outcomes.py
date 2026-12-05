@@ -411,6 +411,8 @@ def _span_years(h: dict) -> float:
 
 def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
+    mode, rule = SO.entry_rule(a, s, at)              # KNOWABILITY: data published after the close enters next close
+    a = {**a, "entry": mode}
     _cap(s)
     _cap(at)
     fields = SO._field(s)
@@ -510,6 +512,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         rows.append(row)
 
     baseline_values: dict = {}
+    baseline_span: dict = {}
     if a.get("baseline", True):
         infos = list((at.meta.get("datasets") or {}).values()) + [info]
         ws = max(i["first"] for i in infos)
@@ -517,7 +520,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         span = [d for d in cal if ws <= d <= we]
         span = [d for d in span if B.inside(d, ctx.get("bound"))]                      # the plan's dates too
         for h in hs:
-            vals = []
+            vals, b_used = [], []
             for d in span:
                 e = entry_of(d)
                 if e is None or e > p_last or price.get(e) is None or price[e] <= 0:
@@ -525,7 +528,10 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
                 oc, _ex, ret = outcome(e, h)
                 if oc == "ok":
                     vals.append(ret)
+                    b_used.append(d)
             baseline_values[f"ret.{_code(h)}"] = vals
+            if b_used:                  # EVENTS vs ALL SESSIONS (2026-12-05): the sessions the baseline was drawn from
+                baseline_span[f"ret.{_code(h)}"] = {"from": b_used[0], "to": b_used[-1]}
 
     h0 = per_h[0]
     s0 = summarize(h0["pairs"], [], {"op": "gt", "v": 0})
@@ -563,7 +569,11 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         if k in counts:
             notes.append(counts[k])
     meta = SO._merge_meta(s, at)
+    if rule is not None:
+        meta["entry_rule"] = rule
+        counts["entry_after_close"] = rule["after_close"]      # the node record too (a plan may show only its stats)
     meta["baseline_values"] = baseline_values
+    meta["baseline_span"] = baseline_span
     # #3819's field: the coverage counts of the first horizon, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": h0["inc"] + excluded["entry_after_price_history"],
                         "before_history": excluded["before_history"],
