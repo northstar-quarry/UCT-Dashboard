@@ -76,7 +76,8 @@ def test_CONTROL_admission_can_refuse_an_example_shaped_script():
 def test_the_document_is_built_and_is_the_same_every_time():
     doc = pa.document()
     assert doc == pa.document() and doc.endswith("\n")
-    assert 8_000 < len(doc) < 40_000
+    # 2026-12-05: 40k -> 42k for three worked examples (simulated backtest, volume profile, zones until filled)
+    assert 8_000 < len(doc) < 42_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",

@@ -67,6 +67,22 @@ def order_calls() -> List[str]:
     return sorted(pine_capabilities.strategy_orders())
 
 
+#: 2026-12-05 (owner goal: build what Deepvue's agent builds). A request that needs an unconfirmed broker behaviour
+#: (a trailing stop, a partial exit, ...) is no longer a bare decline: it is written as a SELF-SIMULATING INDICATOR
+#: (the reference's worked example `simulated-backtest`, proven by the paste path when the reference is generated),
+#: and the member is told it is a simulation, how a bar that hits both levels is resolved, and that it has no costs.
+SIMULATION_FALLBACK = (
+    "If the request cannot be met without one of those unconfirmed behaviours, or the member asks for the stats on "
+    "the chart, do NOT decline and do NOT write `strategy(...)`: write an `indicator(...)` that SIMULATES the trades "
+    "bar by bar as the worked example `simulated-backtest` does (var position state; an entry signalled on one bar "
+    "fills at the next bar's open; stops, targets and a trailing stop checked against the bar's low and high; equity "
+    "plotted in its own pane; a table of trades, win rate, profit factor, net return and max drawdown). In `reply` "
+    "say plainly that it is a simulation inside an indicator, not the broker's backtest; that when one bar reaches "
+    "both the stop and the target the stop is taken first; and that it charges no commissions or slippage unless "
+    "the member asked for them (then subtract them per trade and say how)."
+)
+
+
 def strategy_brief() -> str:
     """What the script turn is told on a strategy request (in the request, never the cached document)."""
     rules, pins = broker_rules(), pinned_rules()
@@ -78,9 +94,9 @@ def strategy_brief() -> str:
         "The order calls this engine runs: " + ", ".join(order_calls()) + ".",
         "Broker behaviours confirmed against TradingView (rely on these):",
         *may,
-        "Broker behaviours NOT yet confirmed (a strategy that needs one does not run here). If the request cannot be met "
-        "without one of these, answer `unsupported` and name it in `reply`; never write around it silently:",
+        "Broker behaviours NOT yet confirmed (a strategy that needs one does not run here):",
         *may_not,
+        SIMULATION_FALLBACK,
         "Keep `strategy(...)` to its title, `overlay`, and settings the confirmed behaviours cover. In `reply`, say in one "
         "or two plain sentences what the strategy buys and sells and which numbers a member can change.",
     ])
@@ -102,5 +118,5 @@ def unpinned_reply(rule: str) -> str:
     what = broker_rules().get(rule)
     detail = f" ({rule}: {what})" if what else f" ({rule})"
     return ("This strategy needs a broker behaviour UCT hasn't confirmed against TradingView yet" + detail +
-            ", so its backtest isn't offered. Ask for the entry and exit rules as an indicator and the assistant will "
-            "mark each signal on your chart.")
+            ", so the broker's backtest isn't offered. Ask for it as a simulated backtest and the assistant will build an "
+            "indicator that works out each trade bar by bar, with a stats table and an equity line.")
