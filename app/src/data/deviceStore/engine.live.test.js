@@ -36,13 +36,14 @@ function seedRows() {
 
 /** 20:30 ET on 2026-11-18, after the replayed day's last frame. */
 const AFTER_DAY = Date.UTC(2026, 10, 19, 1, 30)
-async function engineWithToday({ asof = '2026-11-17', nowMs = AFTER_DAY, splits = { session: '2026-11-18', symbols: {} }, seedBars = null } = {}) {
+async function engineWithToday({ asof = '2026-11-17', nowMs = AFTER_DAY, splits = { session: '2026-11-18', symbols: {} }, seedBars = null, proven = false } = {}) {
   const { m5: whole, D } = seedRows()
   const m5 = seedBars == null ? whole : whole.slice(0, seedBars)   // (a seed whose rows stop early: seedBars < 78)
   const disk = new Map()
   const packs = { '5': seedPackOf({ [SYM]: m5 }, { tf: '5', asof, build: 'b1' }), D: seedPackOf({ [SYM]: D }, { tf: 'D', asof, build: 'b1' }) }
   const eng = createDeviceEngine({ io: memoryIO(disk), fetchFn: async (u) => new Response(packs[u]), now: () => nowMs })
-  for (const tf of ['5', 'D']) await eng.ingest({ tf, url: tf, bytes: packs[tf].length, sha256: sha(packs[tf]), build: 'b1' })
+  const entryOf = (tf, complete) => ({ tf, url: tf, bytes: packs[tf].length, sha256: sha(packs[tf]), build: 'b1', ...(complete ? { complete } : {}) })
+  for (const tf of ['5', 'D']) await eng.ingest(entryOf(tf, proven && tf === '5' ? { proven: true } : null))
   // the manifest's split list for the session after the seed's as-of day (none split)
   if (splits) await eng.setSplits({ splits })
   const overlay = createLiveOverlay({ nameOf: (s) => eng.seedName(s) })
@@ -53,7 +54,7 @@ async function engineWithToday({ asof = '2026-11-17', nowMs = AFTER_DAY, splits 
     r.applyFrame(f)
     overlay.sink.frameDone({ day: DAY.day, seq: f.seq, minute: f.minute })
   }
-  return { eng, overlay, m5, D }
+  return { eng, overlay, m5, D, disk, packs, entryOf, nowMs }
 }
 
 describe('engine read with today', () => {
@@ -118,6 +119,59 @@ describe('engine read with today', () => {
     expect(one.eng.read(SYM, '5')).toBeNull()
   })
 
+  // ⭐ ...UNLESS THE MANIFEST SAYS THE PACK IS PROVEN (2026-12-05). The post-close pass (ffseed_intraday) packs a 5m /
+  // 15m / 30m / 60m symbol only when the provider answered its whole session after the close: a thin symbol whose
+  // last trade was at 10:05 is whole, and 2,220 of the 5m ext pack's 5,654 symbols (build 20261205T0442Z) ended
+  // before the closing bucket. Each read 'seed-short', so the page waited on the network for a copy it held.
+  it("A PROVEN pack's symbol that stops before the closing bucket is WHOLE: every row handed out, complete through its as-of day, today joined", async () => {
+    const { eng, m5, disk, packs, entryOf, nowMs } = await engineWithToday({ seedBars: 8, proven: true })
+    expect(eng.why(SYM, '5')).toBe('ok')
+    const got = eng.read(SYM, '5')
+    expect(Array.from(got.t.slice(0, 8))).toEqual(m5.map((b) => b.t))                 // the 10:05 row too
+    expect(got.t.length).toBeGreaterThan(8)                               // today joined after it
+    expect(got.through).toBeGreaterThan(Date.UTC(2026, 10, 18) / 1000)
+    // the manifest's word is in the generation's marker: a reload (no manifest read yet) still knows
+    eng.close()
+    const again = createDeviceEngine({ io: memoryIO(disk), fetchFn: async (u) => new Response(packs[u]), now: () => nowMs })
+    await again.open()
+    again.attachLive(null)
+    expect(again.why(SYM, '5')).toBe('seed-only:no-overlay')
+    expect(again.read(SYM, '5').t.length).toBe(8)
+    expect(again.read(SYM, '5').through).toBe(Date.UTC(2026, 10, 18) / 1000)
+    // one row only, proven: handed out
+    const one = await engineWithToday({ seedBars: 1, proven: true })
+    expect(one.eng.read(SYM, '5').t[0]).toBe(one.m5[0].t)
+  })
+
+  it('a pack ALREADY HELD (ingested before the page knew the word) is marked proven when the manifest is next read, and only for its own build', async () => {
+    const { eng, disk, packs, entryOf, nowMs } = await engineWithToday({ seedBars: 8 })
+    expect(eng.why(SYM, '5')).toBe('seed-short')
+    // another build's entry says nothing about the held file
+    await eng.ingest({ ...entryOf('5', { proven: true }), build: 'b0' }).catch(() => null)
+    expect(eng.why(SYM, '5')).toBe('seed-short')
+    // proven false / absent: nothing changes
+    expect((await eng.ingest(entryOf('5', { proven: false }))).status).toBe('current')
+    expect(eng.why(SYM, '5')).toBe('seed-short')
+    expect((await eng.ingest(entryOf('5', { proven: true }))).status).toBe('current')   // same build, no download
+    expect(eng.why(SYM, '5')).toBe('ok')
+    expect(eng.read(SYM, '5').t.length).toBeGreaterThan(8)
+    eng.close()
+    const again = createDeviceEngine({ io: memoryIO(disk), fetchFn: async (u) => new Response(packs[u]), now: () => nowMs })
+    await again.open()
+    again.attachLive(null)
+    expect(again.why(SYM, '5')).toBe('seed-only:no-overlay')
+    expect(again.read(SYM, '5').t.length).toBe(8)                         // the marker kept it across the reload
+  })
+
+  // (the builder packs such a symbol in a proven pack only when the pass proved its as-of session had no trade)
+  it("a proven pack's symbol that ends on an EARLIER session (a quiet as-of day) is complete through the as-of day", async () => {
+    const { eng, m5 } = await engineWithToday({ asof: '2026-11-18', splits: null, proven: true })
+    expect(eng.why(SYM, '5')).not.toBe('seed-short')
+    const got = eng.read(SYM, '5')
+    expect(Array.from(got.t.slice(0, m5.length))).toEqual(m5.map((b) => b.t))
+    expect(got.through).toBeGreaterThanOrEqual(Date.UTC(2026, 10, 19) / 1000)   // the end of the as-of day, at least
+  })
+
   // (the server's delta fixtures carry such a symbol: a halted name whose window did not change, delta.test.js SAME)
   it("a seed whose last row is an EARLIER session's last bucket: its rows whole, but never complete through its as-of day", async () => {
     // the file says as of 2026-11-18; this symbol's rows end with the 15:55 bucket of 2026-11-17
@@ -161,7 +215,8 @@ describe('engine read with today', () => {
     const { eng, overlay } = await engineWithToday()
     expect(eng.why(SYM, '5')).toBe('ok')
     expect(eng.why(SYM, 'W')).toBe(eng.why(SYM, 'D'))                    // a derived tf answers as its source
-    expect(eng.why('NOPE', '5')).toBe('missing')
+    expect(eng.why('NOPE', '5')).toBe('no-ext-file')                   // in the main pack: no; and no ext pack of 5 is held
+    expect(eng.why('NOPE', '5', { ext: false })).toBe('missing')       // the ext packs switched off: as before they existed
     expect(eng.read('NOPE', '5')).toBeNull()
     expect(eng.why(SYM, '60')).toBe('no-file')                           // that timeframe is not held
     const t = Math.floor(Date.UTC(2026, 10, 18, 15, 0) / 60000)

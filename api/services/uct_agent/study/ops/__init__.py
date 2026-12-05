@@ -144,6 +144,7 @@ def _load_builtin() -> None:
     from api.services.uct_agent.study.ops import scan  # noqa: F401  (scan.find / scan.explain / scan.run, S5)
     from api.services.uct_agent.study.ops import similar  # noqa: F401  (similar, the analogs.breadth preset)
     from api.services.uct_agent.study.ops import metric  # noqa: F401  (metric)
+    from api.services.uct_agent.study.ops import calendar  # noqa: F401  (calendar_events, P3 seasonality)
 
 
 _load_builtin()

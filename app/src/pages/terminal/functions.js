@@ -807,6 +807,11 @@ export const FUNCTIONS = [
   // `ECOS USUNRATE 20Y`.
   { code: 'ECOS', label: 'Chart any economic series (inflation, jobs, growth, housing, rates, money)', group: 'Market',
     market: { panel: 'EconSeries', args: [{ kind: 'econSymbol', prop: 'symbol' }, { kind: 'chartSpan', prop: 'span' }] } },
+  // COINS (2026-12-05): the crypto market board: the biggest coins by market value (CoinGecko's daily top list, mapped
+  // to the pairs the chart serves) with FMP's price and the move since 00:00 UTC (GET /api/crypto/markets, behind
+  // CRYPTO_BARS_ENABLED and the chart-data gate). No `flag:`: switched off, the panel says so from the route's 404.
+  { code: 'COINS', label: 'Crypto market board (the biggest coins, price, today, market value)', group: 'Market',
+    market: { panel: 'CryptoBoard' } },
 ]
 
 /** Other spellings of a registered code: `alias → code`. The parser answers an alias with the code
@@ -1230,6 +1235,8 @@ const FUNCTION_WORDS = {
     note: 'One name: LEH DLST. Search the list by symbol, company or sector.' },
   ECOS: { example: 'ECOS USUNRATE', keywords: ['economic series', 'economic chart', 'chart an economic series', 'macro chart', 'economic history'],
     note: "Each series from its agency's own release, with the agency's notice. Spans: 1Y, 2Y, 5Y, 10Y, 20Y, HISTORY." },
+  COINS: { example: 'COINS', keywords: ['crypto', 'crypto board', 'cryptocurrency', 'coins', 'crypto market', 'altcoins', 'crypto movers'],
+    note: 'Sort by any column; click a coin for its chart. Today is the move since 00:00 UTC.' },
 }
 for (const [code, w] of Object.entries(FUNCTION_WORDS)) {
   const f = BY_CODE[code]

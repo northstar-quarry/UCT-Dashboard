@@ -458,6 +458,8 @@ GATE_READ_PATHS = (
     # split ran it; every one is read by a suite already on master (the closure tool is the one
     # the split touched). Listed so a re-derivation never carries a verdict across them.
     "api/services/bars_window.py",
+    # the checked spread stand-in (Create Indicator), read by its app/src rail
+    "api/data/spread_estimate.json",
     "api/services/journal_two/note_connectors/corpora/corpora_gen.py",
     "api/services/journal_two/note_connectors/test_connector_corpora.py",
     "api/services/uct_agent/scan/eval/composition_flatten_cases.json",

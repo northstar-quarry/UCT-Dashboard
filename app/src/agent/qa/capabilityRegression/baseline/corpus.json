@@ -2983,6 +2983,68 @@
       ]
     },
     {
+      "id": "screener.runSavedAsOf",
+      "source": "SC-8 (12-04): a saved screen as of a past session (screener.runSaved date), read-only; the session is the server's, the answer says AS OF it",
+      "capabilities": [
+        "screener.runSaved"
+      ],
+      "board": "ONE",
+      "seed": {
+        "screens": [
+          {
+            "id": 7,
+            "name": "Momentum Screen",
+            "spec": {
+              "filters": [
+                {
+                  "key": "adr_pct",
+                  "op": "gt",
+                  "min": 5
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "needs": [
+        "screener.runSaved"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.runSaved",
+            "target": "$screener",
+            "args": {
+              "screen": "7",
+              "show": null,
+              "as": null,
+              "compare": null,
+              "date": "oct 30"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/screener/asof .*\"date\":\"2026-10-30\""
+        ],
+        "noCalls": [
+          "^POST /api/screener/scan"
+        ],
+        "says": [
+          "“Momentum Screen” as of the close of Fri, Oct 30: 14 stocks matched",
+          "not today's"
+        ],
+        "unchanged": true
+      },
+      "phrasings": [
+        "what did my Momentum Screen show on Oct 30",
+        "run my Momentum Screen as of Oct 30",
+        "which stocks were in my Momentum Screen on October 30",
+        "show me my Momentum Screen results from Oct 30"
+      ]
+    },
+    {
       "id": "breadth.history.nhnl",
       "source": "Batch C3 (11-04): saved screens, breadth history, layouts, watchlists (live P-07 / J-01 'when did nh/nl last go negative')",
       "capabilities": [
@@ -5347,6 +5409,133 @@
         "list my saved screens",
         "show me my saved scans",
         "which screens do I have"
+      ]
+    },
+    {
+      "id": "screener.explain",
+      "source": "SC-3 (12-03): scan gap G3, one stock against a screen's conditions (screen.explain, model-isolated; the capability is local-only). Dark: the kind is in no production list",
+      "kinds": "ALL",
+      "capabilities": [
+        "screener.explain"
+      ],
+      "board": "ONE",
+      "needs": [
+        "screener.explain"
+      ],
+      "ownWords": [
+        "screener"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.explain",
+            "target": "$screener",
+            "args": {
+              "symbol": "ZQAA",
+              "screen": "7"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*screen\\.explain.*\"saved_id\":7"
+        ],
+        "says": [
+          "ZQAA is not in the results of “Momentum Screen”: it misses 1 of 1 condition."
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "why is ZQAA in my Momentum Screen results",
+        "why isn't ZQAA in my Momentum Screen",
+        "which conditions of my Momentum Screen does ZQAA fail",
+        "how close is ZQAA to passing my Momentum Screen"
+      ]
+    },
+    {
+      "id": "screener.createFromWords",
+      "source": "SC-5 (12-04): scan inventory S8, a NEW saved screen from the member's words in ONE request: screener.run (catalog fields) then screener.saveAs; the card names the definition, written only at Apply, read back",
+      "capabilities": [
+        "screener.run",
+        "screener.saveAs"
+      ],
+      "board": "ONE",
+      "needs": [
+        "screener.run",
+        "screener.saveAs"
+      ],
+      "model": {
+        "disposition": "propose",
+        "ops": [
+          {
+            "action": "screener.run",
+            "target": "$screener",
+            "args": {
+              "filters": [
+                {
+                  "field": "adr_pct",
+                  "op": "gt",
+                  "value": 4,
+                  "max": null,
+                  "values": null
+                },
+                {
+                  "field": "price",
+                  "op": "gt",
+                  "value": 10,
+                  "max": null,
+                  "values": null
+                }
+              ],
+              "sort_field": null,
+              "sort_dir": null,
+              "mode": "new",
+              "show": null,
+              "as": null,
+              "within": null
+            }
+          },
+          {
+            "action": "screener.saveAs",
+            "target": "$savedScreenLibrary",
+            "args": {
+              "name": "Swing"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "proposalSays": [
+          "“Swing”",
+          "ADR % > 4%"
+        ],
+        "screens": {
+          "exclude": [
+            "Swing"
+          ]
+        }
+      },
+      "approve": true,
+      "afterApprove": {
+        "writes": [
+          "^POST /api/screener/saved-screens .*\"name\":\"Swing\".*\"key\":\"adr_pct\",\"op\":\"gt\",\"min\":4.*\"key\":\"price\",\"op\":\"gt\",\"min\":10"
+        ],
+        "screens": {
+          "include": [
+            "Swing"
+          ]
+        },
+        "receipt": true
+      },
+      "phrasings": [
+        "build me a screen for stocks with ADR over 4% and price over $10, call it Swing",
+        "make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars",
+        "create a screen named Swing: ADR > 4%, price > $10",
+        "set up a saved screen Swing for stocks over $10 with ADR above 4%"
       ]
     },
     {
@@ -18228,6 +18417,318 @@
         "eps history for NVDA",
         "history of NVDA revenue"
       ]
+    },
+    {
+      "id": "widget.resize.wider",
+      "source": "C5 charts NL sweep 2026-12-05: manifest capabilities with no corpus intent (resize / move / pane / tab link / save-current), each with a byte-exact Undo",
+      "capabilities": [
+        "widget.resize"
+      ],
+      "board": "TWO_GEOM",
+      "needs": [
+        "widget.resize"
+      ],
+      "deterministic": null,
+      "model": {
+        "ops": [
+          {
+            "action": "widget.resize",
+            "target": "$board",
+            "args": {
+              "widget": "c1",
+              "edge": "right",
+              "by": 4
+            }
+          }
+        ]
+      },
+      "expect": {
+        "widgetPaths": {
+          "c1": {
+            "x": 0,
+            "w": 16
+          },
+          "c2": {
+            "x": 16,
+            "w": 8
+          }
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restoredExact": true
+        }
+      },
+      "phrasings": [
+        "make the left chart 4 columns wider",
+        "widen the NVDA chart by 4",
+        "drag the left chart's right edge 4 cells to the right",
+        {
+          "text": "give the NVDA chart 4 more columns of width",
+          "gaps": {
+            "a": {
+              "id": "GAP-C5-RESIZE-WIDTH-ROUTE",
+              "router": "v1+v2",
+              "owner": "agent-lead",
+              "reason": "C5 charts sweep 12-05 (measured, not fixed): \"columns of width\" names no boardEdit word, so neither v1 nor v2 routing sends widget.resize; the model can still ask for the group (need_groups) and level c passes",
+              "mode": "\"give the NVDA chart 4 more columns of width\" → widget.resize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "widget.move.left",
+      "source": "C5 charts NL sweep 2026-12-05: manifest capabilities with no corpus intent (resize / move / pane / tab link / save-current), each with a byte-exact Undo",
+      "capabilities": [
+        "widget.move"
+      ],
+      "board": "TWO_GEOM",
+      "needs": [
+        "widget.move"
+      ],
+      "deterministic": null,
+      "model": {
+        "ops": [
+          {
+            "action": "widget.move",
+            "target": "$board",
+            "args": {
+              "widget": "c2",
+              "x": 0,
+              "y": 0,
+              "w": 8,
+              "h": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "widgetPaths": {
+          "c2": {
+            "x": 0,
+            "y": 0,
+            "w": 8
+          }
+        },
+        "charts": {
+          "count": 2,
+          "tiled": true
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restoredExact": true
+        }
+      },
+      "phrasings": [
+        "move the AMD chart to the far left and make it 8 columns",
+        "put the right chart on the left side, 8 cells across",
+        "drag the AMD chart over to the left, narrower: 8 columns"
+      ]
+    },
+    {
+      "id": "pane.resize.volume",
+      "source": "C5 charts NL sweep 2026-12-05: manifest capabilities with no corpus intent (resize / move / pane / tab link / save-current), each with a byte-exact Undo",
+      "capabilities": [
+        "pane.resize"
+      ],
+      "board": "ONE_TSLA_DEFAULT",
+      "needs": [
+        "pane.resize"
+      ],
+      "deterministic": null,
+      "model": {
+        "ops": [
+          {
+            "action": "pane.resize",
+            "target": "$indicatorEdits[0]",
+            "args": {
+              "pane": "volume",
+              "size": 30
+            }
+          }
+        ]
+      },
+      "expect": {
+        "setting": {
+          "key": "paneSizes.volume",
+          "value": 0.3
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restoredExact": true
+        },
+        "gap": {
+          "id": "GAP-C5-UNDO-ABSENT-SETTINGS",
+          "owner": "agent-lead",
+          "reason": "C5 charts sweep 12-05 class C3 (measured, not fixed): Undo of a pane resize on a chart with no stored settings leaves opts.settings = {} where the key was absent (the effective chart is the same; the stored bytes are not). Fix tracked as C3 (record 'absent' in the Undo snapshot, delete on restore)",
+          "mode": "the stored board is byte-identical to before the undone step"
+        }
+      },
+      "phrasings": [
+        "make the volume pane 30% of the chart height",
+        "volume pane to 30 percent",
+        {
+          "text": "resize the volume section so it takes 30% of the chart",
+          "gaps": {
+            "a": {
+              "id": "GAP-C5-PANE-SECTION-ROUTE",
+              "router": "v1+v2",
+              "owner": "agent-lead",
+              "reason": "C5 charts sweep 12-05 (measured, not fixed): \"volume section\" is not a pane word, so neither v1 nor v2 routing sends pane.resize; the model can still ask for the group (need_groups) and level c passes",
+              "mode": "\"resize the volume section so it takes 30% of the chart\" → pane.resize"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "chart.linkTab.b",
+      "source": "C5 charts NL sweep 2026-12-05: manifest capabilities with no corpus intent (resize / move / pane / tab link / save-current), each with a byte-exact Undo",
+      "capabilities": [
+        "chart.linkTab"
+      ],
+      "board": "ONE",
+      "before": [
+        {
+          "say": "add a tab called Swing to this chart",
+          "model": {
+            "ops": [
+              {
+                "action": "chart.addTab",
+                "target": "$board",
+                "args": {
+                  "widget": "c1",
+                  "timeframe": null,
+                  "name": "Swing"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "chartTabs": {
+              "include": [
+                "Swing"
+              ]
+            }
+          }
+        }
+      ],
+      "recentActions": [
+        "chart.addTab"
+      ],
+      "needs": [
+        "chart.linkTab"
+      ],
+      "deterministic": null,
+      "model": {
+        "ops": [
+          {
+            "action": "chart.linkTab",
+            "target": "$board",
+            "args": {
+              "widget": "c1",
+              "tab": "Swing",
+              "color": "B"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "widgetPaths": {
+          "c1": {
+            "opts.chartTabs.0.name": "Swing",
+            "opts.chartTabs.0.color": "B"
+          }
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restoredExact": true
+        }
+      },
+      "phrasings": [
+        "link the Swing tab to group B",
+        "put the Swing tab in the blue link group",
+        "set the Swing tab's link color to B"
+      ]
+    },
+    {
+      "id": "layout.saveCurrent.edited",
+      "source": "C5 charts NL sweep 2026-12-05: manifest capabilities with no corpus intent (resize / move / pane / tab link / save-current), each with a byte-exact Undo",
+      "capabilities": [
+        "layout.saveCurrent"
+      ],
+      "board": "LAYOUTS_EDITED",
+      "needs": [
+        "layout.saveCurrent"
+      ],
+      "deterministic": {
+        "plan": [
+          {
+            "action": "layout.saveCurrent",
+            "args": {}
+          }
+        ]
+      },
+      "model": {
+        "ops": [
+          {
+            "action": "layout.saveCurrent",
+            "target": "$layouts",
+            "args": {}
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "applyFirst": true,
+        "expect": {
+          "restoredExact": true,
+          "layout": {
+            "savedIsBoard": "Swing"
+          }
+        }
+      },
+      "phrasings": [
+        {
+          "text": "save these changes to my layout",
+          "det": "required"
+        },
+        "save the layout",
+        "save my current arrangement into the Swing layout",
+        "keep these changes in my Swing layout"
+      ],
+      "approve": true,
+      "afterApprove": {
+        "layout": {
+          "active": "Swing",
+          "savedIsBoard": "Swing"
+        },
+        "receipt": true
+      }
     }
   ],
   "refusals": [

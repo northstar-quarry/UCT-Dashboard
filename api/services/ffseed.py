@@ -37,6 +37,9 @@ client's `keepRthBars` / `isRthBar` (barTime.js) on the server's own calendar
 A symbol whose newest selected bar is OLDER than the as-of session is left out (`stale`): its
 server answer would differ from the seed (the request path heals it), and a first frame that then
 jumps is worse than a 100 ms network paint.
+The one exception (2026-12-05): a symbol the post-close pass PROVED quiet on the as-of session (the provider
+answered a request from its last traded day with no bar of the as-of day, and no record shows a trade:
+`ffseed_intraday.quiet_day`). Its server answer is the seed, so it is packed (`quiet`, see `build_tf`).
 
 ⛔ A DATE IS NOT A SESSION (2026-11-21). "The newest row is OF the as-of day" was the only check, and the
 worker's store holds, for 5m / 15m / 30m / 60m, whatever the day's one prewarm fetch returned: rows that
@@ -521,6 +524,28 @@ def daily_full_window(sym: str, n: int, asof_ymd: int,
     return sel, raw < n
 
 
+def clip_pre_epoch(bars: List[dict], tf: str) -> Tuple[List[dict], bool]:
+    """(`bars` without the rows dated before 1970-01-01, were any dropped?). The pack format holds no negative bar
+    time, so a series whose stored history starts before 1970 was refused WHOLE ("a bar time is negative"): build
+    20261205T0145Z left AA, BA, CAT, DIS, DTE, GE, HPQ, IBM, IP, JNJ, MCD, MMM, MO, MRK, MSI, PG, RTX and more out of
+    the daily pack, so every daily chart of those names waited on the network. Now the symbol is packed from 1970 on
+    and named PARTIAL (the caller clears `whole`): its device copy joins its older history exactly as a symbol that
+    filled the depth does. Only D / W / M can reach that far back; anything else is returned as it came."""
+    if tf not in fmt.DATE_TFS or not bars:
+        return bars, False
+
+    def old(b: dict) -> bool:
+        t = b.get("t")
+        if isinstance(t, str):
+            return t[:10] < "1970-01-01"
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < 0
+
+    if not old(bars[0]):
+        return bars, False
+    kept = [b for b in bars if not old(b)]
+    return kept, True
+
+
 def daily_is_full(n: int) -> bool:
     """Is a D depth of `n` the full-depth mode (deeper than the chart's first-paint read)?"""
     return int(n) > FIRST_PAINT_READ["D"]
@@ -709,6 +734,22 @@ def fill_universe() -> List[str]:
     return sorted(set(main) | set(ext_universe(main)))
 
 
+def main_first(symbols: Iterable[str], main: Optional[Iterable[str]] = None) -> List[str]:
+    """`symbols` in the order the fill passes work through them: the DEVICE universe first (sorted), then every
+    other symbol (sorted). WHY (2026-12-05, FFSEED_EXT=1 went on): both passes ran one alphabetical list under a
+    deadline (`ffseed_onemin.deadline_s`, `ffseed_intraday.deadline_s`). With ~9.8k ext symbols merged into the
+    ~3.6k device symbols, a pass cut short left the END OF THE ALPHABET unproven, device symbols included: those
+    are left out of the gated device packs (or the timeframe is refused). In this order a pass cut short can only
+    leave EXT symbols for the next one; the device packs are proven exactly as they were before the ext symbols
+    joined. The universe unreadable: the plain sorted list (the order before this)."""
+    syms = sorted({str(s).upper() for s in symbols if s})
+    try:
+        first = {str(s).upper() for s in (main if main is not None else universe())}
+    except Exception:  # noqa: BLE001 - an order only: never a reason for a pass not to run
+        return syms
+    return [s for s in syms if s in first] + [s for s in syms if s not in first]
+
+
 def ext_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     """The manifest's `ext` record of one timeframe's ext pack (same fields as `tfs`, its own key and url)."""
     e = manifest_entry(tf, build, data, stats)
@@ -731,13 +772,26 @@ def _proven_complete(asof: date) -> Callable[[str, str], bool]:
 def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: str = "gzip",
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
-             wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None) -> Tuple[bytes, dict]:
+             wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None,
+             quiet: Optional[Callable[[str], Optional[date]]] = None,
+             complete_1m: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
     session is proven complete (default: the post-close pass's ledger, so a store nobody completed packs
     NOTHING); the others are counted `incomplete`. Every intraday timeframe also counts `reach_last`: the
-    packed symbols whose last bar is the session's last regular bucket (`tail_share` of the pack)."""
+    packed symbols whose last bar is the session's last regular bucket (`tail_share` of the pack).
+
+    A QUIET symbol (`quiet(symbol)` = the day of its last trade, an earlier one than `asof`: the post-close pass
+    proved the as-of session had no trade, `ffseed_intraday.quiet_day`; the default when the default proof is
+    used) is packed although its newest bar is older than the as-of session, where every other such symbol is
+    `stale`: a gated timeframe's when its rows end on or before that day, the daily's when its newest bar IS that
+    day (a daily that is merely behind stays out). Counted (`quiet`), and left out of `tail_share`: the share
+    measures answers cut short, and a quiet symbol has no bucket of the session to reach. 1m, W and M: never.
+
+    1m WITH `complete_1m` (the build passes `ffseed_onemin.known_complete`): a symbol whose last bar is not the
+    session's last regular minute is packed only when `complete_1m(symbol)` says the 1m pass read its session whole
+    (the others: `incomplete`), so every symbol of the pack is whole and `stats["proven"]` is True."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -753,6 +807,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         stats["underived_why"] = {}
         recent = (wm_recent or wm_recent_splits)(asof)       # one reference read per W / M pack (None: unavailable)
         stats["split_list"] = recent is not None
+    if quiet is None and complete is None and (tf in GATED_TFS or tf == "D"):
+        from api.services import ffseed_intraday
+        quiet = ffseed_intraday.quiet_day(asof)
+    stats["quiet"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     for sym in symbols:
@@ -783,12 +841,36 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             log.exception("[ffseed] read failed %s tf=%s", sym, tf)
             stats["error"] += 1
             continue
+        # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
+        bars, clipped = clip_pre_epoch(bars, tf)
+        if clipped:
+            whole = False
+            stats["clipped"] = stats.get("clipped", 0) + 1
         if not bars:
             stats["no_bars"] += 1
             continue
+        is_quiet = False
         if not reaches_asof(bars[-1], tf, asof_ymd):
-            stats["stale"] += 1
-            continue
+            q = None
+            if quiet is not None and (gate is not None or tf == "D"):
+                try:
+                    q = quiet(sym)
+                except Exception:  # noqa: BLE001 - unknown is not quiet
+                    q = None
+            last_ymd = session_ymd_of(bars[-1], tf)
+            q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
+            is_quiet = q_ymd is not None and q_ymd < asof_ymd and (last_ymd == q_ymd if tf == "D" else last_ymd <= q_ymd)
+            if not is_quiet:
+                stats["stale"] += 1
+                continue
+        if (tf == "1" and complete_1m is not None and last_bucket is not None and int(bars[-1]["t"]) != last_bucket):
+            try:
+                ok_1m = bool(complete_1m(sym))
+            except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                ok_1m = False
+            if not ok_1m:
+                stats["incomplete"] += 1
+                continue
         try:
             facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
@@ -801,12 +883,17 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["partial"] += 1
         if facts["bars"] < n and not full:
             stats["short"] += 1
+        if is_quiet:
+            stats["quiet"] += 1
         if last_bucket is not None and int(bars[-1]["t"]) == last_bucket:
             stats["reach_last"] += 1
+    if tf == "1" and complete_1m is not None:
+        stats["proven"] = True
     stats["symbols"] = len(pb)
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
-    stats["tail_share"] = (stats["reach_last"] / stats["symbols"]) if stats["symbols"] else 0.0
+    traded = stats["symbols"] - stats["quiet"]
+    stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
     return pb.finish(), stats
 
 
@@ -818,7 +905,8 @@ def completeness_of(tf: str, stats: dict) -> Optional[dict]:
         return None
     return {"last_bucket": stats["last_bucket"], "reach_last": stats["reach_last"],
             "share": round(stats["tail_share"], 4),
-            "floor": complete_floor(tf) if tf in GATED_TFS else None, "proven": tf in GATED_TFS}
+            "floor": complete_floor(tf) if tf in GATED_TFS else None,
+            "proven": tf in GATED_TFS or bool(stats.get("proven"))}
 
 
 def unfit(tf: str, stats: dict, floor: int) -> Optional[str]:
@@ -843,6 +931,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         "skipped": {k: stats.get(k, 0) for k in ("no_bars", "stale", "old_grid", "inexact", "error", "incomplete")},
         "short": stats["short"],
     }
+    if stats.get("quiet"):
+        # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
+        entry["quiet"] = stats["quiet"]
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
@@ -890,6 +981,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     sp = (splits or next_session_splits)(asof, symbols)
     if sp is not None:
         manifest["splits"] = sp
+    # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
+    one_min = None
+    if complete is None:
+        from api.services import ffseed_onemin
+        one_min = ffseed_onemin.known_complete(asof)
     refused: Dict[str, dict] = {}
     # ⛔ (review of #3716) THE W / M SPLIT LIST IS READ ONCE, HERE, BEFORE ANY PACK IS BUILT OR UPLOADED, and shared by W
     # and M: a read that fails or times out (None) costs the W / M packs their cold symbols, never the build.
@@ -940,7 +1036,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                 log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
                 refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
             continue
-        data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete)
+        data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
+                                complete_1m=one_min if tf == "1" else None)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -972,7 +1069,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
-            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete)
+            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete,
+                                      complete_1m=one_min if tf == "1" else None)
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))

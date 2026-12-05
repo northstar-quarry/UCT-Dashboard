@@ -395,8 +395,32 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "top_n=5",
+      "params": "top_n=5, date",
       "path": "/api/breadth-monitor/analogues",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "date, cp",
+      "path": "/api/breadth-monitor/brief",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/breadth-monitor/custom",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{mid}, limit=400",
+      "path": "/api/breadth-monitor/custom/{mid}/path",
       "rate_limit_family": "market-analytics",
       "tier": "paid"
     },
@@ -405,6 +429,14 @@
       "method": "GET",
       "params": "universe=uct",
       "path": "/api/breadth-monitor/dates",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/breadth-monitor/event-studies",
       "rate_limit_family": "market-analytics",
       "tier": "paid"
     },
@@ -451,6 +483,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "",
+      "path": "/api/breadth-monitor/live/tip",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "universe=uct, metric (required), date (required), value, per",
       "path": "/api/breadth-monitor/reading",
       "rate_limit_family": "market-analytics",
@@ -475,7 +515,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{session_date}",
+      "params": "{session_date}, limit=60, universe=uct",
       "path": "/api/breadth-monitor/session-path/{session_date}",
       "rate_limit_family": "market-analytics",
       "tier": "paid"
@@ -1100,6 +1140,14 @@
       "limit": "1200/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/crypto/markets",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "symbol",
       "path": "/api/crypto/pairs",
       "rate_limit_family": "market-data",
       "tier": "member"
@@ -6043,6 +6091,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "",
+      "path": "/api/user-definitions/script-lane",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "{def_id}, version, graph=False, source=False",
       "path": "/api/user-definitions/{def_id}",
       "rate_limit_family": "screener",
@@ -6569,7 +6625,10 @@
       "tier": "member"
     }
   ],
-  "excluded_no_rate_family": [],
+  "excluded_no_rate_family": [
+    "/api/positioning/overview",
+    "/api/positioning/series"
+  ],
   "personal_token": [
     {
       "method": "POST",

@@ -15,12 +15,12 @@ import { modalLayerOpen } from '../../../lib/topLayer'
 // breadth drill's, so every cell is a /charts grid cell: timeframes, styles, the shared settings
 // gear, maximise, the theme. useScreenerGrid decides which results are on the board.
 //
-// The layout control IS the /charts Multi Chart menu (every preset, Custom N×M, the crosshair and
-// time-range sync, Chart settings, Save grid as…), with the sections that would replace or leave
-// the results hidden (MultiChartMenu `features`).
+// The layout control IS the /charts grid-size popover (MultiChartMenu, owner 12-04: the size matrix and
+// Groups mode, nothing else), with Groups hidden: a group would replace the results. The sync choices
+// a member already saved here (SYNC_KEY) still apply; they have no switch until they get a new home.
 const LAYOUT_KEY = 'uct.screener.gridLayout'
 const SYNC_KEY = 'uct.screener.gridSync'
-const MENU_FEATURES = { templates: false, groups: false, workspace: false }
+const MENU_FEATURES = { groups: false }
 const readLS = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
 const writeLS = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 const readSync = () => {
@@ -47,6 +47,7 @@ export default function ScreenerChartGrid({ rows, total, hasMore, onLoadMore, re
   // The menu closes on a click outside it or Escape, as the /charts header menus do.
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
+  const closeMenu = useCallback(() => setMenuOpen(false), [])
   useEffect(() => {
     if (!menuOpen) return undefined
     const onDown = e => { if (!menuRef.current?.contains(e.target)) setMenuOpen(false) }
@@ -93,7 +94,7 @@ export default function ScreenerChartGrid({ rows, total, hasMore, onLoadMore, re
           <div className={styles.gridMenu} ref={menuRef}>
             <button type="button" className={styles.btn} aria-haspopup="menu" aria-expanded={menuOpen}
               onClick={() => setMenuOpen(o => !o)}>{`▦ ${layoutLabel(layoutId)} ▾`}</button>
-            {menuOpen && <MultiChartMenu mc={grid.mc} onClose={() => setMenuOpen(false)} features={MENU_FEATURES} alignRight />}
+            {menuOpen && <MultiChartMenu mc={grid.mc} onClose={closeMenu} features={MENU_FEATURES} anchorRef={menuRef} alignRight />}
           </div>
         )}
       </div>

@@ -33,8 +33,8 @@
       "id": "CM-4",
       "mutant": "the formula lane is told its up-day ruling twice",
       "file": "api/services/door_build_rules.py",
-      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
-      "to": "OWN_IN = {\"formula\": (ANCHORED_SUM_RULE,), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),\n",
+      "to": "OWN_IN = {\"formula\": (ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULES_the_up_day_ruling\"",
       "expectRed": "test_THE_RULES_the_up_day_ruling"
     },
@@ -195,8 +195,8 @@
       "id": "CM-22",
       "mutant": "the JavaScript lane reads the anchor and the placement twice",
       "file": "api/services/door_build_rules.py",
-      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
-      "to": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE)}\n",
+      "from": "          \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE, SCALE_PANE_RULE)}\n",
+      "to": "          }\n",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_AGREES_the_javascript_lane\"",
       "expectRed": "test_AGREES_the_javascript_lane"
     },

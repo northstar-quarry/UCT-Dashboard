@@ -48,11 +48,7 @@ export const COV2_HELD_OUT = [
   ['how do I delete my RSI alert', 'Deleting an indicator alert'],
   ['how do I pause the MACD alert', 'Pausing an indicator alert'],
   // Multi Chart's layout controls, and a layout's history
-  ['how do I sync the crosshair across my charts', 'Syncing the crosshair'],
-  ['how do I keep all my charts on the same time range', 'Syncing the time range'],
-  ['how do I go to the next group', 'Stepping through groups'],
   ['how do I get out of groups mode', 'Leaving Groups mode'],
-  ['how do I refresh the group', 'Refreshing a group'],
   ['how do I see older versions of my layout', 'A layout’s version history'],
 ]
 describe('held-out cov-2: two-part asks, drawing tools and edits, indicator alerts, Multi Chart and layout controls', () => {

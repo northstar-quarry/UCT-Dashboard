@@ -83,8 +83,9 @@ const CONSUMERS = [
   // (2026-12-02, key-task census: the board's saves of its layout and linked tickers re-rendered every reader on the
   // page) every other reader on /charts, and the shared hooks and shell it mounts
   ...[
-    ['pages/charts/grid/GridChartCell.jsx', { must: ['chart_settings'] }],
-    ['pages/charts/grid/MultiChartGrid.jsx', { must: ['chart_settings', 'chart_saved_colors', 'charts_vol_pane_pct'] }],
+    // (2026-12-05) cells draw ChartPane's look: paneLookProps / paneVolumePct read prefs?.charts_vol_pane_pct only (KC1d)
+    ['pages/charts/grid/GridChartCell.jsx', { must: ['chart_settings'], passes: { paneLookProps: ['charts_vol_pane_pct'], paneVolumePct: ['charts_vol_pane_pct'] } }],
+    ['pages/charts/grid/MultiChartGrid.jsx', { must: ['chart_settings', 'chart_saved_colors'] }],
     ['pages/charts/grid/useMultiChartState.js', { must: ['multichart_state'] }],
     ['pages/charts/LayoutDock.jsx', { mustBracket: ['DOCK_PREF'] }],
     ['pages/charts/PeriodSortPanel.jsx', { mustBracket: ['WATCHLIST_SETTINGS_KEY'] }],

@@ -8,7 +8,7 @@ fundamental.pit · series · keys symbol · no fields yet · final · ops compar
 fundamentals.annual · table · keys symbol · revenue, cost_of_revenue, gross_profit, operating_expense, rnd, sga, … · final · ops exclude filter join period_change rank read_periods stats
 fundamentals.quarterly · table · keys symbol · revenue, cost_of_revenue, gross_profit, operating_expense, rnd, sga, … · final · ops exclude filter join period_change rank read_periods stats
 market_cap.pit · series · keys symbol · market_cap · final · ops compare read values_at
-price.daily · panel · keys symbol · open, close, rsi, pct_from_sma, bb_pct_b, macd_hist, … · final · ops backward compare event_study find forward read stats values_at
+price.daily · panel · keys symbol · open, close, rsi, pct_from_sma, bb_pct_b, macd_hist, … · final · ops backward calendar_events compare event_study find forward read stats values_at
 screener.snapshot · table · keys symbol · sector, exchange, beta, market_cap, price, avg_volume_30d, … · final · ops exclude filter metric rank scan top
 cards analyst: actions, ratings
 cards bars: daily
@@ -51,7 +51,7 @@ cards rates: auctions, realYields, treasury
 cards ratings: ratings
 cards research: company
 cards rs: leadership
-cards screen: count, run, saved
+cards screen: count, explain, run, saved
 cards seasonality: board, stock
 cards sectors: performance
 cards setup: playbook, record

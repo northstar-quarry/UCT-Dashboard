@@ -28,8 +28,8 @@ REL_RE = re.compile(r"^-(\d{1,3})([YMWS])$")
 
 # ── the plan form ─────────────────────────────────────────────────────────────────────────────────────────────
 
-def abs_parts(v: str) -> Optional[tuple]:
-    m = ABS_RE.match(v)
+def abs_parts(v: Any) -> Optional[tuple]:
+    m = ABS_RE.match(v) if isinstance(v, str) else None
     if not m:
         return None
     y, mo, d = int(m.group(1)), m.group(2), m.group(3)
@@ -45,7 +45,45 @@ def abs_parts(v: str) -> Optional[tuple]:
     return y, int(mo) if mo else None, int(d) if d else None
 
 
+# ── EVENT ANCHORS (2026-12-04): a side may name an event instead of a date; study/anchors.py resolves it from data ──
+#   {"anchor": "low" | "high", "in": "YYYY" | "YYYY-MM", "symbol"?: T}
+#       the lowest / highest close in that window (a tie is the FIRST session at it: owner 2026-12-04, never asked)
+#   {"anchor": "correction", "depth": N, "point"?: "peak" | "low", "symbol"?: T}  the last decline of N% or more
+ANCHORS = ("low", "high", "correction")
+POINTS = ("peak", "low")
+DEPTH_MIN, DEPTH_MAX = 5, 50
+TICKER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9.]{0,9}$")
+ANCHOR_FORM = ('an anchor is {"anchor": "low" or "high", "in": YYYY or YYYY-MM, "symbol"?} or '
+               '{"anchor": "correction", "depth": N, "point"?: "peak" or "low", "symbol"?}')
+
+
+def is_anchor(v: Any) -> bool:
+    return isinstance(v, dict)
+
+
+def _check_anchor(v: dict) -> Optional[str]:
+    kind = v.get("anchor")
+    if kind not in ANCHORS:
+        return ANCHOR_FORM
+    if "symbol" in v and not (isinstance(v["symbol"], str) and TICKER_RE.match(v["symbol"].strip())):
+        return "an anchor's symbol is a ticker"
+    if kind == "correction":
+        if not set(v) <= {"anchor", "depth", "point", "symbol"} or "depth" not in v:
+            return ANCHOR_FORM
+        d = v["depth"]
+        # (a bool is an int of 0 or 1, below DEPTH_MIN: refused by the range, so no separate bool check)
+        if not isinstance(d, int) or not DEPTH_MIN <= d <= DEPTH_MAX:
+            return f"a correction's depth is a whole percent from {DEPTH_MIN} to {DEPTH_MAX}"
+        return None if v.get("point", "peak") in POINTS else "a correction's point is peak or low"
+    if not set(v) <= {"anchor", "in", "symbol"} or "in" not in v:
+        return ANCHOR_FORM
+    p = abs_parts(v["in"])
+    return None if p and p[2] is None else "an anchor's window (in) is YYYY or YYYY-MM"
+
+
 def _check_value(v: Any, end: bool) -> Optional[str]:
+    if is_anchor(v):
+        return _check_anchor(v)
     if not isinstance(v, str):
         return "a date is YYYY, YYYY-MM, YYYY-MM-DD or -NY / -NM / -NW / -NS"
     if v == "today":
@@ -101,8 +139,9 @@ def check(dates: Any) -> Optional[str]:
 # ── the member's words: an explicit time bound ────────────────────────────────────────────────────────────────
 #
 # A CHECK, never a router: `stated_in` reads only explicit phrasings, and `plan_problem` only checks that the plan the
-# model wrote carries them. EVENT-anchored bounds ("since the 2020 low", "after the 2008 crash") are out of scope: they
-# name no date, so nothing is checked for them.
+# model wrote carries them. EVENT-ANCHORED bounds (2026-12-04): "since the 2020 low", "after the March 2020 bottom",
+# "since the last 10% correction" need the plan to carry the matching ANCHOR on that side (resolved from data by
+# study/anchors.py); an event with no stated extreme ("after the 2008 crash") still names nothing, so nothing is checked.
 
 _MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10,
            "nov": 11, "dec": 12}
@@ -117,8 +156,19 @@ _PREP = (r"(?:since|from|after|before|until|till|through|thru|prior\s+to|startin
 #: miss: exec still enforces whatever the plan carries, and the answer states the dates it used.
 _NUM = r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)"
 _NOT_EVENT = r"(?!\s*(?:crash|low|high|peak|bottom|top))"
+_ANCHOR_PREP = r"(?:since|from|starting\s+from|after|before|prior\s+to|until|till|up\s+to|through|thru)"
+_EXT = r"(?:lows?|bottom|highs?|peak|top)"
 #: (kind, pattern). kind says how the phrase's date(s) become required plan edges (`_expect`).
 _PATTERNS = (
+    # EVENT ANCHORS: "since the 2020 low", "after the March 2020 bottom", "since the low in March 2020"
+    ("anchor", re.compile(rf"\b(?P<prep>{_ANCHOR_PREP})\s+the\s+(?:(?P<mon>{_MONTH})\.?\s+)?(?P<y>{_YEAR})\s+(?:market\s+)?"
+                          rf"(?P<ext>{_EXT})\b", re.I)),
+    ("anchor", re.compile(rf"\b(?P<prep>{_ANCHOR_PREP})\s+the\s+(?:market\s+)?(?P<ext>{_EXT})\s+(?:in|of)\s+"
+                          rf"(?:(?P<mon>{_MONTH})\.?\s+)?(?P<y>{_YEAR})\b", re.I)),
+    # "since the last 10% correction", "since the low of the last 10% correction" (a named point)
+    ("correction", re.compile(rf"\b(?P<prep>{_ANCHOR_PREP})\s+the\s+(?:(?P<point>{_EXT})\s+of\s+the\s+)?"
+                              rf"(?:last|latest|most\s+recent)\s+(?P<n>\d{{1,2}})\s?%\s+"
+                              r"(?:correction|decline|drawdown|pullback|sell-?off)\b", re.I)),
     ("between", re.compile(rf"\bbetween\s+(?P<a>{_DATE})\s+and\s+(?P<b>{_DATE})\b{_NOT_EVENT}", re.I)),
     # two named periods compared ("2008 with 2022", "2008 and in 2022"): a PERIOD each, checked as one outer span
     ("pair", re.compile(rf"\b(?P<a>{_YEAR})\s+(?:and|with|vs\.?|versus|against)\s+(?:in\s+|during\s+)?(?P<b>{_YEAR})\b",
@@ -217,6 +267,37 @@ def _expect(kind: str, m) -> Optional[list]:
     return [("lo", {first.isoformat()})]          # since / from / starting / beginning / back to / as of
 
 
+#: an anchored phrase's preposition -> the plan keys that carry it (since includes the anchor's session; after excludes it)
+_ANCHOR_KEYS = {"since": ("from",), "from": ("from",), "starting from": ("from",), "after": ("after",),
+                "before": ("before",), "prior to": ("before",), "through": ("to",), "thru": ("to",),
+                "until": ("to", "before"), "till": ("to", "before"), "up to": ("to", "before")}
+_LOW_WORDS = ("low", "lows", "bottom")
+
+
+def _anchor_expect(kind: str, m) -> tuple:
+    """(plan keys that may carry it, the anchor fields the plan must hold) for an anchored phrase."""
+    keys = _ANCHOR_KEYS[re.sub(r"\s+", " ", m.group("prep").lower())]
+    if kind == "correction":
+        want = {"anchor": "correction", "depth": int(m.group("n"))}
+        if m.group("point"):                     # the member named it: the plan must carry that point
+            want["point"] = "low" if m.group("point").lower() in _LOW_WORDS else "peak"
+        return keys, want
+    y = m.group("y")
+    window = f"{y}-{_MONTHS[m.group('mon').lower()[:3]]:02d}" if m.group("mon") else y
+    return keys, {"anchor": "low" if m.group("ext").lower() in _LOW_WORDS else "high", "in": window}
+
+
+def _anchor_problem(p: str, keys: tuple, want: dict, dates: Any) -> Optional[str]:
+    have = [dates.get(k) for k in keys] if isinstance(dates, dict) else []
+    if any(is_anchor(v) and all(v.get(f) == x for f, x in want.items()) for v in have):
+        return None
+    shape = json.dumps({keys[0]: want}, separators=(", ", ": "))
+    return (f"The member's request anchors the dates to an event (\"{p}\"): carry it as the plan's top-level "
+            f"\"dates\": {shape} (\"anchor\" resolved by UCT from the data; add \"symbol\" for another series than SPY"
+            + (', and "point": "peak" or "low" only when the member names one' if want["anchor"] == "correction" else "")
+            + "); never a guessed date. UCT states the date it resolves.")
+
+
 def plan_problem(plan: Any, text: Any) -> Optional[str]:
     """Why a study plan does not carry the bound the member stated (a sentence the model can act on), else None.
 
@@ -228,8 +309,18 @@ def plan_problem(plan: Any, text: Any) -> Optional[str]:
     found = _found(text)
     if not found:
         return None
-    quoted = ", ".join(f'"{p}"' for p, _k, _m in found[:3])
     dates = plan.get("dates") if isinstance(plan, dict) else None
+    # EVENT ANCHORS first: each needs its anchor on its own side (the date is the data's, so it is never compared)
+    for p, kind, m in found:
+        if kind in ("anchor", "correction"):
+            keys, want = _anchor_expect(kind, m)
+            why = _anchor_problem(p, keys, want, dates if isinstance(dates, dict) and not check(dates) else None)
+            if why:
+                return why
+    found = [f for f in found if f[1] not in ("anchor", "correction")]
+    if not found:
+        return None
+    quoted = ", ".join(f'"{p}"' for p, _k, _m in found[:3])
     fix = ('Carry it as the plan\'s top-level "dates": {"from"|"after": D, "to"|"before": D} '
            '(D = YYYY, YYYY-MM, YYYY-MM-DD or -NY/-NM/-NW/-NS; a date the member named is written as that date, never '
            'as -NY), e.g. since 2015 = {"from": "2015"}; UCT then enforces it on every step.')

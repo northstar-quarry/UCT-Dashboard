@@ -241,12 +241,28 @@ def test_a_series_uct_does_not_hold_is_asked_for_once_and_the_asks_are_bounded(e
     assert "has been asked for" in b["note"]
     marker = Path(env["root"], *F.demand_key("DGS10").split("/"))
     assert marker.exists()
-    assert FS.ask("DGS10", NOW) is False                         # once per id per window
+    writes, real = [], F.record_demand
+    F.record_demand = lambda *a, **k: writes.append(a) or True
+    try:
+        assert FS.ask("DGS10", NOW) is True and writes == []      # once per id per window: the ask stands, no rewrite
+    finally:
+        F.record_demand = real
     monkeypatch.setattr(FS, "DEMAND_PER_DAY", 2)
     FS._demand.update({"day": None, "n": 0, "at": {}})
     assert FS.ask("AAA", NOW) and FS.ask("BBB", NOW) and FS.ask("CCC", NOW) is False
     asked = F.demanded(env["root"], False, NOW)
     assert {"DGS10", "AAA", "BBB"} <= set(asked) and "CCC" not in asked
+
+
+
+def test_an_ask_that_reaches_no_store_is_never_said_to_be_asked(env, monkeypatch):
+    """(2026-12-04, capability matrix value oracle) seven series answered "It has been asked for" for hours while no
+    ask could reach the econ service: the note says so only when the marker was written, and a lost ask is asked again."""
+    monkeypatch.setattr(F, "record_demand", lambda *a, **k: False)
+    FS._demand.update({"day": None, "n": 0, "at": {}})
+    b = _bars(ticker="FRED:DGS10")
+    assert "has been asked for" not in b["note"] and "could not ask for it just now" in b["note"]
+    assert "DGS10" not in FS._demand["at"]                       # forgotten: the next read asks again
 
 
 def test_a_pass_is_bounded(env, monkeypatch):

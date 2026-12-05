@@ -3,7 +3,7 @@
 // (buildWorkspaceHost over the chart registry). Stand-ins: the canvas (StockChart), the model (/api/agent/turn, scripted, no
 // paid call). Each test reads the outcome back from the grid's own state, or the drawing store.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react'
 
 const H = vi.hoisted(() => ({ prefs: {}, setPref: null, api: null, mc: null, nav: null, chartProps: {}, session: 'closed' }))
@@ -77,6 +77,8 @@ beforeEach(() => {
   H.api = { current: new Map() }
   H.nav = { getDateMeta: () => ({ firstMs: Date.UTC(2020, 0, 1), lastMs: Date.UTC(2026, 0, 1), rightMs: Date.UTC(2026, 0, 1) }), goToDate: vi.fn() }
   H.chartProps = {}
+  H.main = null
+  H.mainSaved = undefined
   H.session = 'closed'
   try { localStorage.clear() } catch { /* */ }
   globalThis.fetch = vi.fn(async (url, init = {}) => {
@@ -101,9 +103,21 @@ afterEach(() => {
 const BOARD = [{ id: 'hidden1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'A', opts: {} }]
 // useTracingsSync is the workspace's own (ChartsWorkspace), mounted above the grid; its server round trip is not this test's
 const withTracingsSync = (host) => ({ ...host, drawings: { ...host.drawings, confirm: async () => ({ ok: true }) } })
+// The member's MAIN chart, as ChartsWorkspace hands it to the grid (owner 2026-12-05, 1a): every cell draws it, and a cell's
+// settings edit is written to it, saved with the board (`persist` answers what that save got).
+function useMainChart() {
+  const [main, setMain] = useState(null)
+  const write = useCallback((next) => {
+    H.main = next
+    setMain(next)
+    H.mainSaved = H.setPref('charts_workspace_layout', JSON.stringify({ widgets: [{ ...BOARD[0], opts: { settings: next } }] }))
+  }, [])
+  return [main, write]
+}
 function Stage() {
   const mc = useMultiChartState()
   H.mc = mc
+  const [main, writeMain] = useMainChart()
   const host = useMemo(() => withTracingsSync(buildWorkspaceHost({
     chartApiById: H.api,
     getWidgets: () => BOARD,
@@ -114,13 +128,13 @@ function Stage() {
       add: (t) => { boardAdds.push(t) },
       remove: () => { boardAdds.push('remove') },
       applyBoard: () => { boardAdds.push('applyBoard') },
-      persist: async () => ({ ok: true }),
+      persist: async () => ((await H.mainSaved) === false ? { ok: false, reason: 'not-saved' } : { ok: true }),
       groupSyms: () => ({ A: 'SPY' }),
     },
   })), [])
   return (
     <>
-      <MultiChartGrid mc={mc} />
+      <MultiChartGrid mc={mc} writeMainChart={writeMain} mainChartSource={main} />
       <AgentPanel host={host} gridMode surface="charts" onClose={() => {}} />
     </>
   )
@@ -141,7 +155,8 @@ const cells = () => H.mc.state.cells
 const at = (id) => cells().find(c => c.id === id)
 const tfs = () => cells().map(c => c.tf).join('')
 const click = (id) => fireEvent.pointerDown(document.querySelector(`[data-grid-cell-id="${id}"]`).parentElement)
-const instances = (id) => (at(id).settings?.indicatorInstances || []).filter(i => !i.deleted)
+const mainInstances = () => (H.main?.indicatorInstances || []).filter(i => !i.deleted)
+const drawn = (id) => H.chartProps[id]?.settingsOverride ?? null
 
 describe('Multi Chart: the Agent starts here at all', () => {
   it('a chart command runs (it used to be refused outright), on the cell named, and on no other', async () => {
@@ -351,28 +366,30 @@ describe('Multi Chart: chart commands, on the cell\'s own writer, with Undo', ()
     await undo()
     await waitFor(() => expect(at('c3').sym).toBe(null))
   }, 30000)
-  it('settings fork this cell only (policy A): nothing reaches the global chart_settings, Undo drops the fork', async () => {
+  // Owner 2026-12-05 (1a): a cell's settings ARE the main chart's. An edit made on one cell lands on the main chart, so
+  // every cell draws it; never the global chart_settings seed, never a fork on the cell.
+  it('a settings change goes to the main chart, so every cell draws it; nothing global, no fork; Undo puts it back', async () => {
     const { say, undo } = mount()
     envelopes.push(plan('chart.setScale', { scale: 'log' }, 0))
     await say('use a log scale on the top-left chart for me please')
     await waitFor(() => expect(receipts()).toHaveLength(1))
-    expect(at('c0').settings?.logScale).toBe(true)
-    expect(at('c1').settings).toBeUndefined()
+    expect(H.main?.logScale).toBe(true)
+    await waitFor(() => { for (const id of ['c0', 'c1', 'c2']) expect(drawn(id)?.logScale).toBe(true) })
+    expect(at('c0').settings).toBeUndefined()
     expect(H.setPref.mock.calls.some(([k]) => k === 'chart_settings')).toBe(false)
     await undo()
-    await waitFor(() => expect(at('c0').settings).toBeUndefined())
+    await waitFor(() => expect(H.main?.logScale ?? false).toBe(false))
   }, 30000)
-  it('a type change on a cell with its own Style pick moves the pick (it would win), and Undo puts the pick back', async () => {
+  it('a type change goes to the main chart; a Style a cell stored before is not drawn; Undo puts the main chart back', async () => {
     H.prefs = { multichart_state: JSON.stringify(GRID({ cells: [cell('c0', 'NVDA', { chartType: 'hollow' }), cell('c1', 'AMD'), cell('c2', 'TSLA'), cell('c3', null)] })) }
     const { say, undo } = mount()
     envelopes.push(plan('chart.setType', { type: 'bars' }, 0))
     await say('turn the top-left chart into plain bars for me please')
     await waitFor(() => expect(receipts()).toHaveLength(1))
-    expect(at('c0').chartType).toBe('bars')
-    await waitFor(() => expect(H.chartProps.c0.settingsOverride?.chartType).toBe('bars'))
+    expect(H.main?.chartType).toBe('bars')
+    await waitFor(() => { for (const id of ['c0', 'c1']) expect(drawn(id)?.chartType).toBe('bars') })
     await undo()
-    await waitFor(() => expect(at('c0').chartType).toBe('hollow'))
-    expect(at('c0').settings ?? null).toBe(null)
+    await waitFor(() => expect(H.main?.chartType).not.toBe('bars'))
   }, 30000)
   it('D/W/M extended hours reach the cell\'s own session view, which is what it draws with, and Undo clears it', async () => {
     H.session = 'post'
@@ -384,12 +401,14 @@ describe('Multi Chart: chart commands, on the cell\'s own writer, with Undo', ()
     await undo()
     await waitFor(() => expect(H.chartProps.c0.sessionView).toBe('regular'))
   }, 30000)
-  it('intraday extended hours are the cell\'s own shading key', async () => {
+  it('intraday extended hours are the main chart\'s shading key: every cell draws regular hours', async () => {
     H.prefs = { multichart_state: JSON.stringify(GRID({ cells: [cell('c0', 'NVDA', { tf: '5' }), cell('c1', 'AMD'), cell('c2', 'TSLA'), cell('c3', null)] })) }
     const { say } = mount()
     envelopes.push(plan('chart.setSession', { mode: 'regular' }, 0))
     await say('only regular hours on the top-left chart for me please')
-    await waitFor(() => expect(at('c0').settings?.extendedHoursShading).toBe(false))
+    await waitFor(() => expect(H.main?.extendedHoursShading).toBe(false))
+    expect(at('c0').settings).toBeUndefined()
+    await waitFor(() => expect(drawn('c1')?.extendedHoursShading).toBe(false))
   }, 30000)
   it('a date jump goes through the cell\'s own date navigator', async () => {
     const { say } = mount()
@@ -409,22 +428,22 @@ describe('Multi Chart: chart commands, on the cell\'s own writer, with Undo', ()
 })
 
 describe('Multi Chart: indicators', () => {
-  it('add lands on the named cell only, through the cell, saved, and Undo removes it', async () => {
+  it('add lands on the main chart (every cell shows it), saved with the board, and Undo removes it', async () => {
     const { say, undo } = mount()
     await say('add rsi to the top-right chart')
-    await waitFor(() => expect(instances('c1').some(i => /rsi/i.test(i.defId))).toBe(true))
-    expect(at('c0').settings).toBeUndefined()
+    await waitFor(() => expect(mainInstances().some(i => /rsi/i.test(i.defId))).toBe(true))
+    await waitFor(() => expect((drawn('c0')?.indicatorInstances || []).some(i => /rsi/i.test(i.defId) && !i.deleted)).toBe(true))
+    expect(at('c1').settings).toBeUndefined()
     expect(H.setPref.mock.calls.some(([k]) => k === 'chart_settings')).toBe(false)
-    await waitFor(() => expect(JSON.stringify(JSON.parse(H.prefs.multichart_state).cells[1].settings)).toMatch(/rsi/i))
+    expect(String(H.prefs.charts_workspace_layout)).toMatch(/rsi/i)
     await undo()
-    await waitFor(() => expect(instances('c1').some(i => /rsi/i.test(i.defId))).toBe(false))
-    expect(at('c1').settings ?? null).toBe(null)
+    await waitFor(() => expect(mainInstances().some(i => /rsi/i.test(i.defId))).toBe(false))
   }, 30000)
   it('an empty cell has no chart to add to', async () => {
     const { say } = mount()
     await say('add rsi to the bottom-right chart')
     await idle()
-    expect(at('c3').settings).toBeUndefined()
+    expect(H.main ?? null).toBe(null)
     expect(receipts()).toHaveLength(0)
   }, 30000)
   it('Create Indicator has no door on a cell (no toolbar is mounted there): the host says so', () => {
@@ -557,50 +576,15 @@ describe('Multi Chart: what does not carry over', () => {
   })
 })
 
-describe('Multi Chart: the Style picker', () => {
-  const picker = (id) => document.querySelector(`[data-grid-cell-id="${id}"] select[aria-label^="Chart style"]`)
-  const withPick = () => { H.prefs = { multichart_state: JSON.stringify(GRID({ cells: [cell('c0', 'NVDA', { chartType: 'hollow' }), cell('c1', 'AMD'), cell('c2', 'TSLA'), cell('c3', null)] })) } }
-  it('"Style" (inherit) clears a per-cell pick, and the cell draws the inherited type again', async () => {
-    withPick()
+describe('Multi Chart: no per-cell Style (owner 2026-12-05: every cell is the main chart)', () => {
+  it('a cell shows no Style picker, and a pick it stored before is not drawn', async () => {
+    H.prefs = { multichart_state: JSON.stringify(GRID({ cells: [cell('c0', 'NVDA', { chartType: 'hollow' }), cell('c1', 'AMD'), cell('c2', 'TSLA'), cell('c3', null)] })) }
     mount()
-    await waitFor(() => expect(H.chartProps.c0.settingsOverride?.chartType).toBe('hollow'))
-    fireEvent.change(picker('c0'), { target: { value: '' } })
-    await waitFor(() => expect(at('c0').chartType ?? null).toBe(null))
-    expect(picker('c0').value).toBe('')
-    expect(H.chartProps.c0.settingsOverride?.chartType).not.toBe('hollow')
+    await waitFor(() => expect(H.chartProps.c0).toBeTruthy())
+    expect(document.querySelector('[data-grid-cell-id="c0"] select')).toBeNull()
+    expect(drawn('c0')?.chartType ?? null).not.toBe('hollow')
+    expect(at('c0').chartType).toBe('hollow')   // kept in the member's grid state, not read
   })
-  it('a timeframe change keeps the pick: only a write that carries chartType moves it', async () => {
-    withPick()
-    mount()
-    fireEvent.change(picker('c0'), { target: { value: 'bars' } })
-    await waitFor(() => expect(at('c0').chartType).toBe('bars'))
-    act(() => H.chartProps.c0.onTfChange('W'))
-    await waitFor(() => expect(at('c0').tf).toBe('W'))
-    expect(at('c0').chartType).toBe('bars')
-  })
-  it('Undo of an Agent change still restores the pick', async () => {
-    withPick()
-    const { say, undo } = mount()
-    envelopes.push(plan('chart.setType', { type: 'bars' }, 0))
-    await say('turn the top-left chart into plain bars for me please')
-    await waitFor(() => expect(receipts()).toHaveLength(1))
-    await undo()
-    await waitFor(() => expect(at('c0').chartType).toBe('hollow'))
-    expect(picker('c0').value).toBe('hollow')
-  }, 30000)
-  it('the member clears the pick after an Agent change: Undo still puts the chart back as it was before that change', async () => {
-    withPick()
-    const { say, undo } = mount()
-    envelopes.push(plan('chart.setType', { type: 'bars' }, 0))
-    await say('turn the top-left chart into plain bars for me please')
-    await waitFor(() => expect(receipts()).toHaveLength(1))
-    fireEvent.change(picker('c0'), { target: { value: '' } })
-    await waitFor(() => expect(at('c0').chartType ?? null).toBe(null))
-    await undo()
-    await waitFor(() => expect(at('c0').chartType).toBe('hollow'))
-    expect(at('c0').settings ?? null).toBe(null)
-    expect(picker('c0').value).toBe('hollow')
-  }, 30000)
   it('an Undo that restores a pick on an unforked cell brings the pick back even with the pick now cleared', () => {
     const was = cellStored({ id: 'a', chartType: 'hollow' })
     const next = cellPatch({ id: 'a', sym: 'X', tf: 'D', chartType: null }, { settings: was })
@@ -764,6 +748,17 @@ describe('Multi Chart: the grid is its own board', () => {
     expect(grid.widgets).toBeUndefined()
     expect(grid.boardInSync).toBeUndefined()
     expect(scopeHostToGrid(null)).toBe(null)
+  })
+  // Owner 2026-12-05 (1a): a cell's SETTINGS are the main chart's, saved with the board. So the grid's save is confirmed
+  // only once the board's is too: a board the server refused is not reported as saved.
+  it('the grid save waits for the board save: a refused board is not saved, an accepted one is', async () => {
+    const gridOk = { charts: { grid: () => ({ persist: async () => ({ ok: true }) }) } }
+    expect(await scopeHostToGrid({ ...gridOk, persist: async () => ({ ok: false, reason: 'refused' }) }).persist()).toEqual({ ok: false, reason: 'refused' })
+    expect(await scopeHostToGrid({ ...gridOk, persist: async () => ({ ok: true }) }).persist()).toEqual({ ok: true })
+    expect(await scopeHostToGrid(gridOk).persist()).toEqual({ ok: true })
+    const board = vi.fn(async () => ({ ok: true }))
+    expect(await scopeHostToGrid({ charts: { grid: () => ({ persist: async () => ({ ok: false, reason: 'conflict' }) }) }, persist: board }).persist()).toEqual({ ok: false, reason: 'conflict' })
+    expect(board).not.toHaveBeenCalled()
   })
   it('a save the server refuses is not reported as saved', async () => {
     H.setPref = vi.fn(async () => false)

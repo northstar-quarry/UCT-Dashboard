@@ -417,11 +417,18 @@ export function createPersist({
     if (!before) return null
     if (before.restSeen) return 'answered'
     if (_empty(before) || before.source === 'device') return null
-    if (_stamped(before)) return 'stamped'
-    if (before.developing && !_devEq(before.developing, ownDev)) return 'forming'
-    if (!deviceCopyFresh(got.through, p.tf, now())) return 'not-fresh'
+    // ⭐ (2026-12-05) ...UNLESS THE SAVED ANSWER IS BEHIND THE DEVICE COPY. A returning member's browser holds a saved
+    // answer for every ticker they opened on an earlier day, and it took the key: the device's fresh copy was refused
+    // ('stamped'), the saved one did not paint (behind the session), and the switch waited for the server (measured on a
+    // returning profile: 6 of 20 late first visits, 73-369 ms). A saved answer whose newest row is OLDER than the device
+    // copy's is joined like any other local copy: only by a fresh device copy, only with no forming bar of its own, and
+    // the reducer joins them only where the rows they share prove one price basis. One that is as new stays its own.
+    const stamped = _stamped(before)
+    if (before.developing && !_devEq(before.developing, ownDev)) return stamped ? 'stamped' : 'forming'
+    if (!deviceCopyFresh(got.through, p.tf, now())) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
     const tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    if (stamped) return last > tail ? null : 'stamped'
     if (!(last >= tail)) return 'held-newer'
     return null
   }

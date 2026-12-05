@@ -111,52 +111,42 @@
   box-shadow: 0 0 0 1px rgba(220, 187, 94, 0.35);
 }
 
-/* Per-cell chart Style select — a compact grid extra in the top header row
-   (the primary chart puts chart type in the gear modal, but that's global; the
-   per-cell override needs its own control). Sits between the day gain and the
-   gear; the gear's margin-left:auto pushes itself to the far right. */
-.cellStyleSelect {
-  background: transparent;
-  color: var(--text-muted, #9aa4b2);
-  border: 1px solid var(--border, #2a3340);
-  border-radius: var(--radius-sm);
-  font-family: inherit;
-  font-size: 11px;
-  padding: 1px 4px;
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-.cellStyleSelect:hover { color: var(--text-bright, #e5e9f0); }
-.cellStyleSelect option { background: var(--bg-elevated, #12171f); }
-
-/* "Reset to my chart" — shown only on a cell that has forked its own settings
-   (policy A). Sits beside the per-cell Style picker it belongs with, same size
-   and ink, so a fork is never frozen for good and never hidden. */
-.cellResetBtn {
-  display: inline-flex;
+/* The member's header stats (owner 2026-12-05, 2a): the main chart's own fields, abbreviated, ALWAYS shown. ONE line
+   that clips at the cell's edge, never wraps: the tfBar's flex-wrap may drop it onto its own line in tight cells (4x4). */
+.gridMeta {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  background: transparent;
-  color: var(--text-muted, #9aa4b2);
-  border: 1px solid var(--border, #2a3340);
-  border-radius: var(--radius-sm);
-  font-family: inherit;
-  font-size: 11px;
-  padding: 1px 6px;
-  cursor: pointer;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
 }
-.cellResetBtn:hover { color: var(--ut-gold, #dcbb5e); border-color: var(--ut-gold, #dcbb5e); }
-
-/* Header collapse for narrow/dense cells (queried against the CELL width via
-   the container-type above). Only the session toggle + clock collapse — they're
-   the widest, least-essential controls. The Market Cap / Next Earnings / UCT
-   Rating meta ALWAYS shows (owner request): the tfBar's flex-wrap lets it drop
-   onto its own line in tight cells (e.g. 4x4) rather than overflow, so every
-   cell carries the full informational header the primary chart has. */
-@container (max-width: 700px) {
+/* The stats row drops WHOLE stats that do not fit (they wrap onto a clipped second line): a value is shown in full or
+   not at all, never cut mid-number (4x4 at 1600 px cut "MC $3.35T" to "$3.3"). */
+.gridMeta > div:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
+  max-height: 22px;
+  overflow: hidden;
+}
+.gridMeta > div:first-child > * { flex-shrink: 0; }
+/* A zero-width lead item, so even the FIRST stat can wrap away when it does not fit (16px = .chartMeta's gap). */
+.gridMeta > div:first-child::before { content: ''; width: 0; margin-right: -16px; }
+/* Header collapse for narrow/dense cells (queried against the CELL width via the container-type above). The member's
+   header stats keep their room: the clock goes first, then the session toggle (the widest, least-essential controls).
+   Measured 2026-12-05: a 2x2 cell at 1600 px (769 px wide) left the stats 69 px, cutting Market Cap and dropping NE. */
+.gridClock { display: contents; }
+@container (max-width: 1000px) {
+  .gridClock { display: none; }
+}
+@container (max-width: 900px) {
   .gridSession { display: none; }
+}
+/* Narrow cells (3x3, 4x4): tighter timeframe buttons, so the member's first stat keeps its room. */
+@container (max-width: 520px) {
+  .cellTf { padding: 2px 5px; letter-spacing: 0.2px; }
 }
 
 .cellError {
@@ -213,66 +203,6 @@
   font-size: 12px;
 }
 
-/* Compact layout-preset picker: the 7 presets as a 4-col icon grid instead of
-   7 full-width stacked rows — the biggest declutter of the Multi Charts menu. */
-.presetGrid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 4px 10px 6px;
-}
-.presetBtn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 2px;
-  background: transparent;
-  border: 1px solid var(--border, #2a3340);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted, #9aa4b2);
-  cursor: pointer;
-  font-family: inherit;
-  transition: color 120ms, border-color 120ms;
-}
-.presetBtn:hover { color: var(--text-bright, #e5e9f0); border-color: var(--ut-gold, #dcbb5e); }
-.presetBtnActive { color: var(--ut-gold, #dcbb5e); border-color: var(--ut-gold, #dcbb5e); }
-.presetLabel { font-size: 9px; line-height: 1; white-space: nowrap; }
-
-/* Custom N×M form row inside the Multi Charts dropdown. */
-.nxmForm {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-}
-.nxmInput {
-  width: 44px;
-  background: var(--bg-surface, #0d1117);
-  border: 1px solid var(--border, #2a3340);
-  border-radius: var(--radius-sm);
-  color: var(--text-bright, #e5e9f0);
-  font-family: inherit;
-  font-size: 12px;
-  padding: 3px 6px;
-  text-align: center;
-}
-.nxmX { color: var(--text-muted, #6b7280); font-size: 11px; }
-
-/* Mini grid-shape icon for the compact preset buttons. */
-.layoutIcon {
-  display: inline-grid;
-  gap: 1.5px;
-  flex: 0 0 auto;
-}
-.layoutIconCell {
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  opacity: 0.55;
-  border-radius: 1px;
-}
-
 /* Scanner badge on each group cell: tier chip + live today %. */
 .cellBadge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex: 0 0 auto; }
 .cellBadgeTier {
@@ -281,11 +211,48 @@
   color: var(--text-muted, #9aa4b2); border: 1px solid var(--border, #2a3340);
 }
 
-/* Groups picker (inside the Multi Charts menu). */
-.groupPicker { display: flex; flex-direction: column; max-width: 260px; }
-.groupList { max-height: 320px; overflow-y: auto; }
-.groupCount { font-size: 11px; color: var(--text-muted, #6b7280); flex: 0 0 auto; }
-.groupEmpty { padding: 8px 10px; color: var(--text-muted, #6b7280); font-size: 12px; }
+/* ── Grid-size popover — UCT Signature floating panel (owner 12-04, option 1) ──
+   #111214 panel, #383b41 hairline, 12px radius; a hover-to-size 4×4 matrix (neutral grey, no gold);
+   a settings card holding the Groups mode switch. */
+.mcMenu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 120; width: 290px; padding: 12px;
+  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;
+  background: #111214; border: 1px solid #383b41; border-radius: 12px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  font-family: var(--font-sans); color: #ededed; color-scheme: dark;
+  animation: mcPop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes mcPop { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
+@media (prefers-reduced-motion: reduce) { .mcMenu { animation: none; } }
+.mcMenu:focus { outline: none; }
+
+.mcHead { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
+.mcTitle { font: 700 15px var(--font-sans); color: #f8f7f3; letter-spacing: -0.01em; }
+.mcSize { font: 500 12.5px var(--font-sans); color: #93939a; font-variant-numeric: tabular-nums; }
+.mcMatrix {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px;
+  border-radius: 9px; background: #0b0c0e; border: 1px solid #1f2024;
+}
+.mcCell {
+  aspect-ratio: 16 / 10; padding: 0; border: 0; border-radius: 3.5px; background: #18191c; cursor: pointer;
+  transition: background 0.09s, box-shadow 0.09s;
+}
+.mcCellOn { background: #2c2e33; box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.14); }
+.mcCellHov { background: #3a3c42; box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.32); }
+.mcCell:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.mcCard { display: flex; flex-direction: column; border-radius: 9px; background: #1a1b1f; overflow: hidden; }
+.mcTog {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 12px;
+  border: 0; background: none; color: #ededed; font: 500 13px var(--font-sans); text-align: left; cursor: pointer;
+}
+.mcTog:hover { background: #1f2024; }
+.mcTogTxt { display: flex; flex-direction: column; gap: 2px; }
+.mcHint { font: 500 11px/1.35 var(--font-sans); color: #93939a; }
+.mcSwitch { position: relative; flex: 0 0 auto; width: 28px; height: 16px; padding: 0; border: 0; border-radius: 8px; background: rgba(248, 247, 243, 0.14); cursor: pointer; transition: background 0.15s; }
+.mcSwitch:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 2px; }
+.mcKnob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #a9a59b; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.15s; }
+.mcSwitchOn { background: #d6d3cb; }
+.mcSwitchOn .mcKnob { transform: translateX(12px); background: #111214; }
 
 /* Undo toast (peer-fill). */
 .undoToast {
@@ -310,3 +277,9 @@
     min-height: 260px;
   }
 }
+
+/* Groups picker (GroupPicker.jsx — off the grid-size popover since 12-04; kept for its next home). */
+.groupPicker { display: flex; flex-direction: column; max-width: 260px; }
+.groupList { max-height: 320px; overflow-y: auto; }
+.groupCount { font-size: 11px; color: var(--text-muted, #6b7280); flex: 0 0 auto; }
+.groupEmpty { padding: 8px 10px; color: var(--text-muted, #6b7280); font-size: 12px; }

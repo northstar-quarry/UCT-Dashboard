@@ -88,6 +88,32 @@ describe('historyFeed', () => {
     expect((await feed.olderBars(keyOf({ sym: 'NOPE', tf: '5' }), first + 1e7)).exhausted).toBe(true)
   })
 
+  // (2026-12-04) a chart leaving a symbol aborts its own read; the index request is shared by every reader of the symbol
+  it('a read given up while the index is in flight asks no piece, and does not fail another reader of the symbol', async () => {
+    const e = edge()
+    let letIndex = null
+    const held = new Promise((resolve) => { letIndex = resolve })
+    // the index request stays in flight until released, and fails if ITS signal aborts (as the browser's does)
+    const fetch = async (url, opts) => {
+      if (!url.includes('.ubh')) {
+        await held
+        if (opts?.signal?.aborted) { const err = new Error('aborted'); err.name = 'AbortError'; throw err }
+      }
+      return e.fetch(url, opts)
+    }
+    const feed = createHistoryFeed({ source: createHistorySource({ fetch }) })
+    const key = keyOf({ sym: SYM, tf: '5' })
+    const q4first = INDEX.series['5']['2026Q4'].first
+    const ctl = new AbortController()
+    const left = feed.olderBars(key, q4first, { bars: 10, signal: ctl.signal }).then(() => 'answered', (err) => err?.name)
+    const stays = feed.olderBars(key, q4first, { bars: 10 })
+    ctl.abort()
+    letIndex()
+    expect(await left, 'a read its chart had left was answered').toBe('AbortError')
+    expect((await stays).bars.length, 'the abort of one reader failed another reader of the symbol').toBe(11)
+    expect(e.pieceAsks(), 'CONTROL: only the staying reader asked pieces').toEqual(['2026Q3.ubh', '2026Q4.ubh'])
+  })
+
   // ⭐ (2026-11-28) `complete`: these rows are ALL the lake holds before the time (the index read, every older piece taken)
   it('says complete only when it took every older piece of a series the index holds', async () => {
     const key = keyOf({ sym: SYM, tf: '5' })

@@ -49,6 +49,7 @@ const BUILD_RE = /^\d{8}T\d{4}Z$/;
 export const TEE_MAX_BYTES = 16 * 1024 * 1024;
 // (2026-12-02) W and M: the served weekly / monthly rows as their own packs (api/services/ffseed.py `WM_TFS`)
 const TFS = new Set(["1", "5", "15", "30", "60", "D", "W", "M"]);
+const EXT_TFS = new Set(["1", "5", "15", "30", "60", "D"]);
 
 /** What a seed path names, or null when it is not exactly one of the two forms. */
 export function parseSeedPath(pathname) {
@@ -64,6 +65,13 @@ export function parseSeedPath(pathname) {
     const tf = parts[2].slice(0, delta ? -10 : -4);
     if (!TFS.has(tf)) return null;
     return { kind: "pack", key: `${parts[1]}/${tf}${delta ? ".delta" : ""}.ffs`, build: parts[1], tf, ...(delta ? { delta: true } : {}) };
+  }
+  // (2026-12-05) an EXT pack, whole: /api/seed/v1/<build>/ext/<tf>.ffs (api/services/ffseed.py `ext_entry`). The device
+  // store downloads it beside the main pack so every published symbol is on the device. No delta form; W and M have none.
+  if (parts.length === 4 && BUILD_RE.test(parts[1]) && parts[2] === "ext" && parts[3].endsWith(".ffs") && !parts[3].endsWith(".delta.ffs")) {
+    const tf = parts[3].slice(0, -4);
+    if (!EXT_TFS.has(tf)) return null;
+    return { kind: "pack", key: `${parts[1]}/ext/${tf}.ffs`, build: parts[1], tf, ext: true };
   }
   return null;
 }

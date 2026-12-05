@@ -1,0 +1,1 @@
+InstrumentSans-*.ttf / InstrumentSansTab-*.ttf: static wght 400/500/600/700 instances of app/public/fonts/instrument-sans-v4-latin{,-ext,-tab}.woff2, made by `python tools/build_instrument_sans_ttf.py` (fontTools + brotli); licence: InstrumentSans-OFL.txt (SIL OFL 1.1).

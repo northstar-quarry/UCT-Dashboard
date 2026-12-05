@@ -625,6 +625,9 @@ export function registerTerminalWave12Capabilities() {
   if (!unregister.ftd && kindServed(KINDS.ftd)) {
     unregister.ftd = registerCapability({
       name: 'stock.failsToDeliver',       // a LITERAL: the server's local-only mirror rail reads it
+      // ⭐ its name words ("fails", "deliver") are ordinary English: SCOPED to the phrase "fails to deliver" (nl/lexicon.js), so
+      // "which conditions does it pass or fail" is never read as this capability's language (2026-12-04, #3829)
+      lexiconScope: 'name',
       surfaces: ['*'], target: 'market', query: true,
       localOnly: true,                   // ⛔ the SEC's NSCC-derived files, which no register row names a model lane for
       summary: 'ONE STOCK\'s FAILS to DELIVER as UCT HOLDS them from the SEC\'s FILES: the NEWEST SETTLEMENT DAYS\' BALANCE of SHARES that FAILED with its VALUE, the CHANGE from the DAY BEFORE, the PEAK, the WINDOW the FILES COVER and their LAG. '

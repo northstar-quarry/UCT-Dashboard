@@ -79,6 +79,9 @@ _BOOT_QUIET_S = {
     "breadth_self_heal": 240,
     "theme_index_prewarm": 150,
     "screener_deal_gate_warm": 120,
+    # the top-150 crypto pairs kept warm on disk (api/services/crypto_preload.py; one FMP read per
+    # 1.2 s at most, so it waits out the reconnect burst)
+    "crypto_preload": 300,
 }
 
 
@@ -6001,6 +6004,18 @@ async def lifespan(app: FastAPI):
             _dg.start()
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to schedule the deal gate warm")
+
+    # ⭐ (2026-12-05) the top-150 crypto pairs' charts kept warm on disk (leader only: this is past
+    # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
+    try:
+        from api.services import crypto_preload as _crypto_preload
+        _cp = threading.Timer(_BOOT_QUIET_S["crypto_preload"], _crypto_preload.start)
+        _cp.daemon = True
+        _cp.name = "crypto-preload-delay"
+        if not _light_skip("crypto-preload"):
+            _cp.start()
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] failed to schedule the crypto preload")
 
     try:
         readiness.register("rs_rankings")

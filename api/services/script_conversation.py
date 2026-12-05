@@ -70,8 +70,12 @@ REASONS = {
 #: the formula turn first, and a script only if that declines (`_with_script_lane`, as every request not named here).
 #: Found live: "a trend table for the 1 hour, 4 hour, daily and weekly 20 EMA" went straight to a Pine script, whose
 #: intraday `request.security` the chart refused, while the same four reads as formula outputs built and drew.
+#: ⭐⭐ (2026-12-04, capability matrix dev slice 1 A1546, local rig) THE VERB "DRAW" LEFT THIS LIST: "can you draw
+#: nominal broad US dollar index" is a plot, the way "plot" or "chart" is, and it went JavaScript -> Pine -> JavaScript
+#: with the formula lane never asked, Pine saying a formula could do it. A drawing OBJECT is still named here (trend
+#: line, box, rectangle, zone, fib, zig zag), and so is the noun "drawings".
 _SCRIPT_WORDS = re.compile(
-    r"\b(?:labels?|text|trend ?lines?|draw(?:s|n|ing)?|box(?:es)?|rectangles?|zones?|"
+    r"\b(?:labels?|text|trend ?lines?|drawings|box(?:es)?|rectangles?|zones?|"
     r"fib(?:s|onacci)?|zig ?zags?|pivot points?|pine|scripts?)\b", re.I)
 
 #: ⭐ 2026-11-25 -- WHAT A FORMULA CAN DRAW, BUT NOT THE WAY THE MEMBER ASKED. Measured by the Deepvue parity probe
@@ -101,11 +105,26 @@ TOOL = {
         "additionalProperties": False,
         "required": ["disposition", "reply", "not_built"],
         "properties": {
-            "disposition": {"type": "string", "enum": ["script", "unsupported"]},
+            # ⭐⭐ (2026-12-04, frontier F077) `answer`: the member asked ABOUT the script and asked for no change; the door
+            # keeps the script exactly as it was, whatever else the answer holds
+            "disposition": {"type": "string", "enum": ["script", "answer", "unsupported"],
+                            "description": ("script: the whole script that does what was asked. answer: the member "
+                                            "asked ABOUT the script (what a line does, whether it repaints, whether a "
+                                            "setting can be changed later) and asked for NO change: answer in `reply` "
+                                            "and send no script; the script stays exactly as it is, and a change the "
+                                            "member did not ask for is offered, never made. unsupported: it cannot be "
+                                            "built here.")},
             "name": {"type": "string", "maxLength": pine_authoring.NAME_MAX_CHARS,
                      "description": "A short name for the indicator, in the member's words."},
             "pine": {"type": "string", "maxLength": pine_authoring.SCRIPT_MAX_CHARS,
                      "description": "The complete script. Required when disposition is script."},
+            # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
+            "estimates": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
+                          "description": ("EVERY number this build estimates, models or stands in for instead of "
+                                          "reading it (an option Greek from a pricing model, a volatility assumed by "
+                                          "the script, a proxy for data UCT does not serve), each in a few plain "
+                                          "words: what it is and what it stands in for. An empty list when every "
+                                          "number is read as it is. UCT adds these to the reply itself.")},
             "not_built": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": ("EVERY part of the member's request this script does NOT do (a message or "
                                           "delivery it cannot send, data it cannot read, a capability this engine "
@@ -188,11 +207,15 @@ def said_with_line(said: Any, line: str) -> str:
 #: enough (two runs built only the drawable part and said nothing). The tool's `not_built` list is the model's own
 #: account of what it did not do; the door writes it into the reply, so the member never mistakes a part for the whole.
 NOT_BUILT_LINE = "This does not: {what}."
+#: ⭐⭐ (2026-12-04, frontier F040) A BUILD SAYS WHAT IT ESTIMATES, in UCT's words, whatever the reply (or none) said: an
+#: estimated-Greeks build was offered under a canned line with no word that its numbers were a model's
+ESTIMATES_LINE = "Estimates, not read values: {what}."
 
 
-def not_built_of(answer: Any) -> List[str]:
-    """The tool answer's `not_built` parts, cleaned: strings only, at most four, each one line, no trailing stop."""
-    items = answer.get("not_built") if isinstance(answer, dict) else None
+def not_built_of(answer: Any, key: str = "not_built") -> List[str]:
+    """The tool answer's `not_built` (or ``key``) parts, cleaned: strings only, at most four, each one line, no
+    trailing stop."""
+    items = answer.get(key) if isinstance(answer, dict) else None
     if not isinstance(items, list):
         return []
     out = []
@@ -204,10 +227,30 @@ def not_built_of(answer: Any) -> List[str]:
     return out
 
 
+#: (2026-12-04, frontier F025) the sentence an answer cut at the output limit is sent back with, in every script lane
+CUT_LINE = ("the answer stopped at the output limit ({tokens} tokens written) before it was complete. Return the WHOLE "
+            "{what} again, shorter: no repeated blocks spelled out by hand, no comments beyond a line")
+
+
+def cut_problem(msg: Any, what: str = "script") -> Optional[str]:
+    """`CUT_LINE` when the model stopped writing at the output limit (``stop_reason`` max_tokens), else None."""
+    if getattr(msg, "stop_reason", None) != "max_tokens":
+        return None
+    tokens = getattr(getattr(msg, "usage", None), "output_tokens", None)
+    return CUT_LINE.format(tokens=f"{int(tokens):,}" if isinstance(tokens, (int, float)) else "all", what=what)
+
+
 def with_not_built(said: Any, answer: Any) -> str:
     """The reply with UCT's line naming what the script does not do, when the tool named anything."""
     parts = not_built_of(answer)
-    return said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts))) if parts else str(said or "")
+    said = said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts))) if parts else str(said or "")
+    return with_estimates(said, answer)
+
+
+def with_estimates(said: Any, answer: Any) -> str:
+    """The reply with UCT's line naming what the build estimates, when the tool named anything (F040)."""
+    parts = not_built_of(answer, "estimates")
+    return said_with_line(said, ESTIMATES_LINE.format(what="; ".join(parts))) if parts else str(said or "")
 
 
 _PINE_TITLE = re.compile(r"""(?m)^\s*(?:indicator|study|strategy)\s*\(\s*(?:title\s*=\s*)?["']([^"'\n]{1,80})["']""")
@@ -303,6 +346,33 @@ def system_blocks() -> List[Dict[str, Any]]:
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
+#: (2026-12-05, capability 14) a request about the stock's SECTOR is told which SPDR ETF that is, from UCT's industry map
+_SECTOR_WORDS = re.compile(r"\bsector", re.I)
+
+
+def sector_fact(message: Any, chart: Any) -> str:
+    """" UCT's industry map files <SYM> under <sector>; its SPDR sector ETF is <ETF> ..." when the request names a sector
+    and the chart's symbol maps to one; the reason when it does not; "" for any other request."""
+    if not isinstance(message, str) or not _SECTOR_WORDS.search(message):
+        return ""
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
+    if not isinstance(sym, str) or not sym.strip():
+        return ""
+    from api.services import rs_benchmarks
+    try:
+        got = rs_benchmarks.sector_etf_of(sym)
+    except Exception:                                   # noqa: BLE001 -- a fact, never a failure of the turn
+        logger.exception("[converse:script] sector map read failed for %s", sym)
+        return ""
+    sym_u = sym.strip().upper()
+    if got.get("etf"):
+        return (f" UCT's industry map files {sym_u} under {got['sector']}; its SPDR sector ETF is {got['etf']}. For "
+                f"\"its sector\" read \"{got['etf']}\" (request.security) and say in reply that the script is written "
+                f"for {sym_u}'s sector, so on another stock the member changes that symbol setting.")
+    return (f" UCT's industry map gives no sector ETF for {sym_u} ({got.get('fallback')}): compare with SPY instead and "
+            "say so in reply.")
+
+
 def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Optional[str] = None) -> str:
     # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for: this lane read "the chart shows SPY" with no rule at all
     from api.services import definition_conversation as dconv
@@ -321,7 +391,9 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     # on some charts only), the facts the formula turn is given
     from api.services import data_catalogue
     facts = data_catalogue.script_lane_facts(message)
+    facts += dconv.unserved_named_script_facts(message)      # (2026-12-05) a named series not served now
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
+    facts += sector_fact(message, chart)                             # (2026-12-05) the chart symbol's sector ETF
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
             "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
 
@@ -495,7 +567,7 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              built_in: Optional[str] = None) -> List[dict]:
+              built_in: Optional[str] = None, convert: Optional[str] = None) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
     if refused:
@@ -506,7 +578,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
                  "input": {"disposition": "script", "pine": refused["pine"], "reply": ""}}]},
             {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": REFUSED_TOOL_USE_ID, "is_error": True,
-                 "content": (f"[engine:refused] UCT's engine checked this script and does not run it as written: {words} "
+                 "content": strategy_authoring.conversion_note(convert) if convert else (f"[engine:refused] UCT's engine checked this script and does not run it as written: {words} "
                              "Fix exactly what the engine names and return the WHOLE corrected script. If the engine "
                              "cannot do what was asked, say so (disposition unsupported)."
                              + _recipe_line(message, refused))}]},
@@ -560,10 +632,15 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     # ⭐ 2026-11-26 -- THE BROKER REFUSED A WRITTEN STRATEGY (the browser's gate, `strategyGate.js`): answered BY NAME,
     # with no repair round and no call. A rule UCT has not confirmed is what the request needs, not a slip to fix.
     walled = strategy_authoring.strategy_wall(refused.get("errors")) if refused else None
-    if walled is not None:
+    convert = strategy_authoring.convertible(walled)
+    if walled is not None and convert is None:
         return _refused(STRATEGY_WALL_GATE, wall_reason(walled, refused.get("errors")))
+    if convert:
+        # ⭐ (2026-12-05) an unpinned rule: the strategy is CONVERTED to the self-simulating indicator, never refused
+        strategy = False
+        trace["script"]["converted"] = convert
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in)
+    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert)
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
@@ -584,6 +661,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         name = answer.get("name")
         name = re.sub(r"\s+", " ", name).strip()[:pine_authoring.NAME_MAX_CHARS] if isinstance(name, str) else ""
         said = reply or "Here is a script for that. The chart's own check decides whether it runs."
+        if convert:
+            said = f"{strategy_authoring.converted_line(convert)} {said}"
         # ⭐ THE DISCLOSURE (ruling 2026-11-19): a script with no value-checked recipe behind it says
         # so, in UCT's own words, whatever the assistant wrote. Decided by counting
         # (`pine_authoring.backed_by`), on THIS script: a repair is judged again.
@@ -634,6 +713,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if bench and bench not in said:
             said = f"{said} {bench}".strip()
         said = with_kept_line(said, prior, pine)
+        # (F025) a namespaced call the built-in list does not hold is said, never refused
+        unconfirmed = pine_authoring.unconfirmed_calls(pine)
+        if unconfirmed:
+            trace["script"]["unconfirmed"] = len(unconfirmed)
+            said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
+                names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
                 "script": script_out,
                 "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
@@ -688,15 +773,29 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return {"ok": True, "use_built_in": built_in, "disposition": "answer", "turn": "noop", "reply": reply,
                     **extra()}
         declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
+        # ⭐⭐ (2026-12-04, frontier F077) A QUESTION ABOUT THE SCRIPT CHANGES NOTHING: an `answer` keeps the script as it
+        # was (deterministically: whatever script the answer carries is dropped)
+        answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
         pine = answer.get("pine") if isinstance(answer, dict) and answer.get("disposition") == "script" else None
-        problem = None if declined else pine_authoring.script_problem(pine, strategy=strategy)
+        # ⭐⭐ (2026-12-04, frontier F025) and the assistant's script is read as a PROGRAM: one that would not compile or
+        # draws nothing is repaired, and refused by name when every attempt fails (`SHAPE_GATE`), never offered
+        problem = None if declined or answered else (pine_authoring.script_problem(pine, strategy=strategy)
+                                                     or pine_authoring.compile_problem(pine))
+        # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
+        cut = cut_problem(msg)
+        if cut is not None:
+            declined = answered = False
+            problem = cut
         # ⭐⭐ (review of #3762, H2) FAIL-SOFT: the edit sent back for keeping too little was a VALID changed script. A
         # repair that declines, breaks, or comes back as the member's script unchanged never loses it: it is shipped,
         # with UCT's honest count of what it kept
-        if fallback is not None and (declined or problem is not None
+        if fallback is not None and (declined or answered or problem is not None
                                      or (prior and unchanged(prior.get("source"), pine))):
             trace["script"]["rewrite_fallback"] = True
             return ship(*fallback)
+        if answered:
+            trace["script"]["answered"] = True
+            return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
         if declined:
             trace["script"]["declined"] = True
             return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())

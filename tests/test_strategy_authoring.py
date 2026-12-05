@@ -64,3 +64,19 @@ def test_the_member_is_told_the_rule_in_the_engines_words():
     said = sa.unpinned_reply(rid)
     assert rid in said and sa.broker_rules()[rid] in said
     assert "strategy tester" not in said and "can't backtest" not in said
+
+
+# 2026-12-05: an unconfirmed broker rule is SIMULATED in an indicator, not declined
+def test_a_strategy_needing_an_unconfirmed_rule_is_simulated_not_declined():
+    brief = sa.strategy_brief()
+    after = brief.split("NOT yet confirmed", 1)[1]
+    assert sa.SIMULATION_FALLBACK in after
+    assert "answer `unsupported`" not in brief
+    for must in ("`simulated-backtest`", "indicator(...)", "stop is taken first", "no commissions or slippage"):
+        assert must in sa.SIMULATION_FALLBACK, must
+
+
+def test_the_member_told_of_an_unconfirmed_rule_is_offered_the_simulation():
+    rid = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
+    said = sa.unpinned_reply(rid)
+    assert rid in said and "simulated backtest" in said and "stats table" in said

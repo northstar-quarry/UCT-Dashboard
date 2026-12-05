@@ -1,0 +1,222 @@
+"""Chart IQ v5 engine on synthetic charts (no bars.db): each layer's rule on a shape whose answer is known, both sides of
+the rule where it has a threshold, and a no-lookahead property (what was knowable at bar m does not change when later
+bars arrive)."""
+import datetime as dt
+
+from api.services.chart_iq.v5 import cycle, gaps, levels, read, series, structure, swings
+from api.services.chart_iq.v5.eval import labels
+
+
+def path(*legs, start=50.0, vol=1_000_000, band=0.006):
+    """legs: (sessions, target_close). Linear closes, open = prior close, high/low = close +/- band (and the open)."""
+    closes = [start]
+    for n, tgt in legs:
+        c0 = closes[-1]
+        closes += [c0 + (tgt - c0) * (i + 1) / n for i in range(n)]
+    d0 = dt.date(2022, 1, 3)
+    bars, day = [], d0
+    for k, c in enumerate(closes):
+        while day.weekday() >= 5:
+            day += dt.timedelta(days=1)
+        o = closes[k - 1] if k else c
+        bars.append({"t": day.isoformat(), "o": o, "h": max(o, c) * (1 + band), "l": min(o, c) * (1 - band), "c": c, "v": vol})
+        day += dt.timedelta(days=1)
+    return bars
+
+
+def S_of(bars):
+    return series.build(series.clean(bars))
+
+
+# ---------- swings ----------
+def test_zigzag_finds_the_v_bottom_and_confirms_it_later():
+    S = S_of(path((80, 50), (40, 30), (40, 45)))
+    lows = [p for p in swings.zigzag(S, 3.0) if p.kind == "L"]
+    k_bottom = min(range(S.n), key=lambda j: S.l[j])
+    assert any(p.k == k_bottom for p in lows)
+    assert all(p.confirmed > p.k for p in lows)
+
+
+def test_no_lookahead_in_swings_gaps_and_cycle():
+    bars = path((60, 80), (30, 70), (20, 85), (15, 78), (25, 95), (20, 82), (30, 100))
+    bars[150]["o"] = bars[149]["c"] * 1.06                     # a gap up mid-chart
+    bars[150]["l"] = bars[149]["c"] * 1.03
+    bars[150]["h"] = max(bars[150]["h"], bars[150]["o"] * 1.01)
+    full = S_of(bars)
+    for m in (120, 160, 190):
+        part = S_of(bars[:m])
+        pf = [p for p in swings.zigzag(full, 1.5) if p.confirmed < m]
+        pp = swings.zigzag(part, 1.5)
+        assert pf == pp, m
+        assert [(e.k, e.state) for e in cycle.events(part)] == [(e.k, e.state) for e in cycle.events(full) if e.k < m]
+        gf = [(g.k, g.up, round(g.orig_bot, 6)) for g in gaps.find(full) if g.k < m]
+        assert gf == [(g.k, g.up, round(g.orig_bot, 6)) for g in gaps.find(part)]
+
+
+# ---------- gaps ----------
+def _gap_chart(up=True):
+    bars = path((60, 60), (10, 60))
+    k = len(bars) - 1
+    pc = bars[k]["c"]
+    o = pc * (1.08 if up else 0.92)
+    bars.append({"t": "2022-12-01", "o": o, "h": o * 1.01, "l": o * 0.995, "c": o * 1.005, "v": 3_000_000})
+    if not up:
+        bars[-1].update(h=o * 1.005, l=o * 0.99, c=o * 0.995)
+    return bars, pc
+
+
+def test_gap_up_zone_is_prior_close_to_gap_day_low_and_shrinks_then_fills():
+    bars, pc = _gap_chart(True)
+    g = [x for x in gaps.find(S_of(bars)) if x.up][-1]
+    assert abs(g.bot - pc) < 1e-9 and abs(g.top - bars[-1]["l"]) < 1e-9 and g.state == "untested"
+    mid = (g.bot + g.top) / 2
+    bars.append({"t": "2022-12-02", "o": g.top * 1.01, "h": g.top * 1.02, "l": mid, "c": g.top * 1.01, "v": 1e6})
+    g = [x for x in gaps.find(S_of(bars)) if x.up][-1]
+    assert g.state == "tested" and abs(g.top - mid) < 1e-9 and g.open
+    bars.append({"t": "2022-12-05", "o": mid, "h": mid, "l": pc * 0.97, "c": pc * 0.98, "v": 1e6})   # closes through
+    g = [x for x in gaps.find(S_of(bars)) if x.up][-1]
+    assert g.state == "filled" and not g.open
+
+
+def test_a_wick_through_the_far_edge_without_a_close_does_not_fill():
+    bars, pc = _gap_chart(True)
+    top = bars[-1]["l"]
+    bars.append({"t": "2022-12-02", "o": top, "h": top, "l": pc * 0.98, "c": pc * 1.001, "v": 1e6})
+    g = [x for x in gaps.find(S_of(bars)) if x.up][-1]
+    assert g.state != "filled" or g.top - g.bot <= 1e-9 * g.orig_top
+
+
+def test_gap_down_is_mirrored_and_is_resistance_above_price():
+    bars, pc = _gap_chart(False)
+    g = [x for x in gaps.find(S_of(bars)) if not x.up][-1]
+    assert abs(g.top - pc) < 1e-9 and abs(g.bot - bars[-1]["h"]) < 1e-9
+    assert gaps.role(g, bars[-1]["c"]) == "resistance"
+
+
+def test_power_gap_class_needs_size_and_volume():
+    bars, _ = _gap_chart(True)
+    assert [x for x in gaps.find(S_of(bars)) if x.up][-1].cls == "power"      # 8% on 3x
+    bars[-1]["v"] = 1_200_000
+    assert [x for x in gaps.find(S_of(bars)) if x.up][-1].cls != "power"
+
+
+# ---------- structure ----------
+def _types(bars):
+    S = S_of(bars)
+    return S, structure.find(S)
+
+
+def test_flat_base_after_an_advance():
+    S, bs = _types(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78)))
+    cur = [b for b in bs if b.kend == S.n - 1]
+    assert cur and cur[-1].type == "Flat base" and cur[-1].status == "forming"
+    assert cur[-1].depth <= 0.15 and abs(cur[-1].pivot - max(S.h[cur[-1].k0:])) < 1e-6
+
+
+def test_no_base_without_a_prior_advance_unless_it_is_a_tight_range():
+    S, bs = _types(path((60, 50.5), (6, 44), (6, 50), (6, 43), (6, 50), (6, 44), (6, 49)))   # flat, then a 14% range
+    assert not any(b.type == "Flat base" for b in bs)
+
+
+def test_cup_with_handle_pivot_is_the_handle_high():
+    S, bs = _types(path((60, 100), (30, 75), (30, 98), (5, 93), (5, 96)))
+    b = [b for b in bs if b.kend == S.n - 1][-1]
+    assert b.type == "Cup with handle", [x.type for x in bs]
+    assert b.pivot < b.left_high and b.handle is not None
+
+
+def test_a_breakout_on_volume_is_actionable():
+    base = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    pivot = max(b["h"] for b in base[61:])
+    up = base + path((1, pivot * 1.02), start=base[-1]["c"])[1:]
+    for b in up[-1:]:
+        b["t"] = "2023-01-02"
+        b["v"] = 3_000_000
+    S, bs = _types(up)
+    b = [x for x in bs if x.breakout_k is not None][-1]
+    assert b.status == "actionable" and b.breakout_vol >= 1.4
+
+
+def _broke_out_then(drop):
+    """A 14%-deep flat base (low far under pivot - 8%), a breakout, then a slide to pivot x (1 - drop)."""
+    base = path((60, 80), (6, 69), (6, 79), (6, 69), (6, 79), (6, 70), (6, 78))
+    piv = [x for x in _types(base)[1] if x.kend == len(base) - 1][-1].pivot     # the engine's own pivot
+    more = path((1, piv * 1.02), (6, piv * (1 - drop)), start=base[-1]["c"])[1:]
+    d = dt.date(2023, 1, 2)
+    for b in more:
+        b["t"] = d.isoformat()
+        d += dt.timedelta(days=1 if d.weekday() < 4 else 3)
+    S, bs = _types(base + more)
+    bo = [x for x in bs if x.breakout_k is not None]
+    assert bo and abs(bo[-1].pivot - piv) < 1e-9
+    assert bo[-1].low < piv * 0.88                     # the base low is under even a 12% cut: only the cut decides it
+    return bo[-1]
+
+
+def test_a_breakout_that_falls_8_percent_under_its_pivot_failed():
+    assert _broke_out_then(0.10).status == "failed"
+
+
+def test_a_breakout_that_pulls_back_5_percent_is_a_retest_not_a_failure():
+    assert _broke_out_then(0.05).status == "retest"
+
+
+# ---------- cycle ----------
+def test_wedge_drop_after_an_uptrend_and_downtrend_state():
+    S = S_of(path((120, 100), (25, 70)))
+    ev = cycle.events(S)
+    assert any(e.state == "Wedge drop" for e in ev)
+    assert cycle.current(S, ev)[0] in ("Downtrend (no long)", "Reversal extension")
+
+
+def test_exhaustion_extension_needs_the_stretch():
+    calm = S_of(path((150, 100)))
+    assert not any(e.state == "Exhaustion extension" for e in cycle.events(calm))
+    hot = S_of(path((140, 100), (8, 135)))
+    assert any(e.state == "Exhaustion extension" for e in cycle.events(hot))
+
+
+# ---------- levels ----------
+def test_support_is_under_price_and_resistance_over_it():
+    S = S_of(path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74)))
+    piv = swings.all_scales(S)
+    lv = levels.find(S, piv, structure.find(S, piv), gaps.find(S))
+    assert lv
+    for x in lv:
+        assert (x.hi < S.c[-1]) if x.role == "support" else (x.lo > S.c[-1])
+    assert sum(1 for x in lv if x.role == "support") <= levels.MAX_PER_SIDE
+
+
+def test_select_puts_each_candidate_on_its_own_side_once():
+    S = S_of(path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74)))
+    px, a = S.c[-1], S.atr[-1]
+    mk = lambda p, sc: levels.Level(p, "level", p, p, "swing", score=sc)
+    cands = [mk(px + 3 * a, 9.0), mk(px + 6 * a, 8.0), mk(px - 3 * a, 2.0), mk(px - 6 * a, 1.0)]   # strongest are ABOVE
+    out = levels.select(S, cands)
+    assert len(out) == len({id(x) for x in out}) == 4
+    assert sorted(x.price for x in out if x.role == "support") == [px - 6 * a, px - 3 * a]
+    assert sorted(x.price for x in out if x.role == "resistance") == [px + 3 * a, px + 6 * a]
+
+
+# ---------- read ----------
+def test_read_is_complete_bounded_and_its_label_validates():
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    r = read.analyze_bars(bars, "TEST")
+    assert r["thesis"].startswith("TEST is in a") and "Cycle:" in r["thesis"]
+    kinds = [o["kind"] for o in r["clean"]]
+    assert set(kinds) <= {"base", "hline", "zone", "trendline", "candle"}
+    assert kinds.count("base") <= 2 and kinds.count("candle") <= 3
+    assert labels.validate(r["label"], {b["t"] for b in bars}) == []
+    assert r["read"]["grade"]["letter"] in "ABCD"
+
+
+def test_knobs_change_the_read():
+    bars = path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74), (15, 86), (15, 77))
+    one = read.analyze_bars(bars, "T", opts={"levels_per_side": 1})
+    four = read.analyze_bars(bars, "T", opts={"levels_per_side": 4})
+    n = lambda r: sum(1 for o in r["clean"] if o["kind"] in ("hline", "zone"))
+    assert n(one) <= n(four)
+
+
+def test_too_few_bars_is_an_error_not_a_crash():
+    assert "error" in read.analyze_bars(path((20, 60)), "T")

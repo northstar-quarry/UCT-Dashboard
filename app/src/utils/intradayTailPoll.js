@@ -85,6 +85,18 @@ export function intradayDedupMs({ tailClass = null, tailStatus = null, livePollM
     ? REPAIR_DEDUP_MS : INTRADAY_DEDUP_MS
 }
 
+// ── (2026-12-04) A CURRENCY PAIR'S D/W/M POLL: the server-directed live cadence, a pair only ──
+// A pair's server folds CoinGecko's live price into the forming day / week / month and says so with `live_poll_ms`
+// (api/crypto_bars.py); `pairLive` is true only for a pair (ChartPane `roundTheClock`). A stock's daily poll is the
+// 5-minute cadence and its dedupe window whatever the chart passes, exactly as before, whatever an answer carries.
+export const DAILY_POLL_MS = 300_000
+export function dailyPollMs({ pairLive = false, livePollMs = null } = {}) {
+  return pairLive ? (livePollOf(livePollMs) ?? DAILY_POLL_MS) : DAILY_POLL_MS
+}
+export function dailyDedupMs({ pairLive = false, dedupMs }) {
+  return pairLive ? REPAIR_DEDUP_MS : dedupMs
+}
+
 // ── The LIVE badge: the COMPLETE truth only when feed AND candles agree ──
 // Returns 'live' | 'updating' | 'delayed' | 'unavailable' | 'reconnecting' | 'stale'.
 // `barCurrentness` null = a timeframe this contract does not govern (D/W/M): the feed

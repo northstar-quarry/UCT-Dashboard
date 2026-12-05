@@ -6,8 +6,8 @@
       "id": "R6-1",
       "mutant": "the formula lane never reads its own pivot recipe",
       "file": "api/services/door_build_rules.py",
-      "from": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA,)}\n",
-      "to": "ONLY_IN = {}\n",
+      "from": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}\n",
+      "to": "ONLY_IN = {\"formula\": (COMPLETED_PERIOD_RULE,)}\n",
       "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T042\"",
       "expectRed": "test_THE_RULE_T042"
     },
@@ -15,8 +15,8 @@
       "id": "R6-11",
       "mutant": "the formula lane hears 'drawn from the confirmation' beside its pivot-bar recipe",
       "file": "api/services/door_build_rules.py",
-      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
-      "to": "OWN_IN = {\"formula\": (up_day_rule(),), \"js\": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}\n",
+      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),\n",
+      "to": "OWN_IN = {\"formula\": (up_day_rule(), SCALE_PANE_RULE, WEEKS_RULE),\n",
       "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_AGREES_B2_the_formula_block\"",
       "expectRed": "test_AGREES_B2_the_formula_block"
     },
@@ -42,8 +42,8 @@
       "id": "R6-4",
       "mutant": "no lane is told a restart re-seeds and what a max keeps",
       "file": "api/services/door_build_rules.py",
-      "from": "         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE)\n",
-      "to": "         up_day_rule(), LATER_ALERT_RULE, UNCOLOURED_STATE_RULE)\n",
+      "from": "    LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,\n",
+      "to": "    LATER_ALERT_RULE, UNCOLOURED_STATE_RULE,\n",
       "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T242\"",
       "expectRed": "test_THE_RULE_T242"
     },
@@ -51,8 +51,8 @@
       "id": "R6-10",
       "mutant": "no lane is told a state asked to be left uncoloured stays uncoloured",
       "file": "api/services/door_build_rules.py",
-      "from": "         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE)\n",
-      "to": "         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE)\n",
+      "from": "    LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,\n",
+      "to": "    LATER_ALERT_RULE, STOP_RESTART_RULE,\n",
       "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_UNCOLOURED\"",
       "expectRed": "test_THE_RULE_UNCOLOURED"
     },

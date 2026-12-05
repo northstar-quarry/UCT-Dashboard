@@ -22,7 +22,11 @@ railed): never a second list of what UCT holds.
 """
 from __future__ import annotations
 
+import functools
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 #: A quarter-by-quarter (or report-by-report) variant of a base read: said once, as a rule, never listed.
@@ -223,6 +227,122 @@ def reads() -> Dict[str, Mapping[str, Any]]:
     """The formula vocabulary, read once by its owner."""
     from api.services import definition_conversation as dc
     return dc.formula_data_reads()
+
+
+@functools.lru_cache(maxsize=1)
+def _read_names() -> Tuple[str, ...]:
+    """Every read's own name (its words up to the first bracket), lower case, read once."""
+    return tuple(str(r.get("words") or "").split(" (")[0].strip().lower() for r in reads().values())
+
+
+@functools.lru_cache(maxsize=1)
+def _bracket_labels() -> frozenset:
+    """Every read's name with its first bracket when that bracket is a short LABEL, never a sentence: "high-volume
+    closes (52w vol hi)", never "... (uct's own breadth calculation, each session's value ...)"."""
+    out = set()
+    for r in reads().values():
+        m = re.match(r"\s*([^()]+?)\s+\(([^()]{1,24})\)", str(r.get("words") or ""))
+        if m and "," not in m.group(2) and "'" not in m.group(2):
+            out.add(f"{m.group(1)} ({m.group(2)})".lower())
+    return frozenset(out)
+
+
+
+@functools.lru_cache(maxsize=1)
+def _alternate_names() -> frozenset:
+    """⭐⭐ (2026-12-04, capability matrix A1351) every read's other names the catalogue writes: its name with a bracket
+    INSIDE it taken out ("Primary Credit (Discount) Rate" -> "primary credit rate") and each name it is "also called"
+    ("also called discount rate, primary credit rate, discount window: ..."), 2+ words each."""
+    out = set()
+    for r in reads().values():
+        w = str(r.get("words") or "")
+        m = re.match(r"\s*([^()]+?)\s+[(][^()]{1,24}[)]\s*([^(),;:]+?)\s*(?:,|[(]|$)", w)
+        if m and m.group(2):
+            out.add(re.sub(r"\s+", " ", f"{m.group(1)} {m.group(2)}").strip().lower())
+        a = re.search(r"also called\s+([^:;()]+)", w, re.I)
+        if a:
+            for alias in a.group(1).split(","):
+                alias = alias.strip().lower()
+                if " " in alias and len(alias) >= 6:
+                    out.add(alias)
+    return frozenset(out)
+
+_NAME_SEGMENT_BREAK = re.compile(r"\s*·\s*|:\s+|\s+-\s+")
+
+
+@functools.lru_cache(maxsize=1)
+def _name_segments() -> frozenset:
+    """Every WHOLE segment of a read's own name: the parts between its separators (`·`, `: `, ` - `), each cut at its
+    first comma, a leading "the" dropped ("Aluminum COT · Small Speculators" -> "aluminum cot", "small speculators").
+    Never a run of words from inside a sentence ("day average" in "... above their 50-day average, as UCT recorded")."""
+    out = set()
+    for name in _read_names():
+        for seg in _NAME_SEGMENT_BREAK.split(name):
+            seg = re.sub(r"^the\s+", "", seg.split(", ")[0].strip())
+            if seg:
+                out.add(seg)
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=1)
+def _name_comma_prefixes() -> frozenset:
+    """⭐⭐ (2026-12-04, capability matrix A1449) every read's own name cut at each of its commas, past the first:
+    "average weekly hours, all private, hours" -> "average weekly hours, all private" and the whole name. A segment
+    stops at the first comma, so "All Private" in "Average Weekly Hours, All Private" was read as an unknown indicator
+    and the condition after it was lost to a clarify. Held only when the member's words hold the whole prefix."""
+    out = set()
+    for name in _read_names():
+        for seg in _NAME_SEGMENT_BREAK.split(name):
+            parts = [x.strip() for x in seg.split(",")]
+            for k in range(2, len(parts) + 1):
+                prefix = re.sub(r"^the\s+", "", ", ".join(parts[:k]))
+                if prefix:
+                    out.add(prefix)
+    return frozenset(out)
+
+
+def _plain(text: Any) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\s*·\s*", " · ", str(text or ""))).strip().lower()
+
+
+def holds_name(phrase: Any, text: Any = None) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` data the catalogue names? "colour the background
+    blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build landed: "Small
+    Speculators" is Title Case, so the chart door's unknown-name rule read it as an indicator nobody here knows
+    (`definition_concierge._named_phrases`), though it is the catalogue's own name for a series UCT serves.
+
+    True when ``phrase`` is a WHOLE segment of a read's own name, or (``text``: the member's words) when it is part of a
+    whole segment that the member's words contain ("Soybean Meal" in "Soybean Meal COT · Small Speculators", "Exposure
+    Index" in "NAAIM Exposure Index"). Never a run of words from inside a read's sentence that the member did not write
+    whole (review of the first cut: "Day Average" from "... above their 50-day average", and "Composite Rating" from
+    "the UCT Composite Rating", which is IBD's number when the member names IBD)."""
+    p = re.sub(r"^the\s+", "", _plain(phrase))
+    if len(p) < 3:
+        return False
+    segs = _name_segments()
+    if p in segs:
+        return True
+    if text is None:
+        return False
+    words = _plain(text)
+    # ⭐⭐ (2026-12-04, capability matrix A2484) and a name WITH ITS BRACKETED LABEL, written whole: "plot High-Volume
+    # Closes (52W Vol Hi)" was refused as an unknown indicator "Vol Hi", the label of UCT's own series UCTHVC
+    if p in _alternate_names():
+        return True
+    for alt in _alternate_names():
+        if len(alt) > len(p) and p in alt and re.search(r"(?<![a-z0-9])" + re.escape(alt) + r"(?![a-z0-9])", words):
+            return True
+    for label in _bracket_labels():
+        if p in label and re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", words):
+            return True
+    rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+    for prefix in _name_comma_prefixes():
+        if len(prefix) > len(p) and rx.search(prefix) and re.search(r"(?<![a-z0-9])" + re.escape(prefix) + r"(?![a-z0-9])", words):
+            return True
+    for seg in segs:
+        if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
+            return True
+    return False
 
 
 def short_words(words: Any) -> str:
@@ -583,12 +703,25 @@ def presents(family: str, text: Any, asked: bool = False) -> bool:
 IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("order_flow",
      r"\btick(?:-by-tick)?\s+(?:data|volume|by\s+tick)\b|\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\s+delta\b|"
-     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b|\bfootprint\b|\border[\s-]*flow\b|"
+     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b(?![\s/-]*spreads?\b)|\bfootprint\b|\border[\s-]*flow\b|"
      r"\btime\s*(?:&|and)\s*sales\b|\baggressor\b",
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
     ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
+    # ⭐⭐ (2026-12-04, frontier F044, local rig) A SPREAD IS A QUOTE, AND UCT HOLDS NO QUOTES. "bid ask spread in cents"
+    # was answered with the order-flow stand-in (volume split by where each bar closed), offered as "the one stand-in"
+    # for the spread: it measures neither the bid, the ask nor the spread. A spread's ONE stand-in is a spread ESTIMATE
+    # from each bar's high and low, named as an estimate (re-review N4b keeps "Bid/ask spread (est.)" from the bar's
+    # range); the order-flow split is never offered, named or labelled as a spread.
+    ("quote_spread",
+     r"\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+|to\s+)?ask[\s/-]*spreads?\b|\b(?:quoted|effective|inside|nbbo)\s+"
+     r"spreads?\b|\bspreads?\s+(?:between|of)\s+(?:the\s+)?bid\b|\bnbbo\b",
+     "quotes: the bid, the ask and the spread between them (UCT holds no quote data; the close-location estimate "
+     "of order flow measures none of them)",
+     "a spread estimate from each bar's high and low with the close before it (the Abdi-Ranaldo estimator), in "
+     "percent of price, named as an estimate: a formula copies the note's `tree` exactly as the output's tree, a "
+     "script writes `formula` exactly (its 21 is the averaging length, a setting); never another estimator"),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -601,7 +734,9 @@ STAND_IN_RULE = (
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
     "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
     "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
-    "has none. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
+    "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Abdi-Ranaldo "
+    "estimator, written exactly as its note gives it), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
+    "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
     "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
     "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
 
@@ -611,17 +746,39 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     s = _mask_l2_index(text)
     # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
     # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
+    # (F044) words that ask for a SPREAD are the quote family's alone: order flow is read in what is left
+    spread_rx = next(rx for fid, rx, _r, _s in IMPOSSIBLE_FAMILIES if fid == "quote_spread")
+    rest = re.sub(spread_rx, " ", s, flags=re.I)
     return [{"id": fid, "real": real, "stand_in": stand_in}
             for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
-            if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
+            if (book_asked(s) if fid == "order_book"
+                else re.search(rx, rest if fid == "order_flow" else s, re.I))]
 
 
 def impossible_notes(text: Any) -> List[Dict[str, str]]:
     """The ``impossible_data`` note every lane is handed for a request asking for data nobody holds here (one entry per
     family: ``{family, not_held, stand_in}``), [] for any other. ONE construction: the formula turn's notes and the
     script lanes' request text (`script_lane_facts`) both read it."""
-    return [{"family": f["id"], "not_held": f["real"], "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
-            for f in impossible_asked(text)]
+    out: List[Dict[str, Any]] = []
+    for f in impossible_asked(text):
+        note: Dict[str, Any] = {"family": f["id"], "not_held": f["real"],
+                                "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
+        if f["id"] == "quote_spread":
+            # (2026-12-05) the ONE checked estimator, handed whole: copied, never derived
+            est = spread_estimate()
+            note.update({"formula": est["formula"], "tree": est["tree"], "name": est["name"]})
+        out.append(note)
+    return out
+
+
+#: The bid-ask spread's stand-in, ONE checked formula (`api/data/spread_estimate.json`).
+SPREAD_ESTIMATE_PATH = Path(__file__).resolve().parents[1] / "data" / "spread_estimate.json"
+
+
+@lru_cache(maxsize=1)
+def spread_estimate() -> Dict[str, Any]:
+    """``{name, length, formula, tree}``: the bid-ask spread estimate every lane writes (Abdi-Ranaldo, 2017)."""
+    return json.loads(SPREAD_ESTIMATE_PATH.read_text(encoding="utf-8"))
 
 
 # ── DATA UCT SERVES ONLY ON SOME CHARTS (2026-12-03, frontier F046) ──────────────────────────────────────────────────
@@ -741,7 +898,9 @@ def script_lane_facts(text: Any) -> str:
     parts: List[str] = []
     for n in impossible_notes(text):
         parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
-                     "rule says how one is named)")
+                     "rule says how one is named)" + (f"; `formula`, in UCT's formula notation (x[1] is one bar back, "
+                                                       f"ln the natural log, sma the average): {n['formula']}"
+                                                       if n.get("formula") else ""))
     parts += served_where_notes(text)
     # (T265 / T277; review of #3869, B3) a market UCT serves no bars for, named: a FACT with its rule, never a refusal
     named = markets_not_served(text)
@@ -874,6 +1033,27 @@ def actions_asked(text: Any) -> List[Dict[str, Any]]:
     return [{"id": fid, "real": real} for fid, rx, real in IMPOSSIBLE_ACTIONS if re.search(rx, s, re.I)]
 
 
+_NEGATION = re.compile(r"\b(?:not|no|never|cannot|can't|can not|doesn't|does not|won't|isn't|is not|unable|nor)\b", re.I)
+
+
+#: (E0069) a sentence that places the delivery somewhere the member CHOOSES is a promise, negation or not: "Where the
+#: alert is delivered, such as a Discord DM, is not set in the indicator; you choose that where you manage your alerts".
+_ELSEWHERE = re.compile(r"\b(?:you\s+(?:can\s+)?(?:choose|pick|set|select)|is\s+chosen|are\s+chosen|where\s+you\s+manage|"
+                        r"such\s+as\s+(?:a\s+)?discord)\b", re.I)
+
+
+def _without_discord_promises(text: str) -> str:
+    """``text`` without its sentences that name Discord and hold no negation (a promise that a member's alert reaches
+    Discord), the "This does not: ..." line itself always kept."""
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    kept = [s for s in parts if not (re.search(r"\bdiscord\b", s, re.I)
+                                     and (not _NEGATION.search(s) or _ELSEWHERE.search(s))
+                                     and not s.lower().startswith("this does not:"))]
+    if len(kept) == len(parts) or not kept:
+        return text                                 # nothing promised (the layout untouched), or nothing else said
+    return " ".join(kept).strip()
+
+
 def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
@@ -881,6 +1061,12 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     actions join it: one line. (door follow-ups 2026-12-03) That line may open a paragraph of its own (after a line
     break) and may end without its full stop: it is still the one line, so the reply never carries two of them."""
     text = str(reply or "").strip()
+    # ⭐⭐ (2026-12-04, capability matrix E0070) A SENTENCE THAT PROMISES WHAT THE LINE DENIES IS TAKEN OUT: "send me a
+    # Discord DM when volume spikes" was answered "where it is delivered, including whether it goes to Discord, is chosen
+    # in Alerts" and then "This does not: post to Discord": the member read both. Only a sentence naming Discord with no
+    # negation in it, and only when the Discord action is one this line declines.
+    if any("discord" in str(f.get("real") or "").lower() for f in families):
+        text = _without_discord_promises(text)
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text

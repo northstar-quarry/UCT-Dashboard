@@ -15,6 +15,14 @@
 //                     (absent on a download: the file itself); `via` 'delta' for one rebuilt from a delta.
 //   <tf>.<gen>.prog   the download's identity ({build, sha256, bytes, url}): a reload mid-download
 //                     resumes THAT build from the bytes already on disk (HTTP Range), re-hashing them.
+// ⭐ THE EXT PACK (2026-12-04, tfs.js EXT_TFS): a stored timeframe's SECOND file, `x<tf>.<gen>.pack` (+ .ok / .prog), the
+// symbols of the build that the main pack does not hold (the manifest's `ext[tf]`). Inside this module it is one more
+// SLOT ('x5'), kept, verified, committed, backed off and replaced by exactly the code of a main pack; what differs:
+//   - a read looks in the main pack, then in the ext pack (_lookup); the answer is marked `ext` and its rule 'ext:<rule>';
+//   - it is downloaded only beside a main pack of the SAME build, and after every main file (ingestAll, tfs.SLOTS);
+//   - its "no room" is its own record (never the marker a main download reads), and a main pack that finds no room
+//     removes the ext packs and asks again (_evictExt): if both do not fit, main wins;
+//   - a manifest that names no ext pack for a timeframe whose main pack is that build's removes the one held.
 // A new build is a new generation: the old one keeps serving until the new one is committed, then is
 // closed and deleted. A crash at any point leaves either the old committed generation or the new one.
 //
@@ -69,12 +77,13 @@ import { isoOfYmd, nextSessionISO } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
-import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS } from './tfs'
+import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot } from './tfs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 export { STORED_TFS, DERIVED_TFS, SERVED_TFS } from './tfs'
 
-const NAME_RE = /^(1|5|15|30|60|D|W|M)\.(\d+)\.(pack|ok|prog)$/
+// (a slot: a timeframe, or 'x' + a stored timeframe for its EXT pack, tfs.js)
+const NAME_RE = /^(x?(?:1|5|15|30|60|D)|W|M)\.(\d+)\.(pack|ok|prog)$/
 const packName = (tf, gen) => `${tf}.${gen}.pack`
 const okName = (tf, gen) => `${tf}.${gen}.ok`
 const progName = (tf, gen) => `${tf}.${gen}.prog`
@@ -141,6 +150,8 @@ function _asofMaxOf(index) {
   if (a && typeof a.length === 'number') for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]
   return m > 0 ? isoOfYmd(m) : null
 }
+/** Slots whose "no room" is their own record and blocks nothing else: the W / M packs and the ext packs. */
+const _ownRoom = (slot) => PACK_TFS.includes(String(slot)) || isExtSlot(slot)
 const _emptyState = () => ({ v: 1, noRoom: null, packNoRoom: {}, bad: {} })
 /** A state file's contents, kept only where well-formed (anything else is forgotten: the safe direction is to try).
  *  ⭐ CAPPED WHEN READ (review of #2563, LOW-4): a record written while the clock ran ahead never locks this browser
@@ -151,10 +162,10 @@ function _stateOf(j, nowMs) {
   const n = j?.noRoom
   if (n && Number.isFinite(n.until) && Number.isFinite(n.at)) out.noRoom = { ...n, until: Math.min(n.until, nowMs + NO_ROOM_RETRY_MS) }
   for (const [tf, p] of Object.entries(j?.packNoRoom || {})) {
-    if (PACK_TFS.includes(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
+    if (_ownRoom(tf) && p && Number.isFinite(p.until) && Number.isFinite(p.at)) out.packNoRoom[tf] = { ...p, until: Math.min(p.until, nowMs + NO_ROOM_RETRY_MS) }
   }
   for (const [tf, b] of Object.entries(j?.bad || {})) {
-    if (FILE_TFS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
+    if (SLOTS.includes(tf) && b && typeof b.build === 'string' && typeof b.sha256 === 'string' && Number.isSafeInteger(b.tries)
         && b.tries > 0 && (b.until === null || Number.isFinite(b.until))) {
       const wait = BAD_PACK_RETRY_MS[Math.min(b.tries, BAD_PACK_RETRY_MS.length) - 1]
       out.bad[tf] = { ...b, until: b.until === null ? null : Math.min(b.until, nowMs + wait) }
@@ -274,7 +285,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tb = new Uint8Array(tlen)
     const dataEnd = size - PACK_TAIL_BYTES - tlen
     h.read(tb, dataEnd)
-    return parseTrailer(tb, dataEnd, { tf })
+    return parseTrailer(tb, dataEnd, { tf: tfOfSlot(tf) })
   }
   /** Open the newest valid generation of one stored timeframe (`gens`: _scan's map for it). */
   async function _openTf(tf, gens) {
@@ -287,7 +298,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         h = await _open(packName(tf, gen))
         if (h.size() !== ok.bytes) throw new DeviceFormatError('pack: size does not match its marker')
         const index = _indexOf(h, tf)
-        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full' })
+        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full', proven: ok.proven === true })
         h = null
         return
       } catch { /* unreadable: the next older generation */ } finally { if (h) h.close() }
@@ -304,6 +315,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     for (const name of [okName(tf, gen), progName(tf, gen), packName(tf, gen)]) {
       try { await io.remove(name) } catch { /* busy or gone: the next ingest retries */ }
     }
+  }
+  /** Does a copy adjusted as of `asof` pass the split guard today for SOME symbol (_basisHolds without a symbol)? */
+  function _dayHolds(asof) {
+    const today = etDateLabel(Math.floor(now() / 1000))
+    if (today <= asof) return true
+    const next = nextSessionISO(asof)
+    return !!splits && splits.session === next && today <= next
   }
   /** May the seed copy of `sym` (adjusted as of `asof`) be used today? See the split guard above. */
   function _basisHolds(sym, asof) {
@@ -330,13 +348,36 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *             buckets, but the copy is not complete through `asof`.
    *   null      the last bucket of `asof`'s session: the copy is whole.
    */
-  function _shortOfClose(seed, tf, asof) {
+  function _shortOfClose(seed, tf, asof, proven = false) {
     const mins = Number(tf)
-    if (!Number.isFinite(mins) || mins <= 0 || !seed.t.length) return null
+    if (proven || !Number.isFinite(mins) || mins <= 0 || !seed.t.length) return null
     const last = seed.t[seed.t.length - 1]
     const day = etDateLabel(last)
     if (etMinuteOfDay(last) < closeMinuteOf(day) - mins) return 'cut'
     return day !== asof ? 'behind' : null
+  }
+  /**
+   * ⭐ A PROVEN PACK'S LAST ROW IS WHOLE WHEREVER IT ENDS (2026-12-05). 'cut' above reads "the last row is not the
+   * session's last bucket" as "caught while forming", which was true of every build until the post-close pass
+   * (api/services/ffseed_intraday.py): since then a 5m / 15m / 30m / 60m pack holds a symbol only when the provider
+   * was asked for its whole session after the close and no other record shows a later trade, and the manifest says
+   * so (`complete.proven`). A thin symbol's last trade of the day is seldom in the closing bucket: measured on build
+   * 20261205T0442Z, 2,220 of the 5m ext pack's 5,654 symbols (and 66 of the main pack's 3,527) end before it, and
+   * every one read 'seed-short' here, so the page waited on the network for a copy it already held whole.
+   * The manifest's word is kept in the generation's marker (a reload reads it before any manifest), and an
+   * already-held pack of that build is marked when the manifest is next read (_noteProven). 1m has no such proof.
+   * 'behind' too: the builder leaves a symbol whose rows end before the as-of session out of a proven pack (`stale`)
+   * unless the pass proved that session QUIET for it (no trade: ffseed_intraday `quiet`), so in a proven pack rows
+   * that end on an earlier session are complete through the as-of day as well.
+   */
+  const _provenOf = (entry) => entry?.complete?.proven === true
+  async function _noteProven(tf, cur, entry) {
+    if (!cur || cur.proven || !_provenOf(entry) || cur.build !== entry.build) return
+    cur.proven = true
+    try {
+      const ok = await _readJson(okName(tf, cur.gen))
+      if (ok && ok.build === cur.build) await _writeJson(okName(tf, cur.gen), { ...ok, proven: true })
+    } catch { /* memory holds it; the next manifest read marks it again */ }
   }
   /** The key `sym` is held under in L ('BRK-B' or its 'BRK.B' spelling), or null. */
   function _rowName(L, sym) {
@@ -347,13 +388,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     return null
   }
   /** The ONE decision behind read() and why(): the columns, and the rule that decided them. */
-  function _lookup(sym, tf) {
+  function _lookup(sym, tf, { ext = true } = {}) {
     // ⭐ W / M: THEIR OWN PACK when one is held (tfs.PACK_TFS, 2026-12-02): the rows as the file holds them, marked
     // `pack` with the row's as-of session; the PAGE joins today's periods from its D copy (source.js). No pack held:
     // the derivation below, which no door serves to a page any more (workerCore answers a W / M only when `pack`).
     const from = PACK_TFS.includes(String(tf)) && live.has(String(tf)) ? null : DERIVED_TFS[tf]
     if (from) {
-      const r = _lookup(sym, from)
+      const r = _lookup(sym, from, { ext })
       // the period in progress only when today's FORMING D bar is in the copy (forming.js): without it the
       // week / month so far would be built from days that are not the whole period's yet
       const forming = r.out?.forming === 'D'
@@ -361,10 +402,23 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (w) { w.through = r.out.through; if (forming) w.forming = 'D' }
       return { out: w, why: r.why }
     }
-    const L = live.get(String(tf))
-    if (!L || typeof sym !== 'string') return { out: null, why: 'no-file' }
-    const S = _rowName(L, sym)
-    if (S == null) return { out: null, why: 'missing' }
+    // ⭐ THE MAIN PACK FIRST, THEN THE EXT PACK (tfs.EXT_TFS): a symbol the main pack holds is answered from it exactly as
+    // before the ext pack existed. `ext` false (a page's measurement switch, client.EXT_PACKS_KEY): the ext pack is not
+    // looked at. Not in the main pack: 'missing' when the ext pack is held (or not asked) and does not hold it either,
+    // 'no-ext-file' when no ext pack of this timeframe is held.
+    const M = live.get(String(tf))
+    const X = ext && EXT_TFS.includes(String(tf)) ? live.get(extSlot(tf)) : null
+    if ((!M && !X) || typeof sym !== 'string') return { out: null, why: 'no-file' }
+    const inMain = M ? _rowName(M, sym) : null
+    if (inMain != null) return _serve(M, inMain, tf)
+    const inExt = X ? _rowName(X, sym) : null
+    if (inExt == null) return { out: null, why: X || !ext || !EXT_TFS.includes(String(tf)) ? 'missing' : 'no-ext-file' }
+    const r = _serve(X, inExt, tf)
+    if (r.out) r.out.ext = true
+    return { out: r.out, why: `ext:${r.why}` }
+  }
+  /** The copy of `S`, a row of the held file `L` (a main or an ext pack of `tf`), and the rule that decided it. */
+  function _serve(L, S, tf) {
     const i = L.index.row.get(S)
     const asof = isoOfYmd(L.index.asof[i])
     if (!_basisHolds(S, asof)) return { out: null, why: 'split' }
@@ -383,7 +437,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     //    complete bucket the lake or the pack holds, whatever its stamp says;
     //  - the copy is complete, at most, to where its last row starts, so every rule that reads `through` refuses it;
     //  - today is NEVER appended to it (the join would hide the missing hours behind a current tail).
-    const short = _shortOfClose(seed, String(tf), asof)
+    const short = _shortOfClose(seed, String(tf), asof, L.proven === true)
     if (short === 'cut') {
       const n = seed.t.length - 1
       if (n <= 0) return { out: null, why: 'seed-short' }
@@ -466,7 +520,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
         return _scan(all)
       })()
-      for (const tf of FILE_TFS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
+      for (const tf of SLOTS) tfOpening.set(tf, listing.then((by) => _openTf(tf, by.get(tf)), () => {}))
       opening = Promise.all([listing, ...tfOpening.values()]).then(() => api.info())
       return opening
     },
@@ -480,11 +534,22 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return own || from || o
     },
 
+    /** Resolves once `tf`'s EXT pack is open (a read waits for it only for a symbol its main pack does not hold). */
+    openExt(tf) {
+      const o = api.open()
+      return tfOpening.get(extSlot(DERIVED_TFS[tf] || tf)) || o
+    },
+    /** Does the MAIN pack of `tf` hold `sym`? (workerCore: such a read never waits for the ext pack's open.) */
+    inMain(sym, tf) {
+      const L = live.get(String(tf))
+      return !!L && typeof sym === 'string' && _rowName(L, sym) != null
+    },
+
     /**
      * SYNCHRONOUS read of (sym, tf): {t, o, h, l, c, v} Float64Arrays, or null (not held, or a record
      * that fails its checks: counted in info().bad, never thrown at the caller).
      */
-    read: (sym, tf) => _lookup(sym, tf).out,
+    read: (sym, tf, o) => _lookup(sym, tf, o).out,
 
     /**
      * Diagnostics: why read(sym, tf) answers what it does. 'ok' (seed and today's overlay), 'seed-only:<rule>'
@@ -492,9 +557,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      * complete through its as-of session, _shortOfClose: without its last row when it stops mid-session, null when
      * that was its only row), or the rule that made it null:
      * no-file (that timeframe is not held) | missing (not in the seed) | split (the split guard) | bad (the
-     * row failed its checks).
+     * row failed its checks) | no-ext-file (not in the main pack, and no ext pack of the timeframe is held).
+     * A symbol answered from the EXT pack: the same rule behind 'ext:' ('ext:ok', 'ext:seed-only:<rule>', 'ext:split').
      */
-    why: (sym, tf) => _lookup(sym, tf).why,
+    why: (sym, tf, o) => _lookup(sym, tf, o).why,
 
     /** The manifest's splits list (see SPLITS_FILE); kept on disk so a reload keeps the guard. */
     async setSplits(manifest) {
@@ -509,15 +575,18 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      * False: every read() answers null ('split') until a newer seed lands, so the leader stops the minute feed.
      */
     serves() {
-      const today = etDateLabel(Math.floor(now() / 1000))
-      for (const L of live.values()) {
-        const asof = L.asofMax
-        if (!asof) continue
-        if (today <= asof) return true
-        const next = nextSessionISO(asof)
-        if (splits && splits.session === next && today <= next) return true
-      }
+      for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
       return false
+    },
+    /**
+     * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
+     * The usual morning: the copy is of the build before last night's (the member was away when it was published), so
+     * it is neither of today nor of the session before today. workerCore downloads its successor with no jitter
+     * (DOWNLOAD_JITTER_MS, the second exception). False when none is held.
+     */
+    expired(slot) {
+      const asof = live.get(String(slot))?.asofMax
+      return !!asof && !_dayHolds(asof)
     },
 
     /** M5: this browser has no room for timeframe `tf` (until the marker expires): {status: 'no-room', ...} or null.
@@ -527,7 +596,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  deltas (tens of KB) for three days too. The intraday seed keeps flowing; D tries again when its marker expires. */
     ingestBlocked(tf) {
       // a W / M pack's own "no room" blocks that pack alone (see _noRoom)
-      const own = PACK_TFS.includes(String(tf)) ? state.packNoRoom?.[String(tf)] : null
+      const own = _ownRoom(tf) ? state.packNoRoom?.[String(tf)] : null
       if (own && now() < own.until) return { status: 'no-room', ...own }
       const n = state.noRoom
       if (!n || !(now() < n.until)) return null
@@ -552,12 +621,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
     /** The stored timeframes of `manifest` whose build this engine does not hold (a download, delta or full, is due):
      *  workerCore jitters the start of those (DOWNLOAD_JITTER_MS). A malformed entry counts as due (ingest refuses it). */
-    due(manifest) {
+    due(manifest, { ext = true } = {}) {
       const out = []
-      for (const tf of FILE_TFS) {
-        const e = manifest?.tfs?.[tf]
-        if (!e) continue
-        if (!_isCurrent(live.get(tf), { ...e, build: manifest.build })) out.push(tf)
+      for (const slot of SLOTS) {
+        const x = isExtSlot(slot)
+        if (x && !ext) continue
+        const e = x ? manifest?.ext?.[tfOfSlot(slot)] : manifest?.tfs?.[slot]
+        if (!e || (x && !manifest?.tfs?.[tfOfSlot(slot)])) continue
+        if (!_isCurrent(live.get(slot), { ...e, build: manifest.build })) out.push(slot)
       }
       return out
     },
@@ -566,11 +637,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const L = live.get(String(tf)) || live.get(DERIVED_TFS[tf])
       return !!L && typeof sym === 'string' && L.index.row.has(sym.toUpperCase())
     },
-    buildOf(tf) { return (live.get(String(tf)) || live.get(DERIVED_TFS[tf]))?.build ?? null },
+    buildOf(tf, ext = false) { return (ext ? live.get(extSlot(tf)) : (live.get(String(tf)) || live.get(DERIVED_TFS[tf])))?.build ?? null },
     info() {
+      // (`ext`: the ext packs held, by timeframe; `tfs` is the main files only, as before)
       const tfs = {}
-      for (const [tf, L] of live) tfs[tf] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
-      return { tfs }
+      const ext = {}
+      for (const [slot, L] of live) (isExtSlot(slot) ? ext : tfs)[tfOfSlot(slot)] = { build: L.build, asof: L.index.asof, gen: L.gen, count: L.index.count, bytes: L.bytes, comp: L.index.comp, bad: L.bad, via: L.via ?? 'full', whole: L.index.whole === true, partial: L.index.partial?.size ?? 0 }
+      return { tfs, ext }
     },
 
     /**
@@ -588,22 +661,34 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const tf = String(entry?.tf)
       const run = inflight.get(tf)
       if (run) return run
-      const p = _ingestAny(entry, opts).finally(() => { if (inflight.get(tf) === p) inflight.delete(tf) })
+      // (an ext pack's `tf` is its slot, 'x5'; what it answers names the timeframe and says `ext`)
+      const p = _ingestAny(entry, opts).then(_pub).finally(() => { if (inflight.get(tf) === p) inflight.delete(tf) })
       inflight.set(tf, p)
       return p
     },
 
     /** Every timeframe of a manifest (`latest.json`: {v, kind, build, tfs: {tf: entry}}), ONE AT A TIME,
-     *  in STORED_TFS order. */
-    async ingestAll(manifest, { signal = null, base = null } = {}) {
+     *  in tfs.SLOTS order: every main file, then the EXT packs the manifest names under `ext` (each only beside a main
+     *  pack of this build: 'waits-main' otherwise). `only`: just these slots (workerCore's first seed), under every same
+     *  rule. `ext` false: no ext pack is asked for or removed (a page's measurement switch). */
+    async ingestAll(manifest, { signal = null, base = null, only = null, ext = true } = {}) {
       await api.open()
       const blocked = api.ingestBlocked()
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
       await api.setSplits(manifest)
       const out = []
-      for (const tf of FILE_TFS) {
-        const e = manifest?.tfs?.[tf]
-        if (!e) continue
+      for (const tf of SLOTS) {
+        const x = isExtSlot(tf)
+        if (x && !ext) continue
+        const e = x ? manifest?.ext?.[tfOfSlot(tf)] : manifest?.tfs?.[tf]
+        if (x && !e) {
+          // the build publishes no ext pack for this timeframe: one held beside a main pack of THIS build is an older
+          // build's (its symbols would read 'split' from the next session on) and goes
+          const held = live.get(tf)
+          if (!only && held && held.build !== manifest.build && live.get(tfOfSlot(tf))?.build === manifest.build) await _dropSlot(tf)
+          continue
+        }
+        if (!e || typeof e !== 'object' || (only && !only.includes(tf))) continue
         if (signal?.aborted) break
         const url = base ? new URL(e.url, base).href : e.url
         // the delta's url resolves against the manifest like the pack's (a malformed one is refused in ingest)
@@ -612,12 +697,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
           try { delta = { ...delta, url: new URL(delta.url, base).href } } catch { delta = { ...delta, url: '' } }
         }
         try { out.push(await api.ingest({ build: manifest.build, ...e, tf, url, delta }, { signal })) } catch (err) {
-          out.push({ tf, status: 'error', error: String(err?.message || err) })
+          out.push(_pub({ tf, status: 'error', error: String(err?.message || err) }))
         }
         // M5: after an intraday no-room the next timeframe would not fit either; after D's (the big one) it may
         const last = out[out.length - 1]
         // (W / M come last and block nothing: a W without room still lets M try)
-        if (last?.status === 'no-room' && last.tf !== 'D' && !PACK_TFS.includes(last.tf)) break
+        // (nor does an ext pack's: its record is its own)
+        if (last?.status === 'no-room' && last.tf !== 'D' && !PACK_TFS.includes(last.tf) && last.ext !== true) break
       }
       return out
     },
@@ -630,9 +716,41 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
   }
 
+  /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
+  const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)
+  const _genEvent = (slot, build, gen) => {
+    try { onEvent?.({ type: 'gen', tf: tfOfSlot(slot), build, gen, ...(isExtSlot(slot) ? { ext: true } : {}) }) } catch { /* listener */ }
+  }
+  /** Close and delete every generation of one slot (an ext pack that lost its room, or that the build dropped). */
+  async function _dropSlot(slot) {
+    const held = live.get(slot)
+    if (held) { try { held.handle.close() } catch { /* gone */ } live.delete(slot); names = null }
+    let gens
+    try { gens = _scan(await io.list()).get(slot) } catch { gens = null }
+    for (const g of gens?.keys() || []) await _removeGen(slot, g)
+    if (held) _genEvent(slot, null, null)
+  }
+  /** ⛔ IF BOTH DO NOT FIT, MAIN WINS: a main pack found no room, so every ext pack (held or partly downloaded) goes, each
+   *  with its own "no room" record (no ext download for NO_ROOM_RETRY_MS: never a nightly download-and-evict loop).
+   *  True when something was removed (the caller asks the room again). */
+  async function _evictExt(forTf) {
+    let all
+    try { all = _scan(await io.list()) } catch { return false }
+    let any = false
+    const at = now()
+    for (const slot of SLOTS) {
+      if (!isExtSlot(slot) || !(live.has(slot) || all.get(slot)?.size)) continue
+      await _dropSlot(slot)
+      state.packNoRoom = { ...(state.packNoRoom || {}), [slot]: { at, until: at + NO_ROOM_RETRY_MS, tf: slot, why: 'main', for: forTf } }
+      any = true
+    }
+    if (any) await _saveState()
+    return any
+  }
+
   function _checkEntry(entry) {
     const tf = String(entry?.tf)
-    if (!FILE_TFS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
+    if (!SLOTS.includes(tf) || typeof entry.url !== 'string' || !entry.url || !entry.build
         || !Number.isSafeInteger(entry.bytes) || entry.bytes <= PACK_TAIL_BYTES || !SHA_RE.test(entry.sha256 || '')) {
       throw new IngestError(`ingest: bad manifest entry for ${tf}`)
     }
@@ -663,7 +781,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _noRoom(tf, why, extra = {}) {
     const at = now()
     // ⛔ A W / M PACK WITHOUT ROOM IS ITS OWN RECORD (review of #3718): never the marker every other download reads.
-    if (PACK_TFS.includes(String(tf))) {
+    if (_ownRoom(tf)) {
       const rec = { at, until: at + NO_ROOM_RETRY_MS, tf, why, ...extra }
       state.packNoRoom = { ...(state.packNoRoom || {}), [tf]: rec }
       await _saveState()
@@ -736,7 +854,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
+    // ⛔ AN EXT PACK ONLY BESIDE ITS TIMEFRAME'S MAIN PACK OF THE SAME BUILD: never before it, never instead of it
+    if (isExtSlot(tf) && live.get(tfOfSlot(tf))?.build !== entry.build) return { tf, status: 'waits-main', build: entry.build }
     const blocked = api.ingestBlocked(tf)
     if (blocked) return { ...blocked, tf }
     const backoff = await _backoffFor(tf, entry)
@@ -744,7 +864,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // ⭐ ROOM FIRST (M5): both paths write a new generation the size of the full pack; a full download that RESUMES
     // needs only the rest of it (LOW-4 of the review of #2563)
     const deltaFirst = entry.delta != null && !_deltaRefusal(entry, cur)
-    const room = await _room(entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry)))
+    const want = entry.bytes - (deltaFirst ? 0 : await _resumableBytes(tf, entry))
+    let room = await _room(want)
+    // a MAIN pack short of room takes the ext packs' (_evictExt), then asks once more
+    if (!room.ok && !isExtSlot(tf) && await _evictExt(tf)) room = await _room(want)
     if (!room.ok) { await _dropUncommitted(tf); return _noRoom(tf, 'headroom', { need: room.need, free: room.free }) }
     let why = null
     if (entry.delta != null) {
@@ -779,6 +902,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const hasher = createSha256()
     let have = 0
     const reader = res.body.getReader()
+    let sliceT0 = _clock()   // the download hands the worker back too (see the full pack's loop)
     try {
       for (;;) {
         const { value, done } = await reader.read()
@@ -788,6 +912,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         buf.set(value, have)
         hasher.update(value)
         have += value.length
+        if (_clock() - sliceT0 >= deltaSliceMs) { await _turn(); sliceT0 = _clock() }
       }
     } finally {
       try { reader.releaseLock() } catch { /* done */ }
@@ -805,7 +930,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   async function _ingestDelta(tf, entry, cur, { signal = null } = {}) {
     const d = entry.delta
     const bytes = await _fetchDelta(tf, d, signal)
-    const dt = parseDelta(bytes, { tf })
+    const dt = parseDelta(bytes, { tf: tfOfSlot(tf) })
     if (dt.build !== entry.build) throw new IngestError(`delta: ${tf} builds ${dt.build}, the manifest says ${entry.build}`)
     if (dt.base !== d.base || dt.base !== cur.build) throw new IngestError(`delta: ${tf} applies to ${dt.base}, held ${cur.build}`)
     // the new build's symbol set, before a byte is written: what the manifest says the full pack holds
@@ -885,8 +1010,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
       // 4. commit, exactly like a download: marker, swap, the older generations removed
       const src = { sha256: entry.sha256, bytes: entry.bytes }
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes } })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta' })
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes }, ...(_provenOf(entry) ? { proven: true } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta', proven: _provenOf(entry) })
       committed = true
       h = null
     } catch (e) {
@@ -895,7 +1020,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       throw e
     }
     for (const g of gens.keys()) if (g !== gen) await _removeGen(tf, g)
-    try { onEvent?.({ type: 'gen', tf, build: entry.build, gen }) } catch { /* listener */ }
+    _genEvent(tf, entry.build, gen)
     return { tf, status: 'ingested', build: entry.build, count: want.count, via: 'delta', bytes: d.bytes }
   }
 
@@ -903,7 +1028,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
 
     const gens = _scan(await io.list()).get(tf) ?? new Map()
     // A partial download of THIS file (a reload mid-ingest) resumes; any other uncommitted generation
@@ -954,6 +1079,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         const reader = stream.getReader()
         let since = 0
         let writeErr = null
+        // ⭐ (2026-12-05) THE DOWNLOAD HANDS THE WORKER BACK, like the delta's apply. A body that arrives faster than it is
+        // hashed and written resolves `reader.read()` in microtasks, so the worker's queued messages (a chart's READ of
+        // the generation it holds) waited for the whole file. Measured on the cloud rig (first-seed A/B, 632 switches a
+        // side): the same medians, and the slowest switch of a pass +350 ms to +2.8 s while a pack downloaded.
+        let sliceT0 = _clock()
         try {
           for (;;) {
             const { value, done } = await reader.read()
@@ -966,6 +1096,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
             since += value.length
             if (since >= flushEvery) { try { _flush(h) } catch (e) { writeErr = e; throw e } since = 0 }
             onProgress?.(tf, have, entry.bytes)
+            if (_clock() - sliceT0 >= deltaSliceMs) { await _turn(); sliceT0 = _clock() }
           }
         } finally {
           // what arrived before a network cut is kept for the resume (flushed); a write failure is not
@@ -992,13 +1123,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         try { e.badPack = true } catch { /* not an object */ }
         throw e
       }
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full' })
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes, ...(_provenOf(entry) ? { proven: true } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full', proven: _provenOf(entry) })
       h = null
       try { await io.remove(progName(tf, gen)) } catch { /* harmless */ }
       for (const g of gens.keys()) if (g !== gen) await _removeGen(tf, g)
       await _clearBad(tf)
-      try { onEvent?.({ type: 'gen', tf, build: entry.build, gen }) } catch { /* listener */ }
+      _genEvent(tf, entry.build, gen)
       return { tf, status: 'ingested', build: entry.build, count: index.count, via: 'full' }
     } catch (e) {
       // ⛔ DISCARDED WHOLE, NEVER RESUMED: a file that is not the manifest's (M7: recorded, backed off) and a file the

@@ -2136,6 +2136,19 @@
    ],
    "fast": false
   },
+  "screener.explain": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false
+  },
   "screener.listSaved": {
    "domain": "screener",
    "group": "screener",

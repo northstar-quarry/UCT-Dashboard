@@ -204,6 +204,12 @@ def rebuild(old_path: str, new_path: str, *, stamp: str, log=print, drop_non_emi
             stats[sym]["dropped"] += 1
             continue
         spec = registry.get(sym)
+        if spec is None:
+            # not a registry series (e.g. the FRED:<ID> mirror rows formula_bars reads): no
+            # backfill placement rule exists for it, so it is carried verbatim, never re-timed
+            stats[sym]["carried_unregistered"] += 1
+            out_rows.append(tuple(r[k] for k in OBS_COLS))
+            continue
         key = (spec.get("release") or {}).get("calendar_key") or ""
         pl = backfill_timing.place(spec, r["period_start"], r["period_end"], now=int(r["ingested_at"]),
                                    events=events_by_key.get(key, ()), periods=sorted_periods.get(sym, []))
@@ -356,6 +362,9 @@ def main(argv=None) -> int:
                     help="drop backfill NULL rows the current adapter no longer emits from their archived payload")
     ap.add_argument("--archive-dir", default=os.environ.get("ECON_ARCHIVE_DIR"),
                     help="ECON_ARCHIVE_DIR of the old DB (required with --drop-non-emitted)")
+    ap.add_argument("--probe", action="append", default=None, metavar="SYM,PERIOD_START,ET_DATE,ET_TIME,VALUE",
+                    help="as-of probe (repeatable); replaces the default FHFA/JOLTS probes, which only "
+                    "hold on a DB that captured those 2026-09-29 live vintages")
     a = ap.parse_args(argv)
     if a.drop_non_emitted and not a.archive_dir:
         ap.error("--drop-non-emitted needs --archive-dir (evidence), never a guess")
@@ -363,7 +372,14 @@ def main(argv=None) -> int:
         if k.startswith(("AWS_", "R2_", "CLOUDFLARE_")) or k.endswith("_API_KEY"):
             del os.environ[k]
     os.environ["ECON_PUBLISH_R2"] = "0"
-    rep = rebuild(a.old, a.new, stamp=a.stamp, drop_non_emitted=a.drop_non_emitted, archive_dir=a.archive_dir)
+    probes = None
+    if a.probe:
+        probes = []
+        for spec in a.probe:
+            sym, ps, d, t, val = spec.split(",")
+            probes.append((sym, ps, timeutil.et_to_utc(d, t), float(val)))
+    rep = rebuild(a.old, a.new, stamp=a.stamp, drop_non_emitted=a.drop_non_emitted, archive_dir=a.archive_dir,
+                  probes=probes)
     text = json.dumps(rep, indent=1, default=str)
     if a.report:
         Path(a.report).write_text(text, encoding="utf-8")

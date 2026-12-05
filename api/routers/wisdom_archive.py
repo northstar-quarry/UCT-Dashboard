@@ -83,6 +83,15 @@ def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
     return user
 
 
+def _require_owner_view(user: dict) -> None:
+    """The Archive PAGE's own reads (search / stats / trader) are OWNER-ONLY (owner ruling
+    2026-12-05): anyone else gets the same 404 as a dark archive, so they learn nothing.
+    Routes the chart / research / terminal panels share stay on require_paid."""
+    from api.services.wisdom.core.owner import is_owner
+    if not is_owner(user):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
 def _require_enabled() -> None:
     if not flags.archive_enabled():
         raise HTTPException(status_code=404, detail="Not Found")
@@ -262,12 +271,14 @@ def member_setup(setup: str, limit: int = Query(25, ge=1, le=200),
 @member_router.get("/search")
 def member_search(q: str = Query("", max_length=200), limit: int = Query(50, ge=1, le=200),
                   _user: dict = Depends(require_paid)) -> dict:
+    _require_owner_view(_user)
     _require_enabled()
     return _named(_read(service.search, q, limit=limit))
 
 
 @member_router.get("/stats")
 def member_stats(_user: dict = Depends(require_paid)) -> dict:
+    _require_owner_view(_user)
     _require_enabled()
     out = _read(service.stats)
     authors = set(out.get("records_by_author") or {}) | set(out.get("calls_by_author") or {})
@@ -278,6 +289,7 @@ def member_stats(_user: dict = Depends(require_paid)) -> dict:
 @member_router.get("/trader/{author}")
 def member_trader(author: str, limit: int = Query(100, ge=1, le=500),
                   _user: dict = Depends(require_paid)) -> dict:
+    _require_owner_view(_user)
     _require_enabled()
     return _named(_read(service.by_author, author, limit=limit))
 

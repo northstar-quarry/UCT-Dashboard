@@ -170,4 +170,15 @@ def api_health(user=Depends(require_admin)) -> dict:
             "keys_missing": total - set_count,
         },
         "groups": groups,
+        "crypto": _crypto_health(),
     }
+
+
+def _crypto_health() -> dict:
+    """The currency pairs' live state (`crypto_bars.health`): stream, CoinGecko credits against the
+    plan's caps, list ages, preload progress, diverged prices. Counts and ages only, no secret."""
+    try:
+        from api import crypto_bars
+        return crypto_bars.health()
+    except Exception as e:  # noqa: BLE001 - the key report never fails for this section
+        return {"error": type(e).__name__}
