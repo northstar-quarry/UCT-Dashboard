@@ -79,3 +79,28 @@ def test_census_every_ref_the_client_providers_publish_is_recognised():
     assert not missed, f"refs the browser resolves but the server rejects: {sorted(missed)} (sections {c['sections']})"
     # the census really covers both shapes (a list section and a dict section)
     assert {"list", "dict"} <= set(c["sections"].values()), c["sections"]
+
+
+# ── "nothing deeper" is the contract (AUDIT #4008 X2): a ref NESTED inside an entry is never a target ────────────────
+
+def _census():
+    return json.loads(CENSUS.read_text(encoding="utf-8"))
+
+
+def test_the_real_screener_entrys_nested_lastScreen_ref_is_not_a_context_ref():
+    c = _census()
+    entry = next(e for e in c["context"]["screener"] if isinstance(e, dict))
+    assert entry["lastScreen"]["ref"] == "lastScreen"                  # the real provider shape (census, generated)
+    assert "lastScreen" not in c["published"]                          # the browser never mints it as a target
+    assert "lastScreen" not in turn._context_refs(c["context"])
+
+
+def test_an_op_targeting_the_nested_lastScreen_ref_still_asks():
+    c = _census()
+    plan = {"disposition": "apply", "reply": "", "question": None, "unsupported_category": None, "research": None,
+            "ops": [{"action": "multiChart.set", "target": "lastScreen", "args_json": LAYOUT}]}
+    out = turn.run_turn(message="make the grid 2 by 3", context=c["context"], history=[], capabilities=[BY["multiChart.set"]],
+                        caller=lambda **kw: _resp(plan))
+    env = out["envelope"]
+    assert env["disposition"] == "clarify" and env["ops"] == []
+    assert env["question"]["text"] == "Which one do you mean?"

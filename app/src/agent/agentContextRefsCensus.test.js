@@ -11,11 +11,12 @@
 // Made-up board, no market value.
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { makeBoard } from './__fixtures__/board'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
-import { buildContext, allContextProviderKeys } from './capabilities'
+import { buildContext, allContextProviderKeys, getCapability } from './capabilities'
+import { _resetScreenerCache, loadMeta } from './capabilities/screener'
 
 registerBuiltins()
 
@@ -56,9 +57,29 @@ function refsIn(v, out = new Set()) {
 const shapeOf = (v) => (Array.isArray(v) ? 'list' : v && typeof v === 'object' ? 'dict' : 'other')
 
 describe('context refs census: what every provider publishes, for the server to recognise', () => {
-  const { context, refMap } = buildContext(host(), { surface: 'charts', message: '' })
-  const minted = Object.keys(refMap).sort()
-  const anywhere = refsIn(context)
+  let context, refMap, minted, anywhere
+  // a screen has run here, so the screener entry carries its `lastScreen` output source: a ref NESTED inside an entry,
+  // which the browser resolves as a producer source, never as a target (the server must not accept it as one)
+  beforeAll(async () => {
+    _resetScreenerCache()
+    globalThis.fetch = vi.fn(async (url) => {
+      const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
+      if (String(url).startsWith('/api/screener/fields')) return json({ fields: [{ key: 'price', label: 'Price', type: 'range', unit: '$' }] })
+      if (url === '/api/screener/scan') return json({ total: 2, rows: [{ ticker: 'ZQA', price: 10 }, { ticker: 'ZQB', price: 9 }], snapshot_date: '2026-10-07' })
+      return json({})
+    })
+    await loadMeta()
+    await getCapability('screener.run').produce({ filters: [{ field: 'price', op: 'gt', value: 5, max: null, values: null }], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null }, null)
+    ;({ context, refMap } = buildContext(host(), { surface: 'charts', message: '' }))
+    minted = Object.keys(refMap).sort()
+    anywhere = refsIn(context)
+  })
+
+  it('the screener entry carries a NESTED lastScreen ref that is not a minted target', () => {
+    const entry = context.screener?.[0]
+    expect(entry?.lastScreen?.ref).toBe('lastScreen')
+    expect(minted).not.toContain('lastScreen')
+  })
 
   it('every ref a provider mints (the browser can resolve) is published in the context', () => {
     expect(minted.length).toBeGreaterThan(0)

@@ -161,8 +161,17 @@
    {
     "ref": "s1",
     "label": "Screener",
-    "fields": "loading",
-    "fieldsDetail": "keys only (labels and units omitted for this request)"
+    "fields": "price:Price($);dollar_volume_1d:Dollar Volume (latest session)($);volume_1d:Volume (latest session);close_1d:Close (latest session)($)",
+    "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
+    "lastScreen": {
+     "ref": "lastScreen",
+     "filters": [
+      "Price > $5"
+     ],
+     "sort": null,
+     "matches": 2,
+     "name": null
+    }
    }
   ],
   "alertLibrary": [
@@ -196,7 +205,7 @@
     "ref": "s2",
     "label": "Saved screens (save, rename, copy, delete here)",
     "status": "loading",
-    "lastScreenHere": null
+    "lastScreenHere": "1 filter"
    }
   ],
   "board": [
