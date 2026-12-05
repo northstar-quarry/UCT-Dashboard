@@ -189,11 +189,15 @@ def test_e1_spy_drop_days_with_breadth_and_forward_returns(world, monkeypatch):
     want_dates = [d for i, d in enumerate(cal) if i and (close[d] / close[cal[i - 1]] - 1) * 100 <= -5 + 1e-9]
     assert want_dates == DROPS                                   # the fixture plants exactly these
     assert [r["date"] for r in t["n1"].rows] == want_dates
-    # breadth on those dates (every planted day is a stored breadth session)
+    # breadth AS PUBLISHED BY each drop day's close (KNOWABILITY K1 / K3, 2026-12-05): UCT breadth comes out after the
+    # close, so the value read at a price event is the session before's (every planted day's previous session is stored)
     by = {f: _breadth(f) for f in BREADTH}
+    nyse = list(T.calendar_through(cal[-1]))
     for r in t["n2"].rows:
+        prev = nyse[nyse.index(r["date"]) - 1]
         for f in BREADTH:
-            assert r[f] == pytest.approx(by[f][r["date"]], abs=1e-12) and r[f"{f}.date"] == r["date"]
+            assert r[f] == pytest.approx(by[f][prev], abs=1e-12) and r[f"{f}.date"] == prev
+    assert _node(out, "n2")["counts"]["read_before_close"] == ["UCT breadth"]
     # forward 30 sessions: the last drop is too recent (its exit is after the newest stored close), counted
     fwd = {d: _ret(cal, close, d, sessions=30) for d in want_dates}
     recent = [d for d, v in fwd.items() if v is None]
