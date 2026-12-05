@@ -347,6 +347,36 @@ describe('a held copy whose tail is newer than the device copy\'s last row is ne
   })
 })
 
+describe('a held intraday copy that ends with after-hours rows (5m, the weekend)', () => {
+  // the regular session closes at 16:00 ET (21:00 UTC in November): three after-hours buckets follow it
+  const after = (iso, n = 3) => { const out = []; for (let i = 0; i < n; i++) { const t = etOpen(iso) + 390 * 60 + i * 300; out.push({ t, ...pxI(t) }) } return out }
+  const DEV_5 = [...rth(WED, 5), ...rth(THU, 5), ...rth(FRI, 5)]          // the device: three whole regular sessions
+
+  it('A1 an unstamped copy: the device copy joins it, its depth is the device copy depth and the after-hours rows stay', async () => {
+    const SAVED = [...rth(FRI, 5), ...after(FRI)]
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_5, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars[0].t).toBe(DEV_5[0].t)
+    expect(s.bars.at(-1).t).toBe(SAVED.at(-1).t)
+    expect(s.bars.length).toBe(DEV_5.length + 3)
+    store.dispose()
+  })
+
+  it('A2 a held copy whose newer rows include a REGULAR-session bucket is still never joined', async () => {
+    const DEV_SHORT = [...rth(THU, 5), ...rth(FRI, 5, 70)]                 // stops before Friday's last buckets
+    const SAVED = [...rth(FRI, 5), ...after(FRI)]
+    const { store, pf, key } = boot({ tf: '5', device: fakeDevice(DEV_SHORT, { tf: '5', delayMs: 5 }), saved: { bars: SAVED, savedAt: SAVED_AT } })
+    pf.peekDisplayable('NEWB', '5')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(store.peek(key).source).toBe('idb')
+    expect(store.peek(key).bars.length).toBe(SAVED.length)
+    store.dispose()
+  })
+})
+
 describe('the refusals that stay', () => {
   it('S1 a saved copy on another price basis is never joined, whichever lands first', async () => {
     // saved first: the device copy is refused by the reducer's basis proof
