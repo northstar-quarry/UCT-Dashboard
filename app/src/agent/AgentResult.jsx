@@ -12,24 +12,33 @@ import SidewaysScroll from '../components/research/fmpDepth/SidewaysScroll'
 
 // ⭐ A FIGURE NEVER BREAKS ACROSS LINES IN PROSE EITHER (real-UI check 2026-12-05: "Oct 23," / "2026" at 320-560px): a
 // date ("Mar 9, 2020", "Mar 2020", "2026-11-24"), a sample size ("n = 1,234") and a figure with its unit ("+1.11 pp",
-// "20 sessions") are each kept in one nowrap span. The text itself is unchanged.
+// "20 sessions") each holds together: the spaces INSIDE such a phrase render as U+00A0 (no-break space) and nothing
+// else changes. No wrapping element (AUDIT-1 ruling 2026-12-05, option A): a span split the text node, so a getByText
+// reader of an answer line ("NVDA next reports on 2026-11-19…") lost its match. A space-free phrase (an ISO date)
+// already holds together (no break between a hyphen and a digit) and stays as it is. RENDER ONLY: the view, the
+// transcript, the server and the ledger keep plain spaces, and a member's copy of an answer gets plain spaces back
+// (plainCopy, below).
 const MON = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+const NBSP = '\u00A0'
 const KEEP = new RegExp([
   `\\b${MON} \\d{1,2}, \\d{4}\\b`, `\\b${MON} \\d{4}\\b`, '\\b\\d{4}-\\d{2}-\\d{2}\\b', '\\bn = [\\d,]+',
   '[-+−]?\\d[\\d,]*(?:\\.\\d+)? (?:pp|sessions?|days?|weeks?|months?|years?)\\b',
 ].join('|'), 'g')
 export function unbroken(s) {
   if (typeof s !== 'string' || !s) return s
-  const out = []
-  let at = 0
-  for (const m of s.matchAll(KEEP)) {
-    if (m.index > at) out.push(s.slice(at, m.index))
-    out.push(<span key={m.index} className={styles.keep}>{m[0]}</span>)
-    at = m.index + m[0].length
-  }
-  if (!out.length) return s
-  if (at < s.length) out.push(s.slice(at))
-  return out
+  return s.replace(KEEP, m => m.replace(/ /g, NBSP))
+}
+// The copy path: a selection inside an answer is copied with plain spaces (text and HTML), so a pasted date or figure
+// never carries a U+00A0 into a journal note, a message or a spreadsheet. Left to the browser when nothing needs it.
+function plainCopy(e) {
+  const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
+  const text = sel ? sel.toString() : ''
+  if (!text.includes(NBSP) || !e.clipboardData) return
+  e.clipboardData.setData('text/plain', text.replace(/\u00A0/g, ' '))
+  const box = document.createElement('div')
+  for (let i = 0; i < sel.rangeCount; i++) box.appendChild(sel.getRangeAt(i).cloneContents())
+  e.clipboardData.setData('text/html', box.innerHTML.replace(/&nbsp;|\u00A0/g, ' '))
+  e.preventDefault()
 }
 
 function Prose({ text }) {
@@ -307,7 +316,7 @@ export default function AgentResult({ view, onOpenChart = null, busy = false }) 
   })()
   const extraText = view.text && !['text', 'error', 'table'].includes(view.kind)
   return (
-    <div className={`${styles.result} ${view.kind === 'error' ? styles.error : ''} ${FULL.has(view.kind) ? styles.full : ''}`} data-testid="agent-result" data-kind={view.kind}>
+    <div className={`${styles.result} ${view.kind === 'error' ? styles.error : ''} ${FULL.has(view.kind) ? styles.full : ''}`} data-testid="agent-result" data-kind={view.kind} onCopy={plainCopy}>
       {body}
       {extraText && <Prose text={view.text} />}
       {view.source && <div className={styles.source}>{view.source}</div>}

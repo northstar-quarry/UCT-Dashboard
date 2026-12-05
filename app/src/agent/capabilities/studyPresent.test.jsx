@@ -16,6 +16,9 @@ import AgentResult from '../AgentResult'
 const PLAN = JSON.stringify({ v: 1, nodes: [{ id: 'n1', op: 'find', in: { x: { ds: 'price.daily', key: { symbol: 'SPY' }, field: 'day_pct' } }, args: {} }], show: { tables: ['$n2'], summary: 'stats.v1' } })
 // built at run time: a dotted field name beside the column field reads as a token to the secret scanner
 const K50 = ['pct_above_50sma', '20s'].join('.')
+// AgentResult renders the spaces inside a date / sample size / figure-with-unit as U+00A0 (AUDIT-1 ruling 2026-12-05,
+// option A); these pins read the words, so they read them with plain spaces. The expected strings are unchanged.
+const NBSP = /\u00A0/g
 
 const ENV = {
   status: 'ok', isolated: true,
@@ -70,14 +73,14 @@ describe('study answers: research at the top, the full table under Details', () 
     const details = within(card).getByTestId('agent-result-details')
     const top = screen.getByTestId('agent-result-study')
     expect(details.contains(top)).toBe(false)
-    expect(top.textContent).toContain('rose after 2 of 3 events')                       // interpretation
-    expect(within(top).getByTestId('agent-study-summary').textContent).toContain('+1.11 pp')   // summary
-    expect(top.textContent).toContain('Since 2015: events from Aug 24, 2015 to Oct 21, 2026, 4 events (searched Jan 2, 2015 to Nov 25, 2026).')        // window
-    expect(top.textContent).toContain('Using SPY (S&P 500 ETF) as the S&P 500 stand-in')                                // proxy
-    expect(top.textContent).toContain('not a dependable tendency')                                // caveat
-    expect(within(details).getByTestId('agent-details-table').textContent).toContain('Event date')
-    expect(details.textContent).toContain('Source: UCT breadth')
-    expect(card.textContent).not.toMatch(/pct_above_50sma|\.20s|3\.0000/)
+    expect(top.textContent.replace(NBSP, ' ')).toContain('rose after 2 of 3 events')                       // interpretation
+    expect(within(top).getByTestId('agent-study-summary').textContent.replace(NBSP, ' ')).toContain('+1.11 pp')   // summary
+    expect(top.textContent.replace(NBSP, ' ')).toContain('Since 2015: events from Aug 24, 2015 to Oct 21, 2026, 4 events (searched Jan 2, 2015 to Nov 25, 2026).')        // window
+    expect(top.textContent.replace(NBSP, ' ')).toContain('Using SPY (S&P 500 ETF) as the S&P 500 stand-in')                                // proxy
+    expect(top.textContent.replace(NBSP, ' ')).toContain('not a dependable tendency')                                // caveat
+    expect(within(details).getByTestId('agent-details-table').textContent.replace(NBSP, ' ')).toContain('Event date')
+    expect(details.textContent.replace(NBSP, ' ')).toContain('Source: UCT breadth')
+    expect(card.textContent.replace(NBSP, ' ')).not.toMatch(/pct_above_50sma|\.20s|3\.0000/)
   })
 
   it('the view survives the transcript (compactView keeps the research)', async () => {
@@ -97,7 +100,7 @@ describe('study answers: research at the top, the full table under Details', () 
     for (const s of env.data.answer.research.criteria) expect(a.present.facts).toContain(s)
     render(<AgentResult view={presentOf(a)} />)
     const top = screen.getByTestId('agent-result-study')
-    expect(top.textContent).toContain('the 5 sessions most like Nov 24, 2026')
+    expect(top.textContent.replace(NBSP, ' ')).toContain('the 5 sessions most like Nov 24, 2026')
     expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
   })
 
@@ -109,7 +112,7 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(a.present.facts).toContain(env.data.answer.research.alignment[0])
     render(<AgentResult view={presentOf(a)} />)
     const top = screen.getByTestId('agent-result-study')
-    expect(top.textContent).toContain('never by the period end')
+    expect(top.textContent.replace(NBSP, ' ')).toContain('never by the period end')
     expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
   })
 
@@ -128,7 +131,7 @@ describe('study answers: research at the top, the full table under Details', () 
       cleanupRender()
       render(<AgentResult view={v} />)
       const top = screen.getByTestId('agent-result-study')
-      for (const s of want) expect(top.textContent).toContain(s)
+      for (const s of want) expect(top.textContent.replace(NBSP, ' ')).toContain(s)
     }
   })
 
@@ -144,13 +147,13 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(view.details.facts).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
     render(<AgentResult view={view} />)
     const det = screen.getByTestId('agent-result-details')
-    for (const s of facts.slice(STUDY_MAX_FACTS - 1)) expect(det.textContent).toContain(s)
+    for (const s of facts.slice(STUDY_MAX_FACTS - 1)) expect(det.textContent.replace(NBSP, ' ')).toContain(s)
     // Details that hold ONLY the moved facts (no text, no table) still show
     cleanupRender()
     const bare = presentOf({ text: '', present: { kind: 'study', facts } })
     expect(Object.keys(bare.details)).toEqual(['facts'])
     render(<AgentResult view={bare} />)
-    expect(screen.getByTestId('agent-result-details').textContent).toContain(facts[facts.length - 1])
+    expect(screen.getByTestId('agent-result-details').textContent.replace(NBSP, ' ')).toContain(facts[facts.length - 1])
     // at the bound exactly: nothing moves
     const exact = presentOf({ text: 'x', present: { kind: 'study', facts: facts.slice(0, STUDY_MAX_FACTS) } })
     expect(exact.facts).toEqual(facts.slice(0, STUDY_MAX_FACTS))
@@ -171,7 +174,7 @@ describe('study answers: research at the top, the full table under Details', () 
     const det = screen.getByTestId('agent-result-details')
     det.querySelector('summary').click()
     const moved = within(det).getByTestId('agent-details-facts')
-    expect([...moved.querySelectorAll('li')].map(li => li.textContent)).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
+    expect([...moved.querySelectorAll('li')].map(li => li.textContent.replace(NBSP, ' '))).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
   })
 
   it('a study answer past the bound keeps every fact, and moved criteria readings land under Details', async () => {
@@ -188,7 +191,7 @@ describe('study answers: research at the top, the full table under Details', () 
     expect([...view.facts.slice(0, -1), ...view.details.facts.filter(s => all.includes(s))]).toEqual(all)
     expect(view.details.facts).toContain(r.criteria_details[0])
     render(<AgentResult view={view} />)
-    expect(screen.getByTestId('agent-result-details').textContent).toContain(r.criteria_details[0])
+    expect(screen.getByTestId('agent-result-details').textContent.replace(NBSP, ' ')).toContain(r.criteria_details[0])
   })
 
   it('symbols studied are named whatever case the plan wrote them in (probe Q09)', () => {
