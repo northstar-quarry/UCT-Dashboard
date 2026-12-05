@@ -377,7 +377,12 @@ _COVERAGE_WORDS = {
 def history_start_words(rec: Optional[dict]) -> Optional[str]:
     """ "QQQ's stored history starts Aug 7, 2006" for an outcome series' start record (series_ops.outcome_start); a
     non-price series is named with its source ("The stored history of UCT breadth (us) starts Jan 2, 2008"). None when
-    the record does not name a series and an ISO date."""
+    the record does not name a series and an ISO date.
+
+    ⭐ ONE DATED-START RECORD, ANY CAUSE: {"ds", "label", "source", "first", "why"?}. `why` (optional, member words, no
+    value) says why the measured history starts there ("the series is cut at its listing break"); it is appended in
+    parentheses. A later disclosure of a truncated period reuses this record and these words rather than a second
+    phrasing."""
     if not isinstance(rec, dict) or not isinstance(rec.get("first"), str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", rec["first"]):
         return None
     label = rec.get("label")
@@ -386,7 +391,9 @@ def history_start_words(rec: Optional[dict]) -> Optional[str]:
     src = rec.get("source")
     name = label if rec.get("ds") == "price.daily" or not isinstance(src, str) else f"{src} ({label})"
     d = fmt_date(rec["first"])
-    return f"{name}'s stored history starts {d}" if " " not in name else f"The stored history of {name} starts {d}"
+    out = f"{name}'s stored history starts {d}" if " " not in name else f"The stored history of {name} starts {d}"
+    why = rec.get("why")
+    return f"{out} ({why.strip()})" if isinstance(why, str) and why.strip() else out
 
 
 def coverage_lines(cov: Optional[dict], starts: Optional[list] = None) -> list:

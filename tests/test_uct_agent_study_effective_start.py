@@ -144,6 +144,21 @@ def test_control_the_undated_wording_stays_when_no_start_is_known():
     assert "2 event(s) before that series' history starts" in text
 
 
+def test_one_dated_start_record_carries_an_optional_reason():
+    """The record is general (any cause of a later start): an optional `why` is stated in parentheses, in the window
+    words and in the dated coverage line alike; without it the words are as above."""
+    from api.services.uct_agent.study import display as D
+    rec = {"ds": "price.daily", "label": "QQQ", "source": "UCT price history", "first": QQQ_START}
+    assert D.history_start_words(rec) == "QQQ's stored history starts Aug 7, 2006"
+    why = {**rec, "why": "made-up reason"}
+    assert D.history_start_words(why) == "QQQ's stored history starts Aug 7, 2006 (made-up reason)"
+    assert D.coverage_lines({"before_history": 2}, [why]) == [
+        "QQQ's stored history starts Aug 7, 2006 (made-up reason); 2 event(s) before that weren't measured."]
+    assert D.history_start_words({**rec, "why": "  "}) == D.history_start_words(rec)
+    assert D.history_start_words({**rec, "ds": "breadth.daily", "source": "UCT breadth", "label": "us"}) == \
+        "The stored history of UCT breadth (us) starts Aug 7, 2006"
+
+
 def test_control_the_anchored_refusal_is_unchanged(hole):
     """study/anchors.py's refusal for a window before the history keeps its own words (not this change's)."""
     hole.price_first = "2020-02-03"
