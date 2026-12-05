@@ -43,6 +43,11 @@ export function makeBoard(widgets, groupSyms = { A: 'AAPL' }, { failAddAt = null
     // the product's own geometry, when a test passes it (ChartsWorkspace repackAroundMoved / resolveResize): a drop and an edge drag
     ...(repack ? { repack } : {}), ...(resize ? { resize } : {}),
     remove: (id) => { state.widgets = state.widgets.filter(w => w.id !== id) },
+    // ChartsWorkspace forgetChartTickers: an added chart's own `N:<id>` (and `N:<id>~<tab>`) tickers go with it
+    forgetChartTickers: (ids) => {
+      const gone = (k) => ids.some(id => k === `N:${id}` || k.startsWith(`N:${id}~`))
+      if (Object.keys(state.groupSyms).some(gone)) state.groupSyms = Object.fromEntries(Object.entries(state.groupSyms).filter(([k]) => !gone(k)))
+    },
     color: (id, color) => { state.widgets = state.widgets.map(w => (w.id === id ? { ...w, color } : w)) },
     cancelPending: () => {},
     groupSyms: () => state.groupSyms,

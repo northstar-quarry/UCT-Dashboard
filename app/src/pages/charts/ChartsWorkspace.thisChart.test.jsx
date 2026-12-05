@@ -347,3 +347,63 @@ test('a refused add that carries a ticker saves no N:<id> pref (the Agent adding
   expect(Object.values(groups)).not.toContain('TSLA')
   expect(document.querySelectorAll('[data-widget-id]').length).toBe(before)
 }, 45000)
+
+// ── AUDIT-2 12-04: the Agent's Undo of a chart it ADDED forgets that chart's own tickers (forgetChartTickers) ──
+// Through the workspace's real widgetOps (the object the Agent host is built on). Exact keys only — `N:<id>` and its chart
+// tabs' `N:<id>~<tab>` — never a prefix; every other key byte-identical and in place; saved like a pick; a failed save
+// answered as not saved. The member's own close (✕) is NOT changed by this: it still leaves the key (follow-up, integrator).
+const NEIGHBOURS = {
+  'N:w-chart-1': 'TSLA', 'N:w-chart-1~t2': 'MU',                       // the added chart and its tab: forgotten
+  'N:w-chart-12': 'META', 'N:w-chart-12~t2': 'IBM',                    // a chart whose id STARTS with it: kept
+  'N:w-chart-1x': 'COIN', 'N:x-w-chart-1': 'ORCL', 'N:w-chart-10~t1': 'SMCI',
+}
+const WITH_N = { widgets: [
+  { id: 'c-left', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } },
+  { id: 'w-chart-1', type: 'chart', color: 'N', x: 12, y: 0, w: 12, h: 20, opts: { tf: 'D' } },
+], cols: 24 }
+function mountTickers(layout = TWO, groups = { A: 'NVDA', B: 'AMD', ...NEIGHBOURS }) {
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(layout),
+    charts_workspace_groups: JSON.stringify(groups),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+  })
+  return render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+}
+const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
+
+test('forgetChartTickers: exactly N:<id> and N:<id>~<tab> go; every other key is byte-identical and in place; saved like a pick', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  const before = hostSpy.widgetOps.groupSyms()
+  const want = JSON.stringify(without(before, ['N:w-chart-1', 'N:w-chart-1~t2']))
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-1']) })
+  expect(JSON.stringify(hostSpy.widgetOps.groupSyms())).toBe(want)
+  // saved through the ticker save (400 ms debounce): what is stored is exactly that map
+  await act(async () => { await new Promise(r => setTimeout(r, 800)) })
+  expect(prefStore.get().charts_workspace_groups).toBe(want)
+  // nothing to forget: the map is not rewritten
+  const same = hostSpy.widgetOps.groupSyms()
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-99']) })
+  expect(hostSpy.widgetOps.groupSyms()).toBe(same)
+}, 45000)
+
+test('forgetChartTickers then the Agent\'s save: a failed ticker save is answered as NOT saved, never as saved', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-1']) })
+  const real = setPref.getMockImplementation()
+  setPref.mockImplementation((k, v) => (k === 'charts_workspace_groups' ? Promise.resolve(false) : real(k, v)))
+  try {
+    let r
+    await act(async () => { r = await hostSpy.widgetOps.persist({ settle: [] }) })
+    expect(r).toMatchObject({ ok: false, reason: 'not-saved' })
+  } finally { setPref.mockImplementation(real) }
+}, 45000)
+
+test('the member\'s own close (the ✕ path) is unchanged: it does not forget the closed chart\'s ticker', async () => {
+  mountTickers(WITH_N, { A: 'NVDA', 'N:w-chart-1': 'TSLA' })
+  await within(front()).findByTestId('chart-w-chart-1')
+  await act(async () => { hostSpy.widgetOps.remove('w-chart-1') })
+  await waitFor(() => expect(cell('w-chart-1')).toBeNull())
+  expect(hostSpy.widgetOps.groupSyms()['N:w-chart-1']).toBe('TSLA')
+}, 45000)
