@@ -17,12 +17,13 @@
 // `features.groups` lets a host outside /charts drop the Groups switch (the screener's Charts view:
 // its board is a screen's results, a group would replace them).
 import { useEffect, useRef, useState } from 'react'
-import { LAYOUTS, parseLayoutId } from './gridLayouts'
+import { LAYOUTS, GRID_MAX_CELLS, parseLayoutId } from './gridLayouts'
 import styles from './MultiChartGrid.module.css'
 import Switch from '../../../components/ui/Switch'
 
 const ALL_FEATURES = { groups: true }
-const SIDE = 4
+// The matrix IS the ceiling a member can reach: its side is derived from GRID_MAX_CELLS (16 => 4x4), never typed.
+const SIDE = Math.floor(Math.sqrt(GRID_MAX_CELLS))
 
 function sizeLabel(r, c) {
   const preset = LAYOUTS.find(l => l.rows === r && l.cols === c)
@@ -36,19 +37,28 @@ export default function MultiChartMenu({ mc, onClose, features = ALL_FEATURES, a
   const rootRef = useRef(null)
   const shown = hov || [cur.rows, cur.cols]
 
-  // A popover: an outside press or Escape closes it. A press on the button that opened it is the
-  // button's own toggle, so it is left alone here (otherwise it would close and reopen).
+  // A popover: an outside press closes it. A press on the button that opened it is the button's own
+  // toggle, so it is left alone here (otherwise it would close and reopen).
   useEffect(() => {
     const doc = rootRef.current?.ownerDocument || document
     const onDown = (e) => {
       if (rootRef.current?.contains(e.target) || anchorRef?.current?.contains(e.target)) return
       onClose?.()
     }
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose?.() } }
     doc.addEventListener('mousedown', onDown, true)
-    doc.addEventListener('keydown', onKey, true)
-    return () => { doc.removeEventListener('mousedown', onDown, true); doc.removeEventListener('keydown', onKey, true) }
+    return () => doc.removeEventListener('mousedown', onDown, true)
   }, [onClose, anchorRef])
+
+  // Escape is ELEMENT-scoped (TERM-063: no new document key listener outside the shortcut registry):
+  // the dialog takes focus when it opens, so its own onKeyDown hears Escape, and focus goes back to
+  // the button that opened it.
+  useEffect(() => { rootRef.current?.focus({ preventScroll: true }) }, [])
+  const onKeyDown = (e) => {
+    if (e.key !== 'Escape') return
+    e.stopPropagation()
+    onClose?.()
+    anchorRef?.current?.focus?.()
+  }
 
   const pick = (r, c) => { mc.applyCustomLayout(r, c); onClose?.() }
 
@@ -59,6 +69,8 @@ export default function MultiChartMenu({ mc, onClose, features = ALL_FEATURES, a
       data-guide="multiChart.flyout"
       role="dialog"
       aria-label="Grid size"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       style={alignRight ? { left: 'auto', right: 0 } : undefined}
     >
       <div className={styles.mcHead}>

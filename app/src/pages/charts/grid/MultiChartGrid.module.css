@@ -234,6 +234,8 @@
 }
 @keyframes mcPop { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
 @media (prefers-reduced-motion: reduce) { .mcMenu { animation: none; } }
+.mcMenu:focus { outline: none; }
+
 .mcHead { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px; }
 .mcTitle { font: 700 15px var(--font-sans); color: #f8f7f3; letter-spacing: -0.01em; }
 .mcSize { font: 500 12.5px var(--font-sans); color: #93939a; font-variant-numeric: tabular-nums; }
