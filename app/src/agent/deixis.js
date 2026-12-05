@@ -701,6 +701,43 @@ export function chartRefOf(kind, snap) {
   return g && g !== snap.ref ? g : null
 }
 
+/**
+ * ⛔ W3 (C1 probe 2026-12-05) — FROZEN SIGNATURE: the referent resolver reads a plan's charts through it.
+ * The charts ONE op writes → Set<chart ref> (empty: no chart-backed target):
+ *   • its target snapshot's chart (chartRefOf: a chart, or a chart-backed entry such as a chart's indicators);
+ *   • for a BOARD op, every chart whose widget an arg names — `args.widget` of widget.resize / widget.move / widget.setLink /
+ *     widget.remove …, each side of a swap — a chart's ref is its widget id (+ "~tab" for an extra tab: the whole widget moves).
+ * Every chart-target screen reads an op's charts here: a board op used to have none, so it passed every screen unchecked.
+ * A query op's chart counts too — the caller skips queries as it always did.
+ */
+export function opCharts(host, op, getCapability, getTargetKind) {
+  const out = new Set()
+  const cap = getCapability?.(op?.action)
+  const kind = cap ? getTargetKind?.(cap.target) : null
+  if (!kind) return out
+  const own = chartRefOf(kind, (kind.list(host) || []).find(s => s.ref === op.target))
+  if (own) out.add(own)
+  if (cap.target === 'board') {
+    const charts = host?.charts?.list?.() || []
+    for (const v of Object.values(op.args || {})) {
+      if (v == null || v === '' || typeof v === 'object') continue
+      for (const c of charts) if (String(c.ref).split('~')[0] === String(v) || v === c.widgetId) out.add(c.ref)
+    }
+  }
+  return out
+}
+// the chart-target screens leave a chart REMOVAL to the chart rail (chartRail removalTargetRefusal owns its target identity)
+const RAIL_OWNED = new Set(['widget.remove'])
+/** (W3) a screen's view of one op: its charts, and the kind + list its question offers (a board op offers the CHART entries) */
+export function screenOp(host, op, getCapability, getTargetKind) {
+  const cap = getCapability(op?.action)
+  const kind = cap ? getTargetKind(cap.target) : null
+  if (!kind || RAIL_OWNED.has(op?.action)) return { cap, kind: null, list: [], charts: new Set() }
+  const board = cap.target === 'board'
+  const offerKind = board ? getTargetKind('chart') : kind
+  return { cap, kind: offerKind, list: offerKind ? (offerKind.list(host) || []) : [], charts: opCharts(host, op, getCapability, getTargetKind), board }
+}
+
 // (#988 follow-up) THE CHARTS THE WORDS LEAVE OUT — "…, not the NVDA chart", "… except the left one", "… but not on NVDA", "leave
 // this one alone": never the chart meant, whatever else the words describe or the click says. When they leave exactly ONE chart
 // of the candidates, that chart is the one meant (two charts, "hide volume, not the NVDA chart" → the other one). The exclusions
@@ -950,12 +987,9 @@ export function targetTickerConflict({ host, ops, text, pickedRefs = [], getTarg
     const aliases = new Set((ops || []).map(o => o?.args?.as).filter(a => typeof a === 'string' && a))
     const written = []
     for (const o of ops || []) {
-      const cap = getCapability(o?.action)
-      const kind = cap ? getTargetKind(cap.target) : null
+      const { cap, kind, charts: mine } = screenOp(host, o, getCapability, getTargetKind)
       if (!kind || cap.query || aliases.has(o.target)) continue
-      const snap = (kind.list(host) || []).find(x => x.ref === o.target)
-      const chart = snap ? chartRefOf(kind, snap) : null
-      if (chart) written.push(chart)
+      written.push(...mine)
     }
     const symOfChart = (ref) => String(charts.find(x => x.ref === ref)?.symbol || '').toUpperCase()
     // every target ticker must be a chart the plan writes; a chart identified another way stands only BESIDE that (never instead)
@@ -1246,13 +1280,9 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   const aliases = new Set((ops || []).map(o => o?.args?.as).filter(a => typeof a === 'string' && a))
   const targets = new Map()                                  // chart ref → the op kind's snapshots
   for (const o of ops || []) {
-    const cap = getCapability(o?.action)
-    const kind = cap ? getTargetKind(cap.target) : null
+    const { cap, kind, list, charts: mine, board } = screenOp(host, o, getCapability, getTargetKind)
     if (!kind || cap.query || aliases.has(o.target)) continue
-    const list = kind.list(host) || []
-    const snap = list.find(s => s.ref === o.target)
-    const chart = snap ? chartRefOf(kind, snap) : null
-    if (chart) targets.set(chart, { list, action: o.action, kind })
+    for (const chart of mine) targets.set(chart, { list, action: o.action, kind, board })
   }
   if (!targets.size) return null
   // "all / every / both (four) charts": the member named the set — but a COUNT they said must match
@@ -1320,7 +1350,11 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   // others / everything else" names every chart but the click (a plan on the click is excluded by the negation screens)
   if (sel && !answered && REST_OF_BOARD.test(words) && negatedPointer(words)) for (const c of charts) if (c.ref !== sel) named.add(c.ref)
   if (sel && (/\bthis\b/i.test(otherOne ? words.replace(OTHER_CHART, ' ') : words) || (!otherOne && !answered && !lineNamed && !chartsNamedBy(`${kept.replace(POS_WORDS, ' ')} ${said.join(' ')}`, charts).size && clickFits(said, charts, sel)))) named.add(sel)
-  const unnamed = [...targets.keys()].filter(c => !named.has(c))
+  // (W3, master's behaviour kept) a BOARD op's ordinal ("link the third one to group B"): "<ordinal> one" names no chart for a chart
+  // op (P1 above), but a board op ran on it before W3 screened board ops — an ordinal that places exactly ONE chart (ordinalChart)
+  // still names it for a board op on that chart; a board op on ANOTHER chart is asked (the W3 tightening)
+  const ordOne = absLine?.ref || null
+  const unnamed = [...targets.keys()].filter(c => !named.has(c) && !(c === ordOne && targets.get(c).board))
   if (!unnamed.length) return null
   if (targets.size === 1) {
     const { list, action, kind } = targets.get(unnamed[0])
@@ -1498,11 +1532,9 @@ function clauseTargets({ host, ops, text, getTargetKind, getCapability, parse })
   let any = false
   const used = new Set()
   for (const o of ops || []) {
-    const cap = getCapability(o?.action)
-    const kind = cap ? getTargetKind(cap.target) : null
-    const list = kind ? (kind.list(host) || []) : []
-    const snap = list.find(x => x.ref === o.target)
-    const chart = snap ? chartRefOf(kind, snap) : null
+    const { kind, list, charts: on } = screenOp(host, o, getCapability, getTargetKind)
+    if (on.size > 1) return null                                               // (a swap: two charts in one op — not certain here)
+    const chart = [...on][0] || null
     if (!chart) continue
     if (excluded.has(chart)) return { ask: { text: 'You asked me to leave that chart alone. Which chart do you mean?', choices: list.filter(x => !excluded.has(chartRefOf(kind, x))).map(c => ({ ref: c.ref, label: c.label })), action: o.action } }
     const says = affirm.filter(r => (r.ops || []).some(x => sameOp(x, o)))
@@ -1543,11 +1575,8 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
   if (negatedPointer(text)) {
     const sel = selectedChart(host)
     for (const o of ops || []) {
-      const cap = getCapability(o?.action)
-      const kind = cap ? getTargetKind(cap.target) : null
-      const list = kind ? (kind.list(host) || []) : []
-      const snap = list.find(x => x.ref === o.target)
-      if (snap && sel && chartRefOf(kind, snap) === sel) {
+      const { kind, list, charts: on } = screenOp(host, o, getCapability, getTargetKind)
+      if (sel && on.has(sel)) {
         const others = list.filter(x => chartRefOf(kind, x) && chartRefOf(kind, x) !== sel)
         return { ask: { text: NEG_WORD.test(String(text || '')) ? 'You said not the chart you clicked. Which chart do you mean?' : 'You asked me to leave out the chart you clicked. Which chart do you mean?', choices: others.map(c => ({ ref: c.ref, label: c.label })), action: o.action } }
       }
@@ -1557,7 +1586,7 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
   {
     // a chart-backed change aimed at a tab that isn't open would land on the open one: said, and nothing runs
     const shut = closedTabNamed(text, host)
-    if (shut && (ops || []).some(o => { const cap = getCapability(o?.action); const kind = cap ? getTargetKind(cap.target) : null; return !!kind && !cap.query && !!chartRefOf(kind, (kind.list(host) || []).find(x => x.ref === o.target)) })) {
+    if (shut && (ops || []).some(o => { const { cap, kind, charts: on } = screenOp(host, o, getCapability, getTargetKind); return !!kind && !cap.query && on.size > 0 })) {
       return { refuse: `The ${shut} tab isn't the open tab on that chart, so I can't change it from here. Open that tab, then ask again.` }
     }
   }
@@ -1565,45 +1594,40 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
     // PACKAGE 3: "put it on the other chart" — every chart-backed op aims at the other chart of two
     const charts = host?.charts?.list?.() || []
     const dests = new Set()
-    for (const o of ops || []) {
-      const cap = getCapability(o?.action)
-      const kind = cap ? getTargetKind(cap.target) : null
-      const snap = kind ? (kind.list(host) || []).find(x => x.ref === o.target) : null
-      const c = snap ? chartRefOf(kind, snap) : null
-      if (c) dests.add(c)
-    }
+    for (const o of ops || []) for (const c of screenOp(host, o, getCapability, getTargetKind).charts) dests.add(c)
     if (dests.size === 1 && otherChartMeant(text, charts, [...dests][0], ops)) return null
   }
   const aliases = new Set((ops || []).map(o => o?.args?.as).filter(a => typeof a === 'string' && a))
   const aimed = new Map()
   for (const o of ops || []) {
-    const cap = getCapability(o?.action)
-    const kind = cap ? getTargetKind(cap.target) : null
+    const { kind, list, charts: on, board } = screenOp(host, o, getCapability, getTargetKind)
     if (!kind || aliases.has(o.target)) continue
-    const list = kind.list(host) || []
-    const snap = list.find(s => s.ref === o.target)
-    if (!snap || !chartRefOf(kind, snap) || list.length < 2) continue
+    // (W3) a board op's entry in the chart list is its chart (a chart entry's ref IS the chart ref); a swap's two charts: not one
+    const opRef = board ? (on.size === 1 ? [...on][0] : null) : o.target
+    const snap = opRef != null ? list.find(s => s.ref === opRef) : null
+    if (!snap || !on.size || list.length < 2) continue
     const r = resolveDeictic({ host, kind, candidates: list, text, chartOp: true })
     if (r?.ask) return { ask: { ...r.ask, action: o.action } }
     if (r?.refs) {
       // a PLURAL relation: the plan stands only when its charts are exactly that set (never one of it, never the anchor)
-      const planned = new Set((ops || []).map(x => { const k = getTargetKind(getCapability(x?.action)?.target); return k ? chartRefOf(k, (k.list(host) || []).find(y => y.ref === x.target)) : null }).filter(Boolean))
+      const planned = new Set((ops || []).flatMap(x => [...screenOp(host, x, getCapability, getTargetKind).charts]))
       const set = new Set(r.refs.map(ref => chartRefOf(kind, list.find(y => y.ref === ref))))
       if ([...set].every(c => planned.has(c)) && [...planned].every(c => set.has(c))) continue
       return { ask: { text: 'Which chart do you mean? Your words name all of these:', choices: list.filter(y => set.has(chartRefOf(kind, y))).map(c => ({ ref: c.ref, label: c.label })), action: o.action } }
     }
     // "this chart" with a chart clicked is settled: the plan goes there, no question (production 11-05: "Did you mean" the right chart).
     // ⛔ Only then: anything else in the words may be naming another chart, so a plan that disagrees is still asked about.
-    const onClicked = !!r?.ref && r.ref !== o.target && chartRefOf(kind, list.find(s => s.ref === r.ref)) === selectedChart(host)
+    const onClicked = !!r?.ref && r.ref !== opRef && chartRefOf(kind, list.find(s => s.ref === r.ref)) === selectedChart(host)
     // R2 (AUDIT): NEVER REDIRECT a plan onto the click when the words relate a chart to it (the click is a reference point there)
     // (independent of any relation reader: the anchor as the object of a preposition anywhere in the words)
     const refPoint = !!relationMatch(text) || refPointAny(String(text || ''))
-    if (onClicked && !refPoint && onlyPointer(text, host?.charts?.list?.() || [])) { aimed.set(o, r.ref); continue }
+    // (W3: a board op is never re-aimed — its chart is an arg, not its target — so it is asked below)
+    if (onClicked && !refPoint && !board && onlyPointer(text, host?.charts?.list?.() || [])) { aimed.set(o, r.ref); continue }
     if (onClicked && refPoint) {
       const anchor = selectedChart(host)
       return { ask: { text: 'Which chart do you mean?', choices: list.filter(y => chartRefOf(kind, y) !== anchor).map(c => ({ ref: c.ref, label: c.label })), action: o.action } }
     }
-    if (r?.ref && r.ref !== o.target) {
+    if (r?.ref && r.ref !== opRef) {
       const meant = list.find(s => s.ref === r.ref)
       // AUDIT (#988): when the words relate a chart to the click, the click is the anchor and is never offered back as a choice
       // ...and when they relate it to a NAMED chart (AUDIT probe 17 F-b), that named anchor is never offered either
@@ -1639,13 +1663,11 @@ export function planIsExceptSet({ host, ops, text, getTargetKind, getCapability,
     if (!ev?.refs?.length) return false
     const planned = new Set()
     for (const o of ops) {
-      const cap = getCapability(o?.action)
-      const kind = cap ? getTargetKind(cap.target) : null
+      const { cap, kind, charts: on } = screenOp(host, o, getCapability, getTargetKind)
       if (!kind) return false
       if (cap.query) continue
-      const c = chartRefOf(kind, (kind.list(host) || []).find(s => s.ref === o.target))
-      if (!c) return false
-      planned.add(c)
+      if (!on.size) return false
+      for (const c of on) planned.add(c)
     }
     return planned.size === ev.refs.length && ev.refs.every(r => planned.has(r))
   } catch { return false }
