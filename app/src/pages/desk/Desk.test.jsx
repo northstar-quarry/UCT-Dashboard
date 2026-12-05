@@ -8,8 +8,8 @@ vi.mock('./PostsSection', () => ({ default: () => <div>POSTS_SECTION</div> }))
 vi.mock('./TeamSection', () => ({ default: () => <div>TEAM_SECTION</div> }))
 vi.mock('../traderArchive/TraderArchive', () => ({ default: () => <div>ARCHIVE_SECTION</div> }))
 
-// The Archive tab is DARK with the archive: it reads `wisdomArchiveEnabled` off the auth payload.
-const auth = { wisdomArchiveEnabled: false }
+// The Archive tab is DARK with the archive: it reads `deskArchiveTab` off the auth payload.
+const auth = { deskArchiveTab: false }
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => auth }))
 
 // Search-params stub (no real router needed); a test may seed the URL and watch the writes.
@@ -81,19 +81,19 @@ test('a section that never shows videos does not fetch the library', async () =>
 
 // ── Archive: the TSDR trader archive, moved in from /trader-archive (2026-10-28) ──────────────
 test('the Archive tab exists only while the archive is switched on', () => {
-  auth.wisdomArchiveEnabled = false
+  auth.deskArchiveTab = false
   const { unmount } = render(<Desk />)
   expect(screen.getByRole('tab', { name: /Team/ })).toBeTruthy()        // control: the bar rendered
   expect(screen.queryByRole('tab', { name: /Archive/ })).toBeNull()
   unmount()
-  auth.wisdomArchiveEnabled = true
+  auth.deskArchiveTab = true
   render(<Desk />)
   expect(screen.getByRole('tab', { name: /Archive/ })).toBeTruthy()
-  auth.wisdomArchiveEnabled = false
+  auth.deskArchiveTab = false
 })
 
 test('a deep link opens the Archive and keeps its own params', async () => {
-  auth.wisdomArchiveEnabled = true
+  auth.deskArchiveTab = true
   router.params = new URLSearchParams('section=archive&sym=ZZTA')
   router.setParams = vi.fn()
   try {
@@ -101,13 +101,13 @@ test('a deep link opens the Archive and keeps its own params', async () => {
     expect(await screen.findByText('ARCHIVE_SECTION')).toBeTruthy()
     expect(router.setParams).not.toHaveBeenCalled()                     // already in sync: ?sym survives
   } finally {
-    auth.wisdomArchiveEnabled = false
+    auth.deskArchiveTab = false
     router.params = new URLSearchParams()
   }
 })
 
 test('a deep link to the Archive while it is switched off lands on Videos', async () => {
-  auth.wisdomArchiveEnabled = false
+  auth.deskArchiveTab = false
   router.params = new URLSearchParams('section=archive&sym=ZZTA')
   router.setParams = vi.fn()
   try {
@@ -120,7 +120,7 @@ test('a deep link to the Archive while it is switched off lands on Videos', asyn
 })
 
 test('leaving a section drops its params: the Archive ?q never becomes the Articles search', () => {
-  auth.wisdomArchiveEnabled = true
+  auth.deskArchiveTab = true
   router.params = new URLSearchParams('section=archive&view=search&q=flag')
   router.setParams = vi.fn()
   try {
@@ -131,7 +131,7 @@ test('leaving a section drops its params: the Archive ?q never becomes the Artic
     expect(next.get('q')).toBeNull()
     expect(next.get('view')).toBeNull()
   } finally {
-    auth.wisdomArchiveEnabled = false
+    auth.deskArchiveTab = false
     router.params = new URLSearchParams()
   }
 })
