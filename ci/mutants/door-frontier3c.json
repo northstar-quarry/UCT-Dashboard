@@ -1,0 +1,205 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red. Local-rig round (same day): a cut answer is repaired as a cut (F022, F025), the rig rules reach their lanes (F052/F074/F049/F020, F116 formula only), a spread is never read as order flow (F044). A Pine decline of anything but a strategy hands the turn to the JavaScript lane (matrix A0272 / A0600). A name the data catalogue holds is data, never an unknown indicator (matrix A0820).",
+  "description": "Frontier run 3, part c (2026-12-04): the local-rig round's rules (F3-R1..R22), split from door-frontier3.json so each dispatch fits the mutant job's 30 minutes (about 37 s a mutant; 45 in one file ran out at 30 minutes).",
+  "mutants": [
+    {
+      "id": "F3-R1",
+      "file": "api/services/definition_conversation.py",
+      "mutant": "the formula lane never notices an answer cut at the output limit (F022)",
+      "from": "            check_not_cut(msg)                                 # (F022)",
+      "to": "            pass                                               # (F022)",
+      "expectRed": "test_AT_THE_FORMULA_LANE_F022",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_FORMULA_LANE_F022\""
+    },
+    {
+      "id": "F3-R2",
+      "file": "api/services/script_conversation.py",
+      "mutant": "the Pine lane never notices an answer cut at the output limit (F025)",
+      "from": "        cut = cut_problem(msg)\n",
+      "to": "        cut = None\n",
+      "expectRed": "test_AT_THE_PINE_LANE_F025_a_cut_answer",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_AT_THE_PINE_LANE_F025_a_cut_answer\""
+    },
+    {
+      "id": "F3-R3",
+      "file": "api/services/door_build_rules.py",
+      "mutant": "the local-rig rules (Ichimoku, labels, vol units, weeks) never reach any lane",
+      "from": "    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,\n",
+      "to": "\n",
+      "expectRed": "test_THE_RULES_the_local_rig_rules_reach_their_lanes",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_local_rig_rules_reach_their_lanes\""
+    },
+    {
+      "id": "F3-R4",
+      "file": "api/services/door_build_rules.py",
+      "mutant": "the completed-period rule (F116) never reaches the formula lane",
+      "from": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}",
+      "to": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA,)}",
+      "expectRed": "test_THE_RULES_the_local_rig_rules_reach_their_lanes",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULES_the_local_rig_rules_reach_their_lanes\""
+    },
+    {
+      "id": "F3-R5",
+      "file": "api/services/data_catalogue.py",
+      "mutant": "spread words are read as order flow too, so the order-flow split is offered for a spread (F044)",
+      "from": "re.search(rx, rest if fid == \"order_flow\" else s, re.I))]",
+      "to": "re.search(rx, s, re.I))]",
+      "expectRed": "test_THE_CATALOGUE_F044",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CATALOGUE_F044\""
+    },
+    {
+      "id": "F3-R6",
+      "mutant": "a Pine decline is the last word again (A0272 / A0600)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if (not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
+      "to": "        if (False and not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
+      "rail": "python -m pytest tests/test_door_pine_decline_to_js.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+      "expectRed": "test_THE_CASE"
+    },
+    {
+      "id": "F3-R7",
+      "mutant": "a strategy's Pine decline is handed to the JavaScript lane",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if (not strategy and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
+      "to": "        if (True and js_open and not scripted.get(\"ok\") and scripted.get(\"gate\") == sc.DECLINED_GATE\n",
+      "rail": "python -m pytest tests/test_door_pine_decline_to_js.py -q -p no:cacheprovider -k \"test_CONTROL_a_strategy_decline\"",
+      "expectRed": "test_CONTROL_a_strategy_decline"
+    },
+    {
+      "id": "F3-R8",
+      "mutant": "the hand-off ignores the turn's ceiling",
+      "file": "api/services/definition_conversation.py",
+      "from": "                and another_call_fits()):\n            trace[\"pine_declined_to_js\"] = True\n",
+      "to": "                and True):\n            trace[\"pine_declined_to_js\"] = True\n",
+      "rail": "python -m pytest tests/test_door_pine_decline_to_js.py -q -p no:cacheprovider -k \"test_CONTROL_no_room\"",
+      "expectRed": "test_CONTROL_no_room"
+    },
+    {
+      "id": "F3-R9",
+      "mutant": "a catalogue name is read as an unknown indicator again (matrix A0820)",
+      "file": "api/services/definition_concierge.py",
+      "from": "            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))\n",
+      "to": "            held = strict_lexicon is not None and _named_output_line(phrase, text)\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_CASE or test_THE_PILOT\"",
+      "expectRed": "test_THE_CASE"
+    },
+    {
+      "id": "F3-R10",
+      "mutant": "part of a catalogue name the member wrote whole is refused again (pilot)",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if text is None:\n        return False\n    words = _plain(text)\n",
+      "to": "    if True:\n        return False\n    words = _plain(text)\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k \"test_THE_PILOT\"",
+      "expectRed": "test_THE_PILOT"
+    },
+    {
+      "id": "F3-R11",
+      "mutant": "the same-request pronoun rule never reaches a lane (matrix pilot)",
+      "file": "api/services/door_build_rules.py",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "to": "    HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_same_request_pronoun\"",
+      "expectRed": "test_THE_RULE_a_same_request_pronoun"
+    },
+    {
+      "id": "F3-R12",
+      "mutant": "the held-series rule never reaches a lane (matrix A1875)",
+      "file": "api/services/door_build_rules.py",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "to": "    SAME_REQUEST_PRONOUN_RULE, UNSERVED_SWAP_RULE) if r)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_held_series\"",
+      "expectRed": "test_THE_RULE_a_held_series"
+    },
+    {
+      "id": "F3-R13",
+      "mutant": "the unserved-swap rule never reaches a lane (matrix pilot v2 A1807 A2079)",
+      "file": "api/services/door_build_rules.py",
+      "from": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)",
+      "to": "    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE) if r)",
+      "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_RULE_a_named_series_not_served\"",
+      "expectRed": "test_THE_RULE_a_named_series_not_served"
+    },
+    {
+      "id": "F3-R14",
+      "mutant": "a long release average is repaired term by term (no unsupported hand-off)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if not far and n > RELEASE_TERMS_MAX:\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_an_average_of_twenty_releases_asks_for_unsupported"
+    },
+    {
+      "id": "F3-R15",
+      "mutant": "the release term limit is raised past any member's number",
+      "file": "api/services/definition_conversation.py",
+      "from": "RELEASE_TERMS_MAX = 6\n",
+      "to": "RELEASE_TERMS_MAX = 600\n",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_BOUNDARY_six_terms_keep_the_formula_repair_seven_do_not"
+    },
+    {
+      "id": "F3-R16",
+      "mutant": "a named UCT series is not sent to the JavaScript lane first (matrix A0766)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if js_open and names_a_uct_series(words) and another_call_fits():\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_door_uct_series_to_js.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_named_uct_series_goes_to_the_javascript_lane_first"
+    },
+    {
+      "id": "F3-R17",
+      "mutant": "a release average refused at the end is not handed to the script lane (A1555)",
+      "file": "api/services/definition_conversation.py",
+      "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})",
+      "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
+      "rail": "python -m pytest tests/test_door_release_average_long.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_FALLBACK_a_release_average_still_refused_after_the_repair"
+    },
+    {
+      "id": "F3-R18",
+      "mutant": "the VVIX's own name is not taken out of the reply (A0798)",
+      "file": "api/services/definition_conversation.py",
+      "from": "             r\"|\\bvix\\s+of\\s+(?:the\\s+)?vix\\b|\\bvol(?:atility)?\\s+of\\s+(?:the\\s+)?vix\\b\")\n",
+      "to": "             r\"\")\n",
+      "rail": "python -m pytest tests/test_door_vvix_own_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_vvix_named_by_its_official_name_is_not_refused"
+    },
+    {
+      "id": "F3-R19",
+      "mutant": "the verb 'draw' sends a plot to the script lane again (A1546)",
+      "file": "api/services/script_conversation.py",
+      "from": "trend ?lines?|drawings|box(?:es)?",
+      "to": "trend ?lines?|draw(?:s|n|ing)?|drawings|box(?:es)?",
+      "rail": "python -m pytest tests/test_door_draw_is_a_plot.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_verb_draw_takes_the_formula_lane_first"
+    },
+    {
+      "id": "F3-R20",
+      "mutant": "the door's not-served sentence is never added (slice 1 unserved swaps)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name\n",
+      "to": "        pass                   # ⭐⭐ a named series not served now: said by name\n",
+      "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_silent_stand_in_gets_the_doors_sentence"
+    },
+    {
+      "id": "F3-R21",
+      "mutant": "a reply that already says the series is not served gets the sentence again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not missing or _SAYS_NOT_SERVED.search(reply):\n",
+      "to": "        if not missing:\n",
+      "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
+      "expectRed": "test_CONTROL_a_reply_that_already_says_so_is_unchanged"
+    },
+    {
+      "id": "F3-R22",
+      "mutant": "the formula turn is not told the named series is not served",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if named_unserved:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_fact_reaches_the_formula_turn"
+    }
+  ]
+}

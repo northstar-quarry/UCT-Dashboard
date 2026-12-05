@@ -1,0 +1,142 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red. Local-rig round (same day): a cut answer is repaired as a cut (F022, F025), the rig rules reach their lanes (F052/F074/F049/F020, F116 formula only), a spread is never read as order flow (F044). A Pine decline of anything but a strategy hands the turn to the JavaScript lane (matrix A0272 / A0600). A name the data catalogue holds is data, never an unknown indicator (matrix A0820).",
+  "description": "Frontier run 3, part b (2026-12-04): the econ long-history cap, the bracketed catalogue label, named JavaScript and also-called catalogue names. Split from door-frontier3.json so each dispatch fits the mutant job's 30 minutes (about 37 s a mutant).",
+  "mutants": [
+    {
+      "id": "F3-R23",
+      "mutant": "the 40-year cap returns in fred_series.daily_bars (ECON:USPRIME ended 1995)",
+      "file": "api/services/fred_series.py",
+      "from": "    while d <= through:\n        if df.is_session(d):\n",
+      "to": "    while d <= through and (d - date.fromisoformat(obs[0][0])).days < 40 * 366:\n        if df.is_session(d):\n",
+      "rail": "python -m pytest tests/test_daily_bars_long_history.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_series_from_1955_reaches_this_week"
+    },
+    {
+      "id": "F3-R24",
+      "mutant": "the 40-year cap returns in member_series.daily_bars",
+      "file": "api/services/member_series.py",
+      "from": "    while d <= through:\n        if data_freshness.is_session(d):\n",
+      "to": "    while d <= through and (d - start).days < 40 * 366:\n        if data_freshness.is_session(d):\n",
+      "rail": "python -m pytest tests/test_daily_bars_long_history.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_member_series_from_1955_reaches_this_week"
+    },
+    {
+      "id": "F3-R25",
+      "mutant": "a catalogue name with its bracketed label written whole is no longer held (A2484 'Vol Hi')",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for label in _bracket_labels():\n",
+      "to": "    for label in ():\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_A2484_a_name_with_its_bracketed_label_written_whole_is_data"
+    },
+    {
+      "id": "F3-R26",
+      "mutant": "named JavaScript no longer goes to the JavaScript lane first (B0030 / B0072 answered in Pine)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if js_open and asks_for_javascript(words):\n",
+      "to": "        if False and asks_for_javascript(words):\n",
+      "rail": "python -m pytest tests/test_door_named_javascript_lane.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_named_javascript_is_answered_by_the_javascript_lane"
+    },
+    {
+      "id": "F3-R27",
+      "mutant": "a catalogue read's also-called names are no longer held (A1351 'Primary Credit Rate')",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if p in _alternate_names():\n        return True\n    for alt in _alternate_names():\n",
+      "to": "    for alt in ():\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_A1351_a_name_the_catalogue_also_calls_a_read_is_data"
+    },
+    {
+      "id": "F3-R28",
+      "mutant": "a breadth library read no longer says what its number counts (A1974 'Up-Volume Issues' read as volume)",
+      "file": "api/services/formula_data_reads_uct.py",
+      "from": "                              + (f\"; the number: {_metric_meaning(row['metric'])}\" if _metric_meaning(row['metric'])\n",
+      "to": "                              + (f\"\" if _metric_meaning(row['metric'])\n",
+      "rail": "python -m pytest tests/test_breadth_library_words_say_the_number.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_up_volume_issues_says_it_counts_advancing_stocks"
+    },
+    {
+      "id": "F3-R29",
+      "mutant": "an output line of a named indicator the request names is an unknown name again (C0161 'Stop Long')",
+      "file": "api/services/definition_concierge.py",
+      "from": "            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))\n",
+      "to": "            held = strict_lexicon is not None and _catalogue_holds(phrase, text)\n",
+      "rail": "python -m pytest tests/test_door_named_output_line.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_C0161_a_named_indicators_own_line_is_understood"
+    },
+    {
+      "id": "F3-R30",
+      "mutant": "all three declined: Pine's reason is heard over the JavaScript turn's again (A0391)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if written is not None and js_said_why(written):\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_three_declined_says_the_js_reason.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_javascript_reason_is_heard_over_pines"
+    },
+    {
+      "id": "F3-R31",
+      "mutant": "two lines of a checked indicator set equal by the member are one line twice again (C0226 Guppy)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                   or _opposite_labels([x for _k, x in before])) and not _one_named_indicators_lines(names):\n",
+      "to": "                                   or _opposite_labels([x for _k, x in before])):\n",
+      "rail": "python -m pytest tests/test_named_lines_set_equal_by_the_member.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_C0226_the_rule_lets_the_members_equal_lengths_stand"
+    },
+    {
+      "id": "F3-R32",
+      "mutant": "a catalogue name past its first comma is an unknown name again (A1449 'All Private')",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for prefix in _name_comma_prefixes():\n",
+      "to": "    for prefix in ():\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k A1449",
+      "expectRed": "test_THE_CASE_A1449_a_name_past_its_first_comma_written_whole_is_data"
+    },
+    {
+      "id": "F3-R33",
+      "mutant": "the naming stop is case-insensitive again: 'rename it to My On Balance Volume' is cut to 'My' (HD001)",
+      "file": "api/services/conversation_preflight.py",
+      "from": "    return re.compile(n[\"cue\"], re.I), re.compile(n[\"stop\"])\n",
+      "to": "    return re.compile(n[\"cue\"], re.I), re.compile(n[\"stop\"], re.I)\n",
+      "rail": "python -m pytest tests/test_rename_to_a_title_case_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_whole_title_case_name_is_the_name"
+    },
+    {
+      "id": "F3-R34",
+      "mutant": "a second indicator that is the whole answer is written in Pine again, never JavaScript (Set H HD022)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if (script_open and js_open and result.get(\"disposition\") != \"change\" and another_call_fits()\n",
+      "to": "    if (False and script_open and js_open and result.get(\"disposition\") != \"change\" and another_call_fits()\n",
+      "rail": "python -m pytest tests/test_second_indicator_is_javascript_first.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_second_indicator_is_written_in_javascript"
+    },
+    {
+      "id": "F3-R35",
+      "mutant": "an edit only a script holds on a formula on the bench is refused again, never written by the JavaScript lane (Set H HD022)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)\n",
+      "to": "        if (False and second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)\n",
+      "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_javascript_lane_writes_the_indicator_with_the_edit"
+    },
+    {
+      "id": "F3-R36",
+      "mutant": "a trader term inside a catalogue read's name is asked about again (A2357 'Weinstein stage 2 flag')",
+      "file": "api/services/definition_conversation.py",
+      "from": "    term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get(\"wrote\"), message)]\n",
+      "to": "    term_hits = trader_terms.found(message)\n",
+      "rail": "python -m pytest tests/test_trader_term_inside_a_catalogue_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_catalogue_read_is_built_never_asked_about"
+    },
+    {
+      "id": "F3-R37",
+      "mutant": "a Discord promise stands beside 'This does not: post to Discord' again (E0070)",
+      "file": "api/services/data_catalogue.py",
+      "from": "        text = _without_discord_promises(text)\n",
+      "to": "        text = text\n",
+      "rail": "python -m pytest tests/test_actions_line_never_beside_a_discord_promise.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_promise_is_taken_out_and_the_line_said"
+    }
+  ]
+}

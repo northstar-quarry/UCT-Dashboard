@@ -240,6 +240,65 @@ def summary_rows(summ: list) -> list:
     return rows
 
 
+# ── EVENTS vs ALL SESSIONS (research slice, 2026-12-05) ──────────────────────────────────────────────────────
+#: the comparison of the medians is stated only when BOTH samples have at least this many cases (MODEST_SAMPLE)
+BASELINE_MIN_N = MODEST_SAMPLE
+
+
+def baseline_summary(table, summ: list) -> list:
+    """Aligned with `summ`: the all-sessions baseline an outcome step kept for that column (meta baseline_values and
+    baseline_span, both keyed by the column), as a summary entry labelled with its date span; None where none was."""
+    from api.services.uct_agent.study.ops.outcomes import summarize
+    vals, spans = table.meta.get("baseline_values") or {}, table.meta.get("baseline_span") or {}
+    out = []
+    for x in summ:
+        k = x["col"].get("key")
+        v, sp = vals.get(k), spans.get(k)
+        if not v or not isinstance(sp, dict):
+            out.append(None)
+            continue
+        s = summarize([(None, y) for y in v if _finite(y)], [0.25, 0.75], {"op": "gt", "v": 0})
+        out.append({**x, "label": f"All sessions, {fmt_date(sp['from'])} to {fmt_date(sp['to'])}: {x['label']}",
+                     "stats": s, "span": sp, "total": len(v)})
+    return out
+
+
+def summary_with_baseline(summ: list, base: list) -> list:
+    """The summary rows: each event row, then its baseline row (when kept), never past MAX_SUMMARY_ROWS (a pair is
+    never split)."""
+    out = []
+    for x, b in zip(summ, base):
+        pair = [x] + ([b] if b is not None else [])
+        if len(out) + len(pair) > MAX_SUMMARY_ROWS:
+            break
+        out += pair
+    return summary_rows(out)
+
+
+def baseline_lines(summ: list, rows: list, base: list) -> list:
+    """At most one line: the FIRST measure's median after the events against its all-sessions median, both n's, in
+    comparative words only; only when both samples have at least BASELINE_MIN_N cases. Bound like interpret's lines
+    (the span's dates and the horizon are names, never a source of a number)."""
+    for x, r, b in zip(summ, rows, base):
+        if b is None or not x.get("horizon") or x["col"].get("measure") not in ("return", "change"):
+            continue
+        s, bs = x["stats"], b["stats"]
+        if s["n"] < BASELINE_MIN_N or bs["n"] < BASELINE_MIN_N:
+            return []
+        f = lambda v: fmt(v, x["kind"], signed=True)                          # noqa: E731
+        e_med, b_med = f(s["median"]), f(bs["median"])
+        word = ("the same as" if e_med == b_med else "higher than" if s["median"] > bs["median"] else "lower than")
+        ne, nb = f"{s['n']:,d}", f"{bs['n']:,d}"
+        lo, hi = fmt_date(b["span"]["from"]), fmt_date(b["span"]["to"])
+        what = x["col"]["measure"]
+        text = (f"Over the next {x['horizon']}, the median {what} after these events was {e_med} (n = {ne}), {word} the "
+                f"median of {b_med} over all sessions from {lo} to {hi} (n = {nb}).")
+        figs = [{"what": "median", "value": e_med}, {"what": "baseline_median", "value": b_med},
+                {"what": "n", "value": ne}, {"what": "baseline_n", "value": nb}]
+        return [{"text": text, "figures": figs, "names": [x["horizon"], lo, hi]}]
+    return []
+
+
 def _tendency(share: float) -> str:
     if share >= 65:
         return "usually rose"
@@ -252,7 +311,7 @@ def _tendency(share: float) -> str:
     return "showed no consistent direction"
 
 
-def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
+def interpret(summ: list, rows: list, window: Optional[dict], noun: Optional[str] = None) -> list:
     """Plain-language lines, each BOUND to the figures it states: [{"text", "figures": [{what, value}], "names"}].
     Every count is the summary's own n (completed cases); when the window reported more events, one clause says how
     many of them had a complete window. `figures` are the summary's values as displayed (and the window's event
@@ -286,6 +345,18 @@ def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
         text = (f"{span}, {what} {_tendency(share_word)}{clause}: up in {hit:,d} of {n:,d} cases ({share}), with a median "
                 f"of {r['median']} and a mean of {r['mean']}; the middle half of outcomes ran from {q25} to {q75}.")
         names = [what] + ([h] if h else [])
+        if noun is not None:
+            # CALENDAR STUDIES (P3, 2026-12-04): n first and prominent, and no tendency word: a count of years is a
+            # description, never a claim that the calendar matters
+            left = ""
+            if gap:
+                k = events - n
+                left = f"; {k:,d} more without a complete window {'is' if k == 1 else 'are'} left out"
+                figs.append({"what": "left", "value": f"{k:,d}"})
+            lead = f"Over the next {h} after each of" if h else "Across"
+            text = (f"{lead} {n:,d} {noun} (n = {n:,d}){left}: {what} was up in {hit:,d} of {n:,d} ({share}), with a "
+                    f"median of {r['median']} and a mean of {r['mean']}; the middle half ran from {q25} to {q75}.")
+            names = [what, noun] + ([h] if h else [])
         lines.append({"text": text, "figures": figs, "names": names})
         if _finite(s["mean"]) and _finite(s["median"]) and s["mean"] * s["median"] < 0:
             lines.append({"text": f"For {what}, the mean and the median point in opposite directions, so a few large "
@@ -330,21 +401,41 @@ def _date_words(v: str) -> Optional[str]:
     return None
 
 
-def asked_words(dates) -> Optional[str]:
+def _anchor_words(a: dict, rec: Optional[dict]) -> Optional[str]:
+    """An EVENT ANCHOR as resolved (study/anchors.py): "the 2020 low on Mar 23, 2020 (SPY)". None when unresolved."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("on"), str):
+        return None
+    from api.services.uct_agent.study import anchors as A
+    sym, on = rec.get("symbol"), fmt_date(rec["on"])
+    if a.get("anchor") == "correction" and rec.get("ongoing"):
+        # still open (owner 2026-12-04): "the current N% correction, ongoing since <peak>"
+        cur = f"the current {a['depth']}% correction, ongoing since {fmt_date(rec.get('peak'))}"
+        return (f"the low so far of {cur}, on {on} ({sym})" if a.get("point") == "low" else f"the peak of {cur} ({sym})")
+    if rec.get("tied"):
+        return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''}, first reached {on} ({sym})"
+    return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''} on {on} ({sym})"
+
+
+def asked_words(dates, anchors=None) -> Optional[str]:
     """The member's own date bound (plan["dates"], study/bounds.py grammar) in their terms: "Since 2015",
-    "After Mar 2020", "From Aug 24, 2015 through 2020", "Over the last 5 years". None when nothing was asked."""
+    "After Mar 2020", "From Aug 24, 2015 through 2020", "Over the last 5 years", "Since the 2020 low on Mar 23, 2020
+    (SPY)" (an anchor, with exec's resolved `anchors` records). None when nothing was asked."""
     if not isinstance(dates, dict) or not dates:
         return None
-    start_k = next((k for k in ("from", "after") if isinstance(dates.get(k), str)), None)
-    end_k = next((k for k in ("to", "before") if isinstance(dates.get(k), str)), None)
+    recs = {r.get("side"): r for r in anchors or () if isinstance(r, dict)}
+    start_k = next((k for k in ("from", "after") if isinstance(dates.get(k), (str, dict))), None)
+    end_k = next((k for k in ("to", "before") if isinstance(dates.get(k), (str, dict))), None)
     start, end = (dates[start_k] if start_k else None), (dates[end_k] if end_k else None)
     if end == "today":
         end = None
-    if start and _REL.match(start) and end is None:
+    if isinstance(start, str) and _REL.match(start) and end is None:
         n, u = int(_REL.match(start).group(1)), _REL.match(start).group(2)
         return f"Over the last {_REL_WORDS[u]}" if n == 1 else f"Over the last {n} {_REL_WORDS[u]}s"
-    sw = _date_words(start) if start else None
-    ew = _date_words(end) if end else None
+
+    def words(v, k):
+        return _anchor_words(v, recs.get(k)) if isinstance(v, dict) else _date_words(v)
+    sw = words(start, start_k) if start else None
+    ew = words(end, end_k) if end else None
     if start and sw is None or end and ew is None:
         return None
     if sw and ew:
@@ -354,10 +445,82 @@ def asked_words(dates) -> Optional[str]:
     return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
-def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> list:
+# ── analog studies: the similarity criteria (trader-grade analogs, 2026-12-04) ────────────────────────────────
+
+#: the most criteria lines an analog answer states (measures may run onto a second line, the reference readings too)
+MAX_CRITERIA_LINES = 6
+_LINE_BUDGET = 590
+
+
+def _packed(head: str, cont: str, items: list) -> list:
+    """`items` joined after `head`, running onto `cont` lines so that no line passes the card's length; never cut."""
+    lines, cur = [], head
+    for i, it in enumerate(items):
+        sep = "" if cur in (head, cont) else "; "
+        if cur not in (head, cont) and len(cur) + len(sep) + len(it) + 1 > _LINE_BUDGET:
+            lines.append(cur + ".")
+            cur, sep = cont, ""
+        cur += sep + it
+    lines.append(cur + ".")
+    return lines
+
+
+#: ⛔ (AUDIT-2 NO-GO on #3878, 2026-12-04) said on the card whenever criteria lines are moved to Details to keep the
+#: criteria within MAX_CRITERIA_LINES: nothing is ever cut silently
+CRITERIA_MOVED = "are under Details"
+
+
+def criteria_parts(c: Optional[dict]) -> tuple:
+    """(card lines, Details lines) of an analog study's member-facing similarity criteria (ops/similar.py
+    meta["analogs"]), in UCT's fixed words: what was compared and with what weight, how closeness is measured, over
+    which sessions, the gap and missing-data rules, and (profile) the reference session's own readings.
+
+    RUNTIME GUARANTEE: the card lines are NEVER more than MAX_CRITERIA_LINES, whatever the labels' or values' length.
+    When the reference readings would pass it they move to Details and a card line says so; past that (labels far
+    longer than the catalog's) the measures' continuation lines move too. ([], []) when there is no analog table."""
+    if not isinstance(c, dict) or not c.get("measures"):
+        return [], []
+    ref, ms = fmt_date(c.get("ref")), c["measures"]
+    items = [f"{m['label']} (weight {m['weight']:g})" for m in ms]
+    measures = _packed(f"Similarity: the {c.get('returned', 0)} sessions most like {ref}, across {len(ms)} measures: ",
+                       "Measures compared (continued): ", items)
+    if c.get("preset"):
+        tail = ["The similar sessions are as UCT holds them for the analogue deck (the Breadth Monitor's weighted "
+                "measures); this study does not search again."]
+    else:
+        tail = [f"Closeness is the weighted distance between the measures' scaled readings (0 = identical): each "
+                f"measure is scaled to its average and spread over the {c['sessions']:,} sessions compared "
+                f"({fmt_date(c['window_from'])} to {fmt_date(c['window_to'])}). Each similar session is at least "
+                f"{c['min_gap']} sessions before {ref} and from the others; a session missing more than 40% of the "
+                "measures is left out."]
+    readings = _packed(f"On {ref}: ", f"On {ref} (continued): ",
+                       [f"{r['label']} {r['value']}" for r in c["reference"]]) if c.get("reference") else []
+    if len(measures) + len(tail) + len(readings) <= MAX_CRITERIA_LINES:
+        return measures + tail + readings, []
+    if len(measures) + len(tail) + 1 <= MAX_CRITERIA_LINES:
+        return measures + tail + [f"The readings on {ref}, one per measure, {CRITERIA_MOVED}."], readings
+    room = MAX_CRITERIA_LINES - len(tail) - 1
+    return (measures[:room] + tail + [f"The rest of the measures compared and the readings on {ref} {CRITERIA_MOVED}."],
+            measures[room:] + readings)
+
+
+def criteria_lines(c: Optional[dict]) -> list:
+    """The card lines of criteria_parts: never more than MAX_CRITERIA_LINES."""
+    return criteria_parts(c)[0]
+
+
+#: AUDIT-2 on #3864 (12-04): events kept or dropped by what happened AFTER them (a filter / exclude over an outcome)
+SELECTED_ON_OUTCOME = ("These events were selected by what happened after them, so the figures describe that "
+                       "selected group only, not every event that met the condition.")
+
+
+def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE,
+            selected_on_outcome: bool = False) -> list:
+    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30).
+    `selected_on_outcome`: a filter / exclude that ran kept or dropped events by an outcome column (stated once)."""
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
-    if ns and min(ns) < SMALL_SAMPLE:
+    if ns and min(ns) < small_below:
         out.append(f"Small sample: only {min(ns)} completed cases for at least one measure. Read it as a description "
                    "of those episodes, not a dependable tendency.")
     elif ns and min(ns) < MODEST_SAMPLE:
@@ -369,6 +532,8 @@ def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> l
     if left and not any(k in (cov or {}) for k in ("too_recent", "before_history", "missing")):
         out.append(f"{left} event(s) have no complete window for at least one measure (too recent, or a session "
                    "missing from the stored history) and are left out of its figures.")
+    if selected_on_outcome:
+        out.append(SELECTED_ON_OUTCOME)
     out.append("Descriptive, not predictive: what followed these events in UCT's stored history.")
     return out
 

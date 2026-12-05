@@ -116,6 +116,7 @@ FIXTURES = {
     "values_at": ({"s": _series, "at": _events}, {}),
     "compare": ({"b": _series}, {"now": "today", "then": CAL[10], "pctile": True}),
     "read": ({"s": _series}, {}),
+    "calendar_events": ({"s": _series}, {"rule": "month", "month": 2}),
     "find": ({"x": lambda src: _series(src, "x")}, {"cond": {"s": "x", "op": "gt", "v": 150}, "first": 2}),
     "similar": ({"a": lambda src: _series(src, "y"), "fwd": _series},
                 {"min_gap": "3S", "top_n": 3, "horizons": [{"sessions": 5}]}),

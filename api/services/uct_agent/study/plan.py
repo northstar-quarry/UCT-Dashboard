@@ -82,6 +82,16 @@ def access_refusal(node: Any) -> Optional[str]:
     return None
 
 
+def _has_thrust(cond: Any) -> bool:
+    if not isinstance(cond, dict):
+        return False
+    if "all" in cond or "any" in cond:
+        return any(_has_thrust(c) for c in (cond.get("all") or cond.get("any") or []))
+    if "not" in cond:
+        return _has_thrust(cond["not"])
+    return cond.get("op") == "thrust"
+
+
 def validate(plan: Any) -> tuple:
     """(normalised plan, None) or (None, {"code", "detail"}). Pure: reads no data."""
     from api.services.uct_agent.study import ops as O
@@ -102,6 +112,17 @@ def validate(plan: Any) -> tuple:
         why = B.check(plan["dates"])
         if why:
             return _refusal("bad_dates", why)
+        # an EVENT ANCHOR reads its series (study/anchors.py): the same access rail as a step's series reference
+        from api.services.uct_agent.study import anchors as A
+        from api.services.uct_agent.study import catalog
+        for _side, a in A.anchors_of(plan["dates"]):
+            ref = A.series_ref(a)
+            why = catalog.dataset_refusal(ref["ds"], gates=False)
+            if why:
+                return _refusal("dataset_unavailable", f"dates: {why}")
+            why = S.check_ref(ref, single=True)
+            if why:
+                return _refusal("bad_dates", f"dates: {why}")
     nodes = plan.get("nodes")
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         return _refusal("too_many_nodes", f"a plan has one to {MAX_NODES} steps")
@@ -170,6 +191,13 @@ def validate(plan: Any) -> tuple:
         return _refusal("dates_unsupported", "these steps read today's snapshot only, so they can't be limited to dates")
     if len(loads) > MAX_LOADS:
         return _refusal("too_many_loads", f"a plan reads at most {MAX_LOADS} datasets")
+    # ONE event rule that states its own lines (a calendar_events step, a thrust find, an analog search's criteria):
+    # their lines together with every other disclosure could pass the card's STUDY_MAX_FACTS, and a disclosure is
+    # never cut (#3912 merge 12-04; the analog search joined at the #3878 merge, 12-05)
+    if sum(1 for n in nodes if n["op"] in ("calendar_events", "similar")
+           or (n["op"] == "find" and ("name" in (n.get("args") or {}) or _has_thrust((n.get("args") or {}).get("cond"))))) > 1:
+        return _refusal("one_event_rule", "a study uses one analog search, one calendar rule or one breadth thrust; "
+                                          "ask for each separately")
     if scans > MAX_SCANS:
         return _refusal("too_many_scans", f"a plan runs at most {MAX_SCANS} scans")
     show = plan.get("show") or {}

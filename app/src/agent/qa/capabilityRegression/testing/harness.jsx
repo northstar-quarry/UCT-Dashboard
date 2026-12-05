@@ -40,6 +40,16 @@ import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
 import { terminalStandIn } from './terminalStandIn'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
+// C5: the product's board geometry (ChartsWorkspace's resolveResize + repackAroundMoved), imported ONLY when a *_GEOM board
+// runs (the page is large: every other case stays off its import graph). null until loadGeometry() resolves.
+let GEOMETRY = null
+export async function loadGeometry() {
+  if (!GEOMETRY) {
+    const ws = await import('../../../../pages/charts/ChartsWorkspace')
+    GEOMETRY = { repack: (w, id, rect) => ws.repackAroundMoved(w, id, rect), resize: (w, id, rect, handle) => ws.resolveResize(w, { i: id, ...rect }, handle) }
+  }
+  return GEOMETRY
+}
 /** Named fixture boards. Charts are bare (the default 9/20/50/200 overlays removed, as a member's removal leaves them). */
 export const BOARDS = {
   // gap audit N-A1: the UCT TERMINAL page (surface 'terminal'): the panel mounts as the Terminal's, with the Terminal's page
@@ -58,6 +68,13 @@ export const BOARDS = {
   // a saved-layout library (the Layout Dock's semantics: __fixtures__/board.js) — Swing open, Momentum a 2-chart board
   LAYOUTS: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA', 'N:m1': 'SPY', 'N:m2': 'QQQ' }, { layouts: { entries: [{ id: 1, name: 'Swing' }, { id: 2, name: 'Momentum' }],
     boards: { 1: [chart('c1', 0, 0, 24, 20)], 2: [chart('m1', 0, 0, 12, 20), chart('m2', 12, 0, 12, 20)] }, active: 1 } }],
+  // C5 (widget.resize / widget.move): TWO on the PRODUCT's own geometry (an edge drag and a drop: resolveResize /
+  // repackAroundMoved), loaded by replay() through loadGeometry() — a bare fixture board refuses every resize and move
+  TWO_GEOM: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }, { geometry: GEOMETRY }],
+  // C5 (layout.saveCurrent): the same library with Swing open and EDITED since its save — a second chart (AMD) the saved copy lacks
+  LAYOUTS_EDITED: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD', 'N:m1': 'SPY', 'N:m2': 'QQQ' },
+    { layouts: { entries: [{ id: 1, name: 'Swing' }, { id: 2, name: 'Momentum' }],
+      boards: { 1: [chart('c1', 0, 0, 24, 20)], 2: [chart('m1', 0, 0, 12, 20), chart('m2', 12, 0, 12, 20)] }, active: 1, unsaved: true } }],
   // C3-037..039: the Layout Dock's BAR over a three-layout library (`layoutDock`: the bar's pins, by layout id) — Breadth off the bar
   LAYOUT_BAR: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { layouts: { entries: [{ id: 1, name: 'Main Trading' }, { id: 2, name: 'Breadth' }, { id: 3, name: 'Day Trading' }],
     boards: { 1: [chart('c1', 0, 0, 24, 20)] }, active: 1 }, layoutDock: [1, 3] }],
@@ -992,6 +1009,10 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
   try { if (seed.nlm1Inplan) localStorage.setItem('uct.agent.nlm1.inplan', '1'); else localStorage.removeItem('uct.agent.nlm1.inplan') } catch { /* */ }
   const srv = stepScript ? installStepServer(p, stepScript, { planner: 'v2' }) : null
   const st = { log: [], replay: null, views: {}, deletedScreens: seed.deletedScreens || [], screenHeads: {}, screens: seed.screens || [{ id: 7, name: 'Momentum Screen', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } }], prefs: { theme: 'dark', default_chart_tf: 'D', alert_sound: 'on', alert_sound_type: 'chime', ...(seed.prefs || {}) }, builderCalls: [], defs: new Map(), ialerts: (seed.indicatorAlerts || []).map(a => ({ user_id: 1, active: true, state: 'armed', created_at: 1, scope: null, ...a })), alerts: (seed.alerts || []).map(a => ({ user_id: 'me', is_active: 1, triggered_at: null, created_at: '2026-11-03T13:00:00Z', alert_type: 'price', drawing_id: null, ...a })) }
+  // OPT-IN (SC-5, agentScanCreateNL): catalog fields a case adds (`seed.fields`) and their made-up values per universe row
+  // (`seed.rowValues(i)`); with neither, the catalog and the universe are exactly the module's own
+  const FX = seed.fields ? [...FIELDS, ...seed.fields] : FIELDS
+  const U = seed.rowValues ? UNIVERSE.map((r, i) => ({ ...r, ...seed.rowValues(i) })) : UNIVERSE
   const base = globalThis.fetch
   // the faithful engine's `list` universe (the Screener's "My Lists": wl:<id>): membership in the board's own watchlist
   const scopedMatch = (r, f) => {
@@ -1058,8 +1079,8 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     // the Compare panel's group reads (api/routers/compare.py shapes): one theme, for chartSetup.compareGroup
     if (u.startsWith('/api/compare/groups?')) return json({ groups: u.endsWith('type=theme') ? [{ name: 'AI Chips', count: 3 }] : [] })
     if (u.startsWith('/api/compare/group-members?')) return json(u.includes('name=AI%20Chips') ? { name: 'AI Chips', symbols: ['NVDA', 'AMD', 'AVGO'], total: 3, truncated: false } : { name: '', symbols: [], total: 0, truncated: false })
-    if (u === '/api/screener/fields?options=1') return json({ fields: FIELDS, options: FIELD_OPTIONS })
-    if (u === '/api/screener/fields' || u.startsWith('/api/screener/fields?')) return json({ fields: FIELDS })
+    if (u === '/api/screener/fields?options=1') return json({ fields: FX, options: FIELD_OPTIONS })
+    if (u === '/api/screener/fields' || u.startsWith('/api/screener/fields?')) return json({ fields: FX })
     // Recently deleted (recentlyDeleted.*): the artifact-versions routes as api/routers/artifact_versions.py answers them —
     // seed.deletedScreens are the member's deleted saved screens (tombstones); undelete is compare-and-set on the head and
     // recreates the screen under its old id; a recreated screen's versions answer its new head (the Undo's check)
@@ -1088,8 +1109,33 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (ssm && method === 'DELETE') { st.screens = st.screens.filter(x => String(x.id) !== ssm[1]); return json({ ok: true }) }
     if (u === '/api/screener/scan') {
       const ok = seed.sortRows ? scopedMatch : rowMatches
-      const rows = sortedRows(UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
+      const rows = sortedRows(U.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
       return json({ total: rows.length, rows: rows.slice(0, body.page_size || 25), snapshot_date: '2026-10-07' })
+    }
+    // SC-8: the past-day scan (asof_scan.run's shape): the requested day's session (a weekend day → the Friday before,
+    // `market_closed`), the fixture universe through the same filters, and the forward-return fields the Agent must
+    // NEVER show (made-up values). `seed.asof` overrides the answer (a refusal, an error) for honest-refusal cases.
+    if (u === '/api/screener/asof' && method === 'POST') {
+      st.asofBodies = [...(st.asofBodies || []), body]
+      if (seed.asof?.status) return json(seed.asof.body || {}, seed.asof.status)
+      if (seed.asof?.body) return json(seed.asof.body)
+      const want = Date.UTC(+body.date.slice(0, 4), +body.date.slice(5, 7) - 1, +body.date.slice(8, 10))
+      const wd = new Date(want).getUTCDay()
+      const session = new Date(want - (wd === 6 ? 1 : wd === 0 ? 2 : 0) * 86400000).toISOString().slice(0, 10)
+      const ok = seed.sortRows ? scopedMatch : rowMatches
+      const rows = sortedRows(UNIVERSE.filter(r => (body.spec?.filters || []).every(f => ok(r, f))), seed.sortRows ? body.spec?.sort : null)
+      return json({ job: null, state: 'done', done: 1, total: 1, result: {
+        requested: body.date, session, market_closed: session !== body.date, universe: UNIVERSE.length, source: 'nightly', entry: session,
+        // the receipt notes as asof_scan words them on a nightly day: the entry sentence, the always-on ones, today's flags
+        entry_rule: 'next_session_close', notes: [
+          `Screened on ${session}'s data (published the next morning), entered at ${session}'s close; every later return is measured from that entry.`,
+          'Screened values are at that day\'s close. Filters read prices and volumes as traded that day; the table shows them split-adjusted, like the chart.',
+          'As the screener measured it that night.',
+          "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's.",
+          'Only stocks still listed today are included.',
+          ...((body.spec?.filters || []).some(f => f.key === 'optionable' || f.key === 'shortable') ? ["Optionable and shortable are today's flags, not that day's."] : []),
+        ], total: rows.length,
+        rows: rows.map(r => ({ ticker: r.ticker, close_then: r.price, price: r.price, chg_pct_1d: 1, fwd_1w: 1, fwd_1m: 2, fwd_3m: 3, fwd_6m: 4, since_pct: 5 })) } })
     }
     // every other read answers EMPTY / unavailable: the corpus asserts WHICH canonical read ran, never a figure
     // instrument.resolve as the server answers it (MD-1 §4.7, instruments.py): a symbol typed in capitals resolves; a lowercase
@@ -1104,7 +1150,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     // asserts WHICH read ran and what the Agent did with a screen, never a figure
     if (u === '/api/agent/data' && (body?.kind === 'screen.run' || body?.kind === 'screen.count')) {
       // SG-1: the engine's semantics — only rows meeting every wire filter come back (a saved id carries no spec: all rows)
-      const rows = sortedRows(UNIVERSE.filter(r => (body.params?.spec?.filters || []).every(f => (seed.sortRows ? scopedMatch : rowMatches)(r, f))), seed.sortRows ? body.params?.spec?.sort : null).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
+      const rows = sortedRows(U.filter(r => (body.params?.spec?.filters || []).every(f => (seed.sortRows ? scopedMatch : rowMatches)(r, f))), seed.sortRows ? body.params?.spec?.sort : null).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
       st.screenRows = rows
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'eod', as_of: '2026-11-03', stale: false, notes: [], coverage: null,
         data: { rows: rows.slice(0, body.params?.limit || 25), total_matches: rows.length, count: rows.length } })

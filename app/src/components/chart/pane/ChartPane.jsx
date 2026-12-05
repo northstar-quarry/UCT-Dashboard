@@ -69,7 +69,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairQuoteView, pairSourceLine, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, pairSourceName, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -1786,9 +1786,10 @@ function ChartPane({
           delistedDate={isDelisted ? delistedInfo.delisted_date : null}
           sourceNote={isPair ? {
             text: pairView.kind === 'price'
-              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairView.source}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
+              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
               : `${pair.source || 'FMP'} bars`,
-            title: `${pairSourceLine(pairView)}. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 30 seconds.`,
+            // (2026-12-04) the newest candle follows CoinGecko's price while the server holds one (api/crypto_live.py)
+            title: `${pairSourceLine(pairView)}. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows CoinGecko's price within seconds while CoinGecko prices the pair (Data provided by CoinGecko).`,
           } : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,

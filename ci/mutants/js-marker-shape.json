@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A JavaScript indicator's marker draws the shape it declares, one of the four the chart draws (2026-12-04, capability matrix B0060). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "JMS-1",
+      "mutant": "the sandbox drops a marker's declared shape again",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (t3 === \"marker\" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarkerShape.test.js",
+      "expectRed": "THE CASE"
+    },
+    {
+      "id": "JMS-2",
+      "mutant": "the plot builder ignores a marker's declared shape (the arrow at the bar always)",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "      const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}\n",
+      "to": "      const shape = {}\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarkerShape.test.js",
+      "expectRed": "THE CASE"
+    }
+  ]
+}

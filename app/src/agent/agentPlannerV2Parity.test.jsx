@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import { getCapability } from './capabilities'
 import { registerCatalog, isDark } from './qa/capabilityRegression/testing/registry'
 import { corpus, phrasingsOf, failureMode, gapIt } from './qa/capabilityRegression/testing/corpus'
-import { mountCase, resolveOps, receiptsNow, refusals, panelHost } from './qa/capabilityRegression/testing/harness'
+import { mountCase, loadGeometry, resolveOps, receiptsNow, refusals, panelHost } from './qa/capabilityRegression/testing/harness'
 import { pinClock, CLOCK } from './qa/capabilityRegression/testing/clock'
 import clockExpectations from './qa/capabilityRegression/baseline/clockExpectations.json'
 
@@ -126,6 +126,7 @@ async function replayV2({ board: boardName = 'ONE', steps, seed = {} }, label) {
     return typeof item === 'function' ? item(c) : item
   }
   const script = Array.from({ length: 64 }, () => dispatch)
+  if (/_GEOM$/.test(boardName)) await loadGeometry()  // a board on the product's own geometry, as run.jsx replay() loads it
   const m = mountCase(boardName, { seed, stepScript: script })
   // the catalog was registered under a v1 config (registerCatalog): re-read it from this case's server, which says v2
   _resetAgentConfig()

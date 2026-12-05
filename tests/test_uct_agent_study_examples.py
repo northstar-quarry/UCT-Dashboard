@@ -368,12 +368,16 @@ def test_e3_most_similar_sessions_and_what_followed(world, monkeypatch):
     for r, (_d, dist) in zip(rows, want):
         assert r["distance"] == pytest.approx(dist, abs=6e-4)          # the table rounds to 3 places
     assert _node(out, "n1")["counts"]["ref"] == "2026-11-24"           # breadth's own today (one session behind)
-    # the forward columns: SPY 20 sessions and one month after each analog; past the last close = too recent
+    # the forward columns: SPY 20 sessions and one month after each analog; past the last close = too recent.
+    # KNOWABILITY (2026-12-05): the analogs come from breadth (published after the close), so SPY's windows start at
+    # the NEXT session's close
     cal, close = _closes()
-    assert t["n1"].keys() == ["date", "distance", "entry", "close.20s", "close.1m"]
+    assert t["n1"].keys() == ["date", "distance", *BREADTH, "entry", "close.20s", "close.1m"]   # profile: the default
     for r in rows:
+        entry = cal[cal.index(r["date"]) + 1]
+        assert r["entry"] == entry
         for key, h in (("close.20s", {"sessions": 20}), ("close.1m", {"months": 1})):
-            v = _ret(cal, close, r["date"], **h)
+            v = _ret(cal, close, entry, **h)
             assert (r[key] is None) if v is None else r[key] == pytest.approx(v, abs=1e-9), (r["date"], key)
     assert text[0] == f"The 5 sessions most like 2026-11-24, over 4 measures: {', '.join(d for d, _x in want)}."
     assert text[-1] == "A record of what followed similar sessions, not a forecast."

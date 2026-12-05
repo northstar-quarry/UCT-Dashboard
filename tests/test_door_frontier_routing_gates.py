@@ -516,7 +516,8 @@ NOTE = f"{dconv.SECOND_INDICATOR_NOTE} {ASK}"
 
 def test_D_THE_FINDING_the_other_placement_is_written_as_a_second_indicator(monkeypatch):
     got, order = _bench(monkeypatch, _answer("unsupported", NOTE))
-    assert [o[:2] for o in order] == [("formula", None), ("pine", ASK)]
+    # (2026-12-04, Set H HD022) the JavaScript lane writes it first; here it declines and Pine writes it
+    assert [o[:2] for o in order] == [("formula", None), ("js", ASK), ("pine", ASK)]
     assert got["ok"] and got["turn"] == "script" and got["script"]["pine"] == PINE_SRC
     assert got["script"]["request"] == ASK                                   # what the browser echoes on a refusal
     assert got["reply"].endswith(dconv.SECOND_INDICATOR_LINE) and got["reply"].startswith("An efficiency ratio")
@@ -579,7 +580,8 @@ def test_D_10_where_it_cannot_be_written_the_member_is_told_how_to_add_it(monkey
     assert got["disposition"] == "unsupported" and got["reply"] == f"{_how()} {said['reply']}"
     assert got["envelope"]["reply"] == got["reply"]
     assert "ask for it" not in got["reply"].lower().replace("ask there for", "")
-    assert [o[0] for o in order] == (["formula", "pine"] if why == "not_written" else ["formula"])
+    # (2026-12-04, Set H HD022) JavaScript first, then Pine; both declined here
+    assert [o[0] for o in order] == (["formula", "js", "pine"] if why == "not_written" else ["formula"])
 
 
 SMA50 = {"op": "create", "name": "SMA 50", "placement": "price", "primary": "sma",

@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import re
 import statistics
-from typing import Optional
+from typing import Any, Optional
 
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import conditions as C
@@ -32,6 +32,14 @@ MAX_MONTHS_H = 24
 COOLDOWN_RE = re.compile(r"^(\d{1,3})S$")
 SELECT_RE = re.compile(r"^nearest\((.+)\)$")
 REF_ARG_RE = re.compile(r"^\$(n[1-9][0-9]?)\.selected$")
+#: NAMED THRUSTS (P3 breadth thrust, 2026-12-04): a name the member uses, held to ONE definition the answer states
+#: word for word. The universe is the plan's own (Zweig's is classically NYSE); the answer names it.
+NAMED_THRUSTS = {
+    "zweig": {"words": "Zweig breadth thrust", "ds": "breadth.daily", "field": "adv_share_ema", "n": 10,
+              "v": (0.40, 0.615), "within": 10,
+              "rule": "the 10-session EMA of {universe} advancers / (advancers + decliners) rising from 0.40 or less "
+                      "to 0.615 or more within 10 sessions"},
+}
 
 
 # ── shared ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -103,6 +111,7 @@ def _read(inputs: dict, a: dict, ctx: dict) -> Result:
         notes.append(f"a live reading is not offered here; this is the final close of {info['today']}")
     out = Table(type="series", columns=list(t.columns), rows=[dict(r) for r in rows], sources=t.sources,
                 meta={**_merge_meta(t), "align": t.meta.get("align"), "notes": _merge_meta(t)["notes"] + notes,
+                      **({"warmup": t.meta["warmup"]} if t.meta.get("warmup") else {}),
                       "window_used": {"from": rows[0]["date"] if rows else None, "to": rows[-1]["date"] if rows else None}})
     return Result(out, counts={"rows": len(rows), "from": rows[0]["date"] if rows else None,
                                "to": rows[-1]["date"] if rows else None}, notes=notes)
@@ -111,8 +120,10 @@ def _read(inputs: dict, a: dict, ctx: dict) -> Result:
 # ── find ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _find_args(a: dict) -> Optional[str]:
-    if not set(a) <= {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty"}:
-        return "find takes cond, window, episodes, cooldown, last, first, select, on_empty"
+    if not set(a) <= {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty", "name"}:
+        return "find takes cond, window, episodes, cooldown, last, first, select, on_empty, name"
+    if "name" in a and a["name"] not in NAMED_THRUSTS:
+        return "name is one of " + ", ".join(NAMED_THRUSTS)
     if "window" in a and T.check_window(a["window"]):
         return T.check_window(a["window"])
     if a.get("episodes", "first") not in ("first", "all"):
@@ -135,8 +146,47 @@ def _find_args(a: dict) -> Optional[str]:
     return None
 
 
+def thrust_leaves(cond) -> list:
+    """Every thrust leaf of a condition, in order."""
+    if not isinstance(cond, dict):
+        return []
+    if "all" in cond or "any" in cond:
+        return [x for c in (cond.get("all") or cond.get("any") or []) for x in thrust_leaves(c)]
+    if "not" in cond:
+        return thrust_leaves(cond["not"])
+    return [cond] if cond.get("op") == "thrust" else []
+
+
+def named_cond(a: dict, names) -> Any:
+    """find's condition: `cond` as given, or, for a NAMED thrust given without one, the name's own leaf on the step's
+    single input (so the plan never restates the definition's thresholds)."""
+    if "cond" in a or "name" not in a:
+        return a.get("cond")
+    d, names = NAMED_THRUSTS.get(a["name"]), list(names)
+    if d is None or len(names) != 1:
+        return None
+    return {"s": names[0], "op": "thrust", "v": list(d["v"]), "within": d["within"]}
+
+
 def _find_node(n: dict) -> Optional[str]:
-    return C.check((n.get("args") or {}).get("cond"), set(n.get("in") or {}))
+    a = dict(n.get("args") or {})
+    if "name" in a and "cond" not in a and len(n.get("in") or {}) != 1:
+        return "a named thrust without cond reads exactly one series"
+    a["cond"] = named_cond(a, (n.get("in") or {}).keys())
+    why = C.check(a.get("cond"), set(n.get("in") or {}))
+    if why or "name" not in a:
+        return why
+    # A NAMED thrust is exactly its definition: one thrust leaf, the rule's field, period and thresholds (the universe is
+    # the plan's, and the answer states it)
+    d = NAMED_THRUSTS.get(a["name"])
+    if d is None:
+        return "name is one of " + ", ".join(NAMED_THRUSTS)
+    leaves = thrust_leaves(a["cond"])
+    ref = (n.get("in") or {}).get(leaves[0]["s"]) if len(leaves) == 1 else None
+    ok = (isinstance(ref, dict) and a["cond"] is leaves[0] and ref.get("ds") == d["ds"]
+          and ref.get("field") in (d["field"], [d["field"]]) and (ref.get("params") or {}).get("n") == d["n"]
+          and leaves[0]["v"] == list(d["v"]) and leaves[0]["within"] == d["within"])
+    return None if ok else f"a {d['words']} is exactly {d['rule'].format(universe='the chosen universe’s')}"
 
 
 def _find(inputs: dict, a: dict, ctx: dict) -> Result:
@@ -147,6 +197,7 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
         raise OpRefused("no_overlap", "the series have no sessions in common", "unsupported", "data-unavailable")
     fields = {k: _field(inputs[k])[0] for k in names}
     aligned = {k: _aligned(inputs[k], fields[k], cal) for k in names}
+    a = {**a, "cond": named_cond(a, names)}
     tr = C.truth(a["cond"], cal, aligned)
     today = cal[-1]
     ws, we = cal[0], cal[-1]
@@ -235,6 +286,18 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
     # #3819's field: the sessions actually searched (the series' common span, cut to find.window and the plan's dates)
     searched = [d for d in cal if ws <= d <= we]
     meta["window_used"] = {"from": searched[0], "to": searched[-1]} if searched else {"from": None, "to": None}
+    # BREADTH THRUST (P3): what the answer states about each thrust leaf (rule words only, counts, dates; never a value)
+    th = []
+    for leaf in thrust_leaves(a["cond"]):
+        t = inputs[leaf["s"]]
+        f = fields[leaf["s"]]
+        col = next((c for c in t.columns if c["key"] == f), {})
+        info = next(iter((t.meta.get("datasets") or {}).values()), {})
+        th.append({"v": list(leaf["v"]), "within": leaf["within"], "field": f, "label": col.get("label") or f,
+                   "ds": t.meta.get("ds"), "universe": t.meta.get("key_label"), "first": info.get("first"),
+                   "warmup": (t.meta.get("warmup") or {}).get(f)})
+    if th:
+        meta["thrust"] = {"name": a.get("name"), "leaves": th}
     out = Table(type="events", columns=cols, rows=rows, ordered=True,
                 sources=frozenset().union(*(t.sources for t in tabs)), meta=meta)
     return Result(out, counts=counts, notes=list(meta["notes"]))
@@ -425,6 +488,35 @@ def _measure(kind: str, p0, p1) -> Optional[float]:
     return p1 - p0
 
 
+def entry_rule(a: dict, s: Table, at: Table) -> tuple:
+    """KNOWABILITY (2026-12-05): (entry mode, meta["entry_rule"] or None). Events from data published AFTER the close
+    (catalog known_after_close: UCT breadth) measured on a series known AT the close (price) enter at the NEXT
+    session's close: the default, and an explicit event_close is refused with the reason (no look-ahead). Anything
+    else keeps the asked entry (default the event day's close)."""
+    from api.services.uct_agent.study import catalog
+    late = catalog.after_close_sources(list((at.meta.get("datasets") or {}).keys()))
+    out_late = catalog.after_close_sources(list((s.meta.get("datasets") or {}).keys()))
+    asked = a.get("entry")
+    if not late or out_late:
+        return asked or "event_close", None
+    if asked == "event_close":
+        raise OpRefused("entry_after_close", f"{' and '.join(late)} {'is' if len(late) == 1 else 'are'} published after "
+                        "the close, so an outcome can't start at the event session's close; it starts at the next "
+                        "session's close (entry next_close)", "refused", "rail")
+    return "next_close", {"after_close": late, "entry": "next_close"}
+
+
+def _forward_step(inputs: dict, a: dict, ctx: dict) -> Result:
+    """The `forward` STEP: the knowability rule (entry_rule), then S2b's forward. (similar's fwd columns call _forward
+    itself and keep their own entry: not changed here.)"""
+    mode, rule = entry_rule(a, inputs["s"], inputs["at"])
+    res = _forward(inputs, {**a, "entry": mode}, ctx)
+    if rule is not None:
+        res.table.meta["entry_rule"] = rule
+        res.counts["entry_after_close"] = rule["after_close"]   # the node record too (a plan may show only its stats)
+    return res
+
+
 def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
     info = _today(s)
@@ -511,17 +603,31 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     if missing:
         counts["missing_note"] = (f"{missing} have no value on the entry or the exit session (a session missing from "
                                   "the stored history)")
+    base_values, base_span = {}, {}
     if a.get("baseline") and kind == "return":
-        base = []
-        for e in cal:
-            if not B.inside(e, ctx.get("bound")):        # the plan's dates: the baseline's entries too
-                continue
-            ex = _exit(cal, idx, e, hs[0])
-            if ex is None or ex > last[fields[0]]:
-                break
-            v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
-            if v is not None:
-                base.append(v)
+        # EVENTS vs ALL SESSIONS (2026-12-05): every session where the events' data AND the outcome series are held
+        # (event_study's span rule), inside the plan's dates, measured over each horizon LIKE FOR LIKE: entered the way
+        # the step's events are (the next session's close after data published after the close; event_study's entry_of)
+        infos = list((at.meta.get("datasets") or {}).values()) + list((s.meta.get("datasets") or {}).values())
+        ws, we = max(i["first"] for i in infos), min(i["today"] for i in infos)
+        nxt = a.get("entry", "event_close") == "next_close"
+        for h in hs:
+            key, vals, used = f"{fields[0]}.{_hl(h)[0]}", [], []
+            for d in cal:
+                if d < ws or d > we or not B.inside(d, ctx.get("bound")):   # the plan's dates: the baseline's too
+                    continue
+                e = (cal[idx[d] + 1] if idx[d] + 1 < len(cal) else None) if nxt else d
+                ex = _exit(cal, idx, e, h) if e is not None else None
+                if ex is None or ex > last[fields[0]]:
+                    break
+                v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
+                if v is not None:
+                    vals.append(v)
+                    used.append(d)                  # labelled by the session it was drawn for (as event_study's)
+            base_values[key] = vals
+            if used:
+                base_span[key] = {"from": used[0], "to": used[-1]}
+        base = base_values[f"{fields[0]}.{_hl(hs[0])[0]}"]
         counts["baseline_n"] = len(base)
         if base:
             counts["baseline_median"] = _fmt(statistics.median(base), unit, signed=True)
@@ -529,6 +635,8 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
     read = {read_source(s, f) for f in fields} - {None}
     meta = _merge_meta(s, at)
+    if base_values:
+        meta["baseline_values"], meta["baseline_span"] = base_values, base_span
     # #3819's field: the coverage counts, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": incomplete + after_h, "before_history": before_h, "missing": missing,
                         "overlapping": overlapping, "skipped_overlapping": skipped}
@@ -543,5 +651,5 @@ register_op(OpSpec("values_at", {"s": SERIES_IN, "at": ("events", "table")}, "ta
                    reads=reads_nothing))
 register_op(OpSpec("compare", {"b": SERIES_IN}, "table", _compare, _compare_args, arg_refs=_compare_refs,
                    reads=reads_nothing))
-register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward, _forward_args,
+register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward_step, _forward_args,
                    reads=reads_nothing))

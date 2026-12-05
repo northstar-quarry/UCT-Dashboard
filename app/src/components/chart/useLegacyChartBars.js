@@ -27,7 +27,7 @@ import { prependOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS, historyRe
 import { memPeek, memPut, memPeekSavedAt } from '../../utils/barsMemCache'
 import { timingMark } from '../../utils/intradayTiming'
 import { classifyIntradayTail, isCacheCurrentForView, expectedFormingBar, isDailyTodayBarStaleForPaint, dailyCachePaintVerdict } from '../../utils/marketSession'
-import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs, livePollOf } from '../../utils/intradayTailPoll'
+import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs, livePollOf, dailyPollMs, dailyDedupMs } from '../../utils/intradayTailPoll'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, spliceDeepLeftOfFresh } from '../../utils/barsBackfill'
 import { barsHistoryUrl } from '../../data/barStore/network'
@@ -202,6 +202,7 @@ const noIdbSeed = () => NO_IDB_SEED
 
 export function useLegacyChartBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
+  roundTheClock = false,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
   _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint, _overlayActive,
   barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed, _setIntradayDeepArmed,
@@ -773,6 +774,14 @@ export function useLegacyChartBars({
       try { _swrCache.delete(unstable_serialize(prev)) } catch { /* best-effort */ }
     }
   }, [_tailKey?.[0], _tailKey?.[1], _tailKey?.[2]])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⭐ (2026-12-04) A CURRENCY PAIR'S D/W/M BARS FOLLOW THE SERVER'S LIVE CADENCE TOO (`roundTheClock`: ChartPane
+  // passes it for a pair only). Its server folds CoinGecko's live price into the forming day / week / month and says
+  // so with `live_poll_ms` (api/crypto_bars.py `_live_fields`), exactly as a breadth / pair intraday answer does; the
+  // poll follows it while present and keeps the 5-minute cadence the moment it is not. `&rtc=1` (ignored by the
+  // server) makes the pair's daily key its own: swr 2.4 fixes a key's dedupe window at its first render, and a
+  // 60 s window would swallow every 5 s tick (the same reason the intraday tail key carries 'paced'). A stock never
+  // has `roundTheClock`, so its key, dedupe and cadence are exactly what they were.
+  const _pairDailyLive = !!roundTheClock && !isIntraday
   const swrUrl = (_hasOverride || _isCustomTf)
     ? null
     : _tailKeyed
@@ -780,7 +789,7 @@ export function useLegacyChartBars({
     : ((sym && idbLoaded && idbReadyForRef.current === `${sym}_${_barsTf}`)
         ? (_toParam != null
             ? `/api/bars/${encodeURIComponent(sym)}?tf=${resolvedTf}&bars=${_primaryBars}${_sessQ}&to=${encodeURIComponent(_toParam)}`
-            : `/api/bars/${encodeURIComponent(sym)}?tf=${resolvedTf}&bars=${_primaryBars}${_sessQ}${_sinceParam != null ? `&since=${encodeURIComponent(String(_sinceParam))}` : ''}`)
+            : `/api/bars/${encodeURIComponent(sym)}?tf=${resolvedTf}&bars=${_primaryBars}${_sessQ}${_sinceParam != null ? `&since=${encodeURIComponent(String(_sinceParam))}` : ''}${_pairDailyLive ? '&rtc=1' : ''}`)
         : null)
 
   // Self-healing poll cadence: with no refreshInterval, the chart was frozen
@@ -855,7 +864,9 @@ export function useLegacyChartBars({
     if (tailRetriesExhausted(_tailCatchupRef.current, key) !== _wasSpent) _bumpTailBudget(n => n + 1)
     return _ms
   }, [sym, resolvedTf, _liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
-  const refreshInterval = replayCutoff ? 0 : (isIntraday ? _intradayPollMs : 300_000)
+  const _pairDailyPollMs = useCallback((latest) => dailyPollMs({ pairLive: true, livePollMs: latest?.live_poll_ms }),
+    [_liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
+  const refreshInterval = replayCutoff ? 0 : (isIntraday ? _intradayPollMs : (_pairDailyLive ? _pairDailyPollMs : 300_000))
   const { data, error, mutate, isValidating } = useSWR(
     swrUrl,
     _tailKeyed ? _tailFetcher : instFetcher,
@@ -864,7 +875,7 @@ export function useLegacyChartBars({
       // a 15 s dedupe silently swallowed every 1.5 s catch-up try.
       dedupingInterval: isIntraday
         ? intradayDedupMs({ tailClass: _intradayTail, tailStatus: _lastTailStatusRef.current, livePollMs: _lastLivePollRef.current, serverPaced: !!breadthSeries })
-        : dedupMs,
+        : dailyDedupMs({ pairLive: _pairDailyLive, dedupMs }),
       revalidateOnFocus: false,
       refreshInterval,
       refreshWhenHidden: false,
@@ -872,7 +883,7 @@ export function useLegacyChartBars({
     }
   )
   _lastLivePollRef.current = isIntraday ? (data?.live_poll_ms ?? null) : null
-  const _cadenceNow = `${_primaryBase}|${isIntraday ? livePollOf(data?.live_poll_ms) : null}`
+  const _cadenceNow = `${_primaryBase}|${(isIntraday || _pairDailyLive) ? livePollOf(data?.live_poll_ms) : null}`
   useEffect(() => { _setLiveCadence(_cadenceNow) }, [_cadenceNow])
   // Expose the latest mutate() to the live-bar writers (stale-closure-safe) so the
   // contiguity-guard self-heal can force an immediate revalidation. mutate() fires
