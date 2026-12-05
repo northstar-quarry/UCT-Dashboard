@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
 
 export default function ForgotPassword() {
@@ -31,46 +32,46 @@ export default function ForgotPassword() {
   }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <Link to="/" className={styles.brand}>UCT</Link>
-        <h1 className={styles.title}>Reset your password</h1>
-        <p className={styles.subtitle}>We'll send you a link to reset it</p>
+    <AuthShell>
+      <h1 className={styles.title}>Reset your password</h1>
+      <p className={styles.subtitle}>Enter your email and we'll send you a link to set a new one.</p>
 
-        {sent ? (
-          <>
-            <div className={styles.success}>Check your email for a reset link</div>
-            <p className={styles.info}>
-              If an account exists for {email}, you'll receive an email with instructions to reset your password.
-            </p>
-          </>
-        ) : (
-          <>
-            {error && <div className={styles.error}>{error}</div>}
-            <form onSubmit={handleSubmit} className={styles.form}>
-              <label className={styles.label}>
-                Email
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={styles.input}
-                  required
-                  autoFocus
-                  autoComplete="email"
-                />
-              </label>
-              <button type="submit" className={styles.submit} disabled={loading}>
-                {loading ? 'Sending...' : 'Send Reset Link'}
-              </button>
-            </form>
-          </>
-        )}
+      {sent ? (
+        <>
+          <div className={styles.success} role="status">Check your email for a reset link.</div>
+          <p className={styles.info}>
+            If an account exists for <strong>{email}</strong>, an email with the link is on its way.
+            It can take a minute; check your spam folder too.
+          </p>
+        </>
+      ) : (
+        <>
+          {error && <div className={styles.error} role="alert">{error}</div>}
+          <form onSubmit={handleSubmit} className={styles.form}>
+            <div className={styles.field}>
+              <label htmlFor="forgot-email" className={styles.label}>Email</label>
+              <input
+                id="forgot-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={styles.input}
+                required
+                autoFocus
+                autoComplete="email"
+                placeholder="you@example.com"
+              />
+            </div>
+            <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading}>
+              {loading ? <><span className={styles.spin} aria-hidden="true" />Sending…</> : 'Send reset link'}
+            </button>
+          </form>
+        </>
+      )}
 
-        <p className={styles.switchText}>
-          <Link to="/login" className={styles.switchLink}>Back to login</Link>
-        </p>
-      </div>
-    </div>
+      <p className={styles.switchText}>
+        Remembered it? <Link to="/login" className={styles.switchLink}>Back to log in</Link>
+      </p>
+    </AuthShell>
   )
 }
