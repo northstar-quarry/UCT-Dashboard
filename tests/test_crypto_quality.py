@@ -93,7 +93,7 @@ def test_every_plan_row_fits_its_month():
     for name, row in cg.PLAN_BUDGETS.items():
         assert 31 * (row["rest_calls_per_day"] + row["stream_credits_per_day"]) <= row["monthly_credits"], name
         # the strip at its hold, the coin names list and the top list fit the REST ceiling
-        assert 86400 / cg.QUOTE_TTL_S + cl.MAP_PAGES + 1 + 86400 // cm.RETRY_S <= row["rest_calls_per_day"], name
+        assert 86400 / cg.QUOTE_TTL_S + cl.MAP_PAGES + cm.TOP_PAGES + 86400 // cm.RETRY_S * cm.TOP_PAGES <= row["rest_calls_per_day"], name
     assert cg.PLAN_BUDGETS["analyst"]["monthly_credits"] == 500_000
 
 
@@ -136,13 +136,15 @@ def test_the_rest_cap_bounds_the_top_list(monkeypatch, fmp, keyed):
 
 def test_coins_are_mapped_by_symbol_and_name_and_the_rest_recorded(monkeypatch, fmp, keyed):
     top(monkeypatch, fmp)
-    assert cm.top_pairs() == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD"]
+    assert cm.top_pairs() == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD", "1INCHUSD"]
     assert cm.info("DOGEUSD") == {"rank": 8, "id": "dogecoin", "market_cap": 1e12 / 8, "volume_24h": 1e9 / 8,
                                   "change_24h_pct": 1.5, "image": "https://coin-images.example/dogecoin.png"}
     why = {u["symbol"]: u["why"] for u in cm.unmatched()}
     assert why["USDT"] == "no_fmp_pair" and why["ATM"] == "name_differs" and why["CUSD"] == "no_fmp_pair"
     assert "1INCH" not in why and "1INCH" not in [u["symbol"] for u in cm.unmatched(250)]
-    assert cm.ranks()["1INCHUSD"] == 160 and "1INCHUSD" not in cm.top_pairs()
+    # the 150 biggest MATCHED coins: 1INCH (rank 160) fills a place the unmatched coins left
+    assert cm.ranks()["1INCHUSD"] == 160 and cm.top_pairs()[-1] == "1INCHUSD"
+    assert cm.top_pairs(3) == ["BTCUSD", "ETHUSD", "SOLUSD"]
 
 
 def test_a_short_or_failed_answer_keeps_the_held_list(monkeypatch, fmp, keyed):
@@ -157,7 +159,7 @@ def test_the_top_list_survives_a_restart_on_disk(monkeypatch, fmp, keyed):
     cm._reset_for_tests()
     assert cm.top_pairs() == []
     cm.ensure()                                   # loads the disk copy; nothing is due
-    assert cm.top_pairs() == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD"]
+    assert cm.top_pairs() == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD", "1INCHUSD"]
     assert [n for n, _f in cm._spawned] == ["crypto-markets-activity"]
 
 
@@ -188,7 +190,7 @@ def test_the_preload_walks_the_top_pairs_biggest_first_one_job_per_step(monkeypa
         assert cp.step() == "done"
     assert ran == [("BTCUSD", tf) for tf in cp.TFS] + [("ETHUSD", "D"), ("ETHUSD", "1")]
     st = cp.status()
-    assert st["source"] == "coingecko" and st["pairs"] == 4 and st["jobs_in_cycle"] == 24
+    assert st["source"] == "coingecko" and st["pairs"] == 5 and st["jobs_in_cycle"] == 30
     assert st["position"] == 8 and st["done"] == 8
 
 
@@ -439,7 +441,7 @@ def test_the_health_section_has_every_part_and_no_secret(monkeypatch, fmp, keyed
     assert h["coingecko"]["rest_calls_cap"] == cg.DAILY_CALL_CAP
     assert h["coingecko"]["stream_credits_cap"] == cg.STREAM_DAILY_CREDIT_CAP
     assert h["fmp_pair_list"]["pairs"] > 5 and h["fmp_pair_list"]["age_s"] == 0
-    assert h["markets"]["top_list_age_s"] == 0 and h["markets"]["top_matched"] == 4
+    assert h["markets"]["top_list_age_s"] == 0 and h["markets"]["top_matched"] == 5
     assert h["markets"]["top_unmatched_count"] == 3
     assert "progress_pct" in h["preload"]
     assert h["price_check"] == {"threshold_pct": 3.0, "diverged_count": 1, "diverged": ["DOGEUSD"]}
@@ -460,3 +462,49 @@ def test_a_broken_part_never_breaks_the_admin_route(monkeypatch):
     from api.routers import admin_api_health as aah
     monkeypatch.setattr(crypto_bars, "health", lambda: 1 / 0)
     assert aah.api_health(user=ADMIN)["crypto"] == {"error": "ZeroDivisionError"}
+
+
+# ── two pages (2026-12-05: the 150th matched coin is ranked ~321) ─────────────────────────
+
+def _paged(monkeypatch, pages):
+    """`pages`: {page number: rows or an exception}. Returns the calls."""
+    calls = []
+
+    def fake(path, params, timeout=None):
+        calls.append(int(params["page"]))
+        got = pages[int(params["page"])]
+        if isinstance(got, Exception):
+            raise got
+        return [dict(r) for r in got]
+    monkeypatch.setattr(cg, "_get_raw", fake)
+    return calls
+
+
+FULL_PAGE_1 = MARKETS[:7] + [coin(300 + i, f"p1-{i}", f"pa{i}", f"PA{i}") for i in range(cm.PER_PAGE - 7)]
+
+
+def test_a_full_first_page_reads_the_second_and_its_coins_count(monkeypatch, fmp, keyed):
+    listed(fmp)
+    page2 = [{**coin(1, "1inch", "1inch", "1inch"), "market_cap_rank": None}] + [
+        {**coin(1, f"p2-{i}", f"pb{i}", f"PB{i}"), "market_cap_rank": None} for i in range(20)]
+    calls = _paged(monkeypatch, {1: FULL_PAGE_1, 2: page2})
+    assert cm.refresh_top() is True
+    assert calls == [1, 2] and cg.budget()["calls"] == 2
+    assert len(cm._top["rows"]) == cm.PER_PAGE + 21
+    # a page-2 row with no rank of its own is ranked after page 1, never as #1
+    assert cm.ranks()["1INCHUSD"] == cm.PER_PAGE + 1
+    assert cm.top_pairs()[-1] == "1INCHUSD"
+
+
+def test_a_failed_second_page_keeps_the_first(monkeypatch, fmp, keyed):
+    listed(fmp)
+    calls = _paged(monkeypatch, {1: FULL_PAGE_1, 2: RuntimeError("boom")})
+    assert cm.refresh_top() is True
+    assert calls == [1, 2] and len(cm._top["rows"]) == cm.PER_PAGE
+    assert cm.top_pairs()[:2] == ["BTCUSD", "ETHUSD"]
+
+
+def test_a_short_first_page_is_the_whole_list_and_costs_one_credit(monkeypatch, fmp, keyed):
+    listed(fmp)
+    calls = _paged(monkeypatch, {1: MARKETS, 2: AssertionError("page 2 must not be read")})
+    assert cm.refresh_top() is True and calls == [1]
