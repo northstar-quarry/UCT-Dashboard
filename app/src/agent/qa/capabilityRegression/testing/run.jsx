@@ -8,7 +8,7 @@ import * as nativeRegistry from '../../../../components/chart/engine/nativeRegis
 import { volumeProfileOf } from '../../../../components/chart/builder/agentMutations'
 import { expect } from 'vitest'
 import { waitFor, fireEvent, screen } from '@testing-library/react'
-import { mountCase, faithful, boardState, chartsOf, refusals, receiptsNow, proposalsNow, nlm1Of } from './harness'
+import { mountCase, faithful, boardState, exactState, chartsOf, refusals, receiptsNow, proposalsNow, nlm1Of } from './harness'
 import { routedNames } from './route'
 import { tilingProblems, sizesOf } from './tiling'
 import { kindsFor } from './registry'
@@ -82,8 +82,9 @@ export function checkExpect(ctx, e, label) {
     const now = keptOf(ctx)
     for (const [id, was] of Object.entries(ctx.keptBefore)) expect(now[id], `${label}: widget ${id} kept as it was`).toBe(was)
   }
-  // ...and one Undo puts the stored board back byte for byte: the widgets array, compared as JSON (D2's property 4)
-  if (e.exactlyRestored) expect(JSON.stringify(board.state.widgets), `${label}: the widgets are byte-identical to how they started`).toBe(ctx.startExact)
+  // ...and one Undo puts the stored board back byte for byte: the widgets array AND the chart tickers (groupSyms), compared
+  // as JSON (D2's property 4; AUDIT-2 12-04: a ticker left under a removed chart's id is a wrong-chart risk if the id returns)
+  if (e.exactlyRestored) expect(exactState(board), `${label}: the widgets and tickers are byte-identical to how they started`).toBe(ctx.startExact)
   // #1030: the Multi Chart grid's own state (the GRID board's host.gridControl), each named field exactly
   if (e.grid) for (const [k, want] of Object.entries(e.grid)) {
     const g = h.gridControl
@@ -329,7 +330,7 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
   // a member's panel has read their indicator alerts long before they ask (the cache is module-level: start clean)
   if (m.h.indicatorAlerts) { _resetIndicatorAlertCache(); await loadIndicatorAlerts(m.h, { force: true }) }
   const start = fullState(m)
-  const startExact = JSON.stringify(m.board.state.widgets)
+  const startExact = exactState(m.board)
   for (const [i, s] of steps.entries()) {
     const before = fullState(m)
     const keptBefore = keptOf(m)

@@ -570,6 +570,8 @@ async function undoGrid(host, u) {
   }
   for (const [id, color] of Object.entries(u.colors || {})) host.widgets.color(id, color)
   for (const id of u.added || []) host.widgets.remove(id)
+  // AUDIT-2 12-04 (#3882): the tickers an added chart was born with (`N:<id>`) go with it: the tickers are exactly as before
+  if ((u.added || []).length) host.widgets.forgetTickers?.([...u.added])
   if (Object.keys(u.geom || {}).length) {
     // the closed charts' cells are empty again before the reused charts grow back into them
     await settle(() => (u.added || []).every(id => !rawNow(host).some(w => String(w.id) === id)))
@@ -593,6 +595,7 @@ function gridUndone(snap, u) {
   const by = new Map(snap.raw.map(w => [String(w.id), w]))
   if ((u.removed || []).some(w => !by.has(String(w.id)))) return false
   if ((u.added || []).some(id => by.has(id))) return false
+  if ((u.added || []).some(id => Object.keys(snap.groupSyms || {}).some(k => k === `N:${id}` || k.startsWith(`N:${id}~`)))) return false
   for (const [id, r] of Object.entries(u.geom || {})) if (!sameRect(by.get(id), r)) return false
   for (const [id, c] of Object.entries(u.colors || {})) if ((by.get(id)?.color || 'A') !== c) return false
   return true
