@@ -388,13 +388,21 @@ describe('screener.saveAs over, at the capability level', () => {
   // the harness server, with ONE fault armed: `afterPut` fails the next GET after a successful PUT; `put` fails the next PUT
   const arm = (fault) => {
     const real = globalThis.fetch
-    let armed = true; let putDone = false
+    let armed = true; let putDone = false; let faulted = false; let readFailed = false
     globalThis.fetch = vi.fn(async (url, init = {}) => {
       const m = (init.method || 'GET').toUpperCase(); const u = String(url)
+      // `readAfter`: the next list read AFTER the faulted PUT fails too (the read-back can't say what was stored)
+      if (fault.readAfter && faulted && !readFailed && m === 'GET' && u === '/api/screener/saved-screens') {
+        readFailed = true; calls.push([m, u, null])
+        if (fault.readAfter === 'network') throw new TypeError('Failed to fetch')
+        return json({ detail: 'upstream' }, 502)
+      }
       if (armed && m === 'PUT' && fault.put) {
-        armed = false
-        // an HTTP answer: `httpNNN` (the server did not write) or `httpNNNAfterWrite` (it wrote, then the answer was an error)
-        const h = /^http(\d{3})(AfterWrite)?$/.exec(fault.put)
+        armed = false; faulted = true
+        // an HTTP answer: `httpNNN` (the server did not write) or `httpNNNAfterWrite` (it wrote, then the answer was an error);
+        // `httpNNNOther`: the row ends up holding NEITHER the old nor the new state (another write raced it), then the error
+        const h = /^http(\d{3})(AfterWrite|Other)?$/.exec(fault.put)
+        if (h && h[2] === 'Other') { calls.push([m, u, JSON.parse(init.body)]); Object.assign(server.saved[0], { name: 'Raced Elsewhere', spec: { filters: [{ key: 'price', op: 'gt', min: 1 }] } }); return json({ detail: 'boom' }, Number(h[1])) }
         if (h) { if (h[2]) await real(url, init); else calls.push([m, u, JSON.parse(init.body)]); return json({ detail: 'boom' }, Number(h[1])) }
         if (fault.put === 'networkAfterWrite') await real(url, init)          // the server wrote; the answer never arrived
         throw new TypeError('Failed to fetch')
@@ -526,6 +534,147 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(u.ok).toBe(false)
     expect(u.reason).toMatch(/Nothing was undone\.$/)
     expect(u.reason).not.toMatch(/may have been restored|could not be reversed/)
+  })
+
+  // ── AUDIT-2 (5xx after the commit, #3786): saved_screens.update() COMMITS (:115) and only then runs get() and _version()
+  // (:116-117), so a 5xx — or no answer at all — can come AFTER the write. Every such PUT (save-over, its Undo, a rename and
+  // its Undo) reads the list back and says what is TRUE: the new state → done (as a success; Undo as usual); the old state →
+  // nothing written; neither, or the read-back fails too → "may or may not have", never "nothing written". A 4xx the route
+  // answers BEFORE update() runs (401/402 require_paid, 422 the body) is a clean refusal, never read back. Never a retry. ──
+  const MAYBE_SAVE2 = "“Momentum Scan” may or may not have been saved — UCT didn't confirm the change. Open it in the Screener to check."
+  const MAYBE_UNDO2 = "“Momentum Scan” may or may not have been restored — UCT didn't confirm the change. Open it in the Screener to check."
+  const puts1 = () => writes().filter(c => c[0] === 'PUT')
+  const getsAfterLastPut = () => { const i = calls.map(c => c[0]).lastIndexOf('PUT'); return i < 0 ? 0 : calls.slice(i + 1).filter(c => c[0] === 'GET').length }
+  describe('AUDIT-2 5xx: save-over', () => {
+    it.each(['http500AfterWrite', 'http503AfterWrite', 'http404AfterWrite', 'networkAfterWrite'])('%s, the read-back holds the NEW definition → saved, Undo offered; one PUT', async (fault) => {
+      const { host, env, p } = await edited()
+      arm({ put: fault })
+      const res = await commitPlan(host, p, { env })
+      expect(server.saved[0].spec.filters).toEqual(EDITED)
+      expect(res.ok).toBe(true)
+      expect(res.undo).not.toBe(null)
+      expect(puts1()).toHaveLength(1)
+    })
+    it.each(['http500', 'http503', 'http404', 'network'])('%s, the read-back holds the OLD definition → nothing written (a clean failure); one PUT', async (fault) => {
+      const { host, env, p } = await edited()
+      arm({ put: fault })
+      const res = await commitPlan(host, p, { env })
+      expect(server.saved[0].spec).toEqual(MOMENTUM)
+      expect(res.ok).toBe(false)
+      expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
+      expect(text(res)).not.toMatch(/may or may not|may have been/)
+      expect(puts1()).toHaveLength(1)
+    })
+    it.each([['http500Other', null], ['networkAfterWrite', 'http'], ['http500AfterWrite', 'network'], ['http500', 'http']])('%s (read-back fault: %s) → neither / unreadable: "may or may not have been saved", never "nothing written"; no Undo; one PUT', async (fault, readAfter) => {
+      const { host, env, p } = await edited()
+      arm({ put: fault, ...(readAfter ? { readAfter } : {}) })
+      const res = await commitPlan(host, p, { env })
+      expect(res.ok).toBe(false)
+      expect(res.undo).toBe(null)
+      expect(text(res)).not.toMatch(/nothing was left changed/i)
+      expect(String(res.failed[0].say).startsWith(MAYBE_SAVE2)).toBe(true)
+      expect(puts1()).toHaveLength(1)
+    })
+    it.each(['http400', 'http409', 'http422', 'http402'])('%s (answered before update() runs): a clean refusal, never read back; one PUT', async (fault) => {
+      const { host, env, p } = await edited()
+      arm({ put: fault })
+      const res = await commitPlan(host, p, { env })
+      expect(res.ok).toBe(false)
+      expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
+      expect(getsAfterLastPut()).toBe(0)
+      expect(puts1()).toHaveLength(1)
+    })
+  })
+  describe('AUDIT-2 5xx: the save-over\'s Undo', () => {
+    const undone = async (fault) => {
+      const { host, env, p } = await edited()
+      const res = await commitPlan(host, p, { env })
+      expect(res.ok).toBe(true)
+      arm(fault)
+      return undoEntry(host, res.undo)
+    }
+    it.each(['http500AfterWrite', 'http404AfterWrite', 'networkAfterWrite'])('%s, the read-back holds the restored definition → undone, and NO second Undo (nothing points at a state that is gone)', async (fault) => {
+      const u = await undone({ put: fault })
+      expect(server.saved[0].spec).toEqual(MOMENTUM)
+      expect(u.ok).toBe(true)
+      expect(u.undo).toBeUndefined()
+      expect(puts1()).toHaveLength(2)
+    })
+    it.each(['http500', 'http404', 'network'])('%s, the read-back still holds the edit → "Nothing was undone."', async (fault) => {
+      const u = await undone({ put: fault })
+      expect(server.saved[0].spec.filters).toEqual(EDITED)
+      expect(u.ok).toBe(false)
+      expect(u.reason).toMatch(/Nothing was undone\.$/)
+      expect(puts1()).toHaveLength(2)
+    })
+    it.each([['http500Other', null], ['http500AfterWrite', 'http'], ['network', 'network']])('%s (read-back fault: %s) → "may or may not have been restored", never "Nothing was undone."', async (fault, readAfter) => {
+      const u = await undone({ put: fault, ...(readAfter ? { readAfter } : {}) })
+      expect(u.ok).toBe(false)
+      expect(u.reason).not.toMatch(/Nothing was undone/i)
+      expect(u.reason.startsWith(MAYBE_UNDO2)).toBe(true)
+      expect(puts1()).toHaveLength(2)
+    })
+    it.each(['http409', 'http400'])('%s: a clean refusal, never read back — "Nothing was undone."', async (fault) => {
+      const u = await undone({ put: fault })
+      expect(u.reason).toMatch(/Nothing was undone\.$/)
+      expect(getsAfterLastPut()).toBe(0)
+    })
+  })
+  describe('AUDIT-2 5xx: rename, and its Undo', () => {
+    const RN = { action: 'screener.renameSaved', target: 'screens', args: { screen: '7', name: 'Zq Swing' } }
+    const MAYBE_RN = "“Momentum Scan” may or may not have been renamed to “Zq Swing” — UCT didn't confirm the change. Open your screens in the Screener to check."
+    const MAYBE_RN_BACK = "“Zq Swing” may or may not have been renamed to “Momentum Scan” — UCT didn't confirm the change. Open your screens in the Screener to check."
+    const renamed = async (fault) => {
+      await loadMeta(); await loadSaved({ force: true })
+      const { host, env, p } = await plan([RN])
+      if (fault) arm(fault)
+      return { host, res: await commitPlan(host, p, { env }) }
+    }
+    it.each(['http500AfterWrite', 'http404AfterWrite', 'networkAfterWrite'])('%s, the read-back holds the NEW name (the old one gone) → renamed, Undo offered; one PUT', async (fault) => {
+      const { res } = await renamed({ put: fault })
+      expect(server.saved[0].name).toBe('Zq Swing')
+      expect(res.ok).toBe(true)
+      expect(res.undo).not.toBe(null)
+      expect(puts1()).toHaveLength(1)
+    })
+    it.each(['http500', 'http404', 'network'])('%s, the read-back holds the OLD name → nothing written', async (fault) => {
+      const { res } = await renamed({ put: fault })
+      expect(server.saved[0].name).toBe('Momentum Scan')
+      expect(res.ok).toBe(false)
+      expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
+      expect(puts1()).toHaveLength(1)
+    })
+    it.each([['http500Other', null], ['http500AfterWrite', 'http']])('%s (read-back fault: %s) → "may or may not have been renamed", never "nothing written"; no Undo', async (fault, readAfter) => {
+      const { res } = await renamed({ put: fault, ...(readAfter ? { readAfter } : {}) })
+      expect(res.ok).toBe(false)
+      expect(res.undo).toBe(null)
+      expect(text(res)).not.toMatch(/nothing was left changed/i)
+      expect(String(res.failed[0].say).startsWith(MAYBE_RN)).toBe(true)
+    })
+    it.each(['http400', 'http409', 'http422'])('%s: a clean refusal, never read back', async (fault) => {
+      const { res } = await renamed({ put: fault })
+      expect(res.ok).toBe(false)
+      expect(getsAfterLastPut()).toBe(0)
+      expect(puts1()).toHaveLength(1)
+    })
+    it('Undo of a rename: 500 after the write → renamed back, no second Undo; 500 before it → "Nothing was undone."; unreadable → "may or may not"', async () => {
+      let { host, res } = await renamed(null)
+      expect(res.ok).toBe(true)
+      arm({ put: 'http500AfterWrite' })
+      let u = await undoEntry(host, res.undo)
+      expect(server.saved[0].name).toBe('Momentum Scan')
+      expect(u.ok).toBe(true); expect(u.undo).toBeUndefined()
+      ;({ host, res } = await renamed(null))
+      expect(res.ok).toBe(true)
+      arm({ put: 'http500' })
+      u = await undoEntry(host, res.undo)
+      expect(server.saved[0].name).toBe('Zq Swing')
+      expect(u.reason).toMatch(/Nothing was undone\.$/)
+      arm({ put: 'http500AfterWrite', readAfter: 'http' })
+      u = await undoEntry(host, res.undo)
+      expect(u.reason).not.toMatch(/Nothing was undone/i)
+      expect(u.reason.startsWith(MAYBE_RN_BACK)).toBe(true)
+    })
   })
 
   // ── C4: the store gives keys back in ITS order (Postgres jsonb sorts them its own way), and a different order on each
