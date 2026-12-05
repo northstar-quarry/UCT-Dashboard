@@ -79,7 +79,36 @@ EXAMPLES = (
          {"id": "n5", "op": "stats", "in": {"t": "$n4"},
           "args": {"of": "close.20s", "split": {"s": "pct_from_sma", "op": "gt", "v": 0}}}],
       "show": {"tables": ["$n4", "$n5"], "summary": "stats.v1"}}),
+    # ── calendar studies (P3 seasonality, 2026-12-04): a calendar rule's windows, measured close to close ──
+    ("how a symbol did in one month (or quarter, a holiday's week, the sessions before a holiday) every year, "
+     "optionally in election years only (a calendar study)",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "calendar_events", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}},
+          "args": {"rule": "month", "month": 12}},
+         {"id": "n2", "op": "stats", "in": {"t": "$n1"}, "args": {"of": "close.window"}}],
+      "show": {"tables": ["$n1", "$n2"], "summary": "stats.v1"}}),
+    ("what a symbol did over the N sessions after every Monday (one-session calendar events, measured by forward)",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "calendar_events", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}},
+          "args": {"rule": "weekday", "weekday": "mon"}},
+         {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
+          "args": {"horizons": [{"sessions": 1}], "kind": "return", "entry": "event_close"}},
+         {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.1s"}}],
+      "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
 )
+
+#: calendar studies (P3 seasonality, 2026-12-04): the closed rule set, and what UCT states with every answer
+CALENDAR_RULE = (
+    "STUDY CALENDAR (seasonality): calendar_events turns ONE calendar rule into dated events on the NYSE calendar, "
+    "from a price close series (field close). rule month {month: 1-12} | quarter {quarter: 1-4} | first_sessions or "
+    "last_sessions {n: 1-10, of: month|quarter|year} | before_holiday or after_holiday {n: 1-10, holiday} | "
+    "holiday_week {holiday} | weekday {weekday: mon|tue|wed|thu|fri}; optional years: election|midterm (election = "
+    "presidential years). holiday is one of new_year, mlk, presidents, good_friday, memorial, juneteenth, "
+    "independence, labor, thanksgiving, christmas, or any (every scheduled NYSE holiday); pass a holiday the member "
+    "names that is not on this list as its own snake_case name (UCT refuses it by name). Every rule but weekday "
+    "measures each window close to close as column close.window: stats {of: close.window} summarises it. weekday "
+    "events are single sessions: measure them with forward. Opex, index rebalances and intraday seasonality are not "
+    "calendar rules.")
 
 #: multi-dataset research (JAN1 12-14): how to join, and the alignment UCT enforces (and states to the member)
 JOIN_RULE = (
@@ -174,6 +203,7 @@ def guide_lines() -> list:
              "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
              DATES_RULE,
              JOIN_RULE,
+             CALENDAR_RULE,
              "STUDY OPERATORS (inputs -> output):",
              *operator_lines(),
              "STUDY EXAMPLES (valid plans; change datasets, keys, fields, thresholds and horizons to fit the question):"]
