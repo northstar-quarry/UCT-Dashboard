@@ -471,7 +471,7 @@ export function registerMultiChartCapabilities() {
     describe: (b, a, _args, env) => {
       const label = env?.target?.label || 'That chart'
       if (a.do === 'maximize') return `${label} is maximized — it covers the whole grid; the other charts are hidden behind it until you restore the grid`
-      if (a.do === 'resetToMine') return `${label} is reset to your chart — it dropped its own settings and uses your shared chart settings again (its ticker, timeframe and Style stay)`
+      if (a.do === 'resetToMine') return `${label} draws your main chart — every chart in the grid follows it; I cleared the old per-chart settings it had saved (its ticker and timeframe stay)`
       return null
     },
     noop: (b, a, { op }, env) => (op === 'maximize' ? `${env?.target?.label || 'That chart'} is already maximized` : `${env?.target?.label || 'That chart'} already uses your own chart settings`),
