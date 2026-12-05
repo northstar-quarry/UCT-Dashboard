@@ -88,7 +88,7 @@
   {
    "id": "gaps-until-filled",
    "title": "Zones that extend right until price fills them (fair value gaps, order blocks, unfilled gaps)",
-   "shows": "a box made when the zone appears, kept in an array with its fill level, box.set_right(b, bar_index) on every bar while it is open, recoloured and dropped from the array once price fills it (walk the array from the end with while so a removal does not skip one), the oldest deleted past a cap, one open level PLOTTED so the run owns the boxes",
+   "shows": "each zone FOUND AGAIN on every bar from a bounded lookback (a gap j bars ago, still open when the lowest low since stays above it), so nothing hangs on where the chart's history starts; boxes kept in an array, made once and MOVED with box.set_lefttop / box.set_rightbottom so each runs from where the zone formed to the current bar, unused ones made transparent, the newest open level PLOTTED so the run owns the boxes. Order blocks and unfilled price gaps are the same loop with another test",
    "file": "gaps-until-filled.pine"
   }
  ]
