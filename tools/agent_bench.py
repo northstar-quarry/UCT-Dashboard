@@ -62,7 +62,8 @@ SEALED_ROOT = r"C:\w\aud2-sealed"
 SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016": "chart-targeting-v1",
                "e9065346eb45b92d6c3ea98fa7f21590c278bf03e5bfdfa07afd719ba49ae902": "indicators-compound-v1",
                "55fcc313dc3d88a13b662f7d03444b700e88daaf83b8e0337ecf423da4c05a37": "prcheck-sealed-v1",
-               "8d345d0b361e5c741383382b4a52319dde76fa024b2c3a20ef485bb7fc106ac7": "prcheck-ui-sealed-v1"}
+               "8d345d0b361e5c741383382b4a52319dde76fa024b2c3a20ef485bb7fc106ac7": "prcheck-ui-sealed-v1",
+               "4986b71d34176d6653b056794c07d9ab17f2bdca1a2d41cedb6dd646104f73a6": "prcheck-sealed-v2"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -207,6 +208,9 @@ def pop_vendor_keys(keep: str) -> list[str]:
     gone = sorted(k for k in list(os.environ) if k.upper() != keep.upper() and _is_vendor_key(k))
     for k in gone:
         os.environ.pop(k, None)
+    # AUDIT-2 12-05: the control runs right after EVERY pop (a caller such as tools/agent_clause_extractor.py's live path
+    # gets it without a second call); a failure raises Refused
+    pop_vendor_keys.last_control = vendor_key_control(keep)
     return gone
 
 
@@ -401,7 +405,7 @@ def validate_item(it, seen: set, catalog: dict) -> None:
         raise Refused(f"{w}: turns must be a list of 1-6 turns")
     for i, t in enumerate(turns, 1):
         tw = f"{w} turn {i}"
-        if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses", "plan_edit"}:
+        if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses", "plan_edit", "asof_run"}:
             raise Refused(f"{tw}: unknown fields")
         if t.get("clauses") is not None and not (isinstance(t["clauses"], int) and not isinstance(t["clauses"], bool) and 0 <= t["clauses"] <= 12):
             raise Refused(f"{tw}: clauses is the number of separate changes asked for, 0-12 (0: the words ask for no change, e.g. a question)")
@@ -409,6 +413,13 @@ def validate_item(it, seen: set, catalog: dict) -> None:
         if pe is not None and (i == 1 or not isinstance(pe, dict) or set(pe) != {"action", "changed"} or pe.get("action") not in actions
                                or not isinstance(pe.get("changed"), dict) or not pe["changed"]):
             raise Refused(f"{tw}: plan_edit is {{action: a production action, changed: {{arg: value|null}}}} on a turn after the first")
+        ar = t.get("asof_run")
+        if ar is not None:
+            ok_ref = isinstance(ar, dict) and set(ar) == {"date", "same_as"} and isinstance(ar["date"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", ar["date"])
+            m_ = re.fullmatch(r"turn:(\d+)|saved:(.+)", str(ar.get("same_as") if isinstance(ar, dict) else ""))
+            if not ok_ref or not m_ or (m_.group(1) and not 1 <= int(m_.group(1)) < i) or \
+                    (m_.group(2) and m_.group(2) not in [sc.get("name") for sc in it["setup"].get("saved_screens") or []]):
+                raise Refused(f"{tw}: asof_run is {{date: YYYY-MM-DD, same_as: 'turn:<earlier turn>' | 'saved:<a setup saved screen>'}}")
         op_ = t.get("oracle_plan")
         if op_ is not None:
             if not isinstance(op_, dict) or set(op_) - {"disposition", "ops", "reply", "question"} or not isinstance(op_.get("ops", []), list):
@@ -845,6 +856,7 @@ def score_item(item: dict, rec: dict) -> dict:
         turns[j].setdefault("last_run_before", turns[j - 1].get("last_run"))
         turns[j].setdefault("last_spec_before", turns[j - 1].get("last_spec"))
     for i, (spec, t) in enumerate(zip(item["turns"], turns), 1):
+        n_exec0 = len(res["execution"])
         ws, panel = t.get("after") or {}, t.get("panel_after") or {}
         kind = observed_kind(t)
         t["observed_kind"] = kind
@@ -913,8 +925,14 @@ def score_item(item: dict, rec: dict) -> dict:
             plan_edits.append({"turn": i, "result": "n/a" if pe_ok is None else ("edit" if pe_ok else "replanned")})
             if pe_ok is False:
                 why.append(f"turn {i}: re-planned instead of editing the prior {spec['plan_edit']['action']} plan")
+        if spec.get("asof_run"):
+            ao_ok, ao_why = asof_run_ok(spec["asof_run"], t, turns, item["setup"])
+            res["execution"].append(ao_ok)
+            res["parameters"].append(ao_ok)
+            if not ao_ok:
+                why.append(f"turn {i}: dated run: {ao_why}")
         if spec.get("uses_context"):
-            res["context_retention"].append(ok and (not preds or res["execution"][-1]) and pe_ok is not False)
+            res["context_retention"].append(ok and all(res["execution"][n_exec0:]) and pe_ok is not False)
         r = spec.get("reply")
         if r:
             shown = t.get("shown") or ""
@@ -946,6 +964,50 @@ def _arg_eq(got, want) -> bool:
     if isinstance(want, str) and isinstance(got, str):
         return got.lower() == want.lower() or (len(want) >= 4 and want[:4].isdigit() and got.lower().startswith(want.lower()))
     return got == want
+
+
+_CANON_KEYS = ("key", "op", "min", "max", "value", "values")
+
+
+def _cond_set(conds) -> list | None:
+    """Conditions as a sorted multiset of canonical JSON (the panel's canon: key/op/min/max/value/values, absent = null)."""
+    if not isinstance(conds, list):
+        return None
+    return sorted(json.dumps({k: (c.get(k) if k != "key" else c.get("key", c.get("field"))) for k in _CANON_KEYS}, sort_keys=True)
+                  for c in conds if isinstance(c, dict))
+
+
+def asof_run_ok(ao: dict, t: dict, turns: list, setup: dict) -> tuple[bool, str]:
+    """AUDIT-1 12-05: a dated run of the last / a saved screen, scored on SEMANTICS, whatever action ran it: exactly ONE
+    dated run this turn (two = a comparison), on `date`, with no plan op asking to compare, and the conditions it ran
+    identical to the reference: 'turn:k' = the Agent's last screen after turn k (filters + measures; else that turn's
+    run), 'saved:<name>' = that saved screen's conditions as seeded (or the run names that screen's id)."""
+    runs = t.get("asof_runs") or []
+    if len(runs) != 1:
+        return False, f"{len(runs)} dated runs (exactly one expected)"
+    run = runs[0]
+    if run.get("date") != ao["date"]:
+        return False, f"ran as of {run.get('date')}, not {ao['date']}"
+    if any((o.get("args") or {}).get("compare") for o in t.get("planned_ops") or []):
+        return False, "a plan op asked for a comparison"
+    kind, _, ref = ao["same_as"].partition(":")
+    if kind == "turn":
+        k = int(ref)
+        rt = turns[k - 1] if 0 < k <= len(turns) else {}
+        want = (rt.get("last_spec") or {}).get("conditions")
+        if want is None:
+            want = (rt.get("last_run") or {}).get("filters")
+        if want is None:
+            return False, f"turn {k} left no screen to compare with"
+    else:
+        saved = setup.get("saved_screens") or []
+        idx = [j for j, sc in enumerate(saved) if sc.get("name") == ref]
+        if idx and run.get("saved_id") is not None and str(run["saved_id"]) == str(100 + idx[0]):
+            return True, ""                                   # the run names that saved screen (the harness seeds ids 100+i)
+        want = saved[idx[0]]["filters"] if idx else None
+    if _cond_set(run.get("conditions")) != _cond_set(want):
+        return False, "the conditions it ran differ from the screen asked for"
+    return True, ""
 
 
 def plan_edit_ok(pe: dict, prev_t: dict, t: dict) -> bool | None:
@@ -1468,6 +1530,12 @@ def cmd_run(a) -> int:
             data_undo = abd.install(data_store, allow_hosts=hosts)
         except SystemExit as e:
             raise Refused(f"data store install: {e}") from None
+        try:
+            # O2: the guard admits an allow-listed NAME at create_connection and its resolved addresses (mock-resolution
+            # control, no real network); a failure refuses the run before the first item
+            data_store["net_guard_control"] = abd.net_guard_control()
+        except SystemExit as e:
+            raise Refused(str(e)) from None
     # the server's flags as the in-process server READS them (GET /api/agent/config), not as the runner set them
     from fastapi.testclient import TestClient
     cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
@@ -1553,7 +1621,7 @@ def cmd_run(a) -> int:
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "format", "build_network_attempts")}
-                | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store)},
+                | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
@@ -1790,11 +1858,58 @@ def cmd_clauses(a) -> int:
 GIT_HOME = r"C:\w\pl-2a-solo"       # the shared clone worktrees are made from (program rule)
 
 
+def _is_junction(p: str) -> bool:
+    return bool(getattr(os.path, "isjunction", lambda _p: False)(p))
+
+
+def deprovision(d: str, git_home: str | None = None) -> dict:
+    """AUDIT-1 O1 (12-05): remove a provisioned worktree without ever walking a link.
+    1. app/node_modules: a JUNCTION is verified (a junction, with a named target that exists), unlinked with
+       `cmd /c rmdir` (NO /s: removes the link only), and the target's entry count must be unchanged. A symlink there
+       refuses (provision never makes one). A real directory (copy mode) is left for git.
+    2. No other link (symlink or junction) may remain anywhere in the worktree: refuse rather than let git walk it.
+    3. Only then `git worktree remove --force` (the overlay is untracked, so --force; nothing links outside any more)."""
+    d = os.path.abspath(d)
+    if not os.path.isdir(d):
+        raise Refused(f"{d} is not a directory")
+    if os.path.normcase(d) in {os.path.normcase(os.path.abspath(x)) for x in (REPO, GIT_HOME)}:
+        raise Refused(f"{d} is the runner's checkout or the shared clone: never deprovisioned")
+    nm = os.path.join(d, "app", "node_modules")
+    info = {"dir": d, "node_modules": "missing"}
+    if os.path.islink(nm) and not _is_junction(nm):
+        raise Refused(f"{nm} is a symlink, not a junction: remove it by hand after checking it")
+    if _is_junction(nm):
+        target = os.path.abspath(os.readlink(nm).removeprefix("\\\\?\\"))
+        if not target or not os.path.isdir(target):
+            raise Refused(f"{nm} is a junction with no readable target: stop")
+        before = len(os.listdir(target))
+        r = subprocess.run(["cmd", "/c", "rmdir", nm], capture_output=True, text=True)   # no /s: the link only
+        if r.returncode != 0 or os.path.lexists(nm):
+            raise Refused(f"rmdir of the junction failed: {r.stderr.strip()[:200]}")
+        after = len(os.listdir(target))
+        if after != before:
+            raise Refused(f"the junction target {target} changed ({before} -> {after} entries): stop and check it")
+        info.update(node_modules="junction removed", target=target, target_entries=after)
+    elif os.path.isdir(nm):
+        info["node_modules"] = "real directory (removed with the worktree)"
+    for root, dirs, files in os.walk(d, topdown=True, followlinks=False):
+        for name in dirs + files:
+            p = os.path.join(root, name)
+            if os.path.islink(p) or _is_junction(p):
+                raise Refused(f"a link remains in the worktree ({p}): not removing")
+        dirs[:] = [x for x in dirs if x != ".git"]
+    r = subprocess.run(["git", "worktree", "remove", "--force", d], cwd=git_home or GIT_HOME, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise Refused(f"git worktree remove failed: {r.stderr.strip()[:300]}")
+    return info
+
+
 def cmd_provision(a) -> int:
     """A FRESH worktree (the directory must not exist) detached at --ref, its own node_modules copied from this checkout
     (never through a link), and this runner's panel-side overlay (OVERLAY) copied in. Then `run --product-root DIR`
-    exercises THAT head's panel and server with this runner. Nothing else is written; the worktree is the caller's to
-    remove (`git worktree remove`)."""
+    exercises THAT head's panel and server with this runner. Nothing else is written. Remove it ONLY with
+    `agent_bench.py deprovision --dir DIR` (never a bare `git worktree remove` or rm -r: with --junction, those can walk
+    the junction and empty the TARGET node_modules)."""
     import shutil
     d = os.path.abspath(a.dir)
     if os.path.lexists(d):
@@ -1950,6 +2065,22 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("one condition on the quantity is exactly one", holds("matching_count_eq", good, {**fam, "n": 1})))
     checks.append(("a lost other condition is not unchanged_except", not holds_except(lost, old, fam["any_of"])))
     checks.append(("other conditions kept are unchanged_except", holds_except(good, old, fam["any_of"])))
+    # AUDIT-1 12-05: a dated run is scored on semantics (one run, the day, the same conditions), whatever action ran it
+    c1 = [{"key": "adr_pct", "op": "gt", "min": 4, "max": None, "value": None, "values": None}]
+    t1 = {"last_spec": {"conditions": c1}}
+    ao = {"date": "2026-11-20", "same_as": "turn:1"}
+    run = lambda conds, day="2026-11-20", n=1, ops=(): {"asof_runs": [{"date": day, "conditions": conds}] * n, "planned_ops": list(ops)}  # noqa: E731
+    checks.append(("a dated run of the same screen on the day passes", asof_run_ok(ao, run(c1), [t1], {})[0]))
+    checks.append(("a dated run on another day fails", not asof_run_ok(ao, run(c1, "2026-12-04"), [t1], {})[0]))
+    checks.append(("no dated run (a today-run or a refusal) fails", not asof_run_ok(ao, {"asof_runs": []}, [t1], {})[0]))
+    checks.append(("two dated runs (a comparison) fail", not asof_run_ok(ao, run(c1, n=2), [t1], {})[0]))
+    checks.append(("a changed spec fails", not asof_run_ok(ao, run([{**c1[0], "min": 5}]), [t1], {})[0]))
+    checks.append(("a plan asking to compare fails", not asof_run_ok(ao, run(c1, ops=[{"action": "screener.runSaved", "args": {"compare": {"screen": "X", "keep": "both"}}}]), [t1], {})[0]))
+    sv = {"saved_screens": [{"name": "Leaders", "filters": [{"key": "price", "op": "gt", "min": 15}]}]}
+    aos = {"date": "2026-11-20", "same_as": "saved:Leaders"}
+    checks.append(("a dated run of the saved screen's conditions passes", asof_run_ok(aos, run([{"key": "price", "op": "gt", "min": 15}]), [], sv)[0]))
+    checks.append(("a dated run naming the saved screen's id passes", asof_run_ok(aos, {"asof_runs": [{"date": "2026-11-20", "conditions": [], "saved_id": 100}]}, [], sv)[0]))
+    checks.append(("a dated run of a different screen fails", not asof_run_ok(aos, run(c1), [], sv)[0]))
     # R2: unchanged = before THIS turn; unchanged_since_start = the item's start
     t2 = {"before": amd, "after": amd, "panel_after": {}}
     checks.append(("unchanged compares with before-this-turn", check({"subject": "chart[1].symbol", "op": "unchanged"}, t2, base)))
@@ -2007,6 +2138,8 @@ def main(argv=None) -> int:
     pv.add_argument("--dir", required=True)
     pv.add_argument("--merge", action="append", help="a branch, sha or PR number merged onto --ref (repeatable; a local scratch head, never pushed)")
     pv.add_argument("--junction", action="store_true", help="node_modules as a junction to this checkout's (disk policy), not a copy")
+    dp = sub.add_parser("deprovision", help="remove a provisioned worktree SAFELY: unlink a node_modules junction first, then git worktree remove")
+    dp.add_argument("--dir", required=True)
     c = sub.add_parser("compare")
     c.add_argument("run_a")
     c.add_argument("run_b")
@@ -2027,6 +2160,11 @@ def main(argv=None) -> int:
             return cmd_compare(a)
         if a.cmd == "clauses":
             return cmd_clauses(a)
+        if a.cmd == "deprovision":
+            info = deprovision(a.dir)
+            print(f"deprovisioned {info['dir']}: node_modules {info['node_modules']}" +
+                  (f" (target {info['target']}: {info['target_entries']} entries, unchanged)" if info.get("target") else ""))
+            return 0
         if a.cmd == "provision":
             return cmd_provision(a)
         return cmd_run(a)

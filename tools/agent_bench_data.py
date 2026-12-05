@@ -779,36 +779,107 @@ class NetworkRefused(ConnectionRefusedError):
     """The fixture process reached for a non-loopback host."""
 
 
-def _net_guard(attempts: list, allow_hosts=()) -> "callable":
+def _net_guard(attempts: list, allow_hosts=(), _resolve=None, _raw_connect=None) -> "callable":
     """Fail closed: a connection to any non-loopback host (outside `allow_hosts`) raises NetworkRefused and is
-    appended to `attempts`. Returns undo()."""
+    appended to `attempts`. Returns undo().
+
+    AUDIT-1 O2 (12-05): the decision is made by HOSTNAME at create_connection (the only place the name is seen; the
+    SDK's transport dials there). An allow-listed name is resolved HERE, its addresses are granted, and each is dialled
+    by IP through the guarded socket.connect, which admits loopback and granted addresses only. A raw connect to any
+    other address (a name resolved elsewhere, or a literal IP) is refused. `_resolve` / `_raw_connect` exist only for
+    net_guard_control's mock-resolution check (no real network)."""
     import socket
     allowed = {h.lower() for h in allow_hosts}
     real_connect, real_cc = socket.socket.connect, socket.create_connection
+    resolve = _resolve or socket.getaddrinfo
+    raw_connect = _raw_connect or real_connect
+    granted: set = set()                                  # resolved addresses of allow-listed names
 
     def _host_of(addr):
         return str(addr[0] if isinstance(addr, tuple) else addr).lower()
 
-    def _ok(host):
-        return host in ("127.0.0.1", "::1", "localhost") or host in allowed
+    def _loop(host):
+        return host in ("127.0.0.1", "::1", "localhost")
 
     def connect(self, addr):
-        if self.family in (socket.AF_INET, socket.AF_INET6) and not _ok(_host_of(addr)):
-            attempts.append(_host_of(addr))
-            raise NetworkRefused(f"agent-bench fixture: no network ({_host_of(addr)})")
-        return real_connect(self, addr)
+        h = _host_of(addr)
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not (_loop(h) or h in granted):
+            attempts.append(h)
+            raise NetworkRefused(f"agent-bench fixture: no network ({h})")
+        return raw_connect(self, addr)
 
-    def create_connection(addr, *a, **k):
-        if not _ok(_host_of(addr)):
-            attempts.append(_host_of(addr))
-            raise NetworkRefused(f"agent-bench fixture: no network ({_host_of(addr)})")
-        return real_cc(addr, *a, **k)
+    def create_connection(addr, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, *a, **k):
+        host, port = (addr[0], addr[1]) if isinstance(addr, tuple) else (addr, None)
+        h = str(host).lower()
+        if _loop(h):
+            return real_cc(addr, timeout, source_address, *a, **k)
+        if h not in allowed:
+            attempts.append(h)
+            raise NetworkRefused(f"agent-bench fixture: no network ({h})")
+        err = None
+        for family, stype, proto, _cn, sa in resolve(host, port, 0, socket.SOCK_STREAM):
+            granted.add(str(sa[0]).lower())
+            sock = socket.socket(family, stype, proto)
+            try:
+                if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(sa)                          # the guarded connect: a granted address passes
+                return sock
+            except OSError as e:
+                err = e
+                sock.close()
+        raise err or OSError(f"agent-bench fixture: {h} did not resolve")
 
     socket.socket.connect, socket.create_connection = connect, create_connection
 
     def undo():
         socket.socket.connect, socket.create_connection = real_connect, real_cc
     return undo
+
+
+def net_guard_control(allow_host: str = "api.anthropic.com") -> dict:
+    """O2 control, no real network: with a MOCK resolver mapping the allow-listed name to a non-loopback documentation
+    address, (1) create_connection to that name is ALLOWED and dials the resolved IP, (2) another name is REFUSED,
+    (3) a raw connect to a non-granted IP is REFUSED. Raises SystemExit if any part fails (the run then refuses)."""
+    import socket
+    ip = "198.51.100.7"                                   # TEST-NET-2: non-loopback, never routed
+    dialled: list = []
+    attempts: list = []
+
+    def fake_resolve(host, port, *_a, **_k):
+        if str(host).lower() != allow_host:
+            raise socket.gaierror("mock resolver: unknown name")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))]
+
+    def fake_connect(sock, addr):
+        dialled.append(addr)                              # recorded; nothing is sent
+
+    undo = _net_guard(attempts, (allow_host,), _resolve=fake_resolve, _raw_connect=fake_connect)
+    out = {}
+    try:
+        s = socket.create_connection((allow_host, 443))
+        s.close()
+        out["allowed_name"] = "allowed" if dialled == [(ip, 443)] else f"wrong dial {dialled}"
+        try:
+            socket.create_connection(("other.example.com", 443))
+            out["other_name"] = "NOT refused"
+        except NetworkRefused:
+            out["other_name"] = "refused"
+        s2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s2.connect(("203.0.113.9", 443))
+            out["raw_ip"] = "NOT refused"
+        except NetworkRefused:
+            out["raw_ip"] = "refused"
+        finally:
+            s2.close()
+    finally:
+        undo()
+    if out != {"allowed_name": "allowed", "other_name": "refused", "raw_ip": "refused"}:
+        raise SystemExit(f"network guard control failed: {out}")
+    return out
 
 
 def install(manifest: dict, allow_hosts=(), warm: bool = True) -> "callable":

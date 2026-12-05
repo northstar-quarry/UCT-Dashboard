@@ -115,6 +115,13 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         if (log && u === '/api/agent/data' && body?.kind === 'screen.run') {
           const p = body.params || {}
           log.last_run = { filters: ((p.spec || {}).filters || []).map(canon), sort: (p.spec || {}).sort || null, ...(p.saved_id != null ? { saved_id: p.saved_id } : {}), route: 'gateway' }
+          const day = p.date ?? p.as_of ?? null
+          if (day) log.asof_runs.push({ date: String(day).slice(0, 10), conditions: [...((p.spec || {}).filters || []), ...((p.spec || {}).post || [])].map(canon), saved_id: p.saved_id ?? null, route: 'gateway' })
+        }
+        // a DATED run of a screen (the Screener's as-of route): the day and the full spec it ran, as sent
+        if (log && u === '/api/screener/asof' && body) {
+          const sp = body.spec || {}
+          log.asof_runs.push({ date: body.date != null ? String(body.date).slice(0, 10) : null, conditions: [...(sp.filters || []), ...(sp.post || [])].map(canon), saved_id: null, route: 'asof' })
         }
         if (log && u === '/api/screener/scan' && body) log.last_run = { filters: (body.filters || []).map(canon), sort: body.sort || null }
         // the arm's planner and (with the fixture data store) the server's data switches: the harness's config stand-in,
@@ -186,7 +193,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
       try {
         for (const [i, t] of item.turns.entries()) {
           if (stopped) break
-          log = { turn: i + 1, data_reads: 0, outcomes: [], offered: [], model_calls: 0, planned_ops: [], reply_text: '', last_run: null, error_status: null, pending: [] }
+          log = { turn: i + 1, data_reads: 0, outcomes: [], offered: [], model_calls: 0, planned_ops: [], reply_text: '', last_run: null, asof_runs: [], error_status: null, pending: [] }
           const before = workspaceOf(m)
           const c0 = counts()
           const textAt = transcript().length
@@ -218,7 +225,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             panel_after: { ...panelOf(), undo_available: undoable(), pending_cards: c2.cards, pending_cards_added: Math.max(0, c1.cards - c0.cards), pending_actions: c2.cards ? pendingActions : [] },
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,
             outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action),
-            reply_text: log.reply_text, shown, last_run: log.last_run, last_spec: specOf(lastScreenNow()), error_status: log.error_status, then_missing: log.then_missing || null,
+            reply_text: log.reply_text, shown, last_run: log.last_run, asof_runs: log.asof_runs, last_spec: specOf(lastScreenNow()), error_status: log.error_status, then_missing: log.then_missing || null,
             ...(log.contexts ? { contexts: log.contexts } : {}), ...(log.v2_rounds ? { v2_step_rounds: log.v2_rounds } : {}),
           })
         }
