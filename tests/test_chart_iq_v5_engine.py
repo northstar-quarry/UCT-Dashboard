@@ -227,6 +227,21 @@ def test_current_base_indexes_the_bases_the_read_carries():
     assert cb is not None and r["bases"][cb]["kend"] == S.n - 1
 
 
+def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
+    """Inside day / Gap up / light-volume breakout / tight closes are listed in the read, never drawn; at most 2 marks by default."""
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    k = len(bars) - 1
+    names = ["Inside day", "Gap up", "Breakout (light volume)", "Tight closes", "HVC", "Oops reversal", "Pocket pivot"]
+    fake = [read.ST.Setup(k - i, nm, "test", "20 EMA", 70.0) for i, nm in enumerate(names)]
+    monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
+    r = read.analyze_bars(bars, "T")
+    drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
+    listed = {x["name"] for x in r["read"]["setups"]}
+    assert read.NOT_DRAWN <= listed, "the hidden setups must still be in the read"
+    assert not set(drawn) & read.NOT_DRAWN, drawn
+    assert 1 <= len(drawn) <= 2, drawn
+
+
 def test_knobs_change_the_read():
     bars = path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74), (15, 86), (15, 77))
     one = read.analyze_bars(bars, "T", opts={"levels_per_side": 1})

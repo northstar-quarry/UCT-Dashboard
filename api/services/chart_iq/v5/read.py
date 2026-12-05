@@ -12,7 +12,7 @@ opts (trader-language knobs, all optional):
   levels_per_side   1-4 (default 2)            show_common_gaps  bool (default False)
   extension_atr     the Kell stretch in ATR (default 1.5)
   history           "current" (default: the live base + one prior) | "all" (every base in view)
-  marks             max recent setup marks (default 3)          recent  sessions a mark counts as recent (default 5)
+  marks             max recent setup marks (default 2)          recent  sessions a mark counts as recent (default 5)
 """
 from __future__ import annotations
 
@@ -31,7 +31,10 @@ VERSION = "v5.0"
 PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
             "Reversal extension", "HVC", "Pocket pivot", "MA remount", "Launch pad", "Inside day", "Tight closes",
             "Breakout (light volume)", "Gap up"]
-NOT_DRAWN = {"Tight closes"}     # kept in the read; no signal on the team ledger (0.17 on calls vs 0.17 elsewhere), so no mark
+# Kept in the read, never marked on the chart. Tight closes: no signal on the team ledger (0.17 on calls vs 0.17 elsewhere).
+# Inside day, Gap up, Breakout (light volume): no evidence of an edge on their own, and the base drawing already shows a
+# breakout, so a mark for them is noise (owner ask 2026-12-05: minimal noise).
+NOT_DRAWN = {"Tight closes", "Inside day", "Gap up", "Breakout (light volume)"}
 LABEL_NAME = {"UnR at 20EMA": "UnR", "Power gap": "ER gap", "Breakout (light volume)": "Breakout", "Gap up kicker": "ER gap",
               "Gap up": "Other"}   # -> eval/labels.py names
 PTYPE = {"Cup": "Cup without handle", "Consolidation": "Consolidation / range", "VCP": "Base (VCP)"}
@@ -67,7 +70,7 @@ def _trendline(S, piv, bases, downtrend):
 
 
 def analyze_bars(bars, ticker="", bench=None, opts=None):
-    o = dict(levels_per_side=2, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=3, recent=5)
+    o = dict(levels_per_side=2, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=2, recent=5)
     o.update(opts or {})
     bars = SE.clean(bars)
     if len(bars) < 60:
