@@ -12132,7 +12132,9 @@ def _compounds_on_a_series(node: Mapping[str, Any]) -> bool:
         return False
     for n in _walk(args[1]):
         a = n.get("args") or []
-        if n.get("type") == "op" and n.get("name") in ("*", "/") and len(a) == 2 and any(_is_self(x) for x in a):
+        # self TIMES a series, or self DIVIDED by one (never a series divided by self: McGinley's close / self)
+        if n.get("type") == "op" and len(a) == 2 and (
+                (n.get("name") == "*" and any(_is_self(x) for x in a)) or (n.get("name") == "/" and _is_self(a[0]))):
             other = a[1] if _is_self(a[0]) else a[0]
             if any(m.get("type") in ("series", "offset", "call", "sym") and not _is_self(m) for m in _walk(other)):
                 return True
