@@ -98,3 +98,22 @@ def test_fails_closed_without_the_archive(tmp_path):
     with pytest.raises(SystemExit, match="missing"):
         tool.rebuild(str(old), str(tmp_path / "new.db"), stamp="t", log=lambda *a: None,
                      drop_non_emitted=True, archive_dir=str(arch), probes=[])
+
+
+def test_unregistered_backfill_series_is_carried_verbatim(tmp_path):
+    """A backfill row whose series has no registry entry (prod's FRED:<ID> mirror rows) has no
+    placement rule: it is carried byte-for-byte, never re-timed, and the rebuild still verifies."""
+    tool = _tool()
+    old, arch, _ = _make_old(tmp_path)
+    s = S.connect(str(old))
+    acq = s.record_acquisition("fred", "fred:test")
+    rel = s.upsert_release("backfill:FRED:DGS10:test", "", "backfill", None, acq)
+    s.write_observations("FRED:DGS10", rel, [("2020-01-02", "2020-01-02", 1.88, "", T0 + 7, "x", "V", acq, None)])
+    s.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    s.close()
+    q = "SELECT * FROM observation WHERE series_id='FRED:DGS10'"
+    before = sqlite3.connect(str(old)).execute(q).fetchall()
+    rep = tool.rebuild(str(old), str(tmp_path / "new.db"), stamp="t", log=lambda *a: None, probes=[])
+    assert rep["verify"]["ok"], rep["verify"]["failures"]
+    assert rep["backfill"]["FRED:DGS10"] == {"carried_unregistered": 1}
+    assert sqlite3.connect(str(tmp_path / "new.db")).execute(q).fetchall() == before
