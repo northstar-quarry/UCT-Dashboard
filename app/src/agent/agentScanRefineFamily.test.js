@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { getCapability } from './capabilities'
 import { registerBuiltins } from './builtins'
-import { _resetScreenerCache, loadMeta, lastScreenNow } from './capabilities/screener'
+import { _resetScreenerCache, loadMeta, loadSaved, lastScreenNow } from './capabilities/screener'
 
 registerBuiltins()
 const R = (key, label, unit = '%') => ({ key, label, type: 'range', unit })
@@ -23,6 +23,7 @@ beforeEach(async () => {
     const body = init.body ? JSON.parse(init.body) : null
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (url === '/api/screener/fields') return json(META)
+    if (url === '/api/screener/saved-screens') return json({ saved: [{ id: 41, name: 'ZQ Base', spec: { filters: [{ key: 'price', op: 'gt', min: 20 }, { key: 'adr_pct', op: 'gt', min: 4 }] } }], starters: [] })
     if (url === '/api/screener/scan' || url === '/api/screener/count') return json({ total: ROWS.length, count: ROWS.length, rows: ROWS.slice(0, body?.page_size || 50), snapshot_date: '2026-12-03' })
     if (url === '/api/agent/session-stats') return json({ session: '2026-12-03', rows: Object.fromEntries(ROWS.map(r => [r.ticker, { dollar_volume: 2e7, volume: 1e6, close: r.price }])) })
     return json({})
@@ -32,7 +33,7 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks() })
 
 const C = (field, op, value) => ({ field, op, value, max: null, values: null })   // the model's shape: the number in `value`
-const run = (filters, mode = 'new') => getCapability('screener.run').answer(null, { filters, sort_field: null, sort_dir: null, mode, show: null, as: null, within: null, logic: null, rank: null, base: null, date: null })
+const run = (filters, mode = 'new', base = null) => getCapability('screener.run').answer(null, { filters, sort_field: null, sort_dir: null, mode, show: null, as: null, within: null, logic: null, rank: null, base, date: null })
 // one quantity: the conditions the screen holds on a field, wherever the one-clock swap put them
 const FAMILY = { price: ['price', 'close_1d'] }
 const on = (spec, field) => [...(spec.filters || []), ...(spec.post || [])].filter(f => (FAMILY[field] || [field]).includes(f.key))
@@ -82,6 +83,27 @@ describe('refine: a field already constrained is REPLACED, across fields and the
     await run([...START, MEASURE])
     await run([C('close_1d', 'lt', 100)], 'refine')
     expect(on(lastScreenNow().spec, 'price').map(bound)).toEqual([['<', 100]])
+  })
+  // AUDIT R4/R5 (#3986): the TRUE reverse direction — the last screen holds Price as a plain filter (no measure, nothing
+  // swapped yet) and the refinement names the session close itself. Only the measure → field half of clockFamily, matched
+  // on the POST side of composeRefine's `mine`, removes the Price filter; without it settleClock swaps Price onto
+  // close_1d beside the new close_1d condition (two conditions on one quantity).
+  it('reverse: a plain Price filter (no measure) is replaced by an explicit "close (latest session) over 30"', async () => {
+    await run(START)
+    expect(on(lastScreenNow().spec, 'price').map(f => [f.key, ...bound(f)])).toEqual([['price', '>', 20]])
+    await run([C('close_1d', 'gt', 30)], 'refine')
+    expect(on(lastScreenNow().spec, 'price').map(f => [f.key, ...bound(f)])).toEqual([['close_1d', '>', 30]])
+    expect(on(lastScreenNow().spec, 'adr_pct')).toEqual([{ key: 'adr_pct', op: 'gt', min: 4 }])
+  })
+  // AUDIT R1 (#3986): the BASE-SCREEN path (a saved screen composed by `base`) passes the same family. A saved screen
+  // never stores a latest-session measure (savedScreens.storable keeps filters/sort/view/columns/rank/logic; buildSpec
+  // reads its post as []), so the reachable same-quantity case on this path is the reverse one: the saved Price filter
+  // and an explicit session-close condition in the same request.
+  it('base screen: "run ZQ Base with close (latest session) over 50" leaves ONE condition on the quantity', async () => {
+    await loadSaved()
+    await run([C('close_1d', 'gt', 50)], 'new', '41')
+    expect(on(lastScreenNow().spec, 'price').map(f => [f.key, ...bound(f)])).toEqual([['close_1d', '>', 50]])
+    expect(on(lastScreenNow().spec, 'adr_pct')).toEqual([{ key: 'adr_pct', op: 'gt', min: 4 }])
   })
   it('the measure added AFTER a Price condition: Price moves onto the session clock once, never twice', async () => {
     await run(START)
