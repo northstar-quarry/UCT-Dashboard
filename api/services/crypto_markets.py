@@ -7,13 +7,17 @@ which most barely trade.
 WHAT IT HOLDS, all in `<DATA_DIR>/crypto_bars_cache/` and read in the BACKGROUND only (never on a
 request thread), only while `CRYPTO_BARS_ENABLED` is on:
 
-  * THE TOP LIST (`_coingecko_top.json`): ONE CoinGecko `/coins/markets` call a day (page 1, 250
-    coins, biggest market value first; 1 REST credit, counted against `coingecko.DAILY_CALL_CAP`;
+  * THE TOP LIST (`_coingecko_top.json`): `TOP_PAGES` (2) CoinGecko `/coins/markets` calls a day
+    (pages 1-2, 500 coins, biggest market value first; 1 REST credit each, counted against
+    `coingecko.DAILY_CALL_CAP`; a failed page 2 keeps page 1;
     retried at most every `RETRY_S` after a miss). Needs the CoinGecko key. Each coin is mapped to
     its FMP pair by symbol AND name (`crypto_live.names_agree`, the rule the live stream uses;
     Bitcoin / Ether / Solana by their fixed coin ids); a coin with no pair is recorded with why
     (`unmatched()`). Exposed per matched pair: rank, market cap, 24h volume, 24h change, image URL,
-    CoinGecko id. `TOP_N` (150) of them are preloaded (`crypto_preload`); all 250 rank the search.
+    CoinGecko id. The `TOP_N` (150) biggest MATCHED coins are preloaded (`crypto_preload`); all held
+    coins rank the search. (2026-12-05 live count: 91 of the top 150 coins and 129 of the top 250
+    have an FMP pair, mostly stablecoins and tokenized funds missing; the 150th match is rank ~321,
+    so one page could never fill 150.)
   * FMP'S ACTIVITY (`_fmp_activity.json`): ONE FMP `/stable/batch-crypto-quotes` call a day
     (every pair's price and volume at once). Used only to tell which pairs barely trade.
 
@@ -42,8 +46,9 @@ logger = logging.getLogger(__name__)
 
 #: How many of the biggest matched coins are preloaded.
 TOP_N = 150
-#: The one page read (CoinGecko's largest page): it ranks the search beyond the preloaded 150.
+#: CoinGecko's largest page; `TOP_PAGES` of them are read (500 coins: enough for 150 matched).
 PER_PAGE = 250
+TOP_PAGES = 2
 #: The top list and the activity list are read again this often ...
 TTL_S = 86400
 #: ... and, after a miss, not sooner than this (at most 8 extra credits a day).
@@ -116,10 +121,10 @@ def _num(v) -> Optional[float]:
 
 # ── the top list (CoinGecko) ───────────────────────────────────────────────────────────────
 
-def _parse_markets(raw) -> List[dict]:
+def _parse_markets(raw, offset: int = 0) -> List[dict]:
     """`/coins/markets` rows (biggest first) -> [{rank, id, symbol, name, image, market_cap,
     volume_24h, change_24h_pct, price}]. A row without an id or symbol is dropped. `rank` is
-    CoinGecko's own market-cap rank, or the row's place when it sends none."""
+    CoinGecko's own market-cap rank, or the row's place (after `offset` earlier rows) when it sends none."""
     out = []
     for i, r in enumerate(raw if isinstance(raw, list) else []):
         if not isinstance(r, dict):
@@ -128,7 +133,7 @@ def _parse_markets(raw) -> List[dict]:
         if not (isinstance(cid, str) and cid and isinstance(sym, str) and sym.strip()):
             continue
         rank = r.get("market_cap_rank")
-        rank = int(rank) if isinstance(rank, int) and not isinstance(rank, bool) and rank > 0 else i + 1
+        rank = int(rank) if isinstance(rank, int) and not isinstance(rank, bool) and rank > 0 else offset + i + 1
         img = r.get("image")
         out.append({"rank": rank, "id": cid, "symbol": sym.strip().upper(),
                     "name": r.get("name") if isinstance(r.get("name"), str) else "",
@@ -140,15 +145,20 @@ def _parse_markets(raw) -> List[dict]:
 
 
 def refresh_top() -> bool:
-    """One `/coins/markets` read (1 credit) -> memory + disk. False when it got nothing usable
-    (the copy held stays)."""
+    """`TOP_PAGES` `/coins/markets` reads (1 credit each) -> memory + disk. False when page 1 got
+    nothing usable (the copy held stays); a failed later page keeps the pages before it."""
     from api.services import coingecko
     now = _now()
-    try:
-        rows = _parse_markets(coingecko.get_coins_markets(1, PER_PAGE, timeout=10))
-    except Exception as e:                        # noqa: BLE001 - recorded; the copy held stays
-        logger.warning("[crypto_markets] top list read failed: %s", type(e).__name__)
-        rows = []
+    rows: List[dict] = []
+    for page in range(1, TOP_PAGES + 1):
+        try:
+            got = _parse_markets(coingecko.get_coins_markets(page, PER_PAGE, timeout=10), len(rows))
+        except Exception as e:                    # noqa: BLE001 - recorded; the copy held stays
+            logger.warning("[crypto_markets] top list page %d read failed: %s", page, type(e).__name__)
+            break
+        rows += got
+        if len(got) < PER_PAGE:
+            break
     if len(rows) < MIN_ROWS:
         with _lock:
             _top["failed_at"] = now
@@ -157,8 +167,8 @@ def refresh_top() -> bool:
         _top["rows"], _top["saved_at"], _top["failed_at"] = rows, now, None
     _save(_top_path(), {"saved_at": now, "rows": rows})
     m = mapping()
-    logger.info("[crypto_markets] top list: %d coins, %d of the top %d matched to an FMP pair, "
-                "unmatched: %s", len(rows), len(top_pairs()), TOP_N,
+    logger.info("[crypto_markets] top list: %d coins, %d matched to an FMP pair (%d preloaded), "
+                "unmatched: %s", len(rows), len(m["by_pair"]), len(top_pairs()),
                 ", ".join(f"{u['symbol']}({u['why']})" for u in m["unmatched"][:25]))
     return True
 
@@ -333,10 +343,10 @@ def images() -> Dict[str, str]:
 
 
 def top_pairs(n: int = TOP_N) -> List[str]:
-    """The matched pairs of the `n` biggest coins, biggest first (the coins ranked inside `n`
-    whose pair matched; an unmatched coin's place is not refilled from below)."""
+    """The `n` biggest MATCHED coins' pairs, biggest first: an unmatched coin's place is filled
+    from below (2026-12-05: before this, 150 meant "ranked inside 150", which preloaded 91)."""
     rows = sorted(mapping()["by_pair"].values(), key=lambda r: r["rank"])
-    return [r["pair"] for r in rows if r["rank"] <= n]
+    return [r["pair"] for r in rows[:max(0, int(n))]]
 
 
 def unmatched(n: int = TOP_N) -> List[dict]:
