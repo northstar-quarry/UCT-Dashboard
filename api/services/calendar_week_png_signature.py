@@ -20,7 +20,7 @@ import io
 from PIL import Image, ImageDraw
 
 from api.services.calendar_png_common import (
-    BOLD, REG, SITE, compass, font, logo_tile, truncate,
+    SITE, compass, font, logo_tile, truncate,
 )
 from api.services.calendar_week_png import (
     _CELL_H, _CELL_W, _COLS, _DAY_HEAD_H, _ECON_ROW_H, _FOOTER_H, _MIN_H,
@@ -42,22 +42,43 @@ GOLD = (220, 187, 94)       # #dcbb5e -- a touch, never a fill
 _GRID_TOP = 176
 _RADIUS = 9
 
+# The app's own sans (docs/uct-signature-style.md: "the app sans, --font-sans"),
+# as static TTFs cut from app/public/fonts by tools/build_instrument_sans_ttf.py.
+# The default card keeps DejaVu (calendar_png_common.REG/BOLD) byte-for-byte.
+# TAB_* has tabular figures baked in: times, dates, counts and est/prior values
+# line up column to column without PIL needing raqm for the `tnum` feature.
+SANS = "InstrumentSans-Regular.ttf"
+SANS_MED = "InstrumentSans-Medium.ttf"
+SANS_SEMI = "InstrumentSans-SemiBold.ttf"
+SANS_BOLD = "InstrumentSans-Bold.ttf"
+TAB = "InstrumentSansTab-Regular.ttf"
+TAB_MED = "InstrumentSansTab-Medium.ttf"
+TAB_SEMI = "InstrumentSansTab-SemiBold.ttf"
+SIG_FONTS = (SANS, SANS_MED, SANS_SEMI, SANS_BOLD, TAB, TAB_MED, TAB_SEMI)
+
+NO_RELEASES = "No major releases"
+
+# A missing logo is a quiet raised square with the initial in the app sans --
+# never the default card's gold ring (the style allows no gold borders).
+_MONOGRAM = {"font": SANS_SEMI, "fill": (34, 35, 39, 255), "ring": (56, 59, 65, 255),
+             "ink": TEXT + (255,), "ring_w": 1}
+
 
 def _header(img, dr, title: str, subtitle: str) -> None:
     mark = compass(30)
     if mark is not None:
         img.paste(mark, (44, 36), mark)
-    dr.text((84, 41), "UCT Intelligence", font=font(REG, 18), fill=DIM)
-    dr.text((44, 82), title, font=font(BOLD, 36), fill=BRIGHT)
-    dr.text((46, 132), subtitle, font=font(REG, 20), fill=DIM)
+    dr.text((84, 40), "UCT Intelligence", font=font(SANS_MED, 18), fill=DIM)
+    dr.text((44, 80), title, font=font(SANS_BOLD, 38), fill=BRIGHT)
+    dr.text((46, 131), subtitle, font=font(SANS, 20), fill=DIM)
 
 
 def _footer(dr, h: int, notable: bool = False) -> None:
-    dr.text((44, h - 40), SITE, font=font(REG, 15), fill=FAINT)
+    dr.text((44, h - 40), SITE, font=font(SANS, 15), fill=FAINT)
     if notable:
         # The key to the gold dot drawn under marquee names -- only on a card
         # that actually carries one, so the legend never explains nothing.
-        lf = font(REG, 15)
+        lf = font(SANS, 15)
         t = "notable"
         tw = dr.textlength(t, font=lf)
         tx = W - 44 - tw
@@ -87,17 +108,17 @@ def _day_head(dr, x: int, y: int, label: str, count, today: bool) -> int:
     parts = (label or "").split()
     day_s = parts[0].capitalize() if parts else ""
     num_s = parts[1] if len(parts) > 1 else ""
-    df = font(BOLD, 19)
+    df = font(SANS_BOLD, 20)
     dr.text((x + _PAD, y + 13), day_s, font=df, fill=BRIGHT)
-    nx = x + _PAD + dr.textlength(day_s + " ", font=df)
+    nx = x + _PAD + dr.textlength(day_s, font=df) + 7
     if num_s:
-        dr.text((nx, y + 14), num_s, font=font(REG, 18), fill=DIM)
+        dr.text((nx, y + 14), num_s, font=font(TAB, 19), fill=DIM)
     if count:
-        cf = font(REG, 14)
+        cf = font(TAB, 14)
         cw = dr.textlength(str(count), font=cf)
         dr.text((x + _PANEL_W - _PAD - cw, y + 17), str(count), font=cf, fill=FAINT)
     if today:
-        end = nx + (dr.textlength(num_s, font=font(REG, 18)) if num_s else 0)
+        end = nx + (dr.textlength(num_s, font=font(TAB, 19)) if num_s else 0)
         dr.rectangle([x + _PAD, y + 38, end, y + 39], fill=GOLD)
     dr.line([(x + _PAD, y + _DAY_HEAD_H - 2), (x + _PANEL_W - _PAD, y + _DAY_HEAD_H - 2)],
             fill=HAIR, width=1)
@@ -105,7 +126,7 @@ def _day_head(dr, x: int, y: int, label: str, count, today: bool) -> int:
 
 
 def _session_head(dr, x: int, y: int, text: str, count: int) -> int:
-    sf = font(REG, 13)
+    sf = font(SANS_MED, 14)
     dr.text((x + _PAD, y + 5), text, font=sf, fill=DIM)
     if count:
         tw = dr.textlength(text, font=sf)
@@ -114,7 +135,7 @@ def _session_head(dr, x: int, y: int, text: str, count: int) -> int:
 
 
 def _tag(dr, right: float, top: float, text: str) -> None:
-    tf = font(REG, 10)
+    tf = font(SANS_MED, 11)
     tw = dr.textlength(text, font=tf)
     w, h = tw + 8, 14
     dr.rounded_rectangle([right - w, top, right, top + h], radius=5,
@@ -125,12 +146,12 @@ def _tag(dr, right: float, top: float, text: str) -> None:
 def _logo_cell(img, dr, x: int, y: int, entry: dict) -> None:
     sym = (entry.get("sym") or "").upper()
     lx = x + (_CELL_W - _TILE) // 2
-    tile = logo_tile(sym, _TILE, entry.get("logo_path"))
+    tile = logo_tile(sym, _TILE, entry.get("logo_path"), monogram=_MONOGRAM)
     img.paste(tile, (lx, y), tile)
     r = int(_TILE * 0.24)
     dr.rounded_rectangle([lx, y, lx + _TILE - 1, y + _TILE - 1], radius=r,
                          outline=(255, 255, 255, 26), width=1)
-    tf = font(BOLD, 12)
+    tf = font(SANS_SEMI, 13)
     label = truncate(dr, sym, tf, _CELL_W - 2)
     tw = dr.textlength(label, font=tf)
     dr.text((x + (_CELL_W - tw) / 2, y + _TILE + 7), label, font=tf, fill=TEXT)
@@ -145,13 +166,13 @@ def _logo_cell(img, dr, x: int, y: int, entry: dict) -> None:
 
 def _more(dr, x: int, y: int, n: int) -> None:
     t = f"+{n} more"
-    tf = font(REG, 13)
+    tf = font(SANS_MED, 14)
     tw = dr.textlength(t, font=tf)
     dr.text((x + (_PANEL_W - tw) / 2, y + 5), t, font=tf, fill=FAINT)
 
 
 def _centered(dr, h: int, msg: str) -> None:
-    mf = font(REG, 24)
+    mf = font(SANS, 24)
     mw = dr.textlength(msg, font=mf)
     dr.text(((W - mw) / 2, h / 2 - 20), msg, font=mf, fill=DIM)
 
@@ -220,7 +241,7 @@ def render_earnings_week_png(week_label: str, days: list[dict],
             if not entries:
                 dr.text((x + _PAD, y + 4),
                         _hidden_note(n_true) if n_true else "—",
-                        font=font(REG, 13 if n_true else 15), fill=FAINT)
+                        font=font(SANS, 14 if n_true else 15), fill=FAINT)
             for idx, e in enumerate(entries):
                 _logo_cell(img, dr, x + _PAD + (idx % GRID_COLS) * _CELL_W,
                            y + (idx // GRID_COLS) * _CELL_H, e)
@@ -238,7 +259,7 @@ def render_earnings_week_png(week_label: str, days: list[dict],
             if not tbd:
                 dr.text((x + _PAD, y + 4),
                         _hidden_note(n_tbd) if n_tbd else "—",
-                        font=font(REG, 13 if n_tbd else 15), fill=FAINT)
+                        font=font(SANS, 14 if n_tbd else 15), fill=FAINT)
             for idx, e in enumerate(tbd):
                 _logo_cell(img, dr, x + _PAD + idx * _CELL_W, y, e)
             y += _CELL_H
@@ -281,7 +302,7 @@ def render_econ_week_png(week_label: str, days: list[dict],
         y += 6
 
         if not events:
-            dr.text((x + _PAD, y + 4), "—", font=font(REG, 15), fill=FAINT)
+            dr.text((x + _PAD, y + 4), NO_RELEASES, font=font(SANS, 15), fill=FAINT)
             continue
 
         for n, ev in enumerate(events):
@@ -290,9 +311,9 @@ def render_econ_week_png(week_label: str, days: list[dict],
             dr.rounded_rectangle([x + _PAD, y + 2, x + _PAD + 2, y + _ECON_ROW_H - 20],
                                  radius=1, fill=DIM if hot else HAIR)
             tx = x + _PAD + 12
-            dr.text((tx, y), ev.get("time") or "", font=font(BOLD, 16),
+            dr.text((tx, y - 1), ev.get("time") or "", font=font(TAB_SEMI, 17),
                     fill=BRIGHT if hot else TEXT)
-            nf = font(BOLD, 14) if hot else font(REG, 14)
+            nf = font(SANS_SEMI, 15) if hot else font(SANS, 15)
             dr.text((tx, y + 24),
                     truncate(dr, ev.get("event") or "", nf, _PANEL_W - _PAD - 20),
                     font=nf, fill=TEXT if hot else DIM)
@@ -303,9 +324,9 @@ def render_econ_week_png(week_label: str, days: list[dict],
             if prior not in (None, ""):
                 bits.append(f"prior {prior}")
             if bits:
-                mf = font(REG, 12)
+                mf = font(TAB, 13)
                 dr.text((tx, y + 44),
-                        truncate(dr, "   ".join(bits), mf, _PANEL_W - _PAD - 20),
+                        truncate(dr, "    ".join(bits), mf, _PANEL_W - _PAD - 20),
                         font=mf, fill=FAINT)
             y += _ECON_ROW_H
             if n < len(events) - 1:

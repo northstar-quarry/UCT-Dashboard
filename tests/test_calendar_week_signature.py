@@ -108,3 +108,83 @@ def test_default_card_pixels_pinned():
     """Default card on the fixture, pinned from master BEFORE the skin existed."""
     assert _pixels(render_earnings_week_png(fx.LABEL, fx.earnings_days())) == "12159f3c54ccebabaebeb4ccd8f1eae09750b2823bf02e85c73e2b1a41900fc9"
     assert _pixels(render_econ_week_png(fx.LABEL, fx.econ_days())) == "d14346b9ec3796826eff72acacd7ad41e2ac545f5dfecac73e815357705e4f0f"
+
+
+# ── The Signature cards draw in the app's own sans (Instrument Sans) ─────────
+
+def _drawn_fonts(monkeypatch, render):
+    """(text, font file) for every string the card draws."""
+    import os
+    from PIL import ImageDraw
+    seen = []
+    real = ImageDraw.ImageDraw.text
+
+    def spy(self, xy, text, *a, **k):
+        f = k.get("font")
+        seen.append((str(text), os.path.basename(getattr(f, "path", "") or "")))
+        return real(self, xy, text, *a, **k)
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", spy)
+    render()
+    return seen
+
+
+def test_signature_font_files_are_instrument_sans():
+    import os
+    from PIL import ImageFont
+    from api.services.calendar_png_common import ASSETS
+    for name in sig.SIG_FONTS:
+        f = ImageFont.truetype(os.path.join(ASSETS, name), 20)
+        assert f.getname()[0] in ("Instrument Sans", "Instrument Sans Tab"), name
+    # The tab cut really is tabular: every digit the same advance.
+    tab = ImageFont.truetype(os.path.join(ASSETS, sig.TAB), 40)
+    assert len({tab.getlength(d) for d in "0123456789"}) == 1
+
+
+@pytest.mark.parametrize("kind", ["earnings", "econ"])
+def test_signature_cards_draw_every_string_in_instrument_sans(monkeypatch, kind):
+    days = fx.earnings_days()
+    for d in days:                       # no logo files -> monogram tiles drawn too
+        for e in d["bmo"] + d["amc"]:
+            e["logo_path"] = None
+    render = ((lambda: sig.render_earnings_week_png(fx.LABEL, days, "WED 9"))
+              if kind == "earnings" else
+              (lambda: sig.render_econ_week_png(fx.LABEL, fx.econ_days(), "WED 9")))
+    seen = _drawn_fonts(monkeypatch, render)
+    assert seen
+    off = [(t, f) for t, f in seen if f not in sig.SIG_FONTS]
+    assert off == []
+
+
+def test_CONTROL_default_cards_still_draw_in_dejavu(monkeypatch):
+    seen = _drawn_fonts(monkeypatch, lambda: render_econ_week_png(fx.LABEL, fx.econ_days()))
+    assert seen and all(f.startswith("DejaVu") for _, f in seen)
+
+
+def test_signature_times_use_tabular_figures(monkeypatch):
+    seen = _drawn_fonts(monkeypatch, lambda: sig.render_econ_week_png(fx.LABEL, fx.econ_days()))
+    times = [f for t, f in seen if t in ("8:30 AM", "10:00 AM", "2:00 PM")]
+    assert times and all(f.startswith("InstrumentSansTab-") for f in times)
+
+
+def test_signature_empty_econ_day_says_no_major_releases(monkeypatch):
+    econ = fx.econ_days()
+    econ[0]["events"] = []
+    seen = [t for t, _ in _drawn_fonts(monkeypatch, lambda: sig.render_econ_week_png(fx.LABEL, econ))]
+    assert seen.count(sig.NO_RELEASES) == 1
+    assert "—" not in seen
+
+
+def test_CONTROL_default_empty_econ_day_unchanged(monkeypatch):
+    econ = fx.econ_days()
+    econ[0]["events"] = []
+    seen = [t for t, _ in _drawn_fonts(monkeypatch, lambda: render_econ_week_png(fx.LABEL, econ))]
+    assert sig.NO_RELEASES not in seen
+
+
+def test_signature_monogram_has_no_gold_and_default_monogram_unchanged():
+    from api.services import calendar_png_common as common
+    plain = common.logo_tile("ZS", 54, None)
+    assert plain.tobytes() == common.logo_tile("ZS", 54, None, monogram=None).tobytes()
+    assert any(px[:3] == common.GOLD for px in plain.getdata())
+    tile = common.logo_tile("ZS", 54, None, monogram=sig._MONOGRAM)
+    assert not any(px[:3] in (common.GOLD, sig.GOLD) for px in tile.getdata())
