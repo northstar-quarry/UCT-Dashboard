@@ -117,3 +117,26 @@ def test_a_resumed_round_keeps_the_turns_caller(live_env):
 def test_planner_v2_stays_default_off(live_env, monkeypatch):
     monkeypatch.delenv("UCT_AGENT_PLANNER", raising=False)
     assert turn_v2.planner() != "v2"
+
+
+def _raising_guide(name, caller):
+    if name == "study.run":
+        raise RuntimeError("a guide that fails (not a TypeError / ValueError)")
+    return []
+
+
+def test_a_guide_that_raises_never_breaks_the_turn_index_layout(live_env, monkeypatch):
+    """AUDIT #4005 V6: the guide's `except Exception` is what keeps the turn alive — any exception, not a narrow class."""
+    monkeypatch.setattr(turn, "_CATALOG_GUIDE", _raising_guide)
+    state = _start()
+    name = turn_v2.tool_name("study.run")
+    assert _load(state, [name]) == f"loaded: {name}. Call them now."        # the action loads, without its guide
+    assert name in {t["name"] for t in state["tools"]}
+
+
+def test_a_guide_that_raises_never_breaks_the_turn_search_layout(live_env, monkeypatch):
+    monkeypatch.setenv(turn_v2.TOOLS_ENV, "search")
+    monkeypatch.setattr(turn, "_CATALOG_GUIDE", _raising_guide)
+    state = _start()                                                        # _start puts guides in the system prompt
+    assert "PLAN FORMAT" not in _system(state) and turn_v2.GUIDE_HEAD.format(name="study.run") not in _system(state)
+    assert turn_v2.tool_name("study.run") in {t["name"] for t in state["tools"]}
