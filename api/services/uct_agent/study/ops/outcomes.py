@@ -456,7 +456,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
 
     longest = max(hs, key=_span_years)
     excluded = {"no_entry_price": 0, "entry_after_price_history": 0, "skipped_overlapping": 0, "before_history": 0}
-    used, overlapping, open_until = [], 0, None
+    used, overlapping, kept = [], 0, []
     for r in at.rows:
         d = r.get("date")
         if not isinstance(d, str):
@@ -474,15 +474,17 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         if price.get(e) is None or price[e] <= 0:
             excluded["no_entry_price"] += 1
             continue
-        window_end = _exit(cal, idx, e, longest) or cal[-1]
-        if open_until is not None and e <= open_until:
+        kept.append((r, e))
+    # OVERLAP (SO.overlap_marks, forward's rule too): counted in DATE order, never row order
+    marks = SO.overlap_marks([e for _r, e in kept], lambda e: _exit(cal, idx, e, longest) or cal[-1],
+                             bool(a.get("non_overlapping")))
+    for (r, e), marked in zip(kept, marks):
+        if marked:
             if a.get("non_overlapping"):
                 excluded["skipped_overlapping"] += 1
                 continue
             overlapping += 1
         used.append((r, e))
-        if open_until is None or window_end > open_until:
-            open_until = window_end
     trimmed = 0
     if a.get("last") and len(used) > a["last"]:
         trimmed = len(used) - a["last"]
