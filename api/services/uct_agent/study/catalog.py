@@ -177,6 +177,33 @@ def licensing_class(source: Optional[tuple]) -> str:
     return plc.licensing_class_for(*key)
 
 
+#: PROXIES (owner live test 2026-12-03): a series that STANDS IN for something a member names. Declared here, per
+#: (dataset, key name, key value), so every answer that reads one discloses it (present.proxy_lines), whatever the
+#: question's words. Member-facing only: never part of `describe` (the model-facing schema stays digit-free).
+PROXIES: dict = {
+    ("price.daily", "symbol", "SPY"): {"stands_for": "S&P 500", "what": "S&P 500 ETF"},
+    ("price.daily", "symbol", "QQQ"): {"stands_for": "Nasdaq-100", "what": "Nasdaq-100 ETF"},
+    ("price.daily", "symbol", "DIA"): {"stands_for": "Dow Jones Industrial Average", "what": "Dow Jones Industrial Average ETF"},
+    ("price.daily", "symbol", "IWM"): {"stands_for": "Russell 2000", "what": "Russell 2000 ETF"},
+    ("price.daily", "symbol", "MDY"): {"stands_for": "S&P MidCap 400", "what": "S&P MidCap 400 ETF"},
+}
+
+
+def proxy_of(ds: Any, key: Any) -> Optional[dict]:
+    """The proxy declaration of one series reference ({stands_for, what, symbol}), or None."""
+    if not isinstance(key, dict):
+        return None
+    for name, value in key.items():
+        if name == "symbol":
+            # the loader normalises a ticker ("spy" is studied as SPY), so the disclosure must too (probe Q09)
+            from api.services.market_intel import price_reads
+            value = price_reads.normalize_symbol(value)
+        p = PROXIES.get((ds, name, value))
+        if p is not None:
+            return {**p, "symbol": value}
+    return None
+
+
 def displayable(source: Optional[tuple]) -> bool:
     """Member display needs class A or LA (design §6.2). An unregistered pair is U: not displayable."""
     return licensing_class(source) in DISPLAY_CLASSES

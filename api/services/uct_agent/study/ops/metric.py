@@ -22,7 +22,8 @@ from typing import Optional
 
 from api.services.uct_agent.study import expr as E
 from api.services.uct_agent.study import policy
-from api.services.uct_agent.study.ops import SERIES_REF, OpRefused, OpSpec, Result, Table, reads_nothing, register_op
+from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, OpRefused, OpSpec, Result, Table, after_event,
+                                              reads_nothing, register_op)
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 RESERVED = frozenset({"symbol", "date", "rank", "ticker"})
@@ -87,6 +88,8 @@ def _metric(inputs: dict, a: dict, ctx: dict) -> Result:
     if bound["unit"] is not None:
         col["unit"] = bound["unit"]
     col["source"] = source
+    if any(after_event(c) for c in cols.values()):     # TIMING: computed from a value measured after the event
+        col.update(AFTER_EVENT)
     sources = set(t.sources) | {s for s in srcs if s is not None}
     meta = dict(t.meta)
     meta["metrics"] = dict(meta.get("metrics") or {}, **{name: {"fields": list(keymap.values()), "nodes": e.nodes,

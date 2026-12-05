@@ -120,6 +120,12 @@ REGISTER: dict[tuple, tuple] = {
         "whether a stored series is unadjusted. CP4's dual-compute against "
         "reference_corp_actions was REMOVED 2026-11-20: that ledger has no "
         "writer in production, so the comparison only ever read FMP_ONLY."),
+    ("api/services/fmp_client.py", PROVIDER_READ): (
+        OUTSIDE,
+        "the FMP adapter's typed get_dividends (/stable/dividends, added 2026-12-03): read only by "
+        "screener/fmp_history.py to cache a dividend history for the screener history rebuild's "
+        "dividends-per-share series (pre-SEC / SEC-missing fundamentals). It adjusts no price or bar "
+        "and decides nothing about a split; it is a fundamentals input, not a corporate-action ledger."),
     ("api/services/fmp_response_cache.py", PROVIDER_READ): (
         OUTSIDE,
         "a transport cache, not a reader: it names /stable/splits only to give "

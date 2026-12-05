@@ -15,14 +15,23 @@ period_change  table -> table   args {fields: [≤6], basis: yoy | qoq | [both],
       growth: (now - prior) / prior × 100, BLANK when the prior is zero or negative (the PIT catalogue's rule), counted.
       change: now - prior, in the column's unit.
     Summary statistics over its output use S3's `stats` operator (not duplicated here).
+    With SEC input (a `filed` column) it adds `known_on`: the LATER filing day of the row and every prior period a
+    change on that row compared with (a prior restated after the row was filed is only known then); unknown when any
+    of those filing days is.
+period_events  table -> events  args {when: <where.py condition>, turned: bool}
+    Multi-dataset research (JAN1 12-14): company periods placed in time POINT IN TIME, as events another dataset's
+    `forward` / `values_at` / `backward` can measure. See `_period_events` for the alignment rules.
 """
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
-from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, one_source, reads_nothing, register_op
+from api.services.uct_agent.study import bounds as B
+from api.services.uct_agent.study import where as W
+from api.services.uct_agent.study.ops import (OpRefused, OpSpec, Result, Table, one_source, read_source, reads_nothing,
+                                              register_op)
 
 MAX_SYMBOLS = 4
 MAX_FIELDS = 8
@@ -31,6 +40,8 @@ BASES = ("yoy", "qoq")
 AS = ("auto", "growth", "change")
 BASIS_WORDS = {"yoy": "year over year (against the same fiscal period a year earlier)",
                "qoq": "quarter over quarter (against the fiscal quarter before)"}
+#: periods read before the plan's dates as comparison bases (a year back, and one more for a 53-week year)
+WARMUP_PERIODS = {"quarterly": 5, "annual": 2}
 PERIOD_WORDS = {"quarterly": "fiscal quarters", "annual": "fiscal years"}
 
 
@@ -137,21 +148,29 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     for f in fields:
         fd = by_key[f]
         cols.append({"key": f, "type": fd.type, "unit": fd.unit, "source": per_src})
-    rows, notes, cut = [], [], []
+    rows, notes, cut, warmup = [], [], [], []
     missing: dict = {}
+    bound = ctx.get("bound")
+
+    def as_row(sym, r):
+        row = {"symbol": sym, "period_end": r["period_end"]}
+        if src_word == PR.SEC_WORD:
+            row.update(filed=r.get("filed"), restated=bool(r.get("restated")))
+        else:
+            row["fiscal_period"] = r.get("fiscal_period")
+        row.update({f: r["values"].get(f) for f in fields})
+        return row
     for sym in recs:
         rec = recs[sym]
-        held = rec["rows"]
+        # the plan's dates (study/bounds.py): only periods ENDING inside them are reported, the newest `last` of those;
+        # the periods just before them are kept apart as WARM-UP (period_change's year-over-year bases), never shown
+        held = [r for r in rec["rows"] if B.inside(r["period_end"], bound)]
+        if bound and bound.get("from"):
+            early = [r for r in rec["rows"] if r["period_end"] < bound["from"]]
+            warmup += [as_row(sym, r) for r in early[-WARMUP_PERIODS[period_type]:]]
         if len(held) > n:
             cut.append(sym)
-        for r in held[-n:]:
-            row = {"symbol": sym, "period_end": r["period_end"]}
-            if src_word == PR.SEC_WORD:
-                row.update(filed=r.get("filed"), restated=bool(r.get("restated")))
-            else:
-                row["fiscal_period"] = r.get("fiscal_period")
-            row.update({f: r["values"].get(f) for f in fields})
-            rows.append(row)
+        rows += [as_row(sym, r) for r in held[-n:]]
         for f in rec["missing"]:
             missing.setdefault(f, []).append(sym)
         notes += [x for x in rec["notes"] if x not in notes]
@@ -161,6 +180,9 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
         notes.append(f"{by_key[f].label} is not carried for {', '.join(syms)} (never 0)")
     if cut:
         notes.append(f"older periods are held for {', '.join(cut)}; the newest {n} are read")
+    if not rows:
+        raise OpRefused("no_periods_in_dates", "no periods held for these companies end inside the dates asked",
+                        "unsupported", "data-unavailable")
     infos = {s: recs[s]["info"] for s in recs}
     first = min(i["first"] for i in infos.values())
     newest = min(i["today"] for i in infos.values())       # the most conservative "today"
@@ -184,7 +206,7 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
     if info["stale"]:
         counts["stale_note"] = f"the newest period held ends {newest}, more than two quarters ago"
     meta = {"datasets": {f"{a['ds']}:{src_word}": info}, "member_sources": [member_source], "notes": notes,
-            "as_of": None, "ds": a["ds"], "period_type": period_type}
+            "as_of": None, "ds": a["ds"], "period_type": period_type, "warmup_rows": warmup}
     t = Table(type="table", columns=cols, rows=rows, ordered=False, sources=frozenset(served.values()), meta=meta)
     return Result(t, counts=counts, notes=[])
 
@@ -258,6 +280,11 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
     by_sym: dict = {}
     for r in t.rows:
         by_sym.setdefault(r.get("symbol"), []).append(r)
+    # WARM-UP periods (read_periods under the plan's dates): comparison bases only, never an output row
+    warm_ids = set()
+    for r in t.meta.get("warmup_rows") or ():
+        by_sym.setdefault(r.get("symbol"), []).append(r)
+        warm_ids.add(id(r))
     cols = list(t.columns)
     for f in fields:
         c = t.column(f)
@@ -267,14 +294,25 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
             unit = ("percentage_points" if pct else c.get("unit")) if mode == "change" else "percent"
             cols.append({"key": f"{f}.{b}", "type": "number" if mode == "change" else "percent", "unit": unit,
                          **({"source": c["source"]} if c.get("source") else {})})
+    # POINT IN TIME (multi-dataset research): with SEC filing days, each row says when EVERY figure its changes used
+    # was public: the later of its own filing and each prior period it compared with
+    asof = t.column("filed") is not None
+    if asof:
+        fc = t.column("filed")
+        cols.append({"key": "known_on", "type": "date", **({"source": fc["source"]} if fc.get("source") else {})})
     out_rows, blanks = [], {"no_prior": 0, "negative_base": 0, "unknown": 0}
     computed = 0
     for sym in by_sym:
         rows = sorted(by_sym[sym], key=lambda r: r["period_end"])
         ends = [r["period_end"] for r in rows]
-        keep_from = 0 if a.get("last") is None else max(0, len(rows) - a["last"])
+        shown_n = sum(1 for r in rows if id(r) not in warm_ids)
+        keep_from = len(rows) - shown_n if a.get("last") is None else len(rows) - min(shown_n, a["last"])
         for i, r in enumerate(rows):
             row = dict(r)
+            if asof:
+                used = [r] + [rows[j] for j in {prior_index(ends, i, win[b]) for b in bases} if j is not None]
+                days = [_as_of(x, "filed") for x in used]
+                row["known_on"] = None if None in days else max(days)
             for f in fields:
                 c = t.column(f)
                 mode = ("change" if _is_pct(c) else "growth") if as_ == "auto" else as_
@@ -312,7 +350,119 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["unknown_note"] = f"{blanks['unknown']} change(s) are blank because a value is not carried"
     notes = [counts[k] for k in ("no_prior_note", "negative_base_note", "unknown_note") if k in counts]
     return Result(Table(type="table", columns=cols, rows=out_rows, ordered=False, sources=frozenset(srcs),
-                        meta=dict(t.meta)), counts=counts, notes=notes)
+                        meta={k: v for k, v in t.meta.items() if k != "warmup_rows"}), counts=counts, notes=notes)
+
+
+# ── period_events ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _events_args(a: dict) -> Optional[str]:
+    if not set(a) <= {"when", "turned"} or "when" not in a:
+        return "period_events takes when and turned"
+    why = W.check(a["when"])
+    if why:
+        return why
+    return None if isinstance(a.get("turned", False), bool) else "turned is true or false"
+
+
+def _as_of(row: dict, key: str) -> Optional[str]:
+    v = row.get(key)
+    return v[:10] if isinstance(v, str) and len(v) >= 10 else None
+
+
+def _period_events(inputs: dict, a: dict, ctx: dict) -> Result:
+    """Company periods -> dated EVENTS, POINT IN TIME (no look-ahead).
+
+    * A period is placed in time by the day its figures became PUBLIC: `known_on` (period_change: the later filing of
+      the row and every prior it compared with), else `filed` (read_periods' SEC fields). NEVER the period end: a table
+      with neither (the financial statements source gives no filing date) is refused.
+    * The event session is the first NYSE session STRICTLY AFTER that day (a filing can land after the close, so that
+      day's close may predate it). One past the latest completed session is too recent, counted.
+    * `turned`: the condition holds for this period and did NOT for the same company's previous period (an unknown
+      previous is unknown; no previous is `no_prior`); the as-of is then the LATER of the two periods' days (a restated
+      previous figure is only known once the restatement is filed).
+    * The plan's dates bound the EVENT session (what is reported); periods outside are dropped and counted."""
+    from api.services.uct_agent.study import today as T
+    t = inputs["t"]
+    if t.column("symbol") is None or t.column("period_end") is None:
+        raise OpRefused("not_periods", "period_events needs a table of company periods (read_periods)", "refused", "rail")
+    key = "known_on" if t.column("known_on") is not None else "filed" if t.column("filed") is not None else None
+    if key is None:
+        raise OpRefused("no_as_of", "these company results carry no filing date, so they can't be placed in time without "
+                        "looking ahead (a period's end is not when its figures were known); study SEC-filing fields",
+                        "refused", "rail")
+    cond = a["when"]
+    for k in W.columns_of(cond):
+        if t.column(k) is None:
+            raise OpRefused("unknown_column", f"the table has no column {k!r}", "refused", "rail")
+    latest = T.latest_completed_session()
+    cal = T.calendar_through(latest)
+    bound = ctx.get("bound")
+    by_sym: dict = {}
+    for r in t.rows:
+        by_sym.setdefault(r.get("symbol"), []).append(r)
+    warm = {id(r) for r in t.meta.get("warmup_rows") or ()}
+    for r in t.meta.get("warmup_rows") or ():          # read_periods' periods before the dates: previous periods only
+        by_sym.setdefault(r.get("symbol"), []).append(r)
+    events, n = [], {"unknown": 0, "no_prior": 0, "no_filing_date": 0, "too_recent": 0, "outside_dates": 0}
+    for sym in by_sym:
+        rows = sorted(by_sym[sym], key=lambda r: str(r.get("period_end")))
+        prev = None
+        for r in rows:
+            v, p = W.evaluate(cond, r), prev
+            prev = r
+            if id(r) in warm or v is False:
+                continue
+            if v is None:
+                n["unknown"] += 1
+                continue
+            days = [_as_of(r, key)]
+            if a.get("turned"):
+                if p is None:
+                    n["no_prior"] += 1
+                    continue
+                pv = W.evaluate(cond, p)
+                if pv is None:
+                    n["unknown"] += 1
+                    continue
+                if pv:
+                    continue
+                days.append(_as_of(p, key))
+            if None in days:
+                n["no_filing_date"] += 1
+                continue
+            known = max(days)
+            nxt = (date.fromisoformat(known) + timedelta(days=1)).isoformat()
+            session = T.first_on_or_after(cal, nxt)
+            if session is None:
+                n["too_recent"] += 1
+                continue
+            if not B.inside(session, bound):
+                n["outside_dates"] += 1
+                continue
+            events.append({"date": session, "symbol": sym, "period_end": r.get("period_end"), "known_on": known,
+                           **{k: r.get(k) for k in W.columns_of(cond)}})
+    events.sort(key=lambda e: (e["date"], str(e["symbol"])))
+    as_src = t.column(key).get("source")
+    cols = [{"key": "date", "type": "date", "role": "event", "label": "Event session (first session after the filing)"},
+            {"key": "symbol", "type": "text"}, dict(t.column("period_end")),
+            {"key": "known_on", "type": "date", "label": "Figures public on", **({"source": as_src} if as_src else {})}]
+    cols += [dict(t.column(k)) for k in W.columns_of(cond) if k not in ("symbol", "period_end", "known_on")]
+    # LINEAGE: the condition's columns were READ to pick the periods, and the as-of column to date them
+    read = {read_source(t, k) for k in (*W.columns_of(cond), key)} - {None}
+    meta = {k: v for k, v in t.meta.items() if k != "warmup_rows"}
+    meta["align_rules"] = sorted(set(meta.get("align_rules") or ()) | {"filing_asof"})
+    counts = {"events": len(events), **n}
+    if events:
+        counts["dates"] = ", ".join(e["date"] for e in events)
+    notes = []
+    if n["no_filing_date"]:
+        notes.append(f"{n['no_filing_date']} period(s) have no filing date, so they are not placed in time")
+    if n["too_recent"]:
+        notes.append(f"{n['too_recent']} period(s) were filed too recently: the session after the filing is not held yet")
+    if n["outside_dates"]:
+        notes.append(f"{n['outside_dates']} period(s) became public outside the dates asked and are not reported")
+    return Result(Table(type="events", columns=cols, rows=events, ordered=True, sources=t.sources | read, meta=meta),
+                  counts=counts, notes=notes)
 
 
 register_op(OpSpec("read_periods", {}, "table", _read_periods, _read_args, loads=_read_loads,
@@ -320,3 +470,5 @@ register_op(OpSpec("read_periods", {}, "table", _read_periods, _read_args, loads
                    reads=lambda a: (a.get("ds"),) if isinstance(a, dict) and a.get("ds") is not None else ()))
 register_op(OpSpec("period_change", {"t": ("table",)}, "table", _period_change, _change_args,
                    columns_used=lambda a: tuple(_list(a.get("fields"))), reads=reads_nothing))
+register_op(OpSpec("period_events", {"t": ("table",)}, "events", _period_events, _events_args,
+                   columns_used=lambda a: W.columns_of(a.get("when")), reads=reads_nothing))

@@ -15,7 +15,7 @@ from __future__ import annotations
 import inspect
 
 from tests.test_p2_truth_server import (  # noqa: F401 -- fixtures by name
-    RSI_GT_70, conv, emits, env, model, out, view,
+    RSI_GT_70, conv, door_replied, emits, env, model, out, view,
 )
 
 MEASURED = "Okay, make the RSI length 28 and call it Momentum Pulse."
@@ -194,7 +194,7 @@ def test_make_it_21_with_the_label_following_its_number_is_one_call(conv, model)
     client = model([emits(good)])
     r = conv.converse("make it 21", user_id="u1", view=_rsi14())
     assert r["ok"] is True and r["attempts"] == 1 and len(client.calls) == 1
-    assert r["envelope"] == good
+    assert r["envelope"] == door_replied(good)            # (round 6) never shown with no reply
 
 
 def test_the_pure_rule_numbers_change_and_nothing_else_does(conv):

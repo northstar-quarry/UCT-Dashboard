@@ -23,17 +23,23 @@
 // a row's text (and, for a local-only row, a fixed note): api/services/uct_agent/turn.py.
 
 //   research    facts / interpretation / unknown + dated sources (RS-1)  { facts, interpretation, unknown, cited: [{title, url, when}], note }
-export const VIEW_KINDS = ['value', 'comparison', 'metrics', 'range', 'table', 'headlines', 'text', 'error', 'research']
+//   study       a UCT study's research, at the top (2026-12-03): { title, interpretation, summary: table, facts (window,
+//               proxies), caveats }; the full table and the methodology text under Details
+export const VIEW_KINDS = ['value', 'comparison', 'metrics', 'range', 'table', 'headlines', 'text', 'error', 'research', 'study']
 export const VIEW_VERSION = 1
 //: News shows this many headlines up front; the rest stay one tap away under Details.
 export const HEADLINES_SHOWN = 5
+//: a study view's disclosure facts (window, proxies, alignment rules): the server's bound (study/present.py
+//: STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS), so the card never drops one
+export const STUDY_MAX_FACTS = 16
+export const STUDY_MAX_FACT_CHARS = 600
 
 const str = (v, n = 400) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n))
 const items = (xs, n = 24) => (Array.isArray(xs) ? xs : []).filter(x => x && x.label != null && x.value != null).slice(0, n)
   .map(x => ({ label: str(x.label, 120), value: str(x.value, 120), ...(x.note ? { note: str(x.note, 160) } : {}), ...(x.tone ? { tone: str(x.tone, 12) } : {}),
     ...(Array.isArray(x.aka) && x.aka.length ? { aka: x.aka.slice(0, 6).map(a => str(a, 40).toLowerCase()) } : {}) }))
-const table = (t, n = 60) => (t && Array.isArray(t.columns) && Array.isArray(t.rows) && t.columns.length
-  ? { columns: t.columns.slice(0, 8).map(c => ({ key: String(c.key), label: str(c.label, 60) })), rows: t.rows.slice(0, n) }
+const table = (t, n = 60, cols = 8) => (t && Array.isArray(t.columns) && Array.isArray(t.rows) && t.columns.length
+  ? { columns: t.columns.slice(0, cols).map(c => ({ key: String(c.key), label: str(c.label, 90) })), rows: t.rows.slice(0, n) }
   : null)
 const link = (l) => (l && typeof l.href === 'string' && l.href.startsWith('/') ? { href: l.href, label: str(l.label, 80) || 'Open' } : null)
 // OPEN CHART (2026-10-13): the chart series / instrument a card represents, set by the CAPABILITY from
@@ -95,6 +101,7 @@ export function isView(v) {
     case 'table': return !!table(v.table)
     case 'headlines': return Array.isArray(v.headlines) && v.headlines.length > 0
     case 'research': return ['facts', 'interpretation', 'unknown'].some(k => Array.isArray(v[k]) && v[k].length > 0)
+    case 'study': return !!table(v.summary, 12) || ['facts', 'interpretation'].some(k => Array.isArray(v[k]) && v[k].length > 0)
     default: return !!str(v.text, 20000)
   }
 }
@@ -128,6 +135,13 @@ export function presentOf(answer, { message = '' } = {}) {
       const cited = (Array.isArray(p.cited) ? p.cited : []).slice(0, 8).filter(c => c && (c.title || c.url))
         .map(c => ({ title: str(c.title, 140) || str(c.url, 140), when: str(c.when, 60), ...(typeof c.url === 'string' && /^https?:\/\//.test(c.url) ? { url: c.url.slice(0, 500) } : {}) }))
       Object.assign(view, { facts: list(p.facts, 12, 400), interpretation: list(p.interpretation, 6, 300), unknown: list(p.unknown, 8, 200), cited, ...(p.note ? { note: str(p.note, 300) } : {}) })
+    } else if (p.kind === 'study') {
+      // the research block is the ANSWER (never tucked away); the full table and every text line go under Details below
+      const list = (xs, n, max) => (Array.isArray(xs) ? xs : []).filter(s => typeof s === 'string' && s.trim()).slice(0, n).map(s => str(s, max))
+      const summary = table(p.summary, 12)
+      // facts are DISCLOSURES (the window, every proxy, every alignment rule): never cut below what the server can send
+      // (study/present.py STUDY_MAX_FACTS, STUDY_MAX_FACT_CHARS; pinned there and in studyPresent.test.jsx)
+      Object.assign(view, { facts: list(p.facts, STUDY_MAX_FACTS, STUDY_MAX_FACT_CHARS), interpretation: list(p.interpretation, 6, 500), caveats: list(p.caveats, 8, 300), ...(summary ? { summary } : {}) })
     }
     if (p.text) view.text = str(p.text, 4000)
     if (p.source) view.source = str(p.source, 160)
@@ -143,7 +157,7 @@ export function presentOf(answer, { message = '' } = {}) {
       }
     }
     // (a research view's sections ARE the full answer: depth adds nothing, so the text is never doubled)
-    if (detail && !['table', 'text', 'research'].includes(view.kind) && full) view.text = view.text || full
+    if (detail && !['table', 'text', 'research', 'study'].includes(view.kind) && full) view.text = view.text || full
   } else if (tbl) {
     const { lead, rest } = conciseText(full, detail)
     view = { kind: 'table', table: tbl, ...(lead ? { text: lead } : {}) }
@@ -159,6 +173,8 @@ export function presentOf(answer, { message = '' } = {}) {
   if (p && full && !det.text && view.text !== full && view.kind !== 'error' && view.kind !== 'research') det.text = full
   // (headlines: the rows already shown or listed under Details ARE the table — only the provenance text stays)
   if (p && tbl && view.kind !== 'table' && view.kind !== 'headlines' && !det.table) det.table = tbl
+  // (a study: Details holds the full table at its own width, every column labelled)
+  if (p && view.kind === 'study' && det.table) det.table = table(a.table, 60, 16) || det.table
   if (Object.keys(det).length) view.details = det
   if (lnk) view.link = lnk
   if (chart && view.kind !== 'error') view.chart = chart

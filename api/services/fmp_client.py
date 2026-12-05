@@ -703,6 +703,14 @@ def get_cash_flow_statement(ticker: str, *, period: str = "quarter", limit: int,
                    not_found_if=_empty_list, freshness="end_of_day", timeout=timeout if timeout is not None else 20)
 
 
+def get_dividends(ticker: str, *, limit: int, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """A company's dividend history (ex-date `date`, `adjDividend` on today's split basis, `declarationDate`) --
+    added 12-03 for the screener history's pre-SEC fundamentals (screener/fmp_history.py)."""
+    return _fetch("/stable/dividends", {"symbol": ticker.upper(), "limit": limit},
+                   source_activity="fmp_client.get_dividends", data_class="fundamentals",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
 # ── 2026-09-11: D1 adapter gap G2 — typed functions for endpoints reached
 # DIRECTLY today with no adapter surface at all (owner-authorized, additive
 # only). ADDITIVE SURFACE, NOT A MIGRATION: not one call site changes in the

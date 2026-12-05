@@ -665,7 +665,9 @@ export function createNetwork({
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
       const filling = json.filling === true
-      return { ok: true, delta, retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}) }
+      return { ok: true, delta, retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}),
+        // (2026-12-04) the server's live cadence for THIS answer (breadth intraday): present only while its candle forms
+        livePollMs: json.live_poll_ms ?? null }
     }, { front, side, fullRead, ...(viaLake || {}) })
   }
 
@@ -1800,9 +1802,10 @@ export function createNetwork({
     if (!isIntradayTf(p.tf) || p.window) return p.window ? Infinity : dailyPollMs
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
-    const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null })
+    const livePollMs = res?.livePollMs ?? null
+    const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null, livePollMs })
     _noteBudget(r.key, spent0, _exhausted(r))
-    const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus })
+    const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus, livePollMs })
     return Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
   }
 
