@@ -430,8 +430,19 @@ describe('7 · narrow panel: a long pinned first column is clamped, figures neve
     expect(document.querySelector('tbody td:first-child').querySelector('span[class*="clamp"]')).toBeNull()
   })
   it('the clamp applies only in a narrow panel (a transcript under 360px), two lines, never on a figure', () => {
-    expect(css).toMatch(/@container agentlist \(max-width: 359px\) \{[^@]*\.scroll \.table td\.text:first-child \.clamp \{[^}]*-webkit-line-clamp: 2;[^}]*overflow: hidden/)
-    expect(css).toMatch(/@container agentlist \(max-width: 359px\) \{[^@]*\.scroll \.table td\.text:first-child \{[^}]*max-width: \d+ch/)
+    expect(css).toMatch(/@container agentlist \(min-width: 280px\) and \(max-width: 359px\) \{[^@]*\.scroll \.table td\.text:first-child \.clamp \{[^}]*-webkit-line-clamp: 2;[^}]*overflow: hidden/)
+    expect(css).toMatch(/@container agentlist \(min-width: 280px\) and \(max-width: 359px\) \{[^@]*\.scroll \.table td\.text:first-child \{[^}]*max-width: \d+ch/)
     expect(css).not.toMatch(/\.num[^{]*\{[^}]*text-overflow/)
+  })
+  // AUDIT on #3988: card mode (a transcript under 280px) still wraps the table in .scroll, and the clamp rule (0,4,1)
+  // beat the card rule ".many .table td { max-width: none }" (0,3,1), cutting each card's title line to 11ch. The clamp
+  // block is bounded BELOW by the card breakpoint, so it can never apply in card mode
+  it('the clamp can never apply in card mode (under a 280px transcript)', () => {
+    const blocks = [...css.matchAll(/@container agentlist ([^{]+)\{((?:[^{}]*\{[^}]*\})*)\s*\}/g)]
+    const clamp = blocks.filter(m => /td\.text:first-child/.test(m[2]))
+    expect(clamp).toHaveLength(1)
+    expect(clamp[0][1].trim()).toBe('(min-width: 280px) and (max-width: 359px)')
+    const card = blocks.find(m => /\.many \.table thead/.test(m[2]))
+    expect(card[1].trim()).toBe('(max-width: 279px)')
   })
 })

@@ -113,10 +113,10 @@
   .pairs:not(.compare) .pair dt { flex: 1 1 auto; min-width: 0; }
   .pairs:not(.compare) .pair dd { flex: 0 1 auto; max-width: 62%; }
 }
-/* ── A NARROW PANEL (a transcript under 360px: panels up to about 400px): a long free-text FIRST column (the pinned one)
+/* ── A NARROW PANEL (a transcript of 280px to 359px: panels of 320 up to about 400px; never card mode, under 280px): a long free-text FIRST column (the pinned one)
    is clamped to two lines with an ellipsis, its full text in the cell's title, so at least three value columns show
    before scrolling (real-UI check 2026-12-05). Only a .text cell: a figure or a ticker is never clamped ── */
-@container agentlist (max-width: 359px) {
+@container agentlist (min-width: 280px) and (max-width: 359px) {
   .scroll .table td.text:first-child { min-width: 0; max-width: 11ch; }
   .scroll .table td.text:first-child .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 }
