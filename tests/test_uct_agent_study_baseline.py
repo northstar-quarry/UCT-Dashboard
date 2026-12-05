@@ -211,3 +211,20 @@ def test_the_guides_event_to_outcome_example_runs_with_its_baseline_and_the_next
     rs = _research(norm, res)
     assert [r["measure"].startswith("All sessions") for r in _rows(rs)] == [False, True]
     assert any(x.endswith(present.ALIGN_AFTER_CLOSE.format(src="UCT breadth")) for x in rs["alignment"])
+
+
+def test_each_horizon_has_its_own_baseline(tw):
+    # AUDIT-2 B3 (12-05): every horizon's baseline is measured to ITS OWN exit, never the first horizon's
+    p = _plan()
+    p["nodes"][1]["args"]["horizons"] = [{"sessions": 5}, {"sessions": 20}]
+    norm, res = _run(p)
+    rows = _rows(_research(norm, res))
+    assert [r["measure"].startswith("All sessions") for r in rows] == [False, True, False, True]
+    got = {}
+    for h, base in ((5, rows[1]), (20, rows[3])):
+        want = _hand_baseline(h=h)
+        assert base["n"] == f"{len(want):,d}", h
+        assert base["median"] == D.fmt(statistics.median(want.values()), "percent", signed=True), h
+        assert base["measure"].startswith(f"All sessions, {D.fmt_date(min(want))} to {D.fmt_date(max(want))}: "), h
+        got[h] = (base["n"], base["median"])
+    assert got[5][0] != got[20][0] and got[5][1] != got[20][1]       # the two horizons really differ in this world
