@@ -73,8 +73,8 @@ describe('buildPlan', () => {
   })
 
   it('no bars or no payload draws nothing', () => {
-    expect(buildPlan(PAYLOAD, [])).toEqual({ segments: [], markers: [], hlines: [] })
-    expect(buildPlan(null, BARS)).toEqual({ segments: [], markers: [], hlines: [] })
+    expect(buildPlan(PAYLOAD, [])).toEqual({ segments: [], markers: [], hlines: [], fills: [] })
+    expect(buildPlan(null, BARS)).toEqual({ segments: [], markers: [], hlines: [], fills: [] })
   })
 })
 
