@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "The bid-ask spread stand-in is ONE checked formula handed whole to every lane (2026-12-05, capability matrix Set E speed and stability). Every rule, broken once, must turn its rail red.",
+  "about": "The bid-ask spread stand-in is ONE checked formula handed whole to every lane (2026-12-05, capability matrix Set E speed and stability). Every rule, broken once, must turn its rail red. Also: a decline of a request naming a series that is not served right now says so, and never says UCT has no such series (sealed half, 6 declines).",
   "mutants": [
     {
       "id": "SPE-1",
@@ -37,6 +37,51 @@
       "to": "0)), 20)\",",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/spreadEstimate.test.js",
       "expectRed": "THE CASE"
+    },
+    {
+      "id": "UNS-1",
+      "mutant": "a decline is never corrected (only builds are)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if _is_a_decline(out):\n            return _decline_with_unserved_said(out, message)\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "javascript_decline"
+    },
+    {
+      "id": "UNS-2",
+      "mutant": "the false 'UCT has none' sentence is kept",
+      "file": "api/services/definition_conversation.py",
+      "from": "    kept = [x for x in sentences if not false_claim(x)]\n",
+      "to": "    kept = list(sentences)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "javascript_decline"
+    },
+    {
+      "id": "UNS-3",
+      "mutant": "a decline that already says 'not served' is rewritten anyway",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if len(kept) == len(sentences) and _SAYS_NOT_SERVED.search(text):\n        return out\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "already_says_not_served"
+    },
+    {
+      "id": "UNS-4",
+      "mutant": "every 'UCT has no' sentence is dropped, whichever series it names",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return bool(_SAYS_NOT_HELD.search(sentence)) and any(",
+      "to": "        return bool(_SAYS_NOT_HELD.search(sentence)) or any(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "claim_about_another_series"
+    },
+    {
+      "id": "UNS-5",
+      "mutant": "a formula turn's own 'unsupported' answer is not a decline",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return out.get(\"disposition\") == \"unsupported\"\n",
+      "to": "    return False\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "formula_turn_answering_unsupported"
     }
   ]
 }

@@ -88,3 +88,45 @@ def test_THE_CASE_the_fact_reaches_the_formula_turn(conv, clean_env, model, unse
     conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True)
     sent = str(client.calls[0])
     assert "not_served_named" in sent and "US:NH20" in sent and dc.UNSERVED_NAMED_RULE[:60] in sent
+
+
+# ── (2026-12-05, capability matrix sealed half: 6 declines) a DECLINE never says UCT has no such series ──────────────
+DECLINED = ("I did not build this because UCT has no New 20-Day Highs count for the whole US market. The highs it "
+            "serves are UCT's own New 20-Day Highs. If you want that line, that is one ask away.")
+OPENS = "New 20-Day Highs over US is in UCT's data catalogue but not served right now"
+
+
+def test_THE_CASE_a_javascript_decline_that_says_uct_has_none_says_not_served(unserved):
+    from api.services import script_js_conversation as sjs
+    r = dc.with_unserved_said({"ok": False, "gate": sjs.DECLINED_GATE, "reason": DECLINED}, ASK)
+    assert r["reason"].startswith(OPENS), r["reason"]
+    assert "has no New 20-Day Highs" not in r["reason"]                     # the false sentence is gone
+    assert "The highs it serves are UCT's own New 20-Day Highs." in r["reason"]   # the rest stands
+    assert "one ask away" in r["reason"]
+
+
+def test_THE_CASE_a_formula_turn_answering_unsupported_says_not_served(unserved):
+    said = "UCT does not hold a series called New 20-Day Highs over US, so nothing was built."
+    r = dc.with_unserved_said({"ok": True, "turn": "noop", "disposition": "unsupported", "reply": said,
+                               "envelope": {"reply": said}}, ASK)
+    assert r["reply"].startswith(OPENS) and "does not hold" not in r["reply"]
+    assert r["envelope"]["reply"] == r["reply"]
+
+
+def test_CONTROL_a_decline_that_already_says_not_served_is_unchanged(unserved):
+    from api.services import script_js_conversation as sjs
+    res = {"ok": False, "gate": sjs.DECLINED_GATE, "reason": "New 20-Day Highs over US is not served right now."}
+    assert dc.with_unserved_said(res, ASK) == res
+
+
+def test_CONTROL_a_decline_naming_nothing_unserved_is_unchanged(unserved):
+    from api.services import script_js_conversation as sjs
+    res = {"ok": False, "gate": sjs.DECLINED_GATE, "reason": "UCT has no order-book data."}
+    assert dc.with_unserved_said(res, "add the order book depth") == res
+
+
+def test_CONTROL_a_claim_about_another_series_stands(unserved):
+    from api.services import script_js_conversation as sjs
+    said = "UCT has no order-book data, and nothing more was built."
+    r = dc.with_unserved_said({"ok": False, "gate": sjs.DECLINED_GATE, "reason": said}, ASK)
+    assert r["reason"] == f"{OPENS}, so nothing here can read it. {said}"

@@ -16236,6 +16236,8 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
     never a cut. Anything else is unchanged. Returns a NEW result."""
     out = dict(result)
     try:
+        if _is_a_decline(out):
+            return _decline_with_unserved_said(out, message)
         if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
             return out
         if out.get("turn") == "patch" and out.get("disposition") != "change":
@@ -16258,6 +16260,61 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
     except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
         logger.exception("[converse] the unserved-named line failed")
         return dict(result)
+    return out
+
+
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 6 declines; dev A1808, A1971, A2092, A2634, A2767, ID052) a sentence of
+#: a model's decline that says UCT HAS NO such series: false when the series named is in the catalogue, not served now.
+_SAYS_NOT_HELD = re.compile(r"\b(?:does\s+not|doesn['’]t)\s+(?:hold|have|carry|keep)\b|\bhas\s+no\b|\bholds\s+no\b|"
+                            r"\bno\s+(?:such\s+)?series\s+(?:called|named|by|for|that)\b|\bthere\s+is\s+no\b", re.I)
+#: words of a catalogue name that say nothing of WHICH series it is
+_CATALOGUE_NAME_STOP = frozenset({"over", "the", "of", "a", "an", "and", "in", "on", "to", "us", "day", "bar"})
+
+
+def _catalogue_name_words(name: Any) -> set:
+    return {w for w in re.findall(r"[a-z0-9%]+", str(name).lower().replace("-", " ")) if w not in _CATALOGUE_NAME_STOP}
+
+
+def _is_a_decline(out: Mapping[str, Any]) -> bool:
+    """A model's own decline: a script lane's declined gate, or a formula turn answering `unsupported`."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    if out.get("ok") is not True:
+        return out.get("gate") in (sjs.DECLINED_GATE, sc.DECLINED_GATE)
+    return out.get("disposition") == "unsupported"
+
+
+def _decline_with_unserved_said(out: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-05) A DECLINE OF A REQUEST NAMING A SERIES THAT IS NOT SERVED RIGHT NOW SAYS SO, AND NEVER SAYS UCT HAS
+    NO SUCH SERIES. Told the series is listed and not served (`UNSERVED_NAMED_RULE`), the lanes still wrote "UCT does not
+    hold a series called Universe Count" and "UCT has no advancing-issues count for the whole US market": false, it is in
+    the catalogue. Each sentence that says UCT has none AND names the series (two of its words) is dropped, and the
+    door's sentence opens the text unless the text already says the series is not served and claims nothing false. The
+    rest (what IS served, an offer) stands. Returns a NEW result."""
+    out = dict(out)
+    named = unserved_named(message)
+    if not named:
+        return out
+    key = "reason" if out.get("ok") is not True else "reply"
+    text = str(out.get(key) or "").strip()
+    sentences = re.split(r"(?<=[.!?])\s+", text) if text else []
+
+    def false_claim(sentence: str) -> bool:
+        words = set(re.findall(r"[a-z0-9%]+", sentence.lower().replace("-", " ")))
+        return bool(_SAYS_NOT_HELD.search(sentence)) and any(
+            len(_catalogue_name_words(n["name"]) & words) >= min(2, len(_catalogue_name_words(n["name"]))) for n in named)
+
+    kept = [x for x in sentences if not false_claim(x)]
+    if len(kept) == len(sentences) and _SAYS_NOT_SERVED.search(text):
+        return out
+    names = " and ".join(n["name"] for n in named)
+    many = len(named) > 1
+    head = (f"{names} {'are' if many else 'is'} in UCT's data catalogue but not served right now, so nothing here can "
+            f"read {'them' if many else 'it'}.")
+    said = f"{head} {' '.join(kept)}".strip()
+    out[key] = said
+    if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+        out["envelope"] = {**out["envelope"], "reply": said}
     return out
 
 
