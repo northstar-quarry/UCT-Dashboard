@@ -298,7 +298,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         h = await _open(packName(tf, gen))
         if (h.size() !== ok.bytes) throw new DeviceFormatError('pack: size does not match its marker')
         const index = _indexOf(h, tf)
-        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full' })
+        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full', proven: ok.proven === true })
         h = null
         return
       } catch { /* unreadable: the next older generation */ } finally { if (h) h.close() }
@@ -341,13 +341,33 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *             buckets, but the copy is not complete through `asof`.
    *   null      the last bucket of `asof`'s session: the copy is whole.
    */
-  function _shortOfClose(seed, tf, asof) {
+  function _shortOfClose(seed, tf, asof, proven = false) {
     const mins = Number(tf)
     if (!Number.isFinite(mins) || mins <= 0 || !seed.t.length) return null
     const last = seed.t[seed.t.length - 1]
     const day = etDateLabel(last)
-    if (etMinuteOfDay(last) < closeMinuteOf(day) - mins) return 'cut'
+    if (!proven && etMinuteOfDay(last) < closeMinuteOf(day) - mins) return 'cut'
     return day !== asof ? 'behind' : null
+  }
+  /**
+   * ⭐ A PROVEN PACK'S LAST ROW IS WHOLE WHEREVER IT ENDS (2026-12-05). 'cut' above reads "the last row is not the
+   * session's last bucket" as "caught while forming", which was true of every build until the post-close pass
+   * (api/services/ffseed_intraday.py): since then a 5m / 15m / 30m / 60m pack holds a symbol only when the provider
+   * was asked for its whole session after the close and no other record shows a later trade, and the manifest says
+   * so (`complete.proven`). A thin symbol's last trade of the day is seldom in the closing bucket: measured on build
+   * 20261205T0442Z, 2,220 of the 5m ext pack's 5,654 symbols (and 66 of the main pack's 3,527) end before it, and
+   * every one read 'seed-short' here, so the page waited on the network for a copy it already held whole.
+   * The manifest's word is kept in the generation's marker (a reload reads it before any manifest), and an
+   * already-held pack of that build is marked when the manifest is next read (_noteProven). 1m has no such proof.
+   */
+  const _provenOf = (entry) => entry?.complete?.proven === true
+  async function _noteProven(tf, cur, entry) {
+    if (!cur || cur.proven || !_provenOf(entry) || cur.build !== entry.build) return
+    cur.proven = true
+    try {
+      const ok = await _readJson(okName(tf, cur.gen))
+      if (ok && ok.build === cur.build) await _writeJson(okName(tf, cur.gen), { ...ok, proven: true })
+    } catch { /* memory holds it; the next manifest read marks it again */ }
   }
   /** The key `sym` is held under in L ('BRK-B' or its 'BRK.B' spelling), or null. */
   function _rowName(L, sym) {
@@ -407,7 +427,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     //    complete bucket the lake or the pack holds, whatever its stamp says;
     //  - the copy is complete, at most, to where its last row starts, so every rule that reads `through` refuses it;
     //  - today is NEVER appended to it (the join would hide the missing hours behind a current tail).
-    const short = _shortOfClose(seed, String(tf), asof)
+    const short = _shortOfClose(seed, String(tf), asof, L.proven === true)
     if (short === 'cut') {
       const n = seed.t.length - 1
       if (n <= 0) return { out: null, why: 'seed-short' }
@@ -821,7 +841,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
     // ⛔ AN EXT PACK ONLY BESIDE ITS TIMEFRAME'S MAIN PACK OF THE SAME BUILD: never before it, never instead of it
     if (isExtSlot(tf) && live.get(tfOfSlot(tf))?.build !== entry.build) return { tf, status: 'waits-main', build: entry.build }
     const blocked = api.ingestBlocked(tf)
@@ -977,8 +997,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
       // 4. commit, exactly like a download: marker, swap, the older generations removed
       const src = { sha256: entry.sha256, bytes: entry.bytes }
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes } })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta' })
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes }, ...(_provenOf(entry) ? { proven: true } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta', proven: _provenOf(entry) })
       committed = true
       h = null
     } catch (e) {
@@ -995,7 +1015,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
 
     const gens = _scan(await io.list()).get(tf) ?? new Map()
     // A partial download of THIS file (a reload mid-ingest) resumes; any other uncommitted generation
@@ -1090,8 +1110,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         try { e.badPack = true } catch { /* not an object */ }
         throw e
       }
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full' })
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes, ...(_provenOf(entry) ? { proven: true } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full', proven: _provenOf(entry) })
       h = null
       try { await io.remove(progName(tf, gen)) } catch { /* harmless */ }
       for (const g of gens.keys()) if (g !== gen) await _removeGen(tf, g)
