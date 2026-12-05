@@ -521,6 +521,28 @@ def daily_full_window(sym: str, n: int, asof_ymd: int,
     return sel, raw < n
 
 
+def clip_pre_epoch(bars: List[dict], tf: str) -> Tuple[List[dict], bool]:
+    """(`bars` without the rows dated before 1970-01-01, were any dropped?). The pack format holds no negative bar
+    time, so a series whose stored history starts before 1970 was refused WHOLE ("a bar time is negative"): build
+    20261205T0145Z left AA, BA, CAT, DIS, DTE, GE, HPQ, IBM, IP, JNJ, MCD, MMM, MO, MRK, MSI, PG, RTX and more out of
+    the daily pack, so every daily chart of those names waited on the network. Now the symbol is packed from 1970 on
+    and named PARTIAL (the caller clears `whole`): its device copy joins its older history exactly as a symbol that
+    filled the depth does. Only D / W / M can reach that far back; anything else is returned as it came."""
+    if tf not in fmt.DATE_TFS or not bars:
+        return bars, False
+
+    def old(b: dict) -> bool:
+        t = b.get("t")
+        if isinstance(t, str):
+            return t[:10] < "1970-01-01"
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < 0
+
+    if not old(bars[0]):
+        return bars, False
+    kept = [b for b in bars if not old(b)]
+    return kept, True
+
+
 def daily_is_full(n: int) -> bool:
     """Is a D depth of `n` the full-depth mode (deeper than the chart's first-paint read)?"""
     return int(n) > FIRST_PAINT_READ["D"]
@@ -799,6 +821,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             log.exception("[ffseed] read failed %s tf=%s", sym, tf)
             stats["error"] += 1
             continue
+        # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
+        bars, clipped = clip_pre_epoch(bars, tf)
+        if clipped:
+            whole = False
+            stats["clipped"] = stats.get("clipped", 0) + 1
         if not bars:
             stats["no_bars"] += 1
             continue
