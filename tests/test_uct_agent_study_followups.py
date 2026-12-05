@@ -126,3 +126,18 @@ def test_a_calendar_sized_small_sample_and_an_outcome_selection_are_both_stated_
     assert cav[-1].startswith("Descriptive, not predictive")
     assert D.SELECTED_ON_OUTCOME not in D.caveats(_summ(20), None, None, small_below=D.MODEST_SAMPLE)
     assert not any(x.startswith("Small sample") for x in D.caveats(_summ(20), None, None, selected_on_outcome=True))
+
+
+def test_a_selection_step_that_did_not_finish_states_no_selection(fworld):
+    # the caveat describes what a step DID: a record that did not finish ok never states it, whatever it carries
+    plan = {**PROBE, "nodes": PROBE["nodes"][:2] + [
+        {"id": "n3", "op": "filter", "in": {"t": "$n2"}, "args": {"where": {"s": "close.20s", "op": "gt", "v": 0}}},
+        {"id": "n4", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s"}}],
+        "show": {"tables": ["$n2", "$n4"], "summary": "stats.v1"}}
+    norm, res = _run(plan)
+    assert _rec(res, "n3")["counts"].get("on_outcome")
+    assert D.SELECTED_ON_OUTCOME in _research(norm, res)["caveats"]
+    for n in res["nodes"]:
+        if n["id"] == "n3":
+            n["status"] = "refused"
+    assert D.SELECTED_ON_OUTCOME not in _research(norm, res)["caveats"]
