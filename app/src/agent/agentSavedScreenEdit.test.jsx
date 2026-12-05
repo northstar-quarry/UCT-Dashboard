@@ -22,7 +22,7 @@ import { getCapability, getTargetKind, normalizeArgs, shapeError, manifestFor } 
 import { planOps, collectTargets, prepareOps } from './executor'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry } from './runtime'
-import { _resetScreenerCache, loadSaved, loadMeta } from './capabilities/screener'
+import { _resetScreenerCache, loadSaved, loadMeta, savedSpecFrom } from './capabilities/screener'
 import { canonSpec, STALE_EDIT, UNDO_STALE } from './capabilities/savedScreens'
 import { makeBoard } from './__fixtures__/board'
 import { _resetAgentConfig } from './agentClient'
@@ -274,6 +274,22 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(p.ok).toBe(false)
     expect(p.refusals.map(r => r.reason)).toContain('One saved-screen change at a time — ask for the next one after this.')
     expect(writes()).toHaveLength(0)
+  })
+  // ── AUDIT-1 P2: the lenient `pending: true` mark (values not read yet) is a transient — never written into a SAVED screen ──
+  it('P2: savedSpecFrom stores a ran filter carrying `pending` WITHOUT the mark — every other key kept, deep-equal', () => {
+    const marked = { key: 'sector', op: 'in', values: ['Zq Widgets', 'Zq Gadgets'], pending: true }
+    const { spec } = savedSpecFrom(clone(MOMENTUM), { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }, marked], sort: { key: 'chg_pct_1m', dir: 'desc' } })
+    const { pending, ...rest } = marked
+    expect(pending).toBe(true)
+    expect(spec.filters).toEqual([{ key: 'adr_pct', op: 'gt', min: 5 }, rest])
+    expect(spec.filters.every(f => !('pending' in f))).toBe(true)
+    expect(marked.pending).toBe(true)                                   // the ran filter itself is not mutated
+  })
+  it('P2 (save-over path): a last screen holding a `pending` filter is saved over the screen with no `pending` anywhere in the stored spec', () => {
+    const st = { loaded: true, last: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }, { key: 'sector', op: 'in', values: ['Zq Widgets'], pending: true }], sort: { key: 'chg_pct_1m', dir: 'desc' } }, lastFrom: '7', mine: [MINE7], starters: [], op: null }
+    const out = getCapability('screener.saveAs').apply(st, { name: null, over: '7' })
+    expect(out.op.respec.filters).toEqual([{ key: 'adr_pct', op: 'gt', min: 5 }, { key: 'sector', op: 'in', values: ['Zq Widgets'] }])
+    expect(JSON.stringify(out.op.respec)).not.toMatch(/pending/)
   })
   it('S15 (unit): save-over with a change already planned on the library → the one-at-a-time refusal', () => {
     const st = { loaded: true, last: { filters: [{ key: 'price', op: 'gt', min: 50 }] }, lastFrom: '7', mine: [MINE7], starters: [], op: { create: { name: 'Y', spec: {} } } }
