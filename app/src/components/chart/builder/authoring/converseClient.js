@@ -217,7 +217,10 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   if (read) body.readings = read
   // ⭐⭐ (2026-12-02) THE WORKING SCRIPT a follow-up changes (`workingScript.js`): only from a window that shows scripts,
   // and only while no formula is on the bench (then the formula is what the member is changing)
-  const carried = gateCtx && gateCtx.showsScripts === true && !(state && state.working) ? scriptCarrierBlock(script) : null
+  // ⭐⭐ (2026-12-04, Set H HD033 / HD040) ...or when the script IS the bench written again (`replacesBench`): then the
+  // member's next edit ("make the average 55") is about it, never the formula left on the bench
+  const carried = gateCtx && gateCtx.showsScripts === true && (!(state && state.working) || !!(script && script.replacesBench))
+    ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
   return body
 }
@@ -389,6 +392,8 @@ export function jsScriptOf(body) {
     name: typeof s.name === 'string' ? s.name.slice(0, SCRIPT_LIMITS.maxName) : '',
     data: Array.isArray(s.data) ? s.data.filter((d) => typeof d === 'string' && d.length <= 80).slice(0, 16) : [],
     round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
+    // ⭐⭐ (2026-12-04, Set H HD033) the bench written again with an edit a formula cannot hold: carried from now on
+    ...(s.replaces_bench === true ? { replacesBench: true } : {}),
   } }
 }
 
