@@ -1069,6 +1069,10 @@ def cmd_run(a) -> int:
             t["changed_areas"] = sorted(changed_areas(t.get("before") or {}, t.get("after") or {}))
         if a.mode == "oracle":
             r["oracle_not_offered"] = sorted(set((model.per_item.get(it["id"]) or {}).get("oracle_missing") or []))
+            # which turns the injected plan actually drove (a fast path / reader handles a turn before any model call)
+            r["oracle_exercised"] = [bool(t.get("model_calls")) for t in r.get("turns") or []]
+            if any(t.get("oracle_plan") is None for t in it["turns"]) and r.get("status") not in ("NOT_RUN", "HARNESS_ERROR"):
+                r["status"], r["why"] = "NOT_RUN", ["no oracle plan for every turn"]
         r["server_errors"] = (model.per_item.get(it["id"]) or {}).get("server_errors") or []
         s = score_item(it, r) if r.get("status") not in ("NOT_RUN", "INCONCLUSIVE", "HARNESS_ERROR") else {"status": r["status"], "dims": {d: "not-scored" for d in DIMENSIONS}, "why": r.get("why")}
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
@@ -1147,6 +1151,11 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     errs = [e for r in scored for e in r.get("clause_errors") or []]
     lines += ["", f"clause split (A7): {len(errs)} errors over the items that declare clauses ({len(scored)} items): "
               f"merged {errs.count('merged')}, dropped {errs.count('dropped')}, invented {errs.count('invented')}"]
+    if manifest["arm"]["mode"] == "oracle":
+        tr = [t for r in results if r["status"] in ("PASS", "FAIL") for t in r["route"]]
+        drove = sum(1 for t in tr if t.get("model_calls"))
+        lines += [f"oracle: the injected plan drove {drove} of {len(tr)} scored turns; the other {len(tr) - drove} were handled by a fast path "
+                  "or reader BEFORE any model call (their result is the product's own path, not the oracle plan)"]
     lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}",
               "; ".join(manifest["notes"]), "",
               f"**items in file {len(results)} = PASS {t['PASS']} + FAIL {t['FAIL']} + NOT_RUN {t['NOT_RUN']} + INCONCLUSIVE {t['INCONCLUSIVE']} "
