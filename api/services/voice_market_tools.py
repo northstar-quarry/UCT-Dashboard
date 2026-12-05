@@ -293,11 +293,15 @@ def get_breadth_analogues(*, count: int = 3) -> dict:
         fwd = a.get("forward_returns") or {}
         five_d = fwd.get("5d")
         parts.append(f"{date} (5-day {round(float(five_d), 1) if five_d is not None else 'n/a'} percent)")
+    # L2 (2026-12-05): the engine's forward returns start at the NEXT session's close; say the answer's own rule.
+    rule = result.get("forward_rule") if isinstance(result.get("forward_rule"), str) else None
     return {
         "ok": True,
-        "narration": "Closest analogues — " + ", ".join(parts) + ".",
+        "narration": "Closest analogues — " + ", ".join(parts) + "." + (f" {rule}" if rule else ""),
         "analogues": result["analogues"][:5],
         "count": len(result["analogues"][:5]),
+        "forward_entry": result.get("forward_entry") if rule else None,
+        "forward_rule": rule,
     }
 
 

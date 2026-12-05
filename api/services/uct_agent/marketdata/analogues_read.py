@@ -4,7 +4,8 @@ newest one, and what the S&P 500 did after each, as held.
 The Agent half of ANLG ("days like today"), over the answer of `GET /api/breadth-monitor/analogues?top_n=N`
 (`api/services/breadth_analogues.py` `find_analogues`, the same answer the Analogue Deck on Breadth draws), with the
 route's own field names: the reference session and its breadth measures, and the closest past sessions (each with its
-closeness as a percent, its breadth measures then, and the S&P 500's return 5, 10, 20 and 60 trading days after it).
+closeness as a percent, its breadth measures then, and the S&P 500's return over the 5, 10, 20 and 60 trading days
+after the session that followed it: the answer's own `forward_rule`, passed through, L2 2026-12-05).
 (The brief named `/api/analogs`: that route is the brain's setup analogs, a different answer; ANLG reads this one.)
 
 ⛔ ONLY THE ANSWER THE SERVICE ALREADY HOLDS, NEVER A SEARCH (MD-1 §5). The route works the answer out on the request when
@@ -53,10 +54,13 @@ MEASURES = ("breadth_score", "uct_exposure", "pct_above_50sma", "pct_above_200sm
 
 NOTE_RECORD = "A record of what followed similar days, not a forecast."
 NOTE_WHAT = ("the past sessions whose breadth looked most like {day} in UCT's breadth history (16 weighted breadth measures "
-             "over the last 500 sessions), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 "
-             "and 60 trading days later. Not advice")
+             "over the last 500 sessions), as UCT holds them for the ANLG panel, each with what the S&P 500 did over the 5, "
+             "10, 20 and 60 trading days from the close of the session after it. Not advice")
 NOTE_AS_OF = ("`as_of` is the close of the reference session ({day}); it is never the time of the read, and this read never "
               "searches. UCT worked it out at {at} (UCT's own time)")
+NOTE_RULE = "where the forward returns start, as the held answer states it: {rule}"
+NOTE_RULE_UNSTATED = ("the held answer does not state where its forward returns start; they are shown as held, and no "
+                      "starting session is claimed for them")
 NOTE_NOT_YET = "{n} of the returned forward returns are not yet: fewer trading days have passed since that session (never 0)"
 NOTE_SAMPLE = "{n} sessions is a small sample; every count here is counted from this list"
 NOTE_FEWER = "{held} matches are held and {asked} were asked for: only {held} are returned"
@@ -124,6 +128,10 @@ def _answer(params: dict, rows: int, got: dict, built: Optional[float], how: str
     shown = matches[:rows]
     at = env.utc_iso(datetime.fromtimestamp(built, tz=timezone.utc)) if isinstance(built, (int, float)) else None
     notes = [NOTE_RECORD, NOTE_WHAT.format(day=day), NOTE_AS_OF.format(day=day, at=at or "a time it does not give")]
+    # L2 (2026-12-05): the answer's OWN rule, never the module constant in its place (an answer that states none is said)
+    rule = got.get("forward_rule") if isinstance(got.get("forward_rule"), str) and got.get("forward_rule") else None
+    entry = got.get("forward_entry") if rule else None
+    notes.append(NOTE_RULE.format(rule=rule) if rule else NOTE_RULE_UNSTATED)
     not_yet = sum(len(m["not_yet"]) for m in shown)
     if not_yet:
         notes.append(NOTE_NOT_YET.format(n=not_yet))
@@ -139,7 +147,7 @@ def _answer(params: dict, rows: int, got: dict, built: Optional[float], how: str
     if stale:
         notes.append(NOTE_EXPIRED.format(hours=round(svc.ttl_s() / 3600)))
     data = {"reference_date": day, "reference_measures": _measures(got.get("reference_metrics")), "matches": shown,
-            "held": len(matches), "windows": list(WINDOWS), "built_at": at,
+            "held": len(matches), "windows": list(WINDOWS), "forward_entry": entry, "forward_rule": rule, "built_at": at,
             "age_s": round(time.time() - built) if isinstance(built, (int, float)) else None,
             "stale_for": ["expired"] if stale else []}
     return env.make_envelope(KIND, params, status="ok", freshness="historical", as_of=close_as_of(day), source=SOURCE,
