@@ -105,6 +105,13 @@ describe('family 2: a follow-up on the set just changed runs on exactly that set
 })
 
 describe('family 2 SAFETY (the set is not written silently by any of these)', () => {
+  // (coordinator, #4010) a plan on BOTH charts equals the set, so without this rule it would write the chart the member set aside
+  it.each(['log on those but leave the first one', 'log on those except the first', 'log on those, not the top one', 'log on those but leave the first'])(
+    'an exclusion or keep cue ("%s") → the set does not authorise a plan on both; nothing written silently', async (text) => {
+      const { b, n0 } = await run({ prior: SET_W, text, ops: [LOG('NVDA'), LOG('TSLA')] })
+      expect(isLog(b, 'NVDA') && isLog(b, 'TSLA')).toBe(false)
+      expect(asked(n0)).toBe(true)
+    }, 40000)
   it('a count that differs ("those three" after two) → carded or asked, nothing applied', async () => {
     const { b, n0 } = await run({ prior: SET_W, text: 'put those three on a log scale', ops: [LOG('NVDA'), LOG('TSLA')] })
     expect(isLog(b, 'NVDA') || isLog(b, 'TSLA')).toBe(false)

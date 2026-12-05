@@ -168,3 +168,15 @@ describe('family 2 pins (mutant pass): each set rule on its own', () => {
     expect(liveReferent({ host: s.b.host, memory: s.m, epoch: null })).toEqual({ why: 'board-changed' })
   })
 })
+
+describe('family 2 SAFETY: any exclusion or keep cue, placed or not, stops the set authorising the plan', () => {
+  it.each(['log on those but leave the first one', 'log on those except the first', 'log on those, not the top one'])('"%s" + a plan on both → none', (t) => {
+    expect(resolve(setup(), t, BOTH).kind).toBe('none')
+  })
+  // "…leave the first one" is none today only because "first one" reads as an indefinite chart; these three reached the set
+  // referent with nothing to stop them (a plan on both → written), the readers knowing the cue but unable to place its chart
+  it.each(['log on those but leave the first', 'log on those but leave the original', 'log on those but the first is fine'])(
+    'a cue the readers cannot place: "%s" → none (exclusion-cue)', (t) => {
+      expect(resolve(setup(), t, BOTH)).toEqual({ kind: 'none', why: 'exclusion-cue' })
+    })
+})
