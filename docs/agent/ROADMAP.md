@@ -152,7 +152,7 @@ One conversation that coordinates workspace actions, historical queries, visual 
 |---|---|---|
 | Indicator instance write / read-back / Undo contract; Create Indicator hand-off seam | Indicator Intelligence | Batch 7 |
 | `POINT_COUNT` / `validateDrawing` / display-time helper exports; server drawing store | Charts (drawing layer) | Batch 8 |
-| Saved-screen revision column (compare-and-set on write) | Screener | Saved-screen overwrite (Batch 9) |
+| Saved-screen revision column / If-Match (409 on stale) | Screener | Exposing saved-screen overwrite (`screener.saveAs` `over`) to members. It is admin-only on client compare-and-set (AUDIT-1, 2026-12-03; PRODUCT-HANDOFFS §6) |
 | `SCREENER_LOGIC_ENABLED` and `SCREENER_PROMOTE_ENABLED` decisions | Screener / owner | Batch 9 |
 | `WATCHLIST_COPY_OR_LINK_ENABLED` decision | Watchlists / owner | Watchlist save-as |
 | Background price-alert monitor | Alerts | Being able to promise that alerts fire |
@@ -164,6 +164,7 @@ One conversation that coordinates workspace actions, historical queries, visual 
 
 ## Rollout checklist (before the Agent leaves admin-dark)
 
+- ⛔ **HARD PRECONDITION: a server-side conditional write for saved screens** (a revision column or If-Match on `PUT /api/screener/saved-screens/{id}`, 409 on stale) must ship before `screener.saveAs` `over` (editing a saved screen in place) is exposed to members. Until then it is an ACCEPTED RISK while the Agent is admin-only (AUDIT-1 ruling 2026-12-03; PRODUCT-HANDOFFS §6). The Agent then switches to sending the revision in `replaceDefinition` (`app/src/agent/capabilities/savedScreens.js`).
 - ⚠ **Restore `UCT_AGENT_DAILY_CAP`** on Railway `web` (raised 300 → 3000 for development on 2026-10-08 22:20 EDT with the owner's approval; the cap is the Agent's only spend gate). Recommended: 1,000–3,000/admin/day while developing; 150–300/member/day at member rollout, tuned from real usage.
 - ✅ Small-request schema fixes released and verified (PRODUCT-HANDOFFS §8).
 - Re-run the full 57-case benchmark (routed) on the current build; the scorer should accept a correct create-and-open (case #3) and a clarify for a name (case #13).
