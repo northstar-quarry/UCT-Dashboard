@@ -195,7 +195,7 @@ def test_F2_the_dispatch_ref_guard_does_not_touch_pull_request_runs():
 SELF_PROTECTED_EXAMPLES = {
     "workflow": [".github/workflows/agent-ci.yml", ".github/workflows/agent-ci-required.yml", ".github/workflows/new.yml"],
     "ci tools": ["tools/agent_ci_evidence.py", "tools/agent_ci_required.py", "tools/agent_ci_rearm.py", "tools/agent_ci_new.py"],
-    "suite lock": ["tools/agent_suite_lock.py"],
+    "suite lock": ["tools/agent_suite_lock.py", "tools/agent_suite_shards.py"],
     # #2850: the `tools` package marker the queue verdict's follower executes (it holds the App token)
     "tools package marker": ["tools/__init__.py"],
     # AUDIT O1 on #2850: the NYSE calendar dataset the queue verdict's freeze reads (it decides the windows)

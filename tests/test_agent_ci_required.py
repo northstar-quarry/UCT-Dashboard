@@ -280,7 +280,8 @@ PROTECTED_AND_AGENT = [
     ".github/workflows/agent-ci-queue-verdict.yml",
     "tests/test_ci_agent_merge_ref.py", "tests/test_agent_ci_required.py", "tests/test_agent_ci_evidence.py",    # AUDIT review 2
     "tools/agent_ci_required.py", "tools/agent_ci_evidence.py", "tools/agent_ci_rearm.py",
-    "tools/agent_suite_lock.py", "tools/agent_vitest_shards.py", "tools/agent_vitest_shard_timings.json",
+    "tools/agent_suite_lock.py", "tools/agent_suite_shards.py", "tools/agent_vitest_shards.py",
+    "tools/agent_vitest_shard_timings.json",
 ]
 #: self-protected paths that are NOT Agent paths: alone they need no Agent evidence
 PROTECTED_NOT_AGENT = [

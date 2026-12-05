@@ -32,6 +32,11 @@ Ownership = the paths each package touches, listed in `BOARD.md` per task. Anyth
 - Worktrees `C:/w/w1-*` share `app/node_modules` by junction to `C:/w/txlinks/app/node_modules` (lockfile identical to master on 2026-11-02). Never run `npm ci`/`npm install` in them.
 - Python: `C:/Users/blake/projects/UCT-Dashboard/.venv/Scripts/python.exe`.
 - Targeted test runs (`npx vitest run <files>`, `pytest <files>`) are free to run any time. FULL Agent suites go through `python tools/agent_suite_lock.py run --who <session> -- <cmd>` (2 slots). Never run gate shards in parallel locally. CI does the heavy runs.
+  - Since 2026-11-28 the full Agent vitest set can also run as `python tools/agent_suite_lock.py shard-run --who <session>` (from anywhere): the same `vitest list $AGENT_VITEST_PATHS` files in <= 3 concurrent processes on CI's time-balanced partition, inside ordinary lock slots (a second slot only when one is free and RAM allows), then reconciled. It counts as the full local run only if it ends `RECONCILE=OK COVERAGE=FULL RESULT=PASS`.
+  - `python tools/agent_suite_lock.py quick --who <session> [--since origin/master]` is the INNER LOOP: only the Agent test files that import what changed. It prints `COVERAGE=PARTIAL` and NEVER replaces the full run before T2 or merge.
+  - Targeted runs go through `python tools/agent_suite_lock.py small --who <session> -- <1..5 test files>` instead of a raw `npx vitest run` (AUDIT 11-28): at most 2 box-wide, at most 5 files, always `--maxWorkers=2 --no-cache`, outside the full-suite slots.
+  - shard-run as T2 evidence: per-shard reports stay under `C:\UCT\agent-shard-runs\<who>-<timestamp>\`; the first 3 uses each carry `--compare <unsharded vitest JSON of the same tree>` (identical per-file counts, test set and pass/fail sets). A timeout red in any run is re-run alone (`small`) before it is classified.
+  - The lock is first-come-first-served among up-to-date copies (ticket files); `<lock dir>/history.jsonl` records each run's queue wait.
 - Don't touch worktrees you didn't create. Don't print real market values into a session.
 
 ## How work flows

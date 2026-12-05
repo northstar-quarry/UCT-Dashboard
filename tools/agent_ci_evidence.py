@@ -246,6 +246,9 @@ SELF_PROTECTED = (
     # (agent-ci.yml `paths:`), so an edit to one is Agent + self-protected: AUDIT decides.
     "tests/test_ci_agent_merge_ref.py", "tests/test_agent_ci_required.py", "tests/test_agent_ci_evidence.py",
     "tools/agent_ci_*.py", "tools/agent_suite_lock.py",
+    # 2026-11-28 (AUDIT condition 3): the sharded-run / small-run module the suite lock imports (its reconciliation is
+    # what makes a local shard-run T2 evidence); the lock's ticket and history code lives in agent_suite_lock.py above.
+    "tools/agent_suite_shards.py",
     # #2850 (review delta 2, X1): the `tools` package marker. The queue verdict's follower, which holds the App token,
     # executes it on `from tools import ...`; it is an Agent path too (agent-ci.yml `paths:`), so an edit is AUDIT's.
     "tools/__init__.py",
