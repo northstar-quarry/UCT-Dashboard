@@ -166,3 +166,18 @@ def test_a_first_session_event_has_no_read_day_and_is_before_the_history():
     bw = OC._backward({"s": s, "at": at}, {"horizons": [{"sessions": 1}], "kind": "change"}, {})
     assert bw.table.rows[0]["close.back_1s"] is None and "before_history_note" in bw.counts
     assert bw.table.rows[1]["close.back_1s"] == pytest.approx(1.0)                 # 01-03 minus 01-02 (100 + i)
+
+
+def test_both_rules_share_the_session_line_when_the_outcome_also_enters_next_close(tw):
+    """K1's plan: the joined breadth moves the entry (#3933's after-close sentence) AND the value was read by the event's
+    close: both sentences ride the ONE session line (the card's fact bound), the read rule after the entry rule."""
+    norm, res = _go([DROP,
+                     {"id": "n2", "op": "values_at", "in": {"s": US50, "at": "$n1"}, "args": {}},
+                     {"id": "n3", "op": "join", "in": {"a": "$n1", "b": "$n2"}, "args": {"on": "date"}},
+                     {"id": "n4", "op": "filter", "in": {"t": "$n3"}, "args": {"where": {"s": "pct_above_50sma", "op": "lt", "v": 60}}},
+                     {"id": "n5", "op": "forward", "in": {"s": SPY, "at": "$n4"}, "args": FWD5}], ["$n5"])
+    al = _research(norm, res)["alignment"]
+    want = (present.ALIGN_SESSION + present.ALIGN_AFTER_CLOSE.format(src="UCT breadth")
+            + present.ALIGN_READ_BY_CLOSE.format(src="UCT breadth"))
+    assert want in al and len(al) == len(set(al))
+    assert len(want) <= present.STUDY_MAX_FACT_CHARS
