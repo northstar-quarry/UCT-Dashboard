@@ -16228,20 +16228,44 @@ UNIVERSE_IN_NAME_RULE = (
     "NYSE-listed or Nasdaq-listed stocks), part of its name: never a ratio to, an overlay of, a comparison with or a "
     "colouring by an index the member did not name (the Nasdaq-100, INDEX:NDX, QQQ, the S&P 500, SPY)")
 
+#: ⭐⭐ (2026-12-05, stability slice A2634: one run declined, two built NYSE + Nasdaq) THE RULING: a US-wide COUNT that is
+#: not served is stood in by the sum of the same count over NYSE and over NASDAQ, named as that sum; a percent, a ratio
+#: or an average is never summed.
+US_COUNT_STAND_IN_RULE = (
+    "a COUNT over US that is not served is stood in by the SUM of the same count over NYSE and over NASDAQ when both are "
+    "served: build that sum, name it 'NYSE + Nasdaq <count>' and say it leaves out other exchanges. A percent, a ratio "
+    "or an average over US is never summed: it has no stand-in, say so")
+
 UNSERVED_NAMED_RULE = (
     "the member named, by its catalogue name, a series that is NOT served right now (listed). Say so by that name in "
     "`reply`. Stand in only with a served series that counts the SAME thing, and say what it is instead (its own name "
-    "and universe); never call the stand-in by the name the member used. " + UNIVERSE_IN_NAME_RULE)
+    "and universe); never call the stand-in by the name the member used. " + UNIVERSE_IN_NAME_RULE + ". "
+    + US_COUNT_STAND_IN_RULE)
+
+#: ⭐⭐ (2026-12-05, stability slice F0025: "show the gap low as support" was a gap over the prior close in one run, over
+#: the prior high in another, three runs three builds) THE RULING: a gap is UCT's own opening gap, the open against the
+#: prior session's close (`gap_pct`, the 'gapping up' concept), unless the member defines it otherwise.
+GAP_RULE = (
+    "a 'gap' the member does not define is UCT's opening gap: the session's open against the prior session's close "
+    "(the `gap_pct` series); a gap up opens above the prior close, a gap down below it. Use that and say so in one "
+    "clause; a member who defines it otherwise (over the prior high, a full gap) is followed")
+_GAP_WORD = re.compile(r"\bgap(?:s|ped|ping)?\b", re.I)
+
+
+def gap_notes(message: Any) -> Dict[str, str]:
+    """``{"gap_definition": GAP_RULE}`` when the words say gap, {} otherwise. Never raises."""
+    return {"gap_definition": GAP_RULE} if isinstance(message, str) and _GAP_WORD.search(message) else {}
 
 
 def unserved_named_script_facts(message: Any) -> str:
     """What a SCRIPT lane (Pine, JavaScript) is told when the words name a catalogue read that is not served right now:
     the same fact and rule the formula turn is given (`unserved_named`, `UNSERVED_NAMED_RULE`). '' for any other."""
+    gap = f" A RULE FOR THIS REQUEST: {GAP_RULE}." if gap_notes(message) else ""
     named = unserved_named(message)
     if not named:
-        return ""
+        return gap
     return (" UCT DATA FOR THIS REQUEST (a fact): " + "; ".join(f"{n['name']} ({n['ticker']}): {n['why']}" for n in named)
-            + ". Rule: " + UNSERVED_NAMED_RULE + ".")
+            + ". Rule: " + UNSERVED_NAMED_RULE + "." + gap)
 
 _SAYS_NOT_SERVED = re.compile(r"\bnot (?:served|published|available|offered)\b|\bisn['\u2019]t (?:served|published|"
                               r"available)\b", re.I)
@@ -16588,6 +16612,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     served_where = _catalogue.served_where_notes(message)          # ⭐⭐ (2026-12-03, F046) data served on some charts only
     if served_where:
         notes = {**notes, "served_only_where": served_where}
+    notes = {**notes, **gap_notes(message)}                         # ⭐⭐ (2026-12-05) a gap is UCT's opening gap
     named_unserved = unserved_named(message)                       # ⭐⭐ (2026-12-04, matrix slice 1) not served now
     if named_unserved:
         notes = {**notes, "not_served_named": {"series": [f"{n['name']} ({n['ticker']}): {n['why']}"

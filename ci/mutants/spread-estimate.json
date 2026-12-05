@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "The bid-ask spread stand-in is ONE checked formula handed whole to every lane (2026-12-05, capability matrix Set E speed and stability). Every rule, broken once, must turn its rail red. Also: a decline of a request naming a series that is not served right now says so, and never says UCT has no such series (sealed half, 6 declines).",
+  "about": "The bid-ask spread stand-in is ONE checked formula handed whole to every lane (2026-12-05, capability matrix Set E speed and stability). Every rule, broken once, must turn its rail red. Also: a decline of a request naming a series that is not served right now says so, and never says UCT has no such series (sealed half, 6 declines). Also the stability rulings (a gap is the opening gap; a US count not served is NYSE + Nasdaq) and the JavaScript contract's change and unit rules.",
   "mutants": [
     {
       "id": "SPE-1",
@@ -105,10 +105,46 @@
       "id": "UNS-8",
       "mutant": "the universe rule leaves the unserved rule",
       "file": "api/services/definition_conversation.py",
-      "from": "never call the stand-in by the name the member used. \" + UNIVERSE_IN_NAME_RULE)",
-      "to": "never call the stand-in by the name the member used. \")",
+      "from": "never call the stand-in by the name the member used. \" + UNIVERSE_IN_NAME_RULE + \". \"",
+      "to": "never call the stand-in by the name the member used. \" + \". \"",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
       "expectRed": "over_an_exchange_is_the_universe"
+    },
+    {
+      "id": "RUL-1",
+      "mutant": "the formula turn is not told the gap ruling",
+      "file": "api/services/definition_conversation.py",
+      "from": "    notes = {**notes, **gap_notes(message)}",
+      "to": "    notes = {**notes}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "formula_turn_is_told_the_gap"
+    },
+    {
+      "id": "RUL-2",
+      "mutant": "the script lanes are not told the gap ruling",
+      "file": "api/services/definition_conversation.py",
+      "from": "    gap = f\" A RULE FOR THIS REQUEST: {GAP_RULE}.\" if gap_notes(message) else \"\"",
+      "to": "    gap = \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "script_lane_is_told_the_gap"
+    },
+    {
+      "id": "RUL-3",
+      "mutant": "the US count ruling leaves the unserved rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "UNIVERSE_IN_NAME_RULE + \". \"\n    + US_COUNT_STAND_IN_RULE)",
+      "to": "UNIVERSE_IN_NAME_RULE + \". \")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "us_count_not_served"
+    },
+    {
+      "id": "RUL-4",
+      "mutant": "the JavaScript contract loses the first-value and unit rule",
+      "file": "api/data/script_lane_contract.md",
+      "from": "A CHANGE IS BETWEEN TWO KNOWN VALUES:",
+      "to": "A CHANGE:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "first_value_is_never_a_change"
     }
   ]
 }
