@@ -343,10 +343,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    */
   function _shortOfClose(seed, tf, asof, proven = false) {
     const mins = Number(tf)
-    if (!Number.isFinite(mins) || mins <= 0 || !seed.t.length) return null
+    if (proven || !Number.isFinite(mins) || mins <= 0 || !seed.t.length) return null
     const last = seed.t[seed.t.length - 1]
     const day = etDateLabel(last)
-    if (!proven && etMinuteOfDay(last) < closeMinuteOf(day) - mins) return 'cut'
+    if (etMinuteOfDay(last) < closeMinuteOf(day) - mins) return 'cut'
     return day !== asof ? 'behind' : null
   }
   /**
@@ -359,6 +359,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    * every one read 'seed-short' here, so the page waited on the network for a copy it already held whole.
    * The manifest's word is kept in the generation's marker (a reload reads it before any manifest), and an
    * already-held pack of that build is marked when the manifest is next read (_noteProven). 1m has no such proof.
+   * 'behind' too: the builder leaves a symbol whose rows end before the as-of session out of a proven pack (`stale`)
+   * unless the pass proved that session QUIET for it (no trade: ffseed_intraday `quiet`), so in a proven pack rows
+   * that end on an earlier session are complete through the as-of day as well.
    */
   const _provenOf = (entry) => entry?.complete?.proven === true
   async function _noteProven(tf, cur, entry) {

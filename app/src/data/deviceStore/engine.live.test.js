@@ -163,10 +163,13 @@ describe('engine read with today', () => {
     expect(again.read(SYM, '5').t.length).toBe(8)                         // the marker kept it across the reload
   })
 
-  it("a proven pack's symbol that ends on an EARLIER session is still not complete through its as-of day", async () => {
+  // (the builder packs such a symbol in a proven pack only when the pass proved its as-of session had no trade)
+  it("a proven pack's symbol that ends on an EARLIER session (a quiet as-of day) is complete through the as-of day", async () => {
     const { eng, m5 } = await engineWithToday({ asof: '2026-11-18', splits: null, proven: true })
-    expect(eng.why(SYM, '5')).toBe('seed-short')
-    expect(eng.read(SYM, '5').through).toBe(m5.at(-1).t)
+    expect(eng.why(SYM, '5')).not.toBe('seed-short')
+    const got = eng.read(SYM, '5')
+    expect(Array.from(got.t.slice(0, m5.length))).toEqual(m5.map((b) => b.t))
+    expect(got.through).toBeGreaterThanOrEqual(Date.UTC(2026, 10, 19) / 1000)   // the end of the as-of day, at least
   })
 
   // (the server's delta fixtures carry such a symbol: a halted name whose window did not change, delta.test.js SAME)
