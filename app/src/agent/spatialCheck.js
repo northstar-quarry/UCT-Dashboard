@@ -1500,6 +1500,20 @@ function xoTfPred(w0) {
 const xoTypeOf = (w) => (/hollow/i.test(w) ? 'hollow' : /^candle/i.test(w) ? 'candles' : /^(?:bars?|ohlc)$/i.test(w) ? 'bars' : /^line$/i.test(w) ? 'line' : /^area$/i.test(w) ? 'area' : null)
 const xoGroupKey = (c) => (typeof c?.group === 'string' && c.group && !c.group.startsWith('N') ? `g:${c.group}` : `c:${c.ref}`)
 // a plural description: every chart that fits (none → UNPLACED); a singular one: exactly one chart or one link group
+// ⛔ (g) a COUNTED absolute line, the side first: "the top two", "the bottom two charts", "the upper pair", "the left two". The
+// owner's "…and leave the top two exactly as they are" was UNPLACED (the reader read "the two on the left", the count after the
+// side, but never this order), so the spatial rail vetoed a correct plan. Read with the SAME line resolver as "the top row"
+// (pickLine over linesOf; upper / lower through ROW_WORD): placed when that line holds exactly that many charts; a count the line
+// has not is UNPLACED, every chart possibly meant (asked, never a guess). The counts are N_COUNT's.
+const XO_COUNTED_LINE = new RegExp(String.raw`^(?:the|my)\s+(\S+)\s+(${Object.keys(N_COUNT).join('|')})(?:\s+(?:charts|ones))?$`, 'i')
+function xoCountedLine(item, charts) {
+  const m = XO_COUNTED_LINE.exec(item)
+  // (an ORDER word — "the first two", "the last two" — counts in reading order, not a line: never read here)
+  if (!m || new RegExp(`^${ORD_W}$`, 'i').test(m[1])) return null
+  const line = pickLine(linesOf(charts, 'row'), m[1], 'row') || pickLine(linesOf(charts, 'column'), m[1], 'column')
+  if (!line) return null
+  return line.length === N_COUNT[m[2].toLowerCase()] ? { kind: 'placed', refs: line.map(c => c.ref) } : xoUnk(charts)
+}
 function xoPick(hits, plural) {
   if (!hits.length) return { kind: 'unplaced', unoffered: [] }
   if (plural || new Set(hits.map(xoGroupKey)).size === 1) return { kind: 'placed', refs: hits.map(c => c.ref) }
@@ -1622,7 +1636,7 @@ function xoReadItem(item0, charts, ctx, { weak = false, only = null, gweak = fal
   const unk = !off.has('unknown') && tries.some(xoUnknownAttr)
   for (const t of tries) {
     const r = (on('timeframe') && xoTimeframe(t, charts, weak)) || (on('type') && xoType(t, charts)) || (on('size') && xoSize(t, charts))
-      || (on('ticker') && xoTicker(t, charts, ctx.changed))
+      || (on('ticker') && xoTicker(t, charts, ctx.changed)) || (on('position') && xoCountedLine(t, charts))
     if (r) return unk && r.kind !== 'placed' ? xoUnk(charts) : r
   }
   // ⛔ (pl-exclhole2, AUDIT T2 r2) a RELATIVE-CLAUSE description ("whatever's on daily", "the ones that are on daily", "what's on
