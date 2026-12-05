@@ -214,6 +214,23 @@ def test_a_negative_stored_count_is_a_missing_session_and_restarts_the_ema(tw, m
     assert not any(d in got for d in cal[k: k + 10]) and cal[k + 10] in got
 
 
+def test_a_session_with_no_advancers_and_no_decliners_is_skipped_and_restarts_the_ema(tw):
+    # AUDIT-2 (12-04): adv = dec = 0 stored (a dead or halted feed day) would divide by zero and crash the study;
+    # that session is MISSING, like a negative count
+    bad = "2015-03-10"
+    tw.override[("nyse", "advancing")] = {bad: 0.0}
+    tw.override[("nyse", "declining")] = {bad: 0.0}
+    t = _read(_ref(field="adv_share", n=None))
+    got = {r["date"] for r in t.rows if r.get("adv_share") is not None}
+    cal = _cal("nyse")
+    k = cal.index(bad)
+    assert bad not in got and cal[k - 1] in got and cal[k + 1] in got
+    e = _read(_ref(n=10))
+    assert e.meta["warmup"]["adv_share_ema"]["sessions"] == 2 * 9           # the start, and the restart after it
+    got = {r["date"] for r in e.rows if r.get("adv_share_ema") is not None}
+    assert not any(d in got for d in cal[k: k + 10]) and cal[k + 10] in got
+
+
 def test_adv_share_is_advancers_over_advancers_plus_decliners(tw):
     tw.skip_dec = {"2015-03-10"}
     t = _read(_ref(field="adv_share", n=None))
