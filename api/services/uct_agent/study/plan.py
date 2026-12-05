@@ -56,6 +56,56 @@ def _column_refusal(keys: tuple) -> Optional[dict]:
     return None
 
 
+#: a column named after a horizon ("close.5s", "ret.20s", "close.back_3m"): the outcome steps make one per horizon
+HORIZON_KEY_RE = re.compile(r"^[A-Za-z0-9_]+\.(?:back_)?\d+[smd]$")
+#: steps whose table keeps its input table's columns (a reference through them reads the input's columns)
+KEEPS_COLUMNS = frozenset({"filter", "exclude", "rank"})
+
+
+def horizon_columns(node: dict, made: dict) -> Optional[frozenset]:
+    """The horizon-named columns one step makes, from its args alone, or None when that is not known from the plan
+    (no claim is then made). 2026-12-05, research refinements ("now do it for 20 days"): a horizon is written twice
+    in a plan, in the outcome step's horizons and in the column names a later step reads (stats of "close.5s"); an edit
+    of one without the other passed validate and failed at run time, after the repair round."""
+    from api.services.uct_agent.study.ops import series_ops as SO
+    op, ins, a = node.get("op"), node.get("in") or {}, node.get("args") or {}
+    if op in KEEPS_COLUMNS:
+        m = REF_RE.match(ins.get("t")) if isinstance(ins.get("t"), str) else None
+        return made.get(m.group(1)) if m else None
+    if op == "calendar_events":
+        return frozenset()
+    hs = a.get("horizons")
+    if op == "similar" and not hs:
+        return frozenset()
+    if not isinstance(hs, list) or not all(isinstance(h, dict) and len(h) == 1 for h in hs):
+        return None
+    codes = [SO._hl(h)[0] for h in hs]
+    if op == "event_study":
+        return frozenset(f"{p}.{c}" for c in codes for p in ("ret", "exit", "outcome"))
+    ref = ins.get("fwd") if op == "similar" else ins.get("s")
+    fields = ref.get("field") if isinstance(ref, dict) else None
+    fields = [fields] if isinstance(fields, str) else fields
+    if op not in ("forward", "backward", "similar") or not isinstance(fields, list):
+        return None
+    pre = "back_" if op == "backward" else ""
+    return frozenset(f"{f}.{pre}{c}" for f in fields for c in codes)
+
+
+def horizon_column_refusal(nid: str, ins: dict, keys: tuple, made: dict) -> Optional[str]:
+    """A step naming a horizon column its input step does not make: the columns it does make, and why (the fix)."""
+    m = REF_RE.match(ins.get("t")) if isinstance(ins.get("t"), str) else None
+    known = made.get(m.group(1)) if m else None
+    if known is None:
+        return None
+    for k in keys:
+        if isinstance(k, str) and HORIZON_KEY_RE.match(k) and k not in known:
+            has = (f"its horizon columns are {', '.join(sorted(known))}" if known else
+                   "it makes no horizon columns (a calendar window's outcome column is close.window)")
+            return (f"step {nid}: {k!r} is not a column of step {m.group(1)}: {has}. A column is named after its "
+                    "horizon, so a changed horizon renames it: name one of those")
+    return None
+
+
 def datasets_of(node: Any) -> list:
     """Every dataset id one step reads: each INLINE series reference's `ds`, then what the operator's `reads` declares
     from its args. Pure. An operator that declares no `reads` (unclassified) reads nothing here, and fails the rail."""
@@ -127,6 +177,7 @@ def validate(plan: Any) -> tuple:
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         return _refusal("too_many_nodes", f"a plan has one to {MAX_NODES} steps")
     out_type: dict = {}
+    made: dict = {}                             # step id -> the horizon columns it makes (None: not known)
     loads: set = set()
     scans = 0
     for n in nodes:
@@ -180,6 +231,10 @@ def validate(plan: Any) -> tuple:
         col = _column_refusal(tuple(spec.columns_used(args) or ()))
         if col:
             return None, col
+        why = horizon_column_refusal(nid, ins, tuple(spec.columns_used(args) or ()), made)
+        if why:
+            return _refusal("bad_args", why)
+        made[nid] = horizon_columns(n, made)
         loads |= set(spec.loads(n))
         scans += 1 if spec.scan else 0
         out_type[nid] = spec.out_type
@@ -194,10 +249,16 @@ def validate(plan: Any) -> tuple:
     # ONE event rule that states its own lines (a calendar_events step, a thrust find, an analog search's criteria):
     # their lines together with every other disclosure could pass the card's STUDY_MAX_FACTS, and a disclosure is
     # never cut (#3912 merge 12-04; the analog search joined at the #3878 merge, 12-05)
-    if sum(1 for n in nodes if n["op"] in ("calendar_events", "similar")
-           or (n["op"] == "find" and ("name" in (n.get("args") or {}) or _has_thrust((n.get("args") or {}).get("cond"))))) > 1:
+    # the SAME calendar rule over a second series is one rule, stated once (2026-12-05, "compare that with the Nasdaq":
+    # the rule lines are the first calendar step's, so a repeat adds no disclosure); a rule is its args
+    rules = {("calendar", json.dumps(n.get("args") or {}, sort_keys=True)) if n["op"] == "calendar_events" else n["id"]
+             for n in nodes if n["op"] in ("calendar_events", "similar")
+             or (n["op"] == "find" and ("name" in (n.get("args") or {}) or _has_thrust((n.get("args") or {}).get("cond"))))}
+    if len(rules) > 1:
         return _refusal("one_event_rule", "a study uses one analog search, one calendar rule or one breadth thrust; "
-                                          "ask for each separately")
+                                          "ask for each separately. To measure another series at the same events, add "
+                                          "a forward step over it at them (at: \"$nK\"), or repeat the same calendar "
+                                          "rule over it")
     if scans > MAX_SCANS:
         return _refusal("too_many_scans", f"a plan runs at most {MAX_SCANS} scans")
     show = plan.get("show") or {}

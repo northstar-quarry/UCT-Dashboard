@@ -255,6 +255,21 @@ def enabled() -> bool:
     return os.environ.get(kinds.STUDY_ENV, "").strip() == "1"
 
 
+#: 2026-12-05 (owner, research conversations): a follow-up that changes a study ("same thing but for QQQ", "now do it
+#: for 20 days", "what about since 2010", "compare that with the Nasdaq") is an EDIT of the plan replayed in the prior
+#: <prior_request> block, one structured change per kind, never a new plan written from scratch (which loses the prior
+#: plan's thresholds, episodes, cooldown and dates).
+REFINE_RULE = (
+    "STUDY FOLLOW-UPS: when the member changes a study UCT just ran (its plan is in the prior_request block), copy "
+    "THAT plan and change only what was asked, then plan it again; never write a new plan from scratch. "
+    "Another symbol or series = its key in the series refs of what is measured (and of the events too when they are "
+    "the same series). Another horizon = the outcome step's horizons AND every column named after them in later steps "
+    "(stats of \"close.5s\" becomes \"close.20s\"; event_study's \"ret.5s\" becomes \"ret.20s\"); for a calendar "
+    "window rule it is the rule's own n. Other dates = the top-level \"dates\". Compare with another series = keep the "
+    "events and add the same outcome step over that series (forward / event_study at the same \"$nK\" events, or the "
+    "same calendar rule over it), and show it; UCT summarizes both, each named.")
+
+
 def guide_lines() -> list:
     """The whole guide, as catalog lines (turn._catalog_lines appends them under study.run). [] while studies are off."""
     if not enabled():
@@ -269,6 +284,7 @@ def guide_lines() -> list:
              "{<key>: <value>}, \"field\": <field> | [<= 4 fields]} (a field listed as name(N) takes a period: add \"params\": {\"n\": N}). "
              "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
              DATES_RULE,
+             REFINE_RULE,
              JOIN_RULE,
              CALENDAR_RULE,
              THRUST_RULE,
