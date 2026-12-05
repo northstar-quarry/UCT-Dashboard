@@ -56,8 +56,9 @@ function warmVideoLibrary(section) {
 
 export default function Desk() {
   const [params, setParams] = useSearchParams()
-  const { wisdomArchiveEnabled } = useAuth()
-  const sections = SECTIONS.filter((s) => !s.archive || wisdomArchiveEnabled === true)
+  // Owner-only (2026-12-05): `desk_archive_tab` = archive switched on AND the viewer is the owner.
+  const { deskArchiveTab } = useAuth()
+  const sections = SECTIONS.filter((s) => !s.archive || deskArchiveTab === true)
   const initial =
     params.get('section') ||
     (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY)) ||
