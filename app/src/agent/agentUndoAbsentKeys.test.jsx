@@ -2,10 +2,10 @@
 // (its timeframe or its settings blob: the chart inherits the default) is DROPPED by the Undo — never written back as the
 // default it read ("tf": "D"), as null, or as an empty blob. A key that WAS stored is restored exactly, as before.
 import { vi, it, expect, describe, afterEach } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, waitFor } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { replay } from './qa/capabilityRegression/testing/run'
-import { exactState } from './qa/capabilityRegression/testing/harness'
+import { exactState, faithful, receiptsNow } from './qa/capabilityRegression/testing/harness'
 import { pinClock } from './qa/capabilityRegression/testing/clock'
 import { chartKind } from './capabilities/chart'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
@@ -58,6 +58,36 @@ describe('C3: never drops what is still the member\'s', () => {
     const { m, start } = await changeThenUndo({ board: 'ONE_TSLA_DEFAULT', before, say: 'turn the 20 ema blue', model: EMA20_BLUE, expectBefore: (w) => expect(w.opts.settings).toBeTruthy() })
     expect(c1(m).opts.settings, 'the 9 ema red is still stored').toBeTruthy()
     expect(exactState(m.board)).toBe(start)
+  }, 60000)
+})
+
+/** A mounted panel (no step yet); `edit` changes the stored board as the member's own hand would; then one Agent change. */
+async function mountEditChange({ board, edit, say, model }) {
+  const m = await replay({ board, steps: [] }, `${say} · mount`)
+  if (edit) edit(c1(m))
+  const n = receiptsNow().length
+  m.p.st.envelopes.push(faithful(m.p, model))
+  await m.say(say)
+  await waitFor(() => expect(receiptsNow().length).toBeGreaterThan(n), { timeout: 6000 })
+  return m
+}
+const undo = async (m) => { const n = receiptsNow().length; await m.say('undo'); await waitFor(() => expect(receiptsNow().length).toBeGreaterThan(n), { timeout: 6000 }) }
+
+describe('C3: the indicator Undo drops the blob only when nothing of the member’s is left in it', () => {
+  it('no settings stored at the change, the member edits another setting before the Undo: that edit stays stored', async () => {
+    const m = await mountEditChange({ board: 'ONE_TSLA_DEFAULT', say: 'turn the 9 ema red', model: EMA9_RED })
+    const w = c1(m)
+    // the member's own edit (the Chart Settings dialog would write it the same way): the grid hidden
+    w.opts = { ...w.opts, settings: { ...w.opts.settings, grid: { ...(w.opts.settings.grid || {}), visible: false } } }
+    await undo(m)
+    expect(c1(m).opts.settings?.grid?.visible, JSON.stringify(c1(m).opts).slice(0, 200)).toBe(false)
+  }, 60000)
+
+  it('a chart that STORES a null blob: the Undo puts the stored null back (never drops the key)', async () => {
+    const m = await mountEditChange({ board: 'ONE_TSLA_DEFAULT', edit: (w) => { w.opts = { ...w.opts, settings: null } }, say: 'turn the 9 ema red', model: EMA9_RED })
+    await undo(m)
+    expect('settings' in c1(m).opts).toBe(true)
+    expect(c1(m).opts.settings).toBe(null)
   }, 60000)
 })
 
