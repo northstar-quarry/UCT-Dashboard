@@ -161,12 +161,18 @@ const METRIC = new Set(['value', 'comparison', 'metrics', 'range'])
 // short prose stay as compact as their content
 const FULL = new Set(['comparison', 'metrics', 'range', 'table', 'headlines', 'research', 'study'])
 
-// A UCT study (2026-12-03): the answer first (the interpretation of the computed summary), the summary table, then the
+// A UCT study (2026-12-03): the answer first (the TAKEAWAY, a trader's reading of the summary, 2026-12-05; then the
+// interpretation of the computed summary), the summary table, then the
 // window, proxies and caveats. Everything here is visible; the full table and the methodology sit under Details.
 function Study({ view }) {
   return (
     <div className={styles.research} data-testid="agent-result-study">
       {view.title && <div className={styles.title}>{view.title}</div>}
+      {view.takeaway?.length > 0 && (
+        <section className={styles.section} data-testid="agent-study-takeaway">
+          {view.takeaway.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+        </section>
+      )}
       {view.interpretation?.length > 0 && (
         <section className={styles.section} data-testid="agent-study-interpretation">
           {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}

@@ -1,0 +1,181 @@
+"""THE TAKEAWAY of a study answer (owner 2026-12-05: "research responses should be useful to actual traders, not merely
+dumps of calculated statistics"; "insufficient interpretation of research results").
+
+What this suite pins (study/takeaway.py):
+  * SHAPE: two to four reading lines, then ONE "what this tells you / what it doesn't" line, fixed per study type
+    (event, seasonality, analog, thrust), carrying no number.
+  * THE LEAD IS A COMPARISON: against the all-sessions baseline when one was kept and both samples have 30 or more
+    cases (above / below / in line with / mixed against, the hit rate against the normal one); with a smaller sample
+    no comparative verdict; with no baseline, said plainly that nothing compares.
+  * GROUNDING: every number in every line is a summary cell as displayed (or the window's event dates); templates only.
+  * CALENDAR: no tendency word, ever.
+  * ORDER: the takeaway is its own field of the research block, beside (never inside) the interpretation.
+Invented values only: the summaries below are made up, the integration runs use the series fixtures' synthetic data.
+"""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from api.services.uct_agent.study import display as D
+from api.services.uct_agent.study import takeaway as TK
+from api.services.uct_agent.study.ops.outcomes import summarize
+
+NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+TENDENCY = ("usually", "more often than not", "consistent direction")
+
+
+def _entry(vals, h="20 sessions", label="SPY: return over the next 20 sessions", of="SPY"):
+    s = summarize([(None, v) for v in vals], [0.25, 0.75], {"op": "gt", "v": 0})
+    col = {"key": "close.20s", "measure": "return", "horizon": h, "of_label": of}
+    return {"col": col, "label": label, "horizon": h, "direction": None, "stats": s, "total": len(vals),
+            "kind": "percent"}
+
+
+def _base(entry, vals):
+    s = summarize([(None, v) for v in vals], [0.25, 0.75], {"op": "gt", "v": 0})
+    return {**entry, "label": "All sessions: " + entry["label"], "stats": s, "span": {"from": "2001-01-02", "to": "2020-12-31"},
+            "total": len(vals)}
+
+
+def _run(kind, ev, base=None, win=None, **kw):
+    summ = [ev]
+    rows = D.summary_rows(summ)
+    bases = [base]
+    lines = TK.takeaway(kind, summ, rows, bases, win, **kw)
+    return lines, rows, ([D.summary_rows([base])[0]] if base else [])
+
+
+def _cells(rows):
+    out = set()
+    for r in rows:
+        for v in r.values():
+            out |= {t.replace(",", "") for t in NUM.findall(str(v))}
+    return out
+
+
+WIN = {"first": "2003-03-10", "last": "2019-08-05", "kind": "events", "events": 40}
+# invented outcomes: 40 events, mostly up; 400 all-session outcomes, about half up
+UP = [1.5 + (i % 7) * 0.4 - (3.0 if i % 5 == 0 else 0) for i in range(40)]
+FLAT = [((i * 37) % 21 - 10) * 0.3 for i in range(400)]
+
+
+def test_shape_reading_lines_then_one_does_and_doesnt_line():
+    lines, _rows, _b = _run("event", _entry(UP), _base(_entry(UP), FLAT), WIN)
+    assert 3 <= len(lines) <= 5
+    assert lines[-1]["text"] == TK.DOES["event"]
+    assert "What this tells you" in lines[-1]["text"] and "What it doesn't" in lines[-1]["text"]
+    assert not NUM.search(lines[-1]["text"])
+
+
+@pytest.mark.parametrize("kind", TK.KINDS)
+def test_each_study_type_has_its_own_does_and_doesnt_line(kind):
+    noun = "Decembers" if kind == "calendar" else None
+    lines, _r, _b = _run(kind, _entry(UP), None, WIN, noun=noun)
+    assert lines[-1]["text"] == TK.DOES[kind]
+    assert len(set(TK.DOES.values())) == len(TK.KINDS)
+
+
+def test_the_lead_compares_with_the_baseline_and_quotes_both_hit_rates():
+    lines, rows, brows = _run("event", _entry(UP), _base(_entry(UP), FLAT), WIN)
+    lead = lines[0]["text"]
+    e_share = re.match(r"\d+%", rows[0]["positive"]).group(0)
+    b_share = re.match(r"\d+%", brows[0]["positive"]).group(0)
+    assert "ran above a typical 20 sessions" in lead, lead
+    assert f"up in {e_share} of cases against {b_share} normally (more often)" in lead, lead
+    assert "a higher median than all sessions" in lead
+
+
+def test_the_verdict_is_mixed_when_the_median_and_the_hit_rate_disagree():
+    # invented: events with a higher median but up less often than all sessions
+    ev = [2.0] * 22 + [-0.5] * 18
+    base = [0.2] * 300 + [-0.1] * 100
+    lines, _r, _b = _run("event", _entry(ev), _base(_entry(ev), base), WIN)
+    assert "was mixed against a typical 20 sessions" in lines[0]["text"], lines[0]["text"]
+
+
+def test_below_thirty_cases_there_is_no_comparative_verdict():
+    small = UP[:12]
+    lines, rows, brows = _run("event", _entry(small), _base(_entry(small), FLAT), WIN)
+    lead = lines[0]["text"]
+    assert "too few cases to say whether that differs" in lead and f"n = {brows[0]['n']}" in lead
+    assert not any(w in lead for w in ("ran above", "ran below", "in line with", "mixed against"))
+
+
+def test_without_a_baseline_it_says_nothing_compares():
+    lines, rows, _b = _run("event", _entry(UP), None, WIN)
+    lead = lines[0]["text"]
+    assert f"with a median of {rows[0]['median']}" in lead
+    assert "no all-sessions comparison" in lead
+
+
+@pytest.mark.parametrize("vals,word", [([1.0 + i * 0.1 for i in range(40)], "Most outcomes were gains"),
+                                       ([-1.0 - i * 0.1 for i in range(40)], "Most outcomes were losses"),
+                                       ([(-1) ** i * (1 + i * 0.1) for i in range(40)], "Outcomes ran both ways")])
+def test_the_spread_is_read_in_words_never_a_new_number(vals, word):
+    lines, _r, _b = _run("event", _entry(vals), None, WIN)
+    spread = lines[1]["text"]
+    assert spread.startswith(word) and not NUM.search(spread)
+
+
+@pytest.mark.parametrize("n,word", [(6, "not a dependable edge"), (20, "a modest sample"), (40, "enough to describe")])
+def test_the_sample_line_states_n_the_event_dates_and_their_weight(n, word):
+    lines, rows, _b = _run("event", _entry(UP[:n] if n <= 40 else UP), None, WIN)
+    sample = lines[2]["text"]
+    assert sample.startswith(f"Based on {rows[0]['n']} completed cases, with events from Mar 10, 2003 to Aug 5, 2019")
+    assert word in sample
+
+
+def test_every_number_in_every_line_is_a_summary_cell_or_a_window_date():
+    for base in (None, _base(_entry(UP), FLAT)):
+        lines, rows, brows = _run("event", _entry(UP), base, WIN)
+        ok = _cells(rows + brows)
+        for y in lines:
+            assert D.grounded_line(y["text"], y["figures"], y["names"]), y
+            rest = y["text"]
+            for nm in y["names"]:
+                rest = rest.replace(nm, " ")
+            assert all(t.replace(",", "") in ok for t in NUM.findall(rest)), y["text"]
+
+
+def test_a_line_with_a_number_outside_its_cells_is_dropped():
+    ev = _entry(UP)
+    good = TK.takeaway_lines("event", [ev], D.summary_rows([ev]), [None], WIN)
+    assert good and good[0].startswith("Over the next 20 sessions after these events")
+    bad = {"text": "Up in 99% of cases.", "figures": [{"what": "share", "value": "62%"}], "names": []}
+    assert not D.grounded_line(bad["text"], bad["figures"], bad["names"])
+
+
+def test_a_calendar_takeaway_never_uses_a_tendency_word():
+    for vals in (UP, [-v for v in UP]):
+        lines, _r, _b = _run("calendar", _entry(vals), _base(_entry(vals), FLAT), WIN, noun="Decembers",
+                             small_below=D.MODEST_SAMPLE)
+        assert not any(w in y["text"] for y in lines for w in TENDENCY), lines
+        assert "after Decembers" in lines[0]["text"]
+
+
+def test_no_completed_case_no_takeaway():
+    assert TK.takeaway("event", [_entry([])], D.summary_rows([_entry([])]), [None], WIN) == []
+
+
+# ── integration: the research block carries the takeaway, grounded in what the member sees ───────────────────
+
+from tests._study_fixtures import study_datasets_listed  # noqa: E402,F401 — fixture used by name
+from tests.test_uct_agent_study_research_present import _research, _strings  # noqa: E402
+from tests.test_uct_agent_study_series import world  # noqa: E402,F401 — fixture used by name
+
+
+@pytest.mark.usefixtures("study_datasets_listed")
+def test_the_research_block_leads_with_a_grounded_takeaway(world, monkeypatch):
+    _ans, r, _t = _research(monkeypatch, turn="t-tk")
+    take = r["takeaway"]
+    assert 2 <= len(take) <= 5 and take[-1] == TK.DOES["event"]
+    allowed = set()
+    for text in list(_strings(r["summary"])) + [r["window"]["text"]]:
+        allowed |= {t.replace(",", "") for t in NUM.findall(text)}
+    for x in take:
+        rest = re.sub(r"[A-Z][a-z]{2} \d{1,2}, \d{4}", " ", x)          # the window's event dates are names
+        rest = rest.replace("20 sessions", " ")
+        assert all(t.replace(",", "") in allowed for t in NUM.findall(rest)), x
+    assert not set(take) & set(r["interpretation"])

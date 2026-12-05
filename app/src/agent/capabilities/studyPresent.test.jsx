@@ -80,6 +80,27 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(card.textContent).not.toMatch(/pct_above_50sma|\.20s|3\.0000/)
   })
 
+  it('leads with the takeaway: before the interpretation and the summary, its last line saying what it does and does not tell you', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    env.data.answer.research.takeaway = ['Over the next 20 sessions after these events, the measure was up in 67% of 3 cases, with a median of +1.11 pp.',
+      'What this tells you: how the market moved after past events like this one. What it does not: whether the next event will follow.']
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.present.takeaway).toEqual(env.data.answer.research.takeaway)
+    const view = presentOf(a)
+    expect(view.takeaway).toEqual(env.data.answer.research.takeaway)
+    render(<AgentResult view={view} />)
+    const top = screen.getByTestId('agent-result-study')
+    const take = within(top).getByTestId('agent-study-takeaway')
+    expect(take.textContent).toContain('up in 67% of 3 cases')
+    expect(take.querySelectorAll('p')).toHaveLength(2)
+    const interp = within(top).getByTestId('agent-study-interpretation')
+    const summary = within(top).getByTestId('agent-study-summary')
+    expect(take.compareDocumentPosition(interp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(take.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(compactView(view).takeaway).toEqual(env.data.answer.research.takeaway)
+  })
+
   it('the view survives the transcript (compactView keeps the research)', async () => {
     const view = presentOf(await answerStudy({ plan: PLAN }))
     const kept = compactView(view)

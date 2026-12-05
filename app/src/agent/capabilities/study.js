@@ -72,8 +72,8 @@ function researchView(r, title) {
   // silently), and the criteria lines the server moved to Details itself (criteria_details) go there
   const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, STUDY_FACTS_HELD), ...strs(r.alignment, STUDY_FACTS_HELD), ...strs(r.criteria, STUDY_FACTS_HELD)].filter(Boolean)
   const moreFacts = strs(r.criteria_details, STUDY_FACTS_HELD)
-  const view = { kind: 'study', ...(title ? { title } : {}), facts, ...(moreFacts.length ? { moreFacts } : {}), interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
-  return view.facts.length || view.interpretation.length || summary ? view : null
+  const view = { kind: 'study', ...(title ? { title } : {}), facts, ...(moreFacts.length ? { moreFacts } : {}), takeaway: strs(r.takeaway, 5), interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
+  return view.facts.length || view.takeaway.length || view.interpretation.length || summary ? view : null
 }
 
 /** The symbols a plan ACTUALLY reads, in plan order: every series reference's `key.symbol` and every step's `args.symbols`.

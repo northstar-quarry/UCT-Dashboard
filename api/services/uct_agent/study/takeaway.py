@@ -1,0 +1,156 @@
+"""THE TAKEAWAY of a study answer (owner 2026-12-05: "research responses should be useful to actual traders, not merely
+dumps of calculated statistics"): two to four fixed sentences that READ the summary for a trader, then one line on what
+the study does and does not tell them. MEMBER-ONLY, like display.py: it feeds `present.research`, whose envelope is
+model-isolated.
+
+WHY: the interpretation (display.interpret) restates each summary row in words (count, share, median, mean, middle
+half), which is the table again. The takeaway leads with the comparison a trader acts on instead:
+
+  1. THE ANSWER: against the all-sessions baseline when the outcome step kept one and both samples are big enough
+     (above / below / in line with / mixed against a typical stretch, and the hit rate against the normal one), else
+     the hit rate and the median, said plainly as having nothing to compare with.
+  2. THE SPREAD, in words only: mostly gains, mostly losses, or both (the Middle half column says how far).
+  3. THE SAMPLE AND THE PERIOD: how many completed cases, between which event dates, and how much weight they bear.
+  4. WHAT IT DOES / DOESN'T TELL YOU, fixed per study type (event, seasonality, analog, thrust): no number at all.
+
+GROUNDING: deterministic templates only, never model prose. Each line is BOUND to the summary cells it quotes, as
+displayed (display.grounded_line), and dropped if it states any other number. Comparative words follow the baseline
+line's rule (display.BASELINE_MIN_N: both samples of 30 or more); a calendar study never gets a tendency word.
+Consumes, never changes: the baseline the outcome step kept (display.baseline_summary), the window's event dates
+(present.window_view), the sample thresholds (display.SMALL_SAMPLE / MODEST_SAMPLE).
+Pure: no I/O, no model, no store.
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from api.services.uct_agent.study import display as D
+
+KINDS = ("event", "calendar", "analog", "thrust")
+
+#: the subject of the answer's lead, per study type ("after these events")
+_AFTER = {"event": "these events", "analog": "the similar sessions", "thrust": "these thrusts"}
+
+#: 4. what each study type does and does not tell a trader (fixed words, no number)
+DOES = {
+    "event": ("What this tells you: how the market moved after past events like this one, and how often it rose. "
+              "What it doesn't: whether the next event will follow the same path, or why it moved."),
+    "calendar": ("What this tells you: how the market did in this part of the calendar in past years. What it doesn't: "
+                 "that the calendar causes it; one or two unusual years can set these figures."),
+    "analog": ("What this tells you: what followed the past sessions that looked most like this one on the measures "
+               "compared. What it doesn't: that this time will play out the same; other measures would pick other "
+               "sessions."),
+    "thrust": ("What this tells you: how the market did after past breadth thrusts under this rule. What it doesn't: "
+               "that the next thrust will do the same; thrusts are rare, so each one weighs heavily, and a different "
+               "threshold would pick different dates."),
+}
+
+_SHARE = re.compile(r"^\s*(\d+)%")
+
+
+def _share_cell(row: dict) -> Optional[str]:
+    """The "% positive" cell's share as displayed ("62%"), whatever the cell carries after it."""
+    m = _SHARE.match(str(row.get("positive") or ""))
+    return f"{m.group(1)}%" if m else None
+
+
+def _cmp(a: float, b: float, a_txt: str, b_txt: str) -> int:
+    """-1 / 0 / 1; equal when the two figures DISPLAY the same (never a difference the table cannot show)."""
+    if a_txt == b_txt:
+        return 0
+    return 1 if a > b else -1
+
+
+def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict], noun: Optional[str]) -> Optional[dict]:
+    s = x["stats"]
+    what = x["col"].get("of_label") or x["label"]
+    h = x.get("horizon")
+    share, med = _share_cell(row), row.get("median")
+    if not share or not med or med == D.EMPTY:
+        return None
+    names = [what] + ([h] if h else []) + ([noun] if noun else [])
+    if kind == "calendar":
+        span = f"Over the next {h} after {noun}" if h and noun else f"Across these {noun}" if noun else "Across these years"
+    else:
+        span = f"Over the next {h} after {_AFTER[kind]}" if h else f"After {_AFTER[kind]}"
+    figs = [{"what": "share", "value": share}, {"what": "median", "value": med}, {"what": "n", "value": row["n"]}]
+    if b is not None and brow is not None and _share_cell(brow):
+        bs = b["stats"]
+        b_share = _share_cell(brow)
+        if s["n"] < D.BASELINE_MIN_N or bs["n"] < D.BASELINE_MIN_N:
+            text = (f"{span}, {what} was up in {share} of {row['n']} cases, with a median of {med}: too few cases to "
+                    f"say whether that differs from a typical {h or 'stretch'} (all sessions, n = {brow['n']}).")
+            return {"text": text, "figures": figs + [{"what": "baseline_n", "value": brow["n"]}], "names": names}
+        m = _cmp(s["median"], bs["median"], med, brow.get("median"))
+        e_pct, b_pct = int(share[:-1]), int(b_share[:-1])
+        r = 0 if e_pct == b_pct else (1 if e_pct > b_pct else -1)
+        verdict = ("ran above" if m > 0 and r >= 0 or m == 0 and r > 0 else
+                   "ran below" if m < 0 and r <= 0 or m == 0 and r < 0 else
+                   "was in line with" if m == 0 and r == 0 else "was mixed against")
+        med_w = {1: "a higher median than", -1: "a lower median than", 0: "the same median as"}[m]
+        rate_w = {1: "more often", -1: "less often", 0: "as often"}[r]
+        text = (f"{span}, {what} {verdict} a typical {h or 'stretch'}: {med_w} all sessions, and up in {share} of "
+                f"cases against {b_share} normally ({rate_w}).")
+        return {"text": text, "figures": figs + [{"what": "baseline_share", "value": b_share}], "names": names}
+    text = (f"{span}, {what} was up in {share} of {row['n']} cases, with a median of {med}. This study has no "
+            f"all-sessions comparison, so it cannot say whether that is better or worse than usual.")
+    return {"text": text, "figures": figs, "names": names}
+
+
+def _spread(x: dict) -> Optional[dict]:
+    """The middle half in words: a reading of the Middle half column, never a new number."""
+    s = x["stats"]
+    q25, q75 = s.get("q25"), s.get("q75")
+    if not (D._finite(q25) and D._finite(q75)):
+        return None
+    if q25 > 0:
+        text = "Most outcomes were gains: even the low end of the middle half was positive (Middle half column)."
+    elif q75 < 0:
+        text = "Most outcomes were losses: even the high end of the middle half was negative (Middle half column)."
+    else:
+        text = ("Outcomes ran both ways: the middle half spans losses and gains (Middle half column), so the median "
+                "alone makes this look more dependable than it is.")
+    return {"text": text, "figures": [], "names": []}
+
+
+def _sample(x: dict, row: dict, win: Optional[dict], small_below: int) -> dict:
+    n = x["stats"]["n"]
+    first, last = (win or {}).get("first"), (win or {}).get("last")
+    names = []
+    when = ""
+    if isinstance(first, str) and isinstance(last, str):
+        lo, hi = D.fmt_date(first), D.fmt_date(last)
+        what = {"periods": "periods ending", "analogs": "similar sessions"}.get((win or {}).get("kind"), "events")
+        when = f", with {what} from {lo} to {hi}" if lo != hi else f", on {lo}"
+        names = [lo, hi]
+    if n < small_below:
+        weight = "so few that this describes those episodes; it is not a dependable edge"
+    elif n < D.MODEST_SAMPLE:
+        weight = "a modest sample, so a gap of a few points between these figures is noise"
+    else:
+        weight = "enough to describe a pattern, though not to promise one"
+    word = "case" if n == 1 else "cases"
+    return {"text": f"Based on {row['n']} completed {word}{when}: {weight}.",
+            "figures": [{"what": "n", "value": row["n"]}], "names": names}
+
+
+def takeaway(kind: str, summ: list, rows: list, base: list, win: Optional[dict], *, small_below: int = D.SMALL_SAMPLE,
+             noun: Optional[str] = None) -> list:
+    """[{"text", "figures", "names"}]: the lead, the spread, the sample and the period (each from the FIRST measure
+    with a completed case), then what the study does and doesn't tell you. [] when no measure has a case."""
+    kind = kind if kind in KINDS else "event"
+    first = next(((x, r, b) for x, r, b in zip(summ, rows, base or [None] * len(summ)) if x["stats"]["n"]), None)
+    if first is None:
+        return []
+    x, row, b = first
+    brow = D.summary_rows([b])[0] if b is not None and b["stats"]["n"] else None
+    out = [_lead(kind, x, row, b if brow else None, brow, noun), _spread(x), _sample(x, row, win, small_below),
+           {"text": DOES[kind], "figures": [], "names": []}]
+    return [y for y in out if y is not None]
+
+
+def takeaway_lines(kind: str, summ: list, rows: list, base: list, win: Optional[dict], **kw) -> list:
+    """The member's lines: only those whose every number is one of their bound summary cells (display.grounded_line)."""
+    return [y["text"] for y in takeaway(kind, summ, rows, base, win, **kw)
+            if D.grounded_line(y["text"], y["figures"], y["names"])]
