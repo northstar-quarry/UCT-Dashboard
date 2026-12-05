@@ -18,7 +18,9 @@ import styles from './FmpDepth.module.css'
 /** True when what `box` holds is wider than `box` (1px of slack for sub-pixel rounding). */
 const holdsMoreThanItShows = (box) => !!box && box.scrollWidth > box.clientWidth + 1
 
-export default function SidewaysScroll({ label, children }) {
+// `className` lets another surface give the box its own look (the UCT Agent's answer tables, AgentResult Rows); the
+// behaviour above is the same everywhere. Default: FA / EE's `.scroll`.
+export default function SidewaysScroll({ label, className = styles.scroll, children }) {
   const ref = useRef(null)
   const [wide, setWide] = useState(false)
 
@@ -36,5 +38,5 @@ export default function SidewaysScroll({ label, children }) {
   }, [])
 
   const region = wide ? { tabIndex: 0, role: 'region', 'aria-label': label } : null
-  return <div ref={ref} className={styles.scroll} {...region}>{children}</div>
+  return <div ref={ref} className={className} {...region}>{children}</div>
 }
