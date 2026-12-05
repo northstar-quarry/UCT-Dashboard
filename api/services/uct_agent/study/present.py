@@ -128,6 +128,61 @@ def late_starts(src, window: Optional[dict], before_history: int = 0) -> list:
     return out[:MAX_STARTS]
 
 
+#: R4 2026-12-05 (live: "since 2000" answered from 2003 with no reason; Thanksgivings missing): the CLOSED list of why
+#: the studied start is later than the start asked. Each is the `why` of #3968's ONE dated-start record (display.
+#: history_start_words), so a truncated period is said in the same words as a late outcome series.
+TRUNC_WHY = {"floor": "UCT's research floor for price history: earlier prices are excluded from research",
+             "warmup": "its first {n} stored sessions only seed its {p}-session average, so it has no value before",
+             "calendar": None,
+             "history": None}
+TRUNC_LINE = "Requested from {asked}; studied from {used} because {why}."
+
+
+def truncation_cause(window: Optional[dict], searched: Optional[dict], tables: list) -> Optional[dict]:
+    """The dated-start record (series_ops.outcome_start's shape, plus a closed-list `why`) of the dataset that made the
+    searched span start AFTER the start asked, or None (no start asked, not later, or no dataset explains it: then
+    nothing is claimed). `tables`: the events and outcome tables, in plan order."""
+    from api.services.uct_agent.study import today as T
+    asked = ((window or {}).get("asked") or {}).get("from")
+    used = (searched or {}).get("from")
+    if not (isinstance(asked, str) and isinstance(used, str) and used > asked):
+        return None
+    # the first NYSE session on or after the start asked: a start that falls on a holiday or weekend is not late
+    nxt = next((d for d in T.calendar_through(used) if d >= asked), asked) if asked >= T.CAL_FIRST else asked
+    best = None
+    for t in tables:
+        for ds, info in ((t.meta.get("datasets") or {}) if t is not None else {}).items():
+            first = info.get("first") if isinstance(info, dict) else None
+            if isinstance(first, str) and nxt < first <= used and (best is None or first > best[1]["first"]):
+                best = (ds, info)
+    if best is None:
+        if asked < T.CAL_FIRST <= used:
+            return {"ds": None, "label": "the NYSE calendar UCT holds", "first": T.CAL_FIRST, "cause": "calendar"}
+        return None                         # nothing explains it: nothing is claimed
+    ds, info = best
+    rec = {"ds": ds, "label": info.get("label") or ds, "source": info.get("member_source"), "first": info["first"]}
+    if isinstance(info.get("warmup"), int) and info["warmup"] > 0:
+        return {**rec, "cause": "warmup",
+                "why": TRUNC_WHY["warmup"].format(n=f"{info['warmup']:,d}", p=info.get("warmup_n") or "N")}
+    if info.get("floor"):
+        return {**rec, "cause": "floor", "why": TRUNC_WHY["floor"]}
+    return {**rec, "cause": "history"}
+
+
+def truncation_line(window: Optional[dict], cause: Optional[dict]) -> Optional[str]:
+    """"Requested from Jan 1, 2000; studied from Sep 10, 2003 because SPY's stored history starts Sep 10, 2003 (UCT's
+    research history ...)." from a truncation_cause record; None without one."""
+    from api.services.uct_agent.study import display as D
+    if not cause:
+        return None
+    words = D.history_start_words(cause)
+    if not words:
+        return None
+    asked = window["asked"]["from"]
+    return TRUNC_LINE.format(asked=D.fmt_date(asked), used=D.fmt_date(cause["first"]), why=words[:1].lower() + words[1:]
+                             if words.startswith("The ") else words)
+
+
 def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], src=None,
                 starts: Optional[list] = None) -> Optional[dict]:
     """The window line (research-dates, #3820): the member's own dates in their terms ("Since 2015"), the events (or
@@ -163,6 +218,14 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
     if searched:
         body += f" (searched {D.fmt_date(searched['from'])} to {D.fmt_date(searched['to'])})"
     text = (f"{asked}: {body}." if asked else f"{body[:1].upper()}{body[1:]}.")
+    # R4: the studied start is later than the start asked: say so, with its cause (never silently later)
+    ev_tables = [tables[n["id"]] for n in nodes if tables.get(n["id"]) is not None and tables[n["id"]].type == "events"]
+    cause = truncation_cause(window, searched, ev_tables + ([src] if src is not None else []))
+    trunc = truncation_line(window, cause)
+    if trunc:
+        text += f" {trunc}"
+        starts = [x for x in starts or () if (x.get("ds"), x.get("label"), x.get("first"))
+                  != (cause.get("ds"), cause.get("label"), cause.get("first"))]    # stated once
     for x in starts or ():
         w = D.history_start_words(x)
         if w:
@@ -176,6 +239,8 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
         out.update(first=used["first"], last=used["last"], kind=used.get("kind"))
     if searched:
         out["searched"] = searched
+    if trunc:
+        out["truncated"] = {"asked_from": window["asked"]["from"], "used_from": cause["first"], "cause": cause["cause"]}
     return out
 
 

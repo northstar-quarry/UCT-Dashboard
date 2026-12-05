@@ -299,6 +299,11 @@ def _calendar_events(inputs: dict, a: dict, ctx: dict) -> Result:
         cols.append({"key": WINDOW_KEY, "type": "percent", "source": read_source(s, "close"), **d, **AFTER_EVENT,
                      "label": f"{d.get('of_label') or 'Close'}: return over the window"})
     rows, cov = [], {"too_recent": 0, "before_history": 0, "missing": 0, "overlapping": 0}
+    if not point and b and b.get("from"):
+        # R4 2026-12-05: a window the member's dates ask for that ends BEFORE the stored history is counted, never
+        # dropped silently (it was filtered out above with no trace); an unbounded study names no years before history
+        cov["before_history"] += sum(1 for w in windows(a, cal) if w["sessions"][-1] < first
+                                     and B.inside(w["sessions"][0], b) and B.inside(w["sessions"][-1], b))
     known = SO._aligned(s, "close", [d for d in cal if first <= d <= today])[0] if not point else {}
     last = max((d for d, v in known.items() if v is not None), default="")
     idx = {d: i for i, d in enumerate(cal)}

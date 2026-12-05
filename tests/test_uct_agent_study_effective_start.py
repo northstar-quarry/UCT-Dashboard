@@ -201,7 +201,8 @@ def test_seasonality_over_qqq_states_the_dated_start_beside_its_count(hole):
     assert start in r["window"]["text"], r["window"]["text"]
     # a counted window before the start, when there is one, is dated (never the undated wording)
     cov = [x for x in r["caveats"] if "before that" in x or "history starts" in x]
-    assert cov == [f"{start}; 1 event(s) before that weren't measured."], r["caveats"]
+    # R4: the Augusts of 2004 and 2005 (inside the dates, ending before QQQ's start) are counted too, never dropped
+    assert cov == [f"{start}; 3 event(s) before that weren't measured."], r["caveats"]
     assert not any("before that series' history starts" in x for x in r["caveats"]), r["caveats"]
 
 

@@ -244,7 +244,10 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
             merged.setdefault(d, {"date": d})[f] = v
     rows = [merged[d] for d in sorted(merged)]
     label = " · ".join(str(v) for v in key.values())
-    meta = {"datasets": {ref["ds"]: {**info, "member_source": spec.member_source_name}},
+    # R4 2026-12-05: each dataset record names its series and its warm-up, so a truncated period names its cause
+    wu = max((w["sessions"] for w in warmup.values() if isinstance(w.get("sessions"), int)), default=0)
+    meta = {"datasets": {ref["ds"]: {**info, "member_source": spec.member_source_name, "label": label,
+                                     **({"warmup": wu, "warmup_n": n} if wu else {})}},
             "member_sources": [spec.member_source_name], "align": align, "ds": ref["ds"], "key_label": label,
             "notes": notes, "as_of": None}
     if warmup:
