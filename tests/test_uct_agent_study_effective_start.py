@@ -226,3 +226,17 @@ def test_a_join_keeps_the_spines_dated_start_with_its_coverage():
                   meta={"datasets": {}, "coverage": {"before_history": 2}, "outcome_starts": [dict(rec, label="IWM")]})
     joined = TB._join({"a": spine, "b": other}, {"on": "date"}, {}).table
     assert joined.meta["coverage"] == {"before_history": 1} and joined.meta["outcome_starts"] == [rec]
+
+
+def test_two_outcome_steps_on_the_same_series_state_its_start_once():
+    """Two outcome steps that measure the same series (same ds, label and first session) carry two equal dated start
+    records; the answer states that start ONCE (present.late_starts deduplicates by ds, label and first)."""
+    from api.services.uct_agent.study import display as D
+    from api.services.uct_agent.study.ops import Table
+    rec = {"ds": "price.daily", "label": "QQQ", "source": "UCT price history", "first": QQQ_START}
+    t = Table(type="table", columns=[{"key": "date", "type": "date"}], rows=[],
+              meta={"datasets": {}, "outcome_starts": [dict(rec), dict(rec)]})
+    got = present.late_starts(t, {"asked": {"from": FLOOR}})
+    assert got == [rec]
+    words = [D.history_start_words(x) for x in got]
+    assert words.count(f"QQQ's stored history starts {fmt_date(QQQ_START)}") == 1
