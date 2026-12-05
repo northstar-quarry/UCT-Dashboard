@@ -33,6 +33,8 @@ const session = (open, upto, k = 1) => { const out = []; for (let i = 0; i < 78 
 const DEVICE = [...session(OPEN - DAY, Infinity), ...session(OPEN, OPEN + 2 * 3600 - 300)]
 const THROUGH = OPEN + 2 * 3600 + 60                       // the end of the 11:30 minute
 const YESTERDAY = session(OPEN - DAY, Infinity)
+// (the engine's own stamp for rows that end on an earlier session, engine.js 'behind': complete to where the last row starts)
+const BEHIND = { through: YESTERDAY[YESTERDAY.length - 1].t }
 
 function answer() {
   // what /api/bars sends: the same regular-session bars, the pre-market ones too (the key is shared by
@@ -115,11 +117,18 @@ describe('a device copy current to the last closed minute', () => {
   })
 
   it('L4 behind the session (yesterday alone), or a saved copy however current: not the device rule', () => {
-    const a = boot({ device: fakeDevice(YESTERDAY) })
+    const a = boot({ device: fakeDevice(YESTERDAY, BEHIND) })
     expect(a.pf.peekDisplayable('NEWB', '5')).toBe(false)
     expect(a.store.peek(a.key).status).toBe(STATUS.PROVISIONAL)
     expect(a.pf.devicePaints('NEWB', '5')).toBe(false)
     a.store.dispose()
+    // ⭐ (2026-12-05, status._deviceProves) the same rows under a stamp that covers the last closed minute: the device says
+    // nothing newer exists (a name that has not traded today), and the copy paints
+    const q = boot({ device: fakeDevice(YESTERDAY) })
+    expect(q.pf.peekDisplayable('NEWB', '5')).toBe(true)
+    expect(q.store.peek(q.key).status).toBe(STATUS.CONTEXT)
+    expect(q.pf.devicePaints('NEWB', '5')).toBe(true)
+    q.store.dispose()
     const b = boot({ device: null })
     b.store.registry.acquire(b.key)
     b.store.registry.dispatch(b.key, { type: ACTION.IDB_HIT, key: b.key, payload: { bars: DEVICE } })
@@ -172,7 +181,7 @@ describe('a device copy current to the last closed minute', () => {
     old.pf.peekDisplayable('NEWB', '5')
     expect(both(old.pf).reason).toBe('stale')
     old.store.dispose()
-    const y = boot({ device: fakeDevice(YESTERDAY) })
+    const y = boot({ device: fakeDevice(YESTERDAY, BEHIND) })
     y.pf.peekDisplayable('NEWB', '5')
     expect(both(y.pf).reason).toBe(`status:${STATUS.PROVISIONAL}`)
     y.store.dispose()
