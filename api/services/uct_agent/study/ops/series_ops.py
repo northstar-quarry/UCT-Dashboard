@@ -603,17 +603,28 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     if missing:
         counts["missing_note"] = (f"{missing} have no value on the entry or the exit session (a session missing from "
                                   "the stored history)")
+    base_values, base_span = {}, {}
     if a.get("baseline") and kind == "return":
-        base = []
-        for e in cal:
-            if not B.inside(e, ctx.get("bound")):        # the plan's dates: the baseline's entries too
-                continue
-            ex = _exit(cal, idx, e, hs[0])
-            if ex is None or ex > last[fields[0]]:
-                break
-            v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
-            if v is not None:
-                base.append(v)
+        # EVENTS vs ALL SESSIONS (2026-12-05): every session where the events' data AND the outcome series are held
+        # (event_study's span rule), inside the plan's dates, measured over each horizon from its own close
+        infos = list((at.meta.get("datasets") or {}).values()) + list((s.meta.get("datasets") or {}).values())
+        ws, we = max(i["first"] for i in infos), min(i["today"] for i in infos)
+        for h in hs:
+            key, vals, used = f"{fields[0]}.{_hl(h)[0]}", [], []
+            for e in cal:
+                if e < ws or e > we or not B.inside(e, ctx.get("bound")):   # the plan's dates: the baseline's too
+                    continue
+                ex = _exit(cal, idx, e, h)
+                if ex is None or ex > last[fields[0]]:
+                    break
+                v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
+                if v is not None:
+                    vals.append(v)
+                    used.append(e)
+            base_values[key] = vals
+            if used:
+                base_span[key] = {"from": used[0], "to": used[-1]}
+        base = base_values[f"{fields[0]}.{_hl(hs[0])[0]}"]
         counts["baseline_n"] = len(base)
         if base:
             counts["baseline_median"] = _fmt(statistics.median(base), unit, signed=True)
@@ -621,6 +632,8 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
     read = {read_source(s, f) for f in fields} - {None}
     meta = _merge_meta(s, at)
+    if base_values:
+        meta["baseline_values"], meta["baseline_span"] = base_values, base_span
     # #3819's field: the coverage counts, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": incomplete + after_h, "before_history": before_h, "missing": missing,
                         "overlapping": overlapping, "skipped_overlapping": skipped}

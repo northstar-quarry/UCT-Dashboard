@@ -377,11 +377,15 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     if th is not None and ns and min(ns) < THRUST_TOO_FEW:
         return {"window": win, "proxies": proxies, "alignment": align, "summary": None,
                 "interpretation": [TH_TOO_FEW.format(n=f"{min(ns):,d}")], "caveats": caveats}
+    # EVENTS vs ALL SESSIONS (2026-12-05): the baseline the outcome step kept, on its own row after each event row,
+    # and at most one comparison line (both n's, comparative words only, both samples of 30 or more)
+    base = D.baseline_summary(src, summ)
+    lines = D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None) + D.baseline_lines(summ, rows, base)
     return {"window": win, "proxies": proxies, "alignment": align,
-            "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
+            "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS],
+                        "rows": D.summary_with_baseline(summ, base)},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
-            "interpretation": [x["text"] for x in D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None)
-                               if D.grounded_line(x["text"], x["figures"], x["names"])],
+            "interpretation": [x["text"] for x in lines if D.grounded_line(x["text"], x["figures"], x["names"])],
             "caveats": caveats}
 
 
