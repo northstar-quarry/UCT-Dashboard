@@ -358,5 +358,7 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
   })
   it('a dotted ticker is not a break: "except BRK.B" still sets BRK.B aside', () => {
     expect(excludedSymbolPlan(addCharts(['ZQD', 'BRK.B']), ['chart ZQD and BRK.B except BRK.B'])).toMatchObject({ unread: [], dropped: ['BRK.B'] })
+    // (and the backstop reads it whole: a phrasing the reader misses still asks about BRK.B)
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'BRK.B']), ['chart ZQD and BRK.B except the big old BRK.B chart']).unread).toEqual(['BRK.B'])
   })
 })
