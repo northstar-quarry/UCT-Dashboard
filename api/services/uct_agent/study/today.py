@@ -195,9 +195,11 @@ def finalize_rows(ds_id: str, rows: list, now: Optional[datetime] = None) -> tup
     if dropped:
         notes.append("the session in progress is not used; this is the last completed session")
     floor = ERA_FLOOR.get(ds_id)
+    cut = False                         # R4 2026-12-05: a cut at the floor is recorded on the info (`floor`)
     if floor and rows and rows[0][0] < floor:
         rows = [r for r in rows if r[0] >= floor]
         notes.append(f"history before {floor} is excluded from research")
+        cut = True
     if not rows:
         return rows, None, notes
     through = rows[-1][0]
@@ -206,7 +208,7 @@ def finalize_rows(ds_id: str, rows: list, now: Optional[datetime] = None) -> tup
     limit = MAX_BEHIND_SESSIONS.get(ds_id)
     stale = limit is not None and behind > limit
     info = {"today": through, "basis": "final", "behind": behind, "stale": stale, "today_et": now.date().isoformat(),
-            "first": rows[0][0]}
+            "first": rows[0][0], **({"floor": floor} if cut else {})}
     return rows, info, notes
 
 
