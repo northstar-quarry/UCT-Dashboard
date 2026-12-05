@@ -5,12 +5,17 @@
 // from the 4-color-group model, which caps independent tickers at 4). The
 // header mirrors the workspace ChartWidget header 1:1 so grid cells look
 // UNIFORM with the primary chart (owner request): logo + full company name +
-// day gain + per-cell Style + gear (top row); the 8-button timeframe bar +
+// day gain + gear (top row); the 8-button timeframe bar +
 // Market Cap / Next Earnings / UCT Rating + session toggle + live clock
 // (second row). The meta + session block collapse via container query in
 // dense/narrow cells (see MultiChartGrid.module.css). Exported as React.memo —
 // the container hands every prop with a stable identity so a mouse sweep across
 // the grid re-renders zero charts.
+//
+// ⭐ OWNER 2026-12-05 (1a): a cell draws the member's MAIN chart, sized for the cell. Its look is
+// paneLookProps (ChartPane's own authority), its settings are the main chart's blob, and every settings
+// edit made here is written TO the main chart (`writeMainChart`). A per-cell fork stored before
+// (`cell.settings`, `cell.chartType`) is not read: it stays in the member's grid state, untouched.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StockChart from '../../../components/StockChart'
@@ -27,12 +32,12 @@ import useMarketOpen from '../../../hooks/useMarketOpen'
 import usePreferences from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['chart_settings']
+const PREF_KEYS = ['chart_settings', 'charts_vol_pane_pct']
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { getExtSessionCached } from '../../../utils/extSession'
-import { CHART_TYPE_OPTIONS, mergeChartSettings, mergeSettingsOverride } from '../../../components/chart/chartDefaults'
-import { sanitizeCellSettings } from './gridLayouts'
-import { cellPatch, cellStored, gridCellKey } from './gridAgentAdapter'
+import { mergeChartSettings, mergeSettingsOverride } from '../../../components/chart/chartDefaults'
+import { paneLookProps, paneVolumePct } from '../../../components/chart/pane/paneLook'
+import { cellPatch, gridCellKey } from './gridAgentAdapter'
 import UIcon from '../../../components/ui/UIcon'
 import wsStyles from '../ChartsWorkspace.module.css'
 import styles from './MultiChartGrid.module.css'
@@ -53,8 +58,8 @@ const SHIFT_F = chordById('SHIFT_F')
 // hand-typed copy is the exact duplicate PRD-D2 §9.2 named this file for.
 const TFS = TF_ORDER.map(code => [code, TF_LABELS[code]])
 
-// Per-cell chart style. '' = inherit the user's global chart_settings type.
-const CELL_CHART_TYPES = [['', 'Style'], ...CHART_TYPE_OPTIONS]
+// Dense grids (9+ cells) cap the volume pane so the price pane keeps its room.
+const DENSE_VOLUME_PCT_MAX = 9
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -70,11 +75,13 @@ function GridChartCell({
   onChange,           // (nextCell) => void — container merges + debounce-persists
   crosshairBus,       // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off)
   rangeBus,           // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off) — mirrors crosshairBus for visible time-range
-  volPanePct,         // shared charts_vol_pane_pct value (cells read, never write)
+  dense,              // bool — the grid has 9+ cells: the volume pane is capped at DENSE_VOLUME_PCT_MAX
+  writeMainChart,     // (nextFullSettings) => void | null — where this cell's settings edits land: the MAIN chart. null (screener) = edits are not saved
+  mainChartSource,    // the main chart's raw settings blob from the board IN MEMORY (ChartsWorkspace); undefined = read it from prefs
   isActive,           // () => boolean — active-cell gate for StockChart hotkeys
   dailyDefaultBars,   // container passes 90 on dense grids (>9 cells), else 126
   canvasTheme,        // 'sunrise' | null — threaded from WorkspaceContext
-  onOpenSettings,     // opens the grid's ONE shared ChartSettingsModal
+  onOpenSettings,     // opens the grid's Chart settings dialog (the main chart's); null = no gear
   onBarsReady,        // () => void — releases this cell's mount-queue slot
   isMaximized,        // this cell is expanded to fill the whole grid body
   onToggleMaximize,   // () => void — expand/restore this cell
@@ -171,97 +178,46 @@ function GridChartCell({
     onChange({ ...cell, tf })
   }, [cell, onChange])
 
-  // The user's OWN chart settings (same resolution as any other "your chart,
-  // everywhere" surface — see useChartSurfaceSettings: charts_default_chart_widget
-  // explicit winner, else the first /charts chart widget that actually has
-  // settings). Without this, a grid cell fell back to StockChart's global
-  // chart_settings SEED for everything except chartType, so a customized
-  // /charts chart still rendered default candles/MAs/background in the grid.
-  // `stored: null` + no `onStore` marks this as an own-chart-reading surface.
+  // The member's MAIN chart settings — what every cell draws (owner 2026-12-05, 1a). On /charts the board
+  // hands the blob from its IN-MEMORY layout (`mainChartSource`): the saved pref lags the board's autosave,
+  // and an in-cell edit read back from it would snap back. Elsewhere (the screener) the prefs resolution,
+  // the same one ChartPane uses. Identity-stable either way (StockChart memo dep).
   const { ownChartSource } = useChartSurfaceSettings({ stored: null })
+  const settingsOverride = mainChartSource !== undefined ? mainChartSource : ownChartSource
 
-  // Per-cell chart type: a PARTIAL settings override merged over the user's
-  // global chart_settings inside StockChart — this cell only, never persisted
-  // into the global blob (write-restore lives in StockChart). Precedence is
-  // resolved user settings < per-cell chartType (the per-cell Style picker
-  // must still win over whatever the user's own chart is set to). When there
-  // is no per-cell chartType, the resolved blob is returned AS-IS (same
-  // reference as `ownChartSource`) rather than spread into a new object, so
-  // an unrelated re-render never fabricates a fresh identity. Stable identity
-  // per the settingsOverride contract (StockChart memo dep).
-  //
-  // ⭐ POLICY A (owner ruling 2026-11-02): "changes to an individual chart should
-  // remain scoped to that chart unless the user explicitly requests a global
-  // change." A cell that has been edited carries its OWN settings (`cell.settings`,
-  // the full blob, forked on the first edit) and that blob replaces the own-chart
-  // source here. An unforked cell is byte-identical to before.
-  const cellSettings = useMemo(() => sanitizeCellSettings(cell.settings), [cell.settings])
-  const forked = !!cellSettings
-  const settingsOverride = useMemo(() => {
-    const src = cellSettings || ownChartSource
-    if (!src && !cell.chartType) return null
-    if (!cell.chartType) return src
-    return { ...(src || {}), chartType: cell.chartType }
-  }, [cellSettings, ownChartSource, cell.chartType])
-
-  // ⛔⛔ THE CELL'S WRITE SINK. Without it StockChart writes every edit that is not
-  // an overridden key — and `indicatorInstances` is a NEW array after any add,
-  // hide or remove, so it is never "unchanged" — into the member's GLOBAL
-  // chart_settings: one indicator added to one cell appeared on every chart they
-  // own. With it, the whole edited blob lands on THIS cell and nowhere else.
-  // Identity-stable (StockChart keys effects off it): live values come via refs.
+  // ⛔⛔ THE CELL'S WRITE SINK. Without it StockChart writes every edit that is not an overridden key
+  // (and `indicatorInstances` is a NEW array after any add, hide or remove) into the member's GLOBAL
+  // chart_settings seed. Every edit goes to the main chart instead; with no writer (the screener) it is
+  // dropped. Identity-stable (StockChart keys effects off it): live values come via refs.
   const liveRef = useRef(null)
-  liveRef.current = { cell, onChange, cellSettings, ownChartSource, globalChartType: mergeChartSettings(prefs.chart_settings).chartType }
-  const persistCellSettings = useCallback((next) => {
-    const live = liveRef.current
-    if (!next || typeof next !== 'object' || !live) return
-    let stored = next
-    // The per-cell Style picker lives on `cell.chartType`, which wins over the
-    // blob anyway. Keep the blob's OWN chart type as it was, so the picker's
-    // "Style" (inherit) still means "this chart's type", not a copy of the pick.
-    if (live.cell.chartType && next.chartType === live.cell.chartType) {
-      const own = live.cellSettings
-        ? live.cellSettings.chartType
-        : (live.ownChartSource?.chartType ?? live.globalChartType)
-      stored = { ...next }
-      if (own === undefined) delete stored.chartType
-      else stored.chartType = own
-    }
-    live.onChange({ ...live.cell, settings: stored })
-  }, [])
-  const resetToMyChart = useCallback(() => {
-    const live = liveRef.current
-    live?.onChange({ ...live.cell, settings: null })
+  liveRef.current = { writeMainChart }
+  const persistMainChart = useCallback((next) => {
+    if (!next || typeof next !== 'object') return
+    liveRef.current?.writeMainChart?.(next)
   }, [])
 
-  // Session toggle (intraday): the extended-hours shading the chart actually
-  // shows is THIS cell's effective settings (own blob or own chart over the
-  // global seed — StockChart's own merge), and a click writes to THIS cell. It
-  // used to write the member's global chart_settings from a per-cell button.
+  // What the canvas draws with: the main chart's blob over the member's seed (StockChart's own merge).
   const effectiveCs = useMemo(() => {
     const base = mergeChartSettings(prefs.chart_settings)
     return settingsOverride ? mergeSettingsOverride(base, settingsOverride) : base
   }, [prefs.chart_settings, settingsOverride])
   const extHoursOn = resolveShowExtended(effectiveCs)
   const setExtHours = useCallback((on) => {
-    persistCellSettings({ ...effectiveCs, extendedHoursShading: on, preset: 'custom' })
-  }, [effectiveCs, persistCellSettings])
-  const handleTypeChange = useCallback((val) => {
-    onChange({ ...cell, chartType: val || null })
-  }, [cell, onChange])
+    persistMainChart({ ...effectiveCs, extendedHoursShading: on, preset: 'custom' })
+  }, [effectiveCs, persistMainChart])
 
-  // ⭐ UCT AGENT ADAPTER (agent/host.js, gridAgentAdapter.js). The same read + commit a ChartWidget registers, over this
-  // cell's OWN writer: `onChange`, the call its timeframe bar, Style picker and ticker search make. `cs` is what this
-  // cell draws with (its own blob once forked, else `effectiveCs`; plus the D/W/M session, which a cell keeps in local
-  // state rather than its settings). A forked cell reads its blob verbatim, so an exact Undo recognises what it wrote.
+  // ⭐ UCT AGENT ADAPTER (agent/host.js, gridAgentAdapter.js). The same read + commit a ChartWidget registers. A ticker
+  // or timeframe goes through this cell's `onChange` (what its timeframe bar and ticker search call); SETTINGS go to the
+  // MAIN chart (owner 2026-12-05, 1a), like every other settings edit on a cell. `cs` is what this cell draws with (plus
+  // the D/W/M session, which a cell keeps in local state); `stored` is the main chart's raw blob, so an exact Undo
+  // writes back what was there. No writer (the screener): a settings change is refused.
   const dateNavRef = useRef(null)
   const handleDateNavApi = useCallback((api) => { dateNavRef.current = api }, [])
-  const agentCs = useMemo(() => {
-    const cs = forked ? settingsOverride : effectiveCs
-    return isDWMtf && sessionView === 'extended' ? { ...cs, sessionView } : cs
-  }, [forked, settingsOverride, effectiveCs, isDWMtf, sessionView])
+  const agentCs = useMemo(() => (
+    isDWMtf && sessionView === 'extended' ? { ...effectiveCs, sessionView } : effectiveCs
+  ), [effectiveCs, isDWMtf, sessionView])
   const agentRef = useRef(null)
-  agentRef.current = { cell, onChange, onAgentChange, groupsActive, cs: agentCs, isDWMtf, sessionView }
+  agentRef.current = { cell, onChange, onAgentChange, groupsActive, cs: agentCs, stored: settingsOverride || null, seed: prefs.chart_settings, writeMainChart, isDWMtf, sessionView }
   useEffect(() => {
     if (!chartApiById) return undefined
     const key = gridCellKey(cell.id)
@@ -270,7 +226,7 @@ function GridChartCell({
       agent: {
         read: () => {
           const r = agentRef.current
-          return { chartId: r.cell.id, tabId: null, groupKey: null, symbol: r.cell.sym || null, tf: r.cell.tf, cs: r.cs, stored: cellStored(r.cell) }
+          return { chartId: r.cell.id, tabId: null, groupKey: null, symbol: r.cell.sym || null, tf: r.cell.tf, cs: r.cs, stored: r.stored }
         },
         drawSym: () => agentRef.current.cell.sym || null,
         view: () => dateNavRef.current?.getDateMeta?.() || null,
@@ -280,11 +236,19 @@ function GridChartCell({
           const r = agentRef.current
           // Groups mode: a new ticker refills every cell with its group (MultiChartGrid's peer fill), not this one
           if (patch.symbol && r.groupsActive?.()) return false
-          if ('settings' in patch && r.isDWMtf) {
+          const hasSettings = 'settings' in patch
+          if (hasSettings && !r.writeMainChart) return false
+          if (hasSettings && r.isDWMtf) {
             const want = patch.settings?.sessionView === 'extended' ? 'extended' : 'regular'
             if (want !== r.sessionView) setSessionView(want)
           }
-          const write = () => r.onChange(cellPatch(r.cell, patch))
+          const { settings, ...cellPart } = patch
+          const write = () => {
+            // null = the main chart had no blob of its own (the seed drew): write the seed's look back. The blob goes as
+            // written (its `sessionView` is a saved main-chart setting too), so the read-back matches it exactly.
+            if (hasSettings) r.writeMainChart(settings == null ? mergeChartSettings(r.seed) : settings)
+            if (Object.keys(cellPart).length) r.onChange(cellPatch(r.cell, cellPart))
+          }
           if (r.onAgentChange) r.onAgentChange(write)
           else write()
           return true
@@ -335,7 +299,7 @@ function GridChartCell({
   // (it routes through the drawing toolbar, which never mounts here), and the
   // J2 Add-to-Portfolio menu carries a GLOBAL chart-type submenu that would
   // silently restyle every chart in the app. So cells own a minimal menu:
-  // alert · reset view · chart settings (→ the grid's shared modal).
+  // alert · reset view · chart settings (→ the main chart's dialog, when this host has one).
   const { createAlert } = useWatchlistAlerts()
   const [ctxMenu, setCtxMenu] = useState(null)
   const [ctxToast, setCtxToast] = useState(null)
@@ -365,7 +329,7 @@ function GridChartCell({
 
   return (
     <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id}>
-      {/* Top row — logo + company name + day gain + per-cell Style + gear.
+      {/* Top row — logo + company name + day gain + gear + maximize.
           Same classes/markup as ChartWidget's .chartHeaderTop for pixel parity. */}
       <div className={wsStyles.chartHeaderTop}>
         <span className={wsStyles.symbolSlot} data-guide="chart.symbol">
@@ -381,41 +345,19 @@ function GridChartCell({
           />
         </span>
         {sym && <ChartDayGain sym={sym} />}
-        <select
-          className={styles.cellStyleSelect}
-          value={cell.chartType || ''}
-          onChange={(e) => handleTypeChange(e.target.value)}
-          aria-label="Chart style (this cell)"
-          data-guide="chart.cellStyle"
-          title="Chart style for this cell — 'Style' inherits your global chart settings"
-        >
-          {CELL_CHART_TYPES.map(([code, label]) => (
-            <option key={code || 'inherit'} value={code}>{label}</option>
-          ))}
-        </select>
-        {forked && (
-          <button
-            type="button"
-            className={styles.cellResetBtn}
-            data-guide="chart.cellReset"
-            onClick={resetToMyChart}
-            title="This chart has its own settings. Reset it to match your main chart."
-          >
-            <UIcon name="refresh" size={12} />
-            <span>Reset to my chart</span>
-          </button>
-        )}
         <span className={styles.cellHeaderRight}>
-          <button
-            type="button"
-            className={wsStyles.chartSettingsBtn}
-            onClick={() => onOpenSettings?.()}
-            title="Shared chart settings (all charts)"
-            aria-label="Shared chart settings"
-            data-guide="chart.cellSettings"
-          >
-            <UIcon name="gear" size={15} />
-          </button>
+          {onOpenSettings && (
+            <button
+              type="button"
+              className={wsStyles.chartSettingsBtn}
+              onClick={() => onOpenSettings()}
+              title="Chart settings: your main chart, which every chart here follows"
+              aria-label="Chart settings"
+              data-guide="chart.cellSettings"
+            >
+              <UIcon name="gear" size={15} />
+            </button>
+          )}
           <button
             type="button"
             className={styles.cellIconBtn}
@@ -558,35 +500,18 @@ function GridChartCell({
             deepWarm={deepWarm}
             onBarsReady={onBarsReady}
             hotkeysActive={isActive}
-            boldCandles
-            userCandleColors
-            colorByNetChange
-            candlesOnTop
-            ema9MatchCandle
-            markVolumeExtremes
-            volumeLastValue
-            volumeMa={50}
-            hidePriceLine
-            /* Mini-chart declutter: the header already shows the full company
-               name + logo, so the big canvas watermark is redundant — off
-               entirely. And suppress the viewer's own journal trade markers
-               (they plaster a small cell). */
+            {...paneLookProps({ cs: effectiveCs, theme: canvasTheme, prefs })}
+            volumePaneHeightPct={dense ? Math.min(paneVolumePct(prefs), DENSE_VOLUME_PCT_MAX) : paneVolumePct(prefs)}
+            /* Sized for a cell (owner's mini-chart declutter): the header already shows the logo and the
+               full company name, so the big canvas watermark is off in the grid. */
             hideWatermark
-            hideJournalOverlay
             carryDragPlacement={false}
             keepPresentOnSymbolChange
             dragMeasure
-            verticalLegend
             lockWatermark
-            rightPadBars={6}
             dailyDefaultBars={dailyDefaultBars || 126}
-            volumeSeparatePane
-            volumePaneHeightPct={volPanePct ?? 9}
-            priceScaleTopMargin={0.12}
-            priceScaleBottomMargin={0.10}
-            canvasTheme={canvasTheme}
             settingsOverride={settingsOverride}
-            onSettingsPersist={persistCellSettings}
+            onSettingsPersist={persistMainChart}
             sessionView={sessionView}
             hideExtHoursToolbarToggle
           />
@@ -626,14 +551,11 @@ function GridChartCell({
             <button type="button" className={wsStyles.chartCtxItem} onClick={() => { ctxMenu.resetView?.(); closeCtx() }}>
               <UIcon name="refresh" size={14} className={wsStyles.chartCtxIcon} />Reset view
             </button>
-            {forked && (
-              <button type="button" className={wsStyles.chartCtxItem} onClick={() => { resetToMyChart(); closeCtx() }}>
-                <UIcon name="refresh" size={14} className={wsStyles.chartCtxIcon} />Reset to my chart
+            {onOpenSettings && (
+              <button type="button" className={wsStyles.chartCtxItem} onClick={() => { onOpenSettings(); closeCtx() }}>
+                <UIcon name="gear" size={14} className={wsStyles.chartCtxIcon} />Chart settings
               </button>
             )}
-            <button type="button" className={wsStyles.chartCtxItem} onClick={() => { onOpenSettings?.(); closeCtx() }}>
-              <UIcon name="gear" size={14} className={wsStyles.chartCtxIcon} />Shared chart settings
-            </button>
           </div>
         </>
       )}

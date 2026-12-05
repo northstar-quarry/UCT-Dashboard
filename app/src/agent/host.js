@@ -873,7 +873,13 @@ export function scopeHostToGrid(host, { readCells = readServerCells } = {}) {
     epoch: () => `multichart:${host.epoch?.() ?? ''}`,
     boardVisit: () => `multichart:${host.boardVisit?.() ?? 0}`,
     otherWidgets: () => [],
-    persist: async () => (await grid()?.persist()) || { ok: false, reason: 'not-saved' },
+    // The grid's save, then the board's: a cell's SETTINGS are the main chart's, saved with the board (owner 2026-12-05,
+    // 1a), so a grid write is confirmed only once both are. No board writer (the screener): the grid's answer stands.
+    persist: async (opts) => {
+      const g = (await grid()?.persist()) || { ok: false, reason: 'not-saved' }
+      if (!g.ok || typeof host.persist !== 'function') return g
+      return host.persist(opts)
+    },
     saveBlocked: (keys = GRID_SAVE_KEYS) => hasWorkspaceConflict(keys),
     widgetInSync: buildCellSync({ readCells, localCell: (id) => grid()?.cells().find(c => c.id === id) || null }),
   }

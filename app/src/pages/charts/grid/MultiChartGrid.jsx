@@ -19,10 +19,11 @@ import { useSearchParams } from 'react-router-dom'
 import usePreferences from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['chart_settings', 'chart_saved_colors', 'charts_vol_pane_pct']
+const PREF_KEYS = ['chart_settings', 'chart_saved_colors']
 import { useAuth } from '../../../context/AuthContext'
 import { useWorkspace } from '../WorkspaceContext'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
@@ -43,8 +44,9 @@ import styles from './MultiChartGrid.module.css'
 
 // `writeMainChart(nextFullSettings)`: where a settings edit from the grid lands — the member's MAIN
 // chart (owner 2026-12-05, 1a). ChartsWorkspace hands it; a host without a board (the screener) hands
-// null, and there the grid has no settings dialog and no gear.
-export default function MultiChartGrid({ mc, writeMainChart = null }) {
+// null, and there the grid has no settings dialog and no gear. `mainChartSource`: the main chart's raw
+// settings blob from the board in memory (undefined = cells and the dialog read it from prefs).
+export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined }) {
   const { chartsTheme, chartApiById } = useWorkspace()
   const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const { user } = useAuth()
@@ -334,7 +336,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null }) {
   // Every cell draws the member's main chart, so the dialog shows that chart's settings (the same
   // resolution ChartPane uses) and writes through `writeMainChart`. It used to show and write the
   // chart_settings SEED, which a main chart with its own widget settings masks: the gear did nothing.
-  const { cs: mainCs } = useChartSurfaceSettings()
+  const { cs: prefsMainCs } = useChartSurfaceSettings()
+  const mainCs = useMemo(() => (mainChartSource === undefined
+    ? prefsMainCs
+    : mergeChartSettings(mainChartSource || prefs.chart_settings)), [mainChartSource, prefsMainCs, prefs.chart_settings])
   const savedColors = useMemo(() => {
     try {
       const raw = prefs.chart_saved_colors
@@ -444,10 +449,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null }) {
   // volume pane eats the price action. Decoupled from the shared workspace
   // pref (which the primary chart honors up to 45%): grid is hard-capped at
   // 10% so no shared setting can make grid volume dominate the cell.
-  const volPanePct = (() => {
-    const v = Number(prefs?.charts_vol_pane_pct)
-    return Number.isFinite(v) && v >= 5 ? Math.min(v, 10) : 9
-  })()
+  const dense = cells.length >= 9
   const dailyDefaultBars = cells.length > 9 ? 90 : 126
   const canvasTheme = chartsTheme === 'sunrise' ? 'sunrise' : null
 
@@ -521,7 +523,9 @@ export default function MultiChartGrid({ mc, writeMainChart = null }) {
                 onChange={onChangeFns[i]}
                 crosshairBus={crosshairBus}
                 rangeBus={rangeBus}
-                volPanePct={volPanePct}
+                dense={dense}
+                writeMainChart={writeMainChart}
+                mainChartSource={mainChartSource}
                 isActive={isActiveFns[i]}
                 dailyDefaultBars={maxId === cell.id ? 126 : dailyDefaultBars}
                 canvasTheme={canvasTheme}

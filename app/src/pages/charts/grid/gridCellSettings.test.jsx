@@ -184,8 +184,8 @@ describe('the grid\'s settings dialog is the main chart\'s', () => {
   })
 })
 
-describe('a named multichart layout carries the cells\' settings', () => {
-  it('save → apply round-trips a forked cell and leaves an unforked one unforked', async () => {
+describe('a named multichart layout carries no chart settings (owner 2026-12-05: cells draw the main chart)', () => {
+  it('save → apply: the saved cells are tickers and timeframes; applying one gives cells with no blob', async () => {
     const src = renderHook(() => useMultiChartState())
     act(() => src.result.current.enterGrid('1x2'))
     const [a, b] = src.result.current.state.cells
@@ -195,13 +195,12 @@ describe('a named multichart layout carries the cells\' settings', () => {
     // gridTemplateLayout (what the UCT Agent saves), so the round trip is proven on it directly.
     const tpl = JSON.parse(JSON.stringify({ name: 'My grid', layout: gridTemplateLayout(src.result.current.state) }))   // what the server stores
     expect(tpl.layout.kind).toBe('multichart')
-    expect(tpl.layout.cells[0].settings).toEqual(OWN)
-    expect('settings' in tpl.layout.cells[1]).toBe(false)
+    expect('settings' in tpl.layout.cells[0]).toBe(false)
 
     const dst = renderHook(() => useMultiChartState())
     act(() => dst.result.current.applyGridTemplate(tpl))
     const cells = dst.result.current.state.cells
-    expect(cells[0]).toMatchObject({ sym: 'SPY', settings: OWN })
-    expect('settings' in cells[1]).toBe(false)
+    expect(cells[0]).toMatchObject({ sym: 'SPY' })
+    expect('settings' in cells[0]).toBe(false)
   })
 })
