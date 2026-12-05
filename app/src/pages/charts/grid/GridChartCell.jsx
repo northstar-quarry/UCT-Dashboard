@@ -26,7 +26,11 @@ import ChartDayGain from '../widgets/ChartDayGain'
 import ChartMarketClock from '../widgets/ChartMarketClock'
 import { useFlagged } from '../../../hooks/useFlagged'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
-import useFundamentalSnapshot from '../../../hooks/useFundamentalSnapshot'
+import useHeaderStatItems from '../../../components/chart/pane/useHeaderStatItems'
+import ChartMetaRow from '../../../components/chart/pane/ChartMetaRow'
+import useEtfSymbols from '../../../hooks/useEtfSymbols'
+import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
+import { isEconomicId } from '../../../components/chart/engine/econMark'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import usePreferences from '../../../hooks/usePreferences'
@@ -94,23 +98,8 @@ function GridChartCell({
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
-  const { data: fund } = useFundamentalSnapshot(sym)
   const meta = useTickerMeta(sym)
   const headerLabel = meta?.name || sym || ''
-  const mktCap = fund?.metrics?.market_cap || null
-  const nextEarnStr = (() => {
-    const iso = fund?.next_earnings
-    if (!iso) return null
-    const [y, mo, da] = String(iso).split('-').map(Number)
-    return (y && mo && da) ? `${mo}/${da}/${y}` : null
-  })()
-  const uctRating = Number.isFinite(fund?.composite) ? fund.composite : null
-  const _sun = canvasTheme === 'sunrise'
-  const ratingColor = uctRating == null ? (_sun ? '#55606e' : '#9b9684')
-    : uctRating >= 80 ? (_sun ? '#0a5c22' : '#22c45c')
-    : uctRating >= 60 ? (_sun ? '#0a5c22' : '#7fb26a')
-    : uctRating >= 40 ? (_sun ? '#7a5c16' : '#c9a84c')
-    : (_sun ? '#7d1620' : '#c07a63')
 
   // Session toggle — ephemeral per-cell (D/W/M) + this cell's own
   // extendedHoursShading (intraday, written to the cell — see setExtHours).
@@ -201,6 +190,16 @@ function GridChartCell({
     const base = mergeChartSettings(prefs.chart_settings)
     return settingsOverride ? mergeSettingsOverride(base, settingsOverride) : base
   }, [prefs.chart_settings, settingsOverride])
+  // The member's header stats, as the main chart shows them (owner 2026-12-05, 2a): the same hook ChartPane uses, on the
+  // main chart's settings, for this cell's symbol. Always abbreviated here; an empty cell asks for nothing.
+  // Fund-like as the main chart reads it (ETF, breadth series, economic series, ^index): Market Cap shows "—".
+  const { isEtf } = useEtfSymbols()
+  const breadthSyms = useBreadthSymbols()
+  const isEcon = isEconomicId(sym)
+  const isFundLike = !!sym && (isEtf(sym) || !!breadthSyms.get(sym) || isEcon || String(sym).startsWith('^'))
+  const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate } = useHeaderStatItems({
+    sym, cs: effectiveCs, enabled: !!sym, isEcon, isFundLike, companyName: headerLabel || null,
+  })
   const extHoursOn = resolveShowExtended(effectiveCs)
   const setExtHours = useCallback((on) => {
     persistMainChart({ ...effectiveCs, extendedHoursShading: on, preset: 'custom' })
@@ -382,19 +381,8 @@ function GridChartCell({
           >{label}</button>
         ))}
         {sym && (
-          <div className={`${wsStyles.chartMeta} ${styles.gridMeta}`}>
-            <span className={wsStyles.chartMetaItem}>
-              <span className={wsStyles.chartMetaLabel}>Market Cap</span>
-              <span className={wsStyles.chartMetaVal} style={{ color: '#c9a84c' }}>{mktCap || '—'}</span>
-            </span>
-            <span className={wsStyles.chartMetaItem}>
-              <span className={wsStyles.chartMetaLabel}>Next Earnings</span>
-              <span className={wsStyles.chartMetaVal} style={{ color: '#6ba3be' }}>{nextEarnStr || '—'}</span>
-            </span>
-            <span className={wsStyles.chartMetaItem}>
-              <span className={wsStyles.chartMetaLabel}>UCT Rating</span>
-              <span className={wsStyles.chartMetaVal} style={{ color: ratingColor }}>{uctRating != null ? uctRating : '—'}</span>
-            </span>
+          <div className={styles.gridMeta}>
+            <ChartMetaRow items={metaItems} abbrev tight styles={wsStyles} />
             {badge && (
               <span
                 className={styles.cellBadge}
@@ -511,6 +499,9 @@ function GridChartCell({
             lockWatermark
             dailyDefaultBars={dailyDefaultBars || 126}
             settingsOverride={settingsOverride}
+            nextEarningsHint={nextEarningsHintDate}
+            headerCustomStats={shownCustomStats}
+            onHeaderCustomStats={shownCustomStats ? onHeaderCustomStats : null}
             onSettingsPersist={persistMainChart}
             sessionView={sessionView}
             hideExtHoursToolbarToggle

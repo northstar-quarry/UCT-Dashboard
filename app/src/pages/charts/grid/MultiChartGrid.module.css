@@ -111,12 +111,19 @@
   box-shadow: 0 0 0 1px rgba(220, 187, 94, 0.35);
 }
 
-/* Header collapse for narrow/dense cells (queried against the CELL width via
-   the container-type above). Only the session toggle + clock collapse — they're
-   the widest, least-essential controls. The Market Cap / Next Earnings / UCT
-   Rating meta ALWAYS shows (owner request): the tfBar's flex-wrap lets it drop
-   onto its own line in tight cells (e.g. 4x4) rather than overflow, so every
-   cell carries the full informational header the primary chart has. */
+/* The member's header stats (owner 2026-12-05, 2a): the main chart's own fields, abbreviated, ALWAYS shown. ONE line
+   that clips at the cell's edge, never wraps: the tfBar's flex-wrap may drop it onto its own line in tight cells (4x4). */
+.gridMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* Header collapse for narrow/dense cells (queried against the CELL width via the container-type above). Only the
+   session toggle + clock collapse: they're the widest, least-essential controls. */
 @container (max-width: 700px) {
   .gridSession { display: none; }
 }

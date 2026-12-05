@@ -39,6 +39,15 @@ vi.mock('../../../hooks/useFlagged', () => ({ useFlagged: () => ({ isFlagged: ()
 vi.mock('../../../hooks/useWatchlistAlerts', () => ({ default: () => ({ alerts: [], createAlert: () => {}, deleteAlert: () => {} }) }))
 vi.mock('../../../hooks/useFundamentalSnapshot', () => ({ default: () => ({ data: null, isLoading: false }) }))
 vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
+// The member's header stats (ChartPane's own hook): records what each cell asks for, answers one stat.
+const statCalls = []
+vi.mock('../../../components/chart/pane/useHeaderStatItems', () => ({
+  default: (args) => {
+    statCalls.push(args)
+    return { metaItems: args.enabled ? [{ key: 'mcap', label: 'Market Cap', short: 'MC', value: '2.5T' }] : [], shownCustomStats: null, onHeaderCustomStats: () => {}, nextEarningsHintDate: null }
+  },
+}))
+vi.mock('../../../hooks/useEtfSymbols', () => ({ default: () => ({ isEtf: (t) => t === 'SPY' }) }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPremarket: false, isExtended: false }) }))
 // Mutable so tests can shape `prefs` (in particular `charts_workspace_layout`,
 // read by useChartSurfaceSettings inside GridChartCell) without re-mocking.
@@ -52,6 +61,7 @@ beforeEach(() => {
   mockPrefs = {}
   stockChartCalls.length = 0
   stockChartProps.length = 0
+  statCalls.length = 0
 })
 
 const baseCell = { id: 'c1', sym: 'SPY', tf: 'D', chartType: null }
@@ -200,5 +210,33 @@ describe("the cell draws with the main chart's look", () => {
     expect(stockChartProps.at(-1).volumePaneHeightPct).toBe(20)
     renderCell({ ...baseCell, id: 'c2' }, { dense: true })
     expect(stockChartProps.at(-1).volumePaneHeightPct).toBe(9)
+  })
+})
+
+describe("the cell's header shows the member's header stats, abbreviated (owner 2a)", () => {
+  const MAIN = { chartType: 'bars', header: { fields: ['mcap'] } }
+  it("a member whose header shows MARKET CAP sees its short label and value in the cell", () => {
+    renderCell(baseCell, { mainChartSource: MAIN })
+    expect(screen.getByText('MC')).toBeTruthy()
+    expect(screen.getByText('2.5T')).toBeTruthy()
+    expect(screen.queryByText('UCT Rating')).toBeNull()
+    const last = statCalls.at(-1)
+    expect(last.sym).toBe('SPY')
+    expect(last.enabled).toBe(true)
+    expect(last.cs.header.fields).toEqual(['mcap'])
+  })
+  it('an ETF or index is fund-like, as the main chart reads it (Market Cap shows "—")', () => {
+    renderCell(baseCell, { mainChartSource: MAIN })
+    expect(statCalls.at(-1).isFundLike).toBe(true)
+    statCalls.length = 0
+    renderCell({ ...baseCell, id: 'c2', sym: 'NVDA' }, { mainChartSource: MAIN })
+    expect(statCalls.at(-1).isFundLike).toBe(false)
+    renderCell({ ...baseCell, id: 'c3', sym: '^VIX' }, { mainChartSource: MAIN })
+    expect(statCalls.at(-1).isFundLike).toBe(true)
+  })
+  it('an empty cell asks for no stats', () => {
+    renderCell({ ...baseCell, sym: null }, { mainChartSource: MAIN })
+    expect(statCalls.every((c) => c.enabled === false)).toBe(true)
+    expect(screen.queryByText('MC')).toBeNull()
   })
 })
