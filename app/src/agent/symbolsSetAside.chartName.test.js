@@ -508,3 +508,30 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     expect(FIXTURES.length).toBeGreaterThanOrEqual(1720)
   })
 })
+
+// r12 survivors (premutant on 53da172e2b / af662de811): each case pins one boundary of the quantified-set rule (chartRail symRead) or
+// of the replacement accounting (symbolExclusion namedInExclusion / chartExcluded). Current behaviour, pinned as is.
+describe('quantified set and replacement boundaries (r12)', () => {
+  it.each([
+    // symRead: only the words BEFORE the quantifier are asked for; the quantifier word itself, even a plan symbol, is not
+    ['chart ZQN on ALL charts except the ALL one', ['ZQN', 'ALL'], ['ALL'], [], ['ALL']],
+    ['chart ZQN on EACH chart except the EACH one', ['ZQN', 'EACH'], ['EACH'], [], ['EACH']],
+    // SYM_QUANT is anchored right before the cue: a quantifier further back does not make the left-out symbol a chart
+    ['chart ZQN and ZQM on every chart with the rsi except ZQM', ['ZQN', 'ZQM'], ['ZQM'], [], ['ZQM']],
+    ['open ZQN and ZQM on every chart, add the rsi except ZQM', ['ZQN', 'ZQM'], ['ZQM'], [], ['ZQM']],
+    // chartExcluded: an UNPLACED object head is no chart excluded, so its replacement is not accounted for (asked)
+    ['replace every chart except the daily one with AMD', ['AMD'], [], ['AMD'], []],
+    ['replace every chart except the candle one with AMD', ['AMD'], [], ['AMD'], []],
+    // "to" and "into" introduce the replacement as "with" does
+    ['change every chart except the top-right one to AMD', ['AMD'], [], [], []],
+    ['switch every chart except the top-right one into AMD', ['AMD'], [], [], []],
+    // the stand-in board is the full 3x3 GRID: positions that need more than one chart still place
+    ['replace every chart except the second one with AMD', ['AMD'], [], [], []],
+    ['replace every chart except the middle one with AMD', ['AMD'], [], [], []],
+    ['replace every chart except the bottom-left one with AMD', ['AMD'], [], [], []],
+    ['replace every chart except the left column with AMD', ['AMD'], [], [], []],
+  ])('%j (plan %j): set aside %j, asked %j, dropped %j', (t, syms, aside, unread, dropped) => {
+    const sx = excludedSymbolPlan(addCharts(syms), [t])
+    expect([[...symbolsSetAside(t, syms)], sx.unread, sx.dropped]).toEqual([aside, unread, dropped])
+  })
+})
