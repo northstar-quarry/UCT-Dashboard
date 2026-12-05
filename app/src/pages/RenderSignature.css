@@ -1,0 +1,36 @@
+/* UCT Signature skin for the headless newsletter render pages (/r/breadth, /r/internals).
+   Only active under ?skin=signature (class .uts-skin). See docs/uct-signature-style.md. */
+.uts-page { background: #111214; min-height: 100vh; font-family: var(--font-sans, 'Instrument Sans', -apple-system, 'Segoe UI', sans-serif); }
+.uts-skin { --uts-up: 63, 191, 154; --uts-down: 232, 102, 90; background: #111214; color: #ededed; display: inline-block; min-width: 700px; padding: 18px 18px 12px; box-sizing: border-box; }
+.uts-skin .uts-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 14px; }
+.uts-skin .uts-title { color: #f8f7f3; font-size: 17px; font-weight: 700; }
+.uts-skin .uts-sub { color: #93939a; font-weight: 500; font-size: 13px; }
+.uts-skin .uts-brand { display: flex; align-items: center; gap: 7px; color: #a9a59b; font-size: 12px; font-weight: 600; }
+.uts-skin .uts-brand img { height: 16px; opacity: .6; filter: grayscale(1); }
+.uts-skin .uts-card { background: #1a1b1f; border-radius: 9px; padding: 6px 4px; overflow: hidden; }
+.uts-skin .uts-table { border-collapse: collapse; width: 100%; }
+.uts-skin th { color: #93939a; font-weight: 600; text-align: center; white-space: nowrap; padding: 6px 12px; font-size: 13px; }
+.uts-skin .uts-grp th { font-size: 12px; color: #a9a59b; padding-top: 10px; }
+.uts-skin .uts-cols th { border-bottom: 1px solid #26282c; padding-bottom: 9px; }
+.uts-skin td { font-family: 'IBM Plex Mono', monospace; font-size: 16px; text-align: center; white-space: nowrap; padding: 9px 12px; color: #ededed; }
+.uts-skin tbody tr + tr td { border-top: 1px solid #26282c; }
+.uts-skin .uts-date { text-align: left; padding-left: 16px; font-family: inherit; font-weight: 600; color: #a9a59b; }
+.uts-skin td.uts-date { font-family: 'IBM Plex Mono', monospace; font-size: 15px; }
+.uts-skin .uts-newest td.uts-date { color: #f8f7f3; box-shadow: inset 2px 0 0 var(--ut-gold, #dcbb5e); }
+.uts-skin td.uts-blank { color: #93939a; }
+.uts-skin .uts-t-g3 { background: rgba(var(--uts-up), .30); }
+.uts-skin .uts-t-g2 { background: rgba(var(--uts-up), .19); }
+.uts-skin .uts-t-g1 { background: rgba(var(--uts-up), .09); }
+.uts-skin .uts-t-a  { background: rgba(248, 247, 243, .05); }
+.uts-skin .uts-t-r1 { background: rgba(var(--uts-down), .09); }
+.uts-skin .uts-t-r2 { background: rgba(var(--uts-down), .19); }
+.uts-skin .uts-t-r3 { background: rgba(var(--uts-down), .30); }
+.uts-skin .uts-foot { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; padding: 12px 4px 0; }
+.uts-skin.uts-internals { padding-bottom: 12px; }
+.uts-skin .uts-body { padding: 14px; }
+.uts-skin .uts-body [class*="tileCard" i], .uts-skin .uts-body [class*="_tile_"] { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+/* calm the embedded tiles: sentence case, hairline chips, no gradient edge, softer heat */
+.uts-skin.uts-internals * { text-transform: none !important; letter-spacing: 0 !important; }
+.uts-skin.uts-internals [class*="tileCard" i]::before, .uts-skin.uts-internals [class*="_tile_"]::before { display: none !important; }
+.uts-skin.uts-internals [class*="chip" i] { border-color: #26282c !important; background: rgba(248, 247, 243, .04) !important; }
+.uts-skin.uts-internals canvas { filter: saturate(.55) brightness(.92); border-radius: 7px; }

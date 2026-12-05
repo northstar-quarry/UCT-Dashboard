@@ -699,7 +699,8 @@ def render_breadth(token: str = ""):
 # ── the week-ahead calendar cards, as PNG bytes ──────────────────────────────
 
 @router.get("/r/calendar-week.png")
-def render_calendar_week(token: str = "", kind: str = "earnings", monday: str = ""):
+def render_calendar_week(token: str = "", kind: str = "earnings", monday: str = "",
+                         skin: str = ""):
     """The two week-ahead cards the Discord poster already publishes, served as
     PNG bytes so any caller can embed the SAME image.
 
@@ -725,6 +726,10 @@ def render_calendar_week(token: str = "", kind: str = "earnings", monday: str = 
 
     if kind not in ("earnings", "econ"):
         raise HTTPException(status_code=422, detail="kind must be earnings|econ")
+    # `skin` is ADDITIVE: '' / 'default' is the card the Discord poster posts,
+    # untouched; 'signature' is the UCT Signature re-dress of the same payload.
+    if skin not in ("", "default", "signature"):
+        raise HTTPException(status_code=422, detail="skin must be default|signature")
 
     if monday:
         try:
@@ -763,8 +768,18 @@ def render_calendar_week(token: str = "", kind: str = "earnings", monday: str = 
     try:
         earn_days, econ_days = build_payloads(m)
         label = week_label(m)
-        png = (render_earnings_week_png(label, earn_days) if kind == "earnings"
-               else render_econ_week_png(label, econ_days))
+        if skin == "signature":
+            from api.services import calendar_week_png_signature as _sig
+            # Today's column gets the one gold touch, only when today is in the week.
+            _t = date.today()
+            today_label = (f"{_t.strftime('%a').upper()} {_t.day}"
+                           if 0 <= (_t - m).days <= 4 else None)
+            png = (_sig.render_earnings_week_png(label, earn_days, today_label)
+                   if kind == "earnings"
+                   else _sig.render_econ_week_png(label, econ_days, today_label))
+        else:
+            png = (render_earnings_week_png(label, earn_days) if kind == "earnings"
+                   else render_econ_week_png(label, econ_days))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=503, detail=str(e))
 
