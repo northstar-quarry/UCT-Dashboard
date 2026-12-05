@@ -183,9 +183,8 @@ describe('controls: what the words do not change', () => {
     ['two', 'include SPY and QQQ too', 'add', 'applied', 'NVDA AMD SPY QQQ'],
     ['one', 'open two new charts for SPY and QQQ', 'add', 'applied', 'NVDA SPY QQQ'],
     ['two', 'open two new charts for SPY and QQQ', 'add', 'applied', 'NVDA AMD SPY QQQ'],
-    // ADD NEVER REPLACES (hotfix 11-13): an add verb with a grid plan never re-symbols — since 12-04 (AUDIT-2) it is ASKED (add
-    // beside, or replace) before the rail's refusal would be reached; nothing changed either way (section D pins every board)
-    ['one', 'add SPY and QQQ', 'grid', 'ask', 'NVDA'],
+    // ADD NEVER REPLACES (hotfix 11-13): an add verb with a grid plan is refused, as on master
+    ['one', 'add SPY and QQQ', 'grid', 'refused', 'NVDA'],
     // the GRID-REUSE ruling as before: "on two charts" names the grid
     ['one', 'SPY and QQQ on two charts', 'add', 'applied', 'SPY QQQ'],
     ['two', 'SPY and QQQ on two charts', 'grid', 'applied', 'SPY QQQ'],
@@ -299,9 +298,19 @@ describe('C. an add / open of the tickers beside a settings change is never a si
 })
 
 // D. AUDIT-2 (12-04, pre-existing on master): the same ruling with NO settings words — a grid plan for an add / open of the
-//    tickers, no grid count or shape said, never re-symbols a chart silently on any board: ASKED (add beside, or replace)
-const ADD_OPEN = [['open SPY and QQQ', 'grid', 'SPY QQQ'], ['add SPY and QQQ', 'grid', 'SPY QQQ'], ['open SPY', 'gridSPY', 'SPY']]
+//    tickers, no grid count or shape said, never re-symbols a chart silently on any board: "open" is ASKED (add beside, or
+//    replace); an explicit "add" (no replace words) stays the rail's ADDITIVE refusal (census agentAddNeverReplaces) — never silent
+const ADD_OPEN = [['open SPY and QQQ', 'grid', 'SPY QQQ'], ['open SPY', 'gridSPY', 'SPY']]
 describe('D. an add / open of the tickers with a grid plan never re-symbols silently (any board)', () => {
+  it.each([
+    ...['one', 'two', 'three'].map(b => [b, 'add SPY and QQQ', 'grid']),
+    ...['one', 'two', 'three'].map(b => [b, 'add SPY', 'gridSPY']),
+  ])('[%s board] "%s" (%s plan) → refused by the rail (you asked for more charts), nothing changed', async (board, text, plan) => {
+    const r = await run(board, text, plan)
+    expect(r.outcome).toBe('refused')
+    expect(r.refusal).toMatch(/you asked for more charts/)
+    expect(r.charts).toBe(START[board])
+  })
   it.each(ADD_OPEN.flatMap(([t, p, s]) => ['one', 'two', 'three'].map(b => [b, t, p, s])))('[%s board] "%s" (%s plan) → asked (add beside, or replace), nothing changed', async (board, text, plan) => {
     const r = await run(board, text, plan)
     expect(r.outcome).toBe('ask')

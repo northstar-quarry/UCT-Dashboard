@@ -30,6 +30,7 @@ import { isReservedWord } from './nl/tickers'
 import { getTargetKind } from './capabilities'
 import { planChartGrid } from './chartGrid'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
+import { RAIL_REPLACE } from './railReplaceWords'
 import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
 export { sideBySideWords, SIDE_REPLACE }
@@ -333,8 +334,12 @@ export function gridChoiceFor(ops, text, host) {
   // ⛔ ADD NEVER REPLACES (AUDIT-2, 12-04): an add / open verb for the tickers (asksNew) with no grid count or shape stated and no
   // replace of the board's charts by these tickers (replaceWords), on a grid plan of the board's charts that would RE-SYMBOL one
   // of them (a chart showing none of the tickers), is never applied silently — on any board, whatever other words ride along
-  // ("open SPY and QQQ"; "switch my charts to the weekly, then open SPY and QQQ"): ASKED — add these beside, or replace (the card)
-  if (stated == null && asksNew(text) && a.new_charts !== true) {
+  // ("open SPY and QQQ"; "switch my charts to the weekly, then open SPY and QQQ"): ASKED — add these beside, or replace (the card).
+  // An explicit ADD or NEW / MORE charts said with none of the rail's REPLACE words is never silent either: the chart rail's
+  // ADDITIVE refusal stops it (census: agentAddNeverReplaces), so it is left to the rail, as before.
+  const t0 = String(text || '')
+  const railRefusesAdd = (ADD_WORD.test(t0) || MORE_WORDS.test(t0)) && !RAIL_REPLACE.test(t0)
+  if (stated == null && asksNew(text) && a.new_charts !== true && !railRefusesAdd) {
     const onBoard = gridChartCount(host, 0)
     if (onBoard > 0 && chartsOff(host, syms0)) return addQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, onBoard, { shape: true, shown: shownOf(host, syms0, a.timeframe || null) })
   }
