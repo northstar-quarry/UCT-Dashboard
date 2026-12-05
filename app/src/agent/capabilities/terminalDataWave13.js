@@ -427,7 +427,9 @@ export function answerFromAnalogs(envl, asked = ANALOGS_DEFAULT_ROWS) {
   const lines = [ANALOGS_RECORD]
   if (view.state !== 'ok') lines.push(`No past session in what UCT holds came back for ${dayWithYear(d.reference_date)}. No record matched; that is not the same as no similar days.`)
   else {
-    lines.push(`The ${plural(view.rows.length, 'past session')} whose breadth looked most like ${dayWithYear(view.reference)} in UCT's breadth history, closest first, and what the S&P 500 did 5 / 10 / 20 / 60 trading days later:`)
+    lines.push(`The ${plural(view.rows.length, 'past session')} whose breadth looked most like ${dayWithYear(view.reference)} in UCT's breadth history, closest first, and what the S&P 500 did over the 5 / 10 / 20 / 60 trading days from the close of the session after each:`)
+    // L2 (2026-12-05): the answer's OWN statement of where the returns start, never assumed when it gives none
+    lines.push(typeof d.forward_rule === 'string' && d.forward_rule ? d.forward_rule : 'This answer does not state where its forward returns start.')
     for (const r of view.rows.slice(0, TEXT_ROWS)) {
       const cells = ['fwd_5d', 'fwd_10d', 'fwd_20d', 'fwd_60d'].map(k => { const c = cellFor(r, k); return c.kind === 'value' ? c.text : c.kind === 'notyet' ? 'not yet' : 'n/a' })
       lines.push(`• ${dayWithYear(r.date)} (${matchText(r.similarity)}): ${cells.join(' / ')}`)

@@ -263,3 +263,26 @@ def test_earnings_this_week():
     assert "NVDA" in out["bmo"]
     assert "AAPL" in out["amc"]
     assert out["count"] == 3
+
+
+# ── get_breadth_analogues (L2, 2026-12-05) ─────────────────────────────────
+
+def test_get_breadth_analogues_says_the_next_close_rule():
+    """The engine's forward returns start at the NEXT session's close; voice passes the answer's own rule through."""
+    from api.services import breadth_analogues as BA
+    fake = {"analogues": [{"date": "2031-01-02", "forward_returns": {}}], "forward_entry": BA.FORWARD_ENTRY,
+            "forward_rule": BA.FORWARD_RULE}
+    with patch("api.services.breadth_analogues.find_analogues", return_value=fake):
+        out = vmt.get_breadth_analogues(count=1)
+    assert out["forward_entry"] == "next_close" and out["forward_rule"] == BA.FORWARD_RULE
+    assert BA.FORWARD_RULE in out["narration"]
+
+
+def test_get_breadth_analogues_reads_the_engines_fwd_5d_key():
+    """Pre-existing bug (second review on #3969): the engine's key is `fwd_5d`; voice read `5d` and always said n/a."""
+    fake = {"analogues": [{"date": "2031-01-02", "forward_returns": {"fwd_5d": 1.23}},
+                          {"date": "2031-02-03", "forward_returns": {}}]}
+    with patch("api.services.breadth_analogues.find_analogues", return_value=fake):
+        out = vmt.get_breadth_analogues(count=2)
+    assert "2031-01-02 (5-day 1.2 percent)" in out["narration"]
+    assert "2031-02-03 (5-day not yet percent)" not in out["narration"] and "2031-02-03 (5-day n/a)" in out["narration"]

@@ -25,7 +25,10 @@ Clustered firings are de-duplicated with a COOLDOWN: after a counted firing,
 further firings within COOLDOWN sessions are not new occurrences.
 
 The history, the price series and the base rate are the analogue engine's
-(`breadth_analogues.deep_state`) — one reader, one forward-return rule.
+(`breadth_analogues.deep_state`) — one reader, one forward-return rule: since
+2026-12-05 that rule enters at the NEXT session's close (a firing is seen only
+once that session's breadth is published, after its close), and the answer
+says so (`forward_entry`, `forward_rule`).
 """
 from __future__ import annotations
 
@@ -481,6 +484,7 @@ def event_studies() -> dict:
     data = {
         "history_start": st["rows"][0]["date"], "history_end": st["rows"][-1]["date"],
         "sessions": len(st["rows"]), "cooldown": COOLDOWN, "forward_basis": st["basis"],
+        "forward_entry": st["forward_entry"], "forward_rule": st["forward_rule"],
         "base_rate": st["base"],
         "events": study(all_rows, fwd, start_idx=start_idx, ohlc=_spy_ohlc(), qqq=_qqq_ohlc()),
         "computed_at": time.time(),
