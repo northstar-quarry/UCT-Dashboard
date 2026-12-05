@@ -88,6 +88,8 @@ function dataColumns(def, bars, ctx, computeFor) {
   const ids = scriptDataReadsOf(def)
   if (!ids.length) return { columns: {} }
   const daily = isBelowADay(ctx && ctx.tf)
+  // no daily bars handed below a day: refused by name, as a script's own 'D' read is (`readsDecision`); the formula lane
+  // is never computed without them (the binder waits), and computed so it would answer a column of blanks
   if (daily && !(ctx && ctx.dailyFrame)) {
     return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: `This indicator reads \`${ids[0]}\`, a daily series read as the last finished day on each bar of a chart below a day, and this view holds no daily bars beside the chart's, so it is not computed` } }
   }

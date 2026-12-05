@@ -13,6 +13,7 @@ import { dailyReadSupplyFor, dailyReadNeeds, dailyDataTree } from './dailyReadSu
 import { frameKey } from './mtfProjection.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
+import { storeTickerOf } from './otherSymbols'
 import './jsLane/install.js'
 
 const close = { type: 'series', name: 'close' }
@@ -42,7 +43,9 @@ const formula = (tree) => ({ schemaVersion: 1, id: 'u_fe1', version: 1, compute:
 const ctx5 = (def, extra = {}) => {
   const daily = dailyReadSupplyFor(def, FRAMES, 'AAPL', '5', {})
   return { tf: '5', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null,
-    secondary: new Map(), ...(daily && daily.frame ? { dailyFrame: daily.frame, frames: { D: daily.frame } } : {}), ...extra }
+    // VIX's own bars entry, as a chart below a day holds it (its fetch answers daily rows): a bars-venue read is fetched
+    // like any symbol, and a missing entry is a wait
+    secondary: new Map([[storeTickerOf(VIX), entry(dailyOf(20))]]), ...(daily && daily.frame ? { dailyFrame: daily.frame, frames: { D: daily.frame } } : {}), ...extra }
 }
 
 beforeAll(async () => { await warmScriptLane() })

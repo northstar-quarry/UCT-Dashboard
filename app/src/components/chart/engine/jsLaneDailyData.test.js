@@ -195,15 +195,16 @@ describe('bar.data(id): the formula lane\'s sym(<id>, close)', () => {
     expect(columnErrors(cols)).toEqual({})
   })
 
-  it('⛔ a read this chart does not serve refuses the run by the formula lane\'s own name', () => {
+  it('⛔ below a day with no daily bars handed: refused by name, as a script daily read is', () => {
     // a company's daily options reading on a chart below a day, with no daily bars handed
     // ⭐⭐ (2026-12-04, A1936 / A2679) below a day the read IS the formula lane's daily read (E1,
-    // `jsLaneDataReadDaily.test.js`): its counterpart is `tf(sym(<id>, close), 'D')`, never the bare read
+    // `jsLaneDataReadDaily.test.js`, `tf(sym(<id>, close), 'D')`), never the bare read: served from the daily bars, and
+    // refused by the daily read's own name when none are handed, as a script's `bar.tf('D')` is
     const c = PLAIN.find((x) => x.tree.value === 'EV-FIV-D0')
     const c5 = { ...ctxD(c), tf: '5' }
-    const ref = columnErrors(computeFor(formula({ type: 'tf', value: 'D', args: [{ type: 'sym', value: 'EV-FIV-D0', args: [close] }] }, 'u_fdec1d', { formulaDataReads: ['EV-FIV-D0'] }), FIVE, {}, c5)).v
-    expect(ref && ref.guard).toBeTruthy()
-    const got = columnErrors(computeFor(dataScript('EV-FIV-D0'), FIVE, {}, c5)).r
-    expect(got).toMatchObject({ guard: ref.guard })
+    const own = script(`indicator({ timeframes: ['D'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('D', 'close') } } })`, { timeframes: ['D'] })
+    const ref = columnErrors(computeFor(own, FIVE, {}, c5)).r
+    expect(ref && ref.guard).toBe(DAILY_READ_NO_DAILY_BARS)
+    expect(columnErrors(computeFor(dataScript('EV-FIV-D0'), FIVE, {}, c5)).r).toMatchObject({ guard: ref.guard })
   })
 })
