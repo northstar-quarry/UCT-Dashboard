@@ -177,9 +177,14 @@ export function screenFailedThisTurn() {
 /** A wire spec in the Screener's own words, with its order or rank: what a saved screen will hold (the saveAs card). */
 export function specWordsOf(spec) {
   const s = spec || {}
-  const order = s.rank ? `ranked by ${rankWords(s.rank)}` : s.sort?.key ? `sorted by ${fieldOf(s.sort.key)?.label || s.sort.key}, ${s.sort.dir === 'asc' ? 'lowest' : 'highest'} first` : null
-  return [specWords(s), order].filter(Boolean).join('; ')
+  return [specWords(s), orderOf(s)].filter(Boolean).join('; ')
 }
+/** The order a screen's rows are in: its weighted rank, its sort, or null (the engine's default). */
+const orderOf = (s) => (s?.rank ? `ranked by ${rankWords(s.rank)}` : s?.sort?.key ? `sorted by ${fieldOf(s.sort.key)?.label || s.sort.key}, ${s.sort.dir === 'asc' ? 'lowest' : 'highest'} first` : null)
+/** ⭐ B3 "STRONGEST" (2026-12-05): a set handed on from a screen ("chart the top 5") is in SOME order, and the member is
+ *  told which: its rank, its sort, or the engine's default. Never a superlative ("strongest", "best"): a bare
+ *  "strongest" is UCT's RS Rank, which no screen can sort by (F-16). */
+const orderWordsOf = (s) => orderOf(s) || DEFAULT_ORDER_WORDS
 /** Is the screen held here the CURRENT conversation's? A screen run before the chat had an id (a new chat gets its
  *  id on its first turn) belongs to whichever chat is open now; one from another chat does not. Sync. */
 function lastIsCurrent() {
@@ -1046,7 +1051,7 @@ async function produceSymbols(spec, { name = null, savedId = null, notes: extra 
   const when = r.asOf ? ` on ${r.asOf}` : ''
   return {
     symbols, count: r.total, cap: FILL_MAX, ...(unranked ? { unranked } : {}),
-    summary: (r.total ? `Screened ${what}${when}: ${Number(r.total).toLocaleString()} match${r.total === 1 ? '' : 'es'}` : `No stocks matched ${what}${when}`)
+    summary: (r.total ? `Screened ${what}${when}: ${Number(r.total).toLocaleString()} match${r.total === 1 ? '' : 'es'}, ${orderWordsOf(spec)}` : `No stocks matched ${what}${when}`)
       + (notes.length ? ` (${notes.join('; ')})` : ''),
   }
 }
@@ -1308,7 +1313,7 @@ export function registerScreenerCapabilities() {
   registerOutputSource({
     ref: 'lastScreen', type: SYMBOLS,
     available: () => lastIsCurrent(),
-    summary: () => `Use your last screen (${specWords(cache.last.spec)}) — run fresh when you apply`,
+    summary: () => `Use your last screen (${specWords(cache.last.spec)}) — run fresh when you apply; ${orderWordsOf(cache.last.spec)}`,
     resolve: () => produceSymbols(cache.last.spec, { name: cache.last.name, savedId: cache.last.savedId }),
   })
 
@@ -1319,7 +1324,8 @@ export function registerScreenerCapabilities() {
     // tried on the WHOLE message first, so "rank them by RS" is the screener's, never read as a plural chart target
     fastWhole: true,
     summary: 'Run a stock screen on UCT\'s Screener and show the real matches (count + top rows). Changes nothing in UCT. Use this for "show me / find stocks with …", '
-      + 'and for a saved screen with conditions, an order or a rank added (base).',
+      + 'and for a saved screen with conditions, an order or a rank added (base). Never call its rows strongest or best: say what they are ordered by. '
+      + 'A bare "strongest" is UCT\'s RS Rank (protected, never a sort): ask which public measure to rank by.',
     hints: 'target = the screener entry ref. Comparisons, OR/NOT, rank: `compose`. filters: each {field: a key from `fields` (never invented), op, value, max, values}. '
       + 'Numbers: op gt|gte|lt|lte|eq|between, value, max (between only, else null), values null; % fields take 5 for 5%, $ fields take dollars (10M = 10000000). '
       + 'yes/no: op eq, value 1|0. (list) fields: op in|not_in, values = the member\'s own words (["software"]) — UCT matches real values; value/max null. '
@@ -1387,7 +1393,7 @@ export function registerScreenerCapabilities() {
       const day = args?.date != null && !b.error ? resolveAsOfDate(args.date).day : null
       if (day) return asOfRunCard(`${b.name ? `your screen “${b.name}” as ` : ''}${specWords(b.spec)}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''}`, day)
       const when = (b.spec?.post || []).length ? ' (latest completed session)' : ''
-      return b.error ? 'Run the screen' : `${b.name ? `Run your screen “${b.name}” as ` : 'Screen for '}${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply`
+      return b.error ? 'Run the screen' : `${b.name ? `Run your screen “${b.name}” as ` : 'Screen for '}${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply${b.spec.sort || b.spec.rank ? '' : `; ${DEFAULT_ORDER_WORDS}`}`
     },
     async produce(args, host) {
       if (args?.date != null) { const d = runDateProblem(args); if (d) throw new Error(d) }
@@ -1483,7 +1489,8 @@ export function registerScreenerCapabilities() {
       + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
       + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.'
       + ' TWO saved screens compared ("in both", "in X but not Y"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.'
-      + ' date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null.',
+      + ' date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null.'
+      + ' Its rows keep the screen\'s own order: never call them strongest or best; say that order. Ranked by a measure: screener.run with base.',
     args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] },
       // SC-7: compare with a second saved screen (screenCompare.js); null = run this one screen, exactly as before
       compare: { type: ['object', 'null'], properties: { screen: { type: 'string' }, keep: { type: 'string', enum: COMPARE_KEEPS } }, required: ['screen', 'keep'], additionalProperties: false },
@@ -1513,7 +1520,7 @@ export function registerScreenerCapabilities() {
       if (d?.day && named) return asOfCard(named.name, d.day)
       const s = named
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
-      return `Run your screen ${label} — fresh when you apply`
+      return `Run your screen ${label} — fresh when you apply${s ? `; ${orderWordsOf(savedSpecOf(s))}` : ''}`
     },
     async produce({ screen, compare, date }) {
       await loadMeta()

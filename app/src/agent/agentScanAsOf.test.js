@@ -328,7 +328,8 @@ describe('(d) date null — or absent, as in every plan before SC-8 and the fast
   it('a plan without `date` still validates, and the fast path claims "run my Momentum Scan screen" with no date', () => {
     expect(shapeError('screener.runSaved', { screen: '7', show: null, as: null })).toBeNull()
     expect(cap().fast({ raw: 'run my Momentum Scan screen' })).toEqual({ screen: '7', show: null, as: null })
-    expect(cap().describeProduce({ screen: '7' })).toBe('Run your screen “Momentum Scan” — fresh when you apply')
+    // B3 (2026-12-05): the card also says the order the screen's rows are in (its own sort here)
+    expect(cap().describeProduce({ screen: '7' })).toBe('Run your screen “Momentum Scan” — fresh when you apply; sorted by Price, highest first')
   })
   it('a plan with `compare` (SC-7) and no `date` validates too: the two optional args are independent', () => {
     expect(shapeError('screener.runSaved', { screen: '7', show: null, as: null, compare: { screen: 's1', keep: 'both' } })).toBeNull()
