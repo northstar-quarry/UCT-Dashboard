@@ -109,3 +109,8 @@ def test_the_answer_states_the_next_close_entry(world):
     norm, res = _exec(analog_plan())
     al = present.research(norm, res["nodes"], res["tables"])["alignment"]
     assert present.ALIGN_SESSION + present.ALIGN_AFTER_CLOSE.format(src="UCT breadth") in al
+
+
+def test_the_guide_tells_the_model_to_leave_the_analog_entry_out():
+    from api.services.uct_agent.study import guide
+    assert "Leave forward / event_study / similar entry out" in guide.JOIN_RULE
