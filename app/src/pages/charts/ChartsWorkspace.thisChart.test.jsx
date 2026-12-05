@@ -403,6 +403,20 @@ test('forgetChartTickers: exactly N:<id> and N:<id>~<tab> go; every other key is
   expect(hostSpy.widgetOps.groupSyms()).toBe(same)
 }, 45000)
 
+// AUDIT-1 (12-05): TWO charts added in one turn are forgotten by ONE call — every id, never only the first or the last
+test('forgetChartTickers with two ids: both charts\' N:<id> and N:<id>~<tab> go in one write; every other key byte-identical', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  const before = hostSpy.widgetOps.groupSyms()
+  const gone = ['N:w-chart-1', 'N:w-chart-1~t2', 'N:w-chart-12', 'N:w-chart-12~t2']
+  for (const k of gone) expect(Object.keys(before), `SCENE: ${k} is there to forget`).toContain(k)
+  const want = JSON.stringify(without(before, gone))
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-1', 'w-chart-12']) })
+  expect(JSON.stringify(hostSpy.widgetOps.groupSyms())).toBe(want)
+  await act(async () => { await new Promise(r => setTimeout(r, 800)) })
+  expect(prefStore.get().charts_workspace_groups).toBe(want)
+}, 45000)
+
 test('forgetChartTickers then the Agent\'s save: a failed ticker save is answered as NOT saved, never as saved', async () => {
   mountTickers()
   await within(front()).findByTestId('chart-c-left')

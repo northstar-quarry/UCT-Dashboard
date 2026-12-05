@@ -42,6 +42,32 @@ describe('Undo of a chart added into empty space puts the tickers back too (grou
   }
 })
 
+// AUDIT-1 (12-05, #3915): TWO charts added in ONE turn, one Undo — both new charts' `N:<id>` keys go (the forget takes every
+// id the Undo removes, never only the first or the last)
+const addTwoPlan = { ops: [
+  { action: 'widget.add', target: '$workspace', args: { type: 'chart', as: 'new1' } }, { action: 'chart.setSymbol', target: 'new1', args: { symbol: 'AMD' } },
+  { action: 'widget.add', target: '$workspace', args: { type: 'chart', as: 'new2' } }, { action: 'chart.setSymbol', target: 'new2', args: { symbol: 'TSLA' } },
+] }
+describe('Undo of TWO charts added in one turn puts both tickers back (groupSyms JSON-identical)', () => {
+  const step = { say: 'open AMD and TSLA on two new charts', model: addTwoPlan }
+  it('"open AMD and TSLA on two new charts", then undo', async () => {
+    const m = await replay({ board: 'HALF', steps: [] }, 'two adds · start')
+    const start = exactState(m.board)
+    document.body.innerHTML = ''
+    const m2 = await replay({ board: 'HALF', steps: [{ ...step, expect: { receipt: true, charts: { count: 3 } } }] }, 'two adds · added')
+    // NON-VACUITY: the turn wrote BOTH new charts' own tickers, under two different ids
+    const added = Object.keys(m2.board.state.groupSyms).filter(k => /^N:w-chart-\d+$/.test(k))
+    expect(added.length, tickersOf(m2.board)).toBe(2)
+    expect(added.map(k => m2.board.state.groupSyms[k]).sort()).toEqual(['AMD', 'TSLA'])
+    document.body.innerHTML = ''
+    const m3 = await replay({ board: 'HALF', steps: [{ ...step, expect: { receipt: true, charts: { count: 3 } } }, { say: 'undo', expect: { charts: { count: 1 } } }] }, 'two adds')
+    expect(chartsOf(m3.board).length).toBe(1)
+    for (const k of added) expect(Object.keys(m3.board.state.groupSyms), `${k} is gone`).not.toContain(k)
+    expect(JSON.parse(exactState(m3.board)).groupSyms).toEqual(JSON.parse(start).groupSyms)
+    expect(exactState(m3.board)).toBe(start)
+  }, 60000)
+})
+
 // The only Agent Undo that RESTORES a removed chart is the board writer's `restore` (widget.remove's Undo; a replaced grid's
 // Undo uses the same writer). Neither a removal nor its restore touches the tickers, so the removed chart's `N:<id>` is still
 // there when it comes back: exactness holds in that direction too.
