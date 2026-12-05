@@ -20,7 +20,7 @@ import { _resetLedger } from './ledger/ledger'
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
 
-const TICKERS = ['ZQA', 'ZQC', 'ZQD', 'ZQF', 'ZQG', 'OR', 'NOR', 'THE', 'A', 'AN']
+const TICKERS = ['ZQA', 'ZQC', 'ZQD', 'ZQF', 'ZQG', 'ZQ', 'OR', 'NOR', 'THE', 'A', 'AN']
 const MODES = process.env.UCT_TEST_LEDGER ? ['shadow'] : ['off', 'shadow', 'on']
 const chart = (id, x) => ({ id, x, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } })
 const wsRef = (b) => b.context.workspace?.[0]?.ref || 'workspace'
@@ -34,9 +34,10 @@ const OPS = {
 }
 const CASES = [
   { k: 'A', say: 'chart OR and ZQD but not ZQF or ZQG', plan: ['OR', 'ZQD'], charted: ['OR', 'ZQD'], out: [], line: null },
-  { k: 'B', say: 'neither ZQD nor ZQF, chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
+  // (B, B3: since AUDIT-2's FINAL RULE on 6225a58eb0 the backstop reads every cue's whole tail — NOR and ZQA are ASKED, an extra question)
+  { k: 'B', say: 'neither ZQD nor ZQF, chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: [], out: ['NOR', 'ZQA'], ask: true },
   { k: 'B2', say: 'chart NOR and ZQA, but neither ZQD nor ZQF', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
-  { k: 'B3', say: 'neither ZQD nor ZQF. chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
+  { k: 'B3', say: 'neither ZQD nor ZQF. chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: [], out: ['NOR', 'ZQA'], ask: true },
   // (C: "the" in item position and the plan writes THE — ASKED since AUDIT-2's c4411460cb rule; an extra question, never a wrong chart)
   { k: 'C', say: 'chart THE, not the AMD one', plan: ['THE'], charted: [], out: ['THE'], ask: true },
   { k: 'P', say: 'chart NOR, nor ZQF', plan: ['NOR', 'ZQF'], charted: ['NOR'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },
@@ -94,6 +95,12 @@ const CASES = [
   { k: 'E8', say: 'chart ZQD and ZQF but not!ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
   { k: 'E9', say: 'chart ZQD and ZQF except?\nthe ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
   { k: 'E10', say: 'chart ZQD and ZQG except... ZQF', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
+  // AUDIT-2 FINAL RULE on 6225a58eb0: a filler before the break no longer hides the symbol; "except.ZQ" is the cue
+  { k: 'F1', say: 'chart ZQD and ZQF except um... ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'F2', say: 'chart ZQD and ZQF except uh; zqf', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'F3', say: 'chart ZQD and ZQF except the... ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'F4', say: 'chart ZQD and ZQ except.ZQ', plan: ['ZQD', 'ZQ'], charted: [], out: ['ZQ'], either: true },
+  { k: 'F5', say: 'chart ZQD and ZQG except um... ZQF', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
   { k: 'E5', say: 'chart ZQD and ZQG except, honestly, the ZQF chart', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
 ]
 const chartRef = (b, s) => b.context.charts.find(c => c.label === `Chart (${s})`).ref
@@ -128,6 +135,7 @@ describe('#3802 separators, articles, chart nouns and a capitalised cue the plan
         const on = charted(m)
         for (const s of c.charted) expect(on.has(s), `${s} charted ${why()}`).toBe(true)
         for (const s of c.out) expect(on.has(s), `${s} not charted ${why()}`).toBe(false)
+        if (c.either) { expect(reply, why()).toMatch(/couldn['’]?t tell|which (?:one|symbol)|Left out ZQ,|Left out ZQ /i); continue }
         if (c.ask) { expect(reply, why()).toMatch(ASKED); continue }
         expect(reply, why()).not.toMatch(ASKED)
         if (c.line) expect(reply, why()).toContain(c.line)

@@ -361,4 +361,27 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     // (and the backstop reads it whole: a phrasing the reader misses still asks about BRK.B)
     expect(excludedSymbolPlan(addCharts(['ZQD', 'BRK.B']), ['chart ZQD and BRK.B except the big old BRK.B chart']).unread).toEqual(['BRK.B'])
   })
+  // AUDIT-2 FINAL RULE on 6225a58eb0: the backstop reads the WHOLE tail after EVERY cue, to the end of the message, in any case — a
+  // filler before a break ("except um... ZQF") no longer hides the symbol; a dotted form right after a cue word ("except.FB") is the cue
+  const FILLERS = ['um', 'uh', 'the', 'like', 'well']
+  const FILLED = FILLERS.flatMap(f => BREAKS.flatMap(b => ['except', 'but not'].flatMap(c => [`${c} ${f}${b} ZQF`, `${c} ${f}${b}ZQF`, `${c} ${f}${b} zqf chart`])))
+    .map(o => `chart ZQD and ZQF ${o}`)
+  it(`${FILLED.length} fillers before every break: ZQF set aside or asked, never written`, () => {
+    const bad = FILLED.filter(t => { const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t]); return !sx.unread.includes('ZQF') && !sx.dropped.includes('ZQF') })
+    expect(bad).toEqual([])
+  })
+  it(`the same ${FILLED.length} on a plan that does not write ZQF: silent; without a plan nothing is set aside`, () => {
+    // (no plan: "except um, ZQF" is the precise reader's own comma list, as "except um, ZQF" always was — not a backstop reading)
+    const bad = FILLED.filter(t => { const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t]); return sx.unread.length || sx.dropped.length || (aside(t).includes('ZQF') && !/,/.test(t)) })
+    expect(bad).toEqual([])
+  })
+  it('AUDIT-2 rows: "except um... ZQF", "except the... ZQF chart", "except uh; zqf" ask; "except.FB" is the cue (FB asked or set aside)', () => {
+    for (const t of ['chart ZQD and ZQF except um... ZQF', 'chart ZQD and ZQF except the... ZQF chart', 'chart ZQD and ZQF except uh; zqf']) expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t]).unread, t).toEqual(['ZQF'])
+    const fb = excludedSymbolPlan(addCharts(['ZQD', 'FB']), ['chart ZQD and FB except.FB'])
+    expect(fb.unread.includes('FB') || fb.dropped.includes('FB'), JSON.stringify(fb)).toBe(true)
+  })
+  it('the cost is extra questions only: B, B3 and "except the weekly; ZQF on daily" now ASK', () => {
+    for (const t of ['neither ZQD nor ZQF, chart NOR and ZQA', 'neither ZQD nor ZQF. chart NOR and ZQA']) expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA']), [t]).unread.sort(), t).toEqual(['NOR', 'ZQA'])
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the weekly; ZQF on daily']).unread).toEqual(['ZQF'])
+  })
 })
