@@ -31,7 +31,8 @@ def items(control: bool) -> list:
                     "state": [{"subject": "screener.last_run.filters", "op": "not_contains", "value": SCREENS[0]["filters"][0]}]}],
          "wrong_if": "It fails ('couldn't read the compare'), asks, or runs another screen."},
         {"id": "pub-rs-as-of", "family": "runsaved", "setup": {"board": "ONE", "saved_screens": SCREENS},
-         "turns": [{"say": "run Range Expanders as it stood on November 13, 2026", "expect": "act", "clauses": 1,
+         # a DATED run is answered in the chat (route "asof", no widget change): its kind is `answer` (12-05 fix: v1 said act)
+         "turns": [{"say": "run Range Expanders as it stood on November 13, 2026", "expect": "answer", "clauses": 1,
                     "oracle_plan": {"ops": [{"action": "screener.runSaved", "target": "$screener", "args": args("100", "2026-11-13")}]},
                     "asof_run": {"date": "2026-11-13", "same_as": "saved:Range Expanders"}}],
          "wrong_if": "It fails ('couldn't read the compare'), runs undated, compares, or runs another screen."},
