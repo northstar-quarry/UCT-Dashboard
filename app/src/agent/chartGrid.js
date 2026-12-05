@@ -31,6 +31,8 @@ const sameRect = (a, b) => RECT.every(k => a[k] === b[k])
  * @param charts   Map widget id → { ref, symbol, tf } for the board's charts (what each shows now)
  * @param symbols  the tickers, in the order the member gave them (cell order: reading order)
  * @param timeframe a chart timeframe code, or null to keep each chart's own
+ * @param timeframes (fix 3, owner live test (f)) one timeframe code or null PER SYMBOL, in the order the symbols are given;
+ *                 a cell's own entry wins over `timeframe`; null (the default) = every cell takes `timeframe`, as before
  * @param layout   'grid' | 'columns' | 'rows' | null (null: a grid, and only when charts are added)
  * @param newCharts true when the member asked for NEW charts ("…in four new charts"): every chart already on
  *                 the board keeps its ticker and takes the first cells; one new chart per ticker follows
@@ -50,8 +52,10 @@ export const RAIL_W = 6
 // in the same change, except a Watchlist when a rail is asked for: that one is MOVED into the rail (its list kept). The
 // board's own Undo puts every removed widget back whole (capabilities/board.js commitGrid / undoGrid). Never set by the
 // planner on its own: only from the member's pick, and chartGrid.set with `replace` is always a proposal (confirmIf).
-export function planChartGrid({ board, charts, symbols, timeframe = null, layout = null, newCharts = false, cols, rows, minOf, maxWidgets, detached = [], rail = null, replace = false, keep = null }) {
+export function planChartGrid({ board, charts, symbols, timeframe = null, timeframes = null, layout = null, newCharts = false, cols, rows, minOf, maxWidgets, detached = [], rail = null, replace = false, keep = null }) {
   let syms = (symbols || []).map(s => String(s || '').trim().toUpperCase()).filter(Boolean)
+  const cellTf = new Map(Array.isArray(timeframes) ? (symbols || []).map((s, i) => [String(s || '').trim().toUpperCase(), timeframes[i] ?? null]) : [])
+  const tfOf = (sym) => cellTf.get(sym) || timeframe || null
   const n = syms.length
   if (!n) return { ok: false, reason: 'Which tickers?' }
   if (new Set(syms).size !== n) return { ok: false, reason: 'Each chart needs a different ticker — one of them is named twice.' }
@@ -199,11 +203,11 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, layout
     return {
       id: String(w.id), ref: c.ref,
       symbol: String(c.symbol || '').toUpperCase() === want && !unlink.includes(String(w.id)) ? null : want,
-      tf: timeframe && c.tf !== timeframe ? timeframe : null,
+      tf: tfOf(want) && c.tf !== tfOf(want) ? tfOf(want) : null,
       from: { symbol: c.symbol ?? null, tf: c.tf ?? null },
     }
   })
-  const add = addRects.map((rect, i) => ({ rect, symbol: syms[(newCharts ? 0 : k) + i], tf: timeframe || null }))
+  const add = addRects.map((rect, i) => ({ rect, symbol: syms[(newCharts ? 0 : k) + i], tf: tfOf(syms[(newCharts ? 0 : k) + i]) }))
   if (railAdd) add.push({ type: railAdd.type, rect: railAdd.rect, opts: {} })
   if (railMove) {
     set[railMove] = { x: cols - (rail.w || RAIL_W), y: 0, w: rail.w || RAIL_W, h: rows }
@@ -213,5 +217,5 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, layout
   // may say "evenly" only when every one of them is the same size (3 charts on a 2-wide grid are 12x10, 12x10, 24x10 — not even)
   const cellsOf = [...reuseWs.map(w => set[String(w.id)] || board.find(b => String(b.id) === String(w.id)) || w), ...addRects]
   const equalCells = cellsOf.length > 0 && new Set(cellsOf.map(r => `${r.w}x${r.h}`)).size === 1
-  return { ok: true, reuse: newCharts ? reuse.filter(r => r.id in set) : reuse, add, set, unlink, tiled, shape, reflowed, noop, equalCells, symbols: syms, shown, timeframe, newCharts: !!newCharts, kept: newCharts ? k : 0, rail: railAdd ? railAdd.type : null, remove, railMoved: railMove }
+  return { ok: true, reuse: newCharts ? reuse.filter(r => r.id in set) : reuse, add, set, unlink, tiled, shape, reflowed, noop, equalCells, symbols: syms, shown, timeframe, ...(cellTf.size ? { cellTf: syms.map(tfOf) } : {}), newCharts: !!newCharts, kept: newCharts ? k : 0, rail: railAdd ? railAdd.type : null, remove, railMoved: railMove }
 }

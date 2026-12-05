@@ -1,0 +1,109 @@
+// ⭐ GRID CELL REFS (fix 3, second half; owner live test (f), 2026-12-05) — through the REAL panel (panelHarness: AgentPanel + useAgent
+// + registry, planner, policy, runtime, receipts, Undo) on the REAL board writer. Stand-in: the model, scripted in the two shapes a
+// model writes for "Open four charts in a 2x2 grid with SPY top left, QQQ top right, NVDA bottom left, TSLA bottom right. Make SPY
+// and QQQ daily and NVDA and TSLA hourly."
+//
+// Before: chartGrid.set had ONE timeframe for every cell and gave the charts it makes no refs, so the per-chart timeframes went
+// on the board ref ("chart.setTimeframe doesn't apply to that."). Now the grid takes a per-cell `timeframes`, and declares a ref
+// per cell (`as`): a chart.setTimeframe — or a chart.setSymbol of the cell's OWN ticker — on a cell ref is ABSORBED into the
+// grid's one write (one receipt, one Undo; nothing escapes the grid's Undo). Anything else on a cell ref is refused, as before.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { cleanup } from '@testing-library/react'
+import { registerBuiltins } from './builtins'
+import { setupPanel, ONE } from './testing/panelHarness'
+import { planOps, collectTargets } from './executor'
+
+vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+registerBuiltins()
+
+let p
+beforeEach(() => { p = setupPanel() })
+afterEach(() => { vi.restoreAllMocks(); cleanup() })
+
+const F_TEXT = 'Open four charts in a 2x2 grid with SPY top left, QQQ top right, NVDA bottom left, TSLA bottom right. Make SPY and QQQ daily and NVDA and TSLA hourly.'
+const SYMS = ['SPY', 'QQQ', 'NVDA', 'TSLA']
+const boardRef = (b) => b.context.board[0].ref
+const grid = (b, extra = {}) => ({ action: 'chartGrid.set', target: boardRef(b), args: { symbols: SYMS, timeframe: null, layout: 'grid', new_charts: null, watchlist: null, replace: null, ...extra } })
+// every chart on the board: symbol → timeframe
+const tfs = (m) => Object.fromEntries(m.h.charts.list().map(c => [c.symbol, c.tf]))
+const REFUSED = /doesn['’]t apply to that|I didn['’]t change anything/
+const WANT = { SPY: 'D', QQQ: 'D', NVDA: '60', TSLA: '60' }
+
+describe('(f) four charts in a 2x2 grid, two daily and two hourly — on a board that already shows NVDA (hourly)', () => {
+  const start = () => { const [w, g] = ONE('NVDA'); w[0].opts.tf = '60'; return [w, g] }
+
+  it('shape 1: one chartGrid.set with per-cell timeframes → every chart on its own timeframe', async () => {
+    const m = p.mount(...start())
+    p.st.envelopes.push(b => p.env('apply', [grid(b, { timeframes: ['D', 'D', '60', '60'] })]))
+    const out = await m.say(F_TEXT)
+    expect(out).not.toMatch(REFUSED)
+    expect(tfs(m), out).toEqual(WANT)
+  }, 60000)
+
+  it('shape 2: chartGrid.set declaring a ref per cell, then chart.setTimeframe on each cell ref → absorbed, ONE write', async () => {
+    const m = p.mount(...start())
+    p.st.envelopes.push(b => p.env('apply', [
+      grid(b, { as: ['g1', 'g2', 'g3', 'g4'] }),
+      { action: 'chart.setTimeframe', target: 'g1', args: { timeframe: 'D' } },
+      { action: 'chart.setTimeframe', target: 'g2', args: { timeframe: 'D' } },
+      { action: 'chart.setTimeframe', target: 'g3', args: { timeframe: '60' } },
+      { action: 'chart.setTimeframe', target: 'g4', args: { timeframe: '60' } },
+    ]))
+    const out = await m.say(F_TEXT)
+    expect(out).not.toMatch(REFUSED)
+    expect(tfs(m), out).toEqual(WANT)
+    // one Undo takes the whole grid back — the reused NVDA chart's timeframe included
+    const undone = await m.say('undo')
+    expect(m.h.charts.list().map(c => [c.symbol, c.tf]), undone).toEqual([['NVDA', '60']])
+  }, 60000)
+
+  it('a chart.setSymbol of the cell\'s OWN ticker on its ref is absorbed too (nothing changes for it)', async () => {
+    const m = p.mount(...start())
+    p.st.envelopes.push(b => p.env('apply', [
+      grid(b, { as: ['g1', 'g2', 'g3', 'g4'], timeframes: ['D', 'D', '60', '60'] }),
+      { action: 'chart.setSymbol', target: 'g4', args: { symbol: 'TSLA' } },
+    ]))
+    const out = await m.say(F_TEXT)
+    expect(out).not.toMatch(REFUSED)
+    expect(tfs(m), out).toEqual(WANT)
+  }, 60000)
+})
+
+describe('controls — nothing guessed, nothing beside the grid', () => {
+  const kinds = (ops) => [...new Set(ops.map(o => o.action === 'chartGrid.set' ? 'board' : 'chart'))]
+  const plan = (m, ops) => planOps(collectTargets(m.h, kinds(ops)), ops, {}, null)
+  const G = (extra = {}) => ({ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: 'grid', new_charts: null, watchlist: null, replace: null, ...extra } })
+
+  it('timeframes of a different length than symbols → refused', () => {
+    const m = p.mount(...ONE('NVDA'))
+    const r = plan(m, [G({ timeframes: ['D', '60'] })])
+    expect(r.ok).toBe(false)
+    expect(r.refusals[0].reason).toBe('Give one timeframe per chart, in the order of the tickers.')
+  })
+  it('a cell ref used BEFORE the grid op → refused', () => {
+    const m = p.mount(...ONE('NVDA'))
+    const r = plan(m, [{ action: 'chart.setTimeframe', target: 'g1', args: { timeframe: 'D' } }, G({ as: ['g1', 'g2', 'g3', 'g4'] })])
+    expect(r.ok).toBe(false)
+    expect(r.refusals.map(x => x.reason)).toContain('“g1” is used before it is created.')
+  })
+  it('a symbol change to ANOTHER ticker on a cell ref → refused (never folded)', () => {
+    const m = p.mount(...ONE('NVDA'))
+    const r = plan(m, [G({ as: ['g1', 'g2', 'g3', 'g4'] }), { action: 'chart.setSymbol', target: 'g1', args: { symbol: 'AMD' } }])
+    expect(r.ok).toBe(false)
+    expect(r.refusals[0]).toMatchObject({ index: 1, reason: 'That new widget cannot be configured in the same request yet.' })
+  })
+  it('anything else on a cell ref (a chart type) → refused', () => {
+    const m = p.mount(...ONE('NVDA'))
+    const r = plan(m, [G({ as: ['g1', 'g2', 'g3', 'g4'] }), { action: 'chart.setType', target: 'g2', args: { type: 'line' } }])
+    expect(r.ok).toBe(false)
+    expect(r.refusals[0]).toMatchObject({ index: 1, reason: 'That new widget cannot be configured in the same request yet.' })
+  })
+  it('the old single-timeframe form plans exactly as before (no timeframes, no as)', () => {
+    const m = p.mount(...ONE('NVDA'))
+    const r = plan(m, [G({ timeframe: 'W' })])
+    expect(r.ok).toBe(true)
+    expect(r.plans).toHaveLength(1)
+    const g = r.plans[0].after.grid
+    expect([...g.reuse.map(x => x.tf), ...g.add.map(x => x.tf)]).toEqual(['W', 'W', 'W', 'W'])
+  })
+})
