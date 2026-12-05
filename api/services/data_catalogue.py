@@ -244,6 +244,26 @@ def _bracket_labels() -> frozenset:
     return frozenset(out)
 
 
+
+@functools.lru_cache(maxsize=1)
+def _alternate_names() -> frozenset:
+    """⭐⭐ (2026-12-04, capability matrix A1351) every read's other names the catalogue writes: its name with a bracket
+    INSIDE it taken out ("Primary Credit (Discount) Rate" -> "primary credit rate") and each name it is "also called"
+    ("also called discount rate, primary credit rate, discount window: ..."), 2+ words each."""
+    out = set()
+    for r in reads().values():
+        w = str(r.get("words") or "")
+        m = re.match(r"\s*([^()]+?)\s+[(][^()]{1,24}[)]\s*([^(),;:]+?)\s*(?:,|[(]|$)", w)
+        if m and m.group(2):
+            out.add(re.sub(r"\s+", " ", f"{m.group(1)} {m.group(2)}").strip().lower())
+        a = re.search(r"also called\s+([^:;()]+)", w, re.I)
+        if a:
+            for alias in a.group(1).split(","):
+                alias = alias.strip().lower()
+                if " " in alias and len(alias) >= 6:
+                    out.add(alias)
+    return frozenset(out)
+
 _NAME_SEGMENT_BREAK = re.compile(r"\s*·\s*|:\s+|\s+-\s+")
 
 
@@ -287,6 +307,11 @@ def holds_name(phrase: Any, text: Any = None) -> bool:
     words = _plain(text)
     # ⭐⭐ (2026-12-04, capability matrix A2484) and a name WITH ITS BRACKETED LABEL, written whole: "plot High-Volume
     # Closes (52W Vol Hi)" was refused as an unknown indicator "Vol Hi", the label of UCT's own series UCTHVC
+    if p in _alternate_names():
+        return True
+    for alt in _alternate_names():
+        if len(alt) > len(p) and p in alt and re.search(r"(?<![a-z0-9])" + re.escape(alt) + r"(?![a-z0-9])", words):
+            return True
     for label in _bracket_labels():
         if p in label and re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", words):
             return True

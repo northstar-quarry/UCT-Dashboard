@@ -15544,6 +15544,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
             return handed_on(script(), strategy=True)
+        # ⭐⭐ (2026-12-04, capability matrix dev slice 2, B0030 / B0072) THE LANE THE MEMBER NAMES IS THE LANE THAT
+        # ANSWERS: "plot the 20 SMA as crosses as a JavaScript indicator" went to the Pine lane, which wrote Pine and
+        # told the member "this tool writes Pine only". Named JavaScript on a browser that runs it goes to the JavaScript
+        # lane first; its answer stands (a "formula only" answer hands on to the formula lane, as every lane's does).
+        if js_open and asks_for_javascript(words):
+            trace["named_js"] = True
+            written = js()
+            if not says_formula_only(written):
+                return written
+            trace["handed_to_formula"] = True
+            return formula_turn()
         named_built_in, beyond = customised_built_in_read(words, chart)
         if named_built_in is not None:
             # (review of #3886, B2) the model decides only what the door's readers did not settle: a part they SAW beyond
@@ -15902,6 +15913,21 @@ def _uct_series_pattern() -> "re.Pattern[str]":
         if len(n) >= 8 and " " in n:
             names.add(re.escape(n))
     return re.compile(r"(?<![\w])(?:" + "|".join(sorted(names, key=len, reverse=True)) + r")(?![\w])")
+
+
+_NAMES_JAVASCRIPT = re.compile(r"\bjava\s?script\b|\b(?:in|as|with|using)\s+(?:a\s+)?js\b|\bjs\s+(?:indicator|script|code|lane|version)\b",
+                               re.I)
+_DECLINES_JAVASCRIPT = re.compile(r"\b(?:not|no|without|instead\s+of|rather\s+than)\s+(?:(?:as|in|with)\s+)?(?:a\s+)?(?:java\s?script|js)\b|java\s?script-free\b", re.I)
+
+
+def asks_for_javascript(message: Any) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix B0030 / B0072) Does the member name the JavaScript lane ("as a JavaScript
+    indicator", "write it in JS", "a js script")? Never a bare "JS" (a word or a symbol). Never raises (False)."""
+    try:
+        return (isinstance(message, str) and _NAMES_JAVASCRIPT.search(message) is not None
+                and _DECLINES_JAVASCRIPT.search(message) is None)
+    except Exception:                              # noqa: BLE001 -- the ordinary routing decides
+        return False
 
 
 def names_a_uct_series(message: Any) -> bool:

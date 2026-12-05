@@ -78,7 +78,7 @@
    "id": "PD2",
    "mutant": "the daily-read supply does not see a script's reads (no daily bars asked for or handed)",
    "file": "app/src/components/chart/engine/dailyReadSupply.js",
-   "from": "  if (c.kind === 'script') return scriptReadTrees(def)",
+   "from": "  if (c.kind === 'script') return [...scriptReadTrees(def), ...scriptDataReadsOf(def).map(dailyDataTree)]",
    "to": "  if (c.kind === 'script') return []",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
    "expectRed": "the daily bars a script needs are asked for"
@@ -87,8 +87,8 @@
    "id": "PD3",
    "mutant": "a daily read with no daily bars runs on blanks instead of being refused",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "  if (daily && !(ctx && ctx.dailyFrame)) {",
-   "to": "  if (false) {",
+   "from": "  if (daily && !(ctx && ctx.dailyFrame)) {\n    return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: \"This indicator reads the timeframe 'D' (the last \"",
+   "to": "  if (false) {\n    return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: \"This indicator reads the timeframe 'D' (the last \"",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
    "expectRed": "no daily bars handed"
   },

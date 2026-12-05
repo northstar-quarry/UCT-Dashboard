@@ -100,3 +100,15 @@ def test_CONTROL_a_bracketed_label_not_written_whole_is_not_held():
     assert "Vol Hi" in " ".join(p or "" for p in _not_understood("plot the 52W Vol Hi Oscillator"))
     # a sentence in brackets is never a label ("(UCT's own breadth calculation, ...)")
     assert all("'" not in label.rsplit(" (", 1)[-1] and "," not in label.rsplit(" (", 1)[-1] for label in cat._bracket_labels())
+
+
+def test_THE_CASE_A1351_a_name_the_catalogue_also_calls_a_read_is_data():
+    """(2026-12-04, capability matrix dev slice 2, A1351) "colour the background teal when Primary Credit Rate is above
+    its 30-bar average" was refused before any model call as an unknown indicator: ECON:USDISCRATE is "Primary Credit
+    (Discount) Rate", "also called discount rate, primary credit rate, discount window"."""
+    assert "primary credit rate" in cat._alternate_names()
+    assert _not_understood("colour the background teal when Primary Credit Rate is above its 30-bar average") == []
+
+
+def test_CONTROL_an_alternate_name_holds_only_whole():
+    assert not cat.holds_name("Credit Rate", "show the Credit Rate Spread Oscillator")

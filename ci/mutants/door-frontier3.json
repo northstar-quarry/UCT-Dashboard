@@ -406,33 +406,6 @@
       "to": "    if False:\n",
       "rail": "python -m pytest tests/test_door_unserved_named_said.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_fact_reaches_the_formula_turn"
-    },
-    {
-      "id": "F3-R23",
-      "mutant": "the 40-year cap returns in fred_series.daily_bars (ECON:USPRIME ended 1995)",
-      "file": "api/services/fred_series.py",
-      "from": "    while d <= through:\n        if df.is_session(d):\n",
-      "to": "    while d <= through and (d - date.fromisoformat(obs[0][0])).days < 40 * 366:\n        if df.is_session(d):\n",
-      "rail": "python -m pytest tests/test_daily_bars_long_history.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_CASE_a_series_from_1955_reaches_this_week"
-    },
-    {
-      "id": "F3-R24",
-      "mutant": "the 40-year cap returns in member_series.daily_bars",
-      "file": "api/services/member_series.py",
-      "from": "    while d <= through:\n        if data_freshness.is_session(d):\n",
-      "to": "    while d <= through and (d - start).days < 40 * 366:\n        if data_freshness.is_session(d):\n",
-      "rail": "python -m pytest tests/test_daily_bars_long_history.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_CASE_a_member_series_from_1955_reaches_this_week"
-    },
-    {
-      "id": "F3-R25",
-      "mutant": "a catalogue name with its bracketed label written whole is no longer held (A2484 'Vol Hi')",
-      "file": "api/services/data_catalogue.py",
-      "from": "    for label in _bracket_labels():\n",
-      "to": "    for label in ():\n",
-      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_CASE_A2484_a_name_with_its_bracketed_label_written_whole_is_data"
     }
   ]
 }

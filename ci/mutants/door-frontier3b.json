@@ -1,0 +1,52 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Frontier run 3 (2026-12-04): the assistant's Pine script is read as a program before it is offered (F025) and its JavaScript program is run (F025, F118 scale hint); a question about a script changes nothing (F077); an empty reply is asked for and a door-written reply says what the program draws and what it estimates (F040); three build rules (pane, Klinger, direction); the forced-tool guard rail follows the retry wrapper. Every rule, broken once, must turn its rail red. Local-rig round (same day): a cut answer is repaired as a cut (F022, F025), the rig rules reach their lanes (F052/F074/F049/F020, F116 formula only), a spread is never read as order flow (F044). A Pine decline of anything but a strategy hands the turn to the JavaScript lane (matrix A0272 / A0600). A name the data catalogue holds is data, never an unknown indicator (matrix A0820).",
+  "description": "Frontier run 3, part b (2026-12-04): the econ long-history cap, the bracketed catalogue label, named JavaScript and also-called catalogue names. Split from door-frontier3.json so each dispatch fits the mutant job's 30 minutes (about 37 s a mutant).",
+  "mutants": [
+    {
+      "id": "F3-R23",
+      "mutant": "the 40-year cap returns in fred_series.daily_bars (ECON:USPRIME ended 1995)",
+      "file": "api/services/fred_series.py",
+      "from": "    while d <= through:\n        if df.is_session(d):\n",
+      "to": "    while d <= through and (d - date.fromisoformat(obs[0][0])).days < 40 * 366:\n        if df.is_session(d):\n",
+      "rail": "python -m pytest tests/test_daily_bars_long_history.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_series_from_1955_reaches_this_week"
+    },
+    {
+      "id": "F3-R24",
+      "mutant": "the 40-year cap returns in member_series.daily_bars",
+      "file": "api/services/member_series.py",
+      "from": "    while d <= through:\n        if data_freshness.is_session(d):\n",
+      "to": "    while d <= through and (d - start).days < 40 * 366:\n        if data_freshness.is_session(d):\n",
+      "rail": "python -m pytest tests/test_daily_bars_long_history.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_member_series_from_1955_reaches_this_week"
+    },
+    {
+      "id": "F3-R25",
+      "mutant": "a catalogue name with its bracketed label written whole is no longer held (A2484 'Vol Hi')",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for label in _bracket_labels():\n",
+      "to": "    for label in ():\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_A2484_a_name_with_its_bracketed_label_written_whole_is_data"
+    },
+    {
+      "id": "F3-R26",
+      "mutant": "named JavaScript no longer goes to the JavaScript lane first (B0030 / B0072 answered in Pine)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if js_open and asks_for_javascript(words):\n",
+      "to": "        if False and asks_for_javascript(words):\n",
+      "rail": "python -m pytest tests/test_door_named_javascript_lane.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_named_javascript_is_answered_by_the_javascript_lane"
+    },
+    {
+      "id": "F3-R27",
+      "mutant": "a catalogue read's also-called names are no longer held (A1351 'Primary Credit Rate')",
+      "file": "api/services/data_catalogue.py",
+      "from": "    if p in _alternate_names():\n        return True\n    for alt in _alternate_names():\n",
+      "to": "    for alt in ():\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_A1351_a_name_the_catalogue_also_calls_a_read_is_data"
+    }
+  ]
+}
