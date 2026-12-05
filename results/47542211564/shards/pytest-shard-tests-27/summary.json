@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 5635,
+  "passed": 5619,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 916.19,
+  "failed_files": [
+    "tests/test_web_roles.py",
+    "tests/test_wisdom_ingest_persisted_run.py",
+    "tests/test_worker_bars_history_auth.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 5619 passed, 13 skipped, 291 warnings in 916.19s (0:15:16)",
+  "ok": true
+}
