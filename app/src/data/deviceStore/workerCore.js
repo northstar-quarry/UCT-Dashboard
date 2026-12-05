@@ -14,6 +14,8 @@
 //                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
+//   `ext: false` on a read / readMany / why / ingest: this page's browser switched the EXT packs off (client.js
+//                                         EXT_PACKS_KEY): the read looks only in the main pack, the ingest asks for none
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
 //                                         starts the minute-frame feed once (after the seed's ingest when
 //                                         one is running), and every call reports the app's visibility
@@ -29,7 +31,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf, PACK_TFS, FIRST_SEED_TFS } from './tfs'
+import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 
 /**
@@ -65,6 +67,12 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * timeframes' first packs, D, and every delta or new build of a timeframe already held, on screen or not. The packs
  * are immutable build URLs the edge serves from R2 or its own copy (edge/bars-edge-router/seed.js): no download here
  * reaches the web pod. A page turns it off by sending no `inView` (client.js FIRST_SEED_NOW_KEY).
+ * ⭐ ...AND ITS EXT PACK WITH IT (2026-12-04, tfs.EXT_TFS). The main pack of a timeframe holds the cap universe; the other
+ * ~9,800 symbols of the build are its ext pack, and a new member typing one of those would still wait the jitter for it.
+ * So a timeframe named as on screen whose EXT pack this browser holds no generation of gets it at once too: after the
+ * main packs of the first seed (engine.ingestAll: every main file before any ext pack), only beside a main pack of the
+ * manifest's build (a held main pack of an older build waits its jitter as ruled, and the ext pack with it), never D's.
+ * The same edge-only files, the same one-at-a-time ingest.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 
@@ -152,11 +160,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   function _withBuild(cols, tf) {
     if (!cols) return null
-    cols.build = engine.buildOf(tf)
+    cols.build = engine.buildOf(tf, cols.ext === true)
     return cols
   }
 
-  async function _kickIngest(manifestUrl, recheck = false, inView = null) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
@@ -166,6 +174,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
     firstWant = new Set(named)
+    const useExt = ext !== false   // this ingest may ask for EXT packs (the asking page's switch)
     ingesting = (async () => {
       const r = await fetchFn(manifestUrl, { credentials: 'same-origin', cache: 'no-cache' })
       if (!r.ok) return [{ status: 'error', error: `manifest ${r.status}` }]
@@ -177,16 +186,24 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const tried = new Set()
       const seedFirst = async () => {
         for (;;) {
-          const only = engine ? FIRST_SEED_TFS.filter((tf) => firstWant.has(tf) && !tried.has(tf) && manifest.tfs[tf] && !engine.info().tfs[tf]) : []
+          const held = engine ? engine.info() : null
+          const only = []
+          for (const tf of held ? FIRST_SEED_TFS : []) {
+            if (!firstWant.has(tf) || !manifest.tfs[tf]) continue
+            if (!tried.has(tf) && !held.tfs[tf]) only.push(tf)
+            // ...and its ext pack, of which no generation is held (the engine downloads it only beside this build's main)
+            const x = extSlot(tf)
+            if (useExt && EXT_TFS.includes(tf) && manifest.ext?.[tf] && !tried.has(x) && !held.ext?.[tf]) only.push(x)
+          }
           if (!only.length) return
-          for (const tf of only) tried.add(tf)
-          first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only }))
+          for (const slot of only) tried.add(slot)
+          first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt }))
           if (feed && !feed.running() && _seedServes()) feed.start()
         }
       }
       await seedFirst()
       // a download is due (some timeframe's build is not held): its start is jittered (DOWNLOAD_JITTER_MS)
-      if (jitterMs > 0 && engine?.due(manifest).length) {
+      if (jitterMs > 0 && engine?.due(manifest, { ext: useExt }).length) {
         let r = 0
         try { r = Number(random()) } catch { r = 0 }
         const ms = Math.floor(Math.min(1, Math.max(0, Number.isFinite(r) ? r : 0)) * jitterMs)
@@ -206,8 +223,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       }
       if (!engine) return [{ status: 'error', error: 'closed' }]
       const done = first.filter((r) => r.status === 'ingested')
-      const rest = await engine.ingestAll(manifest, { base: manifestUrl })
-      return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf))]
+      const rest = await engine.ingestAll(manifest, { base: manifestUrl, ext: useExt })
+      return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf && (d.ext === true) === (r.ext === true)))]
     })().catch((e) => [{ status: 'error', error: String(e?.message || e) }])
       .then((out) => {
         lastIngest = out
@@ -238,18 +255,26 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
       // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
       const packOnly = PACK_TFS.includes(String(req.tf))
-      const rd = (s) => { const c = engine.read(s, req.tf); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+      // ⭐ THE EXT PACK (tfs.EXT_TFS): only a symbol the main pack does not hold waits for the ext pack's open, so a main
+      // pack's read is answered exactly when it was before the ext pack existed
+      const ext = req.ext !== false
+      const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
+      if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
+        try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
+        if (!engine) return null
+      }
+      const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
       return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
     }
     await ready
     if (!engine || !req) return null
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs } }
-      case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true, req.inView)
+      case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
       case 'live': return _live(req.visible)
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
-      case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf)
+      case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf, { ext: req.ext !== false })
       default: return null
     }
   }
@@ -284,7 +309,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}) })
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

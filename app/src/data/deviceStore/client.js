@@ -95,6 +95,12 @@
 // tfs.FIRST_SEED_TFS asks, no timer. `localStorage['uct.deviceStore.firstSeedNow'] = '0'` turns all of it off in this
 // browser (no `inView` is sent: the leader then waits as before); the page reads it, a worker has no localStorage.
 //
+// ⭐ THE EXT PACKS' OFF SWITCH, FOR A MEASUREMENT (2026-12-04, tfs.EXT_TFS). The leader also downloads each stored
+// timeframe's EXT pack (the build's symbols the main pack does not hold) and answers such a symbol from it.
+// `localStorage['uct.deviceStore.ext'] = '0'` turns that off for this browser's pages: read ONCE per page load (a worker
+// has no localStorage), then every read, diagnostic and ingest ask says `ext: false`, so the leader looks only in the
+// main packs and asks for no ext pack (the files already held stay). Anything else, or no key: on.
+//
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
@@ -112,6 +118,8 @@ export const DEVICE_SEED_MANIFEST = '/api/seed/v1/latest.json'
 export const DEVICE_SEED_MANIFEST_KEY = 'uct.deviceStore.manifest'
 /** '0' here: this browser's page names no timeframe on screen, so no first seed skips the jitter (see the header). */
 export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
+/** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
+export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 export const SYNC_CACHE_MAX = 96
 /** ⭐ ...AND A BYTE BOUND (2026-11-28, the full-depth daily pack). A full-depth D copy is up to ~12,600 rows (six Float64
  *  columns: ~0.6 MB), so 96 of them could hold ~58 MB of one page's heap. The least recently read go first once the
@@ -151,6 +159,8 @@ function _onVisibilityChange(cb) {
 
 const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_KEY) !== '0' } catch { return true } }
 
+const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
+
 function _manifestUrl() {
   let u = DEVICE_SEED_MANIFEST
   try { u = localStorage.getItem(DEVICE_SEED_MANIFEST_KEY) || u } catch { /* default */ }
@@ -183,6 +193,7 @@ export function createDeviceClient({
   keyNow = deviceStoreKeyNow,
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
+  extPacks = _extPacks,
 } = {}) {
   let worker = null
   let dead = false
@@ -194,6 +205,10 @@ export function createDeviceClient({
   let beat = null                // the visible beat's interval
   let visibleQueued = false      // a visible report waits for idle (back from hidden)
   const inView = new Set()       // the timeframes of this page's urgent reads: its charts on screen (the first seed)
+  let extOff = false
+  try { extOff = extPacks() === false } catch { extOff = false }
+  /** `ext: false` on a message when this browser switched the ext packs off (read once, above); else nothing. */
+  const NO_EXT = extOff ? Object.freeze({ ext: false }) : Object.freeze({})
   let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
@@ -349,7 +364,7 @@ export function createDeviceClient({
     const raw = new Promise((resolve) => { settle = resolve })
     const send = (background) => {
       if (background) backgroundOut++
-      _call({ op: 'read', sym, tf }, readTimeoutMs).then((res) => {
+      _call({ op: 'read', sym, tf, ...NO_EXT }, readTimeoutMs).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -381,7 +396,7 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}) })
+    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT })
   }
 
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
@@ -389,7 +404,7 @@ export function createDeviceClient({
   function _noteInView(tf) {
     if (inView.has(tf) || !FIRST_SEED_TFS.includes(tf)) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf] })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -501,7 +516,7 @@ export function createDeviceClient({
       if (!SERVED.has(tf)) return 0
       const want = [...new Set((syms || []).filter(Boolean).map((s) => String(s).toUpperCase()))].filter((s) => !api.peekBars(s, tf))
       if (!want.length) return 0
-      const res = await _call({ op: 'readMany', syms: want, tf })
+      const res = await _call({ op: 'readMany', syms: want, tf, ...NO_EXT })
       let n = 0
       if (Array.isArray(res)) res.forEach((cols, i) => { if (cols && cols.t?.length) { _put(keyOf(want[i], tf), Object.freeze(cols)); n++ } })
       return n
@@ -513,8 +528,14 @@ export function createDeviceClient({
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
     readTimeouts() { return readTimeouts },
+    /** Diagnostics: which file the copy this page holds of (sym, tf) came from, 'main' | 'ext' (the leader marks a copy
+     *  from an EXT pack), or null when the page holds none now. No worker question, and the cache is not touched. */
+    packOf(sym, tf) {
+      const c = sym ? cache.get(keyOf(sym, String(tf))) : null
+      return c ? (c.cols.ext === true ? 'ext' : 'main') : null
+    },
     /** Diagnostics: the worker's rule behind what getBars answers (engine.why), or null with no engine yet. */
-    why(sym, tf) { return sym ? _call({ op: 'why', sym: String(sym).toUpperCase(), tf: String(tf) }) : Promise.resolve(null) },
+    why(sym, tf) { return sym ? _call({ op: 'why', sym: String(sym).toUpperCase(), tf: String(tf), ...NO_EXT }) : Promise.resolve(null) },
     status: () => ({ ...(status || {}), storage: { ...persist } }),
     cacheSize: () => cache.size,
     /** Diagnostics: the bytes of columns the synchronous cache holds (SYNC_CACHE_MAX_BYTES). */

@@ -8,6 +8,10 @@
 //     reason   the device rule's verdict (barStore/prefetch.deviceVerdict): 'paints', or the rule that refused
 //     why      when the device copy was not the paint, the WORKER's rule (engine.why, asynchronously):
 //              'ok' | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
+//              | no-ext-file; a symbol the EXT pack holds reads the same rule behind 'ext:' ('ext:seed-only:minute')
+//     pack     which file holds the symbol (packOfWhy, from the worker's rule; asked for a device paint too):
+//              'main' | 'ext' | 'missing' (a main pack is held, the symbol is in neither) | 'no-ext-file' (not in the
+//              main pack, and no ext pack of the timeframe is held) | null (no file, no engine, or not known)
 //     pre      the device rule's verdict the LAST time the switch asked it while no server answer held the key
 //              (null: it never waited, or the answer was already there). `reason` is taken at the commit, after
 //              the answer of a switch that waited, where it can only read 'held:rest'; `pre` is why it waited.
@@ -34,6 +38,14 @@ export function deviceDiagOn() {
     if (v !== null) return v === '1'
     return localStorage.getItem(SWITCH_KEY) === '1'
   } catch { return false }
+}
+/** Which file holds a symbol, from the worker's rule (engine.why): see `pack` above. */
+export function packOfWhy(why) {
+  if (typeof why !== 'string' || !why) return null
+  if (why.startsWith('ext:')) return 'ext'
+  if (why === 'missing' || why === 'no-ext-file') return why
+  if (why === 'ok' || why === 'seed-short' || why === 'split' || why === 'bad' || why.startsWith('seed-only:')) return 'main'
+  return null
 }
 const _log = []
 

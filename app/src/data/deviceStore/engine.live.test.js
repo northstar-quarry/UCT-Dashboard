@@ -161,7 +161,8 @@ describe('engine read with today', () => {
     const { eng, overlay } = await engineWithToday()
     expect(eng.why(SYM, '5')).toBe('ok')
     expect(eng.why(SYM, 'W')).toBe(eng.why(SYM, 'D'))                    // a derived tf answers as its source
-    expect(eng.why('NOPE', '5')).toBe('missing')
+    expect(eng.why('NOPE', '5')).toBe('no-ext-file')                   // in the main pack: no; and no ext pack of 5 is held
+    expect(eng.why('NOPE', '5', { ext: false })).toBe('missing')       // the ext packs switched off: as before they existed
     expect(eng.read('NOPE', '5')).toBeNull()
     expect(eng.why(SYM, '60')).toBe('no-file')                           // that timeframe is not held
     const t = Math.floor(Date.UTC(2026, 10, 18, 15, 0) / 60000)
