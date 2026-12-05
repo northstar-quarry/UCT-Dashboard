@@ -55,7 +55,11 @@ MIN_ROWS = 50
 FMP_TIMEOUT_S = 20
 
 #: Pairs whose coin is known without matching names (the live feed's own table).
-_FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana"}
+#: (2026-12-05) USDC and LEO join it: the same coins under other names (FMP "USD Coin" / CoinGecko
+#: "USDC", FMP "UNUS SED LEO" / CoinGecko "LEO Token"), checked against both vendors' lists. Kept equal
+#: to the other module's table (test_crypto_matching).
+_FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
+          "USDCUSD": "usd-coin", "LEOUSD": "leo-token"}
 
 _now = time.time
 _lock = threading.Lock()
