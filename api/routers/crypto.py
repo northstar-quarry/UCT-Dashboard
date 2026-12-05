@@ -108,6 +108,16 @@ def pairs(access: dict = Depends(require_bars_access), symbol: str = Query(defau
                                            "source": crypto_bars.SOURCE}))
 
 
+@router.get("/markets")
+def markets(access: dict = Depends(require_bars_access)):
+    """The Terminal's crypto market board (`crypto_board.board`): the biggest coins by market
+    value, each with its pair, price and move since 00:00 UTC. Never waits on a vendor."""
+    if not crypto_bars.allowed(access):
+        raise HTTPException(status_code=404, detail="Not found")
+    from api.services import crypto_board
+    return _no_store(JSONResponse(content=crypto_board.board()))
+
+
 @router.get("/quote/{symbol}")
 def quote(symbol: str, access: dict = Depends(require_bars_access)):
     if not crypto_bars.allowed(access) or not crypto_bars.is_pair(symbol):

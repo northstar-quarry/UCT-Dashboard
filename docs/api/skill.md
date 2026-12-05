@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (821)
+## Member session reads (828)
 
 ### Limits
 
@@ -195,17 +195,22 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/barspack/{date}/{idx}` | member | market-data | {date}, {idx} |
 | GET | `/api/breadth` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor` | paid | market-analytics | days=90, end, anchor=le, universe=uct |
-| GET | `/api/breadth-monitor/analogues` | paid | market-analytics | top_n=5 |
+| GET | `/api/breadth-monitor/analogues` | paid | market-analytics | top_n=5, date |
+| GET | `/api/breadth-monitor/brief` | paid | market-analytics | date, cp |
+| GET | `/api/breadth-monitor/custom` | paid | market-analytics |  |
+| GET | `/api/breadth-monitor/custom/{mid}/path` | paid | market-analytics | {mid}, limit=400 |
 | GET | `/api/breadth-monitor/dates` | paid | market-analytics | universe=uct |
+| GET | `/api/breadth-monitor/event-studies` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor/latest` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor/library-health` | member | market-analytics |  |
 | GET | `/api/breadth-monitor/live` | paid | market-analytics | force=False |
 | GET | `/api/breadth-monitor/live/dividends` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor/live/drill/{metric_key}` | paid | market-analytics | {metric_key} |
+| GET | `/api/breadth-monitor/live/tip` | paid | market-analytics |  |
 | GET | `/api/breadth-monitor/reading` | paid | market-analytics | universe=uct, metric (required), date (required), value, per |
 | GET | `/api/breadth-monitor/score-components/{date}` | paid | market-analytics | {date}, days=90 |
 | GET | `/api/breadth-monitor/series` | paid | market-analytics | keys, from, to |
-| GET | `/api/breadth-monitor/session-path/{session_date}` | paid | market-analytics | {session_date} |
+| GET | `/api/breadth-monitor/session-path/{session_date}` | paid | market-analytics | {session_date}, limit=60, universe=uct |
 | GET | `/api/breadth-monitor/{date_str}/drill/{metric_key}` | paid | market-analytics | {date_str}, {metric_key} |
 | GET | `/api/breadth-monitor/{date_str}/drill/{metric_key}/context` | paid | market-analytics | {date_str}, {metric_key} |
 | GET | `/api/breadth-symbols` | member | market-analytics |  |
@@ -283,7 +288,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/cot/{symbol}` | paid | market-analytics | {symbol}, weeks=52 |
 | GET | `/api/cot/{symbol}/breakdown` | paid | market-analytics | {symbol}, weeks=52 |
 | GET | `/api/cot/{symbol}/narratives` | paid | market-analytics | {symbol}, limit=60 |
-| GET | `/api/crypto/pairs` | member | market-data |  |
+| GET | `/api/crypto/markets` | member | market-data |  |
+| GET | `/api/crypto/pairs` | member | market-data | symbol |
 | GET | `/api/crypto/quote/{symbol}` | member | market-data | {symbol} |
 | GET | `/api/darkpool/aggregated` | member | options-flow | days=1, all_data=False |
 | GET | `/api/darkpool/data` | member | options-flow | days=1, all_data=False |
@@ -901,6 +907,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/user-definitions/columns/catalog` | paid | screener |  |
 | GET | `/api/user-definitions/library` | paid | screener | limit=24, after |
 | GET | `/api/user-definitions/runtime-kill` | paid | screener |  |
+| GET | `/api/user-definitions/script-lane` | paid | screener |  |
 | GET | `/api/user-definitions/{def_id}` | paid | screener | {def_id}, version, graph=False, source=False |
 | GET | `/api/user-definitions/{def_id}/comments` | paid | screener | {def_id}, bar |
 | GET | `/api/user-definitions/{def_id}/find-more` | paid | screener | {def_id} |
