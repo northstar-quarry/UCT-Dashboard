@@ -1222,8 +1222,7 @@ function symParts(o, own, chained) {
     if (!byChart || own?.has(S)) res.items.push(S)
   }
   const next = byChart && SYM_CHAIN.exec(rest + byChart.rest)
-  // (a link to something that is NOT a chart named by symbol — "the ZQF chart and zqd" — puts its first words near: asked, never guessed)
-  if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask, ...(n.items.length ? [] : [...next[1].matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3).map(w => symToken(w[0], own)).filter(Boolean))) }
+  if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask) }
   return res
 }
 // A cue right after a QUANTIFIED chart set ("…with the 9 ema on every chart except the AMD one") excludes a CHART from that set when
@@ -1237,9 +1236,9 @@ function symRead({ before, tail }, own) {
   const asked = new Set([...before.slice(0, q.index).matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].map(w => symToken(w[0].replace(/\.$/, ''), own)).filter(Boolean))
   return { items: items.filter(S => !asked.has(S)), charts: items.filter(S => asked.has(S)) }
 }
-// (the gate's BACKSTOP reads a cue's WHOLE tail itself, to the end of the message — symbolExclusion.js; `aside`: this reader set a
-//  symbol aside for that cue; `charts`: a chart it left out of a quantified set; `object`: the cue's own sentence)
-export const exclusionTails = (words, plan) => { const own = ownOf(plan); return symCues(words, own).map(c => { const r = symRead(c, own); return { tail: c.tail, object: symCut(c.tail), aside: r.items, charts: r.charts } }) }
+// (the gate's BACKSTOP reads a cue's WHOLE tail itself, to the end of the message — symbolExclusion.js; `charts`: the charts this
+//  reader left out of a quantified set; `object`: the cue's own sentence. What is set aside comes from symbolsSetAside alone.)
+export const exclusionTails = (words, plan) => { const own = ownOf(plan); return symCues(words, own).map(c => ({ tail: c.tail, object: symCut(c.tail), charts: symRead(c, own).charts })) }
 export const symbolToken = (raw, plan) => symToken(raw, ownOf(plan))
 /** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
 export function symbolsSetAside(words, plan) {
