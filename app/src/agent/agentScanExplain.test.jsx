@@ -251,16 +251,35 @@ describe('screener.explain: the member\'s answer (pure, from the computed facts 
     expect(a.text).not.toContain('987654')
   })
 
-  it('in the results: passes every condition, and a top-N cut it could not check is said', () => {
+  // AUDIT K1 (A): an unchecked top-N rank cut (top_n_checked: false) leaves membership unknown — never "is in the results"
+  it('in with an unchecked top-N cut: passes every checked condition, whether it made the cut isn\'t known; the note is kept', () => {
     const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS], top_n: 25 }), { name: '“ZQ Momentum”' })
-    expect(a.text).toMatch(/^ZQAB is in the results of “ZQ Momentum”: it passes all 1 condition\./)
+    expect(a.text).not.toContain('is in the results')
+    expect(a.text).toMatch(/^ZQAB passes every condition of “ZQ Momentum” that UCT could check \(1 condition\), but whether it made the screen's top 25 by rank wasn't checked, so it isn't known whether the screen's results include ZQAB\./)
     expect(a.text).toContain('the screen also keeps only its top 25 by rank; where ZQAB places in that rank was not checked')
+  })
+
+  it('K1 (A): a top-N cut the server DID check (top_n_checked: true) keeps the plain "in the results" headline', () => {
+    const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS], top_n: 25, top_n_checked: true }), { name: '“ZQ Momentum”' })
+    expect(a.text.split('\n')[0]).toBe('ZQAB is in the results of “ZQ Momentum”: it passes all 1 condition.')
+    expect(a.text).not.toContain("isn't known")
+  })
+
+  // AUDIT K1 (B): 'out' with nothing failed rests only on conditions UCT couldn't confirm — never "misses 0" or "passes every"
+  it.each([[null], [25]])('K1 (B): out with no failed condition (top_n %s): says which conditions UCT couldn\'t confirm it against', (topN) => {
+    const unknown = cond({ key: 'days_to_earnings', label: 'Days to Earnings', unit: null, op: 'gt', text: 'Days to Earnings is above 5', min: 5, value: null, missing: true, result: 'unknown', margin: null })
+    const a = explainAnswer(envOf({ verdict: 'out', passed: 1, failed: 0, unknown: 1, conditions: [CAP_PASS, unknown], top_n: topN }), { name: NAME })
+    expect(a.text).not.toMatch(/misses 0/)
+    expect(a.text).not.toMatch(/passes every condition/i)
+    expect(a.text.split('\n')[0]).toBe('ZQAB is not in the results of your last screen: UCT couldn\'t confirm it against Days to Earnings is above 5.')
   })
 
   it('K1: "in" with an unchecked latest-session measure: passes what could be checked, membership unknown — never "is in the results"', () => {
     const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS], top_n: 25 }), { name: '“ZQ Momentum”', unchecked: [SESS] })
     expect(a.text).not.toContain('is in the results')
-    expect(a.text).toMatch(/^ZQAB passes every condition of “ZQ Momentum” that UCT could check \(1 condition\), but 1 latest-session condition was not checked, so it isn't known whether the screen's results include ZQAB\./)
+    // both unknowns (the latest-session measure AND the top-N cut): ONE combined headline
+    expect(a.text).toMatch(/^ZQAB passes every condition of “ZQ Momentum” that UCT could check \(1 condition\), but 1 latest-session condition was not checked, and whether it made the screen's top 25 by rank wasn't checked, so it isn't known whether the screen's results include ZQAB\.\n/)
+    expect(a.text.match(/isn't known/g)).toHaveLength(1)
     expect(a.text).toContain('the screen also keeps only its top 25 by rank; where ZQAB places in that rank was not checked')   // the top_n note: unchanged
     const two = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS] }), { name: NAME, unchecked: [SESS, 'Session RVOL (latest session) is above 2'] })
     expect(two.text).toMatch(/2 latest-session conditions were not checked, so it isn't known whether/)
