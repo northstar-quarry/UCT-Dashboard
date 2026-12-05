@@ -194,3 +194,68 @@ def test_a_gap_within_chance_is_not_called_above_or_below():
     assert f"within chance for {rows[0]['n']} cases" in lead
     assert not any(w in lead for w in ("ran above", "ran below", "mixed against"))
     assert D.grounded_line(lead, lines[0]["figures"], lines[0]["names"])
+
+
+# ── AUDIT on #3977 (12-05): the 2-SE threshold is PINNED from both sides, and overlapping windows count once ──
+
+def _spread_events(pos, n=100):
+    """Invented: `pos` positive outcomes of `n`, spread so the median gap stays inside its own noise."""
+    return [-0.1 - i * 0.05 for i in range(n - pos)] + [0.05 + i * 0.05 for i in range(pos)]
+
+
+HALF = [(-1) ** i * (0.05 + (i // 2) * 0.005) for i in range(1000)]          # 50% up, median about 0 (invented)
+
+
+def test_a_gap_between_one_and_two_standard_errors_is_within_chance():
+    ev = _entry(_spread_events(58))                  # 58% vs 50%, n = 100: 1.6 standard errors
+    lines, rows, _b = _run("event", ev, _base(ev, HALF), WIN)
+    lead = lines[0]["text"]
+    assert "about as often" in lead and f"within chance for {rows[0]['n']} cases" in lead, lead
+
+
+def test_a_gap_just_past_two_standard_errors_is_called():
+    ev = _entry(_spread_events(61))                  # 61% vs 50%, n = 100: 2.2 standard errors
+    lines, _r, _b = _run("event", ev, _base(ev, HALF), WIN)
+    lead = lines[0]["text"]
+    assert "(more often" in lead and "within chance" not in lead, lead
+
+
+def test_independent_episodes_merge_overlapping_windows_on_the_session_calendar():
+    cal = [f"2020-01-{d:02d}" for d in range(1, 32)]                          # invented sessions
+    # 10-session windows: sessions 0, 3, 8 chain into one episode (each starts before the previous one ends); 20 is
+    # new; 25 starts inside 20's window
+    entries = [cal[0], cal[3], cal[8], cal[20], cal[25]]
+    assert TK.independent_episodes(entries, 10, cal) == 2
+    assert TK.independent_episodes([cal[0], cal[10], cal[20]], 10, cal) == 3              # back to back: no overlap
+    assert TK.independent_episodes([cal[0], "1999-01-01"], 10, cal) is None              # a date off the calendar
+
+
+def test_clustered_events_use_the_episodes_in_the_error_and_say_so():
+    ev = _entry(_spread_events(61))                  # past 2 SE with n = 100, but only 25 independent episodes
+    lines, rows, _b = _run("event", ev, _base(ev, HALF), WIN, episodes=25)
+    lead = lines[0]["text"]
+    assert "about as often" in lead and "within chance" in lead, lead
+    assert f"these windows overlap, so the {rows[0]['n']} cases hold fewer independent episodes than that" in lead
+    assert D.grounded_line(lead, lines[0]["figures"], lines[0]["names"])
+    plain, _r, _b = _run("event", ev, _base(ev, HALF), WIN, episodes=100)
+    assert "overlap" not in plain[0]["text"]
+
+
+@pytest.mark.usefixtures("study_datasets_listed")
+def test_the_research_block_counts_episodes_from_the_outcome_tables_own_entries(world, monkeypatch):
+    from api.services.uct_agent.study import today as T
+    _ans, r, tables = _research(monkeypatch, turn="t-tk-ep")
+    t = tables["n2"]
+    key = next(c["key"] for c in t.columns if c.get("measure") in ("change", "return"))
+    h = int(next(c for c in t.columns if c["key"] == key)["horizon"].split()[0])
+    entries = sorted(row["entry"] for row in t.rows if isinstance(row.get(key), (int, float)))
+    cal = list(T.calendar_through(entries[-1]))
+    idx = {d: i for i, d in enumerate(cal)}
+    eps, end = 0, -1
+    for e in entries:                                 # an independent hand count
+        if idx[e] >= end:
+            eps += 1
+        end = max(end, idx[e] + h)
+    lead = r["takeaway"][0]
+    assert (eps < len(entries)) == ("windows overlap, so the" in lead), (eps, len(entries), lead)
+    assert eps < len(entries)                         # the fixture's 20-session windows do cluster (a real check)
