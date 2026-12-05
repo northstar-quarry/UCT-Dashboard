@@ -160,6 +160,17 @@ def test_a_row_whose_requests_do_not_pair_with_its_local_actions_replays_nothing
     assert "prior_request" not in turn.outcome_for_model(other)
 
 
+def test_a_compound_row_replays_exactly_the_studys_skeleton(world):
+    """AUDIT pin on #3975: a turn that changed the chart AND ran a study stores actions [chart.setSymbol, study.run]
+    with requests = [the study's args] only (the browser keeps the LOCAL ops' args). replay_items pairs the requests
+    with the LOCAL actions; without that filter the row fails pairing and "redo that study" replays nothing."""
+    plan = crossing_plan()
+    row = _row(plan, actions=("chart.setSymbol", "study.run"))
+    got = _prior(turn.outcome_for_model(row))
+    assert len(got) == 1 and got[0]["action"] == "study.run"
+    assert got[0] == _prior(turn.outcome_for_model(_row(plan)))[0]     # the same skeleton as the study alone
+
+
 def test_no_skeleton_while_the_kind_is_not_activated(world, monkeypatch):
     monkeypatch.setenv(gw.KINDS_ENV, "bars.daily")
     assert "prior_request" not in turn.outcome_for_model(_row(crossing_plan()))
