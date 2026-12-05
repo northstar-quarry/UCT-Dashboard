@@ -247,3 +247,24 @@ def test_a_pass_cut_short_reaches_every_device_symbol_before_any_ext_symbol(monk
     src = __import__("inspect").getsource(ffseed_intraday.complete_session)
     code = chr(10).join(line.split("#", 1)[0] for line in src.splitlines())
     assert "ffseed.main_first(ffseed.fill_universe())" in code
+
+
+def test_a_series_older_than_1970_is_packed_from_1970_on_as_partial(monkeypatch):
+    """BA, IBM, GE...: their stored daily history starts before 1970 and the format holds no negative bar time, so the
+    whole symbol was refused and its daily chart waited on the network. It is packed from 1970 on and named partial."""
+    row = lambda t: {"t": t, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7}
+    assert ffseed.clip_pre_epoch([row("1969-12-31"), row("1970-01-02")], "D") == ([row("1970-01-02")], True)
+    assert ffseed.clip_pre_epoch([row("1970-01-02")], "D") == ([row("1970-01-02")], False)
+    assert ffseed.clip_pre_epoch([row(-300), row(300)], "5") == ([row(-300), row(300)], False)   # date timeframes only
+    assert ffseed.clip_pre_epoch([], "D") == ([], False)
+    monkeypatch.setenv("FFSEED_DEPTH_D", "12500")
+    days = [d.isoformat() for d in _days(ASOF)]
+    table = {("OLD", "D"): [row("1962-01-02"), row("1969-12-31")] + [row(d) for d in days],
+             ("NEW", "D"): [row(d) for d in days]}
+    built = ffseed.build(tfs=["D"], symbols=["OLD", "NEW"], asof=ASOF, read=_fake_read(table), now=NOW, min_symbols=1)
+    pack = built["packs"]["D"]
+    tr = fmt.read_trailer(pack)
+    assert set(tr["symbols"]) == {"OLD", "NEW"}                # OLD is IN the pack (it was refused whole)
+    served = fmt.read_served(pack, "OLD", tr)
+    assert served[0]["t"] == days[0] and len(served) == len(days)   # from 1970 on: nothing older, nothing lost after
+    assert "OLD" not in fmt.whole_symbols(tr) and "NEW" in fmt.whole_symbols(tr)   # partial: the device joins its history
