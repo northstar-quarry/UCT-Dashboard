@@ -17,7 +17,7 @@
 // with no history unless version history is on).
 
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
-import { loadSaved, savedScreensNow, lastScreenNow, screenerExpressible } from './screener'
+import { loadSaved, savedScreensNow, lastScreenNow, screenerExpressible, engineColumns } from './screener'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 import { createWithReadBack } from './savedScreenWrite'
 import { screenFailedThisTurn, specWordsOf } from './screener'   // SC-5 (a line of its own: #3786 edits the one above)
@@ -64,9 +64,13 @@ const oneAtATime = (st) => (st.op ? 'One saved-screen change at a time — ask f
 // kept (rank and logic change WHICH stocks match and in what order — dropping them made a
 // copy a different screen); only paging, which never belongs in a saved screen, is left out.
 export const SAVED_SPEC_KEYS = ['filters', 'sort', 'view', 'columns', 'rank', 'logic']
-export const storable = (spec) => {
+// A screen the Agent built (`conditionCols`: the last screen, saved as new) has no columns of its own: it is stored with
+// its CONDITION columns (screener.conditionColumns), so the Screener opens it on what it screens for, not the Overview
+// view. A copy of a saved screen keeps exactly what its source has.
+export const storable = (spec, { conditionCols = false } = {}) => {
   const out = { filters: Array.isArray(spec?.filters) ? spec.filters : [] }
   for (const k of SAVED_SPEC_KEYS.slice(1)) if (spec?.[k] != null) out[k] = spec[k]
+  if (conditionCols && out.columns == null) out.columns = engineColumns(out)
   return out
 }
 
@@ -174,7 +178,7 @@ export function registerSavedScreenCapabilities() {
       if (!screenerExpressible(st.last)) return 'That screen uses the latest session’s dollar volume or close, which a saved Screener screen can’t hold yet — saving it would drop that condition. Put the results in a watchlist instead (“make a watchlist of them”).'
       return oneAtATime(st) || nameProblem(st, name)
     },
-    apply: (st, { name }) => ({ ...st, op: { create: { name: String(name).trim(), spec: storable(st.last), from: 'last' } } }),
+    apply: (st, { name }) => ({ ...st, op: { create: { name: String(name).trim(), spec: storable(st.last, { conditionCols: true }), from: 'last' } } }),
     // SC-5: the card names the definition it will store, in the Screener's own words (never only a count)
     describe: (b, a) => (a.op?.create ? `Saved the last screen (${(a.op.create.spec.filters || []).length} filters) as a new screen ${quote(a.op.create.name)}: ${specWordsOf(a.op.create.spec)}` : null),
   })

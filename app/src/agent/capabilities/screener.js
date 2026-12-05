@@ -763,8 +763,30 @@ function sortCoverage(spec, rows, values = {}) {
  *  strongest", no first-N handed to a list or charts — and nothing is substituted or invented. */
 const unrankableText = (label, dir) => `${label} data is unavailable for these results, so the ${dir === 'asc' ? 'lowest' : 'highest'} ${label} stocks can't be established from the available data — no list is shown as a ${label} ranking`
 
-// Fields a screen is about: its flat filters, a compared field, its group and rank, the sort. The columns the answer asks for.
-const fieldsIn = (spec) => [...new Set([...(spec.filters || []).flatMap(f => [f.key, f.other]), ...logicLeaves(spec.logic).flatMap(f => [f.key, f.other]), ...(spec.rank?.criteria || []).map(c => c.key), spec.sort?.key].filter(k => k && fieldOf(k) && !fieldOf(k).provider && fieldOf(k).type !== 'list'))]
+// ⭐ THE COLUMNS ARE THE SCREEN'S OWN CONDITIONS (owner live test 12-05: "the table doesn't show what I screened on").
+// One order for every place a screen's columns are chosen — the answer table (both routes), the gateway's `columns`, and
+// the columns a saved screen stores (savedScreens.storable): every condition's field in the order the member gave them
+// (flat conditions, then latest-session measures, a group's leaves, the rank, the sort); a field-to-field comparison
+// shows BOTH sides (the catalog has no moving-average levels: "above the 21 EMA" is already the distance pct_vs_ema21);
+// then Price (unless a condition reads the session's close instead) and Chg 1D. Hidden ratings never (F-16), list fields
+// never (their values are tokens). How many fit on the card is the presentation's ("+N columns"); this is only WHICH,
+// in what priority. Pure but for the catalog it reads.
+export function conditionColumns(spec) {
+  const out = []
+  const add = (k) => { if (k && !out.includes(k) && !isHidden(k) && fieldOf(k) && fieldOf(k).type !== 'list') out.push(k) }
+  for (const f of [...(spec?.filters || []), ...(spec?.post || []), ...logicLeaves(spec?.logic)]) {
+    add(f?.key)
+    if (COL_OPS.includes(f?.op)) add(f.other)
+  }
+  for (const c of spec?.rank?.criteria || []) add(c?.key)
+  add(spec?.sort?.key)
+  const closeInstead = (spec?.post || []).some(f => fieldOf(f.key)?.supersedes === 'price')
+  return [...out, ...(closeInstead || out.includes('price') ? [] : ['price']), ...(out.includes('chg_pct_1d') ? [] : ['chg_pct_1d'])]
+}
+const columnLabel = (k) => (k === 'price' ? 'Price' : k === 'chg_pct_1d' ? 'Chg 1D' : fieldOf(k)?.label || k)
+/** The engine's own columns of a screen (the measures are read beside it, never asked of the engine). */
+export const engineColumns = (spec) => conditionColumns(spec).filter(k => !fieldOf(k)?.provider)
+
 // ⛔ A ranked screen drops a row missing a ranked value (ranking.py): the count is said, never a quieter market.
 const rankNotes = (receipt) => (receipt?.excluded_incomplete ? [`${Number(receipt.excluded_incomplete).toLocaleString()} more matched but ${receipt.excluded_incomplete === 1 ? 'is' : 'are'} missing a ranked value, so ${receipt.excluded_incomplete === 1 ? 'it was' : 'they were'} left out of the rank`] : [])
 
@@ -772,20 +794,14 @@ const rankNotes = (receipt) => (receipt?.excluded_incomplete ? [`${Number(receip
 async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [] } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
   if (hidden) return `I didn't run ${name ? `“${name}”` : 'it'}: ${hidden}.`
-  const keys = fieldsIn(spec)
+  const cols = conditionColumns(spec)
   const shown = Math.min(SHOW_MAX, Math.max(1, show))
   const t0 = Date.now()
-  const r = await resultOf(spec, ['ticker', 'company', 'price', 'chg_pct_1d', ...keys], shown)
+  const r = await resultOf(spec, [...new Set(['ticker', 'company', 'price', 'chg_pct_1d', ...engineColumns(spec)])], shown)
   const ms = Date.now() - t0
   const rows = r.rows.slice(0, shown)
   const mkeys = [...new Set((spec.post || []).map(f => f.key))]
-  const extra3 = keys.filter(k => !['price', 'chg_pct_1d'].includes(k)).slice(0, 3)
-  const priceCol = mkeys.some(k => fieldOf(k)?.supersedes === 'price') ? [] : [{ key: 'price', label: 'Price' }]
-  const columns = [
-    { key: 'ticker', label: 'Symbol' }, ...priceCol,
-    ...mkeys.map(k => ({ key: k, label: fieldOf(k)?.label || k })),
-    ...extra3.map(k => ({ key: k, label: fieldOf(k)?.label || k })), { key: 'chg_pct_1d', label: 'Chg 1D' },
-  ]
+  const columns = [{ key: 'ticker', label: 'Symbol' }, ...cols.map(k => ({ key: k, label: columnLabel(k) }))]
   const fmt = (k, v) => {
     if (v == null || v === '') return '—'
     if (typeof v !== 'number') return String(v)
@@ -838,12 +854,15 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
   // the member's open turn (trace.js: ONE per message / panel action) — the server's budget key; never minted
   const turnId = currentTurnId()
   if (!turnId) return "I didn't run it: this screen needs the Agent's turn, which wasn't available."
-  const keys = fieldsIn(spec)
+  const cols = conditionColumns(spec)
   const shown = Math.min(SHOW_MAX, Math.max(1, show))
   const own = savedId && /^\d+$/.test(String(savedId))
+  // the screen's own condition columns, by id too (scan/sources.py: a saved screen run by id takes `columns`) — without
+  // them the server answered in the Overview view and every condition's cell read "—"
+  const wantCols = [...new Set(['ticker', 'company', ...engineColumns(spec)])]
   const params = own
-    ? { saved_id: Number(savedId), limit: shown }
-    : { spec: { filters: (spec.filters || []).map(f => wireOf(f)), sort: spec.sort || DEFAULT_SORT, ...(spec.rank ? { rank: spec.rank } : {}), ...(spec.logic ? { logic: spec.logic } : {}), columns: ['ticker', 'company', 'price', 'chg_pct_1d', ...keys] }, limit: shown }
+    ? { saved_id: Number(savedId), limit: shown, columns: wantCols }
+    : { spec: { filters: (spec.filters || []).map(f => wireOf(f)), sort: spec.sort || DEFAULT_SORT, ...(spec.rank ? { rank: spec.rank } : {}), ...(spec.logic ? { logic: spec.logic } : {}), columns: wantCols }, limit: shown }
   const t0 = Date.now()
   const env = await readData('screen.run', params, { purpose: 'answer', turnId })
   const ms = Date.now() - t0
@@ -854,8 +873,7 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
   const d = env.data || {}
   const rows = (d.rows || []).slice(0, shown).map(r => ({ ...r, ticker: r.symbol }))
   const total = Number(d.total_matches) || 0
-  const extra3 = keys.filter(k => !['price', 'chg_pct_1d'].includes(k)).slice(0, 3)
-  const columns = [{ key: 'ticker', label: 'Symbol' }, { key: 'price', label: 'Price' }, ...extra3.map(k => ({ key: k, label: fieldOf(k)?.label || k })), { key: 'chg_pct_1d', label: 'Chg 1D' }]
+  const columns = [{ key: 'ticker', label: 'Symbol' }, ...cols.map(k => ({ key: k, label: columnLabel(k) }))]
   const fmt = (k, v) => {
     if (v == null || v === '') return '—'
     if (typeof v !== 'number') return String(v)
