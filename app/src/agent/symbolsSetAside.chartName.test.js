@@ -373,6 +373,22 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['open ZQA and ZQD charts with the 9 ema on every chart except the ZQD one'])).toMatchObject({ dropped: [], unread: [] })
     expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD', 'ZQF']), ['open ZQA and ZQD on every chart except ZQF']).dropped).toEqual(['ZQF'])
   })
+  // (AUDIT-1 P1: only THE replacement occurrence right after with / to / into is accounted for — a plan symbol later in the tail is asked)
+  it('only the replacement itself is accounted for: "…with AMD … oh and ZQF too" still asks ZQF', () => {
+    expect(excludedSymbolPlan(addCharts(['AMD', 'ZQF']), ['replace every chart except the top-right one with AMD … oh and ZQF too']).unread).toEqual(['ZQF'])
+  })
+  // (AUDIT-1 B3: a $-marked replacement is the same occurrence as the bare one)
+  it('"…with $AMD" is accounted for like "…with AMD": nothing asked', () => {
+    expect(excludedSymbolPlan(addCharts(['AMD']), ['replace every chart except the top-right one with $AMD'])).toMatchObject({ dropped: [], unread: [] })
+  })
+  // (AUDIT-1 Y7: in the reader's near window only and / or / nor between two items is a separator — a lowercase stop word the plan
+  //  writes anywhere else in the object is asked)
+  it('a lowercase "a" the plan writes between two items is ASKED; "or" there is a separator, not asked', () => {
+    expect(near('chart ZQF and A but not zqf a zqg', ['A', 'ZQF'])).toContain('A')
+    expect(excludedSymbolPlan(addCharts(['A', 'ZQF']), ['chart ZQF and A but not zqf a zqg']).unread).toContain('A')
+    expect(near('chart OR and ZQD but not zqf or zqg', ['OR', 'ZQD'])).not.toContain('OR')
+    expect(excludedSymbolPlan(addCharts(['OR', 'ZQD']), ['chart OR and ZQD but not zqf or zqg']).unread).not.toContain('OR')
+  })
   // (AUDIT survivor on a600ebbea4: only the occurrence IN the cue's own object is accounted for — the same symbol named again past
   //  the object, in the same tail, is ASKED)
   it.each([

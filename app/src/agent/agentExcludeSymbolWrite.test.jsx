@@ -22,7 +22,7 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { _setLedgerTestMode } from './ledger/flag'
 import { _resetLedger } from './ledger/ledger'
-import { excludedSymbolPlan } from './symbolExclusion'
+import { excludedSymbolPlan, SET_ASIDE_NOTHING_LEFT } from './symbolExclusion'
 
 // (A) the gate's reading can be made to MISS once (a pass-through otherwise)
 const hook = vi.hoisted(() => ({ skipNext: 0, skipped: 0, throwNext: 0 }))
@@ -229,6 +229,18 @@ describe('a symbol the words set aside is never written — through the panel', 
       const next = turnBodies()[t0]
       expect(strip(next)).not.toContain('ZQD')
       expect(JSON.stringify(next)).not.toMatch(/Left out|couldn['’]?t tell/)
+    }, 60000)
+
+    // (AUDIT-1 E18) the "nothing left" path records the CONSTANT outcome, never the member-facing line that names the dropped symbols
+    it('E18: the nothing-left record is SET_ASIDE_NOTHING_LEFT and names none of the dropped symbols', async () => {
+      const said = 'change this chart to anything but ZQD'
+      const m = mountOne()
+      p.st.envelopes.push((body) => p.env('apply', [{ action: 'chart.setSymbol', target: chartRef(body, 'QQQ'), args: { symbol: 'ZQD' } }]))
+      const r0 = recordBodies().length
+      expect(await m.say(said), p.transcript()).toContain('That leaves nothing to change')
+      const recs = recordBodies().slice(r0)
+      expect(recs.filter(r => r?.outcome === SET_ASIDE_NOTHING_LEFT), JSON.stringify(recs)).toHaveLength(1)
+      for (const r of recs) { const { member: _m, ...rest } = r || {}; expect(JSON.stringify(rest).split(said).join('<member>')).not.toContain('ZQD') }
     }, 60000)
 
     // "anything but X" — the symbol reader's own cue. chart.setSymbol on the CLICKED chart, no other chart named: the chart rail has
