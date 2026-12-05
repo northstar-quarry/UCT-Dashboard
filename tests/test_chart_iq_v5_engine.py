@@ -351,3 +351,20 @@ def test_a_failed_prior_base_is_not_drawn(monkeypatch):
     assert drawn(), "control: a prior base that worked is drawn"
     monkeypatch.setattr(read.SR, "find", with_status("failed"))
     assert not drawn()
+
+
+def test_a_cup_starts_at_its_peak_not_a_lower_left_lip():
+    """A lower swing high on the way down makes the cup look shallower and fit better; the cup still starts at the peak
+    (IBD convention; Deepvue agrees: RKLB 2026-01 pivot at the October high, not the later, lower lip)."""
+    from api.services.chart_iq.v5 import structure
+    peak = structure.Base(10, 70, 80.0, 50.0, 40, 80.0, 10, "Cup", 0.40, 0.375, 61, 0.4)
+    lower = structure.Base(20, 70, 76.0, 50.0, 40, 76.0, 20, "Cup", 0.60, 0.34, 51, 0.4)
+    other = structure.Base(80, 100, 90.0, 82.0, 90, 90.0, 80, "Flat base", 0.5, 0.09, 21, 0.3)
+    kept = structure._true_left_lip([peak, lower, other])
+    assert peak in kept and lower not in kept
+    assert other in kept, "a base with a different low is untouched"
+    lone = structure.Base(20, 70, 76.0, 45.0, 45, 76.0, 20, "Cup", 0.60, 0.40, 51, 0.4)
+    assert lone in structure._true_left_lip([peak, lone]), "a cup with its own low keeps its own lip"
+    # end to end: the lower lip would win the overlap on fit; with the rule the drawn cup starts at the peak
+    assert [b.k0 for b in structure._suppress(structure._true_left_lip([peak, lower]), 200)] == [10]
+    assert [b.k0 for b in structure._suppress([peak, lower], 200)] == [20], "control: without the rule the lower lip wins"

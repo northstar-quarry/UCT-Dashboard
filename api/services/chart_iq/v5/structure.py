@@ -244,6 +244,23 @@ def _candidates(S, piv):
     return out
 
 
+CUP_TYPES = ("Cup", "Cup with handle")
+
+
+def _true_left_lip(cands):
+    """One cup, many possible left lips: every swing high on the way down that the price never closed above starts a
+    candidate with the SAME low. A later, lower lip makes the cup look shallower and so scores better, which put the pivot
+    on a lower high than a trader would (RKLB 2026-01: 67.39 against the October peak, 73.97). The cup starts at the peak:
+    of the cup candidates that share a low, keep the one with the highest left high (the earliest on a tie)."""
+    best = {}
+    for b in cands:
+        if b.type in CUP_TYPES:
+            q = best.get(b.low_k)
+            if q is None or b.left_high > q.left_high or (b.left_high == q.left_high and b.k0 < q.k0):
+                best[b.low_k] = b
+    return [b for b in cands if b.type not in CUP_TYPES or best[b.low_k] is b]
+
+
 def _suppress(cands, last):
     """The better fit wins an overlap. One exception: a FORMING flag at the right edge of a bigger base is kept as a nested
     structure (the team trades the flag/handle; MarketSurge shows the parent base: both are true)."""
@@ -334,7 +351,7 @@ def stage_sequence(S, bases):
 
 def find(S, piv=None):
     piv = piv or SW.all_scales(S)
-    bases = _suppress(_candidates(S, piv), S.n - 1)
+    bases = _suppress(_true_left_lip(_candidates(S, piv)), S.n - 1)
     for b in bases:
         _lifecycle(S, b)
     stage_sequence(S, bases)
