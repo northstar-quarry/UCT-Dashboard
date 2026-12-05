@@ -267,3 +267,18 @@ test('CONTROL — the embed rail fails when the frozen rows are not rendered', (
 // be mutation-proved: mutate the helper and the copy here would still pass,
 // which is how a rail turns into decoration
 // (`lesson_a_guard_repeated_is_a_guard_unproved` — delete every copy but one).
+
+// ⭐ (2026-12-05) CoinGecko's Bitcoin change is its ROLLING 24-hour change: the tile says "24h" for
+// that source only. CONTROL: the same payload without the source shows the bare figure.
+test('a CoinGecko Bitcoin change says 24h; any other source shows the change as before', () => {
+  mockData.mockReturnValue({ ...SNAPSHOT, futures: { BTC: { ...SNAPSHOT.futures.BTC, source: 'CoinGecko' } } })
+  const { unmount } = render(<Wrap />)
+  const chg = screen.getByText('+1.55% 24h')
+  expect(chg.getAttribute('title')).toMatch(/last 24 hours/)
+  expect(screen.getByText('+0.43%')).toBeInTheDocument()            // a fund keeps its day change
+  unmount()
+  mockData.mockReturnValue({ ...SNAPSHOT, futures: { BTC: { ...SNAPSHOT.futures.BTC, source: 'FMP' } } })
+  render(<Wrap />)
+  expect(screen.getByText('+1.55%')).toBeInTheDocument()
+  expect(screen.queryByText(/24h/)).toBeNull()
+})

@@ -455,6 +455,14 @@ def test_a_stock_never_touches_the_crypto_live_path(app, as_caller, stock_path, 
     listed(fmp)
     for name in ("watch", "overlay_intraday", "overlay_daily", "latest", "ticks", "coin_for"):
         monkeypatch.setattr(cl, name, lambda *a, _n=name, **k: pytest.fail(f"a stock reached crypto_live.{_n}"))
+    # (2026-12-05) nor the market lists, the preload or the price cross-check
+    from api.services import crypto_markets as cm
+    from api.services import crypto_preload as cp
+    for mod, names in ((cm, ("ensure", "ranks", "hidden_pairs", "images", "mapping")),
+                       (cp, ("run_job", "step")),
+                       (crypto_bars, ("price_check", "preload_intraday", "preload_daily"))):
+        for name in names:
+            monkeypatch.setattr(mod, name, lambda *a, _n=name, **k: pytest.fail(f"a stock reached {_n}"))
     as_caller(MEMBER)
     for path in ("/api/bars/AAPL?tf=1&bars=50", "/api/bars/AAPL?tf=D&bars=50", "/api/bars/NVDA?tf=5",
                  "/api/bars-history/AAPL?tf=D&bars=50"):
@@ -479,4 +487,6 @@ def test_only_the_pair_module_and_the_adapter_import_the_live_feed():
                     names = [a.name for a in node.names]
                 if any(n.endswith("crypto_live") for n in names):
                     importers.append(os.path.relpath(path, REPO).replace(os.sep, "/"))
-    assert sorted(set(importers)) == ["api/crypto_bars.py", "api/services/coingecko.py"]
+    # crypto_markets (2026-12-05) borrows the live feed's name rule and its coin names list
+    assert sorted(set(importers)) == ["api/crypto_bars.py", "api/services/coingecko.py",
+                                      "api/services/crypto_markets.py"]

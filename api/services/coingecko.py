@@ -12,11 +12,16 @@ here (`is_configured()` is how a caller asks about it). The key travels in the
 
 Budget (Basic: 100k credits a month, 300 calls a minute, 1 credit per REST call, 0.1 credit per
 price update on the WebSocket stream; overage is OFF on the account, so going over means an
-outage, never a charge). Two spenders share the plan, each with its own HARD daily ceiling:
+outage, never a charge). ⭐ THE NUMBERS ARE ONE TABLE KEYED BY PLAN (`PLAN_BUDGETS`), picked by
+`COINGECKO_PLAN` (`basic` when unset or unknown; `analyst` = the 500k plan). Switching plans is
+that one variable (read at process start: set it, and the redeploy it causes applies it). The
+figures below are Basic's. Two spenders share the plan, each with its own HARD daily ceiling:
 
   REST (`DAILY_CALL_CAP` = 1,500 calls a UTC day): one `/simple/price` call prices every coin in
       `COIN_IDS` at once and is held `QUOTE_TTL_S` (60 s): at most 1,440 calls a day, plus the
-      four `/coins/markets` pages `crypto_live` reads about once a day to name pairs' coins.
+      four `/coins/markets` pages `crypto_live` reads about once a day to name pairs' coins, and
+      the one page `crypto_markets` reads about once a day for the top-150 list (retried at
+      most every 3 hours after a miss).
       `quote(asset)` answers from the live stream instead whenever it holds a fresh price.
   STREAM (`STREAM_DAILY_CREDIT_CAP` = 1,700 credits = 17,000 updates a UTC day): the live chart
       prices (`api/services/crypto_live.py`). Worst case one coin streamed all day at CoinGecko's
@@ -67,13 +72,36 @@ QUOTE_TTL_S = 60
 #: After a failed call, how long before the next try (a 429 waits longer).
 FAIL_BACKOFF_S = 30
 RATE_LIMITED_BACKOFF_S = 120
-#: Hard ceiling of REST calls per UTC day (Basic plan: 100k credits a month; see the module doc).
-DAILY_CALL_CAP = 1500
+#: ⭐ THE BUDGET, ONE ROW PER PLAN. Each row: the plan's monthly credits, and the two HARD daily
+#: ceilings this app spends inside it (REST calls, stream credits). 31 x (REST + stream) must fit
+#: the month (`budget()` reports it; tests/test_crypto_quality.py pins every row). The owner buys a
+#: plan; `COINGECKO_PLAN` names it here (`basic` when unset or unknown: the smaller one, never more).
+PLAN_BUDGETS = {
+    # Basic (bought 2026-12-03): 31 x (1,500 + 1,700) = 99,200 <= 100,000
+    "basic": {"monthly_credits": 100_000, "rest_calls_per_day": 1_500, "stream_credits_per_day": 1_700},
+    # Analyst (500k a month): 31 x (2,000 + 14,000) = 496,000 <= 500,000. The REST side barely moves
+    # (the strip is held 60 s); the rest goes to the live stream (140,000 updates a day).
+    "analyst": {"monthly_credits": 500_000, "rest_calls_per_day": 2_000, "stream_credits_per_day": 14_000},
+}
+PLAN_ENV = "COINGECKO_PLAN"
+DEFAULT_PLAN = "basic"
+
+
+def plan_name() -> str:
+    """The plan named by `COINGECKO_PLAN` (any case), or `basic` when unset or not in the table."""
+    raw = (os.environ.get("COINGECKO_PLAN") or "").strip().lower()
+    return raw if raw in PLAN_BUDGETS else DEFAULT_PLAN
+
+
+#: The plan this process budgets for (read once at start; a variable change redeploys the service).
+PLAN = plan_name()
+#: Hard ceiling of REST calls per UTC day (see the module doc).
+DAILY_CALL_CAP = PLAN_BUDGETS[PLAN]["rest_calls_per_day"]
 #: The live price stream (WebSocket, channel C1 `CGSimplePrice`): its cost and its daily ceiling.
 STREAM_CREDIT_PER_UPDATE = 0.1
-STREAM_DAILY_CREDIT_CAP = 1700
+STREAM_DAILY_CREDIT_CAP = PLAN_BUDGETS[PLAN]["stream_credits_per_day"]
 #: The plan's monthly credits; `budget()` proves the two daily ceilings fit inside it.
-PLAN_MONTHLY_CREDITS = 100_000
+PLAN_MONTHLY_CREDITS = PLAN_BUDGETS[PLAN]["monthly_credits"]
 STREAM_URL = "wss://stream.coingecko.com/v1"
 STREAM_CHANNEL = "CGSimplePrice"
 STREAM_OPEN_TIMEOUT_S = 10
@@ -418,10 +446,11 @@ def quote(asset: str) -> Optional[dict]:
 def budget() -> dict:
     """Calls spent today in this process against the cap (no key value, ever)."""
     with _state_lock:
-        return {"day": _state["day"], "calls": _state["calls"], "daily_cap": DAILY_CALL_CAP,
+        return {"plan": PLAN, "day": _state["day"], "calls": _state["calls"], "daily_cap": DAILY_CALL_CAP,
                 "ttl_s": QUOTE_TTL_S, "configured": is_configured(),
                 "stream_updates": _state["stream_updates"], "stream_updates_cap": stream_updates_cap(),
                 "stream_daily_credit_cap": STREAM_DAILY_CREDIT_CAP,
+                "stream_credits": round(_state["stream_updates"] * STREAM_CREDIT_PER_UPDATE, 1),
                 "worst_month_credits": 31 * (DAILY_CALL_CAP + STREAM_DAILY_CREDIT_CAP),
                 "plan_monthly_credits": PLAN_MONTHLY_CREDITS}
 
