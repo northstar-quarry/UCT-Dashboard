@@ -86,3 +86,17 @@ def test_CONTROL_the_planner_still_refuses_a_name_nobody_holds():
     # so the planner never refuses it either way; a name nobody knows at all is the control)
     got = _not_understood("add the Moon Phase Index with a 10-bar average")
     assert any("Moon Phase Index" in (p or "") for p in got), got
+
+
+def test_THE_CASE_A2484_a_name_with_its_bracketed_label_written_whole_is_data():
+    """(2026-12-04, capability matrix dev slice 1, A2484) "plot High-Volume Closes (52W Vol Hi)" was refused before any
+    model call as an unknown indicator "Vol Hi": the label of UCT's own UCTHVC, which the catalogue cut at its bracket."""
+    assert cat.holds_name("Vol Hi", "plot High-Volume Closes (52W Vol Hi)")
+    assert _not_understood("plot High-Volume Closes (52W Vol Hi)") == []
+
+
+def test_CONTROL_a_bracketed_label_not_written_whole_is_not_held():
+    assert not cat.holds_name("Vol Hi", "plot the Vol Hi indicator")
+    assert "Vol Hi" in " ".join(p or "" for p in _not_understood("plot the 52W Vol Hi Oscillator"))
+    # a sentence in brackets is never a label ("(UCT's own breadth calculation, ...)")
+    assert all("'" not in label.rsplit(" (", 1)[-1] and "," not in label.rsplit(" (", 1)[-1] for label in cat._bracket_labels())

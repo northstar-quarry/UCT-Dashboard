@@ -232,6 +232,18 @@ def _read_names() -> Tuple[str, ...]:
     return tuple(str(r.get("words") or "").split(" (")[0].strip().lower() for r in reads().values())
 
 
+@functools.lru_cache(maxsize=1)
+def _bracket_labels() -> frozenset:
+    """Every read's name with its first bracket when that bracket is a short LABEL, never a sentence: "high-volume
+    closes (52w vol hi)", never "... (uct's own breadth calculation, each session's value ...)"."""
+    out = set()
+    for r in reads().values():
+        m = re.match(r"\s*([^()]+?)\s+\(([^()]{1,24})\)", str(r.get("words") or ""))
+        if m and "," not in m.group(2) and "'" not in m.group(2):
+            out.add(f"{m.group(1)} ({m.group(2)})".lower())
+    return frozenset(out)
+
+
 _NAME_SEGMENT_BREAK = re.compile(r"\s*·\s*|:\s+|\s+-\s+")
 
 
@@ -273,6 +285,11 @@ def holds_name(phrase: Any, text: Any = None) -> bool:
     if text is None:
         return False
     words = _plain(text)
+    # ⭐⭐ (2026-12-04, capability matrix A2484) and a name WITH ITS BRACKETED LABEL, written whole: "plot High-Volume
+    # Closes (52W Vol Hi)" was refused as an unknown indicator "Vol Hi", the label of UCT's own series UCTHVC
+    for label in _bracket_labels():
+        if p in label and re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", words):
+            return True
     rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
     for seg in segs:
         if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
