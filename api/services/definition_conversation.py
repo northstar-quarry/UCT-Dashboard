@@ -15619,6 +15619,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ THE SCRIPT LANE FIRST (2026-11-29): JavaScript can say what the formula language cannot, and the member's chart
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
     # strategy, above) and answers here only when the JavaScript turn did not
+    written = None
     if js_open:
         written = js(keep=keep)
         if written.get("ok"):
@@ -15626,6 +15627,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
+    # ⭐⭐ (2026-12-04, capability matrix A0391) ALL THREE DECLINED: THE JAVASCRIPT TURN'S REASON, when it said one. The
+    # ruling below predates the JavaScript lane; its reason (the turn that knows the wider engine says why) is the
+    # JavaScript turn's too, and it also reads UCT's data, which the Pine turn cannot: "colour the background blue when
+    # <a UCT series> is above its 20-bar average" was answered with Pine's "a formula does read it", after the formula
+    # lane had declined.
+    if written is not None and js_said_why(written):
+        trace["js_reason_heard"] = True
+        return written
     # ⭐ 2026-11-26 -- BOTH DECLINED: THE SCRIPT TURN'S REASON IS THE ONE THE MEMBER HEARS (coordinator's ruling). The
     # write-capability probe (live, admin measurement): "Plot annual (fiscal year) net income as columns in a pane
     # below" -- the formula turn declined with "Fundamental data such as annual net income isn't available here -- I
@@ -16042,6 +16051,14 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
         logger.exception("[converse] the unserved-named line failed")
         return dict(result)
     return out
+
+
+def js_said_why(written: Mapping[str, Any]) -> bool:
+    """Did the JavaScript turn DECLINE the request in its own words (not the default sentence, not another failure)?"""
+    from api.services import script_js_conversation as sjs
+    reason = written.get("reason")
+    return (written.get("gate") == sjs.DECLINED_GATE and isinstance(reason, str) and bool(reason.strip())
+            and reason != REFUSALS.get(sjs.DECLINED_GATE, sjs.DECLINED_GATE) and reason != sjs.DECLINED_GATE)
 
 
 def said_why(scripted: Mapping[str, Any]) -> bool:
