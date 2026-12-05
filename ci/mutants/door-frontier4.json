@@ -64,6 +64,15 @@
       "to": "        return False\n",
       "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_D0101_a_daily_stand_in_for_a_weekly_calculation_is_handed_on"
+    },
+    {
+      "id": "F4-R8",
+      "mutant": "'strong' describing a trend is refused as RS/momentum/quality again (Set F F0084)",
+      "file": "api/services/definition_concierge.py",
+      "from": "        if strict_names and match[\"key\"] == \"strong\" and _TREND_STRENGTH.search(text):\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_strong_trend_is_trend_strength.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_trend_that_is_strong_reaches_the_model"
     }
   ]
 }
