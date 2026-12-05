@@ -22,6 +22,7 @@ Pure: no I/O, no model, no store.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Optional
 
@@ -55,11 +56,28 @@ def _share_cell(row: dict) -> Optional[str]:
     return f"{m.group(1)}%" if m else None
 
 
-def _cmp(a: float, b: float, a_txt: str, b_txt: str) -> int:
-    """-1 / 0 / 1; equal when the two figures DISPLAY the same (never a difference the table cannot show)."""
-    if a_txt == b_txt:
+def _cmp(a: float, b: float, a_txt: str, b_txt: str, noise: float = 0.0) -> int:
+    """-1 / 0 / 1; equal when the two figures DISPLAY the same (never a difference the table cannot show) or differ by
+    less than `noise`."""
+    if a_txt == b_txt or abs(a - b) < noise:
         return 0
     return 1 if a > b else -1
+
+
+#: ⭐ WITHIN CHANCE (real-UI check 2026-12-05: 46% against 48% over 108 cases read "ran below"): a gap is called above /
+#: below only past about two standard errors of the EVENTS' figure: the hit rate's binomial error at the normal rate,
+#: the median's large-sample error (1.2533 x sigma / sqrt n, sigma from the middle half: IQR / 1.349). A screen, never a
+#: significance claim; it only keeps noise-sized gaps from being called a difference.
+NOISE_SE = 2.0
+
+
+def _noise(s: dict, base_rate: float) -> tuple:
+    n = s["n"]
+    rate = NOISE_SE * math.sqrt(max(base_rate * (1 - base_rate), 0.0) / n) if n else 0.0
+    q25, q75 = s.get("q25"), s.get("q75")
+    med = (NOISE_SE * 1.2533 * ((q75 - q25) / 1.349) / math.sqrt(n)
+           if n and D._finite(q25) and D._finite(q75) else 0.0)
+    return med, rate
 
 
 def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict], noun: Optional[str]) -> Optional[dict]:
@@ -82,16 +100,19 @@ def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict]
             text = (f"{span}, {what} was up in {share} of {row['n']} cases, with a median of {med}: too few cases to "
                     f"say whether that differs from a typical {h or 'stretch'} (all sessions, n = {brow['n']}).")
             return {"text": text, "figures": figs + [{"what": "baseline_n", "value": brow["n"]}], "names": names}
-        m = _cmp(s["median"], bs["median"], med, brow.get("median"))
+        med_noise, rate_noise = _noise(s, bs["hit"] / bs["n"])
+        m = _cmp(s["median"], bs["median"], med, brow.get("median"), med_noise)
         e_pct, b_pct = int(share[:-1]), int(b_share[:-1])
-        r = 0 if e_pct == b_pct else (1 if e_pct > b_pct else -1)
+        r = _cmp(s["hit"] / s["n"], bs["hit"] / bs["n"], share, b_share, rate_noise)
         verdict = ("ran above" if m > 0 and r >= 0 or m == 0 and r > 0 else
                    "ran below" if m < 0 and r <= 0 or m == 0 and r < 0 else
                    "was in line with" if m == 0 and r == 0 else "was mixed against")
-        med_w = {1: "a higher median than", -1: "a lower median than", 0: "the same median as"}[m]
-        rate_w = {1: "more often", -1: "less often", 0: "as often"}[r]
-        text = (f"{span}, {what} {verdict} a typical {h or 'stretch'}: {med_w} all sessions, and up in {share} of "
-                f"cases against {b_share} normally ({rate_w}).")
+        med_w = {1: "a higher median than all sessions", -1: "a lower median than all sessions",
+                 0: "a median close to that of all sessions"}[m]
+        rate_w = {1: "more often", -1: "less often", 0: "about as often"}[r]
+        chance = f"; gaps this small are within chance for {row['n']} cases" if m == 0 and r == 0 and e_pct != b_pct else ""
+        text = (f"{span}, {what} {verdict} a typical {h or 'stretch'}: {med_w}, and up in {share} of "
+                f"cases against {b_share} normally ({rate_w}{chance}).")
         return {"text": text, "figures": figs + [{"what": "baseline_share", "value": b_share}], "names": names}
     text = (f"{span}, {what} was up in {share} of {row['n']} cases, with a median of {med}. This study has no "
             f"all-sessions comparison, so it cannot say whether that is better or worse than usual.")

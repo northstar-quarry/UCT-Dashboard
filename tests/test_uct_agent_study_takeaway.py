@@ -179,3 +179,18 @@ def test_the_research_block_leads_with_a_grounded_takeaway(world, monkeypatch):
         rest = rest.replace("20 sessions", " ")
         assert all(t.replace(",", "") in allowed for t in NUM.findall(rest)), x
     assert not set(take) & set(r["interpretation"])
+
+
+def test_a_gap_within_chance_is_not_called_above_or_below():
+    # REAL-UI CHECK 2026-12-05: 46% against 48% over 108 cases, medians a few hundredths apart, read "ran below"; a
+    # gap smaller than about two standard errors (binomial for the hit rate, the median's from the middle half) is
+    # "in line with", and the line says it is within chance (invented values)
+    ev = [0.5] * 50 + [-0.5] * 58
+    base = [0.45] * 480 + [-0.45] * 520
+    lines, rows, _b = _run("event", _entry(ev), _base(_entry(ev), base), WIN)
+    lead = lines[0]["text"]
+    assert "was in line with a typical 20 sessions" in lead, lead
+    assert "a median close to that of all sessions" in lead and "about as often" in lead
+    assert f"within chance for {rows[0]['n']} cases" in lead
+    assert not any(w in lead for w in ("ran above", "ran below", "mixed against"))
+    assert D.grounded_line(lead, lines[0]["figures"], lines[0]["names"])
