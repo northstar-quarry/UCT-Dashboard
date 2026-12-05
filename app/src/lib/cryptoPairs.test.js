@@ -131,8 +131,8 @@ describe('the quote read', () => {
     expect(result.current.error.status).toBe(500)
   })
 
-  it('asks again on its timer, no faster than twice the server\'s own hold', async () => {
-    expect(PAIR_QUOTE_POLL_MS).toBeGreaterThanOrEqual(30000)
+  it('asks again on its timer: 10 s (the server answers from memory between its own reads)', async () => {
+    expect(PAIR_QUOTE_POLL_MS).toBe(10000)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     jsonFetcher.mockResolvedValue(QUOTE)
     renderHook(() => useCryptoQuote('BTCUSD'), { wrapper })

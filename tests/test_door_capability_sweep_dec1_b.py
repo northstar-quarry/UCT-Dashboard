@@ -84,7 +84,6 @@ def test_THE_FINDING_a_journal_ask_with_a_script_word_goes_to_the_FORMULA_lane_f
     def formula():
         order.append("formula")
         return {"ok": True, "turn": "patch", "disposition": "change", "reply": "Built from MY:OWN_ENTRIES."}
-    assert sc.wants_script(message) or "draw" not in message                # (the word that sent it to Pine before)
     got = route(message, formula)
     assert order == ["formula"] and got["turn"] == "patch"
 

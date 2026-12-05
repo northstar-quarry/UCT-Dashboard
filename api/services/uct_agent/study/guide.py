@@ -79,7 +79,57 @@ EXAMPLES = (
          {"id": "n5", "op": "stats", "in": {"t": "$n4"},
           "args": {"of": "close.20s", "split": {"s": "pct_from_sma", "op": "gt", "v": 0}}}],
       "show": {"tables": ["$n4", "$n5"], "summary": "stats.v1"}}),
+    # ── calendar studies (P3 seasonality, 2026-12-04): a calendar rule's windows, measured close to close ──
+    ("how a symbol did in one month (or quarter, a holiday's week, the sessions before a holiday) every year, "
+     "optionally in election years only (a calendar study)",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "calendar_events", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}},
+          "args": {"rule": "month", "month": 12}},
+         {"id": "n2", "op": "stats", "in": {"t": "$n1"}, "args": {"of": "close.window"}}],
+      "show": {"tables": ["$n1", "$n2"], "summary": "stats.v1"}}),
+    ("what a symbol did over the N sessions after every Monday (one-session calendar events, measured by forward)",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "calendar_events", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}},
+          "args": {"rule": "weekday", "weekday": "mon"}},
+         {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
+          "args": {"horizons": [{"sessions": 1}], "kind": "return", "entry": "event_close"}},
+         {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.1s"}}],
+      "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
+    # ── breadth thrust (P3, 2026-12-04): a fast swing in breadth, and what SPY did after it ──
+    ("what SPY did after a Zweig breadth thrust (a named thrust; NYSE breadth)",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "nyse"}, "field": "adv_share_ema",
+                                                "params": {"n": 10}}},
+          "args": {"name": "zweig", "episodes": "all"}},
+         {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
+          "args": {"horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return", "entry": "event_close"}},
+         {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s"}}],
+      "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
 )
+
+#: calendar studies (P3 seasonality, 2026-12-04): the closed rule set, and what UCT states with every answer
+CALENDAR_RULE = (
+    "STUDY CALENDAR (seasonality): calendar_events turns ONE calendar rule into dated events on the NYSE calendar, "
+    "from a price close series (field close). rule month {month: 1-12} | quarter {quarter: 1-4} | first_sessions or "
+    "last_sessions {n: 1-10, of: month|quarter|year} | before_holiday or after_holiday {n: 1-10, holiday} | "
+    "holiday_week {holiday} | weekday {weekday: mon|tue|wed|thu|fri}; optional years: election|midterm (election = "
+    "presidential years). holiday is one of new_year, mlk, presidents, good_friday, memorial, juneteenth, "
+    "independence, labor, thanksgiving, christmas, or any (every scheduled NYSE holiday); pass a holiday the member "
+    "names that is not on this list as its own snake_case name (UCT refuses it by name). Every rule but weekday "
+    "measures each window close to close as column close.window: stats {of: close.window} summarises it. weekday "
+    "events are single sessions: measure them with forward. Opex, index rebalances and intraday seasonality are not "
+    "calendar rules.")
+
+
+#: breadth thrust (P3, 2026-12-04): the leaf, the derived fields and the one named thrust
+THRUST_RULE = (
+    "STUDY THRUST (breadth thrust): a find leaf {\"s\": x, \"op\": \"thrust\", \"v\": [from, to], \"within\": N} is the "
+    "session x reaches `to` or more after standing at `from` or less within the N sessions before (e.g. % above the "
+    "50-day SMA from 20 to 80 within 10 sessions). breadth.daily also has adv_share (advancers / (advancers + "
+    "decliners)) and adv_share_ema (its EMA; params {n: 2-50}). A Zweig thrust is find {name: zweig} with no cond, "
+    "reading adv_share_ema n 10 on the universe the member names (NYSE when none is named; never swap it). "
+    "Measure what followed with forward on price.daily (SPY for the market). One thrust or one calendar rule per "
+    "plan.")
 
 #: multi-dataset research (JAN1 12-14): how to join, and the alignment UCT enforces (and states to the member)
 JOIN_RULE = (
@@ -100,7 +150,14 @@ DATES_RULE = (
     "from 2015 to 2020 = {\"from\": \"2015\", \"to\": \"2020\"}; after March 2020 = {\"after\": \"2020-03\"}; "
     "before 2010 = {\"before\": \"2010\"}; during 2022 = {\"from\": \"2022\", \"to\": \"2022\"}; "
     "in the last 5 years = {\"from\": \"-5Y\"}. UCT enforces it on every step's events and rows (earlier data is still "
-    "read as look-back) and states the dates it used; never drop or widen it.")
+    "read as look-back) and states the dates it used; never drop or widen it. "
+    "An EVENT names the date instead (UCT finds it in the data and states it; never guess the date): D = "
+    "{\"anchor\": \"low\" or \"high\", \"in\": YYYY or YYYY-MM} (the lowest / highest close; low = low / bottom, high = "
+    "high / peak / top) or {\"anchor\": \"correction\", \"depth\": N} (the last N% decline; add \"point\": \"peak\" or "
+    "\"low\" only when the member names one, else UCT asks); add \"symbol\": T for another series than SPY (the S&P 500 "
+    "stand-in). since the 2020 low = {\"from\": {\"anchor\": \"low\", \"in\": \"2020\"}}; since the March 2020 bottom = "
+    "{\"from\": {\"anchor\": \"low\", \"in\": \"2020-03\"}}; after the 2022 peak = {\"after\": {\"anchor\": \"high\", "
+    "\"in\": \"2022\"}}; since the last 10% correction = {\"from\": {\"anchor\": \"correction\", \"depth\": 10}}.")
 
 RULE = (
     "STUDIES (study.run is listed: UCT studies are switched on for this member). A quantitative question about what "
@@ -174,6 +231,8 @@ def guide_lines() -> list:
              "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
              DATES_RULE,
              JOIN_RULE,
+             CALENDAR_RULE,
+             THRUST_RULE,
              "STUDY OPERATORS (inputs -> output):",
              *operator_lines(),
              "STUDY EXAMPLES (valid plans; change datasets, keys, fields, thresholds and horizons to fit the question):"]

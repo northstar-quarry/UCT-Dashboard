@@ -3926,7 +3926,7 @@
       "field": "pct_above_10sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 10-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 10-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 10-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -3937,7 +3937,7 @@
       "field": "pct_above_100sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 100-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 100-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 100-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -3970,7 +3970,7 @@
       "field": "pct_above_200sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 200-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 200-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 200-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -3981,7 +3981,7 @@
       "field": "pct_above_20ema",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 20-Day EMA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 20-Day EMA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 20-day exponential moving average)",
       "charts": [
         "D"
       ]
@@ -3992,7 +3992,7 @@
       "field": "pct_above_40sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 40-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 40-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 40-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4003,7 +4003,7 @@
       "field": "pct_above_5sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 5-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 5-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 5-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4014,7 +4014,7 @@
       "field": "pct_above_50sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 50-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 50-Day MA over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 50-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4058,7 +4058,7 @@
       "field": "advancing",
       "period": null,
       "venue": "bars",
-      "words": "Advancing Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Advancing Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed above their prior close)",
       "charts": [
         "D"
       ]
@@ -4069,7 +4069,7 @@
       "field": "down_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 20% or more over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -4080,7 +4080,7 @@
       "field": "down_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 25% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4091,7 +4091,7 @@
       "field": "down_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 25% or more over the last 65 sessions)",
       "charts": [
         "D"
       ]
@@ -4102,7 +4102,7 @@
       "field": "down_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed down 4% or more versus the prior close)",
       "charts": [
         "D"
       ]
@@ -4113,7 +4113,7 @@
       "field": "down_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 50% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4124,7 +4124,7 @@
       "field": "declining",
       "period": null,
       "venue": "bars",
-      "words": "Declining Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Declining Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed below their prior close)",
       "charts": [
         "D"
       ]
@@ -4135,7 +4135,7 @@
       "field": "down_on_volume",
       "period": null,
       "venue": "bars",
-      "words": "Down-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Down-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Declining stocks whose volume rose versus the prior session)",
       "charts": [
         "D"
       ]
@@ -4157,7 +4157,7 @@
       "field": "hvc_52w",
       "period": null,
       "venue": "bars",
-      "words": "High-Volume Closes (52W Vol Hi) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "High-Volume Closes (52W Vol Hi) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks closing above their 10-day MA on their highest volume in 52 weeks)",
       "charts": [
         "D"
       ]
@@ -4190,7 +4190,7 @@
       "field": "magna_down",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Down (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Momentum Down (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 13% or more over the last 34 sessions)",
       "charts": [
         "D"
       ]
@@ -4201,7 +4201,7 @@
       "field": "magna_up",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Up (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Momentum Up (13% in 34 Days) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 13% or more over the last 34 sessions)",
       "charts": [
         "D"
       ]
@@ -4212,7 +4212,7 @@
       "field": "adv_decline",
       "period": null,
       "venue": "bars",
-      "words": "Net Advancers (Daily) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Net Advancers (Daily) over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Advancing minus declining stocks versus the prior close (UCTAD / USAD / NYAD / NSAD). It resets every session: near 0 at the open, and a candle's wicks are the day's intraday extremes. Counts common stock and ADRs, not every listed issue, so values differ from TC2000's $NYAD by design. US / NYSE / Nasdaq intraday readings are provisional until tonight)",
       "charts": [
         "D"
       ]
@@ -4223,7 +4223,7 @@
       "field": "net_new_high_low",
       "period": null,
       "venue": "bars",
-      "words": "Net New 52-Week Highs-Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Net New 52-Week Highs-Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week highs minus new 52-week lows; negative when lows dominate)",
       "charts": [
         "D"
       ]
@@ -4234,7 +4234,7 @@
       "field": "new_52w_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading above their 52-week high during the session)",
       "charts": [
         "D"
       ]
@@ -4245,7 +4245,7 @@
       "field": "new_20d_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 20-Day Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading above their 20-session high during the session)",
       "charts": [
         "D"
       ]
@@ -4256,7 +4256,7 @@
       "field": "new_52w_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading below their 52-week low during the session)",
       "charts": [
         "D"
       ]
@@ -4267,7 +4267,7 @@
       "field": "new_20d_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 20-Day Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading below their 20-session low during the session)",
       "charts": [
         "D"
       ]
@@ -4278,7 +4278,7 @@
       "field": "near_52w_high",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Within 5% of 52W High over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Within 5% of 52W High over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks within 5% of their 52-week high)",
       "charts": [
         "D"
       ]
@@ -4289,7 +4289,7 @@
       "field": "hi_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks at 52-Week Highs over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week highs as a percent of the universe)",
       "charts": [
         "D"
       ]
@@ -4300,7 +4300,7 @@
       "field": "lo_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks at 52-Week Lows over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week lows as a percent of the universe)",
       "charts": [
         "D"
       ]
@@ -4311,7 +4311,7 @@
       "field": "ratio_10day",
       "period": null,
       "venue": "bars",
-      "words": "10-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "10-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-4% stocks ÷ down-4% stocks, summed over the last 10 sessions)",
       "charts": [
         "D"
       ]
@@ -4322,7 +4322,7 @@
       "field": "ratio_5day",
       "period": null,
       "venue": "bars",
-      "words": "5-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "5-Day Up/Down Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-4% stocks ÷ down-4% stocks, summed over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -4344,7 +4344,7 @@
       "field": "stage2_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 2 Uptrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stage 2 Uptrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks in a Stage 2 uptrend: price > 50-day > 150-day > 200-day MA, with the 200-day rising)",
       "charts": [
         "D"
       ]
@@ -4355,7 +4355,7 @@
       "field": "stage4_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 4 Downtrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stage 4 Downtrend Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks in a Stage 4 downtrend: price < 50-day < 150-day < 200-day MA, with the 200-day falling)",
       "charts": [
         "D"
       ]
@@ -4366,7 +4366,7 @@
       "field": "up_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 20%+ in 5 Days over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 20% or more over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -4377,7 +4377,7 @@
       "field": "up_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 25%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 25% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4388,7 +4388,7 @@
       "field": "up_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 25%+ in a Quarter over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 25% or more over the last 65 sessions)",
       "charts": [
         "D"
       ]
@@ -4399,7 +4399,7 @@
       "field": "up_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 4%+ Today over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed up 4% or more versus the prior close)",
       "charts": [
         "D"
       ]
@@ -4410,7 +4410,7 @@
       "field": "up_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 50%+ in a Month over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 50% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4432,7 +4432,7 @@
       "field": "universe_count",
       "period": null,
       "venue": "bars",
-      "words": "Universe Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Universe Count over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Number of stocks measured that session)",
       "charts": [
         "D"
       ]
@@ -4443,7 +4443,7 @@
       "field": "up_on_volume",
       "period": null,
       "venue": "bars",
-      "words": "Up-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Up-Volume Issues over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Advancing stocks whose volume rose versus the prior session)",
       "charts": [
         "D"
       ]
@@ -4454,7 +4454,7 @@
       "field": "up_vol_ratio",
       "period": null,
       "venue": "bars",
-      "words": "Up/Down Volume Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Up/Down Volume Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-volume issues ÷ down-volume issues for the session)",
       "charts": [
         "D"
       ]
@@ -4465,7 +4465,7 @@
       "field": "pct_above_10sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 10-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 10-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 10-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4476,7 +4476,7 @@
       "field": "pct_above_100sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 100-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 100-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 100-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4509,7 +4509,7 @@
       "field": "pct_above_200sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 200-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 200-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 200-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4520,7 +4520,7 @@
       "field": "pct_above_20ema",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 20-Day EMA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 20-Day EMA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 20-day exponential moving average)",
       "charts": [
         "D"
       ]
@@ -4531,7 +4531,7 @@
       "field": "pct_above_40sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 40-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 40-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 40-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4542,7 +4542,7 @@
       "field": "pct_above_5sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 5-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 5-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 5-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4553,7 +4553,7 @@
       "field": "pct_above_50sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 50-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 50-Day MA over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 50-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -4597,7 +4597,7 @@
       "field": "advancing",
       "period": null,
       "venue": "bars",
-      "words": "Advancing Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Advancing Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed above their prior close)",
       "charts": [
         "D"
       ]
@@ -4608,7 +4608,7 @@
       "field": "down_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 20% or more over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -4619,7 +4619,7 @@
       "field": "down_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 25% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4630,7 +4630,7 @@
       "field": "down_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 25% or more over the last 65 sessions)",
       "charts": [
         "D"
       ]
@@ -4641,7 +4641,7 @@
       "field": "down_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed down 4% or more versus the prior close)",
       "charts": [
         "D"
       ]
@@ -4652,7 +4652,7 @@
       "field": "down_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 50% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4663,7 +4663,7 @@
       "field": "declining",
       "period": null,
       "venue": "bars",
-      "words": "Declining Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Declining Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed below their prior close)",
       "charts": [
         "D"
       ]
@@ -4674,7 +4674,7 @@
       "field": "down_on_volume",
       "period": null,
       "venue": "bars",
-      "words": "Down-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Down-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Declining stocks whose volume rose versus the prior session)",
       "charts": [
         "D"
       ]
@@ -4696,7 +4696,7 @@
       "field": "hvc_52w",
       "period": null,
       "venue": "bars",
-      "words": "High-Volume Closes (52W Vol Hi) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "High-Volume Closes (52W Vol Hi) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks closing above their 10-day MA on their highest volume in 52 weeks)",
       "charts": [
         "D"
       ]
@@ -4729,7 +4729,7 @@
       "field": "magna_down",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Down (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Momentum Down (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 13% or more over the last 34 sessions)",
       "charts": [
         "D"
       ]
@@ -4740,7 +4740,7 @@
       "field": "magna_up",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Up (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Momentum Up (13% in 34 Days) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 13% or more over the last 34 sessions)",
       "charts": [
         "D"
       ]
@@ -4751,7 +4751,7 @@
       "field": "adv_decline",
       "period": null,
       "venue": "bars",
-      "words": "Net Advancers (Daily) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Net Advancers (Daily) over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Advancing minus declining stocks versus the prior close (UCTAD / USAD / NYAD / NSAD). It resets every session: near 0 at the open, and a candle's wicks are the day's intraday extremes. Counts common stock and ADRs, not every listed issue, so values differ from TC2000's $NYAD by design. US / NYSE / Nasdaq intraday readings are provisional until tonight)",
       "charts": [
         "D"
       ]
@@ -4762,7 +4762,7 @@
       "field": "net_new_high_low",
       "period": null,
       "venue": "bars",
-      "words": "Net New 52-Week Highs-Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Net New 52-Week Highs-Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week highs minus new 52-week lows; negative when lows dominate)",
       "charts": [
         "D"
       ]
@@ -4773,7 +4773,7 @@
       "field": "new_52w_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading above their 52-week high during the session)",
       "charts": [
         "D"
       ]
@@ -4784,7 +4784,7 @@
       "field": "new_20d_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 20-Day Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading above their 20-session high during the session)",
       "charts": [
         "D"
       ]
@@ -4795,7 +4795,7 @@
       "field": "new_52w_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading below their 52-week low during the session)",
       "charts": [
         "D"
       ]
@@ -4806,7 +4806,7 @@
       "field": "new_20d_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 20-Day Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading below their 20-session low during the session)",
       "charts": [
         "D"
       ]
@@ -4817,7 +4817,7 @@
       "field": "near_52w_high",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Within 5% of 52W High over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Within 5% of 52W High over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks within 5% of their 52-week high)",
       "charts": [
         "D"
       ]
@@ -4828,7 +4828,7 @@
       "field": "hi_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks at 52-Week Highs over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week highs as a percent of the universe)",
       "charts": [
         "D"
       ]
@@ -4839,7 +4839,7 @@
       "field": "lo_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks at 52-Week Lows over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week lows as a percent of the universe)",
       "charts": [
         "D"
       ]
@@ -4850,7 +4850,7 @@
       "field": "ratio_10day",
       "period": null,
       "venue": "bars",
-      "words": "10-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "10-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-4% stocks ÷ down-4% stocks, summed over the last 10 sessions)",
       "charts": [
         "D"
       ]
@@ -4861,7 +4861,7 @@
       "field": "ratio_5day",
       "period": null,
       "venue": "bars",
-      "words": "5-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "5-Day Up/Down Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-4% stocks ÷ down-4% stocks, summed over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -4883,7 +4883,7 @@
       "field": "stage2_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 2 Uptrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stage 2 Uptrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks in a Stage 2 uptrend: price > 50-day > 150-day > 200-day MA, with the 200-day rising)",
       "charts": [
         "D"
       ]
@@ -4894,7 +4894,7 @@
       "field": "stage4_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 4 Downtrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stage 4 Downtrend Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks in a Stage 4 downtrend: price < 50-day < 150-day < 200-day MA, with the 200-day falling)",
       "charts": [
         "D"
       ]
@@ -4905,7 +4905,7 @@
       "field": "up_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 20%+ in 5 Days over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 20% or more over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -4916,7 +4916,7 @@
       "field": "up_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 25%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 25% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4927,7 +4927,7 @@
       "field": "up_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 25%+ in a Quarter over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 25% or more over the last 65 sessions)",
       "charts": [
         "D"
       ]
@@ -4938,7 +4938,7 @@
       "field": "up_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 4%+ Today over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed up 4% or more versus the prior close)",
       "charts": [
         "D"
       ]
@@ -4949,7 +4949,7 @@
       "field": "up_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 50%+ in a Month over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 50% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -4971,7 +4971,7 @@
       "field": "universe_count",
       "period": null,
       "venue": "bars",
-      "words": "Universe Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Universe Count over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Number of stocks measured that session)",
       "charts": [
         "D"
       ]
@@ -4982,7 +4982,7 @@
       "field": "up_on_volume",
       "period": null,
       "venue": "bars",
-      "words": "Up-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Up-Volume Issues over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Advancing stocks whose volume rose versus the prior session)",
       "charts": [
         "D"
       ]
@@ -4993,7 +4993,7 @@
       "field": "up_vol_ratio",
       "period": null,
       "venue": "bars",
-      "words": "Up/Down Volume Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Up/Down Volume Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-volume issues ÷ down-volume issues for the session)",
       "charts": [
         "D"
       ]
@@ -6127,7 +6127,7 @@
       "field": "pct_above_10sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 10-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 10-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 10-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -6138,7 +6138,7 @@
       "field": "pct_above_100sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 100-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 100-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 100-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -6171,7 +6171,7 @@
       "field": "pct_above_200sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 200-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 200-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 200-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -6182,7 +6182,7 @@
       "field": "pct_above_20ema",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 20-Day EMA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 20-Day EMA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 20-day exponential moving average)",
       "charts": [
         "D"
       ]
@@ -6193,7 +6193,7 @@
       "field": "pct_above_40sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 40-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 40-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 40-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -6204,7 +6204,7 @@
       "field": "pct_above_5sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 5-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 5-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 5-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -6215,7 +6215,7 @@
       "field": "pct_above_50sma",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks Above 50-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks Above 50-Day MA over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Share of stocks closing above their 50-day simple moving average)",
       "charts": [
         "D"
       ]
@@ -6259,7 +6259,7 @@
       "field": "advancing",
       "period": null,
       "venue": "bars",
-      "words": "Advancing Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Advancing Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed above their prior close)",
       "charts": [
         "D"
       ]
@@ -6270,7 +6270,7 @@
       "field": "down_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 20% or more over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -6281,7 +6281,7 @@
       "field": "down_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 25% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -6292,7 +6292,7 @@
       "field": "down_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 25% or more over the last 65 sessions)",
       "charts": [
         "D"
       ]
@@ -6303,7 +6303,7 @@
       "field": "down_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed down 4% or more versus the prior close)",
       "charts": [
         "D"
       ]
@@ -6314,7 +6314,7 @@
       "field": "down_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Down 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Down 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 50% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -6325,7 +6325,7 @@
       "field": "declining",
       "period": null,
       "venue": "bars",
-      "words": "Declining Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Declining Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed below their prior close)",
       "charts": [
         "D"
       ]
@@ -6336,7 +6336,7 @@
       "field": "down_on_volume",
       "period": null,
       "venue": "bars",
-      "words": "Down-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Down-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Declining stocks whose volume rose versus the prior session)",
       "charts": [
         "D"
       ]
@@ -6358,7 +6358,7 @@
       "field": "hvc_52w",
       "period": null,
       "venue": "bars",
-      "words": "High-Volume Closes (52W Vol Hi) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "High-Volume Closes (52W Vol Hi) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks closing above their 10-day MA on their highest volume in 52 weeks)",
       "charts": [
         "D"
       ]
@@ -6391,7 +6391,7 @@
       "field": "magna_down",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Down (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Momentum Down (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks down 13% or more over the last 34 sessions)",
       "charts": [
         "D"
       ]
@@ -6402,7 +6402,7 @@
       "field": "magna_up",
       "period": null,
       "venue": "bars",
-      "words": "Momentum Up (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Momentum Up (13% in 34 Days) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 13% or more over the last 34 sessions)",
       "charts": [
         "D"
       ]
@@ -6413,7 +6413,7 @@
       "field": "adv_decline",
       "period": null,
       "venue": "bars",
-      "words": "Net Advancers (Daily) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Net Advancers (Daily) over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Advancing minus declining stocks versus the prior close (UCTAD / USAD / NYAD / NSAD). It resets every session: near 0 at the open, and a candle's wicks are the day's intraday extremes. Counts common stock and ADRs, not every listed issue, so values differ from TC2000's $NYAD by design. US / NYSE / Nasdaq intraday readings are provisional until tonight)",
       "charts": [
         "D"
       ]
@@ -6424,7 +6424,7 @@
       "field": "net_new_high_low",
       "period": null,
       "venue": "bars",
-      "words": "Net New 52-Week Highs-Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Net New 52-Week Highs-Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week highs minus new 52-week lows; negative when lows dominate)",
       "charts": [
         "D"
       ]
@@ -6435,7 +6435,7 @@
       "field": "new_52w_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading above their 52-week high during the session)",
       "charts": [
         "D"
       ]
@@ -6446,7 +6446,7 @@
       "field": "new_20d_highs",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 20-Day Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading above their 20-session high during the session)",
       "charts": [
         "D"
       ]
@@ -6457,7 +6457,7 @@
       "field": "new_52w_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading below their 52-week low during the session)",
       "charts": [
         "D"
       ]
@@ -6468,7 +6468,7 @@
       "field": "new_20d_lows",
       "period": null,
       "venue": "bars",
-      "words": "New 20-Day Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "New 20-Day Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks trading below their 20-session low during the session)",
       "charts": [
         "D"
       ]
@@ -6479,7 +6479,7 @@
       "field": "near_52w_high",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Within 5% of 52W High over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Within 5% of 52W High over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks within 5% of their 52-week high)",
       "charts": [
         "D"
       ]
@@ -6490,7 +6490,7 @@
       "field": "hi_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks at 52-Week Highs over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week highs as a percent of the universe)",
       "charts": [
         "D"
       ]
@@ -6501,7 +6501,7 @@
       "field": "lo_ratio",
       "period": null,
       "venue": "bars",
-      "words": "% of Stocks at 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "% of Stocks at 52-Week Lows over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: New 52-week lows as a percent of the universe)",
       "charts": [
         "D"
       ]
@@ -6512,7 +6512,7 @@
       "field": "ratio_10day",
       "period": null,
       "venue": "bars",
-      "words": "10-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "10-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-4% stocks ÷ down-4% stocks, summed over the last 10 sessions)",
       "charts": [
         "D"
       ]
@@ -6523,7 +6523,7 @@
       "field": "ratio_5day",
       "period": null,
       "venue": "bars",
-      "words": "5-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "5-Day Up/Down Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-4% stocks ÷ down-4% stocks, summed over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -6545,7 +6545,7 @@
       "field": "stage2_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 2 Uptrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stage 2 Uptrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks in a Stage 2 uptrend: price > 50-day > 150-day > 200-day MA, with the 200-day rising)",
       "charts": [
         "D"
       ]
@@ -6556,7 +6556,7 @@
       "field": "stage4_count",
       "period": null,
       "venue": "bars",
-      "words": "Stage 4 Downtrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stage 4 Downtrend Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks in a Stage 4 downtrend: price < 50-day < 150-day < 200-day MA, with the 200-day falling)",
       "charts": [
         "D"
       ]
@@ -6567,7 +6567,7 @@
       "field": "up_20pct_5d",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 20%+ in 5 Days over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 20% or more over the last 5 sessions)",
       "charts": [
         "D"
       ]
@@ -6578,7 +6578,7 @@
       "field": "up_25pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 25%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 25% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -6589,7 +6589,7 @@
       "field": "up_25pct_quarter",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 25%+ in a Quarter over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 25% or more over the last 65 sessions)",
       "charts": [
         "D"
       ]
@@ -6600,7 +6600,7 @@
       "field": "up_4pct_today",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 4%+ Today over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks that closed up 4% or more versus the prior close)",
       "charts": [
         "D"
       ]
@@ -6611,7 +6611,7 @@
       "field": "up_50pct_month",
       "period": null,
       "venue": "bars",
-      "words": "Stocks Up 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Stocks Up 50%+ in a Month over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Stocks up 50% or more over the last 21 sessions)",
       "charts": [
         "D"
       ]
@@ -6622,7 +6622,7 @@
       "field": "universe_count",
       "period": null,
       "venue": "bars",
-      "words": "Universe Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Universe Count over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Number of stocks measured that session)",
       "charts": [
         "D"
       ]
@@ -6633,7 +6633,7 @@
       "field": "up_on_volume",
       "period": null,
       "venue": "bars",
-      "words": "Up-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Up-Volume Issues over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Advancing stocks whose volume rose versus the prior session)",
       "charts": [
         "D"
       ]
@@ -6644,7 +6644,7 @@
       "field": "up_vol_ratio",
       "period": null,
       "venue": "bars",
-      "words": "Up/Down Volume Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past)",
+      "words": "Up/Down Volume Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-volume issues ÷ down-volume issues for the session)",
       "charts": [
         "D"
       ]

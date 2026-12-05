@@ -47,7 +47,10 @@ SOURCE = Path(dc.__file__).read_text(encoding="utf-8")
 BORROWED = "envelope:reference"
 THE_FALSE_SENTENCE = "the assistant's change named a part of the indicator that does not exist, so nothing was offered to apply"
 #: a gate two functions raise ON PURPOSE: the same finding met in two places, so the one sentence is true in both
-SAME_FINDING_IN_TWO_PLACES = {"model:no-tool", "schema:node", "unsupported:scalar"}
+#: (2026-12-04) `envelope:schema` is raised by `check_envelope` (the answer fails the schema) and by `check_not_cut`
+#: (the answer was cut off at the output limit, F022): the one sentence, "not in a form the chart can read ... asking
+#: again usually works", is true of both
+SAME_FINDING_IN_TWO_PLACES = {"model:no-tool", "schema:node", "unsupported:scalar", "envelope:schema"}
 
 
 def raisers(source=SOURCE):

@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Frontier run 5 (2026-12-04 night, value oracle at the final head): the JavaScript lane averages a release read over its releases, quarterly filings included (A0202 / A0584). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "F5-R1",
+      "mutant": "the JavaScript lane is no longer told that an N-bar window of a release read is over its releases",
+      "file": "api/services/definition_conversation.py",
+      "from": "    parts.append(\n        \"AN N-BAR WINDOW OF A RELEASE READ",
+      "to": "    (lambda *_: None)(\n        \"AN N-BAR WINDOW OF A RELEASE READ",
+      "rail": "python -m pytest tests/test_js_lane_averages_releases.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_quarterly_read_is_told_its_window_is_over_releases"
+    },
+    {
+      "id": "F5-R2",
+      "mutant": "a quarterly (company filing) read is no release to the JavaScript lane again",
+      "file": "api/services/definition_conversation.py",
+      "from": "        else:\n            others.append(word or \"report\")\n",
+      "to": "        else:\n            pass\n",
+      "rail": "python -m pytest tests/test_js_lane_averages_releases.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_script_turn_carries_it_for_a_company_filing_read"
+    }
+  ]
+}

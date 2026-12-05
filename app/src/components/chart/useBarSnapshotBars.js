@@ -267,10 +267,22 @@ export function heldRowsWhole(rows, tf, need, snap = null) {
  *  its deep history is still due (store.deepPending): short of the date, more coming. Never throws. */
 /** The logical width the chart shows NOW (bars across, the right margin included: what a timeframe press keeps as the new
  *  timeframe's zoom, StockChart `pendingTfReframeRef`), or null (no chart, no view yet). Never throws. */
+// ⛔ (2026-12-05) THE WIDTH SURVIVES A BLACK FRAME. A chart with every series empty has no logical range (LWC answers
+// null). Since #7318082f1f a switch's black frame empties the engine's moving-average series too, so the range was null
+// at the very render that decides "short of its view": the width read as unknown, a short first paint read as whole,
+// nobody asked its deep history and no loading note showed (StockChart.tfViewShort R7 / R8, red on master since). The
+// member's zoom is the chart's own (its bar spacing) and outlives its rows: with no range, the width is the time
+// scale's pixels over its bar spacing, the same bars the range will span once rows are set again.
 function _shownWidthOf(chartRef) {
   try {
-    const r = chartRef?.current?.timeScale?.().getVisibleLogicalRange?.()
-    const w = r ? r.to - r.from : NaN
+    const ts = chartRef?.current?.timeScale?.()
+    const r = ts?.getVisibleLogicalRange?.()
+    let w = r ? r.to - r.from : NaN
+    if (!r) {
+      const px = ts?.width?.()
+      const spacing = ts?.options?.()?.barSpacing
+      if (Number.isFinite(px) && px > 0 && Number.isFinite(spacing) && spacing > 0) w = px / spacing
+    }
     return Number.isFinite(w) && w > 0 ? w : null
   } catch { return null }
 }
