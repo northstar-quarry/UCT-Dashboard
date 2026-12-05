@@ -1,221 +1,308 @@
+/* The sign-in screens in UCT Signature (owner's pick D5, 2026-12-05; docs/uct-signature-style.md and
+   docs/superpowers/specs/2026-12-05-auth-signature-design.md).
+
+   ⭐ ALWAYS DARK. `.page` defines its own Signature colours instead of reading the theme tokens, so a member on the
+   light theme still meets these screens exactly as designed (Signature is dark-only). No gold anywhere here: the
+   primary action is a solid white button.
+   Rail: AuthForm.contrast.test.js. Layout and the mark: components/auth/AuthShell.module.css. */
+
 .page {
-  min-height: 100vh;
-  min-height: 100dvh;  /* iOS Safari dynamic viewport */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background:
-    radial-gradient(ellipse at 50% 30%, rgba(45, 140, 78, 0.05) 0%, transparent 50%),
-    var(--bg);
-  padding: 20px;
+  --sig-page: #0a0b0c;
+  --sig-panel: #111214;
+  --sig-card: #1a1b1f;
+  --sig-raised: #222327;
+  --sig-selected: #2c2e33;
+  --sig-well: #0f1012;
+  --sig-border: #383b41;
+  --sig-well-border: #2b2d32;
+  --sig-focus: #5a5d64;
+  --sig-text: #ededed;
+  --sig-bright: #f8f7f3;
+  --sig-dim: #a9a59b;
+  --sig-nav: #c9c6be;
+  --sig-faint: #93939a;
+  --sig-placeholder: #6d6d73;
+  --sig-ink: #111214;
+  --sig-down: #e8665a;
+  --sig-down-ink: #f0a59c;
+  --sig-up-ink: #7fd8bb;
+  color-scheme: dark;
+  background: var(--sig-page);
+  color: var(--sig-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* SmokeLogin (admin-only) renders a bare `.card`: keep it a plain Signature window. */
 .card {
   width: 100%;
-  max-width: 380px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  padding: 36px 32px;
-}
-
-.brand {
-  display: block;
-  text-align: center;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--ut-gold);
-  letter-spacing: 4px;
-  text-decoration: none;
-  margin-bottom: 28px;
+  max-width: 420px;
+  margin: 48px auto;
+  background: var(--sig-panel, #111214);
+  border: 1px solid var(--sig-border, #383b41);
+  border-radius: 12px;
+  padding: 32px;
+  color: var(--sig-text, #ededed);
 }
 
 .title {
   font-family: var(--font-sans);
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-heading);
-  text-align: center;
-  margin-bottom: 4px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--sig-bright);
+  margin: 0;
 }
 
 .subtitle {
   font-size: 13px;
-  color: var(--text-muted);
-  text-align: center;
-  margin-bottom: 24px;
-}
-
-.error {
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
-  color: var(--loss);
-  font-size: 13px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  margin-bottom: 16px;
-}
-
-.warning {
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
-  color: var(--warn);
-  font-size: 13px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  margin-bottom: 16px;
-}
-
-.success {
-  background: var(--gain-bg);
-  border: 1px solid var(--gain-border);
-  color: var(--gain);
-  font-size: 13px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  margin-bottom: 16px;
-  text-align: center;
+  line-height: 1.5;
+  color: var(--sig-faint);
+  margin: 6px 0 0;
 }
 
 .info {
   font-size: 13px;
-  color: var(--text-muted);
-  text-align: center;
   line-height: 1.6;
-  margin-bottom: 20px;
+  color: var(--sig-nav);
+  margin: 14px 0 0;
 }
+.info strong { color: var(--sig-bright); font-weight: 600; }
 
-.forgotLink {
-  display: block;
-  text-align: right;
-  font-size: 12px;
-  color: var(--text-muted);
-  text-decoration: none;
-  margin-top: -8px;
+.error, .warning, .success {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  border-radius: 7px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin-top: 20px;
 }
-.forgotLink:hover {
-  color: var(--success-ink);   /* W11-R84 New-2: --ut-green read 4.2:1 on the card in dark */
+.error::before, .warning::before, .success::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 6px;
 }
+.error { background: rgba(232, 102, 90, 0.09); color: var(--sig-down-ink); }
+.error::before { background: var(--sig-down); }
+.warning { background: rgba(232, 190, 90, 0.08); color: #e9cf95; }
+.warning::before { background: #d9b45a; }
+.success { background: rgba(63, 191, 154, 0.09); color: var(--sig-up-ink); }
+.success::before { background: #3fbf9a; }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 .label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sig-nav);
+}
+
+.rowline {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
 }
 
 .optional {
-  font-weight: 400;
-  color: var(--text-muted);
+  font-weight: 500;
+  color: var(--sig-faint);
 }
+
+.inwrap { position: relative; }
 
 .input {
   width: 100%;
-  padding: 10px 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-bright);
+  height: 42px;
+  padding: 0 12px;
+  background: var(--sig-well);
+  border: 1px solid var(--sig-well-border);
+  border-radius: 7px;
+  color: var(--sig-bright);
   font-family: var(--font-sans);
   font-size: 14px;
+  font-weight: 500;
   outline: none;
-  transition: border-color 0.2s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-
+.input:hover { border-color: var(--sig-border); }
+.input:focus-visible,
 .input:focus {
-  border-color: var(--ut-green);
+  border-color: var(--sig-focus);
+  box-shadow: 0 0 0 3px rgba(248, 247, 243, 0.07);
+}
+.input::placeholder { color: var(--sig-placeholder); opacity: 1; }
+/* Browser autofill paints its own pale fill: keep the dark well and the bright text. */
+.input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--sig-well) inset;
+  -webkit-text-fill-color: var(--sig-bright);
+  caret-color: var(--sig-bright);
+}
+.inputWithReveal { padding-right: 64px; }
+.code {
+  height: 52px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
-.input::placeholder {
-  color: var(--text-muted);
-  opacity: 0.6;
-}
-
-.submit {
-  width: 100%;
-  padding: 11px 0;
-  background: var(--ut-green);
-  color: var(--text-bright);
-  border: none;
-  border-radius: var(--radius-md);
+.reveal {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sig-dim);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s;
-  margin-top: 4px;
 }
-.submit:hover:not(:disabled) { background: var(--ut-green-bright); }
-.submit:disabled { opacity: 0.6; cursor: not-allowed; }
+.reveal:hover { background: rgba(248, 247, 243, 0.07); color: var(--sig-text); }
+.reveal:focus-visible { outline: 2px solid var(--sig-focus); outline-offset: 1px; }
 
-/* W11-R81 PD-1: the shared solid-gold pair, buttons.css `.btn-primary`'s own (background --accent, ink --bg: dark ink
-   on bright gold in dark and OLED, white on the deep gold in light). It read 1.73:1 with --text-bright on --ut-gold.
-   Rail: AuthForm.contrast.test.js. */
-.submitPro {
-  composes: submit;
-  background: var(--accent);
-  color: var(--bg);
+/* "At least 8 characters": a soft square that ticks itself (Signature's on/off look). */
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--sig-faint);
 }
-.submitPro:hover:not(:disabled) { opacity: 0.9; background: var(--accent); color: var(--bg); }
-/* W11-R82 m-2: disabled is also the LOADING state ("Logging in...", "Checking...") and the TOTP "Verify" before a code
-   is typed, so its words stay at full contrast (.submit's `opacity: 0.6` read 2.69:1 in light). It says "not now" by
-   its own cue instead: the not-allowed cursor and a dashed ring inside the button, in the ink colour. */
-.submitPro:disabled {
-  opacity: 1;
-  cursor: not-allowed;
-  outline: 2px dashed var(--bg);
-  outline-offset: -5px;
+.tick {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22);
+  display: inline-grid;
+  place-items: center;
+  font-size: 9px;
+  line-height: 1;
+  color: transparent;
 }
+.hintOk { color: var(--sig-nav); }
+.hintOk .tick {
+  background: var(--sig-selected);
+  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28);
+  color: var(--sig-bright);
+}
+
+.forgotLink {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sig-faint);
+  text-decoration: none;
+}
+.forgotLink:hover { color: var(--sig-text); }
+
+/* The one primary action: solid white with dark ink (owner's pick A2). Disabled is also the LOADING state, so its
+   words stay at full strength; the spinner and the progress cursor say "working". */
+.submit {
+  width: 100%;
+  height: 42px;
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--sig-bright);
+  color: var(--sig-ink);
+  border: none;
+  border-radius: 7px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.submit:hover:not(:disabled) { background: #ffffff; color: var(--sig-ink); }
+.submit:disabled { opacity: 1; cursor: progress; background: var(--sig-bright); color: var(--sig-ink); }
+.submit:focus-visible { outline: 2px solid var(--sig-bright); outline-offset: 2px; }
+
+/* Kept for pages that still name it (Subscribe, VerifyPending, ResetPassword): the same white primary. */
+.submitPro { composes: submit; }
+
+.spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: authSpin 0.7s linear infinite;
+}
+@keyframes authSpin { to { transform: rotate(360deg); } }
+
+.legal {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--sig-faint);
+  margin: 0;
+}
+.legal a { color: var(--sig-nav); text-decoration: underline; text-decoration-color: rgba(201, 198, 190, 0.35); text-underline-offset: 2px; }
 
 .switchText {
-  font-size: 13px;
-  color: var(--text-muted);
-  text-align: center;
-  margin-top: 20px;
+  font-size: 12.5px;
+  color: var(--sig-faint);
+  margin: 22px 0 0;
 }
 
-/* W11-R84 New-2: "Join the launch list" read 4.2:1 (--ut-green #2d8c4e on the card's #17181b in dark). --success-ink
-   is the theme-tuned green ink that clears 4.5:1 on every surface (tokens.css). Rail: AuthForm.contrast.test.js. */
 .switchLink {
-  color: var(--success-ink);
+  color: var(--sig-text);
+  font-weight: 600;
   text-decoration: none;
-  font-weight: 500;
 }
-.switchLink:hover { text-decoration: underline; }
+.switchLink:hover { color: var(--sig-bright); text-decoration: underline; text-underline-offset: 3px; }
 
-@media (max-width: 640px) {
-  .card {
-    padding: 24px 20px;
-  }
-}
-
-/* Touch (wave 14): the login/signup switch link audited 16px tall. */
-@media (max-width: 1024px) {
-  .switchLink { display: inline-flex; align-items: center; min-height: var(--tap-min); }
-}
-/* Touch (wave 15): the UCT wordmark link audited 29px. */
-@media (max-width: 1024px) {
-  .brand { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+/* A text button that reads as a link ("Back to password", "Log out"). */
+.linkButton {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
 }
 
-/* W11-R81 PD-1: on the touch tier (styles/breakpoints.css) "Log In" was 40 px tall and "Forgot password?" 19 px. */
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation-duration: 2s; }
+}
+
+/* Touch (waves 14/15, W11-R81 PD-1): every control on these screens holds the 44 px floor. */
 @media (max-width: 1024px) {
   .submit {
     min-height: var(--tap-min);
   }
   .forgotLink {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: flex-end;
     min-height: var(--tap-min);
   }
+  .switchLink { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+  .input { height: 46px; }
+  .reveal { height: 36px; }
 }
