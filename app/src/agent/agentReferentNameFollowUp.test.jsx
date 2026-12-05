@@ -52,7 +52,7 @@ const ROWS = {
   nvidia: [{ ticker: 'NVDA', name: 'NVIDIA Corporation' }],
   netflix: [{ ticker: 'NFLX', name: 'Netflix Inc' }],
   microsoft: [{ ticker: 'MSFT', name: 'Microsoft Corporation' }],
-  acme: [{ ticker: 'ACMA', name: 'Acme Inc' }, { ticker: 'ACMB', name: 'Acme Corp' }],
+  zentra: [{ ticker: 'ZENA', name: 'Zentra Inc' }, { ticker: 'ZENB', name: 'Zentra Corp' }],
 }
 const grid = (syms) => makeBoard(Object.keys(syms).map((id, i) => ({ id, type: 'chart', x: (i % 2) * 12, y: Math.floor(i / 2) * 10, w: 12, h: 10, color: 'N' })),
   Object.fromEntries(Object.entries(syms).map(([k, v]) => [`N:${k}`, v])))
@@ -61,7 +61,7 @@ const BOARDS = {
   two: () => makeBoard([{ id: 'L', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'N' }, { id: 'R', type: 'chart', x: 12, y: 0, w: 12, h: 20, color: 'N' }], { 'N:L': 'NVDA', 'N:R': 'TSLA' }),
   twoTesla: () => grid({ TL: 'TSLA', TR: 'QQQ', BL: 'NVDA', BR: 'TSLA' }),
   amd: () => makeBoard([{ id: 'A', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N' }], { 'N:A': 'AMD' }),
-  acme: () => makeBoard([{ id: 'A', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N' }], { 'N:A': 'ACMA' }),
+  zentra: () => makeBoard([{ id: 'A', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N' }], { 'N:A': 'ZENA' }),
 }
 async function mount(b) {
   render(<AgentPanel host={b.host} onClose={() => {}} />)
@@ -104,6 +104,11 @@ describe('family 3: a company name identifies its one chart (no "Which chart?")'
     expect(kinds.filter(k => /^clarify/.test(k || '') || k === 'proposed'), JSON.stringify(kinds)).toEqual([])
     expect(tfOf(b, 'NVDA')).toEqual(['60'])
   }, 40000)
+  it('"add RSI to tesla" (2x2) → RSI on the TSLA chart, nothing asked', async () => {
+    const { b, kinds } = await run({ text: 'add RSI to tesla', ops: [['TSLA', 'indicator.add', { defId: 'rsi', inputs: null }]] })
+    expect(kinds.filter(k => /^clarify/.test(k || '') || k === 'proposed'), JSON.stringify(kinds)).toEqual([])
+    expect(JSON.stringify(b.host.charts.read(chartOf(b, 'TSLA').ref)).toLowerCase()).toContain('rsi')
+  }, 40000)
   it('"switch nvidia to log" (2x2) → the NVDA chart on log, nothing asked', async () => {
     const { b, kinds } = await run({ text: 'switch nvidia to log', ops: [LOG('NVDA')] })
     expect(kinds.filter(k => /^clarify/.test(k || '') || k === 'proposed'), JSON.stringify(kinds)).toEqual([])
@@ -127,9 +132,9 @@ describe('family 3 MUST ASK (nothing written; never a guess)', () => {
     expect(tfOf(b, 'AMD')).not.toEqual(['W'])
     expect(asked(n0)).toBe(true)
   }, 40000)
-  it('an AMBIGUOUS name ("acme": two companies) → asked, nothing changed', async () => {
-    const { b, n0 } = await run({ board: 'acme', text: 'make acme weekly', ops: [TF('ACMA', 'W')] })
-    expect(tfOf(b, 'ACMA')).not.toEqual(['W'])
+  it('an AMBIGUOUS name ("zentra": two companies) → asked, nothing changed', async () => {
+    const { b, n0 } = await run({ board: 'zentra', text: 'make zentra weekly', ops: [TF('ZENA', 'W')] })
+    expect(tfOf(b, 'ZENA')).not.toEqual(['W'])
     expect(asked(n0)).toBe(true)
   }, 40000)
   it('NO ticker-search answer in time → asked as today, nothing changed', async () => {

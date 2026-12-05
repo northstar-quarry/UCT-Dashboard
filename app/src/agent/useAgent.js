@@ -36,7 +36,7 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
-import { resolveReferent, liveReferent } from './referents'
+import { resolveReferent, liveReferent, nameCandidates, nameConflict, NAME_WORDS_MAX } from './referents'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -755,11 +755,8 @@ const withinSaveWait = (p) => new Promise((resolve) => {
 
 // one ticker search for a word in a chart's place: bounded, because it holds the turn. No answer in time is an unread word (the gates ask)
 export const NAME_SEARCH_MS = 1500
-const nameSearch = (word) => new Promise((resolve) => {
-  const t = setTimeout(resolve, NAME_SEARCH_MS)
-  groundSymbols([word]).catch(() => {}).finally(() => { clearTimeout(t); resolve() })
-})
-// …several words at once (the target-ticker check's lowercase words), one bound for all of them
+// (nameSearch) …several words at once (the "<name> chart" word, family 3's name words, the target-ticker check's lowercase words),
+// one bound for all of them
 const nameSearchAll = (words) => new Promise((resolve) => {
   const t = setTimeout(resolve, NAME_SEARCH_MS)
   groundSymbols(words).catch(() => {}).finally(() => { clearTimeout(t); resolve() })
@@ -2571,8 +2568,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // are on the subject only when it is the LIVE referent — the one chart the immediately previous turn changed, landed
           // cleanly, on this unchanged board — the words say nothing about which chart, and the plan is exactly that chart
           if (sw.text === text && !/\bit\b/i.test(text)) {
+            const r = resolveReferent({ host, text, ops, memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) })
+            // ⭐ family 3: a company name grounded to the one chart the plan writes (no memory involved, so not held by atStart)
+            if (r.kind === 'name') return true
             if (atStart) return false
-            return resolveReferent({ host, text, ops, memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) }).kind === 'referent'
+            return r.kind === 'referent'
           }
           const s = sw.subject ? { ref: sw.subject } : atStart ? (subjectAt ? { ref: subjectAt } : null) : memoryRef.current.subject('chart', epochOf(host))
           if (!s?.ref || !ops.length) return false
@@ -2602,7 +2602,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             await nameSearchAll(lower)
             for (const w of lower) { const v = groundingOf(w); if (v && (v.kind === 'ticker' || v.kind === 'name') && v.ticker) known.set(w, v.ticker) }
           }
-          return targetTickerConflict({ host, ops, text, pickedRefs, getTargetKind, getCapability, known, ordinary: lexiconFor(host).words })
+          const tt = targetTickerConflict({ host, ops, text, pickedRefs, getTargetKind, getCapability, known, ordinary: lexiconFor(host).words })
+          // ⭐ family 3: …and a company NAME the plan does not write ("make Microsoft weekly" with AMD shown), or an ambiguous one
+          return tt || nameConflict({ host, text, ops, pickedRefs })
         } catch {
           return { failed: true, ask: { text: TARGET_CHECK_FAILED } }        // ⛔ fail closed: an unread check never writes
         }
@@ -3884,7 +3886,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // "the nvidia chart": the ticker search says which chart a company's name means, before the gates read the sentence
       {
         const nameWord = chartNameWord(text, host?.charts?.list?.() || [])
-        if (nameWord && !lexiconFor(host).words.has(nameWord.toLowerCase())) await nameSearch(nameWord)      // "price" is a word, not a name
+        const words = new Set()
+        if (nameWord && !lexiconFor(host).words.has(nameWord.toLowerCase())) words.add(nameWord.toLowerCase())      // "price" is a word, not a name
+        // ⭐ family 3 (AUDIT R3): every word that could be a company name ("put tesla on…", "the nvidia one"), at most NAME_WORDS_MAX
+        // per turn in all, inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before
+        if (screened.ops.length) {
+          const names = nameCandidates(text, host).filter(w => !words.has(w))
+          if (names.length + words.size <= NAME_WORDS_MAX) for (const w of names) words.add(w)
+        }
+        if (words.size) await nameSearchAll([...words])
       }
       // Context & Awareness 1B: a deictic request ("this chart", "this stock", "make it weekly") runs
       // only on the chart the member selected — never on a chart the model picked by itself. Nothing

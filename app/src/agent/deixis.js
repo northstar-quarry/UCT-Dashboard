@@ -866,7 +866,7 @@ const ORDINARY = new Set(('all now one out any are for the and low big key fun r
   'today again chart ones as if he she you your our its his her who why how what when then than also just only even back from into onto ' +
   'with over more most less some such very well were was been had did can may let get got put set add take bump move make show load turn ' +
   'flip swap keep leave give need want like look open use say yes yet too off via per pls plz thx ok okay sure hey hi please thank thanks').split(' '))
-const isOrdinary = (lower, extra) => ORDINARY.has(lower) || PRONOUNS.has(lower) || !!extra?.has?.(lower)
+export const isOrdinary = (lower, extra) => ORDINARY.has(lower) || PRONOUNS.has(lower) || !!extra?.has?.(lower)
 const TICKER_TOKEN = /(?:^|[^A-Za-z0-9$.'’])(\$?[A-Za-z][A-Za-z0-9]{0,4}(?:\.[A-Za-z])?)(?![A-Za-z0-9])/g
 /** Every word of the change words that may be a ticker, with its casing: [{ raw, upper, caps, index }] (anchors left out). */
 export function tickerTokens(text) {
@@ -913,7 +913,7 @@ export function lowerTickerCandidates(text, charts = [], isSymbolWord = () => tr
   return [...new Set(tickerTokens(text).filter(t => !t.caps && !t.dollar && !on.has(t.upper)).map(t => t.upper.toLowerCase())
     .filter(w => w.length >= 2 && !isOrdinary(w) && isSymbolWord(w)))]
 }
-const valuesOf = (ops) => {
+export const valuesOf = (ops) => {
   const out = new Set()
   const walk = (v) => {
     if (typeof v === 'string') {

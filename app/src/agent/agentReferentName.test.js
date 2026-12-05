@@ -19,7 +19,7 @@ const ROWS = {
   nvidia: [{ ticker: 'NVDA', name: 'NVIDIA Corporation' }],
   netflix: [{ ticker: 'NFLX', name: 'Netflix Inc' }],
   microsoft: [{ ticker: 'MSFT', name: 'Microsoft Corporation' }],
-  acme: [{ ticker: 'ACMA', name: 'Acme Inc' }, { ticker: 'ACMB', name: 'Acme Corp' }],
+  zentra: [{ ticker: 'ZENA', name: 'Zentra Inc' }, { ticker: 'ZENB', name: 'Zentra Corp' }],
 }
 const fetchFn = async (u) => {
   const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(u)[1]).toLowerCase()
@@ -44,7 +44,7 @@ describe('family 3: a company name identifies the one chart showing its ticker',
     ['put tesla on a weekly chart', [TF('BR')], 'BR', 'TSLA'],
     ['make the nvidia one hourly', [TF('BL', '60')], 'BL', 'NVDA'],
     ['switch nvidia to log', [LOG('BL')], 'BL', 'NVDA'],
-    ['add RSI to tesla', [{ action: 'indicator.add', target: 'BR', args: { defId: 'rsi', inputs: null } }], 'BR', 'TSLA'],
+    ['give tesla a log scale', [LOG('BR')], 'BR', 'TSLA'],
     ['tesla on candles please', [{ action: 'chart.setType', target: 'BR', args: { type: 'candles' } }], 'BR', 'TSLA'],
     ['use bars for Nvidia', [{ action: 'chart.setType', target: 'BL', args: { type: 'bars' } }], 'BL', 'NVDA'],
   ])('"%s" → name', async (text, ops, ref, ticker) => {
@@ -82,9 +82,9 @@ describe('family 3 MUST ASK: never a guess between candidates', () => {
     expect(ask?.ask?.text).toMatch(/Nothing has changed/)
   })
   it('an AMBIGUOUS name (two companies) → none, and the plan is asked with both candidates', async () => {
-    const b = board({ TL: 'ACMA', TR: 'QQQ' })
-    expect(await name('make acme weekly', [TF('TL')], b)).toEqual({ kind: 'none', why: 'name-ambiguous' })
-    expect(nameConflict({ host: b.host, text: 'make acme weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/ACMA[^]*ACMB/)
+    const b = board({ TL: 'ZENA', TR: 'QQQ' })
+    expect(await name('make zentra weekly', [TF('TL')], b)).toEqual({ kind: 'none', why: 'name-ambiguous' })
+    expect(nameConflict({ host: b.host, text: 'make zentra weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/ZENA[^]*ZENB/)
   })
   it('NO ANSWER in time (no verdict) → none (name-unanswered)', () => {
     expect(resolve(board(), 'make tesla weekly', [TF('BR')])).toEqual({ kind: 'none', why: 'name-unanswered' })
@@ -108,8 +108,8 @@ describe('family 3 MUST ASK: never a guess between candidates', () => {
   it.each(['make tesla on the left weekly', 'make tesla weekly but leave the first', 'make all the tesla charts weekly'])('a name beside a place / exclusion / set: "%s" → never `name`', async (t) => {
     expect((await name(t, [TF('BR')])).kind).not.toBe('name')
   })
-  it('an indefinite chart ("a new tesla chart") → never `name`', async () => {
-    expect((await name('open a new tesla chart', [TF('BR')])).kind).not.toBe('name')
+  it.each(['open a new tesla chart', 'make another tesla chart weekly'])('an indefinite chart: "%s" → never `name` (indefinite)', async (t) => {
+    expect(await name(t, [TF('BR')])).toEqual({ kind: 'none', why: 'indefinite' })
   })
   it('a live click → click (today\'s rule)', async () => {
     expect((await name('make tesla weekly', [TF('BR')], board(), )).kind).toBe('name')
