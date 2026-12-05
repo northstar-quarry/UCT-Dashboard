@@ -13,7 +13,7 @@
 // (docs/agent/program/EXEC-MULTICHART.md).
 // ⛔ THE MODEL IS SCRIPTED. Evidence: vitest, jsdom, panel — not a real browser, not the real model.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
@@ -149,6 +149,7 @@ beforeEach(() => {
   H.api = { current: new Map() }
   H.nav = { getDateMeta: () => ({ firstMs: Date.UTC(2020, 0, 1), lastMs: Date.UTC(2026, 0, 1), rightMs: Date.UTC(2026, 0, 1) }), goToDate: vi.fn() }
   H.chartProps = {}
+  H.main = null
   H.session = 'closed'
   H.alerts = []; H.alertCalls = []
   _resetAlertCache()
@@ -178,9 +179,21 @@ const BOARD = [{ id: 'hidden1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 
 const withTracingsSync = (host) => ({ ...host, drawings: { ...host.drawings, confirm: async () => ({ ok: true }) } })
 // ⭐ pl-grid: the Stage is ChartsWorkspace's own wiring — the grid only while Multi Chart is on (its `mode`), the panel in grid
 // mode exactly then, and the host carrying the grid's writers (useGridAgentControl, as ChartsWorkspace builds it)
+// The member's MAIN chart, as ChartsWorkspace hands it to the grid (owner 2026-12-05, 1a): every cell draws it, and a cell's
+// settings edit is written to it, saved with the board.
+function useMainChart() {
+  const [main, setMain] = useState(null)
+  const write = useCallback((next) => {
+    H.main = next
+    setMain(next)
+    H.setPref('charts_workspace_layout', JSON.stringify({ widgets: [{ ...BOARD[0], opts: { settings: next } }] }))
+  }, [])
+  return [main, write]
+}
 function Stage() {
   const mc = useMultiChartState()
   H.mc = mc
+  const [main, writeMain] = useMainChart()
   const gridControl = useGridAgentControl(mc)
   const gridMode = mc.state.mode === 'grid'
   const host = useMemo(() => withTracingsSync(buildWorkspaceHost({
@@ -198,7 +211,7 @@ function Stage() {
       groupSyms: () => ({ A: 'SPY' }),
     },
   })), [])   // eslint-disable-line react-hooks/exhaustive-deps
-  return (<>{gridMode && <MultiChartGrid mc={mc} />}<AgentPanel host={host} gridMode={gridMode} surface="charts" onClose={() => {}} /></>)
+  return (<>{gridMode && <MultiChartGrid mc={mc} writeMainChart={writeMain} mainChartSource={main} />}<AgentPanel host={host} gridMode={gridMode} surface="charts" onClose={() => {}} /></>)
 }
 const idle = () => waitFor(() => expect(screen.queryByTestId('agent-typing')).toBeNull(), { timeout: 10000 })
 function mount() {
@@ -244,7 +257,7 @@ const savedCells = () => JSON.parse(H.prefs.multichart_state).cells
 /** Every cell but `id`, as stored: what "the other cells are untouched" compares. */
 const othersOf = (id) => JSON.stringify(cells().filter(c => c.id !== id))
 const receipts = () => screen.queryAllByTestId('agent-receipt')
-/** The chart type a cell draws: its own Style pick wins, else its own settings fork (what GridChartCell hands the canvas). */
+/** The chart type a cell draws: the main chart's (what GridChartCell hands the canvas; owner 2026-12-05, 1a). */
 const drawnType = (id) => H.chartProps[id]?.settingsOverride?.chartType ?? null
 
 describe('Multi Chart execution family — rows an existing capability executes (PASS)', () => {
@@ -275,19 +288,18 @@ describe('Multi Chart execution family — rows an existing capability executes 
     expect(othersOf('c1')).toBe(before)
   }, 30000)
 
-  it('C3-057 "turn the bottom-left chart into plain bars": chart.setType on that cell; the cell draws bars; Undo restores its Style; no other cell moves', async () => {
+  it('C3-057 "turn the bottom-left chart into plain bars": chart.setType on that cell goes to the main chart, so every cell draws bars; the grid state is untouched; Undo puts it back', async () => {
     H.prefs = { multichart_state: JSON.stringify(GRID({ cells: [cell('c0', 'NVDA'), cell('c1', 'AMD'), cell('c2', 'TSLA', { chartType: 'hollow' }), cell('c3', null)] })) }
     const { say, undo } = mount()
-    const before = othersOf('c2')
+    const before = JSON.stringify(cells())
     await say('turn the bottom-left chart into plain bars for me please', onCell('bottom-left', 'chart.setType', { type: 'bars' }))
-    await waitFor(() => expect(at('c2').chartType).toBe('bars'))
-    await waitFor(() => expect(drawnType('c2')).toBe('bars'))
-    await waitFor(() => expect(savedCells()[2].chartType).toBe('bars'))
-    expect(othersOf('c2')).toBe(before)
+    await waitFor(() => expect(H.main?.chartType).toBe('bars'))
+    await waitFor(() => { for (const id of ['c0', 'c1', 'c2']) expect(drawnType(id)).toBe('bars') })
+    expect(String(H.prefs.charts_workspace_layout)).toMatch(/"chartType":"bars"/)
+    expect(JSON.stringify(cells())).toBe(before)
     await undo()
-    await waitFor(() => expect(at('c2').chartType).toBe('hollow'))
-    expect(at('c2').settings ?? null).toBe(null)
-    expect(othersOf('c2')).toBe(before)
+    await waitFor(() => expect(H.main?.chartType).not.toBe('bars'))
+    expect(JSON.stringify(cells())).toBe(before)
   }, 30000)
 
   it('C3-058 (D/W/M) "include extended hours on the top-left chart": chart.setSession; the cell\'s own session view goes extended; Undo puts regular back; the other cells stay regular', async () => {
@@ -303,18 +315,19 @@ describe('Multi Chart execution family — rows an existing capability executes 
     expect(othersOf('c0')).toBe(before)
   }, 30000)
 
-  it('C3-058 (intraday) "regular hours only on the top-left chart": chart.setSession writes the cell\'s own extendedHoursShading, saved; Undo drops it; no other cell forks', async () => {
+  it('C3-058 (intraday) "regular hours only on the top-left chart": chart.setSession writes the main chart\'s extendedHoursShading, saved with the board; every cell draws it; Undo puts it back', async () => {
     H.prefs = { multichart_state: JSON.stringify(GRID({ cells: [cell('c0', 'NVDA', { tf: '5' }), cell('c1', 'AMD'), cell('c2', 'TSLA'), cell('c3', null)] })) }
     const { say, undo } = mount()
-    const before = othersOf('c0')
+    const before = JSON.stringify(cells())
     await say('only regular hours on the top-left chart for me please', onCell('top-left', 'chart.setSession', { mode: 'regular' }))
-    await waitFor(() => expect(at('c0').settings?.extendedHoursShading).toBe(false))
-    await waitFor(() => expect(savedCells()[0].settings?.extendedHoursShading).toBe(false))
-    expect(othersOf('c0')).toBe(before)
+    await waitFor(() => expect(H.main?.extendedHoursShading).toBe(false))
+    await waitFor(() => expect(H.chartProps.c1?.settingsOverride?.extendedHoursShading).toBe(false))
+    expect(String(H.prefs.charts_workspace_layout)).toMatch(/"extendedHoursShading":false/)
+    expect(JSON.stringify(cells())).toBe(before)
     expect(H.setPref.mock.calls.some(([k]) => k === 'chart_settings')).toBe(false)
     await undo()
-    await waitFor(() => expect(at('c0').settings ?? null).toBe(null))
-    expect(othersOf('c0')).toBe(before)
+    await waitFor(() => expect(H.main?.extendedHoursShading).toBe(true))
+    expect(JSON.stringify(cells())).toBe(before)
   }, 30000)
 
   // ── C3-062: the alert lands on the NAMED cell's symbol, at the level and direction asked, and nothing else ──
@@ -669,7 +682,7 @@ describe('Multi Chart execution family — the grid itself (pl-grid: multiChart.
     const raw0 = raw()
     await say('open the shared chart settings for the grid', gridOp('openSettings'))
     await waitFor(() => expect(H.mc.settingsOpen).toBe(true))
-    expect(receipts().at(-1).textContent).toMatch(/every chart in the grid/)
+    expect(receipts().at(-1).textContent).toMatch(/Opened Chart settings: your main chart's. Every chart in the grid follows it/)
     expect(raw()).toBe(raw0)
     await undo()
     await waitFor(() => expect(H.mc.settingsOpen).toBe(false))
