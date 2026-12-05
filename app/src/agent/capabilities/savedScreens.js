@@ -47,11 +47,30 @@ const said = (message, extra = {}) => Object.assign(new Error(message), { comple
 export const STALE_EDIT = (name) => `${quote(name)} changed since I proposed this, so I saved nothing. Ask me again and I'll start from how it is now.`
 export const NOT_AS_PROPOSED = (name) => `${quote(name)} didn't save as proposed: the Screener now holds a different definition than the one I sent, so I won't offer Undo for it. Open it in the Screener to check it.`
 export const UNDO_STALE = (name) => `${quote(name)} changed after I saved it, so Undo won't overwrite it. Nothing was undone.`
-// ⛔ A WRITE THAT MAY HAVE LANDED is never "nothing changed": the PUT got no answer (it may have been written), or it was
-// answered OK and the read-back failed (it WAS written). Both are `unreverted` (no compensation, no Undo offered).
-export const MAYBE_WRITTEN = (name, undo) => `${quote(name)} may have been ${undo ? 'restored' : 'saved'} — I lost the connection before UCT confirmed it. Open it in the Screener to check.`
-const GATEWAY = new Set([502, 503, 504])
+// ⛔ A WRITE THAT MAY HAVE LANDED is never "nothing changed". `unreverted` (no compensation, no Undo offered) when the
+// read-back can't say what is stored; it WAS written when the PUT was answered OK and only the read-back failed.
+export const MAYBE_WRITTEN = (name, undo) => `${quote(name)} may or may not have been ${undo ? 'restored' : 'saved'} — UCT didn't confirm the change. Open it in the Screener to check.`
+export const MAYBE_RENAMED = (from, to) => `${quote(from)} may or may not have been renamed to ${quote(to)} — UCT didn't confirm the change. Open your screens in the Screener to check.`
 export const UNCONFIRMED =(name, undo) => `${quote(name)} was ${undo ? 'restored' : 'saved'}, but I couldn't read it back to confirm it. Open it in the Screener to check.`
+// AUDIT-2 (#3786): WHICH PUT answers may come after the write. The route (api/routers/screener.py screener_saved_update)
+// runs saved_screens.update(), which COMMITS (saved_screens.py :115) and only then runs get() and _version() (:116-117):
+//   * no answer (fetch rejects: a timeout, the network) and any 5xx (the app's 500, the edge's 502/503/504) can come
+//     after the commit;
+//   * 404 is raised when update() returns None — before the commit (:102-104, no such row) OR after it (:116, the row
+//     gone between the UPDATE and the get) — so it is read back too;
+//   * every other 4xx (401/402 from require_paid, 422 from the body) is answered BEFORE the handler runs: nothing was
+//     written, a clean refusal, never read back. (The route raises no 400 or 409 of its own.)
+// A PUT is NEVER retried: one PUT, then the read-back says what is true.
+const mayHaveWritten = (r) => !r || r.status >= 500 || r.status === 404
+/** After a PUT that may have written: read the list back → 'new' | 'old' | null (neither, or the read failed). */
+async function readBackAfter(isNew, isOld) {
+  let back
+  try { back = await loadSaved({ force: true }) } catch { return null }
+  const rows = back?.saved || []
+  return isNew(rows) ? 'new' : isOld(rows) ? 'old' : null
+}
+// nothing was written: the route's own refusal when it answered, else that UCT did not answer (the runtime adds the tail)
+const notWritten = async (r, what) => { if (r) await json(r, what); throw new Error(`${what} failed (UCT didn't answer, and nothing changed)`) }
 
 // ── REPLACING A SAVED SCREEN'S DEFINITION (screener.saveAs over, and its Undo) ──
 // AUDIT-1 ruling 2026-12-03: client compare-and-set. The server's list is re-read and that read is the LAST server call
@@ -68,12 +87,19 @@ async function replaceDefinition(patch) {
   if (!cur) throw said(`${quote(patch.fromName || 'That screen')} is gone, so I saved nothing.`)
   // (an Undo: the screen must still hold exactly what the Agent wrote — else it is never overwritten)
   if (cur.name !== patch.fromName || canonSpec(cur.spec) !== canonSpec(patch.fromSpec)) throw said(patch.undo ? UNDO_STALE(patch.fromName) : STALE_EDIT(patch.fromName))
-  // a PUT with NO answer (fetch rejects) or a GATEWAY answer (502/503/504: the edge can time out after the app wrote) is
-  // ambiguous — the server may have written. Any other HTTP error answer (500, 4xx, 409) is the app's clean refusal.
-  let r
-  try { r = await req(`${ROUTE}/${encodeURIComponent(String(cur.id))}`, send('PUT', { spec: patch.respec })) } catch { throw said(MAYBE_WRITTEN(patch.fromName, patch.undo), { unreverted: true }) }
-  if (GATEWAY.has(r.status)) throw said(MAYBE_WRITTEN(patch.fromName, patch.undo), { unreverted: true })
-  if (!r.ok) await json(r, 'Saving the screen')
+  // a PUT that may have written (no answer, a 5xx, a 404: see mayHaveWritten) is read back: the definition sent → done, as
+  // a success (an Undo then offers nothing further: its success carries no new Undo); the one it replaced → nothing
+  // written; anything else, or the read failing → "may or may not", never "nothing written". Other 4xx: a clean refusal.
+  let r = null
+  try { r = await req(`${ROUTE}/${encodeURIComponent(String(cur.id))}`, send('PUT', { spec: patch.respec })) } catch { r = null }
+  if (!r || !r.ok) {
+    if (!mayHaveWritten(r)) await json(r, 'Saving the screen')
+    const row = (rows) => rows.find(x => String(x.id) === String(patch.id))
+    const was = await readBackAfter(rows => canonSpec(row(rows)?.spec) === canonSpec(patch.respec), rows => !!row(rows) && canonSpec(row(rows).spec) === canonSpec(patch.fromSpec))
+    if (was === 'new') return true
+    if (was === 'old') await notWritten(r, 'Saving the screen')
+    throw said(MAYBE_WRITTEN(patch.fromName, patch.undo), { unreverted: true })
+  }
   // READ BACK: the stored definition must be exactly the one sent (the PUT landed: a failed read is never "nothing changed")
   let back
   try { back = await loadSaved({ force: true }) } catch { throw said(UNCONFIRMED(patch.fromName, patch.undo), { unreverted: true }) }
@@ -143,7 +169,17 @@ export const savedScreensKind = {
     if (cur.name !== patch.fromName) throw new Error('that screen changed since I read it — ask again')
     if (patch.rename) {
       if (taken(patch.rename, cur.id)) throw new Error(`you already have a saved screen named ${quote(patch.rename)}`)
-      await json(await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, send('PUT', { name: patch.rename })), 'Renaming the screen')
+      let r = null
+      try { r = await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, send('PUT', { name: patch.rename })) } catch { r = null }
+      if (!r || !r.ok) {
+        // AUDIT-2: as for a definition (mayHaveWritten): the new name there and the old one gone → renamed, as a success;
+        // the old name still on it → nothing written; anything else, or the read failing → "may or may not"
+        if (!mayHaveWritten(r)) await json(r, 'Renaming the screen')
+        const row = (rows) => rows.find(x => String(x.id) === cur.id)
+        const was = await readBackAfter(rows => row(rows)?.name === patch.rename && !rows.some(x => x.name === cur.name), rows => row(rows)?.name === cur.name)
+        if (was === 'old') await notWritten(r, 'Renaming the screen')
+        if (was !== 'new') throw said(MAYBE_RENAMED(cur.name, patch.rename), { unreverted: true })
+      } else await r.json().catch(() => null)
     } else if (patch.remove) {
       await json(await req(`${ROUTE}/${encodeURIComponent(cur.id)}`, { method: 'DELETE' }), 'Deleting the screen')
     }

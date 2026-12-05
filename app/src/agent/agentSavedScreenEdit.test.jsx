@@ -383,8 +383,6 @@ describe('screener.saveAs over, at the capability level', () => {
   const EDITED = [{ key: 'adr_pct', op: 'gt', min: 5 }, { key: 'price', op: 'gt', min: 50 }]
   const UNCONFIRMED_SAVE = "“Momentum Scan” was saved, but I couldn't read it back to confirm it. Open it in the Screener to check."
   const UNCONFIRMED_UNDO = "“Momentum Scan” was restored, but I couldn't read it back to confirm it. Open it in the Screener to check."
-  const MAYBE_SAVED = '“Momentum Scan” may have been saved — I lost the connection before UCT confirmed it. Open it in the Screener to check.'
-  const MAYBE_RESTORED = '“Momentum Scan” may have been restored — I lost the connection before UCT confirmed it. Open it in the Screener to check.'
   // the harness server, with ONE fault armed: `afterPut` fails the next GET after a successful PUT; `put` fails the next PUT
   const arm = (fault) => {
     const real = globalThis.fetch
@@ -405,6 +403,7 @@ describe('screener.saveAs over, at the capability level', () => {
         if (h && h[2] === 'Other') { calls.push([m, u, JSON.parse(init.body)]); Object.assign(server.saved[0], { name: 'Raced Elsewhere', spec: { filters: [{ key: 'price', op: 'gt', min: 1 }] } }); return json({ detail: 'boom' }, Number(h[1])) }
         if (h) { if (h[2]) await real(url, init); else calls.push([m, u, JSON.parse(init.body)]); return json({ detail: 'boom' }, Number(h[1])) }
         if (fault.put === 'networkAfterWrite') await real(url, init)          // the server wrote; the answer never arrived
+        else calls.push([m, u, JSON.parse(init.body)])                          // the PUT was SENT (counted: never retried)
         throw new TypeError('Failed to fetch')
       }
       if (armed && m === 'GET' && putDone && u === '/api/screener/saved-screens') {
@@ -446,15 +445,15 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(u.reason.startsWith(UNCONFIRMED_UNDO)).toBe(true)
     expect(writes().filter(c => c[0] === 'PUT')).toHaveLength(2)
   })
-  it.each([['the server wrote', 'networkAfterWrite', EDITED], ['the server never saw it', 'network', MOMENTUM.filters]])('the PUT gets NO answer (network reject; %s): ambiguous — "may have been saved", never "nothing was left changed"; no Undo', async (_w, fault, after) => {
+  // (AUDIT-2 5xx criteria: no answer is read back like a 5xx — what is stored decides; see the AUDIT-2 blocks below)
+  it.each([['the server wrote', 'networkAfterWrite', EDITED, true], ['the server never saw it', 'network', MOMENTUM.filters, false]])('the PUT gets NO answer (network reject; %s): read back — saved (Undo offered) or nothing was left changed', async (_w, fault, after, wrote) => {
     const { host, env, p } = await edited()
     arm({ put: fault })
     const res = await commitPlan(host, p, { env })
     expect(server.saved[0].spec.filters).toEqual(after)
-    expect(res.ok).toBe(false)
-    expect(res.undo).toBe(null)
-    expect(text(res)).not.toMatch(/nothing was left changed/i)
-    expect(String(res.failed[0].say).startsWith(MAYBE_SAVED)).toBe(true)
+    expect(res.ok).toBe(wrote)
+    if (wrote) expect(res.undo).not.toBe(null)
+    else expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
   })
   it('the PUT is ANSWERED with HTTP 500: a clean failure — nothing was left changed, the screen as it was', async () => {
     const { host, env, p } = await edited()
@@ -465,16 +464,15 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
     expect(text(res)).not.toMatch(/may have been saved|could not be reversed/)
   })
-  it.each([['the server wrote', 'networkAfterWrite', MOMENTUM.filters], ['the server never saw it', 'network', EDITED]])('Undo: the restoring PUT gets NO answer (network reject; %s): "may have been restored", never "Nothing was undone."', async (_w, fault, after) => {
+  it.each([['the server wrote', 'networkAfterWrite', MOMENTUM.filters, true], ['the server never saw it', 'network', EDITED, false]])('Undo: the restoring PUT gets NO answer (network reject; %s): read back — undone, or "Nothing was undone."', async (_w, fault, after, wrote) => {
     const { host, env, p } = await edited()
     const res = await commitPlan(host, p, { env })
     expect(res.ok).toBe(true)
     arm({ put: fault })
     const u = await undoEntry(host, res.undo)
     expect(server.saved[0].spec.filters).toEqual(after)
-    expect(u.ok).toBe(false)
-    expect(u.reason).not.toMatch(/Nothing was undone/i)
-    expect(u.reason.startsWith(MAYBE_RESTORED)).toBe(true)
+    expect(u.ok).toBe(wrote)
+    if (!wrote) expect(u.reason).toMatch(/Nothing was undone\.$/)
   })
   it('Undo: the restoring PUT is ANSWERED with HTTP 500: a clean failure — "Nothing was undone.", the edit stays', async () => {
     const { host, env, p } = await edited()
@@ -492,27 +490,24 @@ describe('screener.saveAs over, at the capability level', () => {
     ['502', 'http502', false], ['503', 'http503', false], ['504', 'http504', false],
     ['502 (the server DID write)', 'http502AfterWrite', true],
   ]
-  it.each(GATEWAY)('the PUT is answered %s by the gateway: "may have been saved", never "nothing was left changed"; no compensation, no Undo', async (_w, fault, wrote) => {
+  it.each(GATEWAY)('the PUT is answered %s by the gateway: read back — saved (Undo offered) when it wrote, else nothing was left changed', async (_w, fault, wrote) => {
     const { host, env, p } = await edited()
     arm({ put: fault })
     const res = await commitPlan(host, p, { env })
     expect(server.saved[0].spec.filters).toEqual(wrote ? EDITED : MOMENTUM.filters)
-    expect(res.ok).toBe(false)
-    expect(res.undo).toBe(null)
-    expect(res.compensated).toBe(false)
-    expect(text(res)).not.toMatch(/nothing was left changed/i)
-    expect(String(res.failed[0].say).startsWith(MAYBE_SAVED)).toBe(true)
+    expect(res.ok).toBe(wrote)
+    if (wrote) expect(res.undo).not.toBe(null)
+    else expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
   })
-  it.each(GATEWAY)('Undo: the restoring PUT is answered %s by the gateway: "may have been restored", never "Nothing was undone."', async (_w, fault, wrote) => {
+  it.each(GATEWAY)('Undo: the restoring PUT is answered %s by the gateway: read back — undone when it wrote, else "Nothing was undone."', async (_w, fault, wrote) => {
     const { host, env, p } = await edited()
     const res = await commitPlan(host, p, { env })
     expect(res.ok).toBe(true)
     arm({ put: fault })
     const u = await undoEntry(host, res.undo)
     expect(server.saved[0].spec.filters).toEqual(wrote ? MOMENTUM.filters : EDITED)
-    expect(u.ok).toBe(false)
-    expect(u.reason).not.toMatch(/Nothing was undone/i)
-    expect(u.reason.startsWith(MAYBE_RESTORED)).toBe(true)
+    expect(u.ok).toBe(wrote)
+    if (!wrote) expect(u.reason).toMatch(/Nothing was undone\.$/)
   })
   // ── an APP answer (500, 409, 400) stays a clean failure: the server said it did not take it ──
   it.each(['http500', 'http409', 'http400'])('the PUT is answered %s: a clean failure — nothing was left changed, the screen as it was', async (fault) => {
