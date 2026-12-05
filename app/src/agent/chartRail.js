@@ -1223,8 +1223,7 @@ function symParts(o, own, chained) {
   if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask) }
   return res
 }
-// (the gate's BACKSTOP reads the exclusion objects itself, word by word — symbolExclusion.js)
-export const exclusionObjects = (words, plan) => symObjects(words, ownOf(plan))
+// (the gate's BACKSTOP reads every cue's WHOLE tail itself, to the end of the message — symbolExclusion.js)
 export const exclusionTails = (words, plan) => symTails(words, ownOf(plan))
 export const symbolToken = (raw, plan) => symToken(raw, ownOf(plan))
 /** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */

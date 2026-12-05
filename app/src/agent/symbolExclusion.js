@@ -10,7 +10,7 @@
 // nor) and symbolsNearExclusion (the backstop: asked, never guessed). WHICH args carry a symbol comes from the manifest (below).
 // Member-facing only: the "Left out …" line and the ask are pushed to the member; the model-bound records never name the symbol.
 import { getCapability, SYMBOLS } from './capabilities'
-import { symbolsSetAside, symbolsNearExclusion, exclusionObjects, exclusionTails, symbolToken } from './chartRail'
+import { symbolsSetAside, symbolsNearExclusion, exclusionTails, symbolToken } from './chartRail'
 
 const up = (s) => String(s || '').trim().toUpperCase()
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -52,20 +52,13 @@ export function writtenSymbols(ops) {
   return out
 }
 
-// ⛔ BACKSTOP, whatever the reader made of the words: a symbol the plan writes, named ANYWHERE in an exclusion's clause ("except the
-// big old ZQF chart") and not set aside, is ASKED — never written silently. The clause ends at the sentence or at a comma / colon / dash
-// that starts a new clause ("neither ZQD nor ZQF, chart NOR and ZQA"); a comma before another symbol or and / or / nor continues it,
-// for a symbol typed in CAPITALS ("except the ZQF chart, and the big old ZQG one" — never "except zqf, and put zqd first").
-const CLAUSE_END = /[,;:–—](?!\s*(?:(?:and|or|nor)\b|\$?[A-Z][A-Z0-9]*\b))/
-// A cue whose object is EMPTY — at ANY break: "except; ZQF", "except... ZQF", "except, honestly, the ZQF chart" — reads on to the END OF
-// THE MESSAGE. (Any mark right after a word is spaced off first, so "except;" / "not!" are still read as the cue; a dotted ticker's
-// ".B" is not a mark.)
-const clauseOf = (o, tail) => (/^\s*[\w$]/.test(o) ? o.split(CLAUSE_END)[0].split(/[,;:–—]/) : [tail])
-const namedInExclusion = (t, plan) => {
-  const s = t.replace(/(\w)(?=(?!\.[A-Za-z0-9]{1,2}\b)[^\w\s$'’])/g, '$1 '), tails = exclusionTails(s, plan)
-  return exclusionObjects(s, plan).flatMap((o, k) => clauseOf(o, tails[k]).flatMap((seg, i) =>
-    [...seg.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].filter(w => !i || w[0] === up(w[0])).map(w => symbolToken(w[0].replace(/\.$/, ''), plan))))
-}
+// ⛔ BACKSTOP, whatever the reader made of the words: a symbol the plan writes, named ANYWHERE after an exclusion cue — the cue's WHOLE
+// tail, to the end of the message, in any case, past any break or filler ("except the big old ZQF chart", "except um... ZQF") — and not
+// set aside by the reader, is ASKED, never written silently. The cost is an extra question only ("neither ZQD nor ZQF, chart NOR and
+// ZQA" asks about NOR and ZQA). Any mark right after a word is spaced off first, so "except;" / "not!" / "except.ZQ" are read as the
+// cue; a dotted ticker spaced apart ("BRK .B") is read whole again.
+const namedInExclusion = (t, plan) => exclusionTails(t.replace(/(\w)(?=[^\w\s$'’])/g, '$1 '), plan).flatMap(tail =>
+  [...tail.matchAll(/\$?[A-Za-z][A-Za-z0-9]*(?: ?\.[A-Za-z0-9]{1,2}(?![A-Za-z0-9]))?/g)].map(w => symbolToken(w[0].replace(' ', ''), plan)))
 
 /**
  * The plan with every symbol the words set aside taken out. `words`: the words the gate reads (a string or the turn's / a card's

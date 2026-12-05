@@ -288,15 +288,16 @@ describe('a symbol the words set aside is never written — through the panel', 
       expect(written(m, 'ZQC') && written(m, 'ZQE'), p.transcript()).toBe(true)
     }, 60000)
 
-    it('C: a NEW sentence does not set aside — "chart ZQE and ZQF, but not ZQC. Also add ZQD": ZQC left out, ZQD charted', async () => {
+    // (since AUDIT-2's FINAL RULE on 6225a58eb0 the gate's backstop reads every cue's whole tail: ZQD, named after "but not" and not
+    //  set aside, is ASKED — an extra question, never a silent write — and nothing is written; the reader still never sets ZQD aside)
+    it('C: a NEW sentence does not set aside — "chart ZQE and ZQF, but not ZQC. Also add ZQD": ZQD never "Left out"; asked, nothing written', async () => {
       const m = mountOne()
       p.st.envelopes.push((body) => p.env('apply', [{ action: 'widget.addCharts', target: wsRef(body), args: { symbols: ZQ, timeframe: null, chart_type: null, exact: null } }]))
       const reply = await m.say('chart ZQE and ZQF, but not ZQC. Also add ZQD')
-      expect(reply).toContain('Left out ZQC, as you asked.')
       expect(reply).not.toMatch(/Left out[^.]*ZQD/)
+      expect(reply, p.transcript()).toMatch(/couldn['’]?t tell/)
       await pressApplies()
-      expect(written(m, 'ZQC'), p.transcript()).toBe(false)
-      expect(written(m, 'ZQD') && written(m, 'ZQE') && written(m, 'ZQF'), p.transcript()).toBe(true)
+      for (const s of ZQ) expect(written(m, s), `${s} ${p.transcript()}`).toBe(false)
     }, 60000)
 
     it('C: no negation — "chart ZQD" and "chart ZQC, ZQD, ZQE and ZQF" apply at once, no line, no card', async () => {
