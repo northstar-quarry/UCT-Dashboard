@@ -164,6 +164,26 @@ def test_the_sentence_is_stated_when_only_the_stats_are_shown(tw):
     assert present.ALIGN_SESSION + present.ALIGN_AFTER_CLOSE.format(src="UCT breadth") in al
 
 
+def test_the_sentence_is_stated_for_an_event_study_when_only_its_stats_are_shown(tw):
+    p = _plan(op="event_study")
+    p["nodes"].append({"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": f"ret.{H}s"}})
+    p["show"] = {"tables": ["$n3"], "summary": "stats.v1"}
+    norm, res = _run(p)
+    assert _rec(res, "n2")["counts"]["entry_after_close"] == ["UCT breadth"]
+    al = _research(norm, res)["alignment"]
+    assert present.ALIGN_SESSION + present.ALIGN_AFTER_CLOSE.format(src="UCT breadth") in al
+
+
+def test_only_a_step_that_ran_states_the_sentence(tw):
+    # the sentence describes what a step DID: a record that did not finish ok never states it, whatever it carries
+    norm, res = _run(_plan())
+    for n in res["nodes"]:
+        if n["id"] == "n2":
+            n["status"] = "refused"
+    al = _research(norm, res)["alignment"]
+    assert not any("published after the close" in x for x in al)
+
+
 def test_the_longest_session_line_fits_the_card():
     src = max((s.member_source_name for s in map(catalog.registry().get, catalog.registry().ids())), key=len)
     assert len(present.ALIGN_SESSION + present.ALIGN_AFTER_CLOSE.format(src=src)) <= present.STUDY_MAX_FACT_CHARS
