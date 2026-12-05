@@ -190,6 +190,10 @@ const noteLines = (res) => (Array.isArray(res?.notes) ? res.notes.filter(n => ty
  * `ops` no longer contains the producers; substituted ops carry `trusted: true`
  * (their symbols came from UCT, not from model text).
  */
+/** The ONE shortfall sentence (B4): a reference asked for `asked` items and its source held only `got` (0 < got < asked).
+ *  Every consumer's receipt carries it (resolveRefs), so a smaller result is never reported as if it were the request. */
+export const shortfallLine = (asked, got) => `Asked for ${asked}; only ${got} matched, so I used those ${got}`
+
 export async function resolveRefs(ops, host) {
   const bad = checkRefs(ops, host)
   if (bad) return { ok: false, reason: bad }
@@ -217,6 +221,7 @@ export async function resolveRefs(ops, host) {
     lines.push(res.summary)
   }
   let empty = false
+  const short = new Set()
   const out = []
   for (const op of ops) {
     if (producers.includes(op)) continue
@@ -241,13 +246,15 @@ export async function resolveRefs(ops, host) {
       }
       const picked = (res?.symbols || []).slice(0, v.top ?? MAX_TOP)
       if (!picked.length) empty = true
+      // B4 (2026-12-05): fewer came back than the member asked for: said once, for every consumer, never silent
+      else if (v.top != null && picked.length < v.top) short.add(shortfallLine(v.top, picked.length))
       args = { ...args, [arg]: picked }
       asked[arg] = v.top
       trusted = true
     }
     out.push(trusted ? { ...op, args, trusted: true, asked } : op)
   }
-  return { ok: true, empty, ops: out, lines, outputs }
+  return { ok: true, empty, ops: out, lines: [...lines, ...short], outputs }
 }
 
 /**
