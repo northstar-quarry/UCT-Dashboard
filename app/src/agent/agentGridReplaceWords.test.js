@@ -33,6 +33,8 @@ const SYMS = ['SPY', 'QQQ']
 const PLANS = {
   add: () => [{ action: 'widget.addCharts', target: 'workspace', args: { symbols: SYMS, timeframe: null, chart_type: null, exact: null } }],
   grid: () => [{ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }],
+  gridSPY: () => [{ action: 'chartGrid.set', target: 'board', args: { symbols: ['SPY'], timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }],
+  gridNVDASPY: () => [{ action: 'chartGrid.set', target: 'board', args: { symbols: ['NVDA', 'SPY'], timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }],
 }
 const chartsOf = (b) => b.state.widgets.filter(w => w.type === 'chart').map(w => b.host.charts.read(w.id).symbol).join(' ')
 
@@ -181,8 +183,9 @@ describe('controls: what the words do not change', () => {
     ['two', 'include SPY and QQQ too', 'add', 'applied', 'NVDA AMD SPY QQQ'],
     ['one', 'open two new charts for SPY and QQQ', 'add', 'applied', 'NVDA SPY QQQ'],
     ['two', 'open two new charts for SPY and QQQ', 'add', 'applied', 'NVDA AMD SPY QQQ'],
-    // ADD NEVER REPLACES (hotfix 11-13): an add verb with a grid plan is refused, as on master
-    ['one', 'add SPY and QQQ', 'grid', 'refused', 'NVDA'],
+    // ADD NEVER REPLACES (hotfix 11-13): an add verb with a grid plan never re-symbols — since 12-04 (AUDIT-2) it is ASKED (add
+    // beside, or replace) before the rail's refusal would be reached; nothing changed either way (section D pins every board)
+    ['one', 'add SPY and QQQ', 'grid', 'ask', 'NVDA'],
     // the GRID-REUSE ruling as before: "on two charts" names the grid
     ['one', 'SPY and QQQ on two charts', 'add', 'applied', 'SPY QQQ'],
     ['two', 'SPY and QQQ on two charts', 'grid', 'applied', 'SPY QQQ'],
@@ -292,6 +295,32 @@ describe('C. an add / open of the tickers beside a settings change is never a si
     const r = await run('three', text, 'add')
     expect(r.outcome).toBe('applied')
     expect(r.charts).toBe(`${START.three} SPY QQQ`)
+  })
+})
+
+// D. AUDIT-2 (12-04, pre-existing on master): the same ruling with NO settings words — a grid plan for an add / open of the
+//    tickers, no grid count or shape said, never re-symbols a chart silently on any board: ASKED (add beside, or replace)
+const ADD_OPEN = [['open SPY and QQQ', 'grid', 'SPY QQQ'], ['add SPY and QQQ', 'grid', 'SPY QQQ'], ['open SPY', 'gridSPY', 'SPY']]
+describe('D. an add / open of the tickers with a grid plan never re-symbols silently (any board)', () => {
+  it.each(ADD_OPEN.flatMap(([t, p, s]) => ['one', 'two', 'three'].map(b => [b, t, p, s])))('[%s board] "%s" (%s plan) → asked (add beside, or replace), nothing changed', async (board, text, plan) => {
+    const r = await run(board, text, plan)
+    expect(r.outcome).toBe('ask')
+    expect(r.choices.slice().sort()).toEqual(['grid:add', 'grid:replace'])
+    expect(r.charts).toBe(START[board])
+  })
+  it.each(ADD_OPEN.flatMap(([t, p, s]) => ['one', 'two', 'three'].map(b => [b, t, p, s])))('[%s board] "%s" (%s plan): picking "add" puts %s beside, every chart kept', async (board, text, plan, added) => {
+    const r = await run(board, text, plan)
+    const ops = r.ask.options.add
+    const env = await prepareOps(ops)
+    const p = planOps(collectTargets(r.b.host, ['board', 'workspace', 'chart']), ops, env, CTX)
+    expect(p.ok).toBe(true)
+    expect((await commitPlan(r.b.host, p, { env })).ok).toBe(true)
+    expect(chartsOf(r.b)).toBe(`${START[board]} ${added}`)
+  })
+  it('control: a grid that re-symbols NO chart (every chart already shows a named ticker) is not asked — "open NVDA and SPY" on the NVDA chart', async () => {
+    const r = await run('one', 'open NVDA and SPY', 'gridNVDASPY')
+    expect(r.outcome).not.toBe('ask')
+    expect(r.charts.split(' ')).toContain('NVDA')
   })
 })
 
