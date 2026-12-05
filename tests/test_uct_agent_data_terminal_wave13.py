@@ -552,14 +552,34 @@ def test_analogs_carry_the_next_close_rule_the_held_answer_states(world, monkeyp
     assert anr.NOTE_RULE_UNSTATED not in out["notes"]
     assert "the session after" in anr.NOTE_WHAT and "trading days later" not in anr.NOTE_WHAT
     held = dict(got)
-    held.pop("forward_entry")
-    held.pop("forward_rule")
+    held.pop("forward_rule")                       # the entry alone is not a stated rule: nothing is passed through
     monkeypatch.setattr(anr, "held_answer", lambda: (held, time.time(), "held"))
     out = _read(anr.KIND, {"rows": 3})
     d = _plain(out["data"])
     assert out["status"] == "ok" and d["forward_entry"] is None and d["forward_rule"] is None
     assert anr.NOTE_RULE_UNSTATED in out["notes"]
     assert not any(n.startswith(anr.NOTE_RULE.split("{")[0]) for n in out["notes"])
+
+
+def test_analogs_not_yet_counts_n_plus_one_sessions_from_the_match(world, monkeypatch):
+    """Second review on #3969: with next-close entry, an N-session window needs N+1 sessions after the match. A match
+    exactly N sessions before the newest has no N-session return (it is "not yet"); one N+1 sessions back has it. The
+    note says the window is counted from the close of the session after the match."""
+    got = _hold_analogues(monkeypatch)
+    rows = list(reversed(_breadth_rows()))                                   # ascending
+    dates = [r["date"] for r in rows]
+    five_back, six_back = dates[-6], dates[-7]                               # 5 and 6 sessions before the newest
+    fake = dict(got)
+    fake["analogues"] = [
+        {"date": five_back, "similarity": 90.0, "distance": 0.1,
+         "forward_returns": BA._compute_forward_returns(rows, len(rows) - 6), "metrics_then": {}},
+        {"date": six_back, "similarity": 80.0, "distance": 0.2,
+         "forward_returns": BA._compute_forward_returns(rows, len(rows) - 7), "metrics_then": {}}]
+    monkeypatch.setattr(anr, "held_answer", lambda: (fake, time.time(), "held"))
+    d = _plain(_read(anr.KIND, {"rows": 2})["data"])
+    assert "fwd_5d" in d["matches"][0]["not_yet"] and d["matches"][0]["forward_returns"]["fwd_5d"] is None
+    assert "fwd_5d" not in d["matches"][1]["not_yet"] and d["matches"][1]["forward_returns"]["fwd_5d"] is not None
+    assert "the close of the session after" in anr.NOTE_NOT_YET and "N+1" in anr.NOTE_NOT_YET
 
 
 # ── the budget rule: no read of this wave causes work ─────────────────────────────────────────────────────────────
