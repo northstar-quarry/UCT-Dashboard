@@ -55,4 +55,5 @@ def register(reg) -> None:
         ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats", "similar"}),
         inventory_rows=(58, 66),
         derived_from="api.services.market_intel.breadth_reads.SLICE1_METRICS + api.services.breadth_metrics",
+        # KNOWABILITY: a session's breadth is finalized and published the evening AFTER that session's close
         known_after_close=True))

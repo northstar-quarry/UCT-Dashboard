@@ -559,6 +559,15 @@ def _wisdom_archive_enabled() -> bool:
         return False
 
 
+def _desk_archive_tab(user: dict) -> bool:
+    """The Desk Archive tab: archive on AND the viewer is the owner. Never raises."""
+    try:
+        from api.services.wisdom.core.owner import is_owner
+        return _wisdom_archive_enabled() and is_owner(user)
+    except Exception:  # noqa: BLE001 -- the universal auth path must not fail on a feature flag
+        return False
+
+
 def _decision_record_enabled() -> bool:
     """TERM-088: the Research "Decision Record" tab's switch -- the SAME reader
     the route's dark gate uses, so the two cannot disagree. Never raises: a
@@ -936,6 +945,9 @@ def _access_payload(user: dict, plan: str) -> dict:
         "wisdom_ticker_history_enabled": _wisdom_ticker_history_enabled(),
         # The nav's Trader Archive entry (TSDR archive page). Same one-authority rule.
         "wisdom_archive_enabled": _wisdom_archive_enabled(),
+        # The Desk's Archive TAB is OWNER-ONLY (owner ruling 2026-12-05): the archive switch
+        # AND the owner (first ADMIN_EMAILS address). Other archive surfaces keep the flag above.
+        "desk_archive_tab": _desk_archive_tab(user),
         "address_space_enabled": _address_space_enabled(),
         "options_chain_enabled": _options_chain_enabled(),
         "options_vol_surface_enabled": _options_vol_surface_enabled(),

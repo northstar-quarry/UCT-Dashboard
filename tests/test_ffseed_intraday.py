@@ -85,20 +85,20 @@ def day_bars(d: date, step: int, first: int = 4 * 60, last: int = 20 * 60, v: in
     return [bar(et(d, m // 60, m % 60), 100 + m / 1000, v) for m in range(first, last, step)]
 
 
-def provider(calls: list, fail=(), empty=(), cut=None):
+def provider(calls: list, fail=(), empty=(), cut=None, quiet=(), fail_tf=()):
     """The vendor's aggregates at a timespan for whole ET days: every bucket of 04:00-20:00. `cut` =
     {(symbol, tf): ET minute}: that answer's last day stops BEFORE that minute (a truncated answer)."""
     cut = cut or {}
 
     def fetch(sym, tf, frm, to):
         calls.append((sym, tf, frm, to))
-        if sym in fail:
+        if sym in fail or (sym, tf) in fail_tf:
             raise RuntimeError("provider down")
         if sym in empty:
             return []
         out, d = [], frm
         while d <= to:
-            if ffseed.is_trading_day(d):
+            if ffseed.is_trading_day(d) and not (d == to and sym in quiet):   # `quiet`: no trade on the last day
                 out += day_bars(d, int(tf), last=cut.get((sym, tf), 20 * 60) if d == to else 20 * 60)
             d += timedelta(days=1)
         return out
@@ -148,9 +148,16 @@ class FakeStore:
     def seal_checked(self, sym, tf):
         return None                                  # nothing seals this store (the real store's: a test there)
 
+    def stored_bar(self, sym, tf, ts):
+        held = self.rows.get((sym, tf), {})
+        ts_ = sorted(t for t in held if t <= ts)[-intraday.SEAM_BARS:]
+        return [{"t": t, "o": held[t]["o"]} for t in ts_] or None
+
     def kw(self, fetch, **more):
+        more.setdefault("daily_ymd", lambda sym: None)
         return dict(fetch=fetch, derive=self.derive, store=self.put, rev=self.rev, last_ts=self.last_ts,
-                    day_tail=self.day_tail, seal_checked=self.seal_checked, n_workers=1, now=AFTER, **more)
+                    day_tail=self.day_tail, seal_checked=self.seal_checked, stored_bar=self.stored_bar,
+                    n_workers=1, now=AFTER, **more)
 
 
 def forming(d: date, at_h: int, at_m: int) -> dict:
@@ -199,14 +206,18 @@ def test_first_day_keeps_a_series_contiguous_or_leaves_it_alone():
     assert intraday.first_day(FRI, et(THU, 10, 15), 5) == THU            # stops yesterday: from there
     assert intraday.first_day(FRI, et(date(2026, 11, 13), 15, 55), 5) is None  # 7 days back, reach 5: alone
     assert intraday.first_day(FRI, et(date(2026, 11, 13), 15, 55), 14) == date(2026, 11, 13)
-    assert intraday.reach_days() == 30
+    # the long tail's 5m as the worker's store held it on 2026-12-04: two and eleven months back are joined
+    assert intraday.first_day(FRI, et(date(2026, 9, 25), 15, 55), intraday.reach_days()) == date(2026, 9, 25)
+    assert intraday.first_day(FRI, et(date(2025, 12, 29), 15, 55), intraday.reach_days()) == date(2025, 12, 29)
+    assert intraday.first_day(FRI, et(date(2025, 6, 20), 15, 55), intraday.reach_days()) is None
+    assert intraday.reach_days() == 400            # 13 months: the long tail's 5m sat 31 to 365 days back
 
 
 # ---- the pass ------------------------------------------------------------------------------------
 
 def test_the_pass_fetches_5m_and_15m_and_derives_30m_and_60m_from_the_stored_15m():
     st, calls = FakeStore(), []
-    month_back = [bar(et(date(2026, 10, 20), 10, 0))]
+    month_back = [bar(et(date(2025, 6, 20), 10, 0))]      # 17 months back: beyond the reach (400 days)
     for tf, rows in forming(FRI, 10, 16).items():
         st.put("CUR", tf, rows)                      # holds part of the session, a forming bucket last
         st.put("BAD", tf, rows)
@@ -873,11 +884,27 @@ def test_daily_and_one_minute_are_built_without_the_proof_and_never_refused_with
     assert set(m["tfs"]) == {"1", "D"} and set(m["refused"]) == set(ffseed.GATED_TFS)
 
 
-def test_a_short_one_minute_pack_is_measured_and_still_published():
+def test_a_short_one_minute_pack_is_measured_and_still_published(monkeypatch):
+    # (2026-12-05) a 1m symbol that does not end on the closing minute is packed only on the 1m pass's proof
+    # (ffseed_onemin THE PROOF): a device hands such a copy out as whole only when the manifest says `proven`.
     table = _table(FRI, "1", {"AAA": None, "BBB": 10 * 60 + 15, "CCC": 13 * 60})
     m = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1)["manifest"]
-    assert set(m["tfs"]) == {"1"} and "refused" not in m
-    assert m["tfs"]["1"]["complete"]["share"] == 0.3333
+    assert set(m["tfs"]) == {"1"} and "refused" not in m               # no proof at all: still published, never refused
+    e = m["tfs"]["1"]
+    assert (e["symbols"], e["skipped"]["incomplete"]) == (1, 2)
+    assert e["complete"] == {"last_bucket": et(FRI, 15, 59), "reach_last": 1, "share": 1.0, "floor": None, "proven": True}
+    # BBB proven by the pass, CCC not
+    monkeypatch.setattr(onemin, "_store_rev", lambda sym: 7)
+    monkeypatch.setattr(onemin, "_day_tail", lambda sym, tf, d: et(FRI, 10, 15) if tf == "1" else et(FRI, 10, 15))
+    monkeypatch.setattr(onemin, "_bucket_vol", lambda sym, t5: (100.0, 100.0))
+    onemin.save_complete({"v": 1, "asof": FRI.isoformat(), "symbols": {"BBB": [7, 1.0], "CCC": [6, 1.0]}})
+    e = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1)["manifest"]["tfs"]["1"]
+    assert (e["symbols"], e["skipped"]["incomplete"]) == (2, 1)
+    assert (e["complete"]["reach_last"], e["complete"]["share"], e["complete"]["proven"]) == (1, 0.5, True)
+    # a caller's own proof for the gated timeframes brings no 1m proof with it: every symbol packed, not `proven`
+    e = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1,
+                     complete=_yes)["manifest"]["tfs"]["1"]
+    assert (e["symbols"], e["complete"]["share"], e["complete"]["proven"]) == (3, 0.3333, False)
 
 
 # ---- the nightly sequence ------------------------------------------------------------------------
@@ -1348,3 +1375,127 @@ def test_a_malformed_published_manifest_reads_as_none_and_never_stops_a_build(r2
                                                 "asof": "2026-11-19", "tfs": 7}).encode()
     b1 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 1, 37), **_d_only())
     assert set(b1["tfs"]) == {"D"} and "delta" not in b1["tfs"]["D"]
+
+
+# ---- a quiet session: the symbol did not trade on the as-of day ----------------------------------
+# Measured on the 2026-12-04 pass (13,413 symbols): 1,598 symbols' 5m and 1,659 symbols' 15m answers held no bar of
+# the as-of day, were counted `empty`, never proven, and so were in no pack.
+
+def _held_through(st, sym, d, tfs=("5", "15", "30", "60")):
+    whole15 = day_bars(d, 15)
+    for tf in tfs:
+        st.put(sym, tf, day_bars(d, 5) if tf == "5" else whole15 if tf == "15" else bars_fetch._resample_derived(tf, whole15))
+
+
+def test_a_quiet_session_is_proven_when_the_answer_starts_on_the_stored_tails_day_and_nothing_shows_a_trade():
+    st, calls = FakeStore(), []
+    for sym in ("QUIET", "MIN1", "ONEFAIL", "SPLIT"):
+        _held_through(st, sym, THU)
+    st.put("MIN1", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3))      # its stored minutes show a Friday trade
+    fetch = provider(calls, quiet={"QUIET", "MIN1", "ONEFAIL", "NOTHING"}, fail_tf={("ONEFAIL", "15")})
+
+    def split(sym, tf, frm, to):                     # SPLIT: the 5m answer has no Friday bar, the 15m answer has
+        rows = fetch(sym, tf, frm, to)
+        return [b for b in rows if b["t"] < et(FRI, 0, 0)] if (sym, tf) == ("SPLIT", "5") else rows
+    stats = intraday.complete_session(FRI, ["QUIET", "MIN1", "ONEFAIL", "SPLIT", "NOTHING"], **st.kw(split))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    # QUIET: asked from Thursday (the tail's day), answered with Thursday only: proven at every gated timeframe
+    assert ("QUIET", "5", THU, FRI) in calls and ("QUIET", "15", THU, FRI) in calls
+    assert all(proven("QUIET", tf) for tf in ffseed.GATED_TFS)
+    assert st.last_ts("QUIET", "5") == et(THU, 19, 55)                         # nothing of Friday was invented
+    for tf in ffseed.GATED_TFS:
+        assert stats["tfs"][tf]["quiet"] == 1, tf
+    # MIN1: another record (the stored 1m) shows a Friday trade, so the answers are short of it: nothing proven
+    # ONEFAIL: its 15m read failed, and a failed read is no record: the 5m answer alone proves nothing
+    # SPLIT: the 15m answer holds Friday, so the 5m answer without it is cut short (15m itself is whole)
+    # NOTHING: no stored tail, so the request is for the as-of day alone, and its empty answer proves nothing
+    assert not any(proven(s, tf) for s in ("MIN1", "ONEFAIL", "NOTHING") for tf in ffseed.GATED_TFS)
+    assert not proven("SPLIT", "5") and proven("SPLIT", "15")
+    assert stats["tfs"]["5"]["empty"] == 4 and stats["tfs"]["15"]["empty"] == 2
+    assert stats["tfs"]["15"]["failed"] == 1
+    # which day a proven-quiet symbol last traded; None for a symbol that traded, or is not proven
+    day = intraday.quiet_day(FRI, complete=proven, last_ts=st.last_ts, daily_ymd=lambda s: 20261119)
+    assert intraday.quiet_day(FRI, complete=proven, last_ts=st.last_ts, daily_ymd=lambda s: 20261120)("QUIET") is None
+    assert day("QUIET") == THU and day("quiet") == THU
+    assert day("SPLIT") is None and day("MIN1") is None and day("NOTHING") is None
+    # the second run costs nothing and keeps the proof
+    n = len(calls)
+    again = intraday.complete_session(FRI, ["QUIET"], **st.kw(fetch))
+    assert len(calls) == n and all(again["tfs"][tf]["current"] == 1 for tf in ffseed.GATED_TFS)
+
+
+def test_the_builder_packs_a_proven_quiet_symbol_and_no_other_symbol_that_stops_before_the_asof_session():
+    step = 5
+    table = {("FULL", "5"): day_bars(THU, step) + day_bars(FRI, step),
+             ("QUIET", "5"): day_bars(WED, step) + day_bars(THU, step),
+             ("STALE", "5"): day_bars(WED, step) + day_bars(THU, step),
+             ("LATER", "5"): day_bars(WED, step) + day_bars(THU, step)}
+    quiet = {"QUIET": THU, "LATER": WED}.get          # LATER: its rows run PAST the day it is said to be quiet from
+    data, st = ffseed.build_tf("5", ["FULL", "QUIET", "STALE", "LATER"], FRI, "B", read=_read(table), complete=_yes,
+                               quiet=quiet)
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["FULL", "QUIET"]
+    assert (st["symbols"], st["quiet"], st["stale"], st["reach_last"]) == (2, 1, 2, 1)
+    assert st["tail_share"] == 1.0                    # the share measures the symbols that traded
+    assert ffseed.manifest_entry("5", "B", data, st)["quiet"] == 1
+    assert ffseed.session_ymd_of(fmt.read_served(data, "QUIET")[-1], "5") == 20261119
+    # without the proof (and for a caller's own `complete` with no `quiet`): stale, as it always was
+    data, st = ffseed.build_tf("5", ["FULL", "QUIET"], FRI, "B", read=_read(table), complete=_yes)
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["FULL"] and (st["stale"], st["quiet"]) == (1, 0)
+    assert "quiet" not in ffseed.manifest_entry("5", "B", data, st)
+    # 1m is not a proven timeframe: never
+    table1 = {("QUIET", "1"): day_bars(THU, 1, first=9 * 60 + 30, last=16 * 60)}
+    data, st = ffseed.build_tf("1", ["QUIET"], FRI, "B", read=_read(table1), quiet=quiet)
+    assert (st["symbols"], st["stale"], st["quiet"]) == (0, 1, 0)
+
+
+# ---- review of #3948 / #3950 ---------------------------------------------------------------------
+
+def test_an_answer_on_another_price_basis_is_never_joined_to_the_rows_stored_before_it():
+    # the stored tail is two months back; since then the provider applied a 1-for-10 reverse split: its answer for
+    # those same buckets opens ten times higher. Joined, the series would hold a tenfold cliff and be "complete".
+    st, calls = FakeStore(), []
+    old = date(2026, 9, 21)
+    for sym in ("SPLIT", "SAME", "ONEFIX"):
+        _held_through(st, sym, old)
+    held5 = dict(st.rows[("ONEFIX", "5")])
+    last = max(held5)
+    st.rows[("ONEFIX", "5")][last] = dict(held5[last], o=held5[last]["o"] * 1.2)   # one bucket the provider corrected
+    fetch = provider(calls)
+
+    def answer(sym, tf, frm, to):
+        rows = fetch(sym, tf, frm, to)
+        return [dict(b, **{k: b[k] * 10 for k in "ohlc"}) for b in rows] if sym == "SPLIT" else rows
+    before = dict(st.rows[("SPLIT", "5")])
+    stats = intraday.complete_session(FRI, ["SPLIT", "SAME", "ONEFIX"], **st.kw(answer))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert ("SPLIT", "5", old, FRI) in calls                          # asked from the tail's day (within the reach)
+    assert not any(proven("SPLIT", tf) for tf in ffseed.GATED_TFS)
+    assert st.rows[("SPLIT", "5")] == before                          # nothing of the other basis was written
+    assert stats["tfs"]["5"]["basis"] == 1 and stats["tfs"]["15"]["basis"] == 1
+    assert all(proven(s, tf) for s in ("SAME", "ONEFIX") for tf in ffseed.GATED_TFS)   # one moved bucket is not a basis
+    # the rule itself
+    tail = [{"t": 10, "o": 5.0}, {"t": 20, "o": 5.0}]
+    assert intraday.same_basis(tail, [{"t": 20, "o": 5.02}]) is True
+    assert intraday.same_basis(tail, [{"t": 10, "o": 50.0}, {"t": 20, "o": 50.0}]) is False
+    assert intraday.same_basis(tail, [{"t": 30, "o": 50.0}]) is None and intraday.same_basis(None, []) is None
+
+
+def test_a_daily_bar_of_the_asof_day_or_an_empty_answer_is_never_a_quiet_session():
+    st, calls = FakeStore(), []
+    for sym in ("DAILY", "HALF", "QUIET"):
+        _held_through(st, sym, THU)
+    del st.rows[("HALF", "5")]                        # no stored 5m: its 5m request is for Friday alone, answered EMPTY
+    fetch = provider(calls, quiet={"DAILY", "HALF", "QUIET"})
+    daily = {"DAILY": 20261120, "QUIET": 20261119}.get            # DAILY: the stored daily HAS a bar of the as-of day
+    stats = intraday.complete_session(FRI, ["DAILY", "HALF", "QUIET"], **st.kw(fetch, daily_ymd=daily))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert all(proven("QUIET", tf) for tf in ffseed.GATED_TFS)
+    assert not any(proven(s, tf) for s in ("DAILY", "HALF") for tf in ffseed.GATED_TFS)
+    assert ("HALF", "5", FRI, FRI) in calls and stats["tfs"]["15"]["quiet"] == 1
+
+    def broken(sym):
+        raise RuntimeError("store down")
+    st2 = FakeStore()
+    _held_through(st2, "QUIET", THU)
+    intraday.complete_session(FRI, ["QUIET"], **st2.kw(provider([], quiet={"QUIET"}), daily_ymd=broken))
+    assert not any(intraday.known_complete(FRI, rev=st2.rev)("QUIET", tf) for tf in ffseed.GATED_TFS)

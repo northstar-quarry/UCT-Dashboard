@@ -164,7 +164,8 @@ def test_registration_refuses_numbers_in_authored_text_and_duplicates():
     r = catalog.CatalogRegistry()
     good = dict(id="x.y", family="x", title="A title", grain="series", keys=(), fields=lambda: [], alignment="session",
                 history=lambda: {"since_year": None}, cadence="daily", freshness={"md1": "periodic", "basis": "final"},
-                source=("massive", "bars"), member_source_name="UCT", derived_from="a.registry")
+                source=("massive", "bars"), member_source_name="UCT", derived_from="a.registry",
+                known_after_close=False)            # the knowability rail: every non-card dataset declares it
     r.register(catalog.DatasetSpec(**good))
     with pytest.raises(ValueError):
         r.register(catalog.DatasetSpec(**good))
@@ -320,7 +321,8 @@ def test_output_differs_only_where_the_registry_differs(monkeypatch):
                                    fields=lambda: [catalog.FieldSpec(key="k", label=label, type="number")],
                                    alignment="session", history=lambda: {"since_year": None}, cadence="daily",
                                    freshness={"md1": "periodic", "basis": "final"}, source=("massive", "bars"),
-                                   member_source_name="UCT", loader="x.y", derived_from="a.registry")
+                                   member_source_name="UCT", loader="x.y", derived_from="a.registry",
+                                   known_after_close=False)
     outs = []
     for label in ("First label", "Second label"):
         r = catalog.CatalogRegistry()

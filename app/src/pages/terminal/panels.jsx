@@ -198,6 +198,8 @@ export const PANEL_IMPORTERS = {
   NewHighsLows: () => import('./panels/NewHighsLowsPanel'),
   Delisted: () => import('./panels/DelistedPanel'),
   EconSeries: () => import('./panels/EconSeriesPanel'),
+  // COINS (2026-12-05): the crypto market board
+  CryptoBoard: () => import('./panels/CryptoBoardPanel'),
   // the earnings season screen (owner pick, 2026-11-17)
   EarningsSeason: () => import('./panels/EarningsSeasonPanel'),
   ThemeBoard: () => import('./panels/ThemeBoardPanel'),

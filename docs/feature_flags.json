@@ -4004,6 +4004,15 @@
   },
   "knobs": {
     "_readme": "X-16 (TERMINAL-NEXT ledger hygiene, 2026-10-02). Env vars that DECIDE behaviour but that `flags` cannot hold, because its rail admits only names the AST index classifies as a gate (ENABLED/DISABLE/_ON), a visibility flag or a *_MODE_FLAGS entry: a CUTOVER switch, a SAMPLE RATE, and a gate that lives in ANOTHER REPO. Each row says where it is read and what its unset value does. tests/test_flag_ledger_knobs.py holds every `repo: uct-dashboard` row to the AST scan (a name the code no longer reads fails) and every row to the same status vocabulary as `flags`.",
+    "COINGECKO_PLAN": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/coingecko.py (plan_name(), read once at process start: PLAN picks the row of PLAN_BUDGETS that sets DAILY_CALL_CAP, STREAM_DAILY_CREDIT_CAP and PLAN_MONTHLY_CREDITS)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (basic: the Basic plan the owner bought 2026-12-03, 100k credits a month: 1,500 REST calls + 1,700 stream credits a UTC day)",
+      "where": [],
+      "note": "The CoinGecko plan the daily credit ceilings are budgeted for (2026-12-05). Unset or unknown = basic (the smaller plan, never more). analyst = the 500k-credit plan: 2,000 REST calls + 14,000 stream credits a UTC day (31 x 16,000 = 496,000). Set it ONLY after the owner has bought the Analyst plan: overage is OFF on the account, so a cap above the plan means an outage at month end, never a charge. Set on web (the only service that reads CoinGecko); a variable change redeploys web, which applies it. Revert: delete the variable AND redeploy web."
+    },
     "WEB_WORKERS": {
       "repo": "uct-dashboard",
       "read_at": "api/services/web_roles.py (workers(), clamped by memory_ceiling(); read by api/serve_dual.py, which starts uvicorn's supervisor only when it is > 1)",

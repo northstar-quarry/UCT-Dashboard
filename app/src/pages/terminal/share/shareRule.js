@@ -117,6 +117,9 @@ const CLASS_CODES = {
     // DLST: the delisted registry, the market-data provider's reference data (names, dates, sectors) as it came
     // (2026-11-28).
     'DLST',
+    // COINS: CoinGecko's top list (rank, market value, volume, logo) and FMP's crypto quotes, shown as they came
+    // (register rows T-109 and T-110) (2026-12-05).
+    'COINS',
     // Polish pass 2 (2026-11-28), each read off its panel's own source line: Financial Modeling Prep as it came (MNA,
     // IDXC, SEG), Finnhub and FMP IPO calendars (IPO), Massive reference data (DVD, CACT), the FMP consensus as UCT
     // snapshots it (EEHSC) and the FMP / Finnhub earnings results UCT holds (ERNSC), shown with their raises, cuts,

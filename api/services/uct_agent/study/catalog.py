@@ -95,8 +95,9 @@ class DatasetSpec:
     derived_from: str = ""
     #: KNOWABILITY (2026-12-05): a session's value is published only AFTER that session's close (UCT breadth), so an
     #: outcome on data known at the close (price) can't start at that close: forward / event_study enter at the next
-    #: session's close (ops/series_ops.entry_rule)
-    known_after_close: bool = False
+    #: session's close (ops/series_ops.entry_rule). REQUIRED for every non-card dataset (the knowability rail, G1):
+    #: True or False, declared with its reason at the registration; None (undeclared) is refused by register()
+    known_after_close: Optional[bool] = None
 
 
 class CatalogRegistry:
@@ -124,6 +125,9 @@ class CatalogRegistry:
             raise ValueError(f"dataset {spec.id!r} must name the registry it is derived_from")
         if not callable(spec.fields) or not callable(spec.history):
             raise ValueError(f"dataset {spec.id!r} fields and history must be callables")
+        if spec.grain != "card" and not isinstance(spec.known_after_close, bool):
+            raise ValueError(f"dataset {spec.id!r} must declare known_after_close (True or False): when a session's "
+                             "value is known (the knowability rail)")
         self._ds[spec.id] = spec
 
     def get(self, ds_id: str) -> Optional[DatasetSpec]:

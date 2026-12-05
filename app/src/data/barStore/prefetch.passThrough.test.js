@@ -44,10 +44,11 @@ afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'
 const likeServer = (from, to) => { const out = []; for (let t = from; t <= to; t += 300) out.push({ t, o: 10, h: 11, l: 9, c: 10.5, v: 100 }) ; return out }
 const DEEP = likeServer(OPEN - 300 * 60, OPEN + 600)
 /** A lake whose reads stay in flight until landed: `reads` = [{ key, opts, land() }]. `ms`: each lands by itself then. */
-function heldLake({ ms = null } = {}) {
+// `complete`: these rows are ALL the lake holds (historyFeed barsBefore), so a bounded read of them settles the depth
+function heldLake({ ms = null, complete = false } = {}) {
   const reads = []
   const olderBars = vi.fn((key, beforeT, opts = {}) => new Promise((resolve, reject) => {
-    const land = () => resolve({ bars: DEEP.filter((b) => b.t < beforeT) })
+    const land = () => resolve({ bars: DEEP.filter((b) => b.t < beforeT), ...(complete ? { complete: true } : {}) })
     opts.signal?.addEventListener?.('abort', () => { const e = new Error('aborted'); e.name = 'AbortError'; reject(e) })
     reads.push({ key, opts, land })
     if (ms != null) setTimeout(land, ms)
@@ -127,7 +128,7 @@ describe('the switch\'s prepare asks the lake only where the first frame needs i
   })
 
   it('H5 rows short of the view after all (a young listing): the lake load starts then, and the report waits for its join', async () => {
-    const w = await boot({ lake: heldLake({ ms: 150 }) })
+    const w = await boot({ lake: heldLake({ ms: 150, complete: true }) })   // (a young listing: the lake holds no more)
     const state = settled(w.pf.prepareForDisplay('COLD', '5', { need: 100 }))   // the page would cover 100; the answer holds 7
     await vi.advanceTimersByTimeAsync(40)
     expect(w.lake.olderBars).not.toHaveBeenCalled()

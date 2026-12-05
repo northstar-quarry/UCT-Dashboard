@@ -65,17 +65,70 @@ function valOf(col, row) {
   return v == null ? '—' : v
 }
 
-// Signature skin: heat-map semantics kept (same tiers) but muted to up/down tokens
-// at low alpha. Blank cells stay an en dash in faint grey; nothing is invented.
+// Signature skin: the SAME tiers decide bullish / bearish / neutral (tierOf, unchanged);
+// only the drawing differs. Each value sits on a soft rounded tint inset in its cell,
+// alpha by strength (1 = weak .07, 2 = .14, 3 = .24); the strongest tier's text takes
+// the tone colour. Neutral readings ('' and the amber caution tier 'a') are plain
+// text, no tint. Blank cells stay an en dash in faint grey; nothing is invented.
 const SIG_TIER = {
-  g3: 'uts-t-g3', g2: 'uts-t-g2', g1: 'uts-t-g1', a: 'uts-t-a',
-  r1: 'uts-t-r1', r2: 'uts-t-r2', r3: 'uts-t-r3', '': '',
+  g3: 'uts-v uts-up uts-s3', g2: 'uts-v uts-up uts-s2', g1: 'uts-v uts-up uts-s1', a: 'uts-v',
+  r1: 'uts-v uts-dn uts-s1', r2: 'uts-v uts-dn uts-s2', r3: 'uts-v uts-dn uts-s3', '': 'uts-v',
+}
+// Sentence-case column names for the newsletter (the app's own short labels
+// "Dn20%/5d", ">5SMA" stay on the app's tiles and the default skin).
+const SIG_LABEL = {
+  up_4pct_today: 'Up 4%+', down_4pct_today: 'Down 4%+', ratio_5day: '5-day ratio',
+  up_20pct_5d: 'Up 20% in 5d', down_20pct_5d: 'Down 20% in 5d',
+  up_25pct_quarter: 'Up 25% qtr', down_25pct_quarter: 'Down 25% qtr',
+  up_25pct_month: 'Up 25% mo', down_25pct_month: 'Down 25% mo',
+  pct_above_5sma: 'Above 5d', pct_above_20sma: 'Above 20d', pct_above_40sma: 'Above 40d',
+  pct_above_50sma: 'Above 50d', pct_above_200sma: 'Above 200d',
+  sp500_close: 'S&P 500', qqq_close: 'QQQ', vix: 'VIX', hvc_52w: 'HVC', atr_ext_7: '7× ATR ext',
+}
+const SIG_GROUP = { 'MA Breadth': 'MA breadth · % above SMA', 'Highs / Lows': 'Highs / lows' }
+
+// One number style per kind, so a column never mixes "7,404.2" with "7,297.07":
+// index prices 2 decimals grouped, percentages 1 decimal, ratios 2 decimals,
+// counts whole and grouped. Anything else falls back to the column's own fmt.
+const SIG_PRICE = new Set(['sp500_close', 'qqq_close'])
+const SIG_RATIO = new Set(['ratio_5day', 'ratio_10day', 'vix'])
+const fixed = (v, d) => new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v)
+export function formatSignatureValue(key, v) {
+  if (v == null || v === '') return '–'
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '–'
+  if (SIG_PRICE.has(key)) return fixed(n, 2)
+  if (SIG_RATIO.has(key)) return fixed(n, 2)
+  if (/^pct_above_/.test(key)) return fixed(n, 1)
+  const col = BY_KEY[key]
+  if (col?.fmt) return col.fmt(v)
+  return Number.isInteger(n) ? fixed(n, 0) : fixed(n, 2)
 }
 const SIG_PART_TITLE = { 1: 'Primary breadth', 2: 'MA, regime and highs/lows' }
 const sentence = (t) => {
   const l = String(t || '').toLowerCase()
   return (l.charAt(0).toUpperCase() + l.slice(1)).replace(/\bma\b/gi, 'MA')
 }
+// "2026-12-04" -> "Fri 12/04". Built from the y/m/d parts as a LOCAL calendar date
+// (never `new Date('2026-12-04')`, which is UTC midnight and reads as Thursday
+// anywhere west of Greenwich). The weekday makes a holiday gap visible (Wed 11/25
+// -> Fri 11/27). Anything that is not a plain ISO date is shown as given.
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export function sessionLabel(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? '').trim())
+  if (!m) return iso
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  if (dt.getFullYear() !== Number(m[1]) || dt.getMonth() !== Number(m[2]) - 1 || dt.getDate() !== Number(m[3])) return iso
+  return `${WD[dt.getDay()]} ${m[2]}/${m[3]}`
+}
+// A part with ONE column group whose name only repeats the panel title
+// ("Primary breadth" over "Primary breadth · last 10 sessions") gets no group row.
+export function showGroupRow(groups, title) {
+  if (groups.length !== 1) return true
+  const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  return norm(groups[0].name) !== norm(title)
+}
+
 function isBlank(col, row) {
   const v = row[col.key]
   return v == null || v === '' || (typeof v === 'number' && !Number.isFinite(v))
@@ -85,7 +138,7 @@ function SignatureBreadth({ rows, columns, groups, part, days }) {
   const title = SIG_PART_TITLE[part] || 'Breadth monitor'
   return (
     <div className="uts-page">
-      <div id="panel-export" className="uts-skin uts-panel">
+      <div id="panel-export" className="uts-skin uts-panel uts-breadth">
         <div className="uts-head">
           <span className="uts-title">{title} <span className="uts-sub">· last {days} sessions</span></span>
           <span className="uts-brand"><img src={uctLogo} alt="" /><span>UCT Intelligence</span></span>
@@ -93,24 +146,28 @@ function SignatureBreadth({ rows, columns, groups, part, days }) {
         <div className="uts-card">
           <table className="uts-table">
             <thead>
-              <tr className="uts-grp">
-                <th></th>
-                {groups.map((g, i) => <th key={i} colSpan={g.span}>{sentence(g.name)}</th>)}
-              </tr>
+              {showGroupRow(groups, title) && (
+                <tr className="uts-grp">
+                  <th></th>
+                  {groups.map((g, i) => (
+                    <th key={i} colSpan={g.span}><span>{SIG_GROUP[g.name] || sentence(g.name)}</span></th>
+                  ))}
+                </tr>
+              )}
               <tr className="uts-cols">
                 <th className="uts-date">Date</th>
-                {columns.map((c) => <th key={c.key}>{c.label}</th>)}
+                {columns.map((c) => <th key={c.key}>{SIG_LABEL[c.key] || c.label}</th>)}
               </tr>
             </thead>
             <tbody>
               {rows.map((row, ri) => (
                 <tr key={ri} className={ri === 0 ? 'uts-newest' : ''}>
-                  <td className="uts-date">{row.date}</td>
+                  <td className="uts-date">{sessionLabel(row.date)}</td>
                   {columns.map((c) => {
                     const blank = isBlank(c, row)
                     return (
-                      <td key={c.key} className={blank ? 'uts-blank' : SIG_TIER[tierOf(c, row)]}>
-                        {blank ? '–' : valOf(c, row)}
+                      <td key={c.key} className={blank ? 'uts-blank' : undefined}>
+                        {blank ? '–' : <span className={SIG_TIER[tierOf(c, row)] || 'uts-v'}>{formatSignatureValue(c.key, row[c.key])}</span>}
                       </td>
                     )
                   })}

@@ -47,7 +47,7 @@ vi.mock('../../../lib/firstChartPaint', async (orig) => ({
   whenFirstChartPainted: (fn) => { if (captured.painted) fn(); else captured.paintCbs.push(fn); return () => {} },
 }))
 
-import ChartWidget, { TF_DWELL_MS, TAIL_WARM_SYMS_MAX, __resetTailWarmForTests, __fillTailWarmForTests } from './ChartWidget'
+import ChartWidget, { TF_DWELL_MS, TF_DEPTH_DWELL_MS, TAIL_WARM_SYMS_MAX, __resetTailWarmForTests, __fillTailWarmForTests } from './ChartWidget'
 import { __resetTfHabitForTests, habitualTfs } from '../../../components/chart/tfHabit'
 
 const BAR = ['1', '5', '15', '45', '60', '240', 'D', 'W']
@@ -86,12 +86,31 @@ test('after the dwell: every other timeframe on the bar, as native bases, the ha
   act(() => { vi.advanceTimersByTime(TF_DWELL_MS - 5) })
   expect(captured.warms).toHaveLength(0)           // not before the dwell
   act(() => { vi.advanceTimersByTime(10) })
-  expect(captured.warms).toHaveLength(1)
-  const { sym, tfs } = captured.warms[0]
-  expect(sym).toBe('NVDA')
-  // no history: D's bar neighbours first (W, then 4h -> its base 60), then the rest; 45m -> 15; D itself left out
-  expect(tfs.slice(0, 2)).toEqual(['W', '60'])
-  expect([...tfs].sort()).toEqual(['1', '15', '5', '60', 'W'].sort())
+  // (2026-12-05) at the dwell: D / W / M only. The intraday histories wait for a member who stays (TF_DEPTH_DWELL_MS).
+  const deep = () => captured.warms.filter((w) => w.edge === true)
+  expect(deep()).toHaveLength(1)
+  expect(deep()[0].sym).toBe('NVDA')
+  expect(deep()[0].tfs).toEqual(['W'])
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS - TF_DWELL_MS - 20) })
+  expect(deep()).toHaveLength(1)                   // not before the stay
+  act(() => { vi.advanceTimersByTime(40) })
+  expect(deep()).toHaveLength(2)
+  // no history: D's bar neighbours first (4h -> its base 60), then the rest; 45m -> 15; D itself left out
+  expect(deep()[1].tfs[0]).toBe('60')
+  expect([...deep()[1].tfs].sort()).toEqual(['1', '15', '5', '60'].sort())
+})
+
+test('(2026-12-05) left between the dwell and the stay: the intraday histories of what was left are never asked', () => {
+  render(<Wrap initialOpts={optsFor('D')} />)
+  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
+  const intraday = () => captured.warms.filter((w) => w.edge === true && w.tfs.some((t) => !['D', 'W', 'M'].includes(t)))
+  expect(intraday()).toHaveLength(0)
+  act(() => { ctl.setOpts(optsFor('W')) })                         // the member left before the stay
+  // the left chart's stay would have come due 700 ms after its dwell; the new one's is 1000 ms after the leave
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS - 100) })
+  expect(intraday()).toHaveLength(0)
+  act(() => { vi.advanceTimersByTime(200) })
+  expect(intraday()).toHaveLength(1)                               // CONTROL: the chart it stayed on does get them
 })
 
 test('(review of #2996, F1) device + edge only (edge: true), and leaving the symbol aborts the dwell signal', () => {
@@ -128,8 +147,8 @@ test('a timeframe press records the habit, and the next dwell warms that timefra
   expect(habitualTfs('D', { k: 1 })).toEqual(['45'])
   captured.warms.length = 0
   act(() => { ctl.setOpts(optsFor('D')) })              // back on D
-  act(() => { vi.advanceTimersByTime(TF_DWELL_MS + 5) })
-  expect(captured.warms.at(-1).tfs[0]).toBe('15')      // 45m's base, first
+  act(() => { vi.advanceTimersByTime(TF_DEPTH_DWELL_MS + 5) })
+  expect(captured.warms.filter((w) => w.edge === true).at(-1).tfs[0]).toBe('15')      // 45m's base, first (the stay's intraday warm)
 })
 
 test('a symbol held for less than the dwell warms nothing for it', () => {

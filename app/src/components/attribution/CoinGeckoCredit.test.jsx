@@ -89,3 +89,31 @@ describe('the Indexes widget and the Terminal markets board carry the source', (
       snapshotBtcSourceName(undefined)]).toEqual(['CoinGecko', 'FMP', 'Yahoo Finance', 'Yahoo Finance'])
   })
 })
+
+// ⭐ (2026-12-05) CoinGecko's change is its rolling 24-hour change, not the change on the day: every
+// surface that shows it says "24h" (and the hover says what it is). Any other source: unchanged.
+describe('the 24h label', () => {
+  test('chgWithSpan marks a CoinGecko change only', async () => {
+    const { chgWithSpan, chgTitle } = await import('./CoinGeckoCredit')
+    expect(chgWithSpan('-1.20%', 'CoinGecko')).toBe('-1.20% 24h')
+    expect(chgWithSpan('-1.20%', 'FMP')).toBe('-1.20%')
+    expect(chgWithSpan('-1.20%', undefined)).toBe('-1.20%')
+    expect(chgWithSpan('—', 'CoinGecko')).toBe('—')               // no figure: no span
+    expect(chgWithSpan(null, 'CoinGecko')).toBeNull()
+    expect(chgTitle('CoinGecko')).toMatch(/last 24 hours/)
+    expect(chgTitle('Yahoo')).toBeUndefined()
+  })
+
+  test('the strip (and the Morning Wire, which renders the same cell) says 24h on a CoinGecko Bitcoin tile', () => {
+    renderWithProviders(<FuturesStrip data={snap('CoinGecko')} hideQuote />)
+    const chg = screen.getByText('-11.96% 24h')
+    expect(chg.getAttribute('title')).toMatch(/last 24 hours/)
+    expect(screen.getByText('+0.50%')).toBeInTheDocument()           // QQQ keeps its day change
+  })
+
+  test.each(['FMP', 'Yahoo', undefined])('the strip shows the bare change when the source is %s', (source) => {
+    renderWithProviders(<FuturesStrip data={snap(source)} hideQuote />)
+    expect(screen.getByText('-11.96%')).toBeInTheDocument()
+    expect(screen.queryByText(/24h/)).toBeNull()
+  })
+})

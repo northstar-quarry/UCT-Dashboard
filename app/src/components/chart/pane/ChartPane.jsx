@@ -45,22 +45,12 @@ import { TF_ORDER, shortcutClaimsKey } from '../keyboardShortcuts'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import { getExtSessionCached } from '../../../utils/extSession'
 import { useFlagged } from '../../../hooks/useFlagged'
-import useHeaderSnapshot from './useHeaderSnapshot'
-import useHeaderExtrasWarm from './useHeaderExtrasWarm'
-import { useChartPerformance as useWatchlistPerformance, useChartMeta as useWatchlistMeta } from '../restedReaders'
-import { useChartVolumeCurve as useVolumeCurve, useChartThemes as useWatchlistThemes } from '../restedReaders'
-import { useChartColumnFacts } from '../restedReaders'
-import useRealtimePrices from '../../../hooks/useRealtimePrices'
+import useHeaderStatItems from './useHeaderStatItems'
+import { SIGN_POS, SIGN_NEG } from '../headerFields'
 import {
-  PERF_HEADER_KEYS, QUOTE_HEADER_KEYS, META_HEADER_KEYS,
-  THEME_HEADER_KEYS, CURVE_HEADER_KEYS, SIGN_POS, SIGN_NEG,
-} from '../headerFields'
-import {
-  headerStatKeys, statLabelsOf, statNeedsQuote, statFactFields, headerStatItems,
   HEADER_STAT_BY_KEY, withStatLabel, headerStatTogglePatch, statStylesFor, withHeaderStatStyle,
 } from '../headerStatCatalog'
-import { customStatsOf, customStatKey, customStatFor, isCustomStatKey } from '../headerCustomStats'
-import { withDevStatFill } from './devStatFill'
+import { customStatFor, isCustomStatKey } from '../headerCustomStats'
 // The header stat quick-edit menu (owner 11-17) loads on the first click of a stat.
 const HeaderStatMenu = lazy(() => import('./HeaderStatMenu'))
 import usePreferences from '../../../hooks/usePreferences'
@@ -386,11 +376,6 @@ function ChartPane({
   const sym = (_sameSym || !_plain(chartSym) || !_plain(paintedSym)) ? chartSym : paintedSym
 
   const { isFlagged, toggle: toggleFlag } = useFlagged()
-  // Fundamentals feed ONLY ChartMetaRow, which `compact`/`mini` density drops
-  // entirely (and which never renders at all when `showTfBar` is false, since
-  // the meta row lives inside the TF bar). Gate the fetch — and its 5-min poll
-  // loop — on whether that row can even render, so a compact/mini/no-tf-bar
-  // pane across ~20 surfaces never opens a request it can't show.
   // ⭐ ECONOMIC SERIES (`ECON:USCPI`) — a registry-backed NON-INSTRUMENT identity:
   // no ticker meta, no delisted lookup, no snapshot, no logo, no quote, no session.
   const isEcon = isEconomicId(sym)
@@ -398,7 +383,6 @@ function ChartPane({
   const econCat = useEconomicCatalog(isEcon)
   const econRow = isEcon ? (econCat.list.find((r) => r && String(r.symbol).toUpperCase() === econSym) || null) : null
   const econName = econRow ? (econRow.name || econRow.short_name || econSym) : econSym
-  const { data: fund } = useHeaderSnapshot(sym, !compact && !mini && showTfBar && !isEcon)
   const [flagToast, setFlagToast] = useState(null)
   useEffect(() => {
     if (!flagToast) return
@@ -828,65 +812,13 @@ function ChartPane({
   // for the day change (headerDefaultColors.js; the Chart Settings swatches read the same authority).
   const _hdrInk = headerColors(chartCs, resolvedTheme)
 
-  // Info Row — the fields the user picked (migrates a legacy show* blob). Each extra data
-  // source (live quote / perf / rvol+ipo meta / theme) is fetched for THIS one symbol ONLY
-  // when a field that needs it is actually shown.
-  // An economic series has no market cap, earnings, quote or theme — no info row.
-  // (owner 11-16) the stat library: `header.fields` may hold any catalog stat (headerStatCatalog.js), in the
-  // member's order, each with an optional short rename in `header.statLabels`. Absent = today's exact row.
-  const infoFieldKeys = useMemo(() => (isEcon ? [] : headerStatKeys(hdr)), [hdr, isEcon])
-  const statLabels = useMemo(() => statLabelsOf(hdr), [hdr])
+  // Info Row (the member's header stats): the fields, their data and the items, in ONE hook that Multi chart cells share
+  // (useHeaderStatItems.js). Each extra data source is fetched for THIS one symbol only when a field that needs it shows.
   const infoGate = !compact && !mini && showTfBar
-  // A delisted ticker has no live feed, so never open the live-quote poll for one
-  // (it would return nothing and render a broken 0.00%). Its Info-Row quote fields
-  // simply don't show — every other (static) field still resolves.
-  const wantsQuote = infoGate && !isDelisted && infoFieldKeys.some((k) => QUOTE_HEADER_KEYS.has(k) || statNeedsQuote(k))
-  const wantsMeta = infoGate && infoFieldKeys.some((k) => META_HEADER_KEYS.has(k))
-  const wantsTheme = infoGate && infoFieldKeys.some((k) => THEME_HEADER_KEYS.has(k))
-  const wantsPerf = infoGate && infoFieldKeys.some((k) => PERF_HEADER_KEYS.has(k))
-  const wantsCurve = infoGate && infoFieldKeys.some((k) => CURVE_HEADER_KEYS.has(k))
-  const { prices: hdrPrices } = useRealtimePrices(wantsQuote ? [sym] : [])
-  const { metaData: hdrMeta } = useWatchlistMeta(wantsMeta ? [sym] : [])
-  const { themeData: hdrTheme } = useWatchlistThemes(wantsTheme ? [sym] : [])
-  const { perfData } = useWatchlistPerformance(wantsPerf ? [sym] : [])
-  // One request per chart symbol (its own curve rides the market one), never per tick.
-  const volCurve = useVolumeCurve(wantsCurve, wantsCurve ? [sym] : [])
-  // The library stats from the nightly snapshot: asked for only while one is shown, only the fields it needs.
-  const factFields = useMemo(() => (infoGate && !isEcon ? statFactFields(infoFieldKeys) : []), [infoGate, isEcon, infoFieldKeys])
-  const hdrFacts = useChartColumnFacts(factFields.length ? [sym] : [], factFields)
-  const factsRow = factFields.length ? (hdrFacts?.[sym] || null) : null   // a stable row (the hook's `{}` is new each render)
-  // The rows a member is about to reach have these same reads asked for ahead, each only
-  // while this header makes it (the delisted check: for every real ticker, on a pane whose
-  // info row can show, as with the snapshot: a compact or mini pane asks for no row).
-  useHeaderExtrasWarm({ perf: wantsPerf, theme: wantsTheme, meta: wantsMeta, curve: wantsCurve, delisted: infoGate && !(synthDailyOnly || exhibit) })
-  // Custom stats (owner 11-16, headerCustomStats.js): the chosen ones are handed to StockChart, which computes each
-  // over the chart's own bars (engine/customStatCompute.js) and reports the values back only when one changes.
-  const shownCustomStats = useMemo(() => {
-    if (!infoGate) return null
-    const on = new Set(infoFieldKeys)
-    const list = customStatsOf(hdr).filter((c) => on.has(customStatKey(c.id)))
-    return list.length ? list : null
-  }, [hdr, infoFieldKeys, infoGate])
-  const [customValues, setCustomValues] = useState(null)
-  const onHeaderCustomStats = useCallback((v) => setCustomValues(v && Object.keys(v).length ? v : null), [])
-  const metaItems = useMemo(() => {
-    const ctx = { fund, quote: hdrPrices?.[sym], meta: hdrMeta?.[sym], perf: perfData?.[sym], theme: hdrTheme?.[sym], name: companyName, isFundLike, facts: factsRow, custom: customValues, header: hdr, volCurve, sym }
-    // one pure builder (headerStatCatalog.js): value, colour override / sign tint, and the member's rename
-    const items = headerStatItems(infoFieldKeys, statLabels, hdrColors, ctx)
-    // ⛔ DEV ONLY (owner 11-17): placeholder values for empty stats on localhost, so a stat's look can be judged.
-    // `import.meta.env.DEV` is false in a build, so Vite drops this branch AND devStatFill.js; `?realstats` turns it off.
-    if (import.meta.env.DEV && import.meta.env.MODE !== 'test') {
-      return withDevStatFill(items, sym, {
-        colors: hdrColors,
-        isSigned: (it) => (isCustomStatKey(it.key) ? !!customValues?.[it.key]?.signed : !!HEADER_STAT_BY_KEY[it.key]?.signed),
-      })
-    }
-    return items
-  }, [infoFieldKeys, statLabels, hdrColors, fund, hdrPrices, hdrMeta, hdrTheme, perfData, factsRow, sym, companyName, isFundLike, volCurve, customValues, hdr])
-  // The SAME next-earnings date the header's "Next Earnings" field shows, handed to the chart's "E" marker so the two
-  // always agree (owner test 11-16: the header read 12/9 while /api/chart/markers had no upcoming row → no E).
-  const nextEarningsHint = (fund?.next_earnings || hdrMeta?.[sym]?.next_earnings || null)
-  const nextEarningsHintDate = typeof nextEarningsHint === 'string' ? nextEarningsHint.slice(0, 10) : null
+  const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate, customValues, statLabels } = useHeaderStatItems({
+    sym, cs: chartCs, enabled: infoGate, isEcon, isFundLike, isDelisted, companyName,
+    warmDelisted: infoGate && !(synthDailyOnly || exhibit),
+  })
 
   // ── Wrap-fit measurement (drives tfCap / infoForceAbbrev declared above) ──
   // A signature of what occupies the row besides the timeframe buttons: the info

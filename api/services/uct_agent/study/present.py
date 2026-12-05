@@ -154,6 +154,10 @@ ALIGN_SESSION = ("Daily series are matched session by session on the NYSE tradin
 #: outcome step entered at the next close because its events come from data published after the close
 ALIGN_AFTER_CLOSE = (" {src} is published after the close, so an outcome measured after one of its events starts at "
                      "the next session's close, never the event session's own.")
+#: KNOWABILITY (K1 / K3, 2026-12-05): appended to ALIGN_SESSION like ALIGN_AFTER_CLOSE when a values_at / backward step
+#: read a source published after the close at events known at the close (series_ops.read_before_close)
+ALIGN_READ_BY_CLOSE = (" A {src} value read at an event is the one published by that event's close, the session before "
+                       "it, never the event session's own.")
 ALIGN_AS_OF = ("{src} values count from the first session on or after their release, never before, and become unknown "
                "once older than their staleness limit.")
 ALIGN_FILING = ("Company results are placed in time by the day their SEC filing became public, never by the period end; "
@@ -346,6 +350,12 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     if late:
         add = ALIGN_AFTER_CLOSE.format(src=" and ".join(late))
         align = [x + add if x == ALIGN_SESSION else x for x in align] if ALIGN_SESSION in align else align + [add.strip()]
+    read = list(dict.fromkeys(x for n in nodes if n.get("status") == "ok"
+                              for x in ((n.get("counts") or {}).get("read_before_close") or ())))
+    if read:
+        add = ALIGN_READ_BY_CLOSE.format(src=" and ".join(read))
+        align = ([x + add if x.startswith(ALIGN_SESSION) else x for x in align]
+                 if any(x.startswith(ALIGN_SESSION) for x in align) else align + [add.strip()])
     th = _thrust(nodes, tables)
     if th is not None:
         align = align + thrust_lines(th, (window or {}).get("asked"))

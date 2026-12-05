@@ -10,6 +10,16 @@ export const COINGECKO_URL = 'https://www.coingecko.com'
 
 export const isCoinGeckoSource = (source) => source === COINGECKO_SOURCE
 
+// ⭐ (2026-12-05) CoinGecko's change is its ROLLING 24-HOUR change, not the change on the day (crypto has
+// no session close). Every surface that shows a CoinGecko change says so: the figure carries "24h" and
+// the hover says what it is. Any other source's change is shown exactly as before.
+export const COINGECKO_CHANGE_SPAN = '24h'
+export const COINGECKO_CHANGE_TITLE = 'Change over the last 24 hours, as CoinGecko reports it (crypto trades around the clock)'
+export const chgWithSpan = (chg, source) => (
+  isCoinGeckoSource(source) && chg != null && chg !== '' && chg !== '—' ? `${chg} ${COINGECKO_CHANGE_SPAN}` : chg
+)
+export const chgTitle = (source) => (isCoinGeckoSource(source) ? COINGECKO_CHANGE_TITLE : undefined)
+
 // The credit may sit inside a clickable tile (FuturesStrip's Cell is a TickerPopup trigger):
 // following the link must not also open the tile.
 const stop = (e) => e.stopPropagation()

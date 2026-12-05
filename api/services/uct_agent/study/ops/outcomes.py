@@ -156,24 +156,31 @@ def _backward(inputs: dict, a: dict, ctx: dict) -> Result:
                          **D.derived({"key": f, **src}, kind, horizon=_words(h), direction="before")})
     rows, firsts = [], []
     before = missing = after = 0
+    # KNOWABILITY (K1 / K3, 2026-12-05): at events known at the close, a series published after the close is measured up
+    # to the session BEFORE each event, the last one published by the event's close (series_ops.read_before_close)
+    late = SO.read_before_close(s, at)
+    dates = [r.get("date") for r in at.rows if isinstance(r.get("date"), str)]
+    full = list(T.calendar_through(max([info["today"]] + dates))) if late else []
     for r in at.rows:
         d = r.get("date")
         row = {"date": d}
+        e = (SO.read_day(full, d) or "") if late and isinstance(d, str) else d
         for fi, f in enumerate(fields):
             for hn, h in enumerate(hs):
                 key, first_cell = f"{f}.back_{_code(h)}", fi == 0 and hn == 0
                 row[key] = None
-                if not isinstance(d, str) or d > info["today"]:
+                if not isinstance(e, str) or e > info["today"]:
                     after += first_cell
                     continue
-                if d not in idx:
+                early = late and (not e or (bool(cal) and e < cal[0]))   # the read day is before this series' history
+                if e not in idx and not early:
                     missing += first_cell
                     continue
-                st = _start(cal, idx, d, h)
+                st = None if early else _start(cal, idx, e, h)
                 if st is None:
                     before += first_cell
                     continue
-                val = _measure(kind, known[f].get(st), known[f].get(d))
+                val = _measure(kind, known[f].get(st), known[f].get(e))
                 row[key] = val
                 if first_cell:
                     if val is None:
@@ -199,6 +206,8 @@ def _backward(inputs: dict, a: dict, ctx: dict) -> Result:
         notes.append(counts["after_note"])
     if firsts and len(firsts) < SMALL_SAMPLE:
         counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
+    if late:
+        counts["read_before_close"] = late            # the answer states it (present: the session line)
     return Result(Table(type="table", columns=cols, rows=rows, sources=s.sources | at.sources,
                         meta=SO._merge_meta(s, at)), counts=counts, notes=notes)
 

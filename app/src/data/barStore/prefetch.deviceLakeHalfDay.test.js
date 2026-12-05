@@ -82,7 +82,9 @@ describe('B9: a device copy joined by the lake paints the whole zoomed-out view 
       deviceLast: '2026-11-27', through: et('2026-11-27', 13, 0), lakeLast: '2026-11-25', nowSec: et('2026-11-27', 20, 49), need: NEED,
     })
     expect(w.pf.heldRows('ILQ', '15', { upTo: NEED })).toBeGreaterThanOrEqual(NEED)   // the lake joined the device rows
-    expect(w.pf.lakePending('ILQ', '15')).toBe(false)
+    // (2026-12-04) the switch read the pieces this view draws, not the depth: what lies past the view is still due, for
+    // the chart the member stays on (prefetch.firstFrameLake.test.js F4). The view is covered, which is what paints.
+    expect(w.pf.lakePending('ILQ', '15')).toBe(true)
     expect(w.pf.peekDisplayable('ILQ', '15')).toBe(true)      // ...and the switch may paint it (useSymbolHandoff paintsWholeNow)
     expect(w.outcome()).toBe('current')
   })

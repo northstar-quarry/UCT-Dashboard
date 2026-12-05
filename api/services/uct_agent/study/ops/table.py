@@ -254,8 +254,12 @@ def _join(inputs: dict, a: dict, ctx: dict) -> Result:
                 missing += 1
             for old, new in rename.items():
                 r[new] = None if other is None else other.get(old)
+    # KNOWABILITY (K1, 2026-12-05): the joined table keeps EVERY input's datasets (and member sources, notes), so an
+    # outcome step after it sees a source published after the close that came in through the join (entry_rule)
+    from api.services.uct_agent.study.ops import series_ops as SO
+    merged = SO._merge_meta(*(inputs[n] for n in names))
     out = Table(type="table", columns=cols, rows=rows, ordered=spine.ordered, sources=frozenset(srcs),
-                meta=dict(spine.meta))
+                meta={**spine.meta, **merged})
     return Result(out, counts={"rows": len(rows), "unmatched_cells": missing},
                   notes=(["some rows had no match and are left empty"] if missing else []))
 
