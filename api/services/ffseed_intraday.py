@@ -73,6 +73,12 @@ series is complete all the same when the provider SAYS the day was quiet, which 
 Such a series is written and proven like any other (`quiet` counts them); the pack then holds a symbol whose
 last bar is an earlier session's, complete through the as-of session. `quiet_day` answers which symbols those are.
 
+DEPTH (2026-12-05, `_DEPTH_DAYS`). A provider series this store holds too few rows of to fill a pack is asked for
+ONCE from further back (5m: 120 days, 15m: 230; the derived series are re-derived over the whole range), whether or
+not the session was already proven; the day asked is recorded in <DATA_DIR>/ffseed_intraday_depth.json so a symbol
+that simply trades little is not asked again. With nothing stored, such an answer that holds earlier sessions and no
+bar of the as-of day proves a quiet session as a stored tail's does. Off: `FFSEED_INTRADAY_DEPTH_DAYS_<tf>=0`.
+
 Bounded like the 1m pass: `FFSEED_INTRADAY_WORKERS` threads (default 2), `FFSEED_INTRADAY_DEADLINE_S`
 (default 5400 s; past it the pass stops, the build goes ahead, and what the pass did not reach is left
 out). Off: `FFSEED_INTRADAY_BACKFILL=0` (the build then refuses every gated timeframe: fail closed).
@@ -368,6 +374,64 @@ def reach_days() -> int:
     return max(1, _int_env("FFSEED_INTRADAY_REACH_DAYS", 400))
 
 
+#: DEPTH (2026-12-05). The pack holds a symbol's newest `ffseed.depth_for(tf)` regular-session rows, read from this
+#: store, and a chart's first paint needs ~600 of them. Measured on build 20261205T1816Z: of ~8,100 long-tail symbols,
+#: 4,136 were packed short of that depth at 5m, 3,184 at 15m, 3,479 at 30m and 3,901 at 60m (one liquid symbol's 60m:
+#: 7 rows on the device, 1,138 from `/api/bars`), because the long tail's intraday is written once by the crawler and
+#: the derived series only over the days this pass refetched. A visit to one of them painted nothing from the device
+#: and waited on the network. So a series this store holds fewer rows of than a pack needs is asked for ONCE from
+#: `depth_days` back (the same provider read, the same write, the derived series re-derived over that whole range), and
+#: the day that was asked is recorded: a symbol that simply trades little is not asked again every night.
+_DEPTH_FILE = "ffseed_intraday_depth.json"
+_DEPTH_DAYS = {"5": 120, "15": 230}
+
+
+def depth_days(tf: str) -> int:
+    """How far back (calendar days) a provider timeframe's short series is asked for; 0: never (the derived timeframes
+    have no request of their own). `FFSEED_INTRADAY_DEPTH_DAYS_<tf>`, 0 turns it off."""
+    return max(0, _int_env(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", _DEPTH_DAYS.get(str(tf), 0)))
+
+
+def depth_rows(tf: str) -> int:
+    """The stored rows under which a series is SHORT of a pack's depth. The store keeps the extended session too (up to
+    ~2.5 rows a regular-session one), so 2.5 times the pack's depth: a count that never calls a deep series short."""
+    return max(0, _int_env(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", ffseed.depth_for(str(tf)) * 5 // 2))
+
+
+def _stored_count(sym: str, tf: str) -> int:
+    from api.services import bars_sqlite
+    return int(bars_sqlite.get_count(sym, tf) or 0)
+
+
+def _depth_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _DEPTH_FILE)
+
+
+def load_depth() -> dict:
+    """`{tf: {symbol: the earliest ET day a depth request for it started}}`; missing or unreadable: nothing asked."""
+    out: Dict[str, Dict[str, str]] = {}
+    try:
+        with open(_depth_path(), encoding="ascii") as f:
+            led = json.load(f)
+        if isinstance(led, dict) and led.get("v") == 1 and isinstance(led.get("tfs"), dict):
+            for tf, e in led["tfs"].items():
+                if isinstance(e, dict):
+                    out[str(tf)] = {str(k): str(v) for k, v in e.items() if isinstance(v, str)}
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def save_depth(asked: dict) -> None:
+    try:
+        tmp = _depth_path() + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            json.dump({"v": 1, "tfs": asked}, f, sort_keys=True, separators=(",", ":"))
+        os.replace(tmp, _depth_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed-intraday] could not write the depth record")
+
+
 def _stored_day_tail(sym: str, tf: str, d: date) -> Optional[int]:
     """Start of the newest STORED bar of (sym, tf) that lies in the ET day `d`, or None. One tail read;
     a second, bounded one only when the store already holds a later day (a late run)."""
@@ -399,6 +463,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      seal_checked: Callable[[str, str], Optional[float]] = None,
                      stored_bar: Callable[[str, str, int], Optional[dict]] = None,
                      daily_ymd: Callable[[str], Optional[int]] = None,
+                     count: Callable[[str, str], int] = None,
+                     depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
                      now: Optional[float] = None) -> dict:
@@ -410,6 +476,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     seal_checked = seal_checked or _seal_checked
     stored_bar = stored_bar or _stored_bar
     daily_ymd = daily_ymd or _daily_ymd
+    count = count or _stored_count
     asof_ymd = int(asof.strftime("%Y%m%d"))
     # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
     # (ffseed.main_first). A caller's own list keeps the sorted order it always had.
@@ -417,7 +484,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis")
+                "basis", "deepened")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -435,6 +502,38 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     led = load_ledger(asof)
     lock = threading.Lock()
     unsaved = [0]
+    # DEPTH (see `_DEPTH_DAYS`): the calendar days a short provider series is asked back, and what was asked before
+    deep_days = {tf: int((depth if depth is not None else {t: depth_days(t) for t in base_tfs}).get(tf, 0) or 0)
+                 for tf in base_tfs}
+    asked = load_depth() if any(deep_days.values()) else {}
+    asked_new = [0]
+
+    def wants_depth(sym: str, tf: str) -> Optional[date]:
+        """The day a depth request for (sym, tf) starts, or None: off, already asked that far back, or every series
+        the request feeds (its own, and for the derived base the derived ones) holds a pack's depth."""
+        days = deep_days.get(tf, 0)
+        if days <= 0:
+            return None
+        start = asof - timedelta(days=days)
+        with lock:
+            was = asked.get(tf, {}).get(sym)
+        try:
+            if was is not None and date.fromisoformat(was) <= start:
+                return None
+        except ValueError:
+            pass
+        fed = (tf,) + (tuple(derived_tfs) if tf == derived_base else ())
+        try:
+            if all(int(count(sym, t) or 0) >= depth_rows(t) for t in fed):
+                return None
+        except Exception:  # noqa: BLE001 - a count that cannot be read: nothing is asked
+            return None
+        return start
+
+    def note_depth(sym: str, tf: str, start: date) -> None:
+        with lock:
+            asked.setdefault(tf, {})[sym] = start.isoformat()
+            asked_new[0] += 1
 
     def bump(tf: str, key: str, n: int = 1) -> None:
         with lock:
@@ -455,7 +554,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         return _holds(e, sym, tf, rev)
 
     def ask(sym: str, tf: str) -> Optional[tuple]:
-        """(rows, first day asked, check instant) of one provider timeframe, or None (counted)."""
+        """(rows, first day asked, check instant, the stored tail, the seam day, was it a depth request) of one
+        provider timeframe, or None (counted)."""
         if clock() > stop_at:
             bump(tf, "not_reached")
             return None
@@ -470,13 +570,26 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 own = first_day(asof, last_ts(sym, d_tf), reach)
                 if own is not None and own < frm:
                     frm = own
+        # DEPTH: a series short of a pack's depth is asked from further back, once. `seam` stays the day the answer
+        # joins the stored tail at (the quiet rule reads it)
+        seam = frm
+        deep = wants_depth(sym, tf)
+        if deep is not None and deep < frm:
+            frm = deep
+        else:
+            deep = None
         # the stored tail bar, read BEFORE this pass writes: the seam the answer is joined at (`same_basis`)
         lt = last_ts(sym, tf)
         tail = stored_bar(sym, tf, lt) if lt is not None else None
         checked = time.time()
         with lock:
             stats["requests"] += 1
-        return fetch(sym, tf, frm, asof), frm, checked, tail
+        rows = fetch(sym, tf, frm, asof)
+        if deep is not None:
+            # asked, whatever it holds: a symbol that trades little is not asked that far back again
+            note_depth(sym, tf, deep)
+            bump(tf, "deepened")
+        return rows, frm, checked, tail, seam, deep is not None
 
     def refuse_short(sym: str, tf: str, last: int, gap: Tuple[str, int]) -> None:
         bump(tf, "short_answer")
@@ -490,7 +603,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         for tf in base_tfs:
             state[tf] = None
             try:
-                if is_done(tf, sym):
+                # (DEPTH) a series proven for the session and still short of a pack's depth is asked again, from
+                # further back: the answer holds the session too, so it is proven again by the same rules
+                if is_done(tf, sym) and wants_depth(sym, tf) is None:
                     bump(tf, "current")
                     state[tf] = "current"
                     continue
@@ -514,7 +629,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             for tf in answers:
                 bump(tf, "failed")
             answers = {}
-        for tf, (rows, _frm, _checked, _tail) in answers.items():
+        for tf, (rows, _frm, _checked, _tail, _seam, _deep) in answers.items():
             t = last_bar_of_day(rows, asof)
             if t is not None:
                 records.append((f"the {tf}m answer", t))
@@ -532,7 +647,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     no_trade = False
             except Exception:  # noqa: BLE001 - a daily that cannot be read: nothing is proved quiet
                 no_trade = False
-        for tf, (rows, frm, checked, tail) in answers.items():
+        for tf, (rows, frm, checked, tail, seam, deep) in answers.items():
             try:
                 # ⛔ (review of #3948) THE ANSWER IS ON THE PROVIDER'S BASIS AS OF NOW; the rows stored before the tail
                 # are on the basis of their own read. A split between the two would leave a price cliff inside a
@@ -549,7 +664,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 if last is None:
                     # no bar of the as-of day: proof only of a quiet session, and only when the answer began on
                     # the stored tail's EARLIER day and holds that day's bars
-                    quiet = bool(no_trade and rows and frm < asof and last_bar_of_day(rows, frm) is not None)
+                    # (DEPTH) ...or, with NOTHING stored (no tail to start on), when a depth request's answer holds
+                    # earlier bars: they are the proof that it is this symbol's answer over the range
+                    quiet = bool(no_trade and rows and ((seam < asof and last_bar_of_day(rows, seam) is not None)
+                                                        or (deep and seam >= asof)))
                     if not quiet:
                         bump(tf, "empty")
                         continue
@@ -635,6 +753,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     with ThreadPoolExecutor(max_workers=n_workers or workers(), thread_name_prefix="ffseed-intra") as ex:
         list(ex.map(one, syms))
     save_ledger(led)
+    if asked_new[0]:
+        save_depth(asked)
     stats["secs"] = round(clock() - t0, 1)
     log.info("[ffseed-intraday] pass %s", stats)
     return stats
