@@ -225,3 +225,38 @@ def test_a_v2_turn_after_a_study_step_carries_its_prior_request(world):
     got = _prior(text)
     assert len(got) == 1 and got[0]["action"] == "study.run"
     assert got[0]["args"]["plan"]["nodes"] == P.validate(plan)[0]["nodes"]
+
+
+# ── the two bounds (AUDIT #3975 K6, K8): at the bound, just over it, and a normal plan untouched ────────────────
+
+def _compact(plan):
+    norm, why = P.validate(plan)
+    assert why is None, why
+    body = {k: norm[k] for k in ("v", "dates", "nodes", "show") if k in norm}
+    return body, len(json.dumps(body, separators=(",", ":")))
+
+
+def test_k6_a_skeleton_at_its_char_bound_keeps_the_plan_and_one_over_replays_its_steps_only(world, monkeypatch):
+    plan = crossing_plan()
+    body, size = _compact(plan)
+    ops = [n["op"] for n in body["nodes"]]
+    assert size <= P.MAX_SKELETON_CHARS                                    # a normal plan is far under the real bound
+    assert P.skeleton(plan)["args"]["plan"] == body
+    monkeypatch.setattr(P, "MAX_SKELETON_CHARS", size)                    # exactly AT the bound: the whole plan
+    assert P.skeleton(plan)["args"]["plan"] == body
+    monkeypatch.setattr(P, "MAX_SKELETON_CHARS", size - 1)                # one char OVER: operator names only
+    sk = P.skeleton(plan)
+    assert sk["args"]["plan"] == {"steps": ops} and sk["what"] == P.skeleton(crossing_plan())["what"]
+
+
+def test_k8_a_plan_text_at_its_bound_replays_and_one_char_over_replays_nothing(world):
+    plan = crossing_plan()
+    text = json.dumps(plan)
+    assert len(text) < skinds.MAX_PLAN_TEXT                                # a normal plan's text is under the bound
+    want = P.skeleton(plan)
+    assert want is not None and "nodes" in want["args"]["plan"]
+    assert skinds.run_skeleton({"plan": text}) == want
+    at = text + " " * (skinds.MAX_PLAN_TEXT - len(text))                   # exactly the bound (JSON allows the padding)
+    assert len(at) == skinds.MAX_PLAN_TEXT and skinds.run_skeleton({"plan": at}) == want
+    assert skinds.run_skeleton({"plan": at + " "}) is None                # one char over: never parsed, nothing replayed
+    assert skinds.MAX_PLAN_TEXT == 8000                                    # the browser's own bound (study.js MAX_PLAN_TEXT)
