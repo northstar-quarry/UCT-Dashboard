@@ -14,6 +14,7 @@
 //   L10 the layer set and unreported, but the decision would refuse the press for ANOTHER reason (the front has not
 //       reported: 'no-front'): not held for
 //   L8 the questions themselves: flipSoonFor is the decision's 'shadow-unreported', and only that
+import * as flipReadyMod from './flipReady'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useLayoutEffect } from 'react'
@@ -83,6 +84,8 @@ function mount() {
 const aim = (x, sym) => { act(() => { nf.publishTypedNext('AAA', sym) }); expect(x.d().syms[1]).toBe(sym) }
 
 beforeEach(() => {
+  try { localStorage.setItem('uct.flipWait.measure', '1') } catch { /* */ }
+  flipReadyMod.__resetFlipWaitForTests()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
   frames.length = 0
   noteBoardInput(0)   // (L9 notes a press: the page is input-quiet again)
@@ -259,5 +262,21 @@ describe('a linked group', () => {
     expect(shown.filter((p) => { const [a, b] = p.split('/'); return a !== b }), 'never a mixed frame').toEqual([])
     expect(why()).toEqual({ flip: 2 })
     hg.__resetScopeForTests(board)
+  })
+})
+
+describe('the hold is off unless this browser asks for it (uct.flipWait.measure)', () => {
+  it('G1 key absent or not "1": flipSoonFor answers false whatever the probe says; "1": the probe answers', () => {
+    const m = {}
+    flipReadyMod.setFlipProbe(m, () => false, () => true)
+    for (const v of [null, '0', 'true', '']) {
+      if (v == null) localStorage.removeItem('uct.flipWait.measure'); else localStorage.setItem('uct.flipWait.measure', v)
+      flipReadyMod.__resetFlipWaitForTests()
+      expect(flipReadyMod.flipSoonFor(m, 'AAA'), String(v)).toBe(false)
+    }
+    localStorage.setItem('uct.flipWait.measure', '1')
+    flipReadyMod.__resetFlipWaitForTests()
+    expect(flipReadyMod.flipSoonFor(m, 'AAA')).toBe(true)
+    flipReadyMod.setFlipProbe(m, null)
   })
 })

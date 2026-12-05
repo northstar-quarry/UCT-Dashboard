@@ -42,9 +42,22 @@ export function flipReadyFor(member, sym) {
   try { return fn(sym) === true } catch { return false }
 }
 
+/** ⛔ (2026-12-05) OFF UNLESS THIS BROWSER ASKS FOR IT. The hold is unmeasured in a browser: a press whose layer reports
+ *  inside FLIP_WAIT_MS flips instead of switching, and one whose layer does not switches that much LATER than today. Which
+ *  is more common on a real board is not known, so no member gets it until a production A/B says so: the key (read once
+ *  a page) turns it on for the browser that set it, as `uct.hiddenQuiet.measure` does for the hidden layer's wait. */
+export const FLIP_WAIT_MEASURE_KEY = 'uct.flipWait.measure'
+let _flipWaitOn = null
+export function flipWaitOn() {
+  if (_flipWaitOn == null) { try { _flipWaitOn = typeof localStorage !== 'undefined' && localStorage.getItem(FLIP_WAIT_MEASURE_KEY) === '1' } catch { _flipWaitOn = false } }
+  return _flipWaitOn
+}
+export function __resetFlipWaitForTests() { _flipWaitOn = null }
+
 /** Is `member`'s hidden layer SET to `sym` (as a press to it would ask) and its chart yet to report it? */
 export function flipSoonFor(member, sym) {
   if (!member || typeof member !== 'object' || !sym) return false
+  if (!flipWaitOn()) return false
   const fn = _soon.get(member)
   if (!fn) return false
   try { return fn(sym) === true } catch { return false }
