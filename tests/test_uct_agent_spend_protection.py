@@ -104,7 +104,9 @@ def test_PLAN_circular_steps_stop_at_the_step_limit(v2env, monkeypatch):
         return step_result()(step_id)
 
     out = run_v2(c, v2env, wait)
-    assert len(sent) == v2.MAX_STEPS_PER_TURN == 12
+    # the twenty are the SAME change: only the first is ever sent (step.duplicate, AUDIT-2 A3); the step ceiling itself
+    # is pinned with repeated READS in test_uct_agent_planner_v2.py::test_the_step_limit_per_turn_is_twelve
+    assert len(sent) == 1 and v2.MAX_STEPS_PER_TURN == 12
     assert len(c.calls) <= v2.DEFAULT_ROUNDS
     assert out["envelope"]["planner"] == "v2"
 
