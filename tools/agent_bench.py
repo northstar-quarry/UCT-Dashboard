@@ -45,6 +45,10 @@ sys.path.insert(0, REPO)
 SELF = os.path.abspath(__file__)
 TEST_REL = "src/agent/qa/agentBench/bench.live.test.jsx"
 TEST_FILE = os.path.join(REPO, "app", *TEST_REL.split("/"))
+PRODUCT = REPO            # the product code a run exercises (`--product-root`); the runner itself always comes from REPO
+# the panel-side files the bench adds to a product checkout (`provision` copies them into a worktree at another head)
+OVERLAY = ("app/src/agent/qa/agentBench/bench.live.test.jsx", "app/src/agent/qa/agentBench/workspace.js",
+           "app/src/agent/qa/agentBench/boards.js")
 FIXTURE_CODE = ["app/src/agent/qa/agentBench/workspace.js", "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
                 "app/src/agent/__fixtures__/board.js", "app/src/agent/qa/capabilityRegression/testing/registry.js"]
 DEFAULT_CATALOG = r"C:\w\AGENT-BENCH-CATALOG.json"
@@ -759,6 +763,52 @@ class Model:
             self.led, self.key_fp = led, fp
             del key
 
+    @staticmethod
+    def _v2_last_tools(kw: dict) -> list[str]:
+        """The tool names the model's latest assistant message in THIS request called ([] = this turn's first round)."""
+        for m in reversed(kw.get("messages") or []):
+            if m.get("role") == "assistant":
+                c = m.get("content")
+                return [b.get("name") for b in c if isinstance(b, dict) and b.get("type") == "tool_use"] if isinstance(c, list) else []
+        return []
+
+    def v2_stub_reply(self, kw: dict, measured):
+        """STUB for planner v2, for COST only: round 1 loads one action (load_actions, as a model would), round 2 calls it on
+        no target (refused, nothing changes), round 3 answers in text: the typical load, act, reply shape of a v2 turn.
+        Usage is the StubModel's measured usage of THIS request."""
+        last = self._v2_last_tools(kw)
+        if not last:
+            content = [_O(type="tool_use", id=f"toolu_stub{self.calls}", name="load_actions", input={"names": ["chart__setTimeframe"]})]
+            stop = "tool_use"
+        elif last == ["load_actions"]:
+            # one step on NO target: the server/panel refuses it (nothing changes), and round 3 carries that tool_result
+            content = [_O(type="tool_use", id=f"toolu_stub{self.calls}", name="chart__setTimeframe", input={"target": "", "args": {"timeframe": "D"}})]
+            stop = "tool_use"
+        else:
+            content = [_O(type="text", text="(stub model: nothing planned)")]
+            stop = "end_turn"
+        return _O(content=content, stop_reason=stop, usage=measured.usage, _measured=getattr(measured, "_measured", None))
+
+    def oracle_v2_reply(self, kw: dict):
+        """ORACLE for planner v2: round 1 loads the plan's actions; round 2 calls each op as a step tool_use
+        ({target, args}, targets already resolved by the panel against this turn's context); round 3 ends with the plan's
+        reply (or its question's text). A plan with no ops answers in round 1."""
+        plan = self.oracle_next or {"ops": [], "reply": "(oracle: no plan for this turn)"}
+        ops = plan.get("ops") or []
+        last = self._v2_last_tools(kw)
+        zero = _O(input_tokens=0, output_tokens=0, cache_read_input_tokens=0, cache_creation_input_tokens=0, output_tokens_details=None)
+        n = self.calls
+        if ops and not last:
+            names = list(dict.fromkeys(o["action"].replace(".", "__") for o in ops))
+            return _O(content=[_O(type="tool_use", id=f"toolu_or{n}", name="load_actions", input={"names": names})], stop_reason="tool_use", usage=zero)
+        if ops and last == ["load_actions"]:
+            uses = [_O(type="tool_use", id=f"toolu_or{n}_{i}", name=o["action"].replace(".", "__"), input={"target": o.get("target") or "", "args": o.get("args") or {}})
+                    for i, o in enumerate(ops)]
+            return _O(content=uses, stop_reason="tool_use", usage=zero)
+        q = plan.get("question") or {}
+        text = plan.get("reply") or q.get("text") or "Done."
+        return _O(content=[_O(type="text", text=text)], stop_reason="end_turn", usage=zero)
+
     def oracle_reply(self, kw: dict):
         """ORACLE: the item's own correct plan (`oracle_plan`, its targets already resolved against THIS request's
         context by the panel), returned through the same caller as a model reply. When the request did not offer one
@@ -828,11 +878,14 @@ class Model:
                                     f"+ worst ${worst:.4f}) [stub]")
                     raise Stop(self.stopped)
         t0 = time.monotonic()
+        v2_round = "tools" in kw                 # planner v2's tool loop (turn_v2._rounds); v1's calls carry no tools
         if self.a.mode == "stub":
             self.stub._need = None
             resp = self.stub(**kw)
+            if v2_round:
+                resp = self.v2_stub_reply(kw, resp)
         elif self.a.mode == "oracle":
-            resp = self.oracle_reply(kw)
+            resp = self.oracle_v2_reply(kw) if v2_round else self.oracle_reply(kw)
         elif self.a.mode == "replay":
             hit = self.replay.get(key)
             if hit is None:
@@ -863,12 +916,67 @@ class Model:
 
 
 # ══ the in-process server ═══════════════════════════════════════════════════════════════════════
-def build_app(item_of_user):
+AGENT_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/step", "/api/agent/turn/resume", "/api/agent/record")
+MODEL_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/resume")
+
+
+def build_app(model, by_id: dict, users: dict, nonce: str):
+    """The REAL router (api/routers/uct_agent.py) plus the bench's own control routes, behind a nonce. Served over real
+    HTTP (uvicorn, an OS-assigned port), so a streamed turn streams: planner v2's step events reach the panel while the
+    turn waits for the panel's /turn/step results, exactly as in production."""
     from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
     from api.routers import uct_agent as R
     from api.middleware import auth_middleware as A
     app = FastAPI()
     app.include_router(R.router)
+    prior_done: set = set()
+
+    @app.middleware("http")
+    async def gate(request: Request, call_next):
+        if request.headers.get("x-bench-nonce") != nonce:
+            return JSONResponse({"detail": "bench: wrong nonce"}, status_code=403)
+        path = request.url.path
+        if path in MODEL_ROUTES and model.stopped:
+            return JSONResponse({"detail": "UCT Agent was unavailable for this message."}, status_code=503, headers={"x-bench-stop": "1"})
+        resp = await call_next(request)
+        if path in AGENT_ROUTES and resp.status_code >= 400:
+            model.item_rec().setdefault("server_errors", []).append({"route": path, "status": resp.status_code})
+        if model.stopped:
+            resp.headers["x-bench-stop"] = "1"
+        return resp
+
+    async def bench_item(request: Request):
+        p = await request.json()
+        iid = p.get("id")
+        model.item = iid
+        return {"ok": iid in by_id, "user": users.get(iid), "stopped": model.stopped}
+
+    async def bench_oracle(request: Request):
+        p = await request.json()
+        model.oracle_next, model.oracle_groups = p.get("plan"), p.get("groups")
+        return {"ok": True}
+
+    async def bench_prior(request: Request):
+        """setup.prior_turns: stored as history rows exactly as the server stores them, before turn 1. Returns the id."""
+        iid = (await request.json()).get("id")
+        pts = (by_id.get(iid) or {}).get("setup", {}).get("prior_turns")
+        if not pts or iid in prior_done:
+            return {"conversationId": None}
+        from api.services.uct_agent import store
+        uid = users[iid]
+        cid = store.create_conversation(uid, pts[0]["member"])
+        for pt in pts:
+            store.add_turn(uid, cid, "member", pt["member"], {})
+            store.add_turn(uid, cid, "agent", pt["agent"], {})
+        prior_done.add(iid)
+        return {"conversationId": cid}
+
+    # registered by hand: this module's `from __future__ import annotations` makes `Request` a string FastAPI cannot
+    # resolve here (it would read `request` as a query parameter), so the real class is set first
+    for path, fn in (("/bench/item", bench_item), ("/bench/oracle", bench_oracle), ("/bench/prior", bench_prior)):
+        fn.__annotations__ = {"request": Request}
+        app.post(path)(fn)
 
     def user(request: Request) -> dict:
         uid = int(request.headers.get("x-bench-user") or 0)
@@ -883,38 +991,23 @@ def build_app(item_of_user):
     return app
 
 
-def serve(handler, nonce: str):
-    import http.server
-
-    class H(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *_a):
-            pass
-
-        def do_POST(self):
-            if self.headers.get("x-bench-nonce") != nonce:
-                self.send_response(403)
-                self.end_headers()
-                return
-            n = int(self.headers.get("content-length") or 0)
-            try:
-                out = handler(self.path, json.loads(self.rfile.read(n).decode("utf-8")))
-            except Exception as e:  # noqa: BLE001
-                out = {"status": 500, "json": {"detail": f"bench proxy failed ({type(e).__name__})"}}
-            data = json.dumps(out, ensure_ascii=False, default=str).encode("utf-8")
-            self.send_response(200)
-            self.send_header("content-type", "application/json")
-            self.send_header("content-length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-    srv = http.server.HTTPServer(("127.0.0.1", 0), H)          # an OS-assigned port; the nonce identifies this run
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return srv
+def serve(app):
+    """uvicorn on 127.0.0.1, an OS-assigned port, in a thread. Returns (server, port)."""
+    import uvicorn
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", access_log=False, lifespan="off"))
+    threading.Thread(target=server.run, daemon=True).start()
+    deadline = time.monotonic() + 30
+    while not server.started:
+        if time.monotonic() > deadline:
+            raise Refused("bench: the in-process server did not start")
+        time.sleep(0.05)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    return server, port
 
 
-def git_head() -> str:
+def git_head(root: str | None = None) -> str:
     try:
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root or REPO, capture_output=True, text=True, check=True).stdout.strip()
     except Exception:  # noqa: BLE001
         return "unknown"
 
@@ -923,21 +1016,38 @@ def arm_env(a, catalog: dict) -> dict:
     env = {"UCT_AGENT_MODEL": a.model, "UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1",
            "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"]), "UCT_AGENT_STREAM": "0", "UCT_AGENT_ROUTING_V2": "1",
            "UCT_AGENT_NEWS": "1", "UCT_AGENT_DAILY_CAP": "100000"}
+    if a.arm == "v2":
+        env["UCT_AGENT_PLANNER"] = "v2"        # turn_v2 with its own defaults: 6 rounds, $0.25 per turn, the "index" tool layout
     if a.effort:
         env["UCT_AGENT_EFFORT"] = a.effort
     return env
 
 
 # ══ run ═════════════════════════════════════════════════════════════════════════════════════════
+def product_paths(a) -> tuple[str, str]:
+    """The product code a run exercises: this checkout, or `--product-root` (a worktree made by `provision`: a given
+    head plus this runner's panel-side overlay). Returns (root, the panel test file there)."""
+    root = os.path.abspath(a.product_root) if a.product_root else REPO
+    test = os.path.join(root, "app", *TEST_REL.split("/"))
+    for need in ("api", "conftest.py", os.path.join("app", "node_modules"), test):
+        if not os.path.exists(os.path.join(root, need)):
+            raise Refused(f"--product-root {root} has no {need} (make it with `agent_bench.py provision`)")
+    if a.product_root:
+        for rel in OVERLAY:
+            if sha256_file(os.path.join(root, rel)) != sha256_file(os.path.join(REPO, rel)):
+                raise Refused(f"--product-root's {rel} differs from this runner's overlay: re-provision")
+    return root, test
+
+
 def cmd_run(a) -> int:
-    if a.arm != "v1":
-        raise Refused("arm v2 is not built in this runner version (the streamed step protocol); refused rather than run as v1")
+    global PRODUCT
+    PRODUCT, test_file = product_paths(a)
     if a.mode == "replay" and not (a.replay_file and a.replay_sha256):
         raise Refused("--mode replay needs --replay-file and --replay-sha256")
     if a.mode == "replay" and sha256_file(a.replay_file) != a.replay_sha256:
         raise Refused("the replay file's sha256 is not the pinned one")
     if a.mode == "live":
-        for got, want, what in ((sha256_file(SELF), a.runner_sha256, "the runner"), (sha256_file(TEST_FILE), a.test_sha256, "the panel test")):
+        for got, want, what in ((sha256_file(SELF), a.runner_sha256, "the runner"), (sha256_file(test_file), a.test_sha256, "the panel test")):
             if not want or got != want.strip().lower():
                 raise Refused(f"{what} has sha256 {got}, not the pinned {want}")
         if not (0 < a.max_usd <= a.cap_usd <= 8.0):
@@ -962,18 +1072,25 @@ def cmd_run(a) -> int:
     a.run_id = str(int(time.time()))
 
     # ── environment BEFORE any api.* import ──
-    for k in ("UCT_AGENT_PLANNER", "UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED"):
+    for k in ("UCT_AGENT_PLANNER", "UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
+              "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS"):
         os.environ.pop(k, None)
     os.environ.update(arm_env(a, catalog))
+    # the bench's own tools (ledger, stub) come from THIS checkout, imported before the product root goes first on the path
     from tools import agent_eval_ledger as ledger
+    from tools import agent_scan_eval  # noqa: F401
     if a.mode == "live":
         from tools.agent_scan_eval import load_key_into_env
         load_key_into_env()
     else:
-        # control: no key at all in a stub / replay run
+        # control: no key at all in a stub / oracle / replay run
         os.environ.pop(ledger.EVAL_KEY_ENV, None)
         os.environ.pop(ledger.PROD_KEY_ENV, None)
+    if PRODUCT != REPO:
+        sys.path.insert(0, PRODUCT)
     import conftest  # noqa: F401 -- the census + tripwire: every *_DB_PATH into a sandbox, before any api.* import
+    if not os.path.abspath(conftest.__file__).lower().startswith(PRODUCT.lower()):
+        raise Refused(f"conftest came from {conftest.__file__}, not the product root {PRODUCT}")
     from api.services.uct_agent import turn
     ledger.stub_research(turn)
     if a.mode != "live":
@@ -996,59 +1113,22 @@ def cmd_run(a) -> int:
     if st:
         raise Refused(f"self-test failed: {st}")
 
-    from fastapi.testclient import TestClient
-    client = TestClient(build_app(None))
     items = doc["items"]
     by_id = {it["id"]: it for it in items}
     users = {it["id"]: 10_000 + i for i, it in enumerate(items)}
-    prior_done: set = set()
-
-    def handler(path: str, p: dict) -> dict:
-        if path == "/item":
-            model.item = p.get("id")
-            return {"status": 200, "json": {"ok": True, "stopped": model.stopped}}
-        if path != "/proxy":
-            return {"status": 404, "json": {}}
-        iid, route, body = p.get("item"), p.get("path"), p.get("body")
-        if iid not in by_id or route not in ("/api/agent/turn", "/api/agent/record"):
-            return {"status": 404, "json": {"detail": "not proxied"}}
-        if model.stopped:
-            return {"status": 503, "json": {"detail": "UCT Agent was unavailable for this message."}, "stop": model.stopped}
-        uid = users[iid]
-        pts = by_id[iid]["setup"].get("prior_turns")
-        if pts and iid not in prior_done and route == "/api/agent/turn" and not body.get("conversationId"):
-            from api.services.uct_agent import store
-            cid = store.create_conversation(uid, pts[0]["member"])
-            for pt in pts:
-                store.add_turn(uid, cid, "member", pt["member"], {})
-                store.add_turn(uid, cid, "agent", pt["agent"], {})
-            body = {**body, "conversationId": cid}
-            prior_done.add(iid)
-        if route == "/api/agent/turn":
-            model.oracle_next, model.oracle_groups = p.get("oracle_plan"), p.get("oracle_groups")
-        r = client.post(route, json=body, headers={"x-bench-user": str(uid)})
-        try:
-            j = r.json()
-        except Exception:  # noqa: BLE001
-            j = {"detail": "bench: unreadable response"}
-        if r.status_code >= 400:
-            model.item_rec().setdefault("server_errors", []).append({"route": route, "status": r.status_code, "detail": str(j.get("detail") if isinstance(j, dict) else j)[:600]})
-        return {"status": r.status_code, "json": j, **({"stop": model.stopped} if model.stopped else {}),
-                **({"replay_miss": True} if model.item_rec().get("replay_miss") else {})}
-
     import secrets
     nonce = secrets.token_hex(16)
-    srv = serve(handler, nonce)
+    srv, port = serve(build_app(model, by_id, users, nonce))
     raw = os.path.join(raw_dir, "raw.jsonl")
     env = {k: v for k, v in os.environ.items() if k not in (ledger.EVAL_KEY_ENV, ledger.PROD_KEY_ENV)}
-    env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{srv.server_address[1]}",
-               BENCH_NONCE=nonce)
+    env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
+               BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0")
     npx = "npx.cmd" if os.name == "nt" else "npx"
     t0 = time.time()
     with open(os.path.join(raw_dir, "vitest.log"), "w", encoding="utf-8") as log:
-        rc = subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(REPO, "app"), env=env,
+        rc = subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
                             stdout=log, stderr=subprocess.STDOUT).returncode
-    srv.shutdown()
+    srv.should_exit = True
     recs = {}
     if os.path.exists(raw):
         with open(raw, encoding="utf-8") as fh:
@@ -1074,6 +1154,10 @@ def cmd_run(a) -> int:
             if any(t.get("oracle_plan") is None for t in it["turns"]) and r.get("status") not in ("NOT_RUN", "HARNESS_ERROR"):
                 r["status"], r["why"] = "NOT_RUN", ["no oracle plan for every turn"]
         r["server_errors"] = (model.per_item.get(it["id"]) or {}).get("server_errors") or []
+        # 401/403/422 from the Agent's routes = the BENCH's wiring (user, nonce, request shape), never the product's answer
+        wiring = [e for e in r["server_errors"] if e.get("status") in (401, 403, 422)]
+        if wiring and r.get("status") not in ("NOT_RUN",):
+            r["status"], r["why"] = "HARNESS_ERROR", [f"bench wiring: {wiring[0]['route']} answered {wiring[0]['status']}"]
         s = score_item(it, r) if r.get("status") not in ("NOT_RUN", "INCONCLUSIVE", "HARNESS_ERROR") else {"status": r["status"], "dims": {d: "not-scored" for d in DIMENSIONS}, "why": r.get("why")}
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
                     "tokens": {k: sum(c[k] for c in calls) for k in ("input", "cache_read", "cache_write", "output")},
@@ -1091,8 +1175,9 @@ def cmd_run(a) -> int:
             json.dump(model.recording, fh)
     sample = sorted({json.dumps(c["sampling"], sort_keys=True) for v in model.per_item.values() for c in v["calls"]})
     manifest = {"schema": "agent-bench/2", "set_sha256": set_sha, "visibility": doc["visibility"], "items": [it["id"] for it in items],
-                "catalog_sha256": a.catalog_sha256, "fixture_code_sha256": {f: sha256_file(os.path.join(REPO, f)) for f in FIXTURE_CODE},
-                "runner_commit": git_head(), "runner_sha256": sha256_file(SELF), "test_sha256": sha256_file(TEST_FILE),
+                "catalog_sha256": a.catalog_sha256, "fixture_code_sha256": {f: sha256_file(os.path.join(PRODUCT, f)) for f in FIXTURE_CODE},
+                "product_root": PRODUCT, "product_head": git_head(PRODUCT),
+                "runner_commit": git_head(), "runner_sha256": sha256_file(SELF), "test_sha256": sha256_file(test_file),
                 "arm": {"planner": a.arm, "model": a.model, "effort": a.effort, "mode": a.mode, "flags": arm_env(a, catalog),
                         "sampling_seen": sample or ["provider defaults (no sampling parameter sent)"], "k": a.k},
                 "notes": ["admin user; member gates not covered", "streaming off (same request, no early deltas)", "server NL-1 off (owner 11-28)",
@@ -1162,6 +1247,46 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
               f"+ INCONCLUSIVE_DATA_OFF {t['INCONCLUSIVE_DATA_OFF']} + HARNESS_ERROR {t['HARNESS_ERROR']}**  (set sha256 {set_sha})", ""]
     assert len(results) == sum(t.values())
     return "\n".join(lines)
+
+
+# ══ provision: a product checkout at another head ═══════════════════════════════════════════════
+GIT_HOME = r"C:\w\pl-2a-solo"       # the shared clone worktrees are made from (program rule)
+
+
+def cmd_provision(a) -> int:
+    """A FRESH worktree (the directory must not exist) detached at --ref, its own node_modules copied from this checkout
+    (never through a link), and this runner's panel-side overlay (OVERLAY) copied in. Then `run --product-root DIR`
+    exercises THAT head's panel and server with this runner. Nothing else is written; the worktree is the caller's to
+    remove (`git worktree remove`)."""
+    import shutil
+    d = os.path.abspath(a.dir)
+    if os.path.lexists(d):
+        raise Refused(f"{d} exists: provision only makes a new directory")
+    if not d.lower().startswith("c:\\w\\"):
+        raise Refused("provision makes worktrees under C:/w only")
+
+    def git(*args, cwd=GIT_HOME):
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    sha = git("rev-parse", "--verify", f"{a.ref}^{{commit}}")
+    if sha.returncode != 0:
+        git("fetch", "-q", "origin")
+        sha = git("rev-parse", "--verify", f"{a.ref}^{{commit}}")
+    if sha.returncode != 0:
+        raise Refused(f"{a.ref} is not a commit in {GIT_HOME} (even after a fetch)")
+    head = sha.stdout.strip()
+    r = git("worktree", "add", "--detach", d, head)
+    if r.returncode != 0:
+        raise Refused(f"git worktree add failed: {r.stderr.strip()[:300]}")
+    nm = os.path.join(d, "app", "node_modules")
+    if os.path.islink(nm) or os.path.lexists(nm):
+        raise Refused(f"ABORT: {nm} already exists or is a link (never copy through it)")
+    shutil.copytree(os.path.join(REPO, "app", "node_modules"), nm, symlinks=True)
+    for rel in OVERLAY:
+        dst = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(os.path.join(REPO, *rel.split("/")), dst)
+    print(f"provisioned {d} at {head} (+ node_modules, + overlay {len(OVERLAY)} files): run --product-root {d}")
+    return 0
 
 
 # ══ compare ═════════════════════════════════════════════════════════════════════════════════════
@@ -1286,6 +1411,11 @@ def main(argv=None) -> int:
     r.add_argument("--timeout-s", type=float, default=60.0)
     r.add_argument("--out", required=True)
     r.add_argument("--sealed-dir")
+    r.add_argument("--product-root", help="run the product code of this worktree (made by `provision`); the runner stays this one")
+    r.add_argument("--keep-context", action="store_true", help="PUBLIC sets only: keep each request's context in the record (to write oracle plans)")
+    pv = sub.add_parser("provision", help="a fresh worktree at --ref with node_modules and the bench overlay, for --product-root")
+    pv.add_argument("--ref", required=True)
+    pv.add_argument("--dir", required=True)
     c = sub.add_parser("compare")
     c.add_argument("run_a")
     c.add_argument("run_b")
@@ -1298,6 +1428,8 @@ def main(argv=None) -> int:
             return 1 if bad else 0
         if a.cmd == "compare":
             return cmd_compare(a)
+        if a.cmd == "provision":
+            return cmd_provision(a)
         return cmd_run(a)
     except Refused as e:
         print(f"REFUSED: {e}")

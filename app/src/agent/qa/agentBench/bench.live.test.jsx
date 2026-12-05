@@ -17,6 +17,7 @@ import { _resetScreenerCache } from '../../capabilities/screener'
 import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
+import { _resetAgentConfig, loadAgentConfig, serverPlanner } from '../../agentClient'
 import { workspaceOf, panelOf } from './workspace'
 import './boards'
 
@@ -50,7 +51,14 @@ function post(path, payload) {
     req.end(data)
   })
 }
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
+// Node's own fetch, taken before any mount replaces globalThis.fetch: the Agent's routes go over REAL HTTP to the bench
+// server, so a streamed turn streams (planner v2's step events reach the panel while the server waits for /turn/step)
+const nodeFetch = globalThis.fetch
+const AGENT_ROUTES = new Set(['/api/agent/turn', '/api/agent/turn/stream', '/api/agent/turn/step', '/api/agent/turn/resume', '/api/agent/record'])
+const MODEL_ROUTES = new Set(['/api/agent/turn', '/api/agent/turn/stream', '/api/agent/turn/resume'])
+/** The events of a finished event-stream body: [{t, ...}] (comments and blank lines skipped). */
+const sseEvents = (text) => text.split('\n\n').map(b => b.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6)).join('\n'))
+  .filter(Boolean).map(s => { try { return JSON.parse(s) } catch { return null } }).filter(Boolean)
 const idle = () => waitFor(() => { if (screen.queryByTestId('agent-typing')) throw new Error('busy') }, { timeout: TURN_MS, interval: 50 })
 const settle = async () => { await idle(); await new Promise(r => setTimeout(r, 0)); await idle() }
 const transcript = () => screen.getByTestId('agent-transcript').textContent
@@ -73,8 +81,10 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
     it(`item ${item.id}`, async () => {
       const write = (row) => fs.appendFileSync(env.BENCH_RAW, `${JSON.stringify(row)}\n`)
       if (stopped) { write({ id: item.id, status: 'NOT_RUN', stopped, why: ['budget'] }); return }
-      const go = await post('/item', { id: item.id })
+      const go = await post('/bench/item', { id: item.id })
       if (go.stopped) { stopped = go.stopped; write({ id: item.id, status: 'NOT_RUN', stopped, why: ['budget'] }); return }
+      const uid = String(go.user)
+      let priorCid = item.setup.prior_turns ? (await post('/bench/prior', { id: item.id })).conversationId : null
       const s = item.setup
       // setup.lists REPLACE the board's saved watchlists (the board spec's third element), for this mount only
       const orig = BOARDS[s.board]
@@ -96,32 +106,60 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         const body = init.body ? JSON.parse(init.body) : null
         if (log && u === '/api/agent/data') log.data_reads += 1
         if (log && u === '/api/screener/scan' && body) log.last_run = { filters: (body.filters || []).map(canon), sort: body.sort || null }
-        if (u !== '/api/agent/turn' && u !== '/api/agent/record') return inner(url, init)
+        // the arm's planner: the harness's config stand-in, with `planner` as the bench server runs it
+        if (u === '/api/agent/config' && env.BENCH_PLANNER === 'v2') {
+          const cfg = await (await inner(url, init)).json()
+          return new Response(JSON.stringify({ ...cfg, planner: 'v2' }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        if (!AGENT_ROUTES.has(u)) return inner(url, init)
         if (log && u === '/api/agent/record' && body?.outcomeData) log.outcomes.push({ kind: body.outcomeData.kind || null, actions: body.outcomeData.actions || [], path: body.telemetry?.path || null })
-        if (log && u === '/api/agent/turn') log.offered.push({ reroute: !!body.reroute, selected: body.routing?.selected || null })
         const turnIndex = log ? log.turn : 0
-        // ORACLE: this turn's correct plan, its symbolic targets ("$charts[0]", "$board" ...) resolved against THIS request's context
-        const plan = u === '/api/agent/turn' && turnIndex ? item.turns[turnIndex - 1]?.oracle_plan : null
-        const oraclePlan = plan ? { ...plan, ops: resolveOps(plan.ops || [], body) } : null
-        const r = await post('/proxy', { item: item.id, path: u, body, turn: turnIndex, oracle_plan: oraclePlan, oracle_groups: oracleGroups })
-        if (r.stop) stopped = r.stop
-        if (log && u === '/api/agent/turn') {
+        let sent = init.body
+        if (MODEL_ROUTES.has(u) && u !== '/api/agent/turn/resume') {
+          if (log) log.offered.push({ reroute: !!body.reroute, selected: body.routing?.selected || null })
+          // PUBLIC sets only (the runner sets it): keep the request context, to write oracle plans against its real shape
+          if (log && env.BENCH_KEEP_CONTEXT === '1') log.contexts = [...(log.contexts || []), body.context || null]
+          // ORACLE: this turn's correct plan, its symbolic targets ("$charts[0]", "$board" ...) resolved against THIS request's context
+          const plan = turnIndex ? item.turns[turnIndex - 1]?.oracle_plan : null
+          await post('/bench/oracle', { plan: plan ? { ...plan, ops: resolveOps(plan.ops || [], body) } : null, groups: oracleGroups })
+          if (priorCid && !body.conversationId) { sent = JSON.stringify({ ...body, conversationId: priorCid }); priorCid = null }
+        }
+        const res = await nodeFetch(`${env.BENCH_URL}${u}`, { method: 'POST', body: sent,
+          headers: { 'content-type': 'application/json', 'x-bench-nonce': env.BENCH_NONCE, 'x-bench-user': uid } })
+        if (res.headers.get('x-bench-stop')) stopped = stopped || 'budget'
+        if (log && MODEL_ROUTES.has(u)) {
           log.model_calls += 1
-          const e = r.json?.envelope
-          if (r.status !== 200) log.error_status = r.status
-          else if (e && !(e.need_groups || []).length) {
-            log.reply_text = e.reply || e.question?.text || ''
-            for (const o of e.ops || []) {
-              const ctx = Object.values(body.context || {}).flatMap(v => (Array.isArray(v) ? v : [v])).find(x => x && x.ref === o.target) || null
+          const ctxBody = u === '/api/agent/turn/resume' ? null : body
+          // read a COPY to the end in the background (a stream ends when the turn does); the turn waits for it before recording
+          const L = log
+          L.pending.push(res.clone().text().then((text) => {
+            if (res.status !== 200) { L.error_status = res.status; return }
+            const evs = u === '/api/agent/turn' ? [{ t: 'final', ...(JSON.parse(text || '{}')) }] : sseEvents(text)
+            const fin = evs.find(e => e.t === 'final')
+            const err = evs.find(e => e.t === 'error')
+            if (err) L.error_status = err.status || 500
+            // planner v2: each step event IS a planned op; v1: the final envelope's ops
+            const steps = evs.filter(e => e.t === 'step').map(e => ({ action: e.action, target: e.target, args: e.args }))
+            const e = fin?.envelope
+            const ops = steps.length ? steps : (e && !(e.need_groups || []).length ? e.ops || [] : [])
+            if (e && !(e.need_groups || []).length) L.reply_text = e.reply || e.question?.text || L.reply_text
+            if (steps.length) L.v2_rounds = (L.v2_rounds || 0) + 1
+            for (const o of ops) {
+              const ctx = Object.values(ctxBody?.context || {}).flatMap(v => (Array.isArray(v) ? v : [v])).find(x => x && x.ref === o.target) || null
               // a chart target: the j-th context chart is the j-th chart the host lists (the provider maps them in order)
-              const j = (body.context?.charts || []).findIndex(x => x && x.ref === o.target)
+              const j = (ctxBody?.context?.charts || []).findIndex(x => x && x.ref === o.target)
               const chartId = j >= 0 ? (m.h?.charts?.list?.() || [])[j]?.ref ?? null : null
-              log.planned_ops.push({ action: o.action, target: o.target, target_id: chartId, target_name: ctx?.name ?? null,
+              L.planned_ops.push({ action: o.action, target: o.target, target_id: chartId, target_name: ctx?.name ?? null,
                 target_ctx: ctx ? { label: ctx.label ?? null, symbol: ctx.symbol ?? null, name: ctx.name ?? null } : null, args: o.args ?? parseArgs(o.args_json) })
             }
-          }
+          }).catch(() => { L.error_status = L.error_status || 'unreadable' }))
         }
-        return json(r.json || {}, r.status || 500)
+        return res
+      }
+      // the arm's planner: the mount read the config before this wrapper existed, so read it again THROUGH the wrapper
+      if (env.BENCH_PLANNER === 'v2') {
+        _resetAgentConfig(); await loadAgentConfig()
+        if (serverPlanner() !== 'v2') { globalThis.fetch = inner; write({ id: item.id, status: 'HARNESS_ERROR', why: ['the panel did not take planner v2'] }); cleanup(); return }
       }
       const box = screen.getByLabelText('Message UCT Agent')
       const turns = []
@@ -129,14 +167,14 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
       try {
         for (const [i, t] of item.turns.entries()) {
           if (stopped) break
-          log = { turn: i + 1, data_reads: 0, outcomes: [], offered: [], model_calls: 0, planned_ops: [], reply_text: '', last_run: null, error_status: null }
+          log = { turn: i + 1, data_reads: 0, outcomes: [], offered: [], model_calls: 0, planned_ops: [], reply_text: '', last_run: null, error_status: null, pending: [] }
           const before = workspaceOf(m)
           const c0 = counts()
           const textAt = transcript().length
           const t0 = Date.now()
           await idle()
           fireEvent.change(box, { target: { value: t.say } }); fireEvent.keyDown(box, { key: 'Enter' })
-          await settle()
+          await settle(); await Promise.all(log.pending)
           const panelMs = Date.now() - t0
           const c1 = counts()
           const all = transcript()
@@ -151,6 +189,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             const b = screen.queryAllByRole('button', { name: th.choose }).at(-1)
             if (b) { fireEvent.click(b); await settle() } else log.then_missing = th.choose
           }
+          await Promise.all(log.pending)
           const after = workspaceOf(m)
           const c2 = counts()
           const path = log.outcomes.find(o => o.path)?.path || lastTurns().at(-1)?.path || null
@@ -161,6 +200,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,
             outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action),
             reply_text: log.reply_text, shown, last_run: log.last_run, error_status: log.error_status, then_missing: log.then_missing || null,
+            ...(log.contexts ? { contexts: log.contexts } : {}), ...(log.v2_rounds ? { v2_step_rounds: log.v2_rounds } : {}),
           })
         }
       } catch (e) {
