@@ -128,7 +128,8 @@ THRUST_RULE = (
     "50-day SMA from 20 to 80 within 10 sessions). breadth.daily also has adv_share (advancers / (advancers + "
     "decliners)) and adv_share_ema (its EMA; params {n: 2-50}). A Zweig thrust is find {name: zweig} with no cond, "
     "reading adv_share_ema n 10 on the universe the member names (NYSE when none is named; never swap it). "
-    "Measure what followed with forward on price.daily (SPY for the market).")
+    "Measure what followed with forward on price.daily (SPY for the market). One thrust or one calendar rule per "
+    "plan.")
 
 #: multi-dataset research (JAN1 12-14): how to join, and the alignment UCT enforces (and states to the member)
 JOIN_RULE = (
