@@ -89,10 +89,12 @@ describe('screener.explain: registration and isolation', () => {
     expect(cap.localOnly).toBe(true)
     expect(cap.query).toBe(true)
     expect(cap.args.required).toEqual(['symbol', 'screen'])
+    // EXPECTATION CHANGE (2026-12-05 not-enabled fail-safe, capabilities/notEnabled.js): with the gateway on and the kind not
+    // served, the name is a DORMANT stand-in that only says it is not enabled; the real capability is not registered
     _resetScanExplainForTest(); _resetAgentConfig(); kinds = ['screen.run', 'screen.saved']; await loadAgentConfig(); registerServerGatedBuiltins()
-    expect(allCapabilityNames()).not.toContain('screener.explain')
+    expect(getCapability('screener.explain').dormant).toBe(true)
     _resetScanExplainForTest(); _resetAgentConfig(); kinds = ['screen.run', EXPLAIN_KIND]; scan = false; await loadAgentConfig(); registerServerGatedBuiltins()
-    expect(allCapabilityNames()).not.toContain('screener.explain')
+    expect(getCapability('screener.explain').dormant).toBe(true)
   })
 
   it('the kind is model-isolated and the action is local-only on the server (the generated handshake)', () => {

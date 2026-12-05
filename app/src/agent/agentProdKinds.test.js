@@ -13,7 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import handshake from './__fixtures__/program/isolation.json'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import './terminalWaves'  // the Terminal data waves: registerServerGatedBuiltins() runs them only once this module has loaded (terminalWavesHook.js)
-import { allCapabilityNames, manifestFor } from './capabilities'
+import { allCapabilityNames, manifestFor, getCapability } from './capabilities'
 import { loadAgentConfig, _resetAgentConfig, serverDataKinds } from './agentClient'
 import { match as describeMatch } from './capabilities/chartDescribe'
 import { match as afterEventMatch } from './capabilities/history'
@@ -66,7 +66,11 @@ describe("production's data kinds (armed 2026-11-24)", () => {
     await loadAgentConfig()
     expect(serverDataKinds()).toEqual(PROD_KINDS)
     registerServerGatedBuiltins()
-    const gated = allCapabilityNames().filter(n => !UNGATED.has(n)).sort()
+    const all = allCapabilityNames().filter(n => !UNGATED.has(n)).sort()
+    // EXPECTATION CHANGE (2026-12-05 not-enabled fail-safe, capabilities/notEnabled.js): screen.explain is not served, so
+    // screener.explain is registered as a DORMANT stand-in that only says it is not enabled; it is not a live capability
+    expect(all.filter(n => getCapability(n).dormant === true)).toEqual(['screener.explain'])
+    const gated = all.filter(n => getCapability(n).dormant !== true)
     expect(gated).toEqual(GATED_EXPECTED)
     expect(gated).toContain('chart.describeSetup')
     expect(gated).toContain('stock.dailyBars')

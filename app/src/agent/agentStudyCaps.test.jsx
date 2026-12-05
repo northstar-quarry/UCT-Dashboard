@@ -38,7 +38,11 @@ describe('registered only when /config says study, with both kinds served', () =
     expect(await withConfig(base)).toEqual([])
     expect(await withConfig({ ...base, study: false })).toEqual([])
     expect(await withConfig({ ...base, study: 'yes' })).toEqual([])
-    expect(await withConfig({ ...base, study: true, data_kinds: ['study.run'] })).toEqual([])
+    // EXPECTATION CHANGE (2026-12-05 not-enabled fail-safe): a listed study admin whose server is missing a kind gets ONLY a
+    // dormant study.run stand-in that says studies are not enabled (capabilities/notEnabled.js); no live study capability
+    expect(await withConfig({ ...base, study: true, data_kinds: ['study.run'] })).toEqual(['study.run'])
+    expect(getCapability('study.run').dormant).toBe(true)
+    expect(studyServed()).toBe(false)
     expect(await withConfig({ ...base, study: true, data: false })).toEqual([])
     expect(studyServed()).toBe(false)
   })

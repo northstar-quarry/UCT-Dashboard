@@ -236,7 +236,8 @@ export const TOPICS = [
   },
 ]
 
-const registeredSet = () => new Set(allCapabilityNames())
+// a dormant NOT-ENABLED stand-in (capabilities/notEnabled.js) is never something the Agent can do
+const registeredSet = () => new Set(allCapabilityNames().filter(n => getCapability(n)?.dormant !== true))
 
 /** Whether a topic's planned work is delivered now: a `doneBy` capability registered and its domain armed. */
 export function plannedDone(t, reg = registeredSet()) {

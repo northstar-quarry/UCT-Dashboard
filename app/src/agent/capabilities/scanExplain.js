@@ -24,7 +24,8 @@
 import { registerCapability } from '../capabilities'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
-import { serverServesScan, serverDataKinds } from '../agentClient'
+import { serverServesData, serverServesScan, serverDataKinds } from '../agentClient'
+import { registerNotEnabled } from './notEnabled'
 import { ensureLast, loadSaved, hiddenRefusal } from './screener'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 import { matchName } from '../nl/match'
@@ -220,9 +221,25 @@ export async function answerExplain(args) {
 }
 
 let unregister = null
-/** Idempotent; registers nothing unless the server serves Agent scans and lists `screen.explain`. */
+let dormant = null
+const ARGS = { type: 'object', properties: { symbol: { type: 'string' }, screen: { type: ['string', 'null'] } }, required: ['symbol', 'screen'], additionalProperties: false }
+/** Idempotent; registers nothing unless the server serves Agent scans and lists `screen.explain`. While the gateway is on
+ *  and the kind is NOT served, a dormant stand-in says plainly that it is not enabled (notEnabled.js, 2026-12-05 live). */
 export function registerScanExplainCapability() {
-  if (unregister || !explainServed()) return false
+  if (unregister) return false
+  if (!explainServed()) {
+    let on = false
+    try { on = serverServesData() === true } catch { on = false }
+    if (on && !dormant) {
+      dormant = registerNotEnabled({
+        name: 'screener.explain', target: 'screener', surfaces: ['*'], args: ARGS, absentAsNull: ['screen'],
+        what: 'Checking why a stock is or isn’t in a screen’s results',
+        when: '"why is X in / not in my results", "does X pass my screen", "how close is X to qualifying"',
+      })
+    }
+    return false
+  }
+  if (dormant) { try { dormant() } catch { /* ignore */ } dormant = null }
   unregister = registerCapability({
     name: 'screener.explain',           // a LITERAL: the server's local-only mirror rail reads it
     target: 'screener', query: true, surfaces: ['*'],
@@ -231,7 +248,7 @@ export function registerScanExplainCapability() {
       + 'and how far it is from each threshold. UCT computes it and shows the member; you see none of the values.',
     hints: 'target = the screener entry ref. symbol = the ticker. screen = null for the last screen run here (lastScreen), else an id from savedScreens. '
       + 'Use for "why is X in / not in my results", "does X pass my screen", "how close is X to qualifying". reply: one short line, no figures.',
-    args: { type: 'object', properties: { symbol: { type: 'string' }, screen: { type: ['string', 'null'] } }, required: ['symbol', 'screen'], additionalProperties: false },
+    args: ARGS,
     absentAsNull: ['screen'],
     answer: (_snap, args) => answerExplain(args),
   })
@@ -240,5 +257,6 @@ export function registerScanExplainCapability() {
 
 export function _resetScanExplainForTest() {
   if (unregister) { try { unregister() } catch { /* ignore */ } }
-  unregister = null
+  if (dormant) { try { dormant() } catch { /* ignore */ } }
+  unregister = null; dormant = null
 }
