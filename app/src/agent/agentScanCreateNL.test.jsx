@@ -16,7 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { replay } from './qa/capabilityRegression/testing/run'
 import { savedScreensKind } from './capabilities/savedScreens'
 import { _resetScreenerCache, specWordsOf, loadMeta } from './capabilities/screener'
-import { CREATE_MAYBE, CREATE_UNCONFIRMED, CREATE_NOT_AS_PROPOSED, canonicalSpec } from './capabilities/savedScreenWrite'
+import { CREATE_MAYBE, CREATE_UNCONFIRMED, CREATE_NOT_AS_PROPOSED, CREATE_SAVED_AFTER_ERROR, canonicalSpec } from './capabilities/savedScreenWrite'
 
 const F = (field, op, value) => ({ field, op, value, max: null, values: null })
 const RUN = (args) => ({ action: 'screener.run', target: '$screener', args: { filters: [], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null, logic: null, rank: null, base: null, ...args } })
@@ -122,12 +122,16 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
         if (mode === 'gateway') return json({}, 504)
         if (mode === 'refused') return json({ detail: 'saved screens are limited' }, 400)
         const body = JSON.parse(init.body)
+        // AUDIT-1 F1: the app COMMITS the row and only then reads it back for the answer — a 500 after the write
+        if (mode === 'post500-saved' || mode === 'post500-readfail') { list = [...list, { id: 56, name: body.name, spec: body.spec }]; return json({ detail: 'database is locked' }, 500) }
+        if (mode === 'post500-other') { list = [...list, { id: 57, name: body.name, spec: { filters: [] } }]; return json({}, 500) }
+        if (mode === 'post500-none' || mode === 'post501-none') return json({}, mode === 'post501-none' ? 501 : 500)
         const row = { id: 55, name: mode === 'renamed' ? `${body.name} (2)` : body.name, spec: mode === 'mangled' ? { filters: body.spec.filters.slice(1) } : body.spec }
         list = [...list, row]
         return json(mode === 'noid' ? {} : row)
       }
       if (url === '/api/screener/saved-screens') {
-        if (mode === 'readfail' && posts.length) return json({}, 500)
+        if ((mode === 'readfail' || mode === 'post500-readfail') && posts.length) return json({}, 500)
         return json({ saved: list, starters: [] })
       }
       return json({})
@@ -156,11 +160,27 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
     ['network', CREATE_MAYBE('Swing'), true],
     ['gateway', CREATE_MAYBE('Swing'), true],
     ['refused', 'saved screens are limited', false],
+    // AUDIT-1 F1: a 5xx is read back like a gateway answer — the row with that name AND the exact definition → saved, unconfirmed
+    ['post500-saved', CREATE_SAVED_AFTER_ERROR('Swing'), true],
+    ['post500-none', 'Saving the screen failed (500)', false],
+    ['post501-none', 'Saving the screen failed (501)', false],
+    ['post500-other', 'Saving the screen failed (500)', false],      // that name with another definition is not this save
+    ['post500-readfail', CREATE_MAYBE('Swing'), true],              // the read-back failed too: it MAY have been saved
   ])('%s: the member is told what is true', async (m, message, unreverted) => {
     mode = m
     const err = await commit().then(() => null, e => e)
     expect(err?.message).toBe(message)
     expect(!!err?.unreverted).toBe(unreverted)
+  })
+  it('F1: after a 500 the list IS read back (a duplicate is never invited by a false "failed"); after a 4xx it is not', async () => {
+    mode = 'post500-saved'
+    await commit().catch(() => {})
+    const reads = () => globalThis.fetch.mock.calls.filter(([u, i = {}]) => u === '/api/screener/saved-screens' && (i.method || 'GET') === 'GET').length
+    const after500 = reads()
+    expect(CREATE_SAVED_AFTER_ERROR('Swing')).not.toMatch(/failed/i)
+    globalThis.fetch.mockClear(); _resetScreenerCache(); mode = 'refused'
+    await commit().catch(() => {})
+    expect(after500).toBe(reads() + 1)                                 // the 500 adds exactly one read-back; the 4xx none
   })
 })
 

@@ -7,7 +7,10 @@
 //     been saved: `unreverted` (no Undo offered, nothing claimed either way);
 //   * the POST was answered OK and the read-back failed → it WAS saved, unconfirmed: `unreverted`;
 //   * the read-back holds no such row, or a different definition → not saved as proposed: `unreverted`.
-// Any other HTTP error answer (4xx, 500) is the app's own clean refusal: nothing was written, said as the route says it.
+//   * any other 5xx (500 included: the app commits the row BEFORE it reads it back for the answer) → the list is read
+//     back: the row with that name and exactly the definition sent → saved after the error, `unreverted`; no such row →
+//     failed, as the route says; the read-back failing too → it MAY have been saved, `unreverted`.
+// A 4xx (402 included) is the app's own clean refusal: nothing was written, said as the route says it.
 // ⛔ Never "saved" without the read-back agreeing, and never "nothing changed" when the write may have landed.
 import { loadSaved } from './screener'
 
@@ -21,7 +24,8 @@ export const canonicalSpec = (v) => JSON.stringify(v ?? null, (_k, x) => (x && t
 
 export const CREATE_MAYBE = (name) => `${quote(name)} may have been saved — I lost the connection before UCT confirmed it. Open your screens in the Screener to check.`
 export const CREATE_UNCONFIRMED = (name) => `${quote(name)} was saved, but I couldn't read it back to confirm it. Open it in the Screener to check.`
-export const CREATE_NOT_AS_PROPOSED = (name) => `${quote(name)} didn't save as proposed: the Screener holds a different definition than the one I sent, so I won't offer Undo for it. Open it in the Screener to check.`
+export const CREATE_SAVED_AFTER_ERROR = (name) => `${quote(name)} was saved — UCT answered with an error after saving it, so I won't offer Undo for it. Open your screens in the Screener to check it.`
+export const CREATE_NOT_AS_PROPOSED =(name) => `${quote(name)} didn't save as proposed: the Screener holds a different definition than the one I sent, so I won't offer Undo for it. Open it in the Screener to check.`
 
 // a sentence the member reads as it is (runtime: `complete` → said once, never wrapped in "failed (…)")
 const said = (message, extra = {}) => Object.assign(new Error(message), { complete: true }, extra)
@@ -35,7 +39,16 @@ export async function createWithReadBack({ name, spec }) {
   if (GATEWAY.has(r.status)) throw said(CREATE_MAYBE(name), { unreverted: true })
   if (!r.ok) {
     const b = await r.json().catch(() => ({}))
-    throw new Error(r.status === 402 ? 'saved screens need a paid plan' : (typeof b.detail === 'string' ? b.detail : `Saving the screen failed (${r.status})`))
+    const failed = new Error(r.status === 402 ? 'saved screens need a paid plan' : (typeof b.detail === 'string' ? b.detail : `Saving the screen failed (${r.status})`))
+    // AUDIT-1 F1: a 5xx can come AFTER the app committed the row (saved_screens.py commits, then reads it back for the
+    // answer). So it is read back like a gateway answer: the row with that name AND exactly the definition sent → saved,
+    // unconfirmed (no Undo); no such row → failed, as the route said; the read-back failing too → it MAY have been saved.
+    if (r.status >= 500) {
+      let back
+      try { back = await loadSaved({ force: true }) } catch { throw said(CREATE_MAYBE(name), { unreverted: true }) }
+      if ((back?.saved || []).some(x => x.name === name && canonicalSpec(x.spec) === canonicalSpec(spec))) throw said(CREATE_SAVED_AFTER_ERROR(name), { unreverted: true })
+    }
+    throw failed
   }
   const row = await r.json().catch(() => null)
   let back
