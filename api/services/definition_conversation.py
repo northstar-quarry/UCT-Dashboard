@@ -15480,6 +15480,14 @@ def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = Non
     return bool(gates & BENCH_SCRIPT_GATES)
 
 
+def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
+    """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
+    script marked `replaces_bench`, so the browser carries it as the working script over the formula on the bench."""
+    from api.services import script_conversation as sc
+    return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE),
+            "script": {**written["script"], "replaces_bench": True}}
+
+
 def _bench_lines(view: Any) -> List[str]:
     """The bench indicator's lines, as "label = formula", for the JavaScript turn that writes it again."""
     d = view.get("definition") if isinstance(view, Mapping) else None
@@ -15590,7 +15598,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
     # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
     intent = CARRIED_EDIT
-    if not _view_is_empty(view):
+    # ⭐⭐ (2026-12-04, capability matrix Set H HD033 / HD040) ...UNLESS THE SCRIPT IS THE BENCH WRITTEN AGAIN with an edit a
+    # formula cannot hold (`BENCH_REWRITTEN_LINE`, carried with `replaces_bench`): from then on it is the indicator the
+    # member is changing. "make the average 55" was answered "set it to 55 in that indicator's settings"
+    replaces_bench = isinstance(carried, Mapping) and carried.get("replaces_bench") is True
+    if not _view_is_empty(view) and not replaces_bench:
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
@@ -15652,6 +15664,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=js_prior, kept=keep)
 
+    def carried_follow_up() -> Optional[Dict[str, Any]]:
+        """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
+        from memory) and a question about it. None for anything else (an edit)."""
+        if undo_ask(words):
+            trace["carried"]["undo"] = True
+            return undo_answer(revision)
+        if intent == CARRIED_ASK:
+            trace["carried"]["ask"] = True
+            return carried_ask_answer(prior, revision)
+        return None
+
     if on_bench:
         # ⭐⭐ (2026-12-04, Set H HD022) the sandbox refused the JavaScript second indicator: repaired by its own lane
         if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
@@ -15669,6 +15692,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return second_indicator_script(ask, refused=refused, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                            calls=calls, revision=revision, trace=trace, cancelled=cancelled,
                                            turns=turns)
+        if js_prior is not None and replaces_bench and js_open:
+            trace["carried"]["replaces_bench"] = True
+            answered = carried_follow_up()
+            if answered is not None:
+                return answered
+            edited = js()
+            if edited.get("ok") and isinstance(edited.get("script"), Mapping):
+                return _bench_rewrite_answer(edited)
+            return edited
         on_bench_result = formula_turn()
         if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
@@ -15680,8 +15712,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["bench_to_js"] = True
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                said = sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE)
-                return {**written, "reply": said}
+                return _bench_rewrite_answer(written)
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)
@@ -15704,12 +15735,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (2026-12-02) A FOLLOW-UP ABOUT THE WORKING SCRIPT GOES TO ITS OWN LANE, AS AN EDIT. "undo that" is answered
     # here with no call (the writer would rewrite from memory); anything else edits the script it was about.
     if prior is not None:
-        if undo_ask(words):
-            trace["carried"]["undo"] = True
-            return undo_answer(revision)
-        if intent == CARRIED_ASK:
-            trace["carried"]["ask"] = True
-            return carried_ask_answer(prior, revision)
+        answered = carried_follow_up()
+        if answered is not None:
+            return answered
         if js_prior is not None:
             return js() if js_open else _script_lane_closed()
         return script()

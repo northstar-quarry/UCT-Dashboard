@@ -114,7 +114,7 @@
    "id": "AE-13",
    "mutant": "a formula on the bench loses to a carried script",
    "file": "api/services/definition_conversation.py",
-   "from": "    if not _view_is_empty(view):\n        prior, prior_refusal = None, None\n",
+   "from": "    if not _view_is_empty(view) and not replaces_bench:\n        prior, prior_refusal = None, None\n",
    "to": "    if False:\n        prior, prior_refusal = None, None\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "formula_on_the_bench"
