@@ -28,7 +28,7 @@
 
 import { getCapability, getTargetKind } from './capabilities'
 import { chartsNamedBy, chartRefOf, pointsAtChart, wordsNameASet, saysOtherChart, chartishWord, POS_WORDS, MANY_COUNT, OTHER_CHARTS, REST_OF_BOARD, COUNT_WORDS } from './deixis'
-import { excludedCharts, spatialConstraints, UNPLACED, XO_INDEF_BEFORE, bareQuantifier } from './spatialCheck'
+import { excludedCharts, spatialConstraints, UNPLACED, XO_INDEF_BEFORE, bareQuantifier, exceptMatches, exceptForm, NEG_EXCEPT, NEG_GEN_RE, NEG_GEN_STAY_RE } from './spatialCheck'
 
 const upper = (s) => String(s || '').trim().toUpperCase()
 
@@ -139,6 +139,16 @@ export function liveReferent({ host, memory, epoch }) {
   return set.refs ? { refs: set.refs, from: 'set' } : { why: set.why }
 }
 
+/** (#4010) Does the text carry ANY exclusion / keep cue the rails' readers know, placed or not? The raw matches of the same readers
+ *  (spatialCheck's EXCEPT, NEG_EXCEPT, the general negation cue NEG_GEN_RE, the keep cue NEG_GEN_STAY_RE) before any placement:
+ *  "but leave the first" is a cue even when no reader can say which chart it means. No new phrase literals. */
+export function hasExclusionCue(text) {
+  const s = String(text || '')
+  if (exceptMatches(s).length) return true
+  if ([...exceptForm(s).matchAll(NEG_EXCEPT)].length) return true
+  return [...s.matchAll(NEG_GEN_RE)].length > 0 || [...s.matchAll(NEG_GEN_STAY_RE)].length > 0
+}
+
 /** For a SET referent of `size` charts: do the words point anywhere but back at that set? → a reason, or null. */
 function setWordsElsewhere(text, live, size) {
   const s = String(text || '')
@@ -154,6 +164,9 @@ function setWordsElsewhere(text, live, size) {
   if (k.count != null && k.count !== size) return 'count'
   const ex = excludedCharts(s, live, null, {})
   if (ex.size || ex.unoffered?.size || ex.unoffered?.length || ex.has?.(UNPLACED)) return 'excluded'
+  // ⛔ (#4010) any exclusion / keep cue the readers know but could not place ("…but leave the first"): a plan on the whole set would
+  // write the chart the member set aside, so the set never authorises it (the normal card / question instead)
+  if (hasExclusionCue(s)) return 'exclusion-cue'
   return null
 }
 
