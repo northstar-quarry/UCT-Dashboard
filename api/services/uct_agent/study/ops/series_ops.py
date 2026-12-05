@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import re
 import statistics
-from typing import Optional
+from typing import Any, Optional
 
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import conditions as C
@@ -157,8 +157,22 @@ def thrust_leaves(cond) -> list:
     return [cond] if cond.get("op") == "thrust" else []
 
 
+def named_cond(a: dict, names) -> Any:
+    """find's condition: `cond` as given, or, for a NAMED thrust given without one, the name's own leaf on the step's
+    single input (so the plan never restates the definition's thresholds)."""
+    if "cond" in a or "name" not in a:
+        return a.get("cond")
+    d, names = NAMED_THRUSTS.get(a["name"]), list(names)
+    if d is None or len(names) != 1:
+        return None
+    return {"s": names[0], "op": "thrust", "v": list(d["v"]), "within": d["within"]}
+
+
 def _find_node(n: dict) -> Optional[str]:
-    a = n.get("args") or {}
+    a = dict(n.get("args") or {})
+    if "name" in a and "cond" not in a and len(n.get("in") or {}) != 1:
+        return "a named thrust without cond reads exactly one series"
+    a["cond"] = named_cond(a, (n.get("in") or {}).keys())
     why = C.check(a.get("cond"), set(n.get("in") or {}))
     if why or "name" not in a:
         return why
@@ -183,6 +197,7 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
         raise OpRefused("no_overlap", "the series have no sessions in common", "unsupported", "data-unavailable")
     fields = {k: _field(inputs[k])[0] for k in names}
     aligned = {k: _aligned(inputs[k], fields[k], cal) for k in names}
+    a = {**a, "cond": named_cond(a, names)}
     tr = C.truth(a["cond"], cal, aligned)
     today = cal[-1]
     ws, we = cal[0], cal[-1]

@@ -84,7 +84,7 @@ EXAMPLES = (
      {"v": 1, "nodes": [
          {"id": "n1", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "nyse"}, "field": "adv_share_ema",
                                                 "params": {"n": 10}}},
-          "args": {"cond": {"s": "b", "op": "thrust", "v": [0.40, 0.615], "within": 10}, "episodes": "all", "name": "zweig"}},
+          "args": {"name": "zweig", "episodes": "all"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
           "args": {"horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return", "entry": "event_close"}},
          {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s"}}],
@@ -96,8 +96,8 @@ THRUST_RULE = (
     "STUDY THRUST (breadth thrust): a find leaf {\"s\": x, \"op\": \"thrust\", \"v\": [from, to], \"within\": N} is the "
     "session x reaches `to` or more after standing at `from` or less within the N sessions before (e.g. % above the "
     "50-day SMA from 20 to 80 within 10 sessions). breadth.daily also has adv_share (advancers / (advancers + "
-    "decliners)) and adv_share_ema (its EMA; params {n: 2-50}). A Zweig thrust is find name zweig with exactly "
-    "adv_share_ema n 10, v [0.40, 0.615], within 10, on the universe the member names (NYSE when none is named). "
+    "decliners)) and adv_share_ema (its EMA; params {n: 2-50}). A Zweig thrust is find {name: zweig} with no cond, "
+    "reading adv_share_ema n 10 on the universe the member names (NYSE when none is named; never swap it). "
     "Measure what followed with forward on price.daily (SPY for the market).")
 
 #: multi-dataset research (JAN1 12-14): how to join, and the alignment UCT enforces (and states to the member)

@@ -357,6 +357,31 @@ def test_a_named_thrust_is_exactly_its_definition(bad):
 def test_an_unknown_thrust_name_is_refused():
     norm, why = P.validate(_plan(name="deemer"))
     assert why is not None
+    p = _plan(name="deemer")
+    del p["nodes"][0]["args"]["cond"]
+    assert P.validate(p)[1] is not None
+
+
+def test_a_named_thrust_without_cond_is_its_definition(tw):
+    # the guide never states the thresholds (it is value-free): the name supplies its own leaf
+    p = _plan()
+    del p["nodes"][0]["args"]["cond"]
+    norm, res = _run(p)
+    full = _run(_plan())[1]
+    assert [r["date"] for r in res["tables"]["n1"].rows] == [r["date"] for r in full["tables"]["n1"].rows]
+    assert res["tables"]["n1"].rows
+    assert _research(norm, res)["alignment"] == _research(*_run(_plan()))["alignment"]
+
+
+def test_a_named_thrust_without_cond_reads_one_series():
+    p = _plan()
+    del p["nodes"][0]["args"]["cond"]
+    p["nodes"][0]["in"]["c"] = _ref(n=12)
+    norm, why = P.validate(p)
+    assert why is not None and "exactly one series" in why["detail"]
+    p2 = _plan(ref=_ref(n=12))
+    del p2["nodes"][0]["args"]["cond"]
+    assert SO.NAMED_THRUSTS["zweig"]["rule"].format(universe="the chosen universe’s") in P.validate(p2)[1]["detail"]
 
 
 def test_a_universe_held_from_a_later_date_is_stated_and_never_swapped(tw):
