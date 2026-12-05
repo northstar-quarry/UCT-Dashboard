@@ -18,7 +18,7 @@ import './boards'
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 
 const OUT = globalThis.process?.env?.BENCH_GEN_OUT || ''
-export const BENCH_BOARDS = ['EMPTY', 'ONE', 'ONE_SPY', 'HALF', 'TWO', 'TWO_SAME', 'TWO_SAME_LINKED', 'FOUR', 'FOUR_DEFAULT', 'GRID', 'WATCH', 'WLW', 'SCAN', 'SCAN_LISTS',
+export const BENCH_BOARDS = ['EMPTY', 'ONE', 'ONE_SPY', 'HALF', 'TWO', 'TWO_SAME', 'TWO_SAME_LINKED', 'FOUR', 'FOUR_DEFAULT', 'FOUR_DEFAULT_RSI', 'GRID', 'WATCH', 'WLW', 'SCAN', 'SCAN_LISTS',
   'LAYOUTS', 'LAYOUT_BAR', 'DRAW', 'IALERTS', 'TIMED', 'TIMED_TWO', 'AUTHOR', 'AUTHOR_TWO', 'AUTHOR_FOUR', 'PREFS', 'TEMPLATES', 'GRADIENT', 'NEWS_LIB']
 
 const plain = (v) => JSON.parse(JSON.stringify(v ?? null))

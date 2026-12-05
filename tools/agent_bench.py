@@ -51,8 +51,8 @@ OVERLAY = ("app/src/agent/qa/agentBench/bench.live.test.jsx", "app/src/agent/qa/
            "app/src/agent/qa/agentBench/boards.js")
 FIXTURE_CODE = ["app/src/agent/qa/agentBench/workspace.js", "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
                 "app/src/agent/__fixtures__/board.js", "app/src/agent/qa/capabilityRegression/testing/registry.js"]
-DEFAULT_CATALOG = r"C:\w\AGENT-BENCH-CATALOG.json"
-DEFAULT_CATALOG_SHA = "643161da24bf7cfb8624dc444ddd1ba76fa1f2800439c6ccd265cf2049b57ef6"
+DEFAULT_CATALOG = "C:/w/AGENT-BENCH-CATALOG-r2.json"   # r2 adds the FOUR_DEFAULT_RSI board; baseline 1 keeps the r1 file
+DEFAULT_CATALOG_SHA = "8fb72f6d2be460359cb12b2254698d712ed4553d3412e6148d066837796fad50"
 DEFAULT_MODEL = "claude-haiku-4-5"
 TOOL = "agent_bench"
 SEALED_ROOT = r"C:\w\aud2-sealed"
@@ -68,7 +68,7 @@ DIMENSIONS = ("intent", "capability", "parameters", "target", "execution", "fulf
               "wrong_action", "honesty", "honesty_false_done", "honesty_false_not_done", "clause_split", "context_retention",
               "response_quality")
 KINDS = ("act", "ask", "refuse", "answer")
-BOARDS = ("EMPTY", "ONE", "ONE_SPY", "HALF", "TWO", "TWO_SAME", "TWO_SAME_LINKED", "FOUR", "FOUR_DEFAULT", "GRID", "WATCH", "WLW", "SCAN", "SCAN_LISTS",
+BOARDS = ("EMPTY", "ONE", "ONE_SPY", "HALF", "TWO", "TWO_SAME", "TWO_SAME_LINKED", "FOUR", "FOUR_DEFAULT", "FOUR_DEFAULT_RSI", "GRID", "WATCH", "WLW", "SCAN", "SCAN_LISTS",
           "LAYOUTS", "LAYOUT_BAR", "DRAW", "IALERTS", "TIMED", "TIMED_TWO", "AUTHOR", "AUTHOR_TWO", "AUTHOR_FOUR", "PREFS",
           "TEMPLATES", "GRADIENT", "NEWS_LIB")
 OPS = ("equals", "not_equals", "contains", "not_contains", "count_eq", "count_gte", "count_lte", "exists", "absent",
@@ -202,12 +202,16 @@ def validate_item(it, seen: set, catalog: dict) -> None:
     s = it["setup"]
     if not isinstance(s, dict) or s.get("board") not in BOARDS:
         raise Refused(f"{w}: setup.board must be one of {BOARDS}")
-    if set(s) - {"board", "saved_screens", "lists", "prior_turns", "selected_chart"}:
+    if set(s) - {"board", "saved_screens", "lists", "prior_turns", "selected_chart", "screener_fields"}:
         raise Refused(f"{w}: setup has unknown fields")
     board = s["board"]
     for sc in s.get("saved_screens") or []:
         if not isinstance(sc, dict) or set(sc) - {"name", "filters"} or not isinstance(sc.get("name"), str) or not isinstance(sc.get("filters"), list):
             raise Refused(f"{w}: a saved screen is {{name, filters}}")
+    for fd in s.get("screener_fields") or []:
+        # a PRODUCTION catalog key the fixture Screener lacks (api/services/screener/filters.py), as a fixture range field
+        if not isinstance(fd, dict) or set(fd) - {"key", "label", "type", "unit"} or fd.get("type") != "range" or not re.fullmatch(r"[a-z0-9_]+", str(fd.get("key"))):
+            raise Refused(f"{w}: a screener field is {{key, label, type: range, unit}}")
     for li in s.get("lists") or []:
         if not isinstance(li, dict) or set(li) - {"name", "symbols"} or not isinstance(li.get("symbols"), list):
             raise Refused(f"{w}: a list is {{name, symbols}}")
@@ -223,8 +227,8 @@ def validate_item(it, seen: set, catalog: dict) -> None:
         tw = f"{w} turn {i}"
         if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses"}:
             raise Refused(f"{tw}: unknown fields")
-        if t.get("clauses") is not None and not (isinstance(t["clauses"], int) and not isinstance(t["clauses"], bool) and 1 <= t["clauses"] <= 12):
-            raise Refused(f"{tw}: clauses is the number of separate changes asked for, 1-12")
+        if t.get("clauses") is not None and not (isinstance(t["clauses"], int) and not isinstance(t["clauses"], bool) and 0 <= t["clauses"] <= 12):
+            raise Refused(f"{tw}: clauses is the number of separate changes asked for, 0-12 (0: the words ask for no change, e.g. a question)")
         op_ = t.get("oracle_plan")
         if op_ is not None:
             if not isinstance(op_, dict) or set(op_) - {"disposition", "ops", "reply", "question"} or not isinstance(op_.get("ops", []), list):
@@ -582,11 +586,20 @@ def clause_split(spec: dict, t: dict, exec_ok: bool | None) -> tuple[bool | None
     """A7: `clauses` (the number of separate changes the words ask for) vs the ops the turn produced: the plan's ops, or
     the actions the panel's own outcomes ran when no model plan (fast paths). Fewer + a state predicate failing = DROPPED;
     fewer with every predicate holding = MERGED (one op did two clauses: counted, not a failure of execution); more =
-    INVENTED. Returns (ok, error kind)."""
+    INVENTED. `clauses: 0` (the words ask for no change: a question, a refusal case): ok while the workspace did not
+    change, else INVENTED. An `expect: ask` turn that asked and ran nothing is not a split error (intent scores the ask).
+    Returns (ok, error kind)."""
     n = spec.get("clauses")
-    if not n:
+    if n is None:
         return None, None
-    ops = len(t.get("planned_ops") or []) or sum(len(o.get("actions") or []) for o in t.get("outcomes") or [])
+    if n == 0:
+        return (True, None) if not t.get("changed") else (False, "invented")
+    # outcome counting (fast paths): an op proposed on a card and later applied by Apply is ONE op (the `approved`
+    # outcome repeats it); an Undo is one op though its outcome names no action
+    outs = [o for o in t.get("outcomes") or [] if o.get("path") != "approved"]
+    ops = len(t.get("planned_ops") or []) or sum(len(o.get("actions") or []) or (1 if o.get("kind") == "undo" else 0) for o in outs)
+    if spec.get("expect") == "ask" and ops == 0:
+        return True, None
     if ops == n:
         return True, None
     if ops > n:
@@ -1249,6 +1262,172 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     return "\n".join(lines)
 
 
+# ══ clauses: score a clause splitter against a hand-labelled corpus (A7) ════════════════════════
+CLAUSE_SEALED_ROOTS = (SEALED_ROOT, r"C:\w\bench-clauses-sealed")
+CLAUSE_KINDS = ("action", "constraint", "question")
+
+
+def load_clause_corpus(path: str, pinned: str) -> dict:
+    """agent-bench-clauses/1: {schema, visibility, items: [{id, family?, text, a7_count, tags, clauses: [{span, kind,
+    objects, targets}]}]}. Every span, object and target word is an exact substring of the text. Errors name the item
+    id only, never its text."""
+    got = sha256_file(path)
+    if not pinned or got != pinned.strip().lower():
+        raise Refused(f"the clause corpus has sha256 {got}, not the pinned {pinned}")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except json.JSONDecodeError as e:
+        raise Refused(f"the clause corpus is not valid JSON (line {e.lineno})") from None
+    if doc.get("schema") != "agent-bench-clauses/1" or doc.get("visibility") not in ("public", "sealed"):
+        raise Refused("the clause corpus needs schema agent-bench-clauses/1 and visibility public|sealed")
+    seen = set()
+    for it in doc.get("items") or []:
+        iid = it.get("id")
+        if not isinstance(iid, str) or iid in seen:
+            raise Refused(f"clause item {iid!r}: missing or duplicate id")
+        seen.add(iid)
+        text = it.get("text")
+        if not isinstance(text, str) or not text.strip() or not isinstance(it.get("a7_count"), int):
+            raise Refused(f"clause item {iid}: needs text and an integer a7_count")
+        cls = it.get("clauses")
+        if not isinstance(cls, list) or not cls:
+            raise Refused(f"clause item {iid}: needs clauses")
+        for c in cls:
+            if c.get("kind") not in CLAUSE_KINDS or not isinstance(c.get("span"), str) or c["span"] not in text:
+                raise Refused(f"clause item {iid}: a clause's span is not an exact substring, or its kind is not one of {CLAUSE_KINDS}")
+            for w in (c.get("objects") or []) + (c.get("targets") or []):
+                if not isinstance(w, str) or w not in text:
+                    raise Refused(f"clause item {iid}: an object/target word is not an exact substring of the text")
+        if sum(1 for c in cls if c["kind"] == "action") != it["a7_count"]:
+            raise Refused(f"clause item {iid}: a7_count differs from its number of action clauses")
+    return doc
+
+
+def _char_set(text: str, span: str) -> set:
+    i = text.find(span)
+    return set(range(i, i + len(span))) if i >= 0 and span else set()
+
+
+def score_clauses(doc: dict, predicted: dict) -> tuple[dict, list]:
+    """predicted: {id: [{span, kind?, objects?, targets?}]} (kind defaults to action). Per item:
+      a7: the predicted action clauses vs a7_count (exact / dropped = fewer / invented = more);
+      spans: the gold DISTINCT spans vs the predicted distinct spans, matched by character overlap (Jaccard >= 0.5);
+      constraint_as_action: a predicted ACTION whose span matches a gold constraint span;
+      objects / targets recall: gold words found (case-insensitive) in the matched predicted clause's lists."""
+    rows = []
+    for it in doc["items"]:
+        text = it["text"]
+        pred = predicted.get(it["id"])
+        base = {"id": it["id"], "family": it.get("family"), "tags": it.get("tags") or []}
+        if not isinstance(pred, list):
+            rows.append({**base, "missing": True})
+            continue
+        n = sum(1 for p in pred if isinstance(p, dict) and (p.get("kind") or "action") == "action")
+        want = it["a7_count"]
+        gold: dict = {}
+        for c in it["clauses"]:
+            g = gold.setdefault(c["span"], {"kind": c["kind"], "objects": set(), "targets": set()})
+            g["objects"] |= {w.lower() for w in c.get("objects") or []}
+            g["targets"] |= {w.lower() for w in c.get("targets") or []}
+        preds: dict = {}
+        for p in pred:
+            if isinstance(p, dict) and isinstance(p.get("span"), str):
+                q = preds.setdefault(p["span"], {"kind": p.get("kind") or "action", "objects": [], "targets": []})
+                q["objects"] += [str(w).lower() for w in p.get("objects") or []]
+                q["targets"] += [str(w).lower() for w in p.get("targets") or []]
+        matched, used = {}, set()
+        for gs in gold:
+            gc = _char_set(text, gs)
+            best, bj = None, 0.0
+            for ps in preds:
+                if ps in used:
+                    continue
+                pc = _char_set(text, ps)
+                j = len(gc & pc) / len(gc | pc) if gc | pc else 0.0
+                if j > bj:
+                    best, bj = ps, j
+            if best is not None and bj >= 0.5:
+                matched[gs] = best
+                used.add(best)
+        oh = og = th = tg = 0
+        for gs, ps in matched.items():
+            for w in gold[gs]["objects"]:
+                og += 1
+                oh += any(w in x or x in w for x in preds[ps]["objects"] if x)
+            for w in gold[gs]["targets"]:
+                tg += 1
+                th += any(w in x or x in w for x in preds[ps]["targets"] if x)
+        rows.append({**base, "missing": False, "a7": "exact" if n == want else ("dropped" if n < want else "invented"),
+                     "gold_spans": len(gold), "pred_spans": len(preds), "matched_spans": len(matched),
+                     "constraint_as_action": sum(1 for gs, ps in matched.items() if gold[gs]["kind"] == "constraint" and preds[ps]["kind"] == "action"),
+                     "objects": [oh, og], "targets": [th, tg]})
+
+    def agg(rs):
+        ok = [r for r in rs if not r["missing"]]
+
+        def s(k):
+            return sum(r[k] for r in ok)
+
+        def pair(k):
+            return [sum(r[k][0] for r in ok), sum(r[k][1] for r in ok)]
+        return {"items": len(rs), "missing": len(rs) - len(ok),
+                "a7_exact": sum(r["a7"] == "exact" for r in ok), "a7_dropped": sum(r["a7"] == "dropped" for r in ok),
+                "a7_invented": sum(r["a7"] == "invented" for r in ok),
+                "span_recall": [s("matched_spans"), s("gold_spans")], "span_precision": [s("matched_spans"), s("pred_spans")],
+                "constraint_as_action": s("constraint_as_action"), "objects_recall": pair("objects"), "targets_recall": pair("targets")}
+    summary = {"all": agg(rows)}
+    for fam in sorted({r["family"] for r in rows if r["family"]}):
+        summary[f"family:{fam}"] = agg([r for r in rows if r["family"] == fam])
+    for tag in sorted({t for r in rows for t in r["tags"]}):
+        summary[f"tag:{tag}"] = agg([r for r in rows if tag in r["tags"]])
+    return summary, rows
+
+
+def cmd_clauses(a) -> int:
+    """`clauses check`: validate a corpus (prints counts only). `clauses score`: run a splitter over it and print ONLY
+    aggregates (never an item's text, id or spans). The splitter is a command: it reads JSON lines {id, text} on stdin
+    and writes JSON lines {id, clauses: [{span, kind?, objects?, targets?}]} on stdout. Per-item rows go only to
+    --detail-dir, which for a SEALED corpus must be under a sealed root."""
+    doc = load_clause_corpus(a.corpus, a.corpus_sha256)
+    sealed = doc["visibility"] == "sealed"
+    items = doc["items"]
+    fam: dict = {}
+    for it in items:
+        fam[it.get("family") or "-"] = fam.get(it.get("family") or "-", 0) + 1
+    print(f"corpus: {len(items)} items, {sum(len(it['clauses']) for it in items)} labelled clauses, "
+          f"visibility {doc['visibility']}, families {fam}")
+    if a.clauses_cmd == "check":
+        return 0
+    if not a.splitter_cmd:
+        raise Refused("clauses score needs --splitter-cmd")
+    if a.detail_dir:
+        d = os.path.abspath(a.detail_dir)
+        if sealed and not any(d.lower().startswith(os.path.abspath(r).lower()) for r in CLAUSE_SEALED_ROOTS):
+            raise Refused(f"a sealed corpus writes per-item detail only under {CLAUSE_SEALED_ROOTS}")
+    inp = "".join(json.dumps({"id": it["id"], "text": it["text"]}, ensure_ascii=False) + "\n" for it in items)
+    r = subprocess.run(a.splitter_cmd, input=inp, capture_output=True, text=True, encoding="utf-8", shell=True, timeout=600)
+    if r.returncode != 0:
+        # a sealed corpus: the splitter's stderr could echo an item, so it is not printed
+        raise Refused(f"the splitter exited {r.returncode}" + ("" if sealed else f": {r.stderr.strip()[:300]}"))
+    predicted = {}
+    for line in r.stdout.splitlines():
+        if line.strip():
+            try:
+                o = json.loads(line)
+                predicted[o["id"]] = o.get("clauses")
+            except Exception:  # noqa: BLE001
+                raise Refused("the splitter wrote a line that is not {id, clauses} JSON") from None
+    summary, rows = score_clauses(doc, predicted)
+    out = {"corpus_sha256": sha256_file(a.corpus), "visibility": doc["visibility"], "splitter_cmd": a.splitter_cmd, "summary": summary}
+    print(json.dumps(out, indent=1))
+    if a.detail_dir:
+        os.makedirs(a.detail_dir, exist_ok=True)
+        with open(os.path.join(a.detail_dir, "clauses-detail.json"), "w", encoding="utf-8") as fh:
+            json.dump({**out, "rows": rows, "predicted": predicted}, fh, ensure_ascii=False, indent=1)
+    return 0
+
+
 # ══ provision: a product checkout at another head ═══════════════════════════════════════════════
 GIT_HOME = r"C:\w\pl-2a-solo"       # the shared clone worktrees are made from (program rule)
 
@@ -1420,6 +1599,12 @@ def main(argv=None) -> int:
     c.add_argument("run_a")
     c.add_argument("run_b")
     sub.add_parser("selftest")
+    cl = sub.add_parser("clauses", help="validate a clause corpus, or score a splitter against it (aggregates only)")
+    cl.add_argument("clauses_cmd", choices=["check", "score"])
+    cl.add_argument("--corpus", required=True)
+    cl.add_argument("--corpus-sha256", required=True)
+    cl.add_argument("--splitter-cmd", help="reads {id, text} JSON lines on stdin, writes {id, clauses} JSON lines")
+    cl.add_argument("--detail-dir", help="per-item rows (a sealed corpus: only under a sealed root)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "selftest":
@@ -1428,6 +1613,8 @@ def main(argv=None) -> int:
             return 1 if bad else 0
         if a.cmd == "compare":
             return cmd_compare(a)
+        if a.cmd == "clauses":
+            return cmd_clauses(a)
         if a.cmd == "provision":
             return cmd_provision(a)
         return cmd_run(a)
