@@ -534,7 +534,7 @@ def test_the_summary_is_computed_server_side_rounded_and_labelled(world):
     row = rs["summary"]["rows"][0]
     assert row["measure"] == "Close: return over the window"
     import re
-    assert re.fullmatch(r"[+-]\d+\.\d{2}%", row["median"]) and re.fullmatch(r"\d+% \(\d+ of \d+\)", row["positive"])
+    assert re.fullmatch(r"[+-]\d+\.\d{2}%", row["median"]) and re.fullmatch(r"\d+%", row["positive"]) and re.fullmatch(r"[\d,]+", row["n"])
     vals = sorted(r["close.window"] for r in res["tables"]["n1"].rows)
     from statistics import median
     assert row["median"] == f"{median(vals):+.2f}%"

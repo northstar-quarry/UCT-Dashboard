@@ -48,8 +48,12 @@ const FIXTURES = {
     table: { columns: [{ key: 'ticker', label: 'Symbol' }, { key: 'price', label: 'Price' }, { key: 'market_cap', label: 'Market Cap' }, { key: 'avg_volume_30d', label: 'Avg Volume (30d)' }, { key: 'eps_next_5y_growth', label: 'EPS Growth Next 5Y (est)' }, { key: 'chg_pct_1d', label: 'Chg 1D' }],
       rows: ['ABCD', 'WXYZ', 'QRST', 'LMNOP', 'EFG', 'HIJK', 'UVW', 'MNOQ'].map(scanRow) } },
   study: { kind: 'study', title: 'An invented study', interpretation: ['An invented interpretation line.'],
-    summary: { columns: [['measure', 'Measure'], ['n', 'N'], ['positive', '% positive'], ['median', 'Median'], ['mean', 'Mean'], ['middle', 'Middle half'], ['low', 'Lowest'], ['high', 'Highest']].map(([key, label]) => ({ key, label })),
-      rows: Array.from({ length: 6 }, (_, i) => ({ measure: i % 2 ? 'All sessions, Jan 2, 2004 to Jan 2, 2026' : '20-session forward return', n: '1,234', positive: '62% (765 of 1,234)', median: '+1.23%', mean: '+1.45%', middle: '-2.34% to +4.56%', low: '-23.45% (Mar 9, 2009)', high: '+34.56% (Apr 6, 2020)' })) } },
+    // (legacy: the pre-2026-12-05 cells, n and dates packed into value cells; now: study/display.py one figure per cell)
+    summary: legacy
+      ? { columns: [['measure', 'Measure'], ['n', 'N'], ['positive', '% positive'], ['median', 'Median'], ['mean', 'Mean'], ['middle', 'Middle half'], ['low', 'Lowest'], ['high', 'Highest']].map(([key, label]) => ({ key, label })),
+        rows: Array.from({ length: 6 }, (_, i) => ({ measure: i % 2 ? 'All sessions, Jan 2, 2004 to Jan 2, 2026' : '20-session forward return', n: '1,234', positive: '62% (765 of 1,234)', median: '+1.23%', mean: '+1.45%', middle: '-2.34% to +4.56%', low: '-23.45% (Mar 9, 2009)', high: '+34.56% (Apr 6, 2020)' })) }
+      : { columns: [['measure', 'Measure'], ['n', 'N'], ['up', 'N up'], ['positive', '% positive'], ['median', 'Median'], ['mean', 'Mean'], ['middle', 'Middle half'], ['low', 'Lowest'], ['high', 'Highest'], ['low_on', 'Lowest on'], ['high_on', 'Highest on']].map(([key, label]) => ({ key, label })),
+        rows: Array.from({ length: 6 }, (_, i) => ({ measure: i % 2 ? 'All sessions, Jan 2, 2004 to Jan 2, 2026' : '20-session forward return', n: '1,234', up: '765', positive: '62%', median: '+1.23%', mean: '+1.45%', middle: '-2.34% to +4.56%', low: '-23.45%', high: '+34.56%', low_on: 'Mar 9, 2009', high_on: 'Apr 6, 2020' })) } },
   fundHistory: { kind: 'table', text: 'ABCD over time, each value as known when its filing became public:',
     table: { columns: [{ key: 'metric', label: 'Metric' }, { key: 'period', label: 'Period end' }, { key: 'value', label: 'Value' }, { key: 'public', label: 'Public' }],
       rows: Array.from({ length: 6 }, () => ({ metric: 'Free cash flow per share', period: 'Mar 31, 2025', value: '$12.34B', public: 'Apr 30, 2025' })) } },
