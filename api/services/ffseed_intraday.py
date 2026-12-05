@@ -341,7 +341,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
-    syms = sorted({str(s).upper() for s in (symbols if symbols is not None else ffseed.fill_universe()) if s})
+    # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
+    # (ffseed.main_first). A caller's own list keeps the sorted order it always had.
+    syms = (sorted({str(s).upper() for s in symbols if s}) if symbols is not None
+            else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
