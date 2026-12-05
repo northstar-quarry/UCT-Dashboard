@@ -45,7 +45,7 @@ def _op(kind):
 def test_problem_as_error_is_step_code_fix_only():
     p = V.Problem("0", "plan.bad_args", "fix it", "member words")
     assert p.as_error() == {"step": "0", "code": "plan.bad_args", "fix": "fix it"}
-    assert V.Problem(None, "c", "f").as_error() == {"code": "c", "fix": "f"}
+    assert V.Problem(None, "args.value", "f").as_error() == {"code": "args.value", "fix": "f"}
 
 
 def test_registering_twice_runs_a_check_once():
@@ -180,3 +180,23 @@ def test_v2_a_change_already_sent_this_turn_is_refused_every_time():
         got = turn_v2._prepare(state, _use("line", uid), None)
         assert got[0] == "result" and "step.duplicate" not in json.dumps(got[1]) and "applied once" in json.dumps(got[1])
     assert turn_v2._prepare(state, _use("candles", "tu3"), None)[0] == "step"
+
+
+# ── the CLOSED code vocabulary (routing design: the browser's planOps refusals arrive as exec.*) ─────────────
+
+def test_problem_codes_are_a_closed_list():
+    with pytest.raises(ValueError):
+        V.Problem(None, "made.up", "fix")
+    assert {"exec.target_missing", "exec.kind", "exec.check", "step.duplicate", "dates.unbounded"} <= V.CODES
+
+
+def test_a_validator_with_an_unlisted_code_adds_nothing():
+    V.register_validator("chart.setType", lambda a, c: [V.Problem(None, "nope", "x")])
+    assert V.validate_op("chart.setType", {"type": "bars"}, V.Ctx()) == []
+
+
+def test_every_study_plan_refusal_code_is_listed():
+    import re as _re
+    src = (ROOT / "api/services/uct_agent/study/plan.py").read_text(encoding="utf-8")
+    codes = set(_re.findall(r'_refusal\("([a-z_]+)"', src)) | set(_re.findall(r'"code": "([a-z_]+)"', src))
+    assert codes and codes <= V.PLAN_CODES, codes - V.PLAN_CODES

@@ -30,6 +30,20 @@ log = logging.getLogger("uct_agent.validate")
 
 #: the code of the member's stated time bound missing from a study plan (date_bounds.plan_problem)
 DATES_UNBOUNDED = "dates.unbounded"
+STEP_DUPLICATE = "step.duplicate"
+#: study.run's plan.validate codes (study/plan.py `_refusal` / `_column_refusal`, plus kinds.run_check's bad_plan), each
+#: carried as plan.<code>; a kind code not listed here is carried as plan.refused
+PLAN_CODES = frozenset({
+    "bad_args", "bad_dates", "bad_id", "bad_inputs", "bad_node", "bad_plan", "bad_ref", "bad_series", "bad_show",
+    "bad_template", "bad_version", "dataset_unavailable", "dates_unsupported", "duplicate_id", "one_event_rule",
+    "too_big", "too_many_loads", "too_many_nodes", "too_many_scans", "type_mismatch", "unknown_op", "hidden_field",
+    "rs_pending", "refused"})
+#: THE CLOSED Problem.code vocabulary (AGENT-COMMON-ARCHITECTURE §3.1). The browser's pre-commit planOps refusals
+#: (exec.*) arrive in the same vocabulary as repair.errors, into the same single repair slot (commitPlan failures never).
+CODES = frozenset({
+    "schema.missing", "schema.extra", "ref.unknown", "ref.kind", "args.value", "claim.false", DATES_UNBOUNDED,
+    STEP_DUPLICATE, "step.frozen", "exec.target_missing", "exec.kind", "exec.check",
+    *(f"plan.{c}" for c in PLAN_CODES)})
 
 
 @dataclass(frozen=True)
@@ -38,6 +52,10 @@ class Problem:
     code: str                    # fixed vocabulary: plan.<study code>, dates.unbounded, ... (never free text)
     fix: str                     # MODEL-facing: what to change, value-free
     member: Optional[str] = None  # the capability's own refusal words, if it ends uncorrected (None = generic)
+
+    def __post_init__(self):
+        if self.code not in CODES:
+            raise ValueError(f"Problem.code {self.code!r} is not in validate.CODES")
 
     def as_error(self) -> dict:
         """The <validation_error> entry the model repairs from (§3.2)."""
@@ -156,7 +174,8 @@ def kind_validator(action: str, check: Callable[[str, dict, dict], Optional[dict
         if not isinstance(r, dict) or not isinstance(r.get("detail"), str) or not r["detail"]:
             return []
         hint = f" {r['hint']}" if r.get("hint") else ""
-        return [Problem(None, f"plan.{str(r.get('code') or 'refused')[:40]}",
+        code = str(r.get("code") or "refused")
+        return [Problem(None, f"plan.{code if code in PLAN_CODES else 'refused'}",
                         f"{action} would be refused before anything ran: {r['detail']}.{hint} Correct that and send the "
                         f"whole {action} step again.", r["detail"])]
     _v.__name__ = f"kind_validator[{action}]"
@@ -174,8 +193,6 @@ register_validator("study.run", _study_dates)
 
 
 # ── "*" step.duplicate (AUDIT-2 A3, 2026-12-05) ──────────────────────────────────────────────────────────────
-
-STEP_DUPLICATE = "step.duplicate"
 
 
 def _step_key(action: Any, target: Any, args: Any) -> Optional[str]:
