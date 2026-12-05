@@ -251,6 +251,35 @@ export async function resolveRefs(ops, host) {
 }
 
 /**
+ * (exclude-symbol) BEFORE the card: the reference-fed ops with the symbols a STANDING source holds now (the last screen …), taken
+ * exactly as resolveRefs takes them at Apply (after `top`) — for the member's set-aside reading only; nothing runs, nothing is
+ * written. A reference to a producer in this plan (it runs at Apply), or to a source not available / not readable now, is not
+ * previewed (`complete: false`): the Apply-time reading still stands for it. → { ops: [substituted ops], complete }
+ */
+export async function previewRefs(ops, host) {
+  const produced = new Set(consumedProducers(ops).map(p => String(p.args?.as)))
+  const out = []
+  let complete = true
+  for (const op of ops || []) {
+    const cap = getCapability(op?.action)
+    let args = op.args
+    let fed = false
+    for (const [arg] of Object.entries(cap?.inputs || {})) {
+      const v = args?.[arg]
+      if (!isRef(v)) continue
+      const src = produced.has(v.from) ? null : getOutputSource(v.from)
+      let res = null
+      if (src && src.available?.() !== false) { try { res = await src.resolve(host) } catch { res = null } }
+      if (!res) { complete = false; fed = false; break }
+      args = { ...args, [arg]: (res.symbols || []).slice(0, v.top ?? MAX_TOP) }
+      fed = true
+    }
+    if (fed) out.push({ ...op, args, trusted: true })
+  }
+  return { ops: out, complete }
+}
+
+/**
  * Replace every op whose capability can EXPAND (and whose inputs are concrete)
  * with the ordinary ops it stands for. → { ok:false, reason } | { ok:true, ops, lines }
  * `lines` are the expansions' own receipt lines (used only once the ops landed).
