@@ -1072,7 +1072,7 @@ export function resolveDeictic({ host, kind, candidates, text, chartOp = false }
 
 // ── P2-B (owner decision 7, 2026-10-25): every chart a MODEL plan changes must be one the member's
 // own words, click or answer identified — on a board of several charts, never the model's guess ──
-const POS_WORDS = /\b(top-left|top-right|bottom-left|bottom-right|top left|top right|bottom left|bottom right|left|right|top|bottom|upper|lower)\b/gi
+export const POS_WORDS = /\b(top-left|top-right|bottom-left|bottom-right|top left|top right|bottom left|bottom right|left|right|top|bottom|upper|lower)\b/gi
 // "both", "all (four) charts", "every chart", "all of them" — a SET of charts (never "remove all comparisons")
 // (probe 19) "everything (but / except …)", "all of these": the whole board, an exclusion taken out by the constraint check
 const MANY_COUNT = /\b(?:(both)\b|(?:all|every|each)(?:\s+(?:the|of the))?(?:\s+(two|three|four|five|six|seven|eight|nine|ten|\d{1,2}))?\s+(?:charts?|of them|ones)\b|everything\b(?!\s+(?:else\s+)?(?:in|on|along)\s+(?:this|that|its|my)\b)|all\s+of\s+(?:these|them)\b)/i
