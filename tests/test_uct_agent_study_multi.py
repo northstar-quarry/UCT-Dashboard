@@ -408,7 +408,7 @@ PROBE = {"v": 1, "nodes": [
     {"id": "n1", "op": "find", "in": {"x": SPY_DAY, "b": NH},
      "args": {"cond": {"all": [{"s": "x", "op": "lte", "v": -2}, {"s": "b", "op": "gt", "v": 0}]}, "episodes": "all"}},
     {"id": "n2", "op": "forward", "in": {"s": SPY_CLOSE, "at": "$n1"},
-     "args": {"horizons": [{"sessions": 20}], "kind": "return", "entry": "event_close"}},
+     "args": {"horizons": [{"sessions": 20}], "kind": "return"}},     # (a breadth event: entry is the next close)
     {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s", "split": {"s": "close.20s", "op": "gt", "v": 0}}}],
     "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}
 
@@ -472,9 +472,13 @@ def test_a_split_over_a_column_known_at_the_event_still_works():
     assert {r["group"] for r in res.table.rows} == {"all", "condition met", "condition not met"}
 
 
+#: a price-only event (known at the close), so either entry may be asked (a breadth event can't enter at its own close)
+PRICE_EV = {"id": "n1", "op": "find", "in": {"x": SPY_DAY}, "args": {"cond": {"s": "x", "op": "lte", "v": -2}, "episodes": "all"}}
+
+
 def test_a_next_close_entry_is_after_the_event_but_an_event_close_entry_is_not(fworld):
     for entry, refused in (("event_close", False), ("next_close", True)):
-        plan = {"v": 1, "nodes": [PROBE["nodes"][0],
+        plan = {"v": 1, "nodes": [PRICE_EV,
                                   {"id": "n2", "op": "event_study", "in": {"s": SPY_CLOSE, "at": "$n1"},
                                    "args": {"horizons": [{"sessions": 20}], "entry": entry}},
                                   {"id": "n3", "op": "stats", "in": {"t": "$n2"},
@@ -487,7 +491,7 @@ def test_a_next_close_entry_is_after_the_event_but_an_event_close_entry_is_not(f
         if not refused:
             assert rec["status"] == "ok", rec
         # forward's entry session declares the same timing
-        fwd = {"v": 1, "nodes": [PROBE["nodes"][0], {**PROBE["nodes"][1], "args": {**PROBE["nodes"][1]["args"], "entry": entry}}],
+        fwd = {"v": 1, "nodes": [PRICE_EV, {**PROBE["nodes"][1], "args": {**PROBE["nodes"][1]["args"], "entry": entry}}],
                "show": {"tables": ["$n2"], "summary": "tables.v1"}}
         _norm, res = _run(fwd)
         assert O.after_event(res["tables"]["n2"].column("entry")) is refused, entry
