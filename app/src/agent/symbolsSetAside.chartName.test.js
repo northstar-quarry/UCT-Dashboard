@@ -206,6 +206,20 @@ describe('symbolsSetAside: a symbol the plan writes, named by chart, is set asid
     expect([...symbolsSetAside('chart ZQD but not the AMD one', ['ZQD'])]).toEqual([])
     expect([...symbolsSetAside('chart ZQD except AMD’s chart', ['ZQD'])]).toEqual([])
   })
+  // a cue right after a QUANTIFIED chart set leaves a CHART out of the set when its symbol is one the words ask for before it — never a
+  // symbol set aside, never asked (ledger/accountingPanel excludedFollowUp / dependency); a symbol asked for nowhere before is set aside
+  const QUANT = ['every chart', 'all charts', 'all the charts', 'each chart', 'all of them', 'every panel']
+  it(`${QUANT.length * 2} quantified chart sets: a chart left out whose symbol was asked for before is kept (not set aside, not asked)`, () => {
+    const bad = QUANT.flatMap(q => [`open ZQN and ZQM charts with the 9 ema on ${q} except the ZQM one`, `chart ZQN and ZQM, rsi on ${q} but not ZQM's chart`]).filter(t => {
+      const sx = excludedSymbolPlan(addCharts(['ZQN', 'ZQM']), [t])
+      return symbolsSetAside(t, ['ZQN', 'ZQM']).size || sx.unread.length || sx.dropped.length
+    })
+    expect(bad).toEqual([])
+  })
+  it('a quantified set whose left-out symbol was NOT asked for before still sets it aside: "chart ZQN on every chart except the ZQM one"', () => {
+    expect([...symbolsSetAside('chart ZQN on every chart except the ZQM one', ['ZQN', 'ZQM'])]).toEqual(['ZQM'])
+    expect([...symbolsSetAside('chart ZQN and ZQM except the ZQM chart', ['ZQN', 'ZQM'])]).toEqual(['ZQM'])
+  })
   it('E9 without a plan is unchanged: a chart named by its ticker sets nothing aside', () => {
     for (const t of ["not AMD's chart", 'except AMD charts please', 'every chart except AMD chart', 'all but ZQD panels', 'not the AMD one']) expect(aside(t), t).toEqual([])
   })
@@ -317,10 +331,11 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
   })
   // AUDIT-2 REFINED RULE on 0e873e79c2: the whole-tail backstop applies only to a cue the precise readers resolved NOTHING for; a cue
   // that set a symbol aside (or excluded a chart) keeps its reading — no extra question
-  it('a RESOLVED cue keeps its reading: B, "except zqf, and put zqd first", "but not zqg, keep the chart for ZQD" ask nothing', () => {
+  it('a RESOLVED cue keeps its reading: B and "but not zqg, keep the chart for ZQD" ask nothing', () => {
     expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), ['neither ZQD nor ZQF, chart NOR and ZQA'])).toMatchObject({ unread: [], dropped: ['ZQD'] })
     expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), ['chart ZQD and ZQG but not zqg, keep the chart for ZQD'])).toMatchObject({ unread: [], dropped: ['ZQG'] })
-    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart zqa and zqd except zqf, and put zqd first'])).toMatchObject({ unread: [], dropped: [] })
+    // (a lowercase zqf the plan does not write is no ticker typed: the cue resolved nothing — ZQD, later in its tail, is asked)
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart zqa and zqd except zqf, and put zqd first']).unread).toEqual(['ZQD'])
     // (the chain's head is resolved — the reader reads the chain; ZQG there is past it, and the reader's near window still asks it)
     expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart and the ZQG one']).dropped.sort()).toEqual(['ZQF', 'ZQG'])
   })
