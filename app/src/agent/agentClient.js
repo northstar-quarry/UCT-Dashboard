@@ -122,6 +122,8 @@ export function loadAgentConfig() {
       serverStream.coach = !!(c && c.coach === true)          // Wave 3 (UCT_AGENT_COACH): false unless the server says true
       serverStream.routingV2 = !!(c && c.routing_v2 === true)  // NLM-1 (UCT_AGENT_ROUTING_V2): false unless the server says true
       serverStream.ledger = c && (c.ledger === 'shadow' || c.ledger === 'on') ? c.ledger : 'off'   // M1 (UCT_AGENT_LEDGER): absent = off
+      serverStream.itemsReport = !!c && c.items_report === true   // fulfilment accounting (UCT_AGENT_ITEMS_REPORT): absent = off
+      serverStream.clauseReport = c && (c.clause_report === 'log' || c.clause_report === 'show') ? c.clause_report : 'off'   // UCT_AGENT_CLAUSE_REPORT: absent = off
       serverStream.study = !!(c && c.study === true)            // Research S4 (UCT_AGENT_STUDY, a listed admin only): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
@@ -155,6 +157,10 @@ export const serverPlanner = () => (serverStream.planner === 'v2' ? 'v2' : 'v1')
 // M1 request ledger (UCT_AGENT_LEDGER → config `ledger`, admin + UCT_AGENT_LEDGER_USERS only): 'off' until the config has
 // answered, and on any error. ledger/flag.js caps it (ACCEPTED_MODES) and takes min(browser, server).
 export const serverLedger = () => (serverStream.ledger === 'shadow' || serverStream.ledger === 'on' ? serverStream.ledger : 'off')
+// fulfilment accounting, report-only (UCT_AGENT_ITEMS_REPORT → config `items_report`): false until the config has answered
+export const serverItemsReport = () => serverStream.itemsReport === true
+// request coverage, plan-independent (UCT_AGENT_CLAUSE_REPORT → config `clause_report`): 'log' | 'show', else 'off'
+export const serverClauseReport = () => (serverStream.clauseReport === 'log' || serverStream.clauseReport === 'show' ? serverStream.clauseReport : 'off')
 // One MD-1 gateway read (POST /api/agent/data) -> { ok, data: DataEnvelope } | { ok: false, error }.
 // Only app/src/agent/data/client.js calls this.
 export const agentDataRead = (body) => post('/api/agent/data', body)

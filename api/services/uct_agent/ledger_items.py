@@ -4,8 +4,10 @@ Only when the request's effective ledger mode is `on` (UNREACHABLE in PR2b: ledg
 envelope schema gains a required `items` array and the system text one ITEMS rule. With the ledger off (or shadow) the
 schema and the prompt are byte for byte master's: nothing here is called (tests/test_uct_agent_ledger_pr2b.py pins it).
 
-  items: [{ id, quote, kind, ops, targets: [{ quote, ref }], depends_on }]
+  items: [{ id, quote, kind, change, ops, targets: [{ quote, ref }], depends_on }]
     quote   the member's own words for this step, verbatim (<= 120 chars)
+    change  true when the member asked for a CHANGE (2026-12-05, fulfilment accounting): a change carried out only by
+            read ops is not done, and the browser says so (app/src/agent/fulfilment.js)
     ops     indexes into ops[]; every op in exactly one item
     targets the words inside the quote that name a chart, and the context ref the model reads them as (or null)
 
@@ -17,12 +19,57 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import logging
+import os
 from typing import Any
 
 MAX_ITEMS = 16
 MAX_QUOTE = 120
 KINDS = ("new", "correction", "undo", "question", "unsupported")
 
+#: FULFILMENT ACCOUNTING, REPORT-ONLY (2026-12-05; AGENT-COMMON-ARCHITECTURE.md §3.5): with this on, EVERY model turn asks
+#: the model for `items` (the prompt, the schema and the output tokens of every production turn change: an owner decision,
+#: measured in the benchmark first), and the browser reports each declared change that did not happen. No enforcement
+#: (dependency stops, step-target asks) comes with it. Default OFF: unset, the turn is byte for byte master's.
+ITEMS_REPORT_ENV = "UCT_AGENT_ITEMS_REPORT"
+
+
+def items_report_on() -> bool:
+    """UCT_AGENT_ITEMS_REPORT is '1' / 'on' / 'true' (read on every call, never at import)."""
+    return str(os.environ.get(ITEMS_REPORT_ENV) or "").strip().lower() in ("1", "on", "true")
+
+
+CLAUSE_REPORT_ENV = "UCT_AGENT_CLAUSE_REPORT"
+
+
+#: AUDIT GO condition (A7). The sealed clause corpus, 2026-12-05, found split errors in 76 of 100 turns, so the member-visible
+#: "show" mode is REFUSED until an AUDIT re-measure passes. This constant names that record (AUDIT's own words, committed by
+#: the PL); None = no pass recorded. Never set by a worker.
+A7_PASS_RECORD: "str | None" = None
+_SHOW_REFUSED_WARNED = False
+
+
+def clause_report_mode() -> str:
+    """UCT_AGENT_CLAUSE_REPORT: 'off' (default) | 'log' | 'show'.
+
+    ONLY 'log' IS PERMITTED until an AUDIT re-measure of the clause split passes (A7_PASS_RECORD). 'log' means the browser
+    counts the request clauses a turn never acted on, with a reason code, and says nothing. 'show' would say them; without a
+    recorded pass it falls back to 'log', with a one-time warning. Anything else, or unset, is 'off'.
+    (Owner directive 2026-12-05: verification compares the REQUEST with what was done.)"""
+    global _SHOW_REFUSED_WARNED
+    v = str(os.environ.get(CLAUSE_REPORT_ENV) or "").strip().lower()
+    if v == "show" and not (isinstance(A7_PASS_RECORD, str) and A7_PASS_RECORD.strip()):
+        if not _SHOW_REFUSED_WARNED:
+            _SHOW_REFUSED_WARNED = True
+            logging.getLogger("uct_agent.ledger_items").warning(
+                "UCT_AGENT_CLAUSE_REPORT=show refused: no recorded AUDIT A7 pass for the clause split; running as 'log'")
+        return "log"
+    return v if v in ("log", "show") else "off"
+
+# AUDIT F1 (#3979): `change` is asked for ONLY with UCT_AGENT_ITEMS_REPORT on. With it off, the ledger=on admin path asks for
+# master's items, byte for byte (ITEMS_RULE and the schema below are master's; tests pin their sha).
+_CHANGE_RULE = ("`change` (true when the member asked you to CHANGE something in UCT: a chart, an indicator, a list, a "
+                "layout, an alert, a setting; false when they asked a question or to see or list something), ")
 ITEMS_RULE = (
     "ITEMS. With every plan, return `items`: one item per step of the member's request, in the order they asked. "
     "Each item: `id` (\"s1\", \"s2\" ...), `quote` (the member's OWN words for that step, copied verbatim, at most 120 "
@@ -33,7 +80,15 @@ ITEMS_RULE = (
 )
 
 
-def items_schema() -> dict:
+def items_rule() -> str:
+    """Master's ITEMS rule; with UCT_AGENT_ITEMS_REPORT on, `change` is asked for too (right after `kind`)."""
+    if not items_report_on():
+        return ITEMS_RULE
+    at = ITEMS_RULE.index("`ops` (")
+    return ITEMS_RULE[:at] + _CHANGE_RULE + ITEMS_RULE[at:]
+
+
+def _master_items_schema() -> dict:
     return {"type": "array", "items": {
         "type": "object",
         "properties": {
@@ -49,6 +104,17 @@ def items_schema() -> dict:
         "required": ["id", "quote", "kind", "ops", "targets", "depends_on"],
         "additionalProperties": False,
     }}
+
+
+def items_schema() -> dict:
+    """Master's items schema; with UCT_AGENT_ITEMS_REPORT on, each item also REQUIRES `change` (a boolean)."""
+    s = _master_items_schema()
+    if items_report_on():
+        it = s["items"]
+        it["properties"] = {**{k: v for k, v in it["properties"].items() if k != "ops"}, "change": {"type": "boolean"},
+                            "ops": it["properties"]["ops"], **{k: v for k, v in it["properties"].items() if k in ("targets", "depends_on")}}
+        it["required"] = ["id", "quote", "kind", "change", "ops", "targets", "depends_on"]
+    return s
 
 
 def with_items(schema: dict) -> dict:
@@ -95,6 +161,8 @@ def ledger_check(items: Any, n_ops: int, message: str, valid_refs: set[str] | No
         elif normalize(q) not in msg:
             codes.add("quote-not-found")
         if it.get("kind") not in KINDS:
+            codes.add("bad-shape")
+        if "change" in it and not isinstance(it.get("change"), bool):
             codes.add("bad-shape")
         for k in it.get("ops") or []:
             if isinstance(k, bool) or not isinstance(k, int) or k < 0 or k >= n_ops:

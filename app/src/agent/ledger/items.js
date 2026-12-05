@@ -69,6 +69,7 @@ export function checkItems(items, nOps, message, validRefs) {
     if (typeof q !== 'string' || !q.trim() || [...q].length > MAX_QUOTE) codes.add('bad-quote')
     else if (!msg.includes(normalize(q))) codes.add('quote-not-found')
     if (!KINDS.includes(it.kind)) codes.add('bad-shape')
+    if ('change' in it && typeof it.change !== 'boolean') codes.add('bad-shape')   // fulfilment accounting (2026-12-05)
     for (const k of Array.isArray(it.ops) ? it.ops : []) {
       if (typeof k !== 'number' || !Number.isInteger(k) || k < 0 || k >= nOps) codes.add('op-out-of-range')
       else if (owner.has(k)) codes.add('op-twice')
