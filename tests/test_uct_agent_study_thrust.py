@@ -41,8 +41,8 @@ LAST = "2026-11-24"                     # the series suite's breadth: finalized 
 FIRST = {"us": "2008-01-02", "nyse": "2011-01-03", "nasdaq": "2011-01-03"}
 TOTAL = 3000
 #: the first session of each planted swing (NYSE): 4 sessions of a weak tape, then 8 of a strong one
-EPISODES = ["2012-06-04", "2014-10-01", "2016-02-16", "2018-12-26", "2019-07-01", "2020-03-24", "2022-06-27",
-            "2023-11-01", "2025-04-22"]
+EPISODES = ["2012-06-04", "2013-04-01", "2014-10-01", "2016-02-16", "2017-08-01", "2018-12-26", "2019-07-01",
+            "2020-03-24", "2021-03-01", "2022-06-27", "2023-11-01", "2024-08-01", "2025-04-22"]
 #: pct_above_50sma (NYSE): sessions set to exact values, to put the leaf's boundaries in real data
 EXACT = {}
 
@@ -402,15 +402,16 @@ def test_under_thirty_thrusts_is_a_small_sample(tw):
     norm, res = _run(_plan())
     rs = _research(norm, res)
     n = _rec(res, "n2")["counts"]["n"]
-    assert 5 <= n < 30 and rs["summary"] is not None
+    assert 10 <= n < 30 and rs["summary"] is not None          # 10 to 29: "Modest" elsewhere, "Small" for a thrust
     assert rs["caveats"][0].startswith(f"Small sample: only {n} completed cases")
 
 
-def test_too_few_thrusts_are_not_summarized_but_still_listed(tw):
-    norm, res = _run(_plan(dates={"from": "2018", "to": "2020"}))
+@pytest.mark.parametrize("dates,want", [({"from": "2018", "to": "2020"}, 3), ({"from": "2019", "to": "2021"}, 4)])
+def test_too_few_thrusts_are_not_summarized_but_still_listed(tw, dates, want):
+    norm, res = _run(_plan(dates=dates))
     rows = res["tables"]["n2"].rows
     n = sum(1 for r in rows if r.get("close.20s") is not None)
-    assert 0 < n < present.THRUST_TOO_FEW
+    assert n == want and n < present.THRUST_TOO_FEW
     rs = _research(norm, res)
     assert rs["summary"] is None
     assert rs["interpretation"] == [present.TH_TOO_FEW.format(n=f"{n}")]
