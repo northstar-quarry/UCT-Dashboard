@@ -1,0 +1,615 @@
+"""crypto_live.py — live prices for the currency pairs a member is looking at, from CoinGecko's stream.
+
+WHY (owner, 2026-12-04): "We need prices and a source that will update our charts properly and
+quickly and want them to do exactly what the stock charts do perfectly." FMP's intraday bars (the
+pair charts' bars, `api/crypto_bars.py`) arrive about two minutes behind; CoinGecko (Basic plan,
+register T-110) streams a coin's price about every 10 s over a WebSocket (channel C1,
+`CGSimplePrice`, 0.1 credit per update). He chose CoinGecko as the live source.
+
+WHAT THIS MODULE DOES
+  * Holds ONE WebSocket connection (`coingecko.open_price_stream`, key in a header) for the whole
+    process, opened only while someone views a pair: `watch(pair)` is called by the pair's bars and
+    quote routes. A coin nobody asked about for `VIEW_IDLE_S` is unsubscribed (`unset_tokens`);
+    with no coin left the channel is left and the socket closed, and the worker thread ends.
+    No key, or `CRYPTO_BARS_ENABLED` off: nothing runs at all.
+  * Keeps every price update for `TICK_KEEP_S` per coin (time = CoinGecko's own `t`) and the newest
+    one. `crypto_bars` folds them into the pair's bars (`overlay_intraday` / `overlay_daily`): the
+    forming candle's close / high / low move with each price, a candle opens on the bar boundary
+    of the timeframe, and FMP's real bar replaces the provisional one when it lands.
+  * Reconnects with exponential back-off (2 s doubling to 2 minutes; 10 minutes after a key
+    rejection). Every log line names an exception's TYPE only: no URL, header or message text.
+  * Spends no more than `coingecko.STREAM_DAILY_CREDIT_CAP` a UTC day (`charge_stream_update`):
+    at the cap the stream closes until the next UTC day and the charts fall back to FMP alone.
+  * A coin is named for a pair by `/coins/markets` (four pages, the 1,000 biggest coins; read in
+    the background about once a day, 4 REST credits): the biggest coin whose symbol is the pair's
+    base AND whose name agrees with FMP's name for the pair (no agreement: no live price; the
+    chart keeps FMP's bars). A price
+    more than `MAX_JUMP` away from FMP's own last close is NEVER folded (`_sane`): a wrong match
+    or a bad print cannot draw a spike on a chart.
+
+⛔ STOCKS NEVER COME HERE. Only `crypto_bars` calls this module, and only for a symbol it has
+   already matched as a pair (`crypto_bars.is_pair`); the stock bars path and the live-pricing
+   stream (`realtime_stream`, `routers/stream`, `bar_stream`, ...) are untouched.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+from typing import Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "CoinGecko"
+#: A coin nobody asked about for this long is unsubscribed (the bars poll asks every few seconds).
+VIEW_IDLE_S = 180
+#: A price received within this long is "live": the bars answer then directs a fast poll.
+FRESH_S = 90
+#: Price updates kept per coin (enough to rebuild the newest hour bars and today's extremes).
+TICK_KEEP_S = 3 * 3600
+TICK_KEEP_MAX = 5000
+#: At most this many coins streamed at once (CoinGecko allows 100 per channel per socket).
+MAX_COINS = 25
+#: How long one wait for a frame lasts before the subscriptions are reconciled again.
+RECV_TIMEOUT_S = 1.0
+#: The subscribe confirmation must arrive within this long, or the socket is reopened.
+CONFIRM_TIMEOUT_S = 15
+RECONNECT_BASE_S = 2.0
+RECONNECT_MAX_S = 120.0
+AUTH_BACKOFF_S = 600.0
+#: A socket that stayed up this long resets the back-off.
+STABLE_SESSION_S = 60.0
+#: A price further than this fraction from FMP's own newest close is never folded into a bar.
+MAX_JUMP = 0.10
+#: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
+LIVE_POLL_MS = 3000
+LIVE_POLL_DAILY_MS = 5000
+#: The coin names list: the biggest coins by market value, read again about once a day.
+MAP_PAGES = 4
+MAP_TTL_S = 86400
+MAP_RETRY_S = 1800
+
+#: Pairs whose coin is known without the list (the adapter's own table).
+_FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana"}
+
+_lock = threading.Lock()
+_viewed: Dict[str, float] = {}               # coin id -> last time a pair of it was asked for
+_ticks: Dict[str, List[Tuple[float, float, float]]] = {}   # coin id -> [(t, price, received)]
+_latest: Dict[str, dict] = {}                # coin id -> {price, as_of, received_at, change_pct}
+_pair_coin: Dict[str, Optional[str]] = {}    # pair -> coin id (None: no coin found)
+_map: Dict[str, object] = {"by_symbol": None, "saved_at": None, "failed_at": None,
+                            "inflight": False, "loaded": False}
+_worker: Dict[str, object] = {"thread": None}
+_status: Dict[str, object] = {"connected": False, "subscribed": [], "reconnects": 0,
+                               "last_error": None, "cap_day": None, "updates": 0}
+_wake = threading.Event()                    # tests: cut a back-off short
+
+_now = time.time
+
+
+# ── on / off ────────────────────────────────────────────────────────────────────────────────
+
+def active() -> bool:
+    """Is the live feed allowed to run at all? A key, and the pairs switch on."""
+    from api import crypto_bars
+    from api.services import coingecko
+    return coingecko.is_configured() and crypto_bars.enabled()
+
+
+# ── pair -> coin ────────────────────────────────────────────────────────────────────────────
+
+def _words(text) -> str:
+    return " ".join(w for w in re.split(r"[^a-z0-9]+", str(text or "").lower()) if w)
+
+
+def _map_path() -> Optional[str]:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    root = os.environ.get("DATA_DIR", "/data")
+    return os.path.join(root, "crypto_bars_cache", "_coingecko_coins.json") if os.path.isdir(root) else None
+
+
+def _parse_markets(rows) -> Dict[str, List[Tuple[str, str]]]:
+    """`/coins/markets` rows (biggest first) -> {SYMBOL: [(coin id, name), ...]} in that order."""
+    out: Dict[str, List[Tuple[str, str]]] = {}
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        cid, sym, name = r.get("id"), r.get("symbol"), r.get("name")
+        if not (isinstance(cid, str) and cid and isinstance(sym, str) and sym):
+            continue
+        out.setdefault(sym.strip().upper(), []).append((cid, name if isinstance(name, str) else ""))
+    return out
+
+
+def _load_map_disk() -> None:
+    path = _map_path()
+    if not path:
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            saved = json.load(fh)
+    except FileNotFoundError:
+        return
+    except Exception as e:                        # noqa: BLE001 - an unreadable copy is no copy
+        logger.warning("[crypto_live] coin list disk load failed: %s", type(e).__name__)
+        return
+    if isinstance(saved, dict) and isinstance(saved.get("by_symbol"), dict):
+        by = {k: [tuple(x) for x in v] for k, v in saved["by_symbol"].items() if isinstance(v, list)}
+        with _lock:
+            if _map["by_symbol"] is None:
+                _map["by_symbol"], _map["saved_at"] = by, saved.get("saved_at")
+
+
+def _refresh_map() -> bool:
+    from api.services import coingecko
+    rows: list = []
+    try:
+        for page in range(1, MAP_PAGES + 1):
+            got = coingecko.get_coins_markets(page)
+            rows.extend(got)
+            if len(got) < 250:
+                break
+    except Exception as e:                        # noqa: BLE001 - recorded; the copy held stays
+        logger.warning("[crypto_live] coin list read failed: %s", type(e).__name__)
+    by = _parse_markets(rows)
+    now = _now()
+    if len(by) < 50:
+        with _lock:
+            _map["failed_at"] = now
+        return False
+    with _lock:
+        _map["by_symbol"], _map["saved_at"], _map["failed_at"] = by, now, None
+        _pair_coin.clear()
+    path = _map_path()
+    if path:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump({"saved_at": now, "by_symbol": by}, fh, separators=(",", ":"))
+            os.replace(tmp, path)
+        except Exception as e:                    # noqa: BLE001 - memory still holds it
+            logger.warning("[crypto_live] coin list disk save failed: %s", type(e).__name__)
+    return True
+
+
+def _spawn(fn, name: str) -> None:
+    """Run `fn` on a daemon thread (tests replace this to run it where they choose)."""
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(fn), name=name, daemon=True).start()
+
+
+def _ensure_map() -> None:
+    """The coin list from disk once; a background read when it is missing or a day old."""
+    if not _map["loaded"]:
+        _map["loaded"] = True
+        _load_map_disk()
+    now = _now()
+    with _lock:
+        saved, failed = _map["saved_at"], _map["failed_at"]
+        if saved is not None and now - float(saved) < MAP_TTL_S:
+            return
+        if failed is not None and now - float(failed) < MAP_RETRY_S:
+            return
+        if _map["inflight"]:
+            return
+        _map["inflight"] = True
+
+    def _job():
+        try:
+            _refresh_map()
+        finally:
+            with _lock:
+                _map["inflight"] = False
+    try:
+        _spawn(_job, "crypto-live-map")
+    except Exception:                             # noqa: BLE001
+        with _lock:
+            _map["inflight"] = False
+
+
+def coin_for(pair: str) -> Optional[str]:
+    """The CoinGecko coin id streamed for `pair`, or None (not known yet, or no coin found)."""
+    from api import crypto_bars
+    p = crypto_bars.normalize(pair)
+    if p in _FIXED:
+        return _FIXED[p]
+    with _lock:
+        if p in _pair_coin:
+            return _pair_coin[p]
+    _ensure_map()
+    with _lock:
+        by = _map["by_symbol"]
+    if by is None:
+        return None                               # the list is being read: the next ask names it
+    info = crypto_bars.pair_info(p) or {}
+    base = str(info.get("base") or p[:-3]).upper()
+    cands = by.get(base) or []
+    want = set(_words(info.get("name")).split())
+    pick = None
+    for cid, name in cands:                       # biggest first
+        n = set(_words(name).split())
+        # the names must agree word for word (one may carry extra words): a symbol alone is not
+        # enough (live check 2026-12-04: CoinGecko's biggest "TON" is Tokamak Network, not Toncoin)
+        if want and n and (n <= want or want <= n):
+            pick = cid
+            break
+    with _lock:
+        _pair_coin[p] = pick
+    return pick
+
+
+# ── viewing ─────────────────────────────────────────────────────────────────────────────────
+
+def watch(pair: str) -> Optional[str]:
+    """A member is looking at `pair`: stream its coin (starting the worker if it sleeps). Returns
+    the coin id, or None when nothing will stream (no key, switch off, no coin). Never raises."""
+    try:
+        if not active():
+            return None
+        coin = coin_for(pair)
+        if not coin:
+            return None
+        now = _now()
+        start = False
+        with _lock:
+            _viewed[coin] = now
+            t = _worker["thread"]
+            if t is None:
+                _worker["thread"] = "starting"
+                start = True
+        if start:
+            try:
+                _spawn(_run, "crypto-live")
+            except Exception:                     # noqa: BLE001
+                with _lock:
+                    _worker["thread"] = None
+        return coin
+    except Exception as e:                        # noqa: BLE001 - a view never breaks a serve
+        logger.warning("[crypto_live] watch failed: %s", type(e).__name__)
+        return None
+
+
+def _wanted(now: float) -> List[str]:
+    """The coins to stream now: asked for within `VIEW_IDLE_S`, newest first, at most `MAX_COINS`."""
+    with _lock:
+        for c in [c for c, at in _viewed.items() if now - at > VIEW_IDLE_S]:
+            _viewed.pop(c, None)
+        return [c for c, _ in sorted(_viewed.items(), key=lambda kv: -kv[1])][:MAX_COINS]
+
+
+# ── prices ──────────────────────────────────────────────────────────────────────────────────
+
+def _num(v) -> Optional[float]:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def record(coin: str, price, t=None, change_pct=None, received: Optional[float] = None) -> bool:
+    """Keep one price update. `t` is CoinGecko's own time (unix s); a missing or future one is
+    replaced by the receive time. False when it is not a usable price."""
+    p = _num(price)
+    if not coin or p is None or p <= 0:
+        return False
+    rcv = _now() if received is None else received
+    ts = _num(t)
+    if ts is None or ts > rcv + 5:
+        ts = rcv
+    with _lock:
+        rows = _ticks.setdefault(coin, [])
+        if rows and ts < rows[-1][0]:
+            return False                          # an older price than one already held
+        rows.append((ts, p, rcv))
+        cut = rcv - TICK_KEEP_S
+        drop = 0
+        while drop < len(rows) and rows[drop][0] < cut:
+            drop += 1
+        if drop or len(rows) > TICK_KEEP_MAX:
+            del rows[:max(drop, len(rows) - TICK_KEEP_MAX)]
+        _latest[coin] = {"price": p, "as_of": ts, "received_at": rcv, "change_pct": _num(change_pct)}
+    return True
+
+
+def latest_coin(coin: str, max_age_s: float = FRESH_S) -> Optional[dict]:
+    """The newest price of `coin` if it was received within `max_age_s`, else None."""
+    with _lock:
+        row = _latest.get(coin)
+    if not row or _now() - row["received_at"] > max_age_s:
+        return None
+    return dict(row)
+
+
+def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
+    """The newest price of `pair`'s coin when it is fresh, else None. Never starts anything."""
+    from api import crypto_bars
+    p = crypto_bars.normalize(pair)
+    coin = _FIXED.get(p)
+    if coin is None:
+        with _lock:
+            coin = _pair_coin.get(p)
+    return latest_coin(coin, max_age_s) if coin else None
+
+
+def ticks(pair: str, since: float) -> List[Tuple[float, float]]:
+    """[(t, price)] of `pair`'s coin at or after `since`, oldest first (empty when none)."""
+    from api import crypto_bars
+    p = crypto_bars.normalize(pair)
+    coin = _FIXED.get(p)
+    with _lock:
+        if coin is None:
+            coin = _pair_coin.get(p)
+        rows = list(_ticks.get(coin) or ()) if coin else []
+    return [(t, px) for t, px, _r in rows if t >= since]
+
+
+def is_live(pair: str) -> bool:
+    return latest(pair) is not None
+
+
+# ── folding prices into bars ─────────────────────────────────────────────────────────────────
+
+def _sane(price: float, ref: Optional[float]) -> bool:
+    """A price within `MAX_JUMP` of FMP's own close (no reference: accepted)."""
+    if ref is None or ref <= 0:
+        return True
+    return abs(price - ref) / ref <= MAX_JUMP
+
+
+def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: float,
+                     settle_s: float = 150.0) -> Tuple[List[dict], Optional[int]]:
+    """FMP's intraday `series` (oldest first, `t` = bucket start) with the live prices folded in.
+    Returns (bars, the first provisional bar's `t` or None). The input is never mutated.
+
+      * a bucket FMP has SETTLED (stored at least `settle_s` after the bucket ended: FMP's own
+        bars lag about two minutes) is FMP's bar, untouched: the real bar replaces the
+        provisional one the chart showed;
+      * a bucket FMP holds but has not settled: FMP's open and volume, high / low widened by the
+        live prices, close = the newest live price;
+      * a bucket FMP does not hold yet: a provisional bar, open = the previous bar's close (the
+        market never closes) or the first live price, high / low / close from the live prices.
+        ⛔ VOLUME: a provisional bar keeps the last volume known for it (FMP's, or 0 when FMP has
+        not delivered that bucket yet); CoinGecko's stream carries no per-bar volume, so the
+        real volume arrives with FMP's bar.
+    Only prices within `MAX_JUMP` of FMP's newest close are used."""
+    if not series:
+        return series, None
+    ref = series[-1].get("c")
+    rows = [(t, px) for t, px in ticks(pair, float(series[-1]["t"]) - step) if _sane(px, ref)]
+    if not rows:
+        return series, None
+    by_bucket: Dict[int, List[float]] = {}
+    for t, px in rows:
+        b = int(t) - int(t) % step
+        by_bucket.setdefault(b, []).append(px)
+    out = list(series)
+    index = {b["t"]: i for i, b in enumerate(out[-3:], start=len(out) - 3 if len(out) >= 3 else 0)}
+    stored = float(saved_at) if saved_at is not None else 0.0
+    first_prov = None
+    for b in sorted(by_bucket):
+        pxs = by_bucket[b]
+        i = index.get(b)
+        if i is not None:
+            fmp = out[i]
+            if stored >= b + step + settle_s:
+                continue                          # FMP's settled bar wins
+            bar = {**fmp, "h": max(fmp["h"], max(pxs)), "l": min(fmp["l"], min(pxs)), "c": pxs[-1]}
+            out[i] = bar
+        else:
+            if out and b < out[-1]["t"]:
+                continue                          # older than FMP's newest bar: FMP owns it
+            prev = out[-1] if out else None
+            o = prev["c"] if prev and prev["t"] == b - step else pxs[0]
+            bar = {"t": b, "o": o, "h": max(o, max(pxs)), "l": min(o, min(pxs)), "c": pxs[-1], "v": 0.0}
+            out.append(bar)
+            index[b] = len(out) - 1
+        if first_prov is None:
+            first_prov = b
+    return out, first_prov
+
+
+def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400) -> Tuple[List[dict], Optional[int]]:
+    """FMP's daily `series` (one row per UTC day, `t` = its midnight) with today's live prices
+    folded into today's row (or a provisional row opened from yesterday's close when FMP has not
+    started today yet). Volume stays FMP's (0 on a provisional row). Input never mutated."""
+    if not series:
+        return series, None
+    today = int(now) - int(now) % day_s
+    ref = series[-1].get("c")
+    pxs = [px for _t, px in ticks(pair, float(today)) if _sane(px, ref)]
+    if not pxs:
+        return series, None
+    last = series[-1]
+    if last["t"] == today:
+        bar = {**last, "h": max(last["h"], max(pxs)), "l": min(last["l"], min(pxs)), "c": pxs[-1]}
+        return series[:-1] + [bar], today
+    if last["t"] == today - day_s:
+        o = last["c"]
+        bar = {"t": today, "o": o, "h": max(o, max(pxs)), "l": min(o, min(pxs)), "c": pxs[-1], "v": 0.0}
+        return list(series) + [bar], today
+    return series, None
+
+
+# ── the stream worker ───────────────────────────────────────────────────────────────────────
+
+def _should_run(now: float) -> bool:
+    from api.services import coingecko
+    return active() and bool(_wanted(now)) and coingecko.stream_allowance(now) > 0
+
+
+def _payloads(raw) -> List[dict]:
+    """The price updates in one frame (a bare update, or one wrapped as ActionCable's `message`)."""
+    try:
+        obj = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if isinstance(obj, dict) and isinstance(obj.get("message"), dict):
+        obj = obj["message"]
+    items = obj if isinstance(obj, list) else [obj]
+    return [x for x in items if isinstance(x, dict) and x.get("i") and "p" in x
+            and (x.get("vs") in (None, "usd"))]
+
+
+def _session(conn) -> str:
+    """Drive one open connection until it should close. Returns why: "idle" (nobody viewing),
+    "cap" (today's credits spent), "off" (key or switch gone). Raises on a broken socket."""
+    from api.services import coingecko
+    conn.send(coingecko.stream_subscribe_message())
+    confirmed = False
+    opened = _now()
+    subscribed: set = set()
+    while True:
+        now = _now()
+        if not active():
+            return "off"
+        if coingecko.stream_allowance(now) <= 0:
+            return "cap"
+        want = set(_wanted(now))
+        if not want:
+            return "idle"
+        if not confirmed and now - opened > CONFIRM_TIMEOUT_S:
+            raise TimeoutError("no subscribe confirmation")
+        if confirmed:
+            drop = subscribed - want
+            if drop:
+                conn.send(coingecko.stream_tokens_message(drop, "unset_tokens"))
+                subscribed -= drop
+            if want - subscribed:
+                # the whole wanted list: right whether `set_tokens` adds or replaces
+                conn.send(coingecko.stream_tokens_message(want, "set_tokens"))
+                subscribed = set(want)
+            with _lock:
+                _status["subscribed"] = sorted(subscribed)
+        try:
+            raw = conn.recv(timeout=RECV_TIMEOUT_S)
+        except TimeoutError:
+            continue
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            msg = None
+        if isinstance(msg, dict) and msg.get("type") == "confirm_subscription":
+            confirmed = True
+            continue
+        if isinstance(msg, dict) and msg.get("type") == "reject_subscription":
+            raise ConnectionError("subscription rejected")
+        for u in _payloads(raw):
+            # every update received is billed (0.1 credit), so every one is counted first
+            within = coingecko.charge_stream_update(1, now)
+            coin = str(u.get("i"))
+            if coin in subscribed:
+                record(coin, u.get("p"), u.get("t"), u.get("pp"))
+                with _lock:
+                    _status["updates"] = int(_status["updates"]) + 1
+            if not within:
+                return "cap"
+
+
+def _close_quietly(conn) -> None:
+    try:
+        conn.close()
+    except Exception:                             # noqa: BLE001
+        pass
+
+
+def _run(max_sessions: Optional[int] = None) -> None:
+    """The worker: one connection at a time while `_should_run`, reconnecting with back-off."""
+    from api.services import coingecko
+    from api.services import provider_errors as _pe
+    backoff = RECONNECT_BASE_S
+    sessions = 0
+    try:
+        while _should_run(_now()):
+            if max_sessions is not None and sessions >= max_sessions:
+                break
+            sessions += 1
+            wait = None
+            started = _now()
+            try:
+                conn = coingecko.open_price_stream()
+            except _pe.ProviderError as e:
+                wait = AUTH_BACKOFF_S if isinstance(e, _pe.ProviderAuthError) else backoff
+                logger.warning("[crypto_live] stream open failed: %s (status %s)", type(e).__name__, e.status)
+                conn = None
+            except Exception as e:                # noqa: BLE001 - type only, never the text
+                wait = backoff
+                logger.warning("[crypto_live] stream open failed: %s", type(e).__name__)
+                conn = None
+            if conn is not None:
+                with _lock:
+                    _status["connected"] = True
+                try:
+                    why = _session(conn)
+                    if why != "idle":
+                        logger.info("[crypto_live] stream closed: %s", why)
+                    if why == "cap":
+                        with _lock:
+                            _status["cap_day"] = time.strftime("%Y-%m-%d", time.gmtime(_now()))
+                except Exception as e:            # noqa: BLE001 - type only, never the text
+                    logger.warning("[crypto_live] stream dropped: %s", type(e).__name__)
+                    with _lock:
+                        _status["last_error"] = type(e).__name__
+                    wait = backoff
+                finally:
+                    _close_quietly(conn)
+                    coingecko.flush_ledger()
+                    with _lock:
+                        _status["connected"] = False
+                        _status["subscribed"] = []
+            if wait is not None:
+                with _lock:
+                    _status["reconnects"] = int(_status["reconnects"]) + 1
+                if _now() - started >= STABLE_SESSION_S:
+                    backoff = RECONNECT_BASE_S
+                    wait = min(wait, RECONNECT_BASE_S)
+                else:
+                    backoff = min(RECONNECT_MAX_S, backoff * 2)
+                _wake.wait(wait)
+                _wake.clear()
+            else:
+                backoff = RECONNECT_BASE_S
+    finally:
+        with _lock:
+            _worker["thread"] = None
+        # a view that arrived while the loop was ending saw a worker and started none: start one now
+        if max_sessions is None:
+            try:
+                if _should_run(_now()):
+                    with _lock:
+                        restart = _worker["thread"] is None
+                        if restart:
+                            _worker["thread"] = "starting"
+                    if restart:
+                        _spawn(_run, "crypto-live")
+            except Exception:                     # noqa: BLE001
+                with _lock:
+                    _worker["thread"] = None
+
+
+def status() -> dict:
+    """What the feed is doing (no key value, ever)."""
+    from api.services import coingecko
+    with _lock:
+        out = {k: (list(v) if isinstance(v, list) else v) for k, v in _status.items()}
+        out["viewed"] = sorted(_viewed)
+        out["worker"] = _worker["thread"] is not None
+    out["budget"] = coingecko.budget()
+    return out
+
+
+def _reset_for_tests() -> None:
+    with _lock:
+        _viewed.clear()
+        _ticks.clear()
+        _latest.clear()
+        _pair_coin.clear()
+        _map.update({"by_symbol": None, "saved_at": None, "failed_at": None, "inflight": False, "loaded": False})
+        _worker["thread"] = None
+        _status.update({"connected": False, "subscribed": [], "reconnects": 0, "last_error": None,
+                        "cap_day": None, "updates": 0})
+    _wake.clear()

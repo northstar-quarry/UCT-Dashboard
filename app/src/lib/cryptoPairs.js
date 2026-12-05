@@ -26,8 +26,14 @@ export const PAIRS_URL = '/api/crypto/pairs'
 /** The timeframes the server charts a pair on (api/crypto_bars.SERVED_TFS): 1, 5, 15, 30 and 60-minute bars around
  *  the clock, one bar per UTC day, and the week and month built from them. The chart resamples the rest (2m, 4h ...). */
 export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
-/** How often a visible pair price is read again (the server holds a quote for 15 seconds). */
-export const PAIR_QUOTE_POLL_MS = 30 * 1000
+/** How often a visible pair price is read again. (2026-12-04) 10 s, from 30: while a pair is viewed the server lays
+ *  CoinGecko's price (about every 10 s) over FMP's quote from memory, so a read costs no vendor call; without it the
+ *  server still holds FMP's quote 15 s, whoever asks. */
+export const PAIR_QUOTE_POLL_MS = 10 * 1000
+/** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
+export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
+/** The words a surface shows for a quote's source: CoinGecko's own credit for a CoinGecko price, else the name. */
+export const pairSourceName = (source) => (source === 'CoinGecko' ? COINGECKO_CREDIT : source)
 
 /** The candidate symbol `sym` names (upper-cased), or null. */
 export function pairCandidate(sym) {
@@ -136,7 +142,8 @@ export function pairQuoteView(quote) {
 
 /** The provenance words every pair surface carries: the source and FMP's time for the price. */
 export function pairSourceLine(view) {
-  if (!view || view.kind !== 'price') return `Source: ${view?.source || 'FMP'}`
-  if (!view.asOf) return `Source: ${view.source}, which sent no time for this price`
-  return `Source: ${view.source}, price as of ${view.asOf}${view.failed ? ' (the last read failed)' : ''}`
+  const lead = view?.source === 'CoinGecko' ? COINGECKO_CREDIT : `Source: ${view?.source || 'FMP'}`
+  if (!view || view.kind !== 'price') return lead
+  if (!view.asOf) return `${lead}, which sent no time for this price`
+  return `${lead}, price as of ${view.asOf}${view.failed ? ' (the last read failed)' : ''}`
 }
