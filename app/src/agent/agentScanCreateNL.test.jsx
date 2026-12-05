@@ -16,7 +16,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { replay } from './qa/capabilityRegression/testing/run'
 import { savedScreensKind } from './capabilities/savedScreens'
 import { _resetScreenerCache, specWordsOf, loadMeta } from './capabilities/screener'
-import { CREATE_MAYBE, CREATE_UNCONFIRMED, CREATE_NOT_AS_PROPOSED, CREATE_SAVED_AFTER_ERROR, canonicalSpec } from './capabilities/savedScreenWrite'
+import { CREATE_MAYBE, CREATE_UNCONFIRMED, CREATE_NOT_AS_PROPOSED, CREATE_SAVED_AFTER_ERROR, CREATE_UNCONFIRMED_UNDOABLE, CREATE_SAVED_AFTER_ERROR_UNDOABLE, canonicalSpec } from './capabilities/savedScreenWrite'
+import { commitPlan } from './runtime'
 
 const F = (field, op, value) => ({ field, op, value, max: null, values: null })
 const RUN = (args) => ({ action: 'screener.run', target: '$screener', args: { filters: [], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null, logic: null, rank: null, base: null, ...args } })
@@ -55,6 +56,19 @@ describe('build a screen from words and save it: one plan, a card that shows the
       approve: true, afterApprove: { screens: { include: ['Swing Momentum'] } },
     }] }, 'order')
     expect(m.st.screens.find(s => s.name === 'Swing Momentum').spec.sort).toEqual({ key: 'chg_pct_3m', dir: 'desc' })
+  }, 40000)
+
+  // (5) the header's promise, through the real panel: the member says "undo" and the new screen is deleted again
+  it('Undo deletes the new screen', async () => {
+    const say = 'build me a screen for stocks above their 50-day with ADR over 4% and price over $10, call it Swing'
+    await replay({ board: 'SCAN', seed, steps: [{
+      say, model: { disposition: 'propose', ops: [SWING_RUN, SAVE('Swing')] },
+      expect: { proposal: true }, approve: true,
+      afterApprove: { receipt: true, undoable: true, screens: { include: ['Swing'] } },
+    }, {
+      say: 'undo',
+      expect: { screens: { exclude: ['Swing'] }, reads: ['^DELETE /api/screener/saved-screens/'] },
+    }] }, 'undo')
   }, 40000)
 
   it('Dismiss: nothing is written', async () => {
@@ -124,16 +138,17 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
         const body = JSON.parse(init.body)
         if (mode === 'refused-listed') { list = [...list, { id: 54, name: body.name, spec: body.spec }]; return json({ detail: 'saved screens are limited' }, 400) }
         // AUDIT-1 F1: the app COMMITS the row and only then reads it back for the answer — a 500 after the write
+        if (mode === 'post500-twice') { list = [...list, { id: 58, name: body.name, spec: body.spec }, { id: 59, name: body.name, spec: body.spec }]; return json({}, 500) }
         if (mode === 'post500-saved' || mode === 'post500-readfail' || mode === 'post501-saved') { list = [...list, { id: 56, name: body.name, spec: body.spec }]; return json({ detail: 'database is locked' }, mode === 'post501-saved' ? 501 : 500) }
         if (mode === 'post500-other') { list = [...list, { id: 57, name: body.name, spec: { filters: [] } }]; return json({}, 500) }
         if (mode === 'post500-none' || mode === 'post501-none') return json({}, mode === 'post501-none' ? 501 : 500)
         if (mode === 'post500-others') { list = [{ id: 3, name: 'Momentum', spec: { filters: [] } }]; return json({}, 500) }
         const row = { id: 55, name: mode === 'renamed' ? `${body.name} (2)` : body.name, spec: mode === 'mangled' ? { filters: body.spec.filters.slice(1) } : body.spec }
         list = [...list, row]
-        return json(mode === 'noid' ? {} : row)
+        return json(mode === 'noid' || mode === 'readfail-noid' ? {} : row)
       }
       if (url === '/api/screener/saved-screens') {
-        if ((mode === 'readfail' || mode === 'post500-readfail') && posts.length) return json({}, 500)
+        if ((mode === 'readfail' || mode === 'readfail-noid' || mode === 'post500-readfail') && posts.length) return json({}, 500)
         return json({ saved: list, starters: [] })
       }
       return json({})
@@ -159,12 +174,12 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
   it.each([
     ['mangled', CREATE_NOT_AS_PROPOSED('Swing'), true],
     ['renamed', CREATE_NOT_AS_PROPOSED('Swing'), true],
-    ['readfail', CREATE_UNCONFIRMED('Swing'), true],
+    ['readfail-noid', CREATE_UNCONFIRMED('Swing'), true],          // the POST answered without the row: no id, no Undo
     ['network', CREATE_MAYBE('Swing'), true],
     ['gateway', CREATE_MAYBE('Swing'), true],
     ['refused', 'saved screens are limited', false],
     // AUDIT-1 F1: a 5xx is read back like a gateway answer — the row with that name AND the exact definition → saved, unconfirmed
-    ['post500-saved', CREATE_SAVED_AFTER_ERROR('Swing'), true],
+    ['post500-twice', CREATE_SAVED_AFTER_ERROR('Swing'), true],    // two rows match: which one is this write's is unknown, no Undo
     ['post500-none', 'Saving the screen failed (500)', false],
     ['post501-none', 'Saving the screen failed (501)', false],
     // AUDIT-2 NIT: that name with ANOTHER definition after a 5xx — commit refused the name right before the POST, so the row
@@ -172,7 +187,6 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
     ['post500-other', MAYBE_DIFFERENT, true],
     ['post500-others', 'Saving the screen failed (500)', false],   // only OTHER names listed: nothing of this name, failed
     ['post500-readfail', CREATE_MAYBE('Swing'), true],              // the read-back failed too: it MAY have been saved
-    ['post501-saved', CREATE_SAVED_AFTER_ERROR('Swing'), true],     // every 5xx, not only a 500
     // a 4xx is the app's clean refusal, never read back: even with a row of that name and definition already listed
     ['refused-listed', 'saved screens are limited', false],
   ])('%s: the member is told what is true', async (m, message, unreverted) => {
@@ -180,6 +194,28 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
     const err = await commit().then(() => null, e => e)
     expect(err?.message).toBe(message)
     expect(!!err?.unreverted).toBe(unreverted)
+  })
+  // owner live test 12-05: "saved" with no way back. When the new row's id IS known the save is receipted with its own
+  // sentence and stays undoable (the Undo deletes exactly that id)
+  it.each([
+    ['readfail', CREATE_UNCONFIRMED_UNDOABLE('Swing'), '55'],      // the POST answered with the row; the read-back failed
+    ['post500-saved', CREATE_SAVED_AFTER_ERROR_UNDOABLE('Swing'), '56'],
+    ['post501-saved', CREATE_SAVED_AFTER_ERROR_UNDOABLE('Swing'), '56'],   // every 5xx, not only a 500
+  ])('%s: saved, unconfirmed, and Undo deletes that id', async (m, line, id) => {
+    mode = m
+    const out = await commit()
+    expect(out).toEqual({ created: { '#Swing': id }, lines: [line] })
+    expect(savedScreensKind.undoPatch({ patch: PATCH, created: out.created })).toEqual({ id, fromName: 'Swing', remove: true })
+    expect(line).not.toMatch(/failed|earlier changes/i)
+  })
+  it('a failed save adds no "earlier changes" sentence when there were none (only this write could be left)', async () => {
+    mode = 'readfail-noid'
+    const plan = { plans: [{ kind: 'savedScreens', ref: 'screens', changed: true, patch: PATCH, lines: [], snap: savedScreensKind.read(null, 'screens') }] }
+    await (await import('./capabilities/screener')).loadSaved({ force: true })
+    plan.plans[0].snap = savedScreensKind.read(null, 'screens')
+    const res = await commitPlan({}, plan)
+    expect(res.ok).toBe(false)
+    expect(res.failed[0].say).toBe(CREATE_UNCONFIRMED('Swing'))
   })
   it('F1: after a 500 the list IS read back (a duplicate is never invited by a false "failed"); after a 4xx it is not', async () => {
     mode = 'post500-saved'

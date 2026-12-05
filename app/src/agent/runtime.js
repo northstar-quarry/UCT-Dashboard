@@ -95,13 +95,16 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
   // said once, as-is; only a change that could not be reversed is added to it. `gate`: diagnostics only.
   // `onScreen`: the failing step's change is still ON SCREEN, unsaved (its kind could not put it back) — the panel never says
   // "didn't do" about it (useAgent: a follow-up's lead, and the follow-up loop stops)
-  const fail = async (label, reason, { dirty = false, note = null, say = null, gate = null, onScreen = false } = {}) => {
-    const restored = (await compensate(host, landed)) && !dirty
+  // `saysKept`: the step's own sentence already says what IT left behind — when every earlier change was taken back (or
+  // there were none) nothing is added to it: "Some earlier changes could not be reversed" is said only when that is so
+  const fail = async (label, reason, { dirty = false, note = null, say = null, gate = null, onScreen = false, saysKept = false } = {}) => {
+    const earlierBack = await compensate(host, landed)
+    const restored = earlierBack && !dirty
     const tail = note ? ` — ${note}` : (restored ? ' — nothing was left changed' : NOT_REVERSED_TAIL)
     return {
       ok: false, lines: [], undo: null, compensated: restored && !note,
       failed: [{ label, reason: `${reason}${tail}`,
-        ...(say ? { say: restored ? say : `${say}${NOT_REVERSED_SAY}` } : {}), ...(gate ? { gate } : {}), ...(onScreen ? { onScreen: true } : {}) }],
+        ...(say ? { say: restored || (earlierBack && saysKept) ? say : `${say}${NOT_REVERSED_SAY}` } : {}), ...(gate ? { gate } : {}), ...(onScreen ? { onScreen: true } : {}) }],
     }
   }
 
@@ -118,7 +121,7 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
       }
       // (`e.say`: a kind's own complete sentence carried beside a short reason — indicatorEdits' save failures)
       return fail(p.snap.label, `failed (${e?.message || 'error'})`, { dirty: !!e?.unreverted, note: e?.keptNote || null,
-        say: e?.say || (e?.complete && e?.message ? e.message : null), gate: e?.gate || null, onScreen: !!e?.onScreen })
+        say: e?.say || (e?.complete && e?.message ? e.message : null), gate: e?.gate || null, onScreen: !!e?.onScreen, saysKept: !!e?.saysKept })
     }
     if (res && res.created) Object.assign(aliases, res.created)
     if (res && res.born) Object.assign(born, res.born)

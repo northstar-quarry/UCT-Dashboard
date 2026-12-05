@@ -85,8 +85,9 @@ export const savedScreensKind = {
     if (patch.create) {
       if (taken(patch.create.name)) throw new Error(`you already have a saved screen named ${quote(patch.create.name)}`)
       // SC-5: POSTed, then READ BACK: the new row must hold exactly the definition sent (savedScreenWrite.js)
-      const id = await createWithReadBack(patch.create)
-      return { created: { [`#${patch.create.name}`]: id } }
+      const { id, note } = await createWithReadBack(patch.create)
+      // saved but unconfirmed (`note`): the receipt says so, in the member's words, and Undo still deletes that id
+      return { created: { [`#${patch.create.name}`]: id }, ...(note ? { lines: [note] } : {}) }
     }
     const cur = mine.find(s => s.id === String(patch.id))
     if (!cur) throw new Error(`${quote(patch.fromName || 'that screen')} is already gone`)
