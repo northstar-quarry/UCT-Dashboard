@@ -261,7 +261,7 @@
    "from": "        if _BUILD_VERB.match(words) and not refers:",
    "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
-   "expectRed": "new_unrelated_indicator"
+   "expectRed": "build_verb_that_is_also_a_change_verb"
   },
   {
    "id": "AE-30",
