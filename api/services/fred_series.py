@@ -101,17 +101,24 @@ def ask(series_id: str, now: Optional[float] = None) -> bool:
             _demand.update({"day": day, "n": 0, "at": {}})
         last = _demand["at"].get(series_id)
         if last is not None and now - last < _DEMAND_EVERY_S:
-            return False
+            return True                                   # asked already (written: a lost ask is forgotten below)
         if last is None and _demand["n"] >= DEMAND_PER_DAY:
             return False
         if last is None:
             _demand["n"] += 1
         _demand["at"][series_id] = now
     try:
-        return F.record_demand(series_id, now)
+        ok = bool(F.record_demand(series_id, now))
     except Exception:  # noqa: BLE001 -- a lost ask is asked again later
         log.exception("fred_series: demand for %s not written", series_id)
-        return False
+        ok = False
+    if not ok:
+        # ⭐⭐ (2026-12-04, capability matrix value oracle) an ask that reached nowhere (no artifact directory, no bucket:
+        # the web tier's usual case) is forgotten, so the next read asks again, and the member is never told it was asked
+        log.warning("fred_series: the ask for %s reached no store the econ service reads", series_id)
+        with _demand_lock:
+            _demand["at"].pop(series_id, None)
+    return ok
 
 
 def points(rows: list) -> list[tuple[str, Optional[float]]]:
@@ -132,9 +139,10 @@ def daily_bars(pts: list[tuple[str, Optional[float]]], period_days: int, through
     i, late_of = -1, {}
     prev = None
     d = date.fromisoformat(obs[0][0])
-    n = 0
-    while d <= through and n < 40 * 366:
-        n += 1
+    # ⭐⭐ (2026-12-04, capability matrix value oracle) bounded by `through` alone: a fixed 40-year cap ended every history
+    # older than 1986 forty years after it began (ECON:USPRIME's daily bars stopped on 1995-09-07, every Treasury yield's
+    # in 2017 or 2021), and the newest-N window then served those old years as the latest
+    while d <= through:
         if df.is_session(d):
             while i + 1 < len(obs) and obs[i + 1][0] <= d.isoformat():
                 i += 1
@@ -190,9 +198,13 @@ def build_bars(ticker: str, tf: str = "D", bars: int = 5000, now: Optional[float
         elif sid in (st.get("unknown") or []):
             out["note"] = f"Not served: {F.REFUSE_UNKNOWN.format(id=sid)}."
         else:
-            ask(sid, now)
-            out["note"] = (f"UCT does not hold FRED:{sid} yet. It has been asked for; a series FRED holds is fetched "
-                           "within the hour, then refreshed each day.")
+            if ask(sid, now):
+                out["note"] = (f"UCT does not hold FRED:{sid} yet. It has been asked for; a series FRED holds is fetched "
+                               "within the hour, then refreshed each day.")
+            else:
+                # ⭐⭐ (2026-12-04, value oracle) "It has been asked for" only when the ask was written: seven series
+                # answered it for hours while no ask could reach the econ service
+                out["note"] = f"UCT does not hold FRED:{sid} yet, and could not ask for it just now; it asks again on the next read."
         return out
     meta = doc.get("meta") or {}
     freq = str(meta.get("frequency") or (F.SERIES.get(sid) or ("D",))[0]).upper()
