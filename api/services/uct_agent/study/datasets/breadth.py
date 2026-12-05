@@ -10,6 +10,16 @@ from api.services.uct_agent.study.catalog import DatasetSpec, FieldSpec
 #: breadth_metrics unit -> catalog field type
 _TYPE = {"percent": "percent", "count": "count", "ratio": "ratio"}
 
+#: DERIVED fields (breadth thrust, P3 2026-12-04), computed by study/series.py from two SLICE1 metrics of the same
+#: universe (advancing, declining), point in time: each session's value uses that session (and, for the EMA, earlier
+#: sessions) only. Same source as the dataset: no new licensed input.
+DERIVED = (
+    FieldSpec(key="adv_share", label="Advancers' share (advancers / (advancers + decliners))", type="ratio",
+              unit="ratio", domain="ratio"),
+    FieldSpec(key="adv_share_ema", label="Advancers' share, N-session EMA", type="ratio", unit="ratio",
+              domain="ratio", params=("ema",)),
+)
+
 
 def _fields() -> list:
     from api.services import breadth_metrics as bm
@@ -19,7 +29,7 @@ def _fields() -> list:
         meta = bm.get(m) or {}
         out.append(FieldSpec(key=m, label=meta.get("name") or m, type=_TYPE.get(meta.get("unit"), "number"),
                              unit=meta.get("unit"), domain=meta.get("domain")))
-    return out
+    return out + list(DERIVED)
 
 
 def _history() -> dict:

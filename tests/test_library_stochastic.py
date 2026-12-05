@@ -112,9 +112,12 @@ def test_it_is_asked_once_and_the_choice_builds_the_librarys_formula_and_is_reme
     client = model([emits(library(1))])
     r = conv.converse(FAST, user_id="u1", view=empty_view(0), chart=CHART, snippets=asked("Add the Stochastic"), memory=mem)
     assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, r
-    # (the sentence is said once, on the first line, with the numbers THAT line uses)
-    assert any(a.get("text", "").startswith("Built to UCT's checked formula for Stochastic Oscillator (k length 14, k smoothing 1)")
-               for a in r["envelope"]["assumptions"])
+    # (the sentence is said once, on the first line) ⭐ (re-review 2 of #3817, R3: the %D line is read as the %D it IS,
+    # so ONE sentence on %K carries every number the indicator uses, the %D smoothing included; was: %K's numbers only)
+    built = [a for a in r["envelope"]["assumptions"] if a.get("text", "").startswith("Built to UCT's checked formula")]
+    assert len(built) == 1 and built[0]["output"] == "k", built
+    assert built[0]["text"].startswith(
+        "Built to UCT's checked formula for Stochastic Oscillator (k length 14, k smoothing 1, d smoothing 3)"), built
     assert mem.choice("stochastic_kind")["value"] == "fast" and mem.choice("stochastic_kind")["label"] == FAST
     # next time: not asked, built, and said
     client = model([emits(library(1))])

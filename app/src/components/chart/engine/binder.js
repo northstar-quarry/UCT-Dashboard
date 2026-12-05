@@ -4106,13 +4106,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     for (const b of held) {
       if (b && b.series) {
         pendingData.delete(b.series)
-        attempt(() => b.series.setData([]))
+        attempt(() => b.series.setData(lwcSafeData([])))   // every binder write goes through the guard (lwcSafe.wiring rail)
         if (typeof onSeriesSet === 'function') { try { onSeriesSet(b.series) } catch { /* the chart's own */ } }
         drawnFrom.delete(b.series)
         drawnSym.delete(b.series)
       }
       if (b && Array.isArray(b.runSeries) && b.runSeries.length) {
-        for (const rs of b.runSeries) { pendingData.delete(rs); attempt(() => rs.setData([])) }
+        for (const rs of b.runSeries) { pendingData.delete(rs); attempt(() => rs.setData(lwcSafeData([]))) }
         b.runData = b.runSeries.map(() => null)
       }
     }

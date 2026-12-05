@@ -180,6 +180,10 @@ export function pendingLines(ops, host = null) {
   return [...new Set(lines)]
 }
 
+// A producer's receipt notes (e.g. SC-8's past-day caveats), when it returns them apart from its summary: ONE receipt line
+// each, never joined into one long line (a restored receipt cuts each line at 300 characters: present.js itemFromTurn)
+const noteLines = (res) => (Array.isArray(res?.notes) ? res.notes.filter(n => typeof n === 'string' && n.trim()).map(n => n.trim()) : [])
+
 /**
  * Run the producers (fresh), substitute their actual symbols into the consumers.
  * → { ok:false, reason } | { ok:true, empty:boolean, ops, lines, outputs }
@@ -200,7 +204,7 @@ export async function resolveRefs(ops, host) {
     try { res = await cap.produce(p.args, host, p.target) } catch (e) { return { ok: false, reason: e?.message || 'that source could not be read' } }
     mark(`produced:${p.action}`, (res?.symbols || []).length)
     outputs.set(String(p.args.as), res)
-    lines.push(res.summary)
+    lines.push(res.summary, ...noteLines(res))
   }
   for (const r of refsOf(ops)) {
     if (outputs.has(r.ref.from)) continue

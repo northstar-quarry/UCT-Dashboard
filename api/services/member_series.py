@@ -1018,9 +1018,10 @@ def daily_bars(points: list[tuple[str, float]], period_days: int, *, through: da
     lates: dict[int, str] = {}
     prev_close = None
     d = start
-    limit = 0
-    while d <= through and limit < 40 * 366:
-        limit += 1
+    # ⭐⭐ (2026-12-04, capability matrix value oracle) bounded by `through` alone: a fixed 40-year cap ended every history
+    # older than 1986 forty years after it began (ECON:USPRIME's daily bars stopped on 1995-09-07, every Treasury yield's
+    # in 2017 or 2021), and the newest-N window then served those old years as the latest
+    while d <= through:
         if data_freshness.is_session(d):
             while i + 1 < len(obs) and obs[i + 1][0] <= d.isoformat():
                 i += 1

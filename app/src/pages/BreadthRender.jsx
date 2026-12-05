@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { COLS } from './Breadth'
 import uctLogo from '../components/intro/assets/compass-mark.webp'
+import './RenderSignature.css'
 
 
 import { renderReadError } from '../lib/renderToken'
@@ -64,11 +65,73 @@ function valOf(col, row) {
   return v == null ? '—' : v
 }
 
+// Signature skin: heat-map semantics kept (same tiers) but muted to up/down tokens
+// at low alpha. Blank cells stay an en dash in faint grey; nothing is invented.
+const SIG_TIER = {
+  g3: 'uts-t-g3', g2: 'uts-t-g2', g1: 'uts-t-g1', a: 'uts-t-a',
+  r1: 'uts-t-r1', r2: 'uts-t-r2', r3: 'uts-t-r3', '': '',
+}
+const SIG_PART_TITLE = { 1: 'Primary breadth', 2: 'MA, regime and highs/lows' }
+const sentence = (t) => {
+  const l = String(t || '').toLowerCase()
+  return (l.charAt(0).toUpperCase() + l.slice(1)).replace(/\bma\b/gi, 'MA')
+}
+function isBlank(col, row) {
+  const v = row[col.key]
+  return v == null || v === '' || (typeof v === 'number' && !Number.isFinite(v))
+}
+
+function SignatureBreadth({ rows, columns, groups, part, days }) {
+  const title = SIG_PART_TITLE[part] || 'Breadth monitor'
+  return (
+    <div className="uts-page">
+      <div id="panel-export" className="uts-skin uts-panel">
+        <div className="uts-head">
+          <span className="uts-title">{title} <span className="uts-sub">· last {days} sessions</span></span>
+          <span className="uts-brand"><img src={uctLogo} alt="" /><span>UCT Intelligence</span></span>
+        </div>
+        <div className="uts-card">
+          <table className="uts-table">
+            <thead>
+              <tr className="uts-grp">
+                <th></th>
+                {groups.map((g, i) => <th key={i} colSpan={g.span}>{sentence(g.name)}</th>)}
+              </tr>
+              <tr className="uts-cols">
+                <th className="uts-date">Date</th>
+                {columns.map((c) => <th key={c.key}>{c.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, ri) => (
+                <tr key={ri} className={ri === 0 ? 'uts-newest' : ''}>
+                  <td className="uts-date">{row.date}</td>
+                  {columns.map((c) => {
+                    const blank = isBlank(c, row)
+                    return (
+                      <td key={c.key} className={blank ? 'uts-blank' : SIG_TIER[tierOf(c, row)]}>
+                        {blank ? '–' : valOf(c, row)}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="uts-foot"><span>Market breadth · UCT Intelligence</span><span>uctintelligence.com</span></div>
+      </div>
+    </div>
+  )
+}
+
 export default function BreadthRender() {
   const [sp] = useSearchParams()
   const token = sp.get('token') || ''
   const days = Math.min(20, Math.max(3, parseInt(sp.get('days') || '10', 10)))
   const part = sp.get('part') || ''
+  // ?skin=signature -> the UCT Signature restyle (newsletter). Absent = unchanged.
+  const signature = sp.get('skin') === 'signature'
   const COLUMNS = columnsFor(part)
   const GROUPS = groupsFor(COLUMNS)
   const [rows, setRows] = useState(null)
@@ -95,6 +158,8 @@ export default function BreadthRender() {
 
   if (err) return <div style={{ color: '#e74c3c', padding: 20 }}>{err}</div>
   if (rows == null) return <div style={{ color: '#888', padding: 20 }}>Loading…</div>
+
+  if (signature) return <SignatureBreadth rows={rows} columns={COLUMNS} groups={GROUPS} part={part} days={days} />
 
   // bigger type when split (fewer columns → room to breathe → readable when scaled)
   const big = !!PART_KEYS[part]

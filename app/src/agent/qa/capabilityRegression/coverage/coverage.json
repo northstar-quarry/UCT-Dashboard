@@ -9296,7 +9296,7 @@
     "multiStep": false,
     "phrasings": true
    },
-   "phrasings": 8,
+   "phrasings": 12,
    "evidence": {
     "nl": [
      "screener.runSaved: \"run my Momentum Screen\"",
@@ -9316,15 +9316,18 @@
     ],
     "args": [
      "corpus screener.runSaved",
-     "corpus screener.compareSaved"
+     "corpus screener.compareSaved",
+     "corpus screener.runSavedAsOf"
     ],
     "execution": [
      "screener.runSaved (c)",
-     "screener.compareSaved (c)"
+     "screener.compareSaved (c)",
+     "screener.runSavedAsOf (c)"
     ],
     "receipt": [
      "screener.runSaved (c)",
-     "screener.compareSaved (c)"
+     "screener.compareSaved (c)",
+     "screener.runSavedAsOf (c)"
     ],
     "refusal": [],
     "permission": [],
