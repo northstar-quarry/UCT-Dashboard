@@ -28,7 +28,8 @@ const SESS = 'Session $ Volume (latest session) is at least $10M'
 const POST = [{ key: 'sess_dv', op: 'gte', min: 1e7, label: SESS }]
 const SAVED = { saved: [{ id: 7, name: 'ZQ Momentum', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } },
   { id: 9, name: 'ZQ Rated', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } },
-  { id: 11, name: 'ZQ Session', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], post: POST } }],
+  { id: 11, name: 'ZQ Session', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], post: POST } },
+  { id: 13, name: 'ZQ Rated Session', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], post: [{ key: 'rs_rank', op: 'gte', min: 80 }] } }],
 starters: [{ id: 'starter_zq', name: 'ZQ Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } },
   { id: 'starter_sess', name: 'ZQ Session Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }], post: POST } },
   // a starter whose id LOOKS numeric: never sent as saved_id (the server would read the MEMBER's screen 12)
@@ -155,6 +156,14 @@ describe('screener.explain: which screen', () => {
     expect(a.text).toMatch(/isn't known whether/)
     expect(a.text).toContain(`couldn't be checked here (${SESS})`)
     expect(a.table.rows.at(-1)).toEqual({ condition: SESS, value: '—', result: 'Not checked here', margin: '—' })
+  })
+
+  it('K1 (F-16 with the carried post): a saved screen with a hidden rating ONLY in its latest-session measures is refused, nothing read', async () => {
+    await loadSaved()
+    const a = await explain({ symbol: 'ZQAB', screen: '13' })
+    expect(explainCalls()).toEqual([])
+    expect(a).toMatch(/ZQ Rated Session/)
+    expect(a).toMatch(/proprietary|rating/i)
   })
 
   it('K1: a saved screen with NO latest-session measure keeps the plain "in the results" answer', async () => {

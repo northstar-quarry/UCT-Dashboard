@@ -125,7 +125,10 @@ export function explainAnswer(envl, { name = 'that screen', symbol = null, unche
   } else if (d.verdict === 'left_out') {
     lines.push(`${sym} is left out of every screen: ${d.left_out === 'deal' ? 'it has a pending acquisition' : 'its price history stopped updating'}. So it is not in the results of ${name}.`)
   } else if (d.verdict === 'in') {
-    lines.push(`${sym} is in the results of ${name}: it passes all ${plural(d.passed ?? total, 'condition')}.`)
+    // AUDIT K1: the server's 'in' is the Screener's own filters only. The run ALSO applies the latest-session measures
+    // (`unchecked`), which nothing checked, so with any of them membership is unknown, and never stated.
+    if (unchecked.length) lines.push(`${sym} passes every condition of ${name} that UCT could check (${plural(d.passed ?? total, 'condition')}), but ${plural(unchecked.length, 'latest-session condition')} ${unchecked.length === 1 ? 'was' : 'were'} not checked, so it isn't known whether the screen's results include ${sym}.`)
+    else lines.push(`${sym} is in the results of ${name}: it passes all ${plural(d.passed ?? total, 'condition')}.`)
     if (finite(d.top_n)) lines.push(`Note: the screen also keeps only its top ${d.top_n} by rank; where ${sym} places in that rank was not checked.`)
   } else {
     lines.push(`${sym} is not in the results of ${name}: it misses ${d.failed} of ${plural(total, 'condition')}.`)
@@ -166,6 +169,10 @@ function findSaved(lib, screen) {
   return { s: null, why: `I couldn't find a saved screen called “${key}”${names.length ? ` (your screens: ${names.slice(0, 12).join(', ')})` : ''}.` }
 }
 
+// a screen's latest-session measures (`post`), by their labels: the real run applies them after the Screener's own
+// filters, and screen.explain never sees them
+const uncheckedOf = (spec) => (Array.isArray(spec?.post) ? spec.post : []).map(f => f?.label || f?.key).filter(Boolean)
+
 /** The screen to check: {params (without the symbol), name, unchecked} or {say}. */
 async function screenFor(screen) {
   const last = screen == null || ['', 'last', 'lastscreen', 'last screen'].includes(norm(screen))
@@ -174,19 +181,20 @@ async function screenFor(screen) {
     if (!l || !l.spec) return { say: NO_LAST }
     const hidden = hiddenRefusal(l.spec)
     if (hidden) return { say: `I didn't check it: ${hidden}.` }
-    const unchecked = (l.spec.post || []).map(f => f.label || f.key).filter(Boolean)
-    return { params: { spec: criteria(l.spec) }, name: l.name ? `“${l.name}”` : 'your last screen', unchecked }
+    return { params: { spec: criteria(l.spec) }, name: l.name ? `“${l.name}”` : 'your last screen', unchecked: uncheckedOf(l.spec) }
   }
   let lib
   try { lib = await loadSaved() } catch { return { say: "I couldn't read your saved screens just now, so nothing was checked." } }
   const { s, why } = findSaved(lib, screen)
   if (!s) return { say: why }
-  const spec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
+  // AUDIT K1: a saved screen's `post` is carried (the saved spec is a free-form dict, so nothing proves it never holds one):
+  // checked whole for F-16, named as not checked, never sent (criteria() has no post; the server never evaluates it)
+  const spec = { filters: s.spec?.filters || [], post: Array.isArray(s.spec?.post) ? s.spec.post : [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
   const hidden = hiddenRefusal(spec)
   if (hidden) return { say: `I didn't check your screen “${s.name}”: ${hidden}.` }
   // the member's OWN screen by id (the server reads it among THEIR screens only); a starter by its spec
   const own = s.kind === 'yours' && /^\d+$/.test(String(s.id))
-  return { params: own ? { saved_id: Number(s.id) } : { spec: criteria(spec) }, name: `“${s.name}”`, unchecked: [] }
+  return { params: own ? { saved_id: Number(s.id) } : { spec: criteria(spec) }, name: `“${s.name}”`, unchecked: uncheckedOf(spec) }
 }
 
 /** screener.explain: ONE isolated read, rendered for the member. */
