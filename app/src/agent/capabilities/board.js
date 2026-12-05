@@ -1061,7 +1061,10 @@ export function registerBoardCapabilities() {
       const nNew = g.add.filter(a => !a.type || a.type === 'chart').length
       const parts = [g.reuse.length && nNew ? `${g.reuse.length} reused, ${nNew} new` : nNew ? `${nNew} new` : null,
         g.unlink.length ? `${g.unlink.length} unlinked so ${g.unlink.length === 1 ? 'it' : 'each'} can show its own ticker` : null].filter(Boolean)
-      return `Set up ${gridPhrase(g)}${shape}${line}${parts.length ? ` (${parts.join('; ')})` : ''}${rail}${gone}`
+      // 12-04 (a destructive replace says what STAYS, not only what goes): the charts already showing a named ticker are kept
+      const keptAsIs = g.keptAsIs || []
+      const keeps = g.remove?.length && keptAsIs.length ? `. Keeps: the ${andList(keptAsIs)} chart${keptAsIs.length === 1 ? '' : 's'}, as ${keptAsIs.length === 1 ? 'it is' : 'they are'}` : ''
+      return `Set up ${gridPhrase(g)}${shape}${line}${parts.length ? ` (${parts.join('; ')})` : ''}${rail}${gone}${keeps}`
     },
     noop: () => 'Those charts already show those tickers',
   })

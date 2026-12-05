@@ -222,7 +222,7 @@ export const isAdditive = (words, known = []) => (ADDITIVE.test(takenOut(words, 
 // …), every one of those charts addressed by its position ("NVDA on the left and AMD on the right"), or the WHOLE grid stated
 // with no add — a shape or a count of charts and its tickers ("make a 2x2 of SPY QQQ IWM DIA", GRID-REUSE). Anything else
 // ("put these up there", "add aapl and msft") is refused, whatever reader or model planned it.
-const CHART_COUNT = /\b(?:two|three|four|five|six|seven|eight|nine|[2-9])\s+(?:new\s+)?(?:(?:daily|weekly|monthly|hourly|intraday|equal(?:ly[- ]sized)?|equal-sized|same-sized)\s+)?charts?\b/i
+const CHART_COUNT = /\b(?:two|three|four|five|six|seven|eight|nine|[2-9])(?:\s+|\s*-\s*)(?:new\s+)?(?:(?:daily|weekly|monthly|hourly|intraday|equal(?:ly[- ]sized)?|equal-sized|same-sized)\s+)?charts?\b/i
 export function multiResymbolAllowed(words, resym, known, host) {
   const w = String(words || '')
   if (REPLACE.test(w)) return true
@@ -244,8 +244,13 @@ export function requestedPanels(words) {
   const t = String(words || '').replace(/(\d)\s*-\s*by\s*-\s*(\d)/gi, '$1x$2')
   const m = SHAPE.exec(t)
   if (m) return Number(m[1]) * Number(m[2])
-  return QUAD.test(t) ? 4 : null
+  if (QUAD.test(t)) return 4
+  // 12-04: a grid stated by its COUNT ("a 4 chart grid", "a 4-chart grid", "a three-chart layout"), hyphen or space alike
+  const c = GRID_OF_N.exec(t)
+  return c ? (N_WORD[c[1].toLowerCase()] || Number(c[1])) : null
 }
+const N_WORD = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 }
+const GRID_OF_N = /\b(two|three|four|five|six|seven|eight|nine|[2-9])(?:\s+|\s*-\s*)charts?\s+(?:grid|layout)\b/i
 
 const nameOf = (e) => (e.symbol ? `the ${e.symbol} chart` : 'a chart')
 const listOf = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -1069,6 +1074,12 @@ export function chartRailRefusal(plan, { words = '', host = null, mode = 'apply'
   const have = want ? panelsAfter(plan, host) : null
   if (want && have != null && have < want) {
     return `I didn’t change anything: you asked for a ${want}-chart grid, but this would leave ${have} chart${have === 1 ? '' : 's'}. Tell me the ticker for each chart and I’ll set up all ${want}.`
+  }
+  // 12-04: …nor with a different number of tickers than the grid stated ("SPY and QQQ as a 3 chart grid" on three charts would
+  // re-symbol two and keep one): a grid of the board's charts (not new ones beside them) must have a ticker for each chart
+  const g = want ? (plan.plans || []).find(p => p.kind === 'board')?.after?.grid : null
+  if (g && !g.newCharts && Array.isArray(g.symbols) && g.symbols.length && g.symbols.length !== want && have !== g.symbols.length) {
+    return `I didn’t change anything: you asked for a ${want}-chart grid, but named ${g.symbols.length} ticker${g.symbols.length === 1 ? '' : 's'}. Tell me the ticker for each chart and I’ll set up all ${want}.`
   }
   // FINAL BOARD (KEEP ≠ RE-CREATE, D18 item 3): the planned final chart set must be the charts kept (the SAME panels) ∪ the new
   // tickers — a symbol a chart already shows (on the timeframe asked, or none asked) is never created again, and none is created

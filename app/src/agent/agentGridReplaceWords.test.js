@@ -1,0 +1,177 @@
+// "replace my charts with X" / "open X as an N chart grid" — the member's WORDS decide what happens to the board's charts, in
+// precedence order, for every plan the model may make (an add, or a grid re-symbol) and every board (1, 2 or 3 charts):
+//   1. REPLACE words ("replace / swap / change my charts …") → the board's charts are replaced, never added beside. Fewer
+//      tickers than charts → the EXISTING approval-gated Replace (chartGrid.set replace: 'charts'): a card that names what
+//      goes, then exactly the named charts, and Undo exact. Never a removal without the card.
+//   2. A grid COUNT or SHAPE equal to the tickers ("as a 2 chart grid", "2-chart", "2x2" of 4) → that grid: the board's charts
+//      reused; more charts on the board than tickers → ASKED (replace, or add beside), never added beside silently.
+//   3. A count or shape that does NOT match the tickers ("SPY and QQQ as a 4 chart grid") → refused, never 2 charts applied.
+//   4. Otherwise as before (#3865 G4): an add stays an add ("open SPY and QQQ" with no count adds beside).
+// Made-up boards (NVDA / AMD / TSLA charts), no network: the ticker search answers every ticker as known.
+import { describe, it, expect } from 'vitest'
+import { registerBuiltins } from './builtins'
+import { planOps, collectTargets, prepareOps, summarize } from './executor'
+import { commitPlan, undoEntry } from './runtime'
+import { screenChartGrid, gridChoiceFor, multiChartPlan } from './multiChart'
+import { chartRailRefusal } from './chartRail'
+import { makeBoard } from './__fixtures__/board'
+
+registerBuiltins()
+const CTX = { surface: 'charts' }
+globalThis.fetch = async (url) => {
+  const q = /ticker-search\?q=([^&]+)/.exec(String(url))
+  return new Response(JSON.stringify(q ? { results: [{ ticker: decodeURIComponent(q[1]).toUpperCase() }] } : {}), { status: 200, headers: { 'content-type': 'application/json' } })
+}
+const C = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: {} })
+const BOARDS = {
+  one: () => makeBoard([C('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }),
+  two: () => makeBoard([C('c1', 0, 0, 12, 20), C('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }),
+  three: () => makeBoard([C('c1', 0, 0, 8, 20), C('c2', 8, 0, 8, 20), C('c3', 16, 0, 8, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD', 'N:c3': 'TSLA' }),
+}
+const START = { one: 'NVDA', two: 'NVDA AMD', three: 'NVDA AMD TSLA' }
+const SYMS = ['SPY', 'QQQ']
+const PLANS = {
+  add: () => [{ action: 'widget.addCharts', target: 'workspace', args: { symbols: SYMS, timeframe: null, chart_type: null, exact: null } }],
+  grid: () => [{ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }],
+}
+const chartsOf = (b) => b.state.widgets.filter(w => w.type === 'chart').map(w => b.host.charts.read(w.id).symbol).join(' ')
+
+/** The whole path a model plan takes: screen → the replace-or-add question → plan → (card) → chart rail → commit. */
+async function run(board, text, plan) {
+  const b = BOARDS[board]()
+  const r = screenChartGrid(PLANS[plan](), text, b.host)
+  const ask = gridChoiceFor(r.ops, text, b.host)
+  if (ask) return { outcome: 'ask', choices: ask.choices.map(c => c.ref), charts: chartsOf(b), b, ask }
+  const env = await prepareOps(r.ops)
+  const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), r.ops, env, CTX)
+  if (!p.ok) return { outcome: 'not-planned', charts: chartsOf(b), b }
+  const card = p.plans.some(x => x.confirm)
+  const refusal = chartRailRefusal(p, { words: text, host: b.host, mode: card ? 'propose' : 'apply' })
+  if (refusal) return { outcome: 'refused', refusal, charts: chartsOf(b), b }
+  if (card) {
+    const before = chartsOf(b)
+    const approved = chartRailRefusal(p, { words: text, host: b.host, mode: 'approved' })
+    const c = approved ? { ok: false } : await commitPlan(b.host, p, { env })
+    return { outcome: 'card', before, charts: chartsOf(b), committed: c.ok, ops: r.ops, b, commit: c, plan: p }
+  }
+  const c = await commitPlan(b.host, p, { env })
+  return { outcome: c.ok ? 'applied' : 'not-applied', charts: chartsOf(b), b }
+}
+
+const REPLACE_WORDS = ['replace my charts with SPY and QQQ', 'replace these charts with SPY and QQQ', 'swap my charts for SPY and QQQ', 'change my charts to SPY and QQQ']
+const GRID_OF_TWO = ['open SPY and QQQ as a 2 chart grid', 'open SPY and QQQ as a 2-chart grid', 'open SPY and QQQ in a 2 chart grid', 'show SPY and QQQ as a two-chart grid']
+const MISMATCH = ['show SPY and QQQ as a 4 chart grid', 'open SPY and QQQ as a 4-chart grid', 'put SPY and QQQ in a 2x2', 'show SPY and QQQ as a three chart grid']
+const MATRIX = (texts) => texts.flatMap(t => ['one', 'two', 'three'].flatMap(b => ['add', 'grid'].map(p => [b, t, p])))
+
+describe('1. REPLACE words: the board\'s charts are replaced — never added beside', () => {
+  it.each(MATRIX(REPLACE_WORDS))('[%s board] "%s" (%s plan)', async (board, text, plan) => {
+    const r = await run(board, text, plan)
+    if (board === 'three') {
+      // fewer tickers than charts: the EXISTING approval-gated Replace — a card first, then exactly the named charts
+      expect(r.outcome).toBe('card')
+      expect(r.before).toBe(START.three)
+      expect(r.ops).toEqual([expect.objectContaining({ action: 'chartGrid.set', args: expect.objectContaining({ symbols: SYMS, replace: 'charts', new_charts: null }) })])
+      expect(r.committed).toBe(true)
+      expect(r.charts).toBe('SPY QQQ')
+    } else {
+      expect(r.outcome).toBe('applied')
+      expect(r.charts).toBe('SPY QQQ')
+    }
+  })
+  it('the Replace card names what goes and that Undo brings it back; Undo restores the board exactly', async () => {
+    const r = await run('three', 'replace my charts with SPY and QQQ', 'add')
+    expect(r.outcome).toBe('card')
+    const said = r.commit.lines.join(' ')
+    expect(said).toMatch(/replacing your charts: removed the TSLA chart/)
+    expect(said).toMatch(/Undo puts it back/)
+    const snap = (b) => JSON.stringify(b.state.widgets.map(w => ({ id: w.id, x: w.x, y: w.y, w: w.w, h: w.h, sym: w.type === 'chart' ? b.host.charts.read(w.id).symbol : null })))
+    const fresh = BOARDS.three()
+    expect(r.commit.undo).toBeTruthy()
+    expect((await undoEntry(r.b.host, r.commit.undo)).ok).toBe(true)
+    expect(snap(r.b)).toBe(snap(fresh))
+  })
+})
+
+describe('1b. the Replace card is the EXISTING one: what goes, what is kept, Undo', () => {
+  const card = async (text) => {
+    const b = BOARDS.three()
+    const r = screenChartGrid(PLANS.add().map(o => ({ ...o, args: { ...o.args, symbols: text.match(/\b[A-Z]{2,5}\b/g) } })), text, b.host)
+    const p = planOps(collectTargets(b.host, ['board', 'workspace', 'chart']), r.ops, await prepareOps(r.ops), CTX)
+    return { p, lines: summarize(p.plans) }
+  }
+  it('shown BEFORE anything changes (a card: confirm), naming the chart that goes', async () => {
+    const { p, lines } = await card('replace my charts with SPY and QQQ')
+    expect(p.plans.some(x => x.confirm)).toBe(true)
+    expect(lines).toEqual(['Set up two charts for SPY and QQQ side by side — replacing your charts: removed the TSLA chart (Daily) (Undo puts it back)'])
+  })
+  it('a ticker a chart already shows is KEPT, and the card says so', async () => {
+    const { lines } = await card('replace my charts with NVDA and SPY')
+    expect(lines.join(' ')).toMatch(/replacing your charts: removed the .*\(Undo puts it back\)\. Keeps: the NVDA chart, as it is$/)
+  })
+})
+
+describe('2. a grid COUNT or SHAPE equal to the tickers is THAT grid: reused, or asked — never added beside silently', () => {
+  it.each(MATRIX(GRID_OF_TWO))('[%s board] "%s" (%s plan)', async (board, text, plan) => {
+    const r = await run(board, text, plan)
+    if (board === 'three') {
+      expect(r.outcome).toBe('ask')
+      expect(r.choices.sort()).toEqual(['grid:add', 'grid:replace'])
+      expect(r.charts).toBe(START.three)                               // nothing changed before the member picks
+    } else {
+      expect(r.outcome).toBe('applied')
+      expect(r.charts).toBe('SPY QQQ')
+    }
+  })
+})
+
+describe('3. a count or shape that does NOT match the tickers is refused — never 2 charts applied, never added beside', () => {
+  it.each(MATRIX(MISMATCH))('[%s board] "%s" (%s plan)', async (board, text, plan) => {
+    const r = await run(board, text, plan)
+    expect(['refused', 'ask']).toContain(r.outcome)
+    expect(r.charts).toBe(START[board])
+    if (r.outcome === 'refused') expect(r.refusal).toMatch(/-chart grid/)
+  })
+})
+
+describe('the instant reader (multiChartPlan, no model) reads the same words the same way', () => {
+  const instant = (board, text) => multiChartPlan(text, { host: BOARDS[board]().host })
+  it.each(['replace my charts with SPY and QQQ', 'swap my charts for SPY and QQQ', 'change my charts to SPY and QQQ'])('"%s" on three charts: left to the model (pinned above), never new charts here', (text) => {
+    const p = instant('three', text)
+    expect(p == null || !/"new_charts":true|widget\.addCharts/.test(JSON.stringify(p))).toBe(true)
+  })
+  it.each(['open SPY and QQQ as a 2 chart grid', 'open SPY and QQQ in a 2 chart grid'])('"%s": on three charts ASKED; on one or two, that grid (reused)', (text) => {
+    expect(instant('three', text)?.kind).toBe('ask')
+    for (const b of ['one', 'two']) {
+      const p = instant(b, text)
+      expect(p?.kind).toBe('ops')
+      expect(p.ops).toEqual([expect.objectContaining({ action: 'chartGrid.set', args: expect.objectContaining({ symbols: SYMS, new_charts: null, replace: null }) })])
+    }
+  })
+  it('"open two new charts for SPY and QQQ" (new said) still adds beside', () => {
+    const p = instant('three', 'open two new charts for SPY and QQQ')
+    expect(p?.kind).toBe('ops')
+    expect(JSON.stringify(p.ops)).not.toMatch(/"replace":"charts"/)
+    expect(p.ops[0].action === 'widget.addCharts' || p.ops[0].args.new_charts === true).toBe(true)
+  })
+})
+
+describe('controls: what the words do not change', () => {
+  it.each([
+    // no count, no shape, no replace word: an add stays an add (#3865 G4); "new" with a count adds beside
+    ['one', 'open SPY and QQQ', 'add', 'applied', 'NVDA SPY QQQ'],
+    ['three', 'open SPY and QQQ', 'add', 'applied', 'NVDA AMD TSLA SPY QQQ'],
+    ['one', 'add SPY and QQQ', 'add', 'applied', 'NVDA SPY QQQ'],
+    ['two', 'include SPY and QQQ too', 'add', 'applied', 'NVDA AMD SPY QQQ'],
+    ['one', 'open two new charts for SPY and QQQ', 'add', 'applied', 'NVDA SPY QQQ'],
+    ['two', 'open two new charts for SPY and QQQ', 'add', 'applied', 'NVDA AMD SPY QQQ'],
+    // ADD NEVER REPLACES (hotfix 11-13): an add verb with a grid plan is refused, as on master
+    ['one', 'add SPY and QQQ', 'grid', 'refused', 'NVDA'],
+    // the GRID-REUSE ruling as before: "on two charts" names the grid
+    ['one', 'SPY and QQQ on two charts', 'add', 'applied', 'SPY QQQ'],
+    ['two', 'SPY and QQQ on two charts', 'grid', 'applied', 'SPY QQQ'],
+  ])('[%s board] "%s" (%s plan) → %s, %s', async (board, text, plan, outcome, charts) => {
+    const r = await run(board, text, plan)
+    expect(r.outcome).toBe(outcome)
+    expect(r.charts).toBe(charts)
+  })
+})

@@ -98,6 +98,8 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, layout
   // live train 4: a kept chart that already shows one of the tickers keeps it (no ticker swapped between charts)
   // (D18 item 3 leaves the plain reused grid as it is: "make a 2x2 of …" already shows every requested ticker exactly once —
   // goldens GW-10 / GW-16 pin its cell order)
+  // (12-04: the tickers a chart already shows that it KEEPS showing — the Replace card's "Keeps:")
+  let keptAsIs = []
   if (replace === 'charts') {
     const own = chartWs.slice(0, n).map(w => String(charts.get(String(w.id))?.symbol || '').toUpperCase())
     const placed = own.map(s => (syms.includes(s) ? s : null))
@@ -105,6 +107,7 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, layout
     for (let i = 0; i < placed.length; i++) { if (placed[i] && dup.has(placed[i])) placed[i] = null; else if (placed[i]) dup.add(placed[i]) }
     const restSyms = syms.filter(s => !placed.includes(s))
     syms = Array.from({ length: n }, (_, i) => placed[i] || restSyms.shift())
+    keptAsIs = placed.filter(Boolean)
   }
   // ⛔ KEEP ≠ RE-CREATE (live 2026-11-14, #1210 follow-up: "Add AAPL and MSFT …, but keep SPY and NVDA" → "All four in a grid"
   // made SIX panels — SPY, NVDA, SPY, NVDA, AAPL, MSFT): with newCharts, a ticker the REQUEST keeps (`keep`: the words name it as
@@ -213,5 +216,5 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, layout
   // may say "evenly" only when every one of them is the same size (3 charts on a 2-wide grid are 12x10, 12x10, 24x10 — not even)
   const cellsOf = [...reuseWs.map(w => set[String(w.id)] || board.find(b => String(b.id) === String(w.id)) || w), ...addRects]
   const equalCells = cellsOf.length > 0 && new Set(cellsOf.map(r => `${r.w}x${r.h}`)).size === 1
-  return { ok: true, reuse: newCharts ? reuse.filter(r => r.id in set) : reuse, add, set, unlink, tiled, shape, reflowed, noop, equalCells, symbols: syms, shown, timeframe, newCharts: !!newCharts, kept: newCharts ? k : 0, rail: railAdd ? railAdd.type : null, remove, railMoved: railMove }
+  return { ok: true, reuse: newCharts ? reuse.filter(r => r.id in set) : reuse, add, set, unlink, tiled, shape, reflowed, noop, equalCells, symbols: syms, shown, keptAsIs, timeframe, newCharts: !!newCharts, kept: newCharts ? k : 0, rail: railAdd ? railAdd.type : null, remove, railMoved: railMove }
 }
