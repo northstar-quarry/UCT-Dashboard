@@ -103,7 +103,7 @@ describe('device store across tabs', () => {
     const B = tab('B', env)
     await settle()
     expect((await B.ask({ op: 'why', sym: 'AAA', tf: '5' })).res).toBe('seed-only:no-overlay')
-    expect((await B.ask({ op: 'why', sym: 'ZZZ', tf: '5' })).res).toBe('missing')
+    expect((await B.ask({ op: 'why', sym: 'ZZZ', tf: '5' })).res).toBe('no-ext-file')   // (no ext pack of 5 is held: engine.ext.test.js)
     expect((await A.ask({ op: 'why', sym: 'AAA', tf: '60' })).res).toBe('no-file')
     A.core.close(); B.core.close()
   })

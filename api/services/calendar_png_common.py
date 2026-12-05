@@ -80,12 +80,52 @@ def _has_own_background(logo: Image.Image) -> bool:
         return False
 
 
+_PLATE = (245, 246, 248, 255)   # the light plate a transparent mark is laid on
+
+# A logo that would read as an EMPTY WHITE tile is treated as a miss. Found on the
+# W49 Sunday Scan: OLLI's cached "logo" is a provider's grey-on-white "No image"
+# placeholder, drawn as a near-blank white square. The same test catches a white
+# glyph on transparency, which vanishes on the light plate it is laid on (BETA,
+# BRCC, NOK in the cache). Measured over the 3,932 cached logos on 2026-12-05:
+# every such tile scores <= 0.03% of pixels off the dominant colour; the faintest
+# REAL mark (AG, a pale wordmark) scores 1.03%. The bar sits between them.
+# Only a LIGHT near-uniform tile counts: a flat brand-colour or black square is
+# still drawn edge-to-edge exactly as before (`_has_own_background`).
+_BLANK_SAMPLE = 54
+_BLANK_DELTA = 40           # a pixel this far (any channel) from the dominant colour is "ink"
+_BLANK_MAX_INK = 0.005      # under 0.5% ink = nothing a reader could identify
+_BLANK_LIGHT = 215          # dominant colour this light on every channel = a white tile
+
+
+def _is_effectively_blank(logo: Image.Image) -> bool:
+    """True when the mark, as it would be shown, is a near-uniform light square."""
+    try:
+        shown = Image.new("RGBA", logo.size, _PLATE)
+        shown.alpha_composite(logo)
+        rgb = shown.convert("RGB").resize((_BLANK_SAMPLE, _BLANK_SAMPLE), Image.LANCZOS)
+        n = _BLANK_SAMPLE * _BLANK_SAMPLE
+        colors = rgb.getcolors(maxcolors=n)
+        if not colors:
+            return False
+        dominant = max(colors)[1]
+        if min(dominant) < _BLANK_LIGHT:
+            return False
+        ink = sum(c for c, px in colors
+                  if max(abs(px[i] - dominant[i]) for i in range(3)) > _BLANK_DELTA)
+        return ink / n < _BLANK_MAX_INK
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
 def logo_tile(sym: str, size: int, logo_path: str | None) -> Image.Image:
-    """A rounded logo tile; gold-ringed monogram when the logo is a miss."""
+    """A rounded logo tile; gold-ringed monogram when the logo is a miss --
+    or when the cached art is effectively blank (`_is_effectively_blank`)."""
     radius = int(size * 0.24)
     if logo_path and os.path.exists(logo_path):
         try:
             logo = Image.open(logo_path).convert("RGBA")
+            if _is_effectively_blank(logo):
+                raise ValueError("blank logo art")      # -> monogram below
             if _has_own_background(logo):
                 # Cover-fit so the mark's own background fills the tile.
                 scale = size / min(logo.width, logo.height)
@@ -97,7 +137,7 @@ def logo_tile(sym: str, size: int, logo_path: str | None) -> Image.Image:
                 plate = logo.crop((left, top, left + size, top + size))
             else:
                 # Contain on a light plate — a transparent dark glyph needs it.
-                plate = Image.new("RGBA", (size, size), (245, 246, 248, 255))
+                plate = Image.new("RGBA", (size, size), _PLATE)
                 pad = int(size * 0.14)
                 inner = size - pad * 2
                 logo.thumbnail((inner, inner), Image.LANCZOS)

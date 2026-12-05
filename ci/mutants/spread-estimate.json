@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The bid-ask spread stand-in is ONE checked formula handed whole to every lane (2026-12-05, capability matrix Set E speed and stability). Every rule, broken once, must turn its rail red. Also: a decline of a request naming a series that is not served right now says so, and never says UCT has no such series (sealed half, 6 declines). Also the stability rulings (a gap is the opening gap; a US count not served is NYSE + Nasdaq) and the JavaScript contract's change and unit rules.",
+  "mutants": [
+    {
+      "id": "SPE-1",
+      "mutant": "the formula lane is no longer handed the estimate's tree (it derives one again)",
+      "file": "api/services/data_catalogue.py",
+      "from": "            note.update({\"formula\": est[\"formula\"], \"tree\": est[\"tree\"], \"name\": est[\"name\"]})\n",
+      "to": "            note.update({\"name\": est[\"name\"]})\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_spread_estimate.py",
+      "expectRed": "THE_NOTE"
+    },
+    {
+      "id": "SPE-2",
+      "mutant": "the script lanes are no longer handed the estimate's formula text",
+      "file": "api/services/data_catalogue.py",
+      "from": "                                                       if n.get(\"formula\") else \"\"))",
+      "to": "                                                       if False else \"\"))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_spread_estimate.py",
+      "expectRed": "THE_NOTE"
+    },
+    {
+      "id": "SPE-3",
+      "mutant": "every impossible family is handed the spread formula (order flow included)",
+      "file": "api/services/data_catalogue.py",
+      "from": "        if f[\"id\"] == \"quote_spread\":\n            # (2026-12-05)",
+      "to": "        if True:\n            # (2026-12-05)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_spread_estimate.py",
+      "expectRed": "CONTROL_another_family"
+    },
+    {
+      "id": "SPE-4",
+      "mutant": "the estimate's text drifts from its tree (another averaging length)",
+      "file": "api/data/spread_estimate.json",
+      "from": "0)), 21)\",",
+      "to": "0)), 20)\",",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/spreadEstimate.test.js",
+      "expectRed": "THE CASE"
+    },
+    {
+      "id": "UNS-1",
+      "mutant": "a decline is never corrected (only builds are)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if _is_a_decline(out):\n            return _decline_with_unserved_said(out, message)\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "javascript_decline"
+    },
+    {
+      "id": "UNS-2",
+      "mutant": "the false 'UCT has none' sentence is kept",
+      "file": "api/services/definition_conversation.py",
+      "from": "    kept = [x for x in sentences if not false_claim(x)]\n",
+      "to": "    kept = list(sentences)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "javascript_decline"
+    },
+    {
+      "id": "UNS-3",
+      "mutant": "a decline that already says 'not served' is rewritten anyway",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if len(kept) == len(sentences) and _SAYS_NOT_SERVED.search(text):\n        return out\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "already_says_not_served"
+    },
+    {
+      "id": "UNS-4",
+      "mutant": "every 'UCT has no' sentence is dropped, whichever series it names",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return bool(_SAYS_NOT_HELD.search(sentence)) and any(",
+      "to": "        return bool(_SAYS_NOT_HELD.search(sentence)) or any(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "claim_about_another_series"
+    },
+    {
+      "id": "UNS-5",
+      "mutant": "a formula turn's own 'unsupported' answer is not a decline",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return out.get(\"disposition\") == \"unsupported\"\n",
+      "to": "    return False\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "formula_turn_answering_unsupported"
+    },
+    {
+      "id": "UNS-6",
+      "mutant": "the JavaScript lane is no longer told a named series is not served",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    data += dconv.unserved_named_script_facts(message)",
+      "to": "    data += \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "script_lane_is_told"
+    },
+    {
+      "id": "UNS-7",
+      "mutant": "the Pine lane is no longer told a named series is not served",
+      "file": "api/services/script_conversation.py",
+      "from": "    facts += dconv.unserved_named_script_facts(message)",
+      "to": "    facts += \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "script_lane_is_told"
+    },
+    {
+      "id": "UNS-8",
+      "mutant": "the universe rule leaves the unserved rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "never call the stand-in by the name the member used. \" + UNIVERSE_IN_NAME_RULE + \". \"",
+      "to": "never call the stand-in by the name the member used. \" + \". \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "over_an_exchange_is_the_universe"
+    },
+    {
+      "id": "RUL-1",
+      "mutant": "the formula turn is not told the gap ruling",
+      "file": "api/services/definition_conversation.py",
+      "from": "    notes = {**notes, **gap_notes(message)}",
+      "to": "    notes = {**notes}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "formula_turn_is_told_the_gap"
+    },
+    {
+      "id": "RUL-2",
+      "mutant": "the script lanes are not told the gap ruling",
+      "file": "api/services/definition_conversation.py",
+      "from": "    gap = f\" A RULE FOR THIS REQUEST: {GAP_RULE}.\" if gap_notes(message) else \"\"",
+      "to": "    gap = \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "script_lane_is_told_the_gap"
+    },
+    {
+      "id": "RUL-3",
+      "mutant": "the US count ruling leaves the unserved rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "UNIVERSE_IN_NAME_RULE + \". \"\n    + US_COUNT_STAND_IN_RULE)",
+      "to": "UNIVERSE_IN_NAME_RULE + \". \")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "us_count_not_served"
+    },
+    {
+      "id": "RUL-4",
+      "mutant": "the JavaScript contract loses the first-value and unit rule",
+      "file": "api/data/script_lane_contract.md",
+      "from": "A CHANGE IS BETWEEN TWO KNOWN VALUES:",
+      "to": "A CHANGE:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_gap_and_us_count_rulings.py",
+      "expectRed": "first_value_is_never_a_change"
+    }
+  ]
+}

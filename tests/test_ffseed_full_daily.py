@@ -214,3 +214,21 @@ def test_a_malformed_whole_key_is_refused():
     bad = data[:-16 - tr_len] + body + len(body).to_bytes(8, "little") + data[-8:]
     with pytest.raises(fmt.SeedError, match="whole/partial"):
         fmt.read_trailer(bad)
+
+
+def test_a_proven_quiet_symbols_daily_is_packed_when_it_ends_on_its_last_traded_day(stored):
+    # (2026-12-05) 368 of the D ext pack's symbols were left out as stale on build 20261205T0442Z: no bar of the
+    # as-of session. One the post-close pass proved quiet that day is whole; a daily that is merely behind is not.
+    days = _trading_days(date(2024, 1, 2), 400)
+    asof, last_traded = days[-1], days[-2]
+    for sym in ("ZZQUIET", "ZZBEHIND", "ZZNOPROOF"):
+        stored[(sym, "D")] = _series(days[:-1], days[5])[:]
+    stored[("ZZBEHIND", "D")] = _series(days[:-3], days[5])        # ends two sessions before its last traded day
+    quiet = {"ZZQUIET": last_traded, "ZZBEHIND": last_traded}.get
+    data, st = ffseed.build_tf("D", ["ZZQUIET", "ZZBEHIND", "ZZNOPROOF"], asof, "B1", quiet=quiet)
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["ZZQUIET"]
+    assert (st["symbols"], st["quiet"], st["stale"]) == (1, 1, 2)
+    assert fmt.read_served(data, "ZZQUIET")[-1]["t"][:10] == last_traded.isoformat()
+    # no proof at hand (the default, with no ledger): stale, as it always was
+    _data, st = ffseed.build_tf("D", ["ZZQUIET"], asof, "B1")
+    assert (st["symbols"], st["quiet"], st["stale"]) == (0, 0, 1)

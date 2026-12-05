@@ -189,11 +189,15 @@ def test_e1_spy_drop_days_with_breadth_and_forward_returns(world, monkeypatch):
     want_dates = [d for i, d in enumerate(cal) if i and (close[d] / close[cal[i - 1]] - 1) * 100 <= -5 + 1e-9]
     assert want_dates == DROPS                                   # the fixture plants exactly these
     assert [r["date"] for r in t["n1"].rows] == want_dates
-    # breadth on those dates (every planted day is a stored breadth session)
+    # breadth AS PUBLISHED BY each drop day's close (KNOWABILITY K1 / K3, 2026-12-05): UCT breadth comes out after the
+    # close, so the value read at a price event is the session before's (every planted day's previous session is stored)
     by = {f: _breadth(f) for f in BREADTH}
+    nyse = list(T.calendar_through(cal[-1]))
     for r in t["n2"].rows:
+        prev = nyse[nyse.index(r["date"]) - 1]
         for f in BREADTH:
-            assert r[f] == pytest.approx(by[f][r["date"]], abs=1e-12) and r[f"{f}.date"] == r["date"]
+            assert r[f] == pytest.approx(by[f][prev], abs=1e-12) and r[f"{f}.date"] == prev
+    assert _node(out, "n2")["counts"]["read_before_close"] == ["UCT breadth"]
     # forward 30 sessions: the last drop is too recent (its exit is after the newest stored close), counted
     fwd = {d: _ret(cal, close, d, sessions=30) for d in want_dates}
     recent = [d for d, v in fwd.items() if v is None]
@@ -368,12 +372,16 @@ def test_e3_most_similar_sessions_and_what_followed(world, monkeypatch):
     for r, (_d, dist) in zip(rows, want):
         assert r["distance"] == pytest.approx(dist, abs=6e-4)          # the table rounds to 3 places
     assert _node(out, "n1")["counts"]["ref"] == "2026-11-24"           # breadth's own today (one session behind)
-    # the forward columns: SPY 20 sessions and one month after each analog; past the last close = too recent
+    # the forward columns: SPY 20 sessions and one month after each analog; past the last close = too recent.
+    # KNOWABILITY (2026-12-05): the analogs come from breadth (published after the close), so SPY's windows start at
+    # the NEXT session's close
     cal, close = _closes()
-    assert t["n1"].keys() == ["date", "distance", "entry", "close.20s", "close.1m"]
+    assert t["n1"].keys() == ["date", "distance", *BREADTH, "entry", "close.20s", "close.1m"]   # profile: the default
     for r in rows:
+        entry = cal[cal.index(r["date"]) + 1]
+        assert r["entry"] == entry
         for key, h in (("close.20s", {"sessions": 20}), ("close.1m", {"months": 1})):
-            v = _ret(cal, close, r["date"], **h)
+            v = _ret(cal, close, entry, **h)
             assert (r[key] is None) if v is None else r[key] == pytest.approx(v, abs=1e-9), (r["date"], key)
     assert text[0] == f"The 5 sessions most like 2026-11-24, over 4 measures: {', '.join(d for d, _x in want)}."
     assert text[-1] == "A record of what followed similar sessions, not a forecast."

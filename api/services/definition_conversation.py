@@ -15480,6 +15480,23 @@ def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = Non
     return bool(gates & BENCH_SCRIPT_GATES)
 
 
+#: Something NEW asked for in a pane of its own ("also add the VIX in its own pane", "plot the MACD in a separate pane"),
+#: never the indicator itself moved there ("move it to its own pane", "put this in its own pane").
+_ANOTHER_PANE = re.compile(
+    r"\b(?:add|plot|show|draw|chart|put|include)\b(?!\s+(?:it|this|that|them|the indicator)\b)[^.?!]{0,80}?"
+    r"\b(?:in|on|into)\s+(?:its|their|a|an)\s+own\s+(?:pane|panel|window)\b|"
+    r"\b(?:add|plot|show|draw|chart|put|include)\b(?!\s+(?:it|this|that|them|the indicator)\b)[^.?!]{0,80}?"
+    r"\b(?:in|on|into)\s+a\s+(?:separate|new|second|different)\s+(?:pane|panel|window)\b", re.I)
+
+
+def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
+    """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
+    script marked `replaces_bench`, so the browser carries it as the working script over the formula on the bench."""
+    from api.services import script_conversation as sc
+    return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE),
+            "script": {**written["script"], "replaces_bench": True}}
+
+
 def _bench_lines(view: Any) -> List[str]:
     """The bench indicator's lines, as "label = formula", for the JavaScript turn that writes it again."""
     d = view.get("definition") if isinstance(view, Mapping) else None
@@ -15590,7 +15607,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
     # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
     intent = CARRIED_EDIT
-    if not _view_is_empty(view):
+    # ⭐⭐ (2026-12-04, capability matrix Set H HD033 / HD040) ...UNLESS THE SCRIPT IS THE BENCH WRITTEN AGAIN with an edit a
+    # formula cannot hold (`BENCH_REWRITTEN_LINE`, carried with `replaces_bench`): from then on it is the indicator the
+    # member is changing. "make the average 55" was answered "set it to 55 in that indicator's settings"
+    replaces_bench = isinstance(carried, Mapping) and carried.get("replaces_bench") is True
+    if not _view_is_empty(view) and not replaces_bench:
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
@@ -15647,10 +15668,21 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     from api.services import script_js_conversation as sjs
     js_open = sjs.accepts_js(accepts)
 
-    def js(refused_js=None, keep=None, words=words):
+    def js(refused_js=None, keep=None, words=words, prior=js_prior):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=js_prior, kept=keep)
+                           turns=turns, prior=prior, kept=keep)
+
+    def carried_follow_up() -> Optional[Dict[str, Any]]:
+        """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
+        from memory) and a question about it. None for anything else (an edit)."""
+        if undo_ask(words):
+            trace["carried"]["undo"] = True
+            return undo_answer(revision)
+        if intent == CARRIED_ASK:
+            trace["carried"]["ask"] = True
+            return carried_ask_answer(prior, revision)
+        return None
 
     if on_bench:
         # ⭐⭐ (2026-12-04, Set H HD022) the sandbox refused the JavaScript second indicator: repaired by its own lane
@@ -15669,6 +15701,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return second_indicator_script(ask, refused=refused, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                            calls=calls, revision=revision, trace=trace, cancelled=cancelled,
                                            turns=turns)
+        if js_prior is not None and replaces_bench and js_open:
+            trace["carried"]["replaces_bench"] = True
+            answered = carried_follow_up()
+            if answered is not None:
+                return answered
+            edited = js()
+            if edited.get("ok") and isinstance(edited.get("script"), Mapping):
+                return _bench_rewrite_answer(edited)
+            return edited
         on_bench_result = formula_turn()
         if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
@@ -15680,8 +15721,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["bench_to_js"] = True
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                said = sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE)
-                return {**written, "reply": said}
+                return _bench_rewrite_answer(written)
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)
@@ -15704,13 +15744,19 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (2026-12-02) A FOLLOW-UP ABOUT THE WORKING SCRIPT GOES TO ITS OWN LANE, AS AN EDIT. "undo that" is answered
     # here with no call (the writer would rewrite from memory); anything else edits the script it was about.
     if prior is not None:
-        if undo_ask(words):
-            trace["carried"]["undo"] = True
-            return undo_answer(revision)
-        if intent == CARRIED_ASK:
-            trace["carried"]["ask"] = True
-            return carried_ask_answer(prior, revision)
+        answered = carried_follow_up()
+        if answered is not None:
+            return answered
         if js_prior is not None:
+            if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
+                # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A
+                # SECOND INDICATOR: "also add the VIX in its own pane" on a JavaScript indicator was answered "an
+                # indicator draws everything in one pane" with two ways forward and neither taken. One indicator draws
+                # in one pane, so the door writes the new one as an indicator of its own, as the formula lane does.
+                trace["carried"]["another_pane"] = True
+                written = js(prior=None)
+                if written.get("ok") and isinstance(written.get("script"), Mapping):
+                    return {**written, "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)}
             return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
@@ -16220,10 +16266,52 @@ def unserved_named(message: Any) -> List[Dict[str, str]]:
 
 
 #: what the formula turn is told when the words name a read that is not served right now (`unserved_named`)
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 5; dev A1905, A1884, D0057, D0136) "New 52-Week Lows over NASDAQ" was
+#: built as the Nasdaq-100 index with a marker, as a ratio of the count to INDEX:NDX, or coloured by it: "over NASDAQ" in
+#: a catalogue name is the universe the series counts, never an index to draw it against.
+UNIVERSE_IN_NAME_RULE = (
+    "'over US', 'over NYSE' and 'over NASDAQ' in a catalogue name are the universe the series counts (all US-listed, "
+    "NYSE-listed or Nasdaq-listed stocks), part of its name: never a ratio to, an overlay of, a comparison with or a "
+    "colouring by an index the member did not name (the Nasdaq-100, INDEX:NDX, QQQ, the S&P 500, SPY)")
+
+#: ⭐⭐ (2026-12-05, stability slice A2634: one run declined, two built NYSE + Nasdaq) THE RULING: a US-wide COUNT that is
+#: not served is stood in by the sum of the same count over NYSE and over NASDAQ, named as that sum; a percent, a ratio
+#: or an average is never summed.
+US_COUNT_STAND_IN_RULE = (
+    "a COUNT over US that is not served is stood in by the SUM of the same count over NYSE and over NASDAQ when both are "
+    "served: build that sum, name it 'NYSE + Nasdaq <count>' and say it leaves out other exchanges. A percent, a ratio "
+    "or an average over US is never summed: it has no stand-in, say so")
+
 UNSERVED_NAMED_RULE = (
     "the member named, by its catalogue name, a series that is NOT served right now (listed). Say so by that name in "
     "`reply`. Stand in only with a served series that counts the SAME thing, and say what it is instead (its own name "
-    "and universe); never call the stand-in by the name the member used")
+    "and universe); never call the stand-in by the name the member used. " + UNIVERSE_IN_NAME_RULE + ". "
+    + US_COUNT_STAND_IN_RULE)
+
+#: ⭐⭐ (2026-12-05, stability slice F0025: "show the gap low as support" was a gap over the prior close in one run, over
+#: the prior high in another, three runs three builds) THE RULING: a gap is UCT's own opening gap, the open against the
+#: prior session's close (`gap_pct`, the 'gapping up' concept), unless the member defines it otherwise.
+GAP_RULE = (
+    "a 'gap' the member does not define is UCT's opening gap: the session's open against the prior session's close "
+    "(the `gap_pct` series); a gap up opens above the prior close, a gap down below it. Use that and say so in one "
+    "clause; a member who defines it otherwise (over the prior high, a full gap) is followed")
+_GAP_WORD = re.compile(r"\bgap(?:s|ped|ping)?\b", re.I)
+
+
+def gap_notes(message: Any) -> Dict[str, str]:
+    """``{"gap_definition": GAP_RULE}`` when the words say gap, {} otherwise. Never raises."""
+    return {"gap_definition": GAP_RULE} if isinstance(message, str) and _GAP_WORD.search(message) else {}
+
+
+def unserved_named_script_facts(message: Any) -> str:
+    """What a SCRIPT lane (Pine, JavaScript) is told when the words name a catalogue read that is not served right now:
+    the same fact and rule the formula turn is given (`unserved_named`, `UNSERVED_NAMED_RULE`). '' for any other."""
+    gap = f" A RULE FOR THIS REQUEST: {GAP_RULE}." if gap_notes(message) else ""
+    named = unserved_named(message)
+    if not named:
+        return gap
+    return (" UCT DATA FOR THIS REQUEST (a fact): " + "; ".join(f"{n['name']} ({n['ticker']}): {n['why']}" for n in named)
+            + ". Rule: " + UNSERVED_NAMED_RULE + "." + gap)
 
 _SAYS_NOT_SERVED = re.compile(r"\bnot (?:served|published|available|offered)\b|\bisn['\u2019]t (?:served|published|"
                               r"available)\b", re.I)
@@ -16236,6 +16324,8 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
     never a cut. Anything else is unchanged. Returns a NEW result."""
     out = dict(result)
     try:
+        if _is_a_decline(out):
+            return _decline_with_unserved_said(out, message)
         if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
             return out
         if out.get("turn") == "patch" and out.get("disposition") != "change":
@@ -16258,6 +16348,61 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
     except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
         logger.exception("[converse] the unserved-named line failed")
         return dict(result)
+    return out
+
+
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 6 declines; dev A1808, A1971, A2092, A2634, A2767, ID052) a sentence of
+#: a model's decline that says UCT HAS NO such series: false when the series named is in the catalogue, not served now.
+_SAYS_NOT_HELD = re.compile(r"\b(?:does\s+not|doesn['’]t)\s+(?:hold|have|carry|keep)\b|\bhas\s+no\b|\bholds\s+no\b|"
+                            r"\bno\s+(?:such\s+)?series\s+(?:called|named|by|for|that)\b|\bthere\s+is\s+no\b", re.I)
+#: words of a catalogue name that say nothing of WHICH series it is
+_CATALOGUE_NAME_STOP = frozenset({"over", "the", "of", "a", "an", "and", "in", "on", "to", "us", "day", "bar"})
+
+
+def _catalogue_name_words(name: Any) -> set:
+    return {w for w in re.findall(r"[a-z0-9%]+", str(name).lower().replace("-", " ")) if w not in _CATALOGUE_NAME_STOP}
+
+
+def _is_a_decline(out: Mapping[str, Any]) -> bool:
+    """A model's own decline: a script lane's declined gate, or a formula turn answering `unsupported`."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    if out.get("ok") is not True:
+        return out.get("gate") in (sjs.DECLINED_GATE, sc.DECLINED_GATE)
+    return out.get("disposition") == "unsupported"
+
+
+def _decline_with_unserved_said(out: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-05) A DECLINE OF A REQUEST NAMING A SERIES THAT IS NOT SERVED RIGHT NOW SAYS SO, AND NEVER SAYS UCT HAS
+    NO SUCH SERIES. Told the series is listed and not served (`UNSERVED_NAMED_RULE`), the lanes still wrote "UCT does not
+    hold a series called Universe Count" and "UCT has no advancing-issues count for the whole US market": false, it is in
+    the catalogue. Each sentence that says UCT has none AND names the series (two of its words) is dropped, and the
+    door's sentence opens the text unless the text already says the series is not served and claims nothing false. The
+    rest (what IS served, an offer) stands. Returns a NEW result."""
+    out = dict(out)
+    named = unserved_named(message)
+    if not named:
+        return out
+    key = "reason" if out.get("ok") is not True else "reply"
+    text = str(out.get(key) or "").strip()
+    sentences = re.split(r"(?<=[.!?])\s+", text) if text else []
+
+    def false_claim(sentence: str) -> bool:
+        words = set(re.findall(r"[a-z0-9%]+", sentence.lower().replace("-", " ")))
+        return bool(_SAYS_NOT_HELD.search(sentence)) and any(
+            len(_catalogue_name_words(n["name"]) & words) >= min(2, len(_catalogue_name_words(n["name"]))) for n in named)
+
+    kept = [x for x in sentences if not false_claim(x)]
+    if len(kept) == len(sentences) and _SAYS_NOT_SERVED.search(text):
+        return out
+    names = " and ".join(n["name"] for n in named)
+    many = len(named) > 1
+    head = (f"{names} {'are' if many else 'is'} in UCT's data catalogue but not served right now, so nothing here can "
+            f"read {'them' if many else 'it'}.")
+    said = f"{head} {' '.join(kept)}".strip()
+    out[key] = said
+    if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+        out["envelope"] = {**out["envelope"], "reply": said}
     return out
 
 
@@ -16513,6 +16658,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     served_where = _catalogue.served_where_notes(message)          # ⭐⭐ (2026-12-03, F046) data served on some charts only
     if served_where:
         notes = {**notes, "served_only_where": served_where}
+    notes = {**notes, **gap_notes(message)}                         # ⭐⭐ (2026-12-05) a gap is UCT's opening gap
     named_unserved = unserved_named(message)                       # ⭐⭐ (2026-12-04, matrix slice 1) not served now
     if named_unserved:
         notes = {**notes, "not_served_named": {"series": [f"{n['name']} ({n['ticker']}): {n['why']}"

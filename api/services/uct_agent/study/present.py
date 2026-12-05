@@ -123,7 +123,8 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
             searched = {"from": w["from"], "to": w["to"]}
             break
     noun = {"events": ("events", "event"), "periods": ("periods ending", "period"),
-            "rows": ("rows dated", "row")}.get((used or {}).get("kind"), ("events", "event"))
+            "rows": ("rows dated", "row"), "analogs": ("similar sessions", "similar session")}.get(
+        (used or {}).get("kind"), ("events", "event"))
     if used:
         n = used["n"]
         body = (f"{noun[0]} from {D.fmt_date(used['first'])} to {D.fmt_date(used['last'])}, "
@@ -149,6 +150,14 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
 #: plan reads two or more datasets. Rules only, never a value.
 ALIGN_SESSION = ("Daily series are matched session by session on the NYSE trading calendar; a session where any of "
                  "them has no stored value is unknown, never filled, and is never an event.")
+#: KNOWABILITY (2026-12-05): appended to ALIGN_SESSION (never a line of its own, so the card bound holds) when an
+#: outcome step entered at the next close because its events come from data published after the close
+ALIGN_AFTER_CLOSE = (" {src} is published after the close, so an outcome measured after one of its events starts at "
+                     "the next session's close, never the event session's own.")
+#: KNOWABILITY (K1 / K3, 2026-12-05): appended to ALIGN_SESSION like ALIGN_AFTER_CLOSE when a values_at / backward step
+#: read a source published after the close at events known at the close (series_ops.read_before_close)
+ALIGN_READ_BY_CLOSE = (" A {src} value read at an event is the one published by that event's close, the session before "
+                       "it, never the event session's own.")
 ALIGN_AS_OF = ("{src} values count from the first session on or after their release, never before, and become unknown "
                "once older than their staleness limit.")
 ALIGN_FILING = ("Company results are placed in time by the day their SEC filing became public, never by the period end; "
@@ -157,15 +166,17 @@ ALIGN_FILING = ("Company results are placed in time by the day their SEC filing 
 ALIGN_VALUES_AT = ("A value shown for an event is from that session, or the nearest earlier session with data, never a "
                    "later one.")
 ALIGN_SPLIT = "Each event is grouped by the split condition as it stood on its own session, never by later data."
-#: the card's bound on disclosure facts (window + proxies + alignment rules) and on each one's length; the browser's
-#: present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the most a plan can produce
-#: fits under them (pinned), so no disclosure is ever cut
-STUDY_MAX_FACTS = 16
+#: the card's bound on disclosure facts (window + proxies + alignment rules + an analog study's criteria) and on each
+#: one's length; the browser's present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the
+#: most a plan can produce fits under them (pinned), so no disclosure is ever cut
+STUDY_MAX_FACTS = 20
 STUDY_MAX_FACT_CHARS = 600
 
 
-def alignment_lines(plan: dict) -> list:
-    """The alignment rules a plan's joins follow, in UCT's fixed words; [] when it reads fewer than two datasets."""
+def alignment_lines(plan: dict, nodes: Optional[list] = None) -> list:
+    """The alignment rules a plan's joins follow, in UCT's fixed words; [] when it reads fewer than two datasets.
+    `nodes` (the run's step records): a rule bound to a step (filing dates, values_at, a split) is stated only when
+    that step RAN (AUDIT-2 on #3864: a refused split grouped nothing, so its rule is never claimed)."""
     from api.services.uct_agent.study import catalog
     from api.services.uct_agent.study import plan as P
     steps = (plan or {}).get("nodes") or []
@@ -173,7 +184,9 @@ def alignment_lines(plan: dict) -> list:
     if len(ds) < 2:
         return []
     specs = [s for s in (catalog.resolve(d) for d in ds) if s is not None]
-    ops = {n.get("op") for n in steps}
+    ran = None if nodes is None else {n.get("id") for n in nodes if n.get("status") == "ok"}
+    steps_ran = [n for n in steps if ran is None or n.get("id") in ran]
+    ops = {n.get("op") for n in steps_ran}
     out = []
     if any(s.alignment == "session" and s.grain in ("series", "panel") for s in specs):
         out.append(ALIGN_SESSION)
@@ -184,7 +197,7 @@ def alignment_lines(plan: dict) -> list:
         out.append(ALIGN_FILING)
     if "values_at" in ops:
         out.append(ALIGN_VALUES_AT)
-    if any(n.get("op") == "stats" and "split" in (n.get("args") or {}) for n in steps):
+    if any(n.get("op") == "stats" and "split" in (n.get("args") or {}) for n in steps_ran):
         out.append(ALIGN_SPLIT)
     return out
 
@@ -331,17 +344,32 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     order = [ref[1:] for ref in plan["show"]["tables"]] + [n["id"] for n in nodes]
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
-    align = alignment_lines(plan)
+    align = alignment_lines(plan, nodes)
+    late = list(dict.fromkeys(x for n in nodes if n.get("status") == "ok"
+                              for x in ((n.get("counts") or {}).get("entry_after_close") or ())))
+    if late:
+        add = ALIGN_AFTER_CLOSE.format(src=" and ".join(late))
+        align = [x + add if x == ALIGN_SESSION else x for x in align] if ALIGN_SESSION in align else align + [add.strip()]
+    read = list(dict.fromkeys(x for n in nodes if n.get("status") == "ok"
+                              for x in ((n.get("counts") or {}).get("read_before_close") or ())))
+    if read:
+        add = ALIGN_READ_BY_CLOSE.format(src=" and ".join(read))
+        align = ([x + add if x.startswith(ALIGN_SESSION) else x for x in align]
+                 if any(x.startswith(ALIGN_SESSION) for x in align) else align + [add.strip()])
     th = _thrust(nodes, tables)
     if th is not None:
         align = align + thrust_lines(th, (window or {}).get("asked"))
     cal = _calendar(nodes, tables)
     if cal is not None:
         align = align + calendar_lines(*cal)
+    # an ANALOG study states its similarity criteria (the first analog table shown or computed)
+    analog = next((tables[i] for i in order if i in tables and isinstance(tables[i].meta.get("analogs"), dict)), None)
+    # (never more than MAX_CRITERIA_LINES on the card; what moved goes to the card's Details, criteria_details)
+    criteria, crit_more = D.criteria_parts(analog.meta["analogs"]) if analog is not None else ([], [])
     if src is None:
-        if proxies or align or (win and plan.get("dates")):
-            return {"window": win, "proxies": proxies, "alignment": align, "summary": None, "interpretation": [],
-                    "caveats": []}
+        if proxies or align or criteria or (win and plan.get("dates")):
+            return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
+                    "criteria_details": crit_more, "summary": None, "interpretation": [], "caveats": []}
         return None
     summ = D.outcome_summary(src)
     # COVERAGE (research-dates, #3820): the outcome step's table meta["coverage"] = {too_recent, before_history,
@@ -363,16 +391,23 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     # a sample under 30 is called SMALL for a calendar study (about 20 years of Decembers) and a breadth thrust (rare
     # events); under THRUST_TOO_FEW completed thrusts it is not summarized at all
     small_below = D.MODEST_SAMPLE if (th is not None or cal is not None) else D.SMALL_SAMPLE
-    caveats = D.caveats(summ, win, cov, small_below=small_below)
+    # AUDIT-2 on #3864: a filter / exclude that RAN selected the events by an outcome column (stated once, here)
+    sel = any(n.get("status") == "ok" and (n.get("counts") or {}).get("on_outcome") for n in nodes)
+    caveats = D.caveats(summ, win, cov, small_below=small_below, selected_on_outcome=sel)
     ns = [x["stats"]["n"] for x in summ]
     if th is not None and ns and min(ns) < THRUST_TOO_FEW:
-        return {"window": win, "proxies": proxies, "alignment": align, "summary": None,
+        return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
+                "criteria_details": crit_more, "summary": None,
                 "interpretation": [TH_TOO_FEW.format(n=f"{min(ns):,d}")], "caveats": caveats}
-    return {"window": win, "proxies": proxies, "alignment": align,
-            "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
+    # EVENTS vs ALL SESSIONS (2026-12-05): the baseline the outcome step kept, on its own row after each event row,
+    # and at most one comparison line (both n's, comparative words only, both samples of 30 or more)
+    base = D.baseline_summary(src, summ)
+    lines = D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None) + D.baseline_lines(summ, rows, base)
+    return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "criteria_details": crit_more,
+            "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS],
+                        "rows": D.summary_with_baseline(summ, base)},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
-            "interpretation": [x["text"] for x in D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None)
-                               if D.grounded_line(x["text"], x["figures"], x["names"])],
+            "interpretation": [x["text"] for x in lines if D.grounded_line(x["text"], x["figures"], x["names"])],
             "caveats": caveats}
 
 

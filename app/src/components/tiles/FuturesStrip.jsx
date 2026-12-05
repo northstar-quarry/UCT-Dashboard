@@ -10,7 +10,7 @@ import styles from './FuturesStrip.module.css'
 import TickerPopup from '../TickerPopup'
 import useQuoteOfTheDay from '../../hooks/useQuoteOfTheDay'
 import SaveQuoteButton from '../quote/SaveQuoteButton'
-import CoinGeckoCredit from '../attribution/CoinGeckoCredit'
+import CoinGeckoCredit, { chgTitle, chgWithSpan } from '../attribution/CoinGeckoCredit'
 
 // ─── UCT Quote of the Day ─────────────────────────────────────────────────────
 
@@ -168,7 +168,7 @@ export function Cell({ sym, price, chg, css, source }) {
         <div className={styles.cellContent}>
           <div className={styles.sym}>{sym}</div>
           <div className={styles.price}>{price}</div>
-          <div className={`${styles.chg} ${css === 'neg' ? styles.neg : styles.pos}`}>{chg}</div>
+          <div className={`${styles.chg} ${css === 'neg' ? styles.neg : styles.pos}`} title={chgTitle(source)}>{chgWithSpan(chg, source)}</div>
           <CoinGeckoCredit source={source} />
         </div>
       </div>

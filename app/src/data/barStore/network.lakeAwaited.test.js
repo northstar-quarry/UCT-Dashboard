@@ -122,7 +122,11 @@ describe('a lake load a paint waits on never yields', () => {
 
   it('A5 the handoff\'s lake wait (prefetch _lakeLoad) is the awaited caller', () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), 'src/data/barStore/prefetch.js'), 'utf8')
-    const body = src.slice(src.indexOf('function _lakeLoad('), src.indexOf('function _joinLake('))
-    expect(body).toMatch(/S\(\)\.lakeSeed\?\.\(key, \{ awaited: true \}\)/)
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')   // comments stripped: the code only
+    const body = src.slice(src.indexOf('function _lakeLoad('), src.indexOf('function _seedFrame('))
+    // (2026-12-04) through `_seedFrame`: the frame's pieces, then the whole depth if short, each with the caller's options
+    expect(body).toMatch(/_seedFrame\(key, frame, \{ awaited: true, /)
+    const seed = src.slice(src.indexOf('function _seedFrame('), src.indexOf('function lakeForView('))
+    expect(seed).toMatch(/S\(\)\.lakeSeed\?\.\(key, bars > 0 \? \{ \.\.\.opts, bars \} : opts\)/)
   })
 })

@@ -287,6 +287,8 @@ var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", r
 var __LINE_STYLES = ["solid", "dashed", "dotted"];
 var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
+// the four marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
+var __SHAPES = ["circle", "square", "arrowUp", "arrowDown"];
 var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
   "bottom_left", "bottom_center", "bottom_right"];
 function __oid(id, who) {
@@ -516,6 +518,8 @@ function __run(IN) {
     var m3 = { type: t3, label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) };
     // ⭐⭐ (gap #2) what the stored definition needs to draw it ('jsLane/scriptPlots.js'), present only where it applies
     if (od.barColor === true) m3.barColor = true;
+    // (2026-12-04, capability matrix B0060) a marker's own shape: one of the four the chart draws
+    if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");

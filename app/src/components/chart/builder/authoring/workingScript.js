@@ -46,7 +46,11 @@ export function scriptOfDefinition(def) {
 export function scriptOfEntry(entry) {
   if (!entry || typeof entry !== 'object' || entry.role !== 'uct') return null
   if (entry.kind === 'script' && entry.script) return clean(SCRIPT_LANES.PINE, entry.script.pine, entry.script.name)
-  if (entry.kind === 'script-js' && entry.jsScript) return clean(SCRIPT_LANES.JS, entry.jsScript.source, entry.jsScript.name)
+  if (entry.kind === 'script-js' && entry.jsScript) {
+    const s = clean(SCRIPT_LANES.JS, entry.jsScript.source, entry.jsScript.name)
+    // ⭐⭐ (2026-12-04) the bench written again as this script: it is carried over the formula on the bench
+    return s && entry.jsScript.replacesBench === true ? { ...s, replacesBench: true } : s
+  }
   if (entry.kind === 'opened' && entry.carried) return clean(entry.carried.lane, entry.carried.source, entry.carried.name)
   return null
 }
@@ -73,7 +77,8 @@ export function currentScriptOf(transcript) {
 export function scriptCarrierBlock(script) {
   if (!script || typeof script !== 'object') return null
   if (script.lane !== SCRIPT_LANES.PINE && script.lane !== SCRIPT_LANES.JS) return null
-  return clean(script.lane, script.source, script.name)
+  const block = clean(script.lane, script.source, script.name)
+  return block && script.replacesBench === true ? { ...block, replaces_bench: true } : block
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */

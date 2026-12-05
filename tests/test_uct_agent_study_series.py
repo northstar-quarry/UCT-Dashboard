@@ -474,8 +474,10 @@ def test_values_at_flags_dates_after_the_dataset_s_last_session(world):
                                                "at": "$n1"}, "args": {}}], "show": {"tables": ["$n2"]}}
     _n, res = _run(plan, "t-after")
     c = res["nodes"][1]["counts"]
-    assert c["after_history"] == 1 and c["missing"] == 0 and "after this dataset's latest session (2026-11-24)" in c["after_note"]
-    assert res["tables"]["n2"].rows[0]["pct_above_50sma"] is None
+    # KNOWABILITY (K1 / K3, 2026-12-05): breadth is published after the close, so the value read at an SPY event is the
+    # one published BY its close: 11-24's, which breadth holds (the store's SPY ends 11-25, so nothing is past it)
+    assert c["after_history"] == 0 and c["missing"] == 0 and c["read_before_close"] == ["UCT breadth"]
+    assert res["tables"]["n2"].rows[0]["pct_above_50sma.date"] == "2026-11-24"
 
 
 @pytest.mark.parametrize("op,qualifies", [("lte", True), ("lt", False), ("gte", True), ("gt", False), ("eq", True)])
@@ -525,7 +527,8 @@ def test_values_at_snaps_on_or_before_within_max_gap(world):
                                                "at": "$n1"}, "args": {"max_gap": "2S"}}], "show": {"tables": ["$n2"]}}
     _n, res = _run(plan, "tv")
     rows = res["tables"]["n2"].rows
-    assert rows[0]["date"] == "2008-10-15" and rows[0]["pct_above_50sma.date"] == "2008-10-15"
+    # KNOWABILITY (K1 / K3, 2026-12-05): read at an SPY event, breadth is the value published by its close (the session before)
+    assert rows[0]["date"] == "2008-10-15" and rows[0]["pct_above_50sma.date"] == "2008-10-14"
     last = rows[-1]                                  # 2026-10-21 is inside the breadth history
     assert last["pct_above_50sma"] is not None
 

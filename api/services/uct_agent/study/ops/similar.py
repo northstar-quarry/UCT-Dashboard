@@ -26,7 +26,10 @@ shapes the comparison.
 
 FORWARD COLUMNS (optional `fwd` input + `horizons`): S2b's `forward` over the analog dates, its definitions unchanged
 (exit / entry - 1; a window ending after the last STORED value is INCOMPLETE, "too recent to measure"; a missing value
-MISSING; both excluded and counted, never filled).
+MISSING; both excluded and counted, never filled). KNOWABILITY (2026-12-05, #3933's rule): every dataset this op
+reads is published after the close, so on a fwd series known AT the close (price) the entry is the NEXT session's
+close (series_ops.entry_rule); an explicit event_close is refused there; a fwd series published after the close too
+keeps the session's own close.
 
 SESSIONS, NOT STORED ROWS (AUDIT S7): `min_gap` and `lookback` count NYSE sessions, the engine counts stored rows; the
 two differ only where the store lacks sessions, and then the dates line says "N sessions missing from the store in
@@ -85,9 +88,11 @@ def _num(v) -> bool:
 
 
 def _args(a: dict) -> Optional[str]:
-    allowed = {"ref", "top_n", "min_gap", "lookback", "weights", "preset", *FWD_ARGS}
+    allowed = {"ref", "top_n", "min_gap", "lookback", "weights", "preset", "profile", *FWD_ARGS}
     if not set(a) <= allowed:
-        return "similar takes ref, top_n, min_gap, lookback, weights, preset, horizons, kind and entry"
+        return "similar takes ref, top_n, min_gap, lookback, weights, preset, profile, horizons, kind and entry"
+    if not isinstance(a.get("profile", False), bool):
+        return "profile is true or false"
     ref = a.get("ref", "today")
     if ref != "today" and T.check_token(ref):
         return "ref is today or a date token"
@@ -119,6 +124,8 @@ def _args(a: dict) -> Optional[str]:
             return "the breadth analogues preset is held for today only; for another date, compare breadth series"
         if any(k in a for k in ("min_gap", "lookback", "weights")):
             return "the breadth analogues preset uses its own lookback, gap and weights"
+        if a.get("profile"):
+            return "the breadth analogues preset holds dates only, so it has no readings to show"
         from api.services.uct_agent.study.datasets import analogs
         why = analogs.check_available()
         if why:
@@ -237,7 +244,8 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
     if len(fields) != 1:
         raise OpRefused("one_outcome", "fwd names one series", "refused", "rail")
     fa = {k: a[k] for k in FWD_ARGS if k in a}
-    res = SO._forward({"s": fwd, "at": table}, fa, {})
+    mode, rule = SO.entry_rule(fa, fwd, table)          # KNOWABILITY: a session is "similar" only once its data is out
+    res = SO._forward({"s": fwd, "at": table}, {**fa, "entry": mode}, {})
     src = next((c.get("source") for c in fwd.columns if c["key"] == fields[0]), None)
     by_date = {r["date"]: r for r in res.table.rows}
     extra = [dict(c, **({"source": src} if src else {})) for c in res.table.columns if c["key"] != "date"]
@@ -250,6 +258,11 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
             notes.append(f"{res.counts[k]} (after the similar sessions)" if k == "incomplete_note" else res.counts[k])
     meta = SO._merge_meta(table, fwd)
     meta.update({k: v for k, v in table.meta.items() if k not in meta})
+    if isinstance(res.table.meta.get("coverage"), dict):     # #3819's coverage, from forward's own counting
+        meta["coverage"] = dict(res.table.meta["coverage"])
+    if rule:                                                 # the answer states it (present: the session line)
+        meta["entry_rule"] = rule
+        counts["entry_after_close"] = rule["after_close"]
     return Table(type="table", columns=list(table.columns) + extra, rows=rows, ordered=True,
                  sources=table.sources | fwd.sources, meta=meta)
 
@@ -335,17 +348,49 @@ def _generic(inputs: dict, a: dict, bound: Optional[dict] = None) -> Result:
     if len(rows) < a.get("top_n", DEFAULT_TOP_N):
         counts["fewer_note"] = f"only {len(rows)} similar session(s) are far enough apart in this window"
         notes.append(counts["fewer_note"])
+    # THE SIMILARITY CRITERIA (trader-grade analogs, 2026-12-04): what was compared, how, over which sessions; the
+    # member's answer states them (display.criteria_lines). Labels are the catalog's; a field two inputs share names
+    # its series.
+    labels = []
+    for (k, f), name in zip(pairs, names):
+        c = inputs[k].column(f) or {}
+        lab = c.get("label") or f
+        labels.append(lab if name == f else f"{lab} ({inputs[k].meta.get('key_label') or k})")
+    criteria = {"ref": ref, "preset": False, "returned": len(rows), "sessions": len(window),
+                "window_from": window[0], "window_to": window[-1], "min_gap": gap,
+                "measures": [{"key": n, "label": lab, "weight": w} for n, lab, w in zip(names, labels, weights)]}
+    if a.get("profile", True):
+        # PROFILE (the DEFAULT, owner 2026-12-04: showing why a session matched is the point; `profile: false` turns it
+        # off; the held preset never comes here): each similar session's own readings, and the reference session's
+        from api.services.uct_agent.study import display as D
+        ref_vals = []
+        for j, ((k, f), name) in enumerate(zip(pairs, names)):
+            c = dict(inputs[k].column(f) or {"key": f})
+            cols.append({**c, "key": name, "label": labels[j]})
+            for r in rows:
+                r[name] = aligned[j].get(r["date"])
+            ref_vals.append({"label": labels[j], "value": D.fmt(aligned[j].get(ref), D.fmt_kind(c))})
+        criteria["reference"] = ref_vals
     meta = SO._merge_meta(*tabs)
-    meta.update(selected=ref, ref=ref)
+    meta.update(selected=ref, ref=ref, analogs=criteria, window_used={"from": window[0], "to": window[-1]})
     t = Table(type="table", columns=cols, rows=rows, ordered=True,
               sources=frozenset().union(*(x.sources for x in tabs)), meta=meta)
     return Result(t, counts=counts, notes=notes)
+
+
+def _preset_criteria(table: Table) -> dict:
+    """The held preset's criteria: the Breadth Monitor's own measures and weights (the engine's ANALOGUE_METRICS)."""
+    from api.services.uct_agent.study.datasets import analogs
+    labels = {f.key: f.label for f in analogs._fields()}
+    return {"ref": table.meta.get("ref"), "preset": True, "returned": len(table.rows),
+            "measures": [{"key": k, "label": labels.get(k, k), "weight": w} for k, w in _engine().ANALOGUE_METRICS]}
 
 
 def _similar(inputs: dict, a: dict, ctx: dict) -> Result:
     if a.get("preset"):
         from api.services.uct_agent.study.datasets import analogs
         res = analogs.held_table(a.get("top_n", DEFAULT_TOP_N))
+        res.table.meta["analogs"] = _preset_criteria(res.table)
     else:
         res = _generic(inputs, a, ctx.get("bound"))
     table = _with_forward(res.table, inputs.get(FWD), a, res.counts, res.notes)
@@ -354,7 +399,8 @@ def _similar(inputs: dict, a: dict, ctx: dict) -> Result:
     if len(kept) != len(table.rows):        # the plan's dates: an analog outside them is never reported
         import dataclasses
         res.counts["outside_dates"] = len(table.rows) - len(kept)
-        table = dataclasses.replace(table, rows=kept)
+        table = dataclasses.replace(table, rows=kept, meta={**table.meta, "analogs": {**table.meta["analogs"],
+                                                                                    "returned": len(kept)}})
         res.counts["returned"] = len(kept)
         if kept:
             res.counts["dates"] = ", ".join(r["date"] for r in kept)

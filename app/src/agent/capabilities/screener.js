@@ -154,14 +154,31 @@ async function json(r, what) {
 }
 
 const cache = { meta: null, metaAt: 0, metaP: null, options: null, optionsAt: 0, optionsP: null, saved: null, savedAt: 0, last: null, lastConv: null, restoreP: null, said: null }
-export function _resetScreenerCache() { cache.said = null; cache.meta = null; cache.metaAt = 0; cache.metaP = null; cache.options = null; cache.optionsAt = 0; cache.optionsP = null; cache.saved = null; cache.savedAt = 0; cache.last = null; cache.lastConv = null; cache.restoreP = null }
+export function _resetScreenerCache() { cache.said = null; cache.meta = null; cache.metaAt = 0; cache.metaP = null; cache.options = null; cache.optionsAt = 0; cache.optionsP = null; cache.saved = null; cache.savedAt = 0; cache.last = null; cache.lastConv = null; cache.restoreP = null; cache.lastTurn = null; RUN_ATTEMPT.turn = null }
 
 // ── the LAST SCREEN, per conversation (W1-C C-01) ──
 /** Record the screen just run as the conversation's last screen and persist it server-side (fire-and-forget). */
 function setLast(last) {
   cache.last = last
   cache.lastConv = activeConversationId()
+  cache.lastTurn = currentTurnId()                 // SC-5: the member turn the last screen ran in (never persisted)
   persistLastScreen(last)
+}
+// ── SC-5: did a screen this request tried to run NOT run? (screener.saveAs must then never save the EARLIER one) ──
+// `attemptTurn` is set when screener.run / screener.runSaved starts answering; `lastTurn` when a screen actually ran.
+// Keyed on trace.js's member turn (one per message / panel action), so Apply (a later turn) is never affected.
+const RUN_ATTEMPT = { turn: null }
+const noteAttempt = () => { RUN_ATTEMPT.turn = currentTurnId() }
+/** True only when, in THIS member turn, a screen was attempted and none ran. */
+export function screenFailedThisTurn() {
+  const t = currentTurnId()
+  return !!t && RUN_ATTEMPT.turn === t && cache.lastTurn !== t
+}
+/** A wire spec in the Screener's own words, with its order or rank: what a saved screen will hold (the saveAs card). */
+export function specWordsOf(spec) {
+  const s = spec || {}
+  const order = s.rank ? `ranked by ${rankWords(s.rank)}` : s.sort?.key ? `sorted by ${fieldOf(s.sort.key)?.label || s.sort.key}, ${s.sort.dir === 'asc' ? 'lowest' : 'highest'} first` : null
+  return [specWords(s), order].filter(Boolean).join('; ')
 }
 /** Is the screen held here the CURRENT conversation's? A screen run before the chat had an id (a new chat gets its
  *  id on its first turn) belongs to whichever chat is open now; one from another chat does not. Sync. */
@@ -1502,6 +1519,7 @@ export function registerScreenerCapabilities() {
       return null
     },
     async answer(_snap, args, host) {
+      noteAttempt()                                 // SC-5: a screen is attempted in this turn (see screenFailedThisTurn)
       // SC-8: a past day the member named that can't be read (future, a span, today) is said before anything is fetched
       if (args?.date != null) { const d = runDateProblem(args); if (d) return `${d}.` }
       try { await metaWithin() } catch { return META_UNAVAILABLE }
@@ -1608,6 +1626,7 @@ export function registerScreenerCapabilities() {
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
     async answer(_snap, { screen, show, compare, date }) {
+      noteAttempt()                                 // SC-5: a screen is attempted in this turn (see screenFailedThisTurn)
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }

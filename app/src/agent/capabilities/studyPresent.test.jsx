@@ -10,7 +10,7 @@ vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
 vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
 import { readData } from '../marketdata/client'
 import { answerStudy, symbolsStudied } from './study'
-import { presentOf, compactView, isView } from '../present'
+import { presentOf, compactView, isView, STUDY_MAX_FACTS, moreFactsLine } from '../present'
 import AgentResult from '../AgentResult'
 
 const PLAN = JSON.stringify({ v: 1, nodes: [{ id: 'n1', op: 'find', in: { x: { ds: 'price.daily', key: { symbol: 'SPY' }, field: 'day_pct' } }, args: {} }], show: { tables: ['$n2'], summary: 'stats.v1' } })
@@ -88,6 +88,19 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(isView(kept)).toBe(true)
   })
 
+  it('an analog answer shows its similarity criteria at the top, outside Details', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    env.data.answer.research.criteria = ['Similarity: the 5 sessions most like Nov 24, 2026, across 4 measures: % of Stocks Above 50-Day MA (weight 2).',
+      'On Nov 24, 2026: % of Stocks Above 50-Day MA 61.20%.']
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    for (const s of env.data.answer.research.criteria) expect(a.present.facts).toContain(s)
+    render(<AgentResult view={presentOf(a)} />)
+    const top = screen.getByTestId('agent-result-study')
+    expect(top.textContent).toContain('the 5 sessions most like Nov 24, 2026')
+    expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
+  })
+
   it('a multi-dataset answer shows its alignment rules at the top, outside Details', async () => {
     const env = JSON.parse(JSON.stringify(ENV))
     env.data.answer.research.alignment = ['Company results are placed in time by the day their SEC filing became public, never by the period end.']
@@ -117,6 +130,65 @@ describe('study answers: research at the top, the full table under Details', () 
       const top = screen.getByTestId('agent-result-study')
       for (const s of want) expect(top.textContent).toContain(s)
     }
+  })
+
+  // AUDIT-2 NO-GO on #3878 (2026-12-04): a fact list past STUDY_MAX_FACTS lost its LAST facts with no sign. Now the card
+  // says how many more there are and they are under Details: never dropped silently (a backstop for the whole class)
+  it('an oversized fact list on a plain study is never cut silently: "N more in Details", and they are there', () => {
+    const facts = Array.from({ length: 25 }, (_, i) => `Disclosure ${i + 1}: a fixed sentence about the study.`)
+    const view = presentOf({ text: 'Study done.', present: { kind: 'study', title: 'Study: SPY', facts } })
+    expect(view.facts).toHaveLength(STUDY_MAX_FACTS)
+    expect(view.facts.slice(0, STUDY_MAX_FACTS - 1)).toEqual(facts.slice(0, STUDY_MAX_FACTS - 1))
+    expect(view.facts[STUDY_MAX_FACTS - 1]).toBe(moreFactsLine(6))
+    expect(moreFactsLine(6)).toMatch(/^6 more .*Details/)
+    expect(view.details.facts).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
+    render(<AgentResult view={view} />)
+    const det = screen.getByTestId('agent-result-details')
+    for (const s of facts.slice(STUDY_MAX_FACTS - 1)) expect(det.textContent).toContain(s)
+    // Details that hold ONLY the moved facts (no text, no table) still show
+    cleanupRender()
+    const bare = presentOf({ text: '', present: { kind: 'study', facts } })
+    expect(Object.keys(bare.details)).toEqual(['facts'])
+    render(<AgentResult view={bare} />)
+    expect(screen.getByTestId('agent-result-details').textContent).toContain(facts[facts.length - 1])
+    // at the bound exactly: nothing moves
+    const exact = presentOf({ text: 'x', present: { kind: 'study', facts: facts.slice(0, STUDY_MAX_FACTS) } })
+    expect(exact.facts).toEqual(facts.slice(0, STUDY_MAX_FACTS))
+    expect(exact.details?.facts).toBeUndefined()
+  })
+
+  // AUDIT-1 J7 (2026-12-05): a study whose Details hold ONLY the overflow facts AND that carries a chart target renders
+  // the foot (Details + Open chart). hasDetails must count details.facts, or the foot shows an empty span and the card
+  // says "N more ... under Details" with nothing to open
+  it('overflow facts stay openable under Details when the card also has a chart to open', () => {
+    const facts = Array.from({ length: STUDY_MAX_FACTS + 5 }, (_, i) => `Disclosure ${i + 1}: a fixed sentence about the study.`)
+    const view = presentOf({ text: '', chart: { symbol: 'SPY', label: 'SPY' }, present: { kind: 'study', facts } })
+    expect(Object.keys(view.details)).toEqual(['facts'])
+    expect(view.chart).toBeTruthy()
+    expect(view.facts[STUDY_MAX_FACTS - 1]).toBe(moreFactsLine(6))
+    render(<AgentResult view={view} onOpenChart={vi.fn()} />)
+    expect(screen.getByTestId('agent-result-foot')).toBeTruthy()
+    const det = screen.getByTestId('agent-result-details')
+    det.querySelector('summary').click()
+    const moved = within(det).getByTestId('agent-details-facts')
+    expect([...moved.querySelectorAll('li')].map(li => li.textContent)).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
+  })
+
+  it('a study answer past the bound keeps every fact, and moved criteria readings land under Details', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    const r = env.data.answer.research
+    r.alignment = Array.from({ length: 15 }, (_, i) => `Alignment rule ${i}: matched on the trading calendar, never filled.`)
+    r.criteria = Array.from({ length: 6 }, (_, i) => `Criteria line ${i}: what was compared and how.`)
+    r.criteria_details = ['On Nov 24, 2026: Measure one 1.00%; Measure two 2.00%.']
+    readData.mockResolvedValue(env)
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    const all = [r.window.text, ...r.proxies, ...r.alignment, ...r.criteria]          // 23 facts
+    expect(view.facts).toHaveLength(STUDY_MAX_FACTS)
+    expect(view.facts[STUDY_MAX_FACTS - 1]).toBe(moreFactsLine(all.length - STUDY_MAX_FACTS + 1))
+    expect([...view.facts.slice(0, -1), ...view.details.facts.filter(s => all.includes(s))]).toEqual(all)
+    expect(view.details.facts).toContain(r.criteria_details[0])
+    render(<AgentResult view={view} />)
+    expect(screen.getByTestId('agent-result-details').textContent).toContain(r.criteria_details[0])
   })
 
   it('symbols studied are named whatever case the plan wrote them in (probe Q09)', () => {
