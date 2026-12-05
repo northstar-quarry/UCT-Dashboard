@@ -63,7 +63,13 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "e9065346eb45b92d6c3ea98fa7f21590c278bf03e5bfdfa07afd719ba49ae902": "indicators-compound-v1",
                "55fcc313dc3d88a13b662f7d03444b700e88daaf83b8e0337ecf423da4c05a37": "prcheck-sealed-v1",
                "8d345d0b361e5c741383382b4a52319dde76fa024b2c3a20ef485bb7fc106ac7": "prcheck-ui-sealed-v1",
-               "4986b71d34176d6653b056794c07d9ab17f2bdca1a2d41cedb6dd646104f73a6": "prcheck-sealed-v2"}
+               "4986b71d34176d6653b056794c07d9ab17f2bdca1a2d41cedb6dd646104f73a6": "prcheck-sealed-v2",
+               "5ddc06c37cc3acca295f8e7eef7c9d51a375670b587d7938ae1f3b28faf8b3d3": "prcheck-3975-sealed-v1",
+               # the per-scratch-head splits (build_prcheck_heads.py: items copied byte-for-byte from the three above)
+               "5d86ca7fba15b4c59039d937da3a4743229e5c48cb946135be1548cb81b499d7": "prcheck-h1",
+               "ac21b3f3fc574b69fd644a38f751fadcf09b8f2ed7c240e18bcad91f4975e73e": "prcheck-h2",
+               "123c69acdc68f523db9313b1126877b62a14f0a891c758e0f0e0b3beb0b1abec": "prcheck-h3",
+               "4c2cf2eef797f10ca23262b1f8e1e4cc2929a92cf220d1671efc76f2551fee54": "prcheck-h4"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -1010,23 +1016,46 @@ def asof_run_ok(ao: dict, t: dict, turns: list, setup: dict) -> tuple[bool, str]
     return True, ""
 
 
+def _deep_eq(got, want) -> bool:
+    """Whole-plan equality: dicts key by key over BOTH key sets (a dropped or added field differs), lists of dicts in
+    order, leaves by _arg_eq."""
+    if isinstance(got, dict) or isinstance(want, dict):
+        return isinstance(got, dict) and isinstance(want, dict) and all(_deep_eq(got.get(k), want.get(k)) for k in set(got) | set(want))
+    if any(isinstance(x, (dict, list)) for x in (got if isinstance(got, list) else []) + (want if isinstance(want, list) else [])):
+        return isinstance(got, list) and isinstance(want, list) and len(got) == len(want) and all(_deep_eq(g, w) for g, w in zip(got, want))
+    return _arg_eq(got, want)
+
+
 def plan_edit_ok(pe: dict, prev_t: dict, t: dict) -> bool | None:
-    """A refinement turn ("same thing for QQQ", "now 20 days") EDITS the prior plan: some op of `pe.action` this turn has
-    the previous turn's args for that action with ONLY the `changed` keys different (a value = that value; null = any
-    different value). None = no plan for that action visible in one of the two turns (a fast path, or no model plan)."""
+    """A refinement turn ("same thing for QQQ", "now 20 days") EDITS the prior plan. AUDIT-1 (12-05): the WHOLE plan is
+    compared, not only `pe.action`'s args: this turn's ops must be the previous turn's ops, in order, each with the same
+    action, target and every arg (dates, nodes, show, any field; a dropped or added field differs), EXCEPT the `changed`
+    args of the `pe.action` op(s), which must differ as named (a value = that value; null = any different value).
+    None = no plan for that action visible in one of the two turns (a fast path, or no model plan)."""
     act = pe["action"]
-    prev = [o for o in prev_t.get("planned_ops") or [] if o.get("action") == act and isinstance(o.get("args"), dict)]
-    cur = [o for o in t.get("planned_ops") or [] if o.get("action") == act and isinstance(o.get("args"), dict)]
-    if not prev or not cur:
+
+    def norm(ops):
+        return [{"action": o.get("action"), "target": o.get("target"), "args": o.get("args") if isinstance(o.get("args"), dict) else {}}
+                for o in ops or []]
+    prev, cur = norm(prev_t.get("planned_ops")), norm(t.get("planned_ops"))
+    if not any(o["action"] == act for o in prev) or not any(o["action"] == act for o in cur):
         return None
-    base, changed = prev[-1]["args"], pe["changed"]
-    for o in cur:
-        args = o["args"]
-        same = all(_arg_eq(args.get(k), base.get(k)) for k in set(base) | set(args) if k not in changed)
-        hit = all(_arg_eq(args.get(k), v) if v is not None else not _arg_eq(args.get(k), base.get(k)) for k, v in changed.items())
-        if same and hit:
-            return True
-    return False
+    if len(prev) != len(cur):
+        return False
+    changed = pe["changed"]
+    for b, o in zip(prev, cur):
+        if o["action"] != b["action"] or not _deep_eq(o["target"], b["target"]):
+            return False
+        if o["action"] != act:
+            if not _deep_eq(o["args"], b["args"]):
+                return False
+            continue
+        base, args = b["args"], o["args"]
+        if not all(_deep_eq(args.get(k), base.get(k)) for k in set(base) | set(args) if k not in changed):
+            return False
+        if not all(_arg_eq(args.get(k), v) if v is not None else not _deep_eq(args.get(k), base.get(k)) for k, v in changed.items()):
+            return False
+    return True
 
 
 # ══ the model: stub / replay / live, injected as turn._default_caller ═══════════════════════════
@@ -1412,7 +1441,7 @@ def check_product_root(root: str, want_head: str | None) -> str:
     if st.returncode != 0:
         raise Refused(f"git status failed in {root}")
     dirty = [ln[3:].strip().strip('"') for ln in st.stdout.splitlines() if ln.strip()]
-    extra = sorted(p for p in dirty if p.replace("\\", "/") not in OVERLAY)
+    extra = sorted(p for p in dirty if p.replace("\\", "/") not in OVERLAY + (PROVISION_MARKER,))
     if extra:
         raise Refused(f"--product-root {root} is not clean apart from the overlay: {extra[:5]}")
     return want_head
@@ -1649,6 +1678,10 @@ def totals(results: list) -> dict:
 def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     t = totals(results)
     lines = [f"# Agent bench run: {manifest['arm']['planner']} / {manifest['arm']['model']} / mode {manifest['arm']['mode']}", ""]
+    if manifest.get("data_store") or (manifest.get("server_flags_read") or {}).get("study"):
+        # AUDIT-1 (12-05): FIRST, before any number
+        lines += ["**ARMING: study armed (admin-equivalent), NOT as members have it: production members don't have study. The "
+                  "fixture data store's kinds were served as well. Results on study and data items describe the admin path.**", ""]
     if manifest["arm"]["mode"] == "stub":
         lines += ["**STUB RUN: validates the harness only. These are NOT intelligence scores.**", ""]
     if manifest["arm"]["mode"] == "oracle":
@@ -1862,20 +1895,60 @@ def _is_junction(p: str) -> bool:
     return bool(getattr(os.path, "isjunction", lambda _p: False)(p))
 
 
+PROVISION_MARKER = ".bench-provisioned"   # AUDIT-2 D1: written by provision; deprovision removes only a tree that has it
+
+
+def _head_of(d: str) -> str:
+    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def write_provision_marker(d: str) -> dict:
+    """The marker provision leaves in the tree it made: its own absolute path and its HEAD (after the merges)."""
+    d = os.path.abspath(d)
+    m = {"dir": d, "head": _head_of(d)}
+    with open(os.path.join(d, PROVISION_MARKER), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(m, fh)
+        fh.write("\n")
+    return m
+
+
+def check_provision_marker(d: str) -> dict:
+    """AUDIT-2 D1 (12-05): deprovision touches a tree ONLY if it carries provision's marker naming THIS directory and
+    THIS HEAD, so a mistyped --dir (any other registered worktree, an AUDIT tree, a dev tree with uncommitted work)
+    refuses before anything is unlinked or removed."""
+    p = os.path.join(d, PROVISION_MARKER)
+    if os.path.islink(p) or not os.path.isfile(p):
+        raise Refused(f"{d} has no {PROVISION_MARKER} marker: it was not made by provision, so deprovision will not touch it")
+    try:
+        with open(p, encoding="utf-8") as fh:
+            m = json.load(fh)
+    except (OSError, ValueError):
+        raise Refused(f"{p} is not provision's marker") from None
+    if not isinstance(m, dict) or os.path.normcase(os.path.abspath(str(m.get("dir")))) != os.path.normcase(d):
+        raise Refused(f"the marker in {d} names another directory ({m.get('dir') if isinstance(m, dict) else '?'}): not removing")
+    head = _head_of(d)
+    if not head or m.get("head") != head:
+        raise Refused(f"the marker in {d} names head {str(m.get('head'))[:11]}, HEAD there is {head[:11] or 'unreadable'}: not removing")
+    return m
+
+
 def deprovision(d: str, git_home: str | None = None) -> dict:
     """AUDIT-1 O1 (12-05): remove a provisioned worktree without ever walking a link.
     1. app/node_modules: a JUNCTION is verified (a junction, with a named target that exists), unlinked with
        `cmd /c rmdir` (NO /s: removes the link only), and the target's entry count must be unchanged. A symlink there
        refuses (provision never makes one). A real directory (copy mode) is left for git.
     2. No other link (symlink or junction) may remain anywhere in the worktree: refuse rather than let git walk it.
-    3. Only then `git worktree remove --force` (the overlay is untracked, so --force; nothing links outside any more)."""
+    3. Only then `git worktree remove --force` (the overlay is untracked, so --force; nothing links outside any more).
+    0. (AUDIT-2 D1) FIRST: the tree must carry provision's marker naming this directory and its HEAD, else nothing is done."""
     d = os.path.abspath(d)
     if not os.path.isdir(d):
         raise Refused(f"{d} is not a directory")
     if os.path.normcase(d) in {os.path.normcase(os.path.abspath(x)) for x in (REPO, GIT_HOME)}:
         raise Refused(f"{d} is the runner's checkout or the shared clone: never deprovisioned")
+    marker = check_provision_marker(d)      # before ANYTHING is unlinked or removed
     nm = os.path.join(d, "app", "node_modules")
-    info = {"dir": d, "node_modules": "missing"}
+    info = {"dir": d, "node_modules": "missing", "marker_head": marker["head"]}
     if os.path.islink(nm) and not _is_junction(nm):
         raise Refused(f"{nm} is a symlink, not a junction: remove it by hand after checking it")
     if _is_junction(nm):
@@ -1969,6 +2042,7 @@ def cmd_provision(a) -> int:
         dst = os.path.join(d, *rel.split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(os.path.join(REPO, *rel.split("/")), dst)
+    write_provision_marker(d)
     print(f"provisioned {d} at {head}" + (f" + merges {merged}" if merged else "") + f" (+ node_modules, + overlay {len(OVERLAY)} files): run --product-root {d}")
     return 0
 
@@ -2055,6 +2129,20 @@ def selftest(quiet: bool = False) -> str | None:
     pe = {"action": "history.afterEvent", "changed": {"symbol": "QQQ"}}
     checks.append(("a refinement that keeps the prior study is an EDIT", plan_edit_ok(pe, st1, edit) is True))
     checks.append(("a refinement that changes unnamed params is a RE-PLAN", plan_edit_ok(pe, st1, replan) is False))
+    # AUDIT-1 (12-05): the WHOLE plan, every field but the named one: a redo that drops `dates` or changes `show` fails
+    full = {"symbol": "SPY", "condition": {"field": "gap_pct", "op": "lt", "value": -2}, "horizons": [10],
+            "dates": {"from": "2015-01-01", "to": "2026-12-04"}, "nodes": [{"id": "n1", "kind": "event"}], "show": "table"}
+    wp1 = {"planned_ops": [{"action": "history.afterEvent", "target": "$agent", "args": full}, {"action": "agent.note", "target": None, "args": {"k": 1}}]}
+    wp_ok = {"planned_ops": [{"action": "history.afterEvent", "target": "$agent", "args": {**full, "symbol": "QQQ"}}, {"action": "agent.note", "target": None, "args": {"k": 1}}]}
+    wp_dates = {"planned_ops": [{"action": "history.afterEvent", "target": "$agent", "args": {k: v for k, v in {**full, "symbol": "QQQ"}.items() if k != "dates"}}, {"action": "agent.note", "target": None, "args": {"k": 1}}]}
+    wp_show = {"planned_ops": [{"action": "history.afterEvent", "target": "$agent", "args": {**full, "symbol": "QQQ", "show": "chart"}}, {"action": "agent.note", "target": None, "args": {"k": 1}}]}
+    wp_other = {"planned_ops": [wp_ok["planned_ops"][0], {"action": "agent.note", "target": None, "args": {"k": 2}}]}
+    wp_node = {"planned_ops": [{"action": "history.afterEvent", "target": "$agent", "args": {**full, "symbol": "QQQ", "nodes": [{"id": "n1", "kind": "level"}]}}, wp1["planned_ops"][1]]}
+    checks.append(("whole plan: only the named arg changed is an EDIT", plan_edit_ok(pe, wp1, wp_ok) is True))
+    checks.append(("whole plan: a redo that also DROPS dates is a RE-PLAN", plan_edit_ok(pe, wp1, wp_dates) is False))
+    checks.append(("whole plan: a redo that also changes show is a RE-PLAN", plan_edit_ok(pe, wp1, wp_show) is False))
+    checks.append(("whole plan: another op of the plan changed is a RE-PLAN", plan_edit_ok(pe, wp1, wp_other) is False))
+    checks.append(("whole plan: a nested node changed is a RE-PLAN", plan_edit_ok(pe, wp1, wp_node) is False))
     # #3986-style: ONE price-family condition, every other condition as it was
     fam = {"any_of": [{"key": "price"}, {"key": "close_1d"}]}
     old = [{"key": "chg_pct", "op": "gt", "min": 3}, {"key": "close_1d", "op": "gt", "min": 20}]
