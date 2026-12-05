@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
-import { allCapabilityNames, getCapability } from './capabilities'
+import { allCapabilityNames, getCapability, manifestFor } from './capabilities'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { _unregisterStudyForTest, studyServed } from './capabilities/study'
 import { makeBoard } from './__fixtures__/board'
@@ -50,6 +50,12 @@ describe('registered only when /config says study, with both kinds served', () =
       expect(getCapability(n).fast, n).toBeFalsy()                        // no fast path: the model chooses it
       expect(getCapability(n).query, n).toBe(true)
     }
+  })
+  it('(2026-12-05) study.run declares its plan a JSON OBJECT (jsonObject: the plan’s own keys) and the manifest carries it; others carry no such key', async () => {
+    await withConfig({ stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true })
+    const m = manifestFor({ surface: 'charts' })
+    expect(m.find(c => c.name === 'study.run').jsonObject).toEqual({ plan: ['v', 'nodes', 'show', 'dates'] })
+    expect(m.filter(c => 'jsonObject' in c).map(c => c.name)).toEqual(['study.run'])
   })
 })
 

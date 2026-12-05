@@ -95,7 +95,8 @@ export async function answerStudy(args) {
   const turnId = currentTurnId()
   if (!turnId) return NO_TURN
   let plan = null
-  try { plan = typeof args?.plan === 'string' && args.plan.length <= MAX_PLAN_TEXT ? JSON.parse(args.plan) : null } catch { plan = null }
+  // (2026-12-05) the server hands the plan on as JSON text (it serialises a plan sent as an object: jsonObject); an object is read as is
+  try { plan = args?.plan && typeof args.plan === 'object' ? args.plan : typeof args?.plan === 'string' && args.plan.length <= MAX_PLAN_TEXT ? JSON.parse(args.plan) : null } catch { plan = null }
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return 'Which study? I need a study plan from the catalog.'
   const env = await readData('study.run', plan, { purpose: 'answer', turnId })
   if (!env || !['ok', 'partial'].includes(env.status) || !env.data || !env.data.answer) {
@@ -118,8 +119,10 @@ export async function answerStudy(args) {
   return { text: lines.join('\n') || 'Study done.', ...(table ? { table } : {}), ...(present ? { present } : {}), studyRefs }
 }
 
-//: the plan travels as JSON TEXT: the args schema stays closed and fully required (turn.schema_problems), and the server's
-//: own plan.validate decides what a plan may be
+//: the plan is a JSON OBJECT (2026-12-05, ROUTING-ROOT-CAUSE (c)/(e)/(j)): the model writes it as one; the args schema keeps a
+//: string (the closed structured-output subset, turn.schema_problems, cannot express an open object) and `jsonObject` declares
+//: what it holds — the server serialises an object sent as such and undoes ONE level of mis-nesting (the plan's own keys sent
+//: at the top level). JSON text is still accepted. The server's own plan.validate decides what a plan may be
 const MAX_PLAN_TEXT = 8000
 
 let registered = false
@@ -136,8 +139,9 @@ export function registerStudyCapabilities() {
       target: 'market', query: true,
       localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
       summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
-      hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
+      hints: 'target = the stockData ref. plan = the study plan OBJECT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}} (with "dates" when the member gives dates), inside args as {"plan": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
       args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false },
+      jsonObject: { plan: ['v', 'nodes', 'show', 'dates'] },   // the plan's own top-level keys (study/plan.py validate)
       answer: (_snap, args) => answerStudy(args),
     }),
   ]
