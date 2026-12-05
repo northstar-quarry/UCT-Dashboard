@@ -76,3 +76,18 @@ PR "agent/qa/capability-regression"._
 - Binds: ad86724245de5c8a->d720d8f0b0e67645
 - Why: as BASELINE:refuse.history.breadth-thrust.
 - Replacement protection: as BASELINE:refuse.history.breadth-thrust.
+
+
+### BASELINE:refuse.bqa1.full-board-new-chart — a new chart on a full board is re-tiled beside the board's charts instead of refused (owner D2, 2026-12-04)
+- Date: 2026-12-04
+- Decided by: owner D2 (2026-12-04, typed in AUDIT-2's terminal: "#3882 full-board re-tile APPROVED — no chart off-screen, settings and drawings unchanged, non-chart widgets kept, exact Undo; an AUDIT may record the BASELINE"). Text authored by AUDIT-2 after AUDIT-2's T3 review of #3882 at 907b5fbad249ccee6d9c17fc40b6ef894c1be057; reviewed by AUDIT-1 against D2's four properties.
+- Binds: dbeed6495e328c5d->78c1654099fe331b
+- Why: BROWSER-QA-1 (11-04) pinned the honest refusal because a full board had no room and a new chart must never be placed off-screen. #3882 makes room instead: with an ADD intent in the member's words ("open AMD on a new chart", read by the existing ADD_VERB / ASKS_NEW readers), the board is re-tiled into the next grid with every existing chart kept and the new one added. Without an add intent ("just show AMD") the member is ASKED replace-or-add, the same question two tickers get, and nothing changes until a choice; one ticker on a full one-chart board stays refused, as before.
+- Replacement protection (the new expectations of this entry): every step asserts all four D2 properties: (1) no chart off-screen: every chart widget lies inside the workspace bounds after the re-tile; (2) every pre-existing chart keeps its symbol, timeframe, chart settings and drawings byte-identical (only x/y/w/h change); (3) every non-chart widget is kept, unchanged; (4) one Undo restores the board byte-identical to before (the widgets array AND the chart-group symbol map, groupSyms, compared as JSON: no entry left for a removed chart). Plus: charts count 4 -> 5 with exactly one new AMD chart; in step 2 "switch it to the weekly" changes ONLY the new AMD chart's timeframe (the four kept charts' timeframes unchanged); modelTurns 0 stays 0. The no-add-intent ask ("just show AMD" on FOUR_DEFAULT -> replace-or-add question, board unchanged) and the one-chart refusal are pinned in agentGridAddAskSingle.test.js §2b.
+
+### BASELINE:refuse.bqa1.full-board-new-chart.model — the same change, the model's plan ("could you squeeze one more chart in for AMD": widget.add + chart.setSymbol)
+- Date: 2026-12-04
+- Decided by: owner D2, as BASELINE:refuse.bqa1.full-board-new-chart
+- Binds: b54ffa79ef94a86a->6f5b619e9ad72ada
+- Why: as BASELINE:refuse.bqa1.full-board-new-chart ("squeeze one more chart in" carries add intent: "more", ASKS_NEW).
+- Replacement protection: as BASELINE:refuse.bqa1.full-board-new-chart, properties (1)-(4) asserted on the step, and Undo exact.
