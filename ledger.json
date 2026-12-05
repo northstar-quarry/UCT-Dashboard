@@ -36116,6 +36116,56 @@
     "OIG",
     "AOSL"
    ]
+  },
+  {
+   "id": "cloud/47525859699-1/COV-def-dd-arrows",
+   "at": "2026-12-05T13:35:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "TMUSI",
+    "ASAN",
+    "NBTB",
+    "AROW",
+    "PW",
+    "CFFN",
+    "WELL",
+    "MAN",
+    "CMCL",
+    "AXS",
+    "SPCB",
+    "SCL",
+    "DDC"
+   ],
+   "reused": [
+    "TMUSI",
+    "ASAN",
+    "NBTB",
+    "AROW",
+    "PW",
+    "CFFN",
+    "WELL",
+    "MAN",
+    "CMCL",
+    "AXS",
+    "SPCB",
+    "SCL",
+    "DDC"
+   ]
+  },
+  {
+   "id": "cloud/47525859699-1/COV-def-tabs",
+   "at": "2026-12-05T13:35:55+00:00",
+   "source": "cloud",
+   "tickers": [
+    "YSWY",
+    "HG",
+    "LAES"
+   ],
+   "reused": [
+    "YSWY",
+    "HG",
+    "LAES"
+   ]
   }
  ]
 }
