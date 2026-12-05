@@ -9,9 +9,13 @@
 //   {id, op:'why', sym, tf}             → {id, ok, res: 'ok' | 'seed-only:<rule>' | <rule> | null}  diagnostics
 //                                         (engine.why: the rule behind what 'read' answers; null: no engine yet)
 //   {id, op:'info'}                     → {id, ok, res: {tfs: {...}} | null}
-//   {id, op:'ingest', manifestUrl, recheck?} → {id, ok, res: {status}}   (the LEADER ingests, whichever tab asked)
+//   {id, op:'ingest', manifestUrl, recheck?, inView?} → {id, ok, res: {status}}   (the LEADER ingests, whichever tab asked)
 //                                         status: 'started' | 'running' (one ingest at a time) | 'fresh' (a RE-CHECK
 //                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
+//                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
+//                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
+//   `ext: false` on a read / readMany / why / ingest: this page's browser switched the EXT packs off (client.js
+//                                         EXT_PACKS_KEY): the read looks only in the main pack, the ingest asks for none
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
 //                                         starts the minute-frame feed once (after the seed's ingest when
 //                                         one is running), and every call reports the app's visibility
@@ -27,7 +31,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf, PACK_TFS } from './tfs'
+import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 
 /**
@@ -53,6 +57,22 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * generation, the minute feed starts on a seed that serves (`_live`), and a manifest that names nothing new waits for
  * nothing. A page that reloads during the wait draws a new one (no state is kept: a wait is never owed).
  * The worker entry (deviceStore.worker.js) passes it; a core made without `jitterMs` (the tests' fakes) waits nothing.
+ * ⭐ ONE EXCEPTION, THE FIRST SEED OF A TIMEFRAME ON SCREEN (2026-12-04). A new browser held no device copy at all for up
+ * to ten minutes (measured: zero files after 480 s on the charts page, every switch 'no-file'), the member's first
+ * impression. So a timeframe a page names as on screen (the ask's `inView`), that may (tfs.FIRST_SEED_TFS: never D,
+ * the ~138 MB pack this ruling was made for) and of which this browser holds NO generation, is downloaded at once,
+ * before the wait, one at a time in ingest order, under every rule of any other download (room, backoff, "no room").
+ * A page that names one while the ingest waits out its jitter wakes it for that timeframe (no second ingest; after the
+ * wait it is too late: the rest is already downloading, in order). Everything else waits as ruled: the other
+ * timeframes' first packs, D, and every delta or new build of a timeframe already held, on screen or not. The packs
+ * are immutable build URLs the edge serves from R2 or its own copy (edge/bars-edge-router/seed.js): no download here
+ * reaches the web pod. A page turns it off by sending no `inView` (client.js FIRST_SEED_NOW_KEY).
+ * ⭐ ...AND ITS EXT PACK WITH IT (2026-12-04, tfs.EXT_TFS). The main pack of a timeframe holds the cap universe; the other
+ * ~9,800 symbols of the build are its ext pack, and a new member typing one of those would still wait the jitter for it.
+ * So a timeframe named as on screen whose EXT pack this browser holds no generation of gets it at once too: after the
+ * main packs of the first seed (engine.ingestAll: every main file before any ext pack), only beside a main pack of the
+ * manifest's build (a held main pack of an older build waits its jitter as ruled, and the ext pack with it), never D's.
+ * The same edge-only files, the same one-at-a-time ingest.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 
@@ -75,15 +95,29 @@ export function transferablesOf(res) {
  * @param {object} [o.liveOpts]   extra createLiveFeed options (tests: `load`, `now`, `consumerOpts`)
  * @param {object} [o.engineOpts] extra createDeviceEngine options (tests: `now`)
  */
+/** ⭐ (2026-12-05) THE FEED A FIRST SEED STARTS WAITS FOR A QUIET PAGE. A first seed lands seconds after a new browser's
+ *  first chart, while the member is switching; starting the feed there downloads and replays the whole day so far
+ *  (today.bin) under those switches. Measured on the cloud rig (first-seed A/B, 2 x 632 switches a side): the pass in
+ *  which the first seed landed made 0 flips of 14 switches (12 "shadow-other-row"), painted 0.5-2 s late and left two
+ *  symbols never shown; the passes before and after it matched production. So that start waits until no chart read
+ *  has been asked for FEED_QUIET_MS, at most FEED_QUIET_MAX_MS (the page-load start already waits for the page's own
+ *  idle: client.js, the catch-up gate). Until it runs, a read is what it was before the seed landed. */
+export const FEED_QUIET_MS = 2500
+export const FEED_QUIET_MAX_MS = 90_000
+
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
   now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, jitterMs = 0, random = Math.random,
-  wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)) } = {}) {
+  wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
+  feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let engine = null
   let ready = null
   let made = null            // resolves once the engine exists (a read then waits only for its timeframe's open)
   let ingesting = null
   let jittering = false      // the ingest in flight is waiting out its download jitter (DOWNLOAD_JITTER_MS)
   let lastJitterMs = null    // the last wait drawn (diagnostics: `info`)
+  let firstWant = new Set()  // the ingest in flight: the timeframes its asks named as on screen (the first seed)
+  let wake = null            // ...and what ends its jitter wait early, for one named meanwhile
   let lastIngest = null      // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
   let overlay = null         // the feed's overlay (live.js)
@@ -107,6 +141,27 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   const _seedHeld = () => !!engine && Object.keys(engine.info().tfs).length > 0
   /** ...and does the held seed still pass the split guard today (engine.serves, M2)? */
   const _seedServes = () => !!engine && engine.serves() === true
+  let lastReadAt = -Infinity   // the last chart read asked (quietClock): the page is switching
+  let quietStart = null        // the one wait for a quiet page in flight
+  let quietResync = false      // ...and it owes a forced replay into a new seed (a feed already running)
+  /** Start the feed (or, `resync`, replay today into a new seed) once the page is quiet (FEED_QUIET_MS): every place a
+   *  seed that just landed, or a page's report, would have started the day's download and replay under a switch. One
+   *  wait at a time; with no chart read asked it runs at once, in the caller's own turn. */
+  function _startFeedWhenQuiet({ resync = false } = {}) {
+    if (resync) quietResync = true
+    const run = () => {
+      if (!feed) return
+      if (feed.running()) { if (quietResync) { quietResync = false; feed.resync('seed', { force: true }) } }
+      else if (_seedServes()) { quietResync = false; feed.start() }
+    }
+    if (quietStart || !feed) return
+    const t0 = quietClock()
+    const quiet = () => !(quietClock() - lastReadAt < feedQuietMs) || !(quietClock() - t0 < feedQuietMaxMs)
+    if (quiet()) { run(); return }
+    quietStart = (async () => {
+      while (!quiet()) await quietWait(Math.min(250, feedQuietMs))
+    })().catch(() => {}).then(() => { quietStart = null; run() })
+  }
 
   /** M2: a running feed for a seed the split guard now refuses for good stops, and today's overlay is dropped. */
   function _feedCheck() {
@@ -130,48 +185,86 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // (a seed that serves starts the feed at once while the ingest only waits out its jitter: a new build then
     // resyncs it, _kickIngest; otherwise after the ingest in flight, so the overlay knows the seed's symbols)
     if (!feed.running()) {
-      if (jittering && _seedServes()) feed.start()
-      else Promise.resolve(ingesting).then(() => { if (_seedServes()) feed.start() }).catch(() => {})
+      if (jittering && _seedServes()) _startFeedWhenQuiet()
+      else Promise.resolve(ingesting).then(() => { if (_seedServes()) _startFeedWhenQuiet() }).catch(() => {})
     }
     return { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
   }
 
   function _withBuild(cols, tf) {
     if (!cols) return null
-    cols.build = engine.buildOf(tf)
+    cols.build = engine.buildOf(tf, cols.ext === true)
     return cols
   }
 
-  async function _kickIngest(manifestUrl, recheck = false) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true) {
     if (!engine) return { status: 'unsupported' }
-    if (ingesting) return { status: 'running' }
+    const named = Array.isArray(inView) ? FIRST_SEED_TFS.filter((tf) => inView.includes(tf)) : []
+    // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait)
+    if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.() } return { status: 'running' } }
     if (recheck && now() - lastManifestAt < recheckMinMs) return { status: 'fresh' }
     const blocked = engine.ingestBlocked()
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
+    firstWant = new Set(named)
+    const useExt = ext !== false   // this ingest may ask for EXT packs (the asking page's switch)
     ingesting = (async () => {
       const r = await fetchFn(manifestUrl, { credentials: 'same-origin', cache: 'no-cache' })
       if (!r.ok) return [{ status: 'error', error: `manifest ${r.status}` }]
       const manifest = await r.json()
       if (!manifest || manifest.v !== 1 || manifest.kind !== 'ffseed' || !manifest.build || !manifest.tfs) return [{ status: 'error', error: 'manifest shape' }]
+      // ⭐ THE FIRST SEED (DOWNLOAD_JITTER_MS): each timeframe named as on screen of which NO generation is held, now,
+      // each tried once per ingest; the feed starts on the first one that serves, as after any ingest
+      const first = []
+      const tried = new Set()
+      const seedFirst = async () => {
+        for (;;) {
+          const held = engine ? engine.info() : null
+          const only = []
+          for (const tf of held ? FIRST_SEED_TFS : []) {
+            if (!firstWant.has(tf) || !manifest.tfs[tf]) continue
+            if (!tried.has(tf) && !held.tfs[tf]) only.push(tf)
+            // ...and its ext pack, of which no generation is held (the engine downloads it only beside this build's main)
+            const x = extSlot(tf)
+            if (useExt && EXT_TFS.includes(tf) && manifest.ext?.[tf] && !tried.has(x) && !held.ext?.[tf]) only.push(x)
+          }
+          if (!only.length) return
+          for (const slot of only) tried.add(slot)
+          first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt }))
+          _startFeedWhenQuiet()
+        }
+      }
+      await seedFirst()
       // a download is due (some timeframe's build is not held): its start is jittered (DOWNLOAD_JITTER_MS)
-      if (jitterMs > 0 && engine.due(manifest).length) {
+      if (jitterMs > 0 && engine?.due(manifest, { ext: useExt }).length) {
         let r = 0
         try { r = Number(random()) } catch { r = 0 }
         const ms = Math.floor(Math.min(1, Math.max(0, Number.isFinite(r) ? r : 0)) * jitterMs)
         lastJitterMs = ms
         jittering = true
-        try { await wait(ms) } finally { jittering = false }
-        if (!engine) return [{ status: 'error', error: 'closed' }]
+        try {
+          let over = false
+          const waited = Promise.resolve(wait(ms)).then(() => { over = true })
+          // (a page that names a timeframe on screen meanwhile ends the wait early for that first seed, then it resumes;
+          // `wake` is set BEFORE the look, so one named at any moment is either seen by it or ends the next wait)
+          while (!over) {
+            const woken = new Promise((resolve) => { wake = resolve })
+            await seedFirst()
+            if (!over) await Promise.race([waited, woken])
+          }
+        } finally { jittering = false; wake = null }
       }
-      return engine.ingestAll(manifest, { base: manifestUrl })
+      if (!engine) return [{ status: 'error', error: 'closed' }]
+      const done = first.filter((r) => r.status === 'ingested')
+      const rest = await engine.ingestAll(manifest, { base: manifestUrl, ext: useExt })
+      return [...done, ...rest.filter((r) => !done.some((d) => d.tf === r.tf && (d.ext === true) === (r.ext === true)))]
     })().catch((e) => [{ status: 'error', error: String(e?.message || e) }])
       .then((out) => {
         lastIngest = out
         // a new seed may name symbols the overlay dropped while it ran: replay today into it; a feed
         // that was waiting for its first seed starts now
-        if (feed?.running() && out.some((r) => r.status === 'ingested')) feed.resync('seed', { force: true })
-        else if (feed && !feed.running() && _seedServes()) feed.start()
+        if (feed?.running() && out.some((r) => r.status === 'ingested')) _startFeedWhenQuiet({ resync: true })
+        else if (feed && !feed.running() && _seedServes()) _startFeedWhenQuiet()
         _feedCheck()
         return out
       })
@@ -189,24 +282,33 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
+      if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       await made
       if (!engine) return null
       try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
       // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
       // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
       const packOnly = PACK_TFS.includes(String(req.tf))
-      const rd = (s) => { const c = engine.read(s, req.tf); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+      // ⭐ THE EXT PACK (tfs.EXT_TFS): only a symbol the main pack does not hold waits for the ext pack's open, so a main
+      // pack's read is answered exactly when it was before the ext pack existed
+      const ext = req.ext !== false
+      const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
+      if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
+        try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
+        if (!engine) return null
+      }
+      const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
       return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
     }
     await ready
     if (!engine || !req) return null
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs } }
-      case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true)
+      case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
       case 'live': return _live(req.visible)
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
-      case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf)
+      case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf, { ext: req.ext !== false })
       default: return null
     }
   }
@@ -241,7 +343,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true })
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })
