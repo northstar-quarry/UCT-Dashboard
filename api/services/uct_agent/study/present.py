@@ -406,9 +406,10 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     # THE TAKEAWAY (owner 2026-12-05, study/takeaway.py): the trader's reading first, bound to the same summary cells
     from api.services.uct_agent.study import takeaway as TK
     kind = "thrust" if th is not None else "calendar" if cal is not None else "analog" if analog is not None else "event"
+    lead_x = next((x for x in summ if x["stats"]["n"]), None)
     take = TK.takeaway_lines(kind, summ, rows, base, win, small_below=small_below,
                              noun=cal[1].get("noun") if cal else None, subject=TK.series_subject(plan, src_id),
-                             caveats=caveats)
+                             caveats=caveats, episodes=TK.episodes_of(src, lead_x) if lead_x is not None else None)
     return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "criteria_details": crit_more,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS],
                         "rows": D.summary_with_baseline(summ, base)},
