@@ -45,17 +45,19 @@ export function resolveAsOfDate(raw, now = Date.now()) {
 /** The screen as the past-day route takes it (the saved spec's own parts). */
 export const asOfSpec = (s) => ({ filters: s?.spec?.filters || [], sort: s?.spec?.sort || null, rank: s?.spec?.rank || null, logic: s?.spec?.logic || null })
 
-/** One past-day read → { res } | { error } (the server's own sentence where it has one). */
+const PAST_ONLY = new Set([400, 404, 422])
+/** One past-day read → { res } | { error, today? } (the server's own sentence where it has one). */
 export async function readAsOf(spec, day) {
   let r, body
   try {
     r = await fetch(ROUTE, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec, date: day }) })
     body = await r.json().catch(() => ({}))
   } catch { return { error: 'the Screener could not be reached' } }
-  if (!r.ok) return { error: body?.detail || 'the past-day scan could not be run' }
+  // `today`: a limit of the PAST day only (that day is not held, a criterion has no history), so today's run is offered
+  if (!r.ok) return { error: body?.detail || 'the past-day scan could not be run', ...(PAST_ONLY.has(r.status) && body?.detail ? { today: true } : {}) }
   if (body?.state !== 'done' || !body.result) return { error: body?.error || 'the past-day scan could not be run' }
   const res = body.result
-  if (res.refused?.length) return { error: res.refused.map(x => `${x.label || x.key} — ${x.reason}`).join('; ') }
+  if (res.refused?.length) return { error: res.refused.map(x => `${x.label || x.key} — ${x.reason}`).join('; '), today: true }
   if (res.entry_rule !== ENTRY_RULE) return { error: 'the past-day result came back in an old shape. Please try again' }
   return { res }
 }
@@ -65,7 +67,10 @@ const plural = (n, w) => `${Number(n).toLocaleString()} ${w}${n === 1 ? '' : (w.
 export const asOfWhen = (session) => `as of the close of ${dayWord(session)}`
 // a saved screen is said by its name; an ad-hoc screen (screener.run, name null) as "your screen"
 const called = (name, start = false) => (name != null ? `“${name}”` : start ? 'Your screen' : 'your screen')
-export const refusedLine = (name, day, why) => `I didn't run ${called(name)} as of ${dayWord(day)}: ${String(why).replace(/\.$/, '')}.`
+// `today`: the reason is a limit of that past day alone, so the screen can still run for today — said, as an offer
+export const refusedLine = (name, day, why, today = false) => `I didn't run ${called(name)} as of ${dayWord(day)}: ${String(why).replace(/\.$/, '')}.${today ? ' I can run it for today.' : ''}`
+/** SC-7 × SC-8: two named screens compared on a past day — not built; said with what CAN run, never a compare error. */
+export const compareAsOfLine = (first, second, day) => `I can't compare “${first}” and “${second}” as of ${dayWord(day)} yet: a comparison runs on today's results only. I can compare them for today, or run “${first}” as of ${dayWord(day)} on its own.`
 export const asOfCard = (name, day) => `Run your screen “${name}” ${asOfWhen(day)} — that day's matches, not today's; read when you apply`
 /** The card for an ad-hoc screen (screener.run) as of a past day: its conditions in words, and AS OF that day. */
 export const asOfRunCard = (words, day) => `Screen for ${words} ${asOfWhen(day)} — that day's matches, not today's; read when you apply`

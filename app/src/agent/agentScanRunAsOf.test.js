@@ -136,7 +136,7 @@ describe('(c) refusals: the date words, a watchlist universe, a latest-session c
   it('the server\'s refusal of a criterion is said by its name, never "no stocks matched"', async () => {
     asof.body = (b) => ({ state: 'done', result: { ...RESULT({ requested: b.date, session: b.date }), refused: [{ key: 'adr_pct', label: 'ADR %', reason: "we hold no history of it yet, so it can't be measured on a past day" }], rows: [], total: 0 } })
     const a = await answer({ date: 'nov 20', filters: [F('adr_pct', 'gt', 5)] })
-    expect(a.text).toBe("I didn't run your screen as of Fri, Nov 20: ADR % — we hold no history of it yet, so it can't be measured on a past day.")
+    expect(a.text).toBe("I didn't run your screen as of Fri, Nov 20: ADR % — we hold no history of it yet, so it can't be measured on a past day. I can run it for today.")
     await expect(cap().produce(ARGS({ date: 'nov 20', filters: [F('adr_pct', 'gt', 5)], as: 's1' }))).rejects.toThrow('ADR % — we hold no history')
   })
   it('fail-closed: an unreadable or old-shape past-day result is refused, never shown', async () => {
