@@ -225,7 +225,15 @@ def curate_econ_day(events: list[dict], cap: int) -> list[dict]:
        order, key/Fed first within a time slot (the renderers draw in the order
        given). The rest follow, counted
        by the card's "+N more".
+    5. After key/Fed, a scheduled HEADLINE release that is not key
+       (`econ_release_schedule.release_family`: Initial Jobless Claims, JOLTS)
+       is chosen before an ordinary row, so a CPI Thursday cannot push initial
+       claims into "+N more" behind continuing claims or an auction (W49). A row
+       backfilled from the official schedule is chosen the same way: it is a
+       headline release by construction.
     """
+    from api.services.econ_release_schedule import release_family
+
     evs = [dict(e) for e in (events or [])]
     if any(_is_cpi_rate(e) for e in evs):
         evs = [e for e in evs if not _is_cpi_index_level(e)]
@@ -237,8 +245,12 @@ def curate_econ_day(events: list[dict], cap: int) -> list[dict]:
 
     def _hot(i):
         return bool(evs[i].get("is_fed") or evs[i].get("is_key"))
+    def _tier(i):
+        if _hot(i):
+            return 0
+        return 1 if (not evs[i].get("is_fed") and release_family(evs[i].get("event"))) else 2
     order = list(range(len(evs)))
-    chosen = sorted(order, key=lambda i: (not _hot(i), i))[:max(0, cap)]
+    chosen = sorted(order, key=lambda i: (_tier(i), i))[:max(0, cap)]
     picked = set(chosen)
     rest = [i for i in order if i not in picked]
 
