@@ -8,7 +8,8 @@
 //   * the POST was answered OK and the read-back failed → it WAS saved, unconfirmed: `unreverted`;
 //   * the read-back holds no such row, or a different definition → not saved as proposed: `unreverted`.
 //   * any other 5xx (500 included: the app commits the row BEFORE it reads it back for the answer) → the list is read
-//     back: the row with that name and exactly the definition sent → saved after the error, `unreverted`; no such row →
+//     back: the row with that name and exactly the definition sent → saved after the error, `unreverted`; that name with
+//     a different definition → it MAY have been saved (another edit, or a partial save), `unreverted`; no such name →
 //     failed, as the route says; the read-back failing too → it MAY have been saved, `unreverted`.
 // A 4xx (402 included) is the app's own clean refusal: nothing was written, said as the route says it.
 // ⛔ Never "saved" without the read-back agreeing, and never "nothing changed" when the write may have landed.
@@ -25,6 +26,7 @@ export const canonicalSpec = (v) => JSON.stringify(v ?? null, (_k, x) => (x && t
 export const CREATE_MAYBE = (name) => `${quote(name)} may have been saved — I lost the connection before UCT confirmed it. Open your screens in the Screener to check.`
 export const CREATE_UNCONFIRMED = (name) => `${quote(name)} was saved, but I couldn't read it back to confirm it. Open it in the Screener to check.`
 export const CREATE_SAVED_AFTER_ERROR = (name) => `${quote(name)} was saved — UCT answered with an error after saving it, so I won't offer Undo for it. Open your screens in the Screener to check it.`
+export const CREATE_MAYBE_DIFFERENT = (name) => `${quote(name)} may have been saved — UCT answered with an error, and your screens now hold a ${quote(name)} with a different definition than the one I sent (another edit, or a partial save), so I won't offer Undo for it. Open it in the Screener to check.`
 export const CREATE_NOT_AS_PROPOSED =(name) => `${quote(name)} didn't save as proposed: the Screener holds a different definition than the one I sent, so I won't offer Undo for it. Open it in the Screener to check.`
 
 // a sentence the member reads as it is (runtime: `complete` → said once, never wrapped in "failed (…)")
@@ -46,7 +48,11 @@ export async function createWithReadBack({ name, spec }) {
     if (r.status >= 500) {
       let back
       try { back = await loadSaved({ force: true }) } catch { throw said(CREATE_MAYBE(name), { unreverted: true }) }
-      if ((back?.saved || []).some(x => x.name === name && canonicalSpec(x.spec) === canonicalSpec(spec))) throw said(CREATE_SAVED_AFTER_ERROR(name), { unreverted: true })
+      const named = (back?.saved || []).filter(x => x.name === name)
+      if (named.some(x => canonicalSpec(x.spec) === canonicalSpec(spec))) throw said(CREATE_SAVED_AFTER_ERROR(name), { unreverted: true })
+      // AUDIT-2 NIT: that name with ANOTHER definition. savedScreens.commit re-read the list and refused a name already
+      // in use right before this POST, so the row came after it (this write, partly, or another edit): MAY have been saved
+      if (named.length) throw said(CREATE_MAYBE_DIFFERENT(name), { unreverted: true })
     }
     throw failed
   }
