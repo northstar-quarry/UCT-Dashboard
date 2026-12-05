@@ -261,6 +261,34 @@ describe('B. a count naming a subset of the board asks which — never the whole
   })
 })
 
+// C. AUDIT-2 NO-GO at d28a52225d (pre-existing on master): with a GRID plan, other words that only change the charts' settings
+//    read as the rail's REPLACE, so an add / open of the tickers silently re-symbolled the board ("switch my charts to the weekly,
+//    then open SPY and QQQ" on three: NVDA AMD → SPY QQQ, TSLA kept). ADD NEVER REPLACES: asked — add beside, or replace (card)
+const ADD_WITH_SETTINGS = ['switch my charts to the weekly, then open SPY and QQQ', 'change my charts to dark mode and add SPY and QQQ', 'change my charts to D, then open SPY and QQQ']
+describe('C. an add / open of the tickers beside a settings change is never a silent re-symbol', () => {
+  it.each(ADD_WITH_SETTINGS.flatMap(t => ['one', 'two', 'three'].map(b => [b, t])))('[%s board] "%s" (grid plan) → asked (add beside, or replace), nothing changed', async (board, text) => {
+    const r = await run(board, text, 'grid')
+    expect(r.outcome).toBe('ask')
+    expect(r.choices.slice().sort()).toEqual(['grid:add', 'grid:replace'])
+    expect(r.charts).toBe(START[board])
+  })
+  it.each(['one', 'two', 'three'])('[%s board] picking "add" puts SPY and QQQ beside the charts, every chart kept', async (board) => {
+    const text = ADD_WITH_SETTINGS[0]
+    const r = await run(board, text, 'grid')
+    const ops = r.ask.options.add
+    const p = planOps(collectTargets(r.b.host, ['board', 'workspace', 'chart']), ops, await prepareOps(ops), CTX)
+    expect(p.ok).toBe(true)
+    expect(p.plans.some(x => x.confirm)).toBe(false)
+    expect((await commitPlan(r.b.host, p, { env: await prepareOps(ops) })).ok).toBe(true)
+    expect(chartsOf(r.b)).toBe(`${START[board]} SPY QQQ`)
+  })
+  it.each(ADD_WITH_SETTINGS)('"%s" (add plan) on three charts: adds beside (the plan is already the add)', async (text) => {
+    const r = await run('three', text, 'add')
+    expect(r.outcome).toBe('applied')
+    expect(r.charts).toBe(`${START.three} SPY QQQ`)
+  })
+})
+
 describe('AUDIT-2 controls', () => {
   it('"replace my charts with SPY and QQQ" on three charts is still the Replace card', async () => {
     const r = await run('three', 'replace my charts with SPY and QQQ', 'add')

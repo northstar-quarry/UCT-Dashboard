@@ -30,6 +30,8 @@ import { isReservedWord } from './nl/tickers'
 import { getTargetKind } from './capabilities'
 import { planChartGrid } from './chartGrid'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
+// (a cycle with chartRail, which imports this module: both sides use the other only inside functions, never at load)
+import { railReadsReplace } from './chartRail'
 import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
 export { sideBySideWords, SIDE_REPLACE }
@@ -322,6 +324,15 @@ export function gridChoiceFor(ops, text, host) {
   if (replaceWords(text, syms0)) return null
   // a count naming a SUBSET of the board is never asked as replace-all-or-add: the chart rail asks which charts
   if (boardSubsetCount(text, gridChartCount(host, 0)) != null) return null
+  // ⛔ ADD NEVER REPLACES (AUDIT-2, 12-04): an add / open verb for the tickers (asksNew) with no grid stated and no replace of the
+  // board's charts by these tickers (replaceWords), on a plan that re-symbols the board's charts, is never applied silently. The
+  // rail is the net for a plain add ("add SPY and QQQ": its ADDITIVE refusal); but other words that only CHANGE the charts'
+  // settings ("switch my charts to the weekly, then open SPY and QQQ", "change my charts to dark mode and add …") read as the
+  // rail's REPLACE, which lets the re-symbol through — those are ASKED: add these beside, or replace (the card).
+  if (stated == null && asksNew(text) && a.new_charts !== true && railReadsReplace(text)) {
+    const onBoard = gridChartCount(host, 0)
+    if (onBoard > 0) return addQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, onBoard, { shape: true, shown: shownOf(host, syms0, a.timeframe || null) })
+  }
   // (the plan's own new_charts never outvotes the words: only the member's words say more)
   if (stated != null ? stated !== syms0.length || MORE_WORDS.test(String(text || '')) : explicitGridIntent(text)) return null
   return gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
