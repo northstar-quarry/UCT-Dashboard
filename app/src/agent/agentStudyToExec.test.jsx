@@ -699,17 +699,34 @@ describe('AUDIT-2 L1(a): a study-made chart stays out of the model\'s context af
   })
   // AUDIT-1 L2 (12-05): a study chart REMEMBERED in this tab never leaks into another board: a board holding none of
   // the remembered ids comes back unchanged (the same object, no studyCharts, byte-identical when saved)
-  it('a remembered study chart leaves an unrelated board unchanged (same object, no studyCharts, byte-identical)', () => {
+  // (each path on its own, so each one alone kills "remembered ids leak in" and "the empty-ledger return skipped")
+  const remembered = () => {
     rememberStudyChart('w-study-1', { v: 1, alias: 'study', symbol: 'SPY', dates: ['2020-03-23'] })
     rememberStudyChart('w-study-2', { v: 1, alias: 'study', symbol: 'QQQ', dates: [] })
-    const other = { widgets: [{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 10, opts: { tf: 'D' } },
+    return { widgets: [{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 10, opts: { tf: 'D' } },
       { id: 'c2', type: 'chart', x: 12, y: 0, w: 12, h: 10, opts: { tf: 'W', symbol: 'AAA' } }], cols: 24 }
+  }
+  it('a remembered study chart leaves an unrelated board unchanged: the stamp returns the same object', () => {
+    const other = remembered()
     const before = JSON.stringify(other)
     const out = stampStudyLedger(other)
     expect(out).toBe(other)
     expect('studyCharts' in out).toBe(false)
     expect(JSON.stringify(out)).toBe(before)
-    expect(serializeLayout(other)).toBe(JSON.stringify({ ...other, version: 1 }))
+  })
+  it('a remembered study chart leaves an unrelated board unchanged: SAVE is byte-identical, no studyCharts key', () => {
+    const other = remembered()
+    const before = JSON.stringify(other)
+    const saved = serializeLayout(other)
+    expect(saved).toBe(JSON.stringify({ ...other, version: 1 }))
+    expect('studyCharts' in JSON.parse(saved)).toBe(false)
     expect(JSON.stringify(other)).toBe(before)                          // and the input was not touched
+  })
+  it('a remembered study chart leaves an unrelated board unchanged: LOAD is byte-identical, no studyCharts key', () => {
+    const stored = { ...remembered(), version: 1 }
+    const loaded = parseLayout(JSON.stringify(stored))
+    expect('studyCharts' in loaded).toBe(false)
+    expect(loaded.widgets.some(w => w.opts && 'studyTag' in w.opts)).toBe(false)
+    expect(JSON.stringify(loaded)).toBe(JSON.stringify(stored))
   })
 })
