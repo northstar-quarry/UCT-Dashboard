@@ -135,9 +135,9 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
         if b is None:
             continue
         clean.append({"kind": "base", "ptype": _ptype_base(b) + (" · stage %s" % b.stage if b.stage else ""), "start": S.t(b.k0),
-                      "end": S.t(b.kend), "line": round(b.pivot, 4), "buy_point": round(b.pivot, 4) if b is cur and b.status in ("forming", "actionable", "retest") else None, "low": round(b.low, 4),
+                      "end": S.t(b.kend), "line": round(b.pivot, 4), "buy_point": round(b.pivot, 4) if b is cur and not downtrend and b.status in ("forming", "actionable", "retest") else None, "low": round(b.low, 4),
                       "line_start": S.t(min(b.pivot_k, b.k0)), "state": b.status, "quality": int(100 * b.fit), "src": "v5",
-                      "buy_zone": [round(b.pivot, 4), round(b.pivot * (1 + SR.BUY_ZONE), 4)] if b is cur else None})
+                      "buy_zone": [round(b.pivot, 4), round(b.pivot * (1 + SR.BUY_ZONE), 4)] if b is cur and not downtrend else None})
     for lv in lvls:
         gap = lv.src == "gap"
         if gap:

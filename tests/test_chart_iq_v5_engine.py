@@ -242,6 +242,16 @@ def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
     assert 1 <= len(drawn) <= 2, drawn
 
 
+def test_no_buy_zone_is_drawn_in_a_downtrend():
+    """The read says no longs in a downtrend, so the current base gets no buy point and no buy zone."""
+    r = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 68)), "T")
+    assert r["read"]["downtrend"] and r["read"]["current_base"] is not None, "fixture must be a downtrend with a current base"
+    cur = [o for o in r["clean"] if o["kind"] == "base" and o["state"] == "forming"]
+    assert cur and all(o["buy_zone"] is None and o["buy_point"] is None for o in cur)
+    up = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78)), "T")   # control: uptrend keeps it
+    assert not up["read"]["downtrend"] and any(o["kind"] == "base" and o["buy_zone"] for o in up["clean"])
+
+
 def test_knobs_change_the_read():
     bars = path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74), (15, 86), (15, 77))
     one = read.analyze_bars(bars, "T", opts={"levels_per_side": 1})
