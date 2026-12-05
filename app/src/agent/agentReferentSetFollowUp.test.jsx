@@ -105,6 +105,12 @@ describe('family 2: a follow-up on the set just changed runs on exactly that set
 })
 
 describe('family 2 SAFETY (the set is not written silently by any of these)', () => {
+  // (AUDIT #4010 F7) "both" says TWO: after a THREE-chart change it never authorises a plan on all three (never broadened to 3)
+  it('"put both on a log scale" after a THREE-chart change → not the set; nothing written silently', async () => {
+    const { b, n0 } = await run({ prior: [['Set SPY, QQQ and NVDA to weekly', [TF('SPY', 'W'), TF('QQQ', 'W'), TF('NVDA', 'W')]]], text: 'put both on a log scale', ops: [LOG('SPY'), LOG('QQQ'), LOG('NVDA')] })
+    expect(isLog(b, 'SPY') && isLog(b, 'QQQ') && isLog(b, 'NVDA')).toBe(false)
+    expect(asked(n0)).toBe(true)
+  }, 40000)
   // (coordinator, #4010) a plan on BOTH charts equals the set, so without this rule it would write the chart the member set aside
   it.each(['log on those but leave the first one', 'log on those except the first', 'log on those, not the top one', 'log on those but leave the first'])(
     'an exclusion or keep cue ("%s") → the set does not authorise a plan on both; nothing written silently', async (text) => {

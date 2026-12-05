@@ -180,3 +180,9 @@ describe('family 2 SAFETY: any exclusion or keep cue, placed or not, stops the s
       expect(resolve(setup(), t, BOTH)).toEqual({ kind: 'none', why: 'exclusion-cue' })
     })
 })
+
+describe('(AUDIT #4010 F7) a bare "both" against a set of THREE', () => {
+  it('"put both on a log scale" → none (count), never the three', () => {
+    expect(resolve(setup({ charts: ['TL', 'TR', 'BL'] }), 'put both on a log scale', [LOG('TL'), LOG('TR'), LOG('BL')])).toEqual({ kind: 'none', why: 'count' })
+  })
+})
