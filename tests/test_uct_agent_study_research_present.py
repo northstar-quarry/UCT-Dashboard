@@ -72,7 +72,8 @@ def test_summary_block_per_field_and_horizon_computed_server_side(world, monkeyp
     fwd = tables["n2"]
     vals = [row["pct_above_50sma.20s"] for row in fwd.rows if row["pct_above_50sma.20s"] is not None]
     row = s["rows"][0]
-    assert "50-Day MA" in row["measure"] and "20 sessions" in row["measure"]
+    # (2026-12-05: the Measure cell is the SHORT label, horizon first; the full label is the table column's, under Details)
+    assert "50-Day MA" in row["measure"] and row["measure"].startswith("20-session change: ")
     assert row["n"] == str(len(vals))
     pos = sum(1 for v in vals if v > 0)
     assert row["positive"].startswith(f"{pos / len(vals) * 100:.0f}%")

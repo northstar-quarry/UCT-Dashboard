@@ -4,7 +4,7 @@
 // research at the TOP of the card; the full table, labelled and formatted, stays under Details.
 // Made-up figures only.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within, cleanup as cleanupRender } from '@testing-library/react'
+import { render, screen, within, fireEvent, cleanup as cleanupRender } from '@testing-library/react'
 
 vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
 vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
@@ -93,7 +93,7 @@ describe('study answers: research at the top, the full table under Details', () 
     const top = screen.getByTestId('agent-result-study')
     const take = within(top).getByTestId('agent-study-takeaway')
     expect(take.textContent).toContain('up in 67% of 3 cases')
-    expect(take.querySelectorAll('p')).toHaveLength(2)
+    expect(take.querySelectorAll('p')).toHaveLength(1)                          // line 1 only; the rest under “What this means” (2026-12-05)
     const interp = within(top).getByTestId('agent-study-interpretation')
     const summary = within(top).getByTestId('agent-study-summary')
     expect(take.compareDocumentPosition(interp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -241,5 +241,105 @@ describe('study answers: research at the top, the full table under Details', () 
     const a = await answerStudy({ plan: PLAN })
     expect(a.present).toBeUndefined()
     expect(a.table.columns[0].label).toBe('Event date')
+  })
+})
+
+// ⭐ COMPACT STUDY CARD (2026-12-05, C:/w/PRESENT-VERIFY-2026-12-05: 1,250-1,750px tall at a 320px panel). Visible: the
+// takeaway's first line, the summary table, the window and every proxy, the caveats. Under two disclosures, NOTHING
+// dropped: "What this means" (the rest of the takeaway, the interpretation) and "How this was measured" (alignment rules,
+// similarity criteria). Each disclosure is a real button with aria-expanded / aria-controls; its content stays in the
+// card (hidden while closed), and copying the card copies it too.
+describe('a compact study card: line 1 + the table visible, two accessible disclosures, nothing dropped', () => {
+  it('the disclosure marker is the ▸ escape, with no control character (real render 2026-12-05 showed "B8")', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentResult.module.css'), 'utf8')
+    const rule = css.match(/\.disclose::before \{ content: "([^"]*)"/)
+    expect(rule && rule[1]).toBe('\\25B8')
+    expect(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(css)).toBe(false)
+  })
+
+  const TAKE = ['Over the next 20 sessions after these events, the measure was up in 67% of 3 cases, with a median of +1.11 pp.',
+    'Outcomes ran both ways: the middle half spans losses and gains (Middle half column).',
+    'Based on 3 completed cases, with events from Aug 24, 2015 to Oct 21, 2026.',
+    'What this tells you: how the market moved after past events like this one. What it does not: whether the next event will follow.']
+  const ALIGN = 'Daily series are matched session by session on the NYSE trading calendar.'
+  const CRIT = 'Similarity: the 5 sessions most like Nov 24, 2026, across 4 measures: % of Stocks Above 50-Day MA (weight 2).'
+  const envOf = () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    Object.assign(env.data.answer.research, { takeaway: TAKE, alignment: [ALIGN], criteria: [CRIT] })
+    return env
+  }
+  const mount = async () => {
+    readData.mockResolvedValue(envOf())
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    render(<AgentResult view={view} />)
+    return { view, top: screen.getByTestId('agent-result-study') }
+  }
+  const visible = (el) => !el.closest('[hidden]')
+
+  it('the window and the proxies stay visible; alignment and criteria move under “How this was measured”', async () => {
+    const { view, top } = await mount()
+    expect(view.facts).toEqual([ENV.data.answer.research.window.text, ...ENV.data.answer.research.proxies, ALIGN, CRIT])
+    expect(view.methodFrom).toBe(2)
+    const facts = within(top).getByTestId('agent-study-facts')
+    expect(visible(facts)).toBe(true)
+    expect([...facts.querySelectorAll('li')].map(li => li.textContent)).toEqual([ENV.data.answer.research.window.text, ...ENV.data.answer.research.proxies])
+    const method = within(top).getByTestId('agent-study-method')
+    expect(method.textContent).toContain(ALIGN)
+    expect(method.textContent).toContain(CRIT)
+    expect(visible(method.querySelector('li'))).toBe(false)
+  })
+
+  it('line 1 of the takeaway and the summary are visible; the rest of the takeaway and the interpretation are under “What this means”', async () => {
+    const { top } = await mount()
+    const take = within(top).getByTestId('agent-study-takeaway')
+    expect(take.textContent).toBe(TAKE[0])
+    expect(visible(within(top).getByTestId('agent-study-summary'))).toBe(true)
+    const meaning = within(top).getByTestId('agent-study-meaning')
+    for (const s of TAKE.slice(1)) expect(meaning.textContent).toContain(s)
+    expect(meaning.textContent).toContain('rose after 2 of 3 events')                  // the interpretation, not dropped
+    expect(visible(within(meaning).getByTestId('agent-study-interpretation'))).toBe(false)
+    expect(visible(within(top).getByTestId('agent-study-caveats'))).toBe(true)
+  })
+
+  it('each disclosure is a button with aria-expanded and aria-controls, and opens and closes (a native button, so Enter and Space work too)', async () => {
+    const { top } = await mount()
+    const buttons = within(top).getAllByRole('button', { name: /What this means|How this was measured/ })
+    expect(buttons.map(b => b.textContent)).toEqual(['What this means', 'How this was measured'])
+    for (const b of buttons) {
+      expect(b.getAttribute('type')).toBe('button')
+      expect(b.getAttribute('aria-expanded')).toBe('false')
+      const region = document.getElementById(b.getAttribute('aria-controls'))
+      expect(region && region.hasAttribute('hidden')).toBe(true)
+      fireEvent.click(b)
+      expect(b.getAttribute('aria-expanded')).toBe('true')
+      expect(region.hasAttribute('hidden')).toBe(false)
+      fireEvent.click(b)
+      expect(b.getAttribute('aria-expanded')).toBe('false')
+    }
+  })
+
+  it('copying the card copies what is under the disclosures too', async () => {
+    const { top } = await mount()
+    const sel = window.getSelection()
+    sel.removeAllRanges()
+    const range = document.createRange()
+    range.selectNodeContents(top)
+    sel.addRange(range)
+    const setData = vi.fn()
+    fireEvent.copy(top, { clipboardData: { setData } })
+    expect(setData).toHaveBeenCalled()
+    const text = setData.mock.calls.find(c => c[0] === 'text/plain')[1]
+    for (const s of [TAKE[0], ...TAKE.slice(1), ALIGN, CRIT, 'rose after 2 of 3 events', ENV.data.answer.research.window.text]) expect(text).toContain(s)
+    expect(text.indexOf(TAKE[0])).toBeLessThan(text.indexOf(TAKE[1]))
+  })
+
+  it('an older stored view (no methodFrom, no takeaway) still shows everything as before', () => {
+    render(<AgentResult view={{ kind: 'study', interpretation: ['An older line.'], facts: ['Fact one.', 'Fact two.'], caveats: ['A caveat.'] }} />)
+    const top = screen.getByTestId('agent-result-study')
+    expect(visible(within(top).getByTestId('agent-study-interpretation'))).toBe(true)
+    expect([...within(top).getByTestId('agent-study-facts').querySelectorAll('li')].map(li => li.textContent)).toEqual(['Fact one.', 'Fact two.'])
+    expect(within(top).queryByRole('button', { name: /What this means|How this was measured/ })).toBeNull()
   })
 })

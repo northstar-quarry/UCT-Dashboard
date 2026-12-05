@@ -92,6 +92,24 @@ def label(col: dict) -> str:
     return _words(k or "")
 
 
+_SPAN = re.compile(r"^(\d+) (session|day|week|month|quarter|year)s?$")
+
+
+def short_label(col: dict) -> str:
+    """The SHORT label of a derived change / return column, for the research summary's Measure cell: the horizon first
+    ("10-session return: Close", "Prior 1-month change: Net Advancers"), so two horizons stay apart when a narrow panel
+    clamps the pinned column (2026-12-05). A column's own label, or any horizon that is not "N units", keeps label()."""
+    if not isinstance(col, dict) or (isinstance(col.get("label"), str) and col["label"].strip()):
+        return label(col)
+    m, h = col.get("measure"), col.get("horizon")
+    u = _SPAN.match(h) if isinstance(h, str) and m in ("change", "return") else None
+    if not u:
+        return label(col)
+    of = col.get("of_label") or _words(col.get("of") or "value")
+    head = f"{u.group(1)}-{u.group(2)} {'return' if m == 'return' else 'change'}"
+    return f"{'Prior ' + head if col.get('direction') == 'before' else head}: {of}"
+
+
 def fmt_kind(col: dict) -> str:
     """The display kind of a column, from its DECLARED type / unit (and, for a derived change, its source field's)."""
     t, u, m = col.get("type"), col.get("unit"), col.get("measure")
@@ -215,7 +233,8 @@ def outcome_summary(table) -> list:
     for c in outcome_columns(table):
         pairs = [(r.get("date") if has_date else None, r[c["key"]]) for r in table.rows if _finite(r.get(c["key"]))]
         s = summarize(pairs, [0.25, 0.75], {"op": "gt", "v": 0})
-        out.append({"col": c, "label": label(c), "horizon": c.get("horizon"), "direction": c.get("direction"),
+        # the Measure cell is the SHORT label (horizon first); the full label stays the table column's (Details)
+        out.append({"col": c, "label": short_label(c), "horizon": c.get("horizon"), "direction": c.get("direction"),
                     "stats": s, "total": len(table.rows), "kind": fmt_kind(c)})
     return out[:MAX_SUMMARY_ROWS]
 

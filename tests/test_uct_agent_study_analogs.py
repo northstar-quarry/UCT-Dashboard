@@ -91,7 +91,8 @@ def test_coverage_comes_from_the_forward_steps_own_counting(world):
     for line in D.coverage_lines(cov):
         assert line in ans["research"]["caveats"]
     # the summary is the forward columns', computed here
-    assert [r["measure"] for r in ans["research"]["summary"]["rows"]][0].startswith("Close")
+    # (2026-12-05: the Measure cell is the SHORT label, horizon first: "20-session return: Close")
+    assert [r["measure"] for r in ans["research"]["summary"]["rows"]][0].endswith(": Close")
 
 
 def test_profile_shows_each_sessions_readings_and_the_references(world):

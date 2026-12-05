@@ -237,6 +237,43 @@ def test_the_series_subject_comes_from_the_plan_for_a_price_series_only():
     assert TK.series_subject(plan, "n1") is None                     # a breadth series names itself in its label
     two = {"nodes": [{"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": ["QQQ", "SPY"]}, "field": "close"}}}]}
     assert TK.series_subject(two, "n2") is None                      # several instruments: no single subject
+
+
+# ── SHORT MEASURE LABELS (2026-12-05): the summary's Measure cell leads with the horizon, so two horizons stay apart when
+# a narrow panel clamps the pinned column ("10-session return: Close", never two "Close: return…") ──
+
+@pytest.mark.parametrize("col,want", [
+    ({"key": "close.10s", "measure": "return", "horizon": "10 sessions", "of_label": "Close"}, "10-session return: Close"),
+    ({"key": "x.20s", "measure": "change", "horizon": "20 sessions", "of_label": "% of Stocks Above 50-Day MA"},
+     "20-session change: % of Stocks Above 50-Day MA"),
+    ({"key": "x.b1m", "measure": "change", "horizon": "1 month", "direction": "before", "of_label": "Net Advancers"},
+     "Prior 1-month change: Net Advancers"),
+    ({"key": "close.window", "measure": "return", "of_label": "Close"}, None),            # no horizon: the full label
+    ({"key": "close.w", "measure": "return", "horizon": "the window", "of_label": "Close"}, None),
+    ({"key": "c", "label": "A catalog label", "measure": "return", "horizon": "5 sessions"}, "A catalog label"),
+])
+def test_short_label_leads_with_the_horizon_and_falls_back_to_the_full_label(col, want):
+    assert D.short_label(col) == (want if want is not None else D.label(col))
+
+
+def test_the_summary_measure_cell_is_the_short_label_and_two_horizons_differ_in_their_first_word():
+    a = _entry(UP, h="5 sessions", label="x", of="Close")
+    a["col"] = {**a["col"], "horizon": "5 sessions"}
+    b = _entry(UP)
+    from api.services.uct_agent.study import display as DD
+
+    class T:   # a minimal outcome table: two horizons of one field (invented values)
+        columns = [{"key": "close.5s", "measure": "return", "horizon": "5 sessions", "of_label": "Close"},
+                   {"key": "close.20s", "measure": "return", "horizon": "20 sessions", "of_label": "Close"}]
+        rows = [{"close.5s": v, "close.20s": v * 2} for v in UP]
+        meta = {}
+
+        def column(self, k):
+            return next((c for c in self.columns if c["key"] == k), None)
+    summ = DD.outcome_summary(T())
+    cells = [r["measure"] for r in DD.summary_rows(summ)]
+    assert cells == ["5-session return: Close", "20-session return: Close"]
+    assert cells[0].split()[0] != cells[1].split()[0]
 # ── AUDIT on #3977 (12-05): the 2-SE threshold is PINNED from both sides, and overlapping windows count once ──
 
 def _spread_events(pos, n=100):
