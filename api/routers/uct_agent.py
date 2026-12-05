@@ -1171,6 +1171,11 @@ def _wire_catalog_guide() -> None:
     from api.services.uct_agent import turn
     from api.services.uct_agent.marketdata import gateway
     turn.register_catalog_guide(gateway.model_guide)
+    # 2026-12-05 COMMON structured context (skeleton.py, AGENT-COMMON-ARCHITECTURE §3.3): a data kind's value-free request
+    # skeleton (gateway Kind.skeleton; study.run's is the validated plan) replays in a later turn's history
+    import functools
+    from api.services.uct_agent import skeleton
+    skeleton.register_skeleton("study.run", functools.partial(gateway.model_skeleton, "study.run"))
 
 
 _wire_catalog_guide()

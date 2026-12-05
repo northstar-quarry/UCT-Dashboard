@@ -228,7 +228,34 @@ def check(params: Any) -> Optional[str]:
     return why["detail"] if why else None
 
 
+#: the replayed plan's bound (compact JSON characters); a longer plan replays its operator names only
+MAX_SKELETON_CHARS = 3000
+
+
+def skeleton(plan: Any) -> Optional[dict]:
+    """study.run's VALUE-FREE skeleton (AGENT-COMMON-ARCHITECTURE §3.3, R2 2026-12-05): {"what", "args": {"plan"}} rebuilt
+    from the plan AS VALIDATED (plan.validate's normalised copy), so a later turn's "redo that study, but ..." can edit
+    it. `what` is request_note's operator-only line (no digit, no ticker). `args.plan` carries exactly what the MODEL'S
+    OWN plan says, nothing added: operators, their params (thresholds, horizons, episode rules), dataset ids, keys and
+    fields, the asked dates bound. Never a result: the plan is written before anything runs, and nothing here reads data
+    (tests/test_uct_agent_study_skeleton.py: every scalar of the skeleton is a scalar of the plan as written, and no
+    value, event date or count of the run appears). None when the plan does not validate (an older or tampered row
+    replays nothing)."""
+    norm, why = validate(plan)
+    if why:
+        return None
+    ops = [n["op"] for n in norm["nodes"]]
+    body = {k: norm[k] for k in ("v", "dates", "nodes", "show") if k in norm}
+    if len(json.dumps(body, separators=(",", ":"))) > MAX_SKELETON_CHARS:
+        body = {"steps": ops}
+    return {"what": _note_words(ops), "args": {"plan": body}}
+
+
+def _note_words(ops: list) -> str:
+    return f"UCT ran a study for the member (steps: {', '.join(ops)}); its results were shown to the member only"
+
+
 def request_note(plan: dict) -> str:
     """The value-free one-line replay note, rebuilt from the VALIDATED plan only (operator names)."""
     ops = [n["op"] for n in plan.get("nodes") or []]
-    return f"[UCT ran a study for the member (steps: {', '.join(ops)}); its results were shown to the member only.]"
+    return f"[{_note_words(ops)}.]"
