@@ -122,8 +122,9 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
         if (mode === 'gateway') return json({}, 504)
         if (mode === 'refused') return json({ detail: 'saved screens are limited' }, 400)
         const body = JSON.parse(init.body)
+        if (mode === 'refused-listed') { list = [...list, { id: 54, name: body.name, spec: body.spec }]; return json({ detail: 'saved screens are limited' }, 400) }
         // AUDIT-1 F1: the app COMMITS the row and only then reads it back for the answer — a 500 after the write
-        if (mode === 'post500-saved' || mode === 'post500-readfail') { list = [...list, { id: 56, name: body.name, spec: body.spec }]; return json({ detail: 'database is locked' }, 500) }
+        if (mode === 'post500-saved' || mode === 'post500-readfail' || mode === 'post501-saved') { list = [...list, { id: 56, name: body.name, spec: body.spec }]; return json({ detail: 'database is locked' }, mode === 'post501-saved' ? 501 : 500) }
         if (mode === 'post500-other') { list = [...list, { id: 57, name: body.name, spec: { filters: [] } }]; return json({}, 500) }
         if (mode === 'post500-none' || mode === 'post501-none') return json({}, mode === 'post501-none' ? 501 : 500)
         const row = { id: 55, name: mode === 'renamed' ? `${body.name} (2)` : body.name, spec: mode === 'mangled' ? { filters: body.spec.filters.slice(1) } : body.spec }
@@ -166,6 +167,9 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
     ['post501-none', 'Saving the screen failed (501)', false],
     ['post500-other', 'Saving the screen failed (500)', false],      // that name with another definition is not this save
     ['post500-readfail', CREATE_MAYBE('Swing'), true],              // the read-back failed too: it MAY have been saved
+    ['post501-saved', CREATE_SAVED_AFTER_ERROR('Swing'), true],     // every 5xx, not only a 500
+    // a 4xx is the app's clean refusal, never read back: even with a row of that name and definition already listed
+    ['refused-listed', 'saved screens are limited', false],
   ])('%s: the member is told what is true', async (m, message, unreverted) => {
     mode = m
     const err = await commit().then(() => null, e => e)
