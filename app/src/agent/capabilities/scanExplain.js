@@ -126,14 +126,24 @@ export function explainAnswer(envl, { name = 'that screen', symbol = null, unche
     lines.push(`${sym} is left out of every screen: ${d.left_out === 'deal' ? 'it has a pending acquisition' : 'its price history stopped updating'}. So it is not in the results of ${name}.`)
   } else if (d.verdict === 'in') {
     // AUDIT K1: the server's 'in' is the Screener's own filters only. The run ALSO applies the latest-session measures
-    // (`unchecked`), which nothing checked, so with any of them membership is unknown, and never stated.
-    if (unchecked.length) lines.push(`${sym} passes every condition of ${name} that UCT could check (${plural(d.passed ?? total, 'condition')}), but ${plural(unchecked.length, 'latest-session condition')} ${unchecked.length === 1 ? 'was' : 'were'} not checked, so it isn't known whether the screen's results include ${sym}.`)
+    // (`unchecked`) and keeps only its top N by rank (`top_n`, unless `top_n_checked`), neither of which was checked —
+    // with either open, membership is unknown and never stated: ONE headline names every open part
+    const rankOpen = finite(d.top_n) && d.top_n_checked !== true
+    const open = [
+      unchecked.length ? `${plural(unchecked.length, 'latest-session condition')} ${unchecked.length === 1 ? 'was' : 'were'} not checked` : null,
+      rankOpen ? `whether it made the screen's top ${d.top_n} by rank wasn't checked` : null,
+    ].filter(Boolean)
+    if (open.length) lines.push(`${sym} passes every condition of ${name} that UCT could check (${plural(d.passed ?? total, 'condition')}), but ${open.join(', and ')}, so it isn't known whether the screen's results include ${sym}.`)
     else lines.push(`${sym} is in the results of ${name}: it passes all ${plural(d.passed ?? total, 'condition')}.`)
-    if (finite(d.top_n)) lines.push(`Note: the screen also keeps only its top ${d.top_n} by rank; where ${sym} places in that rank was not checked.`)
-  } else {
+    if (rankOpen) lines.push(`Note: the screen also keeps only its top ${d.top_n} by rank; where ${sym} places in that rank was not checked.`)
+  } else if (d.failed) {
     lines.push(`${sym} is not in the results of ${name}: it misses ${d.failed} of ${plural(total, 'condition')}.`)
     for (const c of top.filter(x => x.result === 'fail')) lines.push(missLine(c, sym))
-    if (!d.failed && finite(d.top_n)) lines.push(`It passes every condition; the screen keeps only its top ${d.top_n} by rank, and where ${sym} places in it was not checked.`)
+  } else {
+    // AUDIT K1 (B): out with nothing failed — the run drops it on a condition UCT couldn't confirm (no value, not kept):
+    // never "misses 0" or "passes every condition"; the conditions are named
+    const unsure = top.filter(c => c.result === 'unknown').map(c => c.text).filter(Boolean)
+    lines.push(`${sym} is not in the results of ${name}: UCT couldn't confirm it against ${unsure.length ? unsure.join('; ') : "this screen's conditions"}.`)
   }
   const notChecked = (d.verdict === 'not_in_screener' ? 0 : top.filter(c => c.result === 'unknown').length) + unchecked.length
   if (notChecked) lines.push(`${plural(notChecked, 'condition')} of this screen couldn't be checked here${unchecked.length ? ` (${unchecked.join('; ')})` : ''}.`)
