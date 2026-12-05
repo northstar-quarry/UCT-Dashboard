@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { waitFor, fireEvent, screen } from '@testing-library/react'
 import { replay } from './qa/capabilityRegression/testing/run'
 import { registerBuiltins } from './builtins'
-import { getCapability, normalizeArgs, shapeError, manifestFor } from './capabilities'
+import { getCapability, getTargetKind, normalizeArgs, shapeError, manifestFor } from './capabilities'
 import { planOps, collectTargets, prepareOps } from './executor'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry } from './runtime'
@@ -255,6 +255,39 @@ describe('screener.saveAs over, at the capability level', () => {
   }
   const op = (over, name = null) => ({ action: 'screener.saveAs', target: 'screens', args: { name, over } })
   const writes = () => calls.filter(c => c[0] !== 'GET' && c[1].startsWith('/api/screener/saved-screens'))
+
+  // ── AUDIT-1 S16 / S15 / S18 (NO-GO at bc22d8083e): the save-OVER path's own refusals, and landed() for a respec ──
+  const MINE7 = { id: '7', name: 'Momentum Scan', spec: clone(MOMENTUM) }
+  it('S16: a save OVER a saved screen of a last screen the Screener cannot hold (a latest-session condition) is REFUSED — never a broader screen', () => {
+    // the last screen was built from screen 7 and carries a latest-session condition (`post`): saving it would drop that
+    const st = { loaded: true, last: { filters: [{ key: 'price', op: 'gt', min: 10 }], post: [{ key: 'dollar_volume_1d', op: 'gt', min: 1e7 }] }, lastFrom: '7', mine: [MINE7], starters: [], op: null }
+    const why = getCapability('screener.saveAs').check(st, { name: null, over: '7' })
+    expect(why).toMatch(/can’t hold yet — saving it would drop that condition/)
+    // the same last screen saved as a NEW screen is refused the same way (the two paths share the one rule)
+    expect(getCapability('screener.saveAs').check(st, { name: 'X', over: null })).toBe(why)
+    // control: the same save-over of an expressible last screen passes this rule
+    expect(getCapability('screener.saveAs').check({ ...st, last: { filters: [{ key: 'price', op: 'gt', min: 10 }] } }, { name: null, over: '7' })).toBeNull()
+  })
+  it('S15: a second saved-screen change in ONE plan, on the save-over path, is refused (one at a time) — nothing written', async () => {
+    await run('7', [F('price', 'gt', 50)])
+    const { p } = await plan([op('7'), op('7')])
+    expect(p.ok).toBe(false)
+    expect(p.refusals.map(r => r.reason)).toContain('One saved-screen change at a time — ask for the next one after this.')
+    expect(writes()).toHaveLength(0)
+  })
+  it('S15 (unit): save-over with a change already planned on the library → the one-at-a-time refusal', () => {
+    const st = { loaded: true, last: { filters: [{ key: 'price', op: 'gt', min: 50 }] }, lastFrom: '7', mine: [MINE7], starters: [], op: { create: { name: 'Y', spec: {} } } }
+    expect(getCapability('screener.saveAs').check(st, { name: null, over: '7' })).toBe('One saved-screen change at a time — ask for the next one after this.')
+  })
+  it('S18: landed() for a respec is the READ-BACK — a stored definition that is not the one sent has NOT landed (runtime: "did not take effect" / compensation not reversed)', () => {
+    const kind = getTargetKind('savedScreens')
+    const sent = { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], sort: { key: 'chg_pct_1m', dir: 'desc' }, view: 'table', columns: ['ticker'] }
+    const read = (spec) => ({ mine: [{ id: '7', name: 'Momentum Scan', spec }], starters: [] })
+    expect(kind.landed(read(clone(sent)), { id: '7', respec: sent })).toBe(true)
+    expect(kind.landed(read(clone(MOMENTUM)), { id: '7', respec: sent })).toBe(false)                 // the old definition still stored
+    expect(kind.landed(read({ ...clone(sent), columns: ['ticker', 'price'] }), { id: '7', respec: sent })).toBe(false)   // any part differs
+    expect(kind.landed({ mine: [], starters: [] }, { id: '7', respec: sent })).toBe(false)             // the screen is gone
+  })
 
   it('a plan written before `over` existed is still a new screen (absentAsNull)', async () => {
     await run(null, [F('adr_pct', 'gt', 6)])
