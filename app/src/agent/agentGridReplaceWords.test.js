@@ -317,6 +317,11 @@ describe('D. an add / open of the tickers with a grid plan never re-symbols sile
     expect((await commitPlan(r.b.host, p, { env })).ok).toBe(true)
     expect(chartsOf(r.b)).toBe(`${START[board]} ${added}`)
   })
+  it('[two board] "open NVDA and SPY" (grid plan): the AMD chart shows neither ticker, so the grid would re-symbol it → asked, nothing changed', async () => {
+    const r = await run('two', 'open NVDA and SPY', 'gridNVDASPY')
+    expect(r.outcome).toBe('ask')
+    expect(r.charts).toBe(START.two)
+  })
   it('control: a grid that re-symbols NO chart (every chart already shows a named ticker) is not asked — "open NVDA and SPY" on the NVDA chart', async () => {
     const r = await run('one', 'open NVDA and SPY', 'gridNVDASPY')
     expect(r.outcome).not.toBe('ask')
