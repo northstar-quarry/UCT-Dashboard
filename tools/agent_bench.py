@@ -1708,7 +1708,10 @@ def totals(results: list) -> dict:
 def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     t = totals(results)
     lines = [f"# Agent bench run: {manifest['arm']['planner']} / {manifest['arm']['model']} / mode {manifest['arm']['mode']}", ""]
-    if manifest.get("data_store") or (manifest.get("server_flags_read") or {}).get("study"):
+    if manifest.get("data_store") and not (manifest.get("server_flags_read") or {}).get("study"):
+        # the dev --arming prod: the store only serves data; the switches are production's
+        lines += ["**ARMING: production (members): study dark, catalogue data kinds only; the fixture store only served data.**", ""]
+    elif manifest.get("data_store") or (manifest.get("server_flags_read") or {}).get("study"):
         # AUDIT-1 (12-05): FIRST, before any number
         lines += ["**ARMING: study armed (admin-equivalent), NOT as members have it: production members don't have study. The "
                   "fixture data store's kinds were served as well. Results on study and data items describe the admin path.**", ""]

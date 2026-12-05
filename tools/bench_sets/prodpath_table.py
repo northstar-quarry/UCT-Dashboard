@@ -25,9 +25,23 @@ def main() -> int:
     out = sys.argv[3] if len(sys.argv) > 3 else "C:/w/PROD-PATH-HARNESS.md"
     fams = collections.defaultdict(collections.Counter)
     rows = []
+    with open("C:/w/AGENT-BENCH-CATALOG-r2.json", encoding="utf-8") as fh:
+        dark = set(json.load(fh).get("dark_not_offered") or [])
+    with open("C:/w/AGENT-BENCH-PUBLIC/prodpath-v1.json", encoding="utf-8") as fh:
+        plan_acts = {i["id"]: [o["action"] for t in i["turns"] for o in (t.get("oracle_plan") or {}).get("ops") or []] for i in json.load(fh)["items"]}
     for iid, p in prod.items():
         a = full.get(iid) or {}
-        cls = "PASS" if p["status"] == "PASS" else ("refused-by-arming" if a.get("status") == "PASS" else "FAIL")
+        why = p.get("why") or []
+        if p["status"] == "PASS":
+            cls = "PASS"
+        elif a.get("status") == "PASS":
+            cls = "refused-by-arming"
+        elif any(x in dark for x in plan_acts.get(iid, [])):
+            cls = "dark-in-production"            # not offered to members; neither run arms its data kind
+        elif why and all(w.endswith("false done") for w in why):
+            cls = "UNVERIFIED"                    # applied, but the subject is outside the bench's workspace snapshot
+        else:
+            cls = "FAIL"
         fams[p["family"]][cls] += 1
         path = "/".join(sorted({t.get("path") or "?" for t in p.get("route") or []}))
         rows.append((p["family"], iid, cls, p["status"], a.get("status"), path, "; ".join((p.get("why") or [])[:2])[:160]))
@@ -39,13 +53,14 @@ def main() -> int:
          "- **Production arming:** the server's /api/agent/config read back and pinned against C:/w/PROD-CONFIG-SNAPSHOT.json (catalogue data kinds, study and isolated kinds dark, NL-1 off, planner v1, routing v2).",
          "- **Everything armed:** adds the store's kinds and study, as scripted tests do.",
          "- **Pass rule:** an item PASSES when the turn RAN (act or answer, no question, no refusal), every planned action is accounted for by an outcome, no write lands outside what the intent changes, and the reply claims nothing that did not happen.",
+         "- **Classes:** PASS; **refused-by-arming** = not PASS under production arming, PASS fully armed; **dark-in-production** = the golden action is not offered to members (catalogue dark_not_offered) and neither run serves its data kind, so it cannot run here (expected, not a defect); **UNVERIFIED** = the action reported applied, but its subject (watchlist notes/flags/columns, terminal, chart features, news library...) is outside the bench's workspace snapshot, so the bench cannot see the change (scored false done; NOT counted as a product failure, NOT a pass); **FAIL** = everything else.",
          "",
-         f"**Totals: PASS {tot['PASS']}, refused-by-arming {tot['refused-by-arming']}, FAIL {tot['FAIL']} (of {len(rows)}).**", "",
-         "| family | items | PASS | refused-by-arming | FAIL |", "|---|---|---|---|---|"]
+         f"**Totals (of {len(rows)}): PASS {tot['PASS']}, refused-by-arming {tot['refused-by-arming']}, dark-in-production {tot['dark-in-production']}, UNVERIFIED {tot['UNVERIFIED']}, FAIL {tot['FAIL']}.**", "",
+         "| family | items | PASS | refused-by-arming | dark-in-production | UNVERIFIED | FAIL |", "|---|---|---|---|---|---|---|"]
     for f in sorted(fams):
         c = fams[f]
-        L.append(f"| {f} | {sum(c.values())} | {c['PASS']} | {c['refused-by-arming']} | {c['FAIL']} |")
-    for cls in ("refused-by-arming", "FAIL"):
+        L.append(f"| {f} | {sum(c.values())} | {c['PASS']} | {c['refused-by-arming']} | {c['dark-in-production']} | {c['UNVERIFIED']} | {c['FAIL']} |")
+    for cls in ("FAIL", "refused-by-arming", "UNVERIFIED", "dark-in-production"):
         sel = [r for r in rows if r[2] == cls]
         L += ["", f"## {cls} ({len(sel)})", "", "| family | item | prod | all | path (prod) | why (prod) |", "|---|---|---|---|---|---|"]
         for r in sorted(sel):

@@ -66,12 +66,15 @@ def main() -> int:
             left["no plain phrasing"] += 1
             continue
         exp = it.get("expect") or {}
-        unchanged = exp.get("unchanged") is True              # the corpus says nothing may change: an answer that writes fails
-        turn = {"say": say, "expect": "done", "oracle_plan": {"ops": [{k: o[k] for k in ("action", "target", "args") if k in o} for o in ops]}}
+        # the corpus says nothing may change (before any approval): an answer that writes fails
+        unchanged = exp.get("unchanged") is True and not it.get("approve")
+        # the corpus intent IS a refusal (a gated or door-less action): the golden path refuses, nothing changes
+        turn = {"say": say, "expect": "refuse" if exp.get("refusal") is True else "done",
+                "oracle_plan": {"ops": [{k: o[k] for k in ("action", "target", "args") if k in o} for o in ops]}}
         disp = (it.get("model") or {}).get("disposition")
         if disp:
             turn["oracle_plan"]["disposition"] = disp
-        if not unchanged:
+        if not unchanged and turn["expect"] == "done":
             turn["may_change"] = ["workspace"]
         if it.get("approve"):
             turn["then"] = "apply"
