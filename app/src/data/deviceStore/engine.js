@@ -316,6 +316,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await io.remove(name) } catch { /* busy or gone: the next ingest retries */ }
     }
   }
+  /** Does a copy adjusted as of `asof` pass the split guard today for SOME symbol (_basisHolds without a symbol)? */
+  function _dayHolds(asof) {
+    const today = etDateLabel(Math.floor(now() / 1000))
+    if (today <= asof) return true
+    const next = nextSessionISO(asof)
+    return !!splits && splits.session === next && today <= next
+  }
   /** May the seed copy of `sym` (adjusted as of `asof`) be used today? See the split guard above. */
   function _basisHolds(sym, asof) {
     const today = etDateLabel(Math.floor(now() / 1000))
@@ -568,15 +575,18 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      * False: every read() answers null ('split') until a newer seed lands, so the leader stops the minute feed.
      */
     serves() {
-      const today = etDateLabel(Math.floor(now() / 1000))
-      for (const L of live.values()) {
-        const asof = L.asofMax
-        if (!asof) continue
-        if (today <= asof) return true
-        const next = nextSessionISO(asof)
-        if (splits && splits.session === next && today <= next) return true
-      }
+      for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
       return false
+    },
+    /**
+     * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
+     * The usual morning: the copy is of the build before last night's (the member was away when it was published), so
+     * it is neither of today nor of the session before today. workerCore downloads its successor with no jitter
+     * (DOWNLOAD_JITTER_MS, the second exception). False when none is held.
+     */
+    expired(slot) {
+      const asof = live.get(String(slot))?.asofMax
+      return !!asof && !_dayHolds(asof)
     },
 
     /** M5: this browser has no room for timeframe `tf` (until the marker expires): {status: 'no-room', ...} or null.

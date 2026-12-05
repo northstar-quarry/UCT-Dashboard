@@ -115,6 +115,7 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
     const clock = CLOCK()
     const disk = new Map()
     const site = siteOf(B1, '2026-11-27', ['15'])
+    site.manifest.splits = { session: '2026-11-30', symbols: {} }     // the held copy passes the split guard today (Monday 11-30)
     const edge = edgeOf(site)
     const A = tab(disk, edge, { clock })
     await A.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'] })
@@ -135,6 +136,59 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
     await B.core.ingesting()
     expect(edge2.packs()).toEqual(['15'])
     expect((await B.ask({ op: 'info' })).tfs['15'].build).toBe(B2)
+  })
+
+  // ⭐ THE SECOND EXCEPTION (2026-12-05): a returning browser holds the build before last night's. Production, a
+  // returning profile: 125 of 125 first visits read the network (48 'split') while the successor waited its jitter.
+  describe('a held copy that no longer serves does not wait the jitter', () => {
+    /** A browser holding B1 (as of Thursday 11-26, split list for Friday 11-27), reopened on Monday 11-30 against a newer build. */
+    async function returning(tfs, change = () => {}) {
+      const clock = CLOCK()
+      const disk = new Map()
+      const site = siteOf(B1, '2026-11-26', tfs)
+      site.manifest.splits = { session: '2026-11-27', symbols: {} }
+      const A = tab(disk, edgeOf(site), { clock })
+      await A.ask({ op: 'ingest', manifestUrl: MANIFEST })
+      await settle()
+      A.waits[0].resolve()
+      await A.core.ingesting()
+      A.core.close()
+      const B2 = '20261130T0131Z'
+      Object.assign(site, siteOf(B2, '2026-11-27', tfs))
+      site.manifest.splits = { session: '2026-11-30', symbols: {} }
+      change(site.manifest)
+      const edge = edgeOf(site)
+      return { edge, B: tab(disk, edge, { clock }), B2 }
+    }
+    const delta = (m, tf) => { m.tfs[tf].delta = { base: B1, url: `nope-${tf}.delta`, bytes: 10, sha256: '00' } }
+
+    it('on screen: its new build downloads at once (no delta offered), the files off screen wait', async () => {
+      const { edge, B, B2 } = await returning(['D', '5', '15'])
+      await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'] })
+      await settle()
+      expect(edge.packs()).toEqual(['15'])
+      expect((await B.ask({ op: 'info' })).tfs['15'].build).toBe(B2)
+      expect(B.waits).toHaveLength(1)                                  // D and 5: no delta, not on screen
+      B.waits[0].resolve()
+      await B.core.ingesting()
+      expect(edge.packs()).toEqual(['15', 'D', '5'])
+    })
+
+    it('a delta from the build held: every such file at once, D too, on screen or not', async () => {
+      const { edge, B } = await returning(['D', '5', '15'], (m) => { delta(m, 'D'); delta(m, '5') })
+      await B.ask({ op: 'ingest', manifestUrl: MANIFEST })             // names nothing on screen
+      await settle()
+      expect(edge.packs().filter((x) => !x.startsWith('nope'))).toEqual(['D', '5'])
+      expect(B.waits).toHaveLength(1)                                  // 15: no delta, not on screen
+    })
+
+    it('a delta from ANOTHER build is no delta: D waits the jitter, as ruled', async () => {
+      const { edge, B } = await returning(['D', '5'], (m) => { delta(m, 'D'); m.tfs.D.delta.base = '20261101T0131Z' })
+      await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['D', '5'] })
+      await settle()
+      expect(edge.packs()).toEqual(['5'])
+      expect(B.waits).toHaveLength(1)
+    })
   })
 
   it("an ask that names nothing (the page's override '0', an older page): every download waits, as before", async () => {
