@@ -86,16 +86,18 @@ def page(table, node_id: str, ref: str) -> dict:
 
 def proxy_lines(plan: dict) -> list:
     """One disclosure per DECLARED proxy (catalog.PROXIES) among the plan's series references, in plan order."""
+    from api.services.uct_agent.study import anchors as A
     from api.services.uct_agent.study import catalog
     out, seen = [], set()
-    for n in (plan or {}).get("nodes") or []:
-        for ref in ((n or {}).get("in") or {}).values():
-            if not isinstance(ref, dict):
-                continue
-            p = catalog.proxy_of(ref.get("ds"), ref.get("key"))
-            if p is not None and p["symbol"] not in seen:
-                seen.add(p["symbol"])
-                out.append(f"Using {p['symbol']} ({p['what']}) as the {p['stands_for']} stand-in.")
+    refs = [ref for n in (plan or {}).get("nodes") or [] for ref in ((n or {}).get("in") or {}).values()]
+    refs += [A.series_ref(a) for _side, a in A.anchors_of((plan or {}).get("dates"))]   # an anchor's series (default SPY)
+    for ref in refs:
+        if not isinstance(ref, dict):
+            continue
+        p = catalog.proxy_of(ref.get("ds"), ref.get("key"))
+        if p is not None and p["symbol"] not in seen:
+            seen.add(p["symbol"])
+            out.append(f"Using {p['symbol']} ({p['what']}) as the {p['stands_for']} stand-in.")
     return out
 
 
@@ -108,7 +110,7 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
     if not (isinstance(used, dict) and used.get("n") and used.get("first")):
         ds = [r["date"] for r in (src.rows if src is not None else []) if isinstance(r.get("date"), str)]
         used = {"kind": "events", "first": ds[0], "last": ds[-1], "n": len(ds)} if ds else None
-    asked = D.asked_words(plan.get("dates"))
+    asked = D.asked_words(plan.get("dates"), (window or {}).get("anchors"))
     if used is None and not asked:
         return None
     order = ([n["id"] for n in nodes if tables.get(n["id"]) is not None and tables[n["id"]].type == "events"]
