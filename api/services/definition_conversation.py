@@ -12122,6 +12122,23 @@ def _refuse_edits_inside_linked(envelope: Mapping[str, Any], view: Any) -> None:
                 member="one number inside its linked running values was changed on its own")
 
 
+def _compounds_on_a_series(node: Mapping[str, Any]) -> bool:
+    """⭐⭐ (2026-12-05, capability matrix value oracle IM069) DOES A ONE-VALUE ``accum`` COMPOUND ON A SERIES? Its update
+    multiplies (or divides) ``self`` by something that reads bars (``self * close / close[1]``). The formula lane
+    restarts every running value ``warmup`` bars back on every bar, so that is a rolling product (100 x close / close
+    750 bars ago), while the reply said "starting at 100". A plain-number gain (``self * 0.9``) settles and is not this."""
+    args = node.get("args") or []
+    if len(args) != 3:
+        return False
+    for n in _walk(args[1]):
+        a = n.get("args") or []
+        if n.get("type") == "op" and n.get("name") in ("*", "/") and len(a) == 2 and any(_is_self(x) for x in a):
+            other = a[1] if _is_self(a[0]) else a[0]
+            if any(m.get("type") in ("series", "offset", "call", "sym") and not _is_self(m) for m in _walk(other)):
+                return True
+    return False
+
+
 def _refuse_closed_running_values(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
     """The forms that stay closed, refused by name with the way out for the model. `tree` is what
     the model WROTE (a setting still reads as a setting: `_refuse_unsettled_running_values`)."""
@@ -12137,6 +12154,14 @@ def _refuse_closed_running_values(where: str, tree: Any, inputs: frozenset = fro
         if several and not inside:
             _refuse_unsettled_running_values(where, node, inputs)
         here = several or _is_call(node, (RUNNING_VALUE_FN,))
+        if _is_call(node, (RUNNING_VALUE_FN,)) and not inside and _compounds_on_a_series(node):
+            raise _Refused(
+                RUNNING_VALUE_GATE,
+                f"{where}: this accum multiplies itself by a series each bar (an equity or a growth of 100). The formula "
+                "lane restarts it a fixed number of bars back on EVERY bar, so it is a rolling product over that "
+                "window, never an equity from one start, and its level never forgets where it started. It is built in "
+                "a script, which compounds from the first bar.",
+                member="an equity compounded from one start, which a formula restarts on every bar")
         if here and inside:
             raise _Refused(
                 RUNNING_VALUE_GATE,
