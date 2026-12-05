@@ -1190,7 +1190,7 @@ const symTails = (words, own) => symCues(words, own).map(c => c.tail)
 const symCut = (t) => t.split(/[.;!?](?=\s|$)|\n/)[0]
 const symObjects = (words, own) => symTails(words, own).map(symCut)
 // (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
-const SYM_NOUNS = String.raw`(?:ones?|charts?|panels?|graphs?)`
+const SYM_CHARTS = String.raw`(?:charts?|panels?|graphs?)`, SYM_NOUNS = String.raw`(?:ones?|${SYM_CHARTS})`
 const SYM_CHART = new RegExp(String.raw`^(?:['’]s\b|\s+${SYM_NOUNS}\b)`, 'i')
 // (a separator, an article or a chart noun is never a symbol — "not ZQF or ZQG" never sets OR aside, "not the AMD one" never THE — unless
 //  it is a ticker: typed in CAPITALS and written by the plan (no plan: typed in capitals), or marked "$". "chart ZQD and A but not A"
@@ -1229,7 +1229,7 @@ function symParts(o, own, chained) {
 // the symbol it names is one the words already ask for before it ("open NVDA and AMD charts …"): the AMD chart is wanted, and only
 // left out of the set — #988's reader keeps it. Such a symbol is never set aside; it is the cue's `charts`. ("open all of them except
 // ZQF's chart", ZQF asked for nowhere before, still sets ZQF aside.)
-const SYM_QUANT = /\b(?:(?:every|each|all(?:\s+(?:the|my|of\s+the|of\s+my))?)\s+(?:charts?|panels?|graphs?)|all\s+of\s+them|everything)\s*$/i
+const SYM_QUANT = new RegExp(String.raw`\b(?:(?:every|each|all(?:\s+(?:the|my|of\s+the|of\s+my))?)\s+${SYM_CHARTS}|all\s+of\s+them|everything)\s*$`, 'i')
 function symRead({ before, tail }, own) {
   const { items } = symParts(symCut(tail), own), q = SYM_QUANT.exec(before)
   if (!q) return { items, charts: [] }
