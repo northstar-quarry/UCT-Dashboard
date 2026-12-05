@@ -540,3 +540,28 @@ def test_the_guide_teaches_thrusts_with_a_valid_plan(tw):
 
 def test_thresholds_are_written_as_the_rule_writes_them():
     assert [present._num_words(v) for v in (0.4, 0.615, 80, 20.0, 1.5)] == ["0.40", "0.615", "80", "20", "1.50"]
+
+
+# ── after the #3910 merge: both families side by side ─────────────────────────────────────────────────────────
+
+from tests.test_uct_agent_study_guide import live_env  # noqa: F401,E402 — fixture used by name
+
+
+def test_both_families_rules_are_in_the_guide(live_env):
+    lines = guide.guide_lines()
+    assert guide.CALENDAR_RULE in lines and guide.THRUST_RULE in lines
+    assert lines.index(guide.CALENDAR_RULE) < lines.index(guide.THRUST_RULE)
+
+
+def test_too_few_is_for_thrusts_only_a_short_calendar_study_is_still_summarized(tw):
+    # a calendar study with fewer than THRUST_TOO_FEW windows keeps its summary (its own rule: "Small sample" under 30)
+    p = {"v": 1, "dates": {"from": "2021", "to": "2023"}, "nodes": [
+        {"id": "n1", "op": "calendar_events", "in": {"s": SPY}, "args": {"rule": "month", "month": 12}},
+        {"id": "n2", "op": "stats", "in": {"t": "$n1"}, "args": {"of": "close.window"}}],
+        "show": {"tables": ["$n1", "$n2"], "summary": "stats.v1"}}
+    norm, res = _run(p)
+    n = sum(1 for r in res["tables"]["n1"].rows if r.get("close.window") is not None)
+    assert 0 < n < present.THRUST_TOO_FEW
+    rs = _research(norm, res)
+    assert rs["summary"] is not None and rs["interpretation"] != [present.TH_TOO_FEW.format(n=f"{n}")]
+    assert rs["caveats"][0].startswith(f"Small sample: only {n} completed")
