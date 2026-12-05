@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
-import { carriedScriptOf, currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
+import { currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction } from '../authoring/studioTelemetry'
@@ -180,9 +180,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcriptRef.current)
-    // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`), or
-    // (2026-12-05) one the door wrote over the bench (`carriedScriptOf`)
-    const script = carriedScriptOf(transcriptRef.current, before.working)
+    // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
+    const script = before.working ? null : currentScriptOf(transcriptRef.current)
     const prior = transcriptRef.current
     say({ role: 'member', text: words })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser

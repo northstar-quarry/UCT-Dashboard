@@ -1,4 +1,4 @@
-"""FOUR CLASSES FROM THE CAPABILITY MATRIX'S SEALED HALF (2026-12-05), each closed by a deterministic mechanism.
+"""THREE CLASSES FROM THE CAPABILITY MATRIX'S SEALED HALF (2026-12-05), each closed by a deterministic mechanism.
 
 1. A READ NAMED BY ITS CATALOGUE NAME IS THE READ BUILT (2 wrong values; dev A1529). "show me 2-year Treasury
    constant-maturity yield" is FRED:DGS2; the build read ECON:UST2Y, the same yield from UCT's own series, other values.
@@ -6,9 +6,7 @@
 2. THE UNKNOWN-NAME RULE NEVER COUNTS A CATALOGUE NAME'S WORDS (7 false refusals; dev ID075, ID081). A Title-Case run
    that ran a catalogue name into the next sentence ("Large Speculators If") or wrote its number as words ("% of Stocks
    Above two hundred-Day MA over US") was refused as an unknown indicator (`data_catalogue.name_spans`).
-3. A JAVASCRIPT INDICATOR WRITTEN OVER THE BENCH IS WHAT THE NEXT FOLLOW-UP CHANGES (4; dev HD023, HD033, HD038,
-   HD040). "make the average 60 bars" after the door wrote the bench again WITH a 50-bar average as a JavaScript
-   indicator went to the formula on the bench, which holds no average (`over_bench`, `bench_rewrite`).
+3. (edits after a JavaScript indicator written over the bench: closed on master by #3965, `replaces_bench`)
 4. A TIMEFRAME IN WHAT THE MEMBER USUALLY DOES IS CONTEXT, NOT THE ASK (2; dev Set I "long"). "I've been trading for a
    few years and mostly use daily charts, ... plot the 14 RSI" on a weekly chart was refused as a request for daily bars
    (`preflightRules.tfContextHabit`, held by the browser's pre-flight too).
@@ -22,8 +20,8 @@ from api.services import conversation_preflight as cp
 from api.services import data_catalogue
 from api.services import definition_conversation as dc
 from api.services import script_js_conversation as sjs
-from tests.test_ai_edit_script_indicators import RANGE_JS, RANGE_JS_20, lane  # noqa: F401 -- `lane` is a fixture
-from tests.test_bench_edit_only_a_script_holds import ACCEPTS_JS, DAILY, bench, tools_called
+from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 -- `lane` is a fixture
+from tests.test_bench_edit_only_a_script_holds import DAILY
 from tests.test_p2_truth_server import _B, conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
@@ -135,41 +133,6 @@ def test_THE_RULE_name_spans_reads_number_words_as_digits():
 ])
 def test_CONTROL_an_unknown_name_is_still_refused_by_name(message, name):
     assert not_understood(message) == [name]
-
-
-# ── 3. a JavaScript indicator written over the bench ────────────────────────────────────────────────────────────────
-OVER_BENCH = {"lane": "js", "source": RANGE_JS, "name": "Range %", "over_bench": True}
-
-
-def js_edit():
-    answer = {"disposition": "script", "name": "Range %", "source": RANGE_JS_20, "reply": "Changed the length to 20.",
-              "not_built": []}
-    return _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
-              usage=_B(input_tokens=900, output_tokens=400))
-
-
-def test_THE_CASE_a_follow_up_changes_the_javascript_indicator_written_over_the_bench(conv, clean_env, model, lane):
-    client = model([js_edit()])
-    r = conv.converse("make the length 20", user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS,
-                      script=OVER_BENCH)
-    assert tools_called(client) == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
-    assert r["ok"] is True and r["turn"] == "js" and r["bench_rewrite"] is True
-    assert "default: 14" in str(client.calls[0]["messages"])         # the program on screen was handed on to change
-
-
-def test_CONTROL_any_other_carried_script_on_a_bench_is_not_the_artifact(conv, clean_env, model, lane):
-    client = model([emits(env(1, [], disposition="answer", reply="The bench line is unchanged."))])
-    conv.converse("make the length 20", user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS,
-                  script={k: v for k, v in OVER_BENCH.items() if k != "over_bench"})
-    assert tools_called(client) == [dc.TOOL_NAME]
-
-
-def test_THE_CASE_a_bench_rewrite_is_marked_for_the_window(conv, clean_env, model, lane):
-    from tests.test_bench_edit_only_a_script_holds import ASK, add_average, js_writes
-    declined = env(1, [], disposition="unsupported", reply="It averages the last 30 releases; written as a script.")
-    model([emits(env(1, [add_average()], reply="Added it.")), emits(declined), js_writes()])
-    r = conv.converse(ASK, user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
-    assert r["turn"] == "js" and r["bench_rewrite"] is True
 
 
 # ── 4. a timeframe in what the member usually does ──────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Four classes from the capability matrix's sealed half (2026-12-05): a read named by its catalogue name is the read built (never its ECON/FRED twin); a catalogue name's words are never part of an unknown name; a JavaScript indicator written over the bench is what the next follow-up changes; a timeframe in what the member usually does is context, not the ask. Every rule, broken once, must turn its rail red.",
+  "about": "Four classes from the capability matrix's sealed half (2026-12-05): a read named by its catalogue name is the read built (never its ECON/FRED twin); a catalogue name's words are never part of an unknown name; a timeframe in what the member usually does is context, not the ask. Every rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "MC-1",
@@ -64,42 +64,6 @@
       "to": "        if False:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
       "expectRed": "preamble_is_never_read"
-    },
-    {
-      "id": "MC-8",
-      "mutant": "a JavaScript indicator written over the bench is not the artifact on the server",
-      "file": "api/services/definition_conversation.py",
-      "from": "                  and carried.get(\"over_bench\") is True)",
-      "to": "                  and False)",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
-      "expectRed": "changes_the_javascript_indicator_written_over"
-    },
-    {
-      "id": "MC-9",
-      "mutant": "a bench rewrite is no longer marked for the window",
-      "file": "api/services/definition_conversation.py",
-      "from": "                return {**written, \"reply\": said, \"bench_rewrite\": True}",
-      "to": "                return {**written, \"reply\": said}",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
-      "expectRed": "bench_rewrite_is_marked"
-    },
-    {
-      "id": "MC-10",
-      "mutant": "the window drops a script written over the bench",
-      "file": "app/src/components/chart/builder/authoring/workingScript.js",
-      "from": "  return s && s.overBench === true ? s : null",
-      "to": "  return null",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.overBench.test.js",
-      "expectRed": "is carried while"
-    },
-    {
-      "id": "MC-11",
-      "mutant": "the wire drops the over-bench mark",
-      "file": "app/src/components/chart/builder/authoring/workingScript.js",
-      "from": "  return out && script.overBench === true && script.lane === SCRIPT_LANES.JS ? { ...out, over_bench: true } : out",
-      "to": "  return out",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.overBench.test.js",
-      "expectRed": "is carried while"
     },
     {
       "id": "MC-12",

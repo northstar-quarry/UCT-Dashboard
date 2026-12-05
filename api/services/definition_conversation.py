@@ -15595,13 +15595,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
     # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
     intent = CARRIED_EDIT
-    # ⭐⭐ (2026-12-05, capability matrix sealed half: 4; dev HD023, HD033, HD038, HD040) EXCEPT a JavaScript indicator the
-    # door wrote OVER the bench (`BENCH_REWRITTEN_LINE`, carried back with `over_bench`): it holds the bench's lines and
-    # the member's last edit, so it is what the next follow-up changes ("make the average 60 bars"), until a formula is
-    # built or changed after it (the window stops carrying it then: `workingScript.carriedScriptOf`)
-    over_bench = (prior is not None and prior["lane"] == CARRIED_JS and isinstance(carried, Mapping)
-                  and carried.get("over_bench") is True)
-    if not _view_is_empty(view) and not over_bench:
+    if not _view_is_empty(view):
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
@@ -15663,21 +15657,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=js_prior, kept=keep)
 
-    if on_bench and js_prior is not None and js_open and not isinstance(script_refusal, Mapping):
-        # ⭐⭐ (2026-12-05) a follow-up about the JavaScript indicator written over the bench changes THAT program; the
-        # answer is again one over the bench, so the follow-up after it does too (the bench is never touched)
-        trace["over_bench_edit"] = True
-        edited = js()
-        return {**edited, "bench_rewrite": True} if edited.get("ok") and edited.get("turn") == "js" else edited
     if on_bench:
         # ⭐⭐ (2026-12-04, Set H HD022) the sandbox refused the JavaScript second indicator: repaired by its own lane
         if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
-            repaired = js({"round": script_refusal.get("round"),
-                           "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
-                           "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
-            # (2026-12-05) a JavaScript program on a bench is one written over it: its repair is too (`over_bench`)
-            return ({**repaired, "bench_rewrite": True} if repaired.get("ok") and repaired.get("turn") == "js"
-                    else repaired)
+            return js({"round": script_refusal.get("round"),
+                       "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
+                       "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
         # ⭐⭐ (2026-12-03, frontier F089) the engine refused the second indicator this door wrote beside the one on the
         # bench: the assistant repairs it, as any script it offered
         refused = sc.script_refusal(script_refusal)
@@ -15701,8 +15686,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 said = sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE)
-                # (2026-12-05) the window carries it back as the program a follow-up changes (`over_bench`)
-                return {**written, "reply": said, "bench_rewrite": True}
+                return {**written, "reply": said}
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)

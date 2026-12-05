@@ -217,9 +217,7 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   if (read) body.readings = read
   // ⭐⭐ (2026-12-02) THE WORKING SCRIPT a follow-up changes (`workingScript.js`): only from a window that shows scripts,
   // and only while no formula is on the bench (then the formula is what the member is changing)
-  // ⭐⭐ (2026-12-05) or a JavaScript indicator the door wrote over the bench (`workingScript.carriedScriptOf`)
-  const carried = gateCtx && gateCtx.showsScripts === true && (!(state && state.working) || (script && script.overBench === true))
-    ? scriptCarrierBlock(script) : null
+  const carried = gateCtx && gateCtx.showsScripts === true && !(state && state.working) ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
   return body
 }
@@ -391,8 +389,6 @@ export function jsScriptOf(body) {
     name: typeof s.name === 'string' ? s.name.slice(0, SCRIPT_LIMITS.maxName) : '',
     data: Array.isArray(s.data) ? s.data.filter((d) => typeof d === 'string' && d.length <= 80).slice(0, 16) : [],
     round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
-    // ⭐⭐ (2026-12-05) the door wrote the bench's indicator again as this program (`bench_rewrite`)
-    ...(body.bench_rewrite === true ? { overBench: true } : {}),
   } }
 }
 
