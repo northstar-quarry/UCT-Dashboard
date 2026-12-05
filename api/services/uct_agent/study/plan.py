@@ -191,11 +191,13 @@ def validate(plan: Any) -> tuple:
         return _refusal("dates_unsupported", "these steps read today's snapshot only, so they can't be limited to dates")
     if len(loads) > MAX_LOADS:
         return _refusal("too_many_loads", f"a plan reads at most {MAX_LOADS} datasets")
-    # ONE event rule that states its own lines (a calendar_events step, a thrust find): their rule lines together with
-    # every other disclosure could pass the card's STUDY_MAX_FACTS, and a disclosure is never cut (#3912 merge, 12-04)
-    if sum(1 for n in nodes if n["op"] == "calendar_events"
+    # ONE event rule that states its own lines (a calendar_events step, a thrust find, an analog search's criteria):
+    # their lines together with every other disclosure could pass the card's STUDY_MAX_FACTS, and a disclosure is
+    # never cut (#3912 merge 12-04; the analog search joined at the #3878 merge, 12-05)
+    if sum(1 for n in nodes if n["op"] in ("calendar_events", "similar")
            or (n["op"] == "find" and ("name" in (n.get("args") or {}) or _has_thrust((n.get("args") or {}).get("cond"))))) > 1:
-        return _refusal("one_event_rule", "a study uses one calendar rule or one breadth thrust; ask for each separately")
+        return _refusal("one_event_rule", "a study uses one analog search, one calendar rule or one breadth thrust; "
+                                          "ask for each separately")
     if scans > MAX_SCANS:
         return _refusal("too_many_scans", f"a plan runs at most {MAX_SCANS} scans")
     show = plan.get("show") or {}

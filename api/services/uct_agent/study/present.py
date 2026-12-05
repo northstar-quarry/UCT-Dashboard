@@ -123,7 +123,8 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
             searched = {"from": w["from"], "to": w["to"]}
             break
     noun = {"events": ("events", "event"), "periods": ("periods ending", "period"),
-            "rows": ("rows dated", "row")}.get((used or {}).get("kind"), ("events", "event"))
+            "rows": ("rows dated", "row"), "analogs": ("similar sessions", "similar session")}.get(
+        (used or {}).get("kind"), ("events", "event"))
     if used:
         n = used["n"]
         body = (f"{noun[0]} from {D.fmt_date(used['first'])} to {D.fmt_date(used['last'])}, "
@@ -161,10 +162,10 @@ ALIGN_FILING = ("Company results are placed in time by the day their SEC filing 
 ALIGN_VALUES_AT = ("A value shown for an event is from that session, or the nearest earlier session with data, never a "
                    "later one.")
 ALIGN_SPLIT = "Each event is grouped by the split condition as it stood on its own session, never by later data."
-#: the card's bound on disclosure facts (window + proxies + alignment rules) and on each one's length; the browser's
-#: present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the most a plan can produce
-#: fits under them (pinned), so no disclosure is ever cut
-STUDY_MAX_FACTS = 16
+#: the card's bound on disclosure facts (window + proxies + alignment rules + an analog study's criteria) and on each
+#: one's length; the browser's present.js STUDY_MAX_FACTS / STUDY_MAX_FACT_CHARS are the same numbers (pinned), and the
+#: most a plan can produce fits under them (pinned), so no disclosure is ever cut
+STUDY_MAX_FACTS = 20
 STUDY_MAX_FACT_CHARS = 600
 
 
@@ -351,10 +352,14 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     cal = _calendar(nodes, tables)
     if cal is not None:
         align = align + calendar_lines(*cal)
+    # an ANALOG study states its similarity criteria (the first analog table shown or computed)
+    analog = next((tables[i] for i in order if i in tables and isinstance(tables[i].meta.get("analogs"), dict)), None)
+    # (never more than MAX_CRITERIA_LINES on the card; what moved goes to the card's Details, criteria_details)
+    criteria, crit_more = D.criteria_parts(analog.meta["analogs"]) if analog is not None else ([], [])
     if src is None:
-        if proxies or align or (win and plan.get("dates")):
-            return {"window": win, "proxies": proxies, "alignment": align, "summary": None, "interpretation": [],
-                    "caveats": []}
+        if proxies or align or criteria or (win and plan.get("dates")):
+            return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
+                    "criteria_details": crit_more, "summary": None, "interpretation": [], "caveats": []}
         return None
     summ = D.outcome_summary(src)
     # COVERAGE (research-dates, #3820): the outcome step's table meta["coverage"] = {too_recent, before_history,
@@ -381,13 +386,14 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     caveats = D.caveats(summ, win, cov, small_below=small_below, selected_on_outcome=sel)
     ns = [x["stats"]["n"] for x in summ]
     if th is not None and ns and min(ns) < THRUST_TOO_FEW:
-        return {"window": win, "proxies": proxies, "alignment": align, "summary": None,
+        return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,
+                "criteria_details": crit_more, "summary": None,
                 "interpretation": [TH_TOO_FEW.format(n=f"{min(ns):,d}")], "caveats": caveats}
     # EVENTS vs ALL SESSIONS (2026-12-05): the baseline the outcome step kept, on its own row after each event row,
     # and at most one comparison line (both n's, comparative words only, both samples of 30 or more)
     base = D.baseline_summary(src, summ)
     lines = D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None) + D.baseline_lines(summ, rows, base)
-    return {"window": win, "proxies": proxies, "alignment": align,
+    return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "criteria_details": crit_more,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS],
                         "rows": D.summary_with_baseline(summ, base)},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed

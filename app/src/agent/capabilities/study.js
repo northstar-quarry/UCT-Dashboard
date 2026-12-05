@@ -18,7 +18,7 @@ import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
 import { studyRefsOf } from '../studyRefs'
 import { registerStudyCatalog } from './studyCatalog'
-import { STUDY_MAX_FACTS } from '../present'
+import { STUDY_FACTS_HELD } from '../present'
 
 export const CATALOG_KIND = 'catalog.describe'
 export const RUN_KIND = 'study.run'
@@ -61,15 +61,18 @@ function tableOf(t) {
 
 const strs = (xs, n = 12) => (Array.isArray(xs) ? xs : []).filter(x => typeof x === 'string' && x).slice(0, n)
 
-/** The research block (study/present.research: window, proxies, alignment rules of a multi-dataset study, a
- *  server-computed summary, an interpretation grounded in it, caveats) as a `study` view: shown at the top of the card,
- *  never under Details. Null when absent. */
+/** The research block (study/present.research: window, proxies, alignment rules of a multi-dataset study, an analog
+ *  study's similarity criteria, a server-computed summary, an interpretation grounded in it, caveats) as a `study` view:
+ *  shown at the top of the card, never under Details. Null when absent. */
 function researchView(r, title) {
   if (!r || typeof r !== 'object') return null
   const s = r.summary && Array.isArray(r.summary.columns) && Array.isArray(r.summary.rows) ? r.summary : null
   const summary = s ? { columns: s.columns.filter(c => c && typeof c.key === 'string').map(c => ({ key: c.key, label: String(c.label || c.key) })), rows: s.rows } : null
-  const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, STUDY_MAX_FACTS), ...strs(r.alignment, STUDY_MAX_FACTS)].filter(Boolean).slice(0, STUDY_MAX_FACTS)
-  const view = { kind: 'study', ...(title ? { title } : {}), facts, interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
+  // EVERY fact goes on (present.js shows STUDY_MAX_FACTS of them and says how many more are under Details: never cut
+  // silently), and the criteria lines the server moved to Details itself (criteria_details) go there
+  const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, STUDY_FACTS_HELD), ...strs(r.alignment, STUDY_FACTS_HELD), ...strs(r.criteria, STUDY_FACTS_HELD)].filter(Boolean)
+  const moreFacts = strs(r.criteria_details, STUDY_FACTS_HELD)
+  const view = { kind: 'study', ...(title ? { title } : {}), facts, ...(moreFacts.length ? { moreFacts } : {}), interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
   return view.facts.length || view.interpretation.length || summary ? view : null
 }
 
