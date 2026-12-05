@@ -164,8 +164,9 @@ describe('negative controls: nothing is written', () => {
   refused('the same definition again: run, then nothing to save', EDIT('7', {}), ['already has exactly this definition'])
   refused('a new name with over (a rename is its own change)', { disposition: 'propose', ops: [RUN({ base: '7', filters: [F('price', 'gt', 30)] }), OVER('7', 'Momentum 2')] }, ['keeps its name'])
   // ⛔ the stale-last hazard: an earlier, unrelated screen is the conversation's last; this turn's edit run FAILS — the save
-  // must never write that older screen over the member's saved one
-  refused('an edit whose run fails never saves the older last screen over it', EDIT('7', { filters: [F('made_up_field', 'gt', 1)] }), ['no field', "wasn't built from “Momentum Scan”"],
+  // must never write that older screen over the member's saved one. Since master's SC-5 (#3868) the save is refused FIRST by
+  // its this-request-didn't-run guard (screenFailedThisTurn, ahead of the save-over checks), in its own sentence
+  refused('an edit whose run fails never saves the older last screen over it', EDIT('7', { filters: [F('made_up_field', 'gt', 1)] }), ['no field', "The screen in this request didn't run, so I won't save the earlier one"],
     [{ say: 'find stocks with ADR above 9', model: { ops: [RUN({ filters: [F('adr_pct', 'gt', 9)] })] }, expect: { unchanged: true } }])
 })
 
