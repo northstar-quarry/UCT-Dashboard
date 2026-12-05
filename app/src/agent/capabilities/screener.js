@@ -631,7 +631,8 @@ function settleClock(spec) {
   const swap = new Map(allMeasures().filter(m => m.supersedes && used.has(m.provider.id)).map(m => [m.supersedes, m.key]))
   const filters = []
   for (const f of spec.filters || []) {
-    if (swap.has(f.key) && f.op !== 'in' && f.op !== 'not_in' && !COL_OPS.includes(f.op)) post.push({ ...f, key: swap.get(f.key) })
+    // `settled`: the member's own field, kept on the swapped condition so it can be theirs again (withoutConditions)
+    if (swap.has(f.key) && f.op !== 'in' && f.op !== 'not_in' && !COL_OPS.includes(f.op)) post.push({ ...f, key: swap.get(f.key), settled: f.key })
     else filters.push(f)
   }
   return { ...spec, filters, post }
@@ -1120,16 +1121,23 @@ export const screenerExpressible = (spec) => !(spec?.post || []).length
 const dropKeys = (remove) => [...new Set((Array.isArray(remove) ? remove : []).map(k => String(k ?? '').trim()).filter(Boolean))]
 function withoutConditions(spec, drop, filters, name) {
   if (!drop.length) return { spec }
+  // a condition settleClock moved onto the session's clock is still the member's condition on its own field (`settled`)
+  const named = (x, k) => x.key === k || x.settled === k
   const have = [...(spec?.filters || []), ...(spec?.post || [])]
   const restated = new Set((filters || []).map(x => String(x?.field ?? '')))
   const label = (k) => fieldOf(k)?.label || k
   for (const k of drop) {
     if (restated.has(k)) return { error: `${label(k)} is both removed and changed — say which you want` }
-    if (have.some(x => x.key === k)) continue
+    if (have.some(x => named(x, k))) continue
     if (logicLeaves(spec?.logic).some(x => x.key === k)) return { error: `${label(k)} is inside “${name}”'s any / none group, which I won't take apart` }
     return { error: `“${name}” has no ${label(k)} condition to take out (it has: ${specWords(spec)})` }
   }
-  return { spec: { ...spec, filters: (spec.filters || []).filter(x => !drop.includes(x.key)), post: (spec.post || []).filter(x => !drop.includes(x.key)) } }
+  const post = (spec.post || []).filter(x => !drop.some(k => named(x, k)))
+  // the last measure the member asked for is gone: no session clock is left, so a swapped condition goes back to their own
+  // field (else it stays a "latest-session condition" nobody asked for — a save over the screen refused by it)
+  const own = post.some(x => !x.settled)
+  const back = own ? [] : post.map(({ settled, ...x }) => ({ ...x, key: settled }))
+  return { spec: { ...spec, filters: [...(spec.filters || []).filter(x => !drop.includes(x.key)), ...back], post: own ? post : [] } }
 }
 
 // screener.saveAs {over} (savedScreens.js): the member's stored definition with the conditions, order, rank and group of

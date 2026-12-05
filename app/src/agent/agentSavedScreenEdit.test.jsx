@@ -404,6 +404,30 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(server.saved[1].spec).toEqual(SCREENS()[1].spec)
   })
 
+  // DEFECT (found writing the test above): a Price condition beside a latest-session measure is checked on the session's
+  // close (settleClock swaps it into `post` as close_1d) — and the swap stayed in the screen after the measure was taken
+  // out, so the save over the screen was refused (S16: "a latest-session condition") though none was left, and "take the
+  // price out" found no Price condition. Taking the last measure out puts the member's own Price condition back.
+  it('a measure taken out of a screen with a Price condition: the Price condition is the member’s again, and the save over it is NOT refused', async () => {
+    await run('7', [F('dollar_volume_1d', 'gt', 10000000)])
+    expect((lastScreenNow().spec.post || []).map(f => f.key).sort()).toEqual(['close_1d', 'dollar_volume_1d'])   // one clock while it runs
+    await getCapability('screener.run').answer(null, { filters: [], sort_field: null, sort_dir: null, mode: 'refine', show: 5, as: null, within: null, logic: null, rank: null, base: null, remove: ['dollar_volume_1d'] })
+    expect(lastScreenNow().spec.post || []).toEqual([])
+    expect(lastScreenNow().spec.filters).toEqual(MOMENTUM.filters)
+    const { host, env, p } = await plan([op('7')])
+    expect(p.refused || []).toEqual([])
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(true)
+    expect(canonSpec(server.saved[0].spec)).toBe(canonSpec(MOMENTUM))
+  })
+  it('"take the price out" while a measure is in the screen removes the Price condition checked on the session close', async () => {
+    await run('7', [F('dollar_volume_1d', 'gt', 10000000)])
+    const reply = await getCapability('screener.run').answer(null, { filters: [], sort_field: null, sort_dir: null, mode: 'refine', show: 5, as: null, within: null, logic: null, rank: null, base: null, remove: ['price'] })
+    expect(typeof reply === 'string' ? reply : reply?.text).not.toMatch(/has no Price condition/)
+    expect(JSON.stringify(lastScreenNow().spec)).not.toMatch(/"(price|close_1d)"/)
+    expect((lastScreenNow().spec.post || []).map(f => f.key)).toEqual(['dollar_volume_1d'])
+  })
+
   // AUDIT-1 surviving mutant (savedSpecFrom: the stored `sort` deleted instead of set to null). Every reader treats the two
   // alike (api scan/spec.py drops a None key; query.py `spec.get("sort") or {}`; useScreenSpec loads a sort only when one is
   // set), so the shape is the contract pinned: a stored screen keeps its key, and the screen then runs unordered.
