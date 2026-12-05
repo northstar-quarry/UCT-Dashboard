@@ -112,6 +112,10 @@ def item(iid, fam, board, turns, wrong_if, selected=None, notes=None):
 def A(say, edits, ctx=False):
     t = act(say, edits, ctx)
     t["_edits"] = [e[1] for e in edits]
+    if len({e[1] for e in edits}) > 1:
+        # an edit to SEVERAL charts may come as ONE card ("each chart is changed separately"; the product's multi-chart
+        # confirm). A card is not a question: `then: apply` is the member pressing Apply, and the state is read after it.
+        t["then"] = "apply"
     return t
 
 
