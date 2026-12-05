@@ -104,6 +104,8 @@ export function registerCapability(cap) {
 // case-folding, a number whose text is an enum string. A malformed declaration throws here (never ships).
 const ARG_PATH = /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$/
 export const MAX_SHAPE = MANIFEST_CONTRACT.limits.maxShape
+//: #3984: the relative step words a `repeatable` per-value declaration names (a frozen reader file imports these, adding no literal)
+export const NEXT_PREVIOUS = Object.freeze(['next', 'previous'])
 function checkTolerance(cap) {
   const props = cap.args.properties || {}
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)

@@ -36,7 +36,7 @@ describe('R-01 — the tolerance declarations are part of the manifest', () => {
     for (const n of FAMILIES) {
       expect(by[n].shape, n).toBeTruthy()
       expect(by[n].shape.length, n).toBeLessThanOrEqual(MAX_SHAPE)
-      expect(Object.keys(by[n]).sort()).toEqual(['argAliases', 'args', 'coerce', 'defaults', 'defaultsWhen', 'domain', 'hints', 'name', 'query', 'reversible', 'risk', 'shape', 'summary', 'target', 'undo'])
+      expect(Object.keys(by[n]).sort()).toEqual(['argAliases', 'args', 'coerce', 'defaults', 'defaultsWhen', 'domain', 'hints', 'name', 'query', 'repeatable', 'reversible', 'risk', 'shape', 'summary', 'target', 'undo'])
     }
     expect(by['chart.setSetting'].argAliases.setting).toContain('key')
     expect(by['chart.replay'].coerce.date.exit).toBe(null)

@@ -30,7 +30,7 @@
 // persisted, byte for byte (mc.snapshot / restoreSnapshot), the maximized cell and the dialog as they were; a saved grid the
 // Agent made is deleted again, one it deleted is saved again under its name with its content.
 // ⛔ Admin / global scope (C3-054) is owner-blocked: the Agent saves only the member's own grids and deletes only those.
-import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, NEXT_PREVIOUS } from '../capabilities'
 import { LAYOUTS, GRID_MAX_CELLS, parseLayoutId } from '../../pages/charts/grid/gridLayouts'
 import { fetchGroups } from '../../pages/charts/grid/groupsApi'
 import { isIndustryGroup } from '../../pages/charts/grid/gridGroupActions'
@@ -423,9 +423,7 @@ export function registerMultiChartCapabilities() {
   })
 
   registerCapability({
-    name: 'multiChart.set',
-    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
-    repeatable: { direction: ['next', 'previous'] },   // stepGroup: from the current group
+    name: 'multiChart.set', repeatable: { direction: NEXT_PREVIOUS },   // #3984: a further group step is never a duplicate
     target: 'multiChart',
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',
