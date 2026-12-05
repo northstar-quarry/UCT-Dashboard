@@ -588,6 +588,7 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
                         "before_history": excluded["before_history"],
                         "missing": h0["miss"] + excluded["no_entry_price"], "overlapping": overlapping,
                         "skipped_overlapping": excluded["skipped_overlapping"]}
+    meta["outcome_starts"] = [SO.outcome_start(s)]
     meta["horizons"] = [{"key": f"ret.{_code(h)}", "label": _words(h), "incomplete": p["inc"], "missing": p["miss"]}
                         for h, p in zip(hs, per_h)]
     return Result(Table(type="events", columns=cols, rows=rows, ordered=True, sources=s.sources | at.sources,

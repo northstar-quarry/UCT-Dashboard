@@ -374,11 +374,32 @@ _COVERAGE_WORDS = {
 }
 
 
-def coverage_lines(cov: Optional[dict]) -> list:
+def history_start_words(rec: Optional[dict]) -> Optional[str]:
+    """ "QQQ's stored history starts Aug 7, 2006" for an outcome series' start record (series_ops.outcome_start); a
+    non-price series is named with its source ("The stored history of UCT breadth (us) starts Jan 2, 2008"). None when
+    the record does not name a series and an ISO date."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("first"), str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", rec["first"]):
+        return None
+    label = rec.get("label")
+    if not isinstance(label, str) or not label.strip():
+        return None
+    src = rec.get("source")
+    name = label if rec.get("ds") == "price.daily" or not isinstance(src, str) else f"{src} ({label})"
+    d = fmt_date(rec["first"])
+    return f"{name}'s stored history starts {d}" if " " not in name else f"The stored history of {name} starts {d}"
+
+
+def coverage_lines(cov: Optional[dict], starts: Optional[list] = None) -> list:
+    """`starts`: the outcome series' start records (present.late_starts). With one, the before_history count is dated
+    and names the series ("QQQ's stored history starts Aug 7, 2006; 3 event(s) before that weren't measured.")."""
     out = []
+    dated = [w for w in (history_start_words(x) for x in starts or ()) if w]
     for k in COVERAGE_KEYS:
         n = (cov or {}).get(k)
         if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            if k == "before_history" and dated:
+                out.append(f"{'; '.join(dated)}; {n:,d} event(s) before that weren't measured.")
+                continue
             out.append(_sentence_case(_COVERAGE_WORDS[k].format(n=f"{n:,d}")) + ".")
     sk = (cov or {}).get("skipped_overlapping")
     if isinstance(sk, int) and not isinstance(sk, bool) and sk > 0:
@@ -515,9 +536,10 @@ SELECTED_ON_OUTCOME = ("These events were selected by what happened after them, 
 
 
 def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE,
-            selected_on_outcome: bool = False) -> list:
+            selected_on_outcome: bool = False, starts: Optional[list] = None) -> list:
     """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30).
-    `selected_on_outcome`: a filter / exclude that ran kept or dropped events by an outcome column (stated once)."""
+    `selected_on_outcome`: a filter / exclude that ran kept or dropped events by an outcome column (stated once).
+    `starts`: the outcome series' late start records (present.late_starts), which date the before_history line."""
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
     if ns and min(ns) < small_below:
@@ -526,7 +548,7 @@ def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, smal
     elif ns and min(ns) < MODEST_SAMPLE:
         out.append(f"Modest sample ({min(ns)} completed cases at the fewest): small differences between these figures "
                    "are not meaningful.")
-    cl = coverage_lines(cov)
+    cl = coverage_lines(cov, starts)
     out += cl
     left = max((x["total"] - x["stats"]["n"] for x in summ), default=0)
     if left and not any(k in (cov or {}) for k in ("too_recent", "before_history", "missing")):
