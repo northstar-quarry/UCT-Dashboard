@@ -222,7 +222,7 @@ export const isAdditive = (words, known = []) => (ADDITIVE.test(takenOut(words, 
 // …), every one of those charts addressed by its position ("NVDA on the left and AMD on the right"), or the WHOLE grid stated
 // with no add — a shape or a count of charts and its tickers ("make a 2x2 of SPY QQQ IWM DIA", GRID-REUSE). Anything else
 // ("put these up there", "add aapl and msft") is refused, whatever reader or model planned it.
-const CHART_COUNT = /\b(?:two|three|four|five|six|seven|eight|nine|[2-9])(?:\s+|\s*-\s*)(?:new\s+)?(?:(?:daily|weekly|monthly|hourly|intraday|equal(?:ly[- ]sized)?|equal-sized|same-sized)\s+)?charts?\b/i
+const CHART_COUNT = /\b(?:two|three|four|five|six|seven|eight|nine|[2-9])\s+(?:new\s+)?(?:(?:daily|weekly|monthly|hourly|intraday|equal(?:ly[- ]sized)?|equal-sized|same-sized)\s+)?charts?\b/i
 export function multiResymbolAllowed(words, resym, known, host) {
   const w = String(words || '')
   if (REPLACE.test(w)) return true
