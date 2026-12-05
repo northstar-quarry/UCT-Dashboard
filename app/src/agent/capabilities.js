@@ -46,6 +46,8 @@ export function registerCapability(cap) {
   if (!cap.summary || typeof cap.summary !== 'string') throw new Error(`${cap.name}: summary required`)
   if (!cap.target || typeof cap.target !== 'string') throw new Error(`${cap.name}: target kind required`)
   if (!RISKS.has(cap.risk || 'local')) throw new Error(`${cap.name}: risk must be local|confirm`)
+  // a dormant NOT-ENABLED stand-in (capabilities/notEnabled.js) is never a producer or a consumer: nothing flows through it
+  if (cap.dormant === true && (cap.produces != null || cap.inputs != null)) throw new Error(`${cap.name}: a dormant stand-in never declares produces or inputs`)
   const a = cap.args
   if (!a || a.type !== 'object' || a.additionalProperties !== false
       || JSON.stringify([...(a.required || [])].sort()) !== JSON.stringify(Object.keys(a.properties || {}).sort())) {
@@ -86,8 +88,12 @@ export function registerCapability(cap) {
   const fast = cap.yields && typeof cap.fast === 'function'
     ? (q) => { const r = cap.fast(q); return r && typeof r.__say === 'string' && domainArmed(cap.yields.to) ? null : r }
     : cap.fast
-  CAPS.set(cap.name, { risk: 'local', reversible: true, domain: cap.name.split('.')[0], ...cap, ...(fast ? { fast } : {}), undo })
-  return () => CAPS.delete(cap.name)
+  const entry = { risk: 'local', reversible: true, domain: cap.name.split('.')[0], ...cap, ...(fast ? { fast } : {}), undo }
+  CAPS.set(cap.name, entry)
+  // IDENTITY-CHECKED (#3990 AUDIT N2/N4): an unregister removes only the entry IT registered. A name registered again (a
+  // dormant NOT-ENABLED stand-in replaced by the real capability once /config serves its kind) is never removed by the
+  // earlier registration's stale closure.
+  return () => { if (CAPS.get(cap.name) === entry) CAPS.delete(cap.name) }
 }
 
 // ── W1.1 R-01 (LT-3, live planner 2026-11-03): per-capability ARGS TOLERANCE, declared at registration ──

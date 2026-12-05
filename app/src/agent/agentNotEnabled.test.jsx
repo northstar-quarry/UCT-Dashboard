@@ -6,14 +6,14 @@
 // here." (shapeError's unknown-action words). Now a DORMANT stand-in answers one fixed sentence and reads nothing; the
 // real capability replaces it the moment the kind is served; with the gateway off nothing changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { getCapability, allCapabilityNames, shapeError, isOutsideBudget, domainArmed } from './capabilities'
+import { getCapability, allCapabilityNames, shapeError, isOutsideBudget, domainArmed, registerCapability, SYMBOLS } from './capabilities'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { turnStart, turnEnd, _resetTurns } from './trace'
 import { EXPLAIN_KIND, _resetScanExplainForTest } from './capabilities/scanExplain'
 import { _unregisterStudyForTest, studyArmed } from './capabilities/study'
-import { notEnabledLine, NOT_ENABLED_DOMAIN } from './capabilities/notEnabled'
-import { plannedDone, TOPICS } from './discovery'
+import { notEnabledLine, NOT_ENABLED_DOMAIN, registerNotEnabled } from './capabilities/notEnabled'
+import { plannedDone, topicStatus, TOPICS } from './discovery'
 
 registerBuiltins()
 
@@ -128,5 +128,68 @@ describe('discovery never counts a stand-in as something the Agent can do', () =
     expect(ts.length).toBeGreaterThan(0)
     for (const t of ts) expect(plannedDone(t)).toBe(false)
     expect(allCapabilityNames()).toContain('study.run')
+  })
+})
+
+// #3990 AUDIT N2/N4/N5 + D3 pins
+const EXPLAIN_ARGS = { type: 'object', properties: { symbol: { type: 'string' }, screen: { type: ['string', 'null'] } }, required: ['symbol', 'screen'], additionalProperties: false }
+const RUN_ARGS = { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false }
+const KINDS_OF = {
+  'screener.explain': { notServed: {}, served: { data_kinds: ['screen.run', EXPLAIN_KIND] },
+    stale: () => registerNotEnabled({ name: 'screener.explain', target: 'screener', surfaces: ['*'], args: EXPLAIN_ARGS, absentAsNull: ['screen'], what: 'x', when: 'y' }) },
+  'study.run': { notServed: { study: true }, served: { study: true, data_kinds: ['screen.run', 'catalog.describe', 'study.run'] },
+    stale: () => registerNotEnabled({ name: 'study.run', target: 'market', surfaces: ['charts', 'terminal'], args: RUN_ARGS, what: 'x', when: 'y' }) },
+}
+
+describe('a stand-in replaced by the real capability (N2/N4: the unregister is identity-checked)', () => {
+  it.each(Object.keys(KINDS_OF))('%s: not served → stand-in → served → ONE real capability; the old stand-in unregister leaves it registered', async (name) => {
+    const k = KINDS_OF[name]
+    await arm(k.notServed)
+    expect(getCapability(name).dormant).toBe(true)
+    // a stand-in registration whose handle outlives it (the hazard: the same name registered again later)
+    const staleOff = k.stale()
+    await arm(k.served)
+    const real = getCapability(name)
+    expect(real.dormant).toBeUndefined()
+    expect(allCapabilityNames().filter(n => n === name)).toHaveLength(1)
+    staleOff()                                            // the old stand-in's unregister: a no-op now
+    expect(getCapability(name)).toBe(real)
+  })
+  it('the registry rule itself: an earlier registration unregister never removes a later one of the same name', () => {
+    const base = { target: 'market', query: true, summary: 's', args: { type: 'object', properties: {}, required: [], additionalProperties: false }, answer: () => 'a' }
+    const off1 = registerCapability({ ...base, name: 'zzTest.same' })
+    const off2 = registerCapability({ ...base, name: 'zzTest.same', summary: 'second' })
+    off1()
+    expect(getCapability('zzTest.same')?.summary).toBe('second')
+    off2()
+    expect(getCapability('zzTest.same')).toBe(null)
+  })
+})
+
+describe('discovery and the stand-in (N5)', () => {
+  it('a topic whose ONLY capability is a stand-in is not "available": the stand-in is not counted', async () => {
+    await arm()
+    expect(getCapability('screener.explain').dormant).toBe(true)
+    const t = { id: 'zzExplain', title: 'Checking a stock against a screen', words: [], caps: ['screener.explain'], productHas: false }
+    expect(topicStatus(t)).toBe('unsupported')
+  })
+  it('plannedDone is false for the study topics while only the study.run stand-in is registered', async () => {
+    await arm({ study: true })
+    for (const t of TOPICS.filter(x => x.planned?.doneBy?.includes('study.run'))) expect(plannedDone(t)).toBe(false)
+  })
+})
+
+describe('a stand-in is never a producer or a consumer (AUDIT D3)', () => {
+  it('registerCapability refuses a dormant capability that declares produces or inputs', () => {
+    const base = { name: 'zzTest.dormant', target: 'market', query: true, dormant: true, summary: 's', args: { type: 'object', properties: { symbols: { type: 'array', items: { type: 'string' } } }, required: ['symbols'], additionalProperties: false }, answer: () => 'a' }
+    expect(() => registerCapability({ ...base, produces: SYMBOLS })).toThrow(/never declares produces/)
+    expect(() => registerCapability({ ...base, inputs: { symbols: SYMBOLS } })).toThrow(/never declares produces/)
+    expect(getCapability('zzTest.dormant')).toBe(null)
+  })
+  it('every registered stand-in declares neither', async () => {
+    await arm({ study: true })
+    const dormant = allCapabilityNames().map(getCapability).filter(c => c.dormant === true)
+    expect(dormant.map(c => c.name).sort()).toEqual(['screener.explain', 'study.run'])
+    for (const c of dormant) { expect(c.produces, c.name).toBeUndefined(); expect(c.inputs, c.name).toBeUndefined() }
   })
 })
