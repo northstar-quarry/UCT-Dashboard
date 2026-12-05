@@ -121,3 +121,48 @@ def test_the_answer_states_the_rule(tw):
     assert _node(res, "n3")["counts"]["read_before_close"] == ["UCT breadth"]
     text = " ".join(_research(norm, res)["alignment"])
     assert present.ALIGN_READ_BY_CLOSE.format(src="UCT breadth").strip() in text
+
+
+# ── the op on in-memory tables: the "after the dataset" rule still holds, read day or not ──
+
+def _as_breadth(t):
+    from api.services.uct_agent.study.ops import Table
+    info = dict(t.meta["datasets"]["price.daily"], member_source="UCT breadth")
+    return Table(type=t.type, columns=t.columns, rows=t.rows, sources=t.sources,
+                 meta={**t.meta, "datasets": {"breadth.daily": info}, "member_sources": ["UCT breadth"]})
+
+
+def _price_events(dates):
+    from tests.test_uct_agent_study_outcomes import _events
+    from api.services.uct_agent.study.ops import Table
+    e = _events(dates)
+    return Table(type=e.type, columns=e.columns, rows=e.rows, ordered=True, sources=e.sources,
+                 meta={**e.meta, "datasets": {"price.daily": dict(e.meta["datasets"]["cond"])}})
+
+
+def test_an_event_past_the_series_is_after_its_history_with_or_without_the_read_day():
+    from tests.test_uct_agent_study_outcomes import _series
+    from api.services.uct_agent.study.ops import series_ops as SO
+    s = _series(last="2024-03-28")
+    for series, lag in ((s, False), (_as_breadth(s), True)):
+        res = SO._values_at({"s": series, "at": _price_events(["2024-03-28", "2024-04-02"])}, {}, {})
+        c, rows = res.counts, res.table.rows
+        assert ("read_before_close" in c) is lag
+        # 03-28 itself: its own value (price) or 03-27's (breadth, published after the close); 04-02: past 03-28 either
+        # way (its read day, 04-01, is after the series' last session too)
+        assert rows[0]["close.date"] == ("2024-03-27" if lag else "2024-03-28")
+        assert rows[1]["close"] is None and c["after_history"] == 1, (lag, c)
+
+
+def test_a_first_session_event_has_no_read_day_and_is_before_the_history():
+    from tests.test_uct_agent_study_outcomes import _series
+    from api.services.uct_agent.study.ops import series_ops as SO
+    from api.services.uct_agent.study.ops import outcomes as OC
+    s = _as_breadth(_series(first="2024-01-02"))
+    at = _price_events(["2024-01-02", "2024-01-04"])
+    va = SO._values_at({"s": s, "at": at}, {}, {})
+    assert va.table.rows[0]["close"] is None and va.counts["before_history"] == 1
+    assert va.table.rows[1]["close.date"] == "2024-01-03"
+    bw = OC._backward({"s": s, "at": at}, {"horizons": [{"sessions": 1}], "kind": "change"}, {})
+    assert bw.table.rows[0]["close.back_1s"] is None and "before_history_note" in bw.counts
+    assert bw.table.rows[1]["close.back_1s"] == pytest.approx(1.0)                 # 01-03 minus 01-02 (100 + i)
