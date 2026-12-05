@@ -24,7 +24,7 @@
 //   COUNT      a grid shape asked for in words ("2-by-2", "3x3") never ends with fewer charts than it holds.
 //
 // Pure: reads the plan, the words and the live board through `host`; never writes.
-import { tickersIn } from './multiChart'
+import { tickersIn, boardSubsetCount, gridChartCount } from './multiChart'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
 import { matchPosition } from './fastPath'
 import { readCopyIntent } from './copyIntent'
@@ -1068,6 +1068,14 @@ export function chartRailRefusal(plan, { words = '', host = null, mode = 'apply'
     if (removed.length && mode === 'apply' && !removalAskedFor(w)) {
       return `I didn’t change anything: this would have removed ${listOf(removed.map(nameOf))}, and you didn’t ask to remove a chart. Say which chart to remove or replace.`
     }
+  }
+  // SUBSET (12-04, AUDIT-2): a count naming FEWER of the board's charts than it holds ("change the two charts to SPY and QQQ" on
+  // three) never becomes a grid of the whole board — replaced or re-symbolled: which charts is asked, nothing changed
+  const g0 = (plan.plans || []).find(p => p.kind === 'board')?.after?.grid
+  if (g0 && !g0.newCharts) {
+    const onBoard = gridChartCount(host, 0)
+    const sub = boardSubsetCount(w, onBoard)
+    if (sub != null) return `I didn’t change anything: you named ${sub} of your ${onBoard} charts but not which ones. Say which charts (left, second, the NVDA chart…) and I’ll change just those.`
   }
   // COUNT: a grid shape asked for in words never ends with fewer charts
   const want = requestedPanels(w)

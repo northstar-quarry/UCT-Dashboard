@@ -24,7 +24,7 @@
 //              | { kind: 'say', text }
 
 import { matchPosition } from './fastPath'
-import { ordinalChart, selectedChart } from './deixis'
+import { ordinalChart, selectedChart, tfOfWord } from './deixis'
 import { plainSymbolWord, SHORT_FIXES } from './nl/lexicon'
 import { isReservedWord } from './nl/tickers'
 import { getTargetKind } from './capabilities'
@@ -183,9 +183,11 @@ function gridRequest(raw0, lower0, charts, host) {
     return sidePlan(syms, tf, charts, host, raw)
   }
   // the member's words first (boardIntent): replace → the approval-gated Replace; a stated grid on a board holding more → asked
-  const intent = lead ? null : boardIntent(raw, syms.length, gridChartCount(host, charts.length))
+  const intent = lead ? null : boardIntent(raw, syms, gridChartCount(host, charts.length))
+  // a count naming a SUBSET of the board ("change the two charts to …" on three): never read here — the chart rail asks which
+  if (intent?.subset) return null
   if (intent?.replace) return { kind: 'ops', ops: [{ ...chartGrid(syms, tf, layoutHit ? layoutHit[1] : null, false, rail), args: { ...chartGrid(syms, tf, layoutHit ? layoutHit[1] : null, false, rail).args, replace: 'charts' } }], mode: 'apply' }
-  if (!lead && (intent ? !intent.fresh && !REPLACE_INTENT.test(raw) : !explicitGridIntent(raw))) {
+  if (!lead && (intent ? !intent.fresh && !replaceWords(raw, syms) : !explicitGridIntent(raw))) {
     const q = gridQuestion(syms, tf, layoutHit ? layoutHit[1] : null, rail, gridChartCount(host, charts.length), shownOf(host, syms, tf))
     if (q) return q
   }
@@ -213,9 +215,32 @@ const asksNew = (text) => {
   return ASKS_NEW.test(t) || (ADD_WORD.test(t) && !COUNT_RE.test(t) && !GRID_LAYOUT.some(([re]) => re.test(t)))
 }
 // review t4 M1: an explicit intent for the board's charts — new / add / more, or replace — is never asked about
-// (12-04: "swap my charts for …" / "change my charts to …" are replace words too — the chart rail's own REPLACE reads them)
-const REPLACE_INTENT = /\b(?:replace|instead of (?:my|the|these|those)|swap out|get rid of)\b|\b(?:swap|change|switch|turn)\s+(?:out\s+)?(?:all\s+(?:of\s+)?)?(?:my|the|these|those|both|all)\s+(?:(?:two|three|four|five|six|[2-9])\s+)?charts?\s+(?:for|with|to|into|over to)\b/i
+const REPLACE_INTENT = /\b(?:replace|instead of (?:my|the|these|those)|swap out|get rid of)\b/i
 const explicitGridIntent = (text) => asksNew(text) || REPLACE_INTENT.test(String(text || ''))
+// 12-04: "swap my charts for …" / "change my charts to …" are replace words ONLY when what follows is the TICKER list the plan
+// names (AUDIT-2 NO-GO 8b3832af4c: "switch my charts to the weekly, then open SPY and QQQ" / "change my charts to weekly and
+// show SPY and QQQ" became a Replace card removing every chart). A timeframe (tfOfWord), a scale or a style word is never one of
+// the named tickers, so it is never a replace: the board's charts are only re-set, as before.
+const CHANGE_CHARTS_TO = /\b(?:swap|change|switch|turn)\s+(?:out\s+)?(?:all\s+(?:of\s+)?)?(?:my|the|these|those|both|all)\s+(?:(?:two|three|four|five|six|[2-9])\s+)?charts?\s+(?:for|with|to|into|over to)\s+(?:the\s+)?\$?([A-Za-z][A-Za-z0-9.]*)/i
+/** Do the words ask to REPLACE the board's charts with `syms` (the tickers the plan or reader holds)? */
+export function replaceWords(text, syms) {
+  const t = String(text || '')
+  if (REPLACE_INTENT.test(t)) return true
+  const m = CHANGE_CHARTS_TO.exec(t)
+  if (!m || tfOfWord(m[1]) != null) return false
+  return (syms || []).some(s => String(s || '').toUpperCase() === m[1].toUpperCase())
+}
+// 12-04 (AUDIT-2): a COUNT that names a SUBSET of the board's charts ("change the two charts to SPY and QQQ" on three) says
+// neither which charts nor the whole board — never a Replace of the whole board: the chart rail refuses a grid plan, asking
+// which charts (its SUBSET clause)
+const BOARD_SUBSET = /\b(?:the|my|these|those)\s+(two|three|four|five|six|seven|eight|nine|[2-9])\s+charts?\b|\bboth\s+(?:of\s+)?(?:the\s+|my\s+)?charts\b/i
+/** The number of the board's charts the words name, when it is fewer than the board's `onBoard` charts; else null. */
+export function boardSubsetCount(text, onBoard) {
+  const m = BOARD_SUBSET.exec(String(text || ''))
+  if (!m) return null
+  const k = m[1] ? (COUNT_WORDS[m[1].toLowerCase()] || Number(m[1])) : 2
+  return k < onBoard ? k : null
+}
 
 // ⛔ THE MEMBER'S WORDS DECIDE WHAT HAPPENS TO THE BOARD'S CHARTS (12-04, "replace my charts with X" / "open X as an N chart grid"
 // added charts BESIDE the board): read in this order, for the model's plan (screenGridOnly) and the instant reader alike —
@@ -236,10 +261,13 @@ export function statedGridCount(text) {
   if (s) return Number(s[1]) * Number(s[2])
   return /\bquad\b/i.test(t) ? 4 : null
 }
-/** → { fresh, replace } by the order above, or null (the words say neither). n: the tickers; onBoard: the grid's charts. */
-export function boardIntent(text, n, onBoard) {
+/** → { fresh, replace, subset? } by the order above, or null (the words say neither). syms: the tickers; onBoard: the grid's
+ *  charts. A count naming a subset of the board → { subset }: neither the Replace nor the replace-or-add question. */
+export function boardIntent(text, syms, onBoard) {
   const t = String(text || '')
-  if (REPLACE_INTENT.test(t)) return { fresh: false, replace: n < onBoard }
+  const subset = boardSubsetCount(t, onBoard)
+  if (subset != null) return { fresh: false, replace: false, subset }
+  if (replaceWords(t, syms)) return { fresh: false, replace: (syms || []).length < onBoard }
   if (statedGridCount(t) != null) return { fresh: MORE_WORDS.test(t), replace: false }
   return null
 }
@@ -291,7 +319,9 @@ export function gridChoiceFor(ops, text, host) {
   // tickers' is the chart rail's COUNT refusal; a stated grid that IS the tickers' is asked on a board holding more, even
   // after "open" — only words that SAY more charts are an explicit add
   const stated = statedGridCount(text)
-  if (REPLACE_INTENT.test(String(text || ''))) return null
+  if (replaceWords(text, syms0)) return null
+  // a count naming a SUBSET of the board is never asked as replace-all-or-add: the chart rail asks which charts
+  if (boardSubsetCount(text, gridChartCount(host, 0)) != null) return null
   // (the plan's own new_charts never outvotes the words: only the member's words say more)
   if (stated != null ? stated !== syms0.length || MORE_WORDS.test(String(text || '')) : explicitGridIntent(text)) return null
   return gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
@@ -356,7 +386,7 @@ export function screenChartGrid(input, text, host) {
   // 12-04 (boardIntent): a planned grid of the board's charts, when the words say REPLACE and it holds fewer tickers than the
   // grid's charts, is the approval-gated Replace — never a re-symbol that silently keeps the rest
   if (input.length === 1 && input[0]?.action === 'chartGrid.set' && input[0].args && input[0].args.replace == null && input[0].args.new_charts !== true) {
-    const syms = (input[0].args.symbols || []).length
+    const syms = input[0].args.symbols || []
     if (boardIntent(text, syms, gridChartCount(host, 0))?.replace) return { ops: [{ ...input[0], args: { ...input[0].args, replace: 'charts' } }], corrected: true }
   }
   const aliasesIn = new Set(input.filter(o => o?.action === 'widget.add' && o.args?.as).map(o => String(o.args.as)))
@@ -418,7 +448,7 @@ function screenGridOnly(ops, text, host, rail) {
   // REPLACE the board's charts (REPLACE_INTENT, the grid's own replace reader: an add plan never outvotes "replace my charts").
   // No text: RegExp#test reads "undefined" / "null", which names no grid.
   // 12-04: the member's words first (boardIntent: replace, then a stated grid) — never an add beside the charts they name
-  const intent = existing.length ? null : boardIntent(text, symbols.length, gridChartCount(host, charts.length))
+  const intent = existing.length ? null : boardIntent(text, symbols, gridChartCount(host, charts.length))
   const fresh = intent ? intent.fresh : !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, REPLACE_INTENT, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
   const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'

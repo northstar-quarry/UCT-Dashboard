@@ -192,3 +192,69 @@ describe('controls: what the words do not change', () => {
     expect(r.charts).toBe(charts)
   })
 })
+
+// ── AUDIT-2 NO-GO at 8b3832af4c ──
+// A. "change / switch / turn my charts to …" is a replace ONLY when what follows is the TICKER list: a timeframe, scale or style
+//    change is never a Replace card (approved, it would have removed every chart)
+const SETTING_WORDS = [
+  'switch my charts to the weekly, then open SPY and QQQ',
+  'change my charts to weekly and show SPY and QQQ',
+  'switch my charts to log scale and open SPY and QQQ',
+  'change my charts to candles and show SPY and QQQ',
+]
+describe('A. a timeframe / scale / style change of "my charts" is never a Replace', () => {
+  it.each(MATRIX(SETTING_WORDS))('[%s board] "%s" (%s plan) → never a Replace, no chart removed', async (board, text, plan) => {
+    const r = await run(board, text, plan)
+    const replaces = (r.ops || []).some(o => o?.args?.replace === 'charts') || (r.plan?.plans || []).some(p => p.kind === 'board' && p.confirm)
+    expect(replaces).toBe(false)
+    expect(r.outcome).not.toBe('card')
+    // whatever happens, no chart is removed (a grid plan's re-symbol of the board is the pre-existing reading, as on master)
+    expect(r.charts.split(' ').length).toBeGreaterThanOrEqual(START[board].split(' ').length)
+  })
+  it('the screen alone: the replace reading is gone for every setting word (screenChartGrid on a grid plan never adds replace)', () => {
+    for (const text of SETTING_WORDS) {
+      const b = BOARDS.three()
+      const r = screenChartGrid(PLANS.grid(), text, b.host)
+      expect(r.ops.some(o => o?.args?.replace === 'charts')).toBe(false)
+    }
+  })
+})
+
+// B. a count naming a SUBSET of the board ("the two charts" on three) asks which charts (refused, nothing changed) — never a
+//    Replace of the whole board, never the replace-all-or-add question
+const SUBSET_WORDS = ['change the two charts to SPY and QQQ', 'replace my two charts with SPY and QQQ', 'replace both charts with SPY and QQQ']
+describe('B. a count naming a subset of the board asks which — never the whole board', () => {
+  it.each(SUBSET_WORDS.flatMap(t => ['add', 'grid'].map(p => [t, p])))('[three board] "%s" (%s plan) → refused (which charts?), board unchanged', async (text, plan) => {
+    const r = await run('three', text, plan)
+    expect(r.outcome).toBe('refused')
+    expect(r.refusal).toMatch(/you named 2 of your 3 charts but not which ones/)
+    expect(r.charts).toBe(START.three)
+  })
+  it.each(SUBSET_WORDS.flatMap(t => ['add', 'grid'].map(p => [t, p])))('[two board] "%s" (%s plan) → the count is the whole board: applied as named', async (text, plan) => {
+    const r = await run('two', text, plan)
+    expect(r.outcome).toBe('applied')
+    expect(r.charts).toBe('SPY QQQ')
+  })
+  it('the subset is never the replace-or-add question (both of whose choices act on the whole board)', () => {
+    const b = BOARDS.three()
+    const planned = [{ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }]
+    expect(gridChoiceFor(planned, 'change the two charts to SPY and QQQ', b.host)).toBeNull()
+  })
+})
+
+describe('AUDIT-2 controls', () => {
+  it('"replace my charts with SPY and QQQ" on three charts is still the Replace card', async () => {
+    const r = await run('three', 'replace my charts with SPY and QQQ', 'add')
+    expect(r.outcome).toBe('card')
+    expect(r.charts).toBe('SPY QQQ')
+  })
+  it('"change my charts to SPY and QQQ" (the ticker list) on three charts is still the Replace card', async () => {
+    const r = await run('three', 'change my charts to SPY and QQQ', 'add')
+    expect(r.outcome).toBe('card')
+  })
+  it.each(['one', 'two', 'three'])('[%s board] "turn all my charts dark and open SPY and QQQ" (add plan) adds beside', async (board) => {
+    const r = await run(board, 'turn all my charts dark and open SPY and QQQ', 'add')
+    expect(r.outcome).toBe('applied')
+    expect(r.charts).toBe(`${START[board]} SPY QQQ`)
+  })
+})
