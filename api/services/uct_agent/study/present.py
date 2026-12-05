@@ -187,6 +187,65 @@ def alignment_lines(plan: dict) -> list:
     return out
 
 
+#: BREADTH THRUST (P3, 2026-12-04): the rule a thrust step used, in UCT's fixed words, stated with every answer. At most
+#: TH_MAX_LINES (the first thrust leaf: its rule, and its EMA warm-up when it reads one), so the card bound holds.
+TH_RULE = ("{what} as defined here: {rule}; the event is the session it reaches {b}, read from that session and "
+           "earlier ones only.{floor}")
+TH_GENERIC = "{label} ({universe}) rising from {a} or less to {b} or more within {n} session(s)"
+TH_FLOOR = (" This {universe} measure starts on {first}; the dates asked start earlier, and no other universe stands "
+            "in for it.")
+TH_WARM = ("The {n}-session EMA starts after {n} stored sessions in a row: {w} session(s), at the start of the history "
+           "and after any gap, are its warm-up and are never events.{seed}")
+TH_SEED = (" Events from {start} on use an EMA seeded from stored sessions before {start}, all known on each event "
+           "day.")
+TH_TOO_FEW = "Only {n} thrust(s) had a complete window: too few to summarize. Each one is listed in the table."
+THRUST_TOO_FEW = 5
+TH_MAX_LINES = 2
+UNIVERSE_WORDS = {"us": "US", "nyse": "NYSE", "nasdaq": "Nasdaq"}
+
+
+def _num_words(v) -> str:
+    """A threshold as the rule writes it: a whole number bare (80), a fraction to at least two places (0.40, 0.615)."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return str(v)
+    if float(v).is_integer():
+        return str(int(v))
+    whole, frac = f"{v:.6f}".rstrip("0").split(".")
+    return f"{whole}.{frac.ljust(2, '0')}"
+
+
+def thrust_lines(th: dict, asked: Optional[dict]) -> list:
+    """The thrust rule lines (first thrust leaf): the rule with its universe, and the EMA warm-up when it has one."""
+    from api.services.uct_agent.study import display as D
+    from api.services.uct_agent.study.ops import series_ops as SO
+    leaf = th["leaves"][0]
+    named = SO.NAMED_THRUSTS.get(th.get("name") or "")
+    uni = UNIVERSE_WORDS.get(str(leaf.get("universe") or "").lower(), leaf.get("universe") or "this")
+    start = (asked or {}).get("from")
+    first = leaf.get("first")
+    floor = (TH_FLOOR.format(universe=uni, first=D.fmt_date(first))
+             if isinstance(start, str) and isinstance(first, str) and start < first else "")
+    a, b = _num_words(leaf["v"][0]), _num_words(leaf["v"][1])
+    rule = (named["rule"].format(universe=uni) if named else
+            TH_GENERIC.format(label=leaf["label"], universe=uni, a=a, b=b, n=leaf["within"]))
+    out = [TH_RULE.format(what=named["words"] if named else "Breadth thrust", rule=rule, b=b, floor=floor)]
+    w = leaf.get("warmup")
+    if isinstance(w, dict) and isinstance(w.get("n"), int):
+        seed = (TH_SEED.format(start=D.fmt_date(start))
+                if isinstance(start, str) and isinstance(first, str) and start > first else "")
+        out.append(TH_WARM.format(n=w["n"], w=f"{w.get('sessions') or 0:,d}", seed=seed))
+    return out[:TH_MAX_LINES]
+
+
+def _thrust(nodes: list, tables: dict) -> Optional[dict]:
+    """meta["thrust"] of the plan's first find step that ran with a thrust leaf, or None."""
+    for n in nodes:
+        t = tables.get(n["id"])
+        if n.get("op") == "find" and n.get("status") == "ok" and t is not None and t.meta.get("thrust"):
+            return t.meta["thrust"]
+    return None
+
+
 #: CALENDAR STUDIES (P3 seasonality, 2026-12-04): the rule lines, stated with every calendar_events answer. How many
 #: there are depends on the plan's ARGS alone (calendar_line_count), so the card bound is checked from the plan.
 CAL_WINDOW = ("Calendar rule: {rule}, on the NYSE trading calendar (its holidays and half-days, never weekday "
@@ -271,6 +330,9 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
     align = alignment_lines(plan)
+    th = _thrust(nodes, tables)
+    if th is not None:
+        align = align + thrust_lines(th, (window or {}).get("asked"))
     cal = _calendar(nodes, tables)
     if cal is not None:
         align = align + calendar_lines(*cal)
@@ -296,13 +358,20 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
     rows = D.summary_rows(summ)
+    # a sample under 30 is called SMALL for a calendar study (about 20 years of Decembers) and a breadth thrust (rare
+    # events); under THRUST_TOO_FEW completed thrusts it is not summarized at all
+    small_below = D.MODEST_SAMPLE if (th is not None or cal is not None) else D.SMALL_SAMPLE
+    caveats = D.caveats(summ, win, cov, small_below=small_below)
+    ns = [x["stats"]["n"] for x in summ]
+    if th is not None and ns and min(ns) < THRUST_TOO_FEW:
+        return {"window": win, "proxies": proxies, "alignment": align, "summary": None,
+                "interpretation": [TH_TOO_FEW.format(n=f"{min(ns):,d}")], "caveats": caveats}
     return {"window": win, "proxies": proxies, "alignment": align,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
             "interpretation": [x["text"] for x in D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None)
                                if D.grounded_line(x["text"], x["figures"], x["names"])],
-            # CALENDAR STUDIES: a sample of fewer than 30 (about 20 years of Decembers) is called small, never a tendency
-            "caveats": D.caveats(summ, win, cov, small_below=D.MODEST_SAMPLE if cal else D.SMALL_SAMPLE)}
+            "caveats": caveats}
 
 
 def for_member(result: dict, plan: dict, tables: dict) -> dict:
