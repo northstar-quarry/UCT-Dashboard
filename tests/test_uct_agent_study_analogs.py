@@ -341,3 +341,45 @@ def test_the_guide_lines_carry_the_analog_rule(monkeypatch):
     from api.services.uct_agent.study import kinds as skinds
     monkeypatch.setenv(skinds.STUDY_ENV, "1")
     assert guide.ANALOG_RULE in guide.guide_lines()
+
+
+# ── OVERLAP is counted in DATE order, never row order (2026-12-05): analog rows arrive by DISTANCE ───────────────
+
+def _hand_overlaps(entries, sessions):
+    """Independent count: walk entries in DATE order; one starting on or before the open window's last session overlaps."""
+    cal = list(T.calendar_through(max(entries)))
+    cal += [None] * (sessions + 1)
+    idx = {d: i for i, d in enumerate(cal) if d}
+    n, end = 0, None
+    for e in sorted(entries):
+        if end is not None and idx[e] <= end:
+            n += 1
+        end = max(end if end is not None else -1, idx[e] + sessions)
+    return n
+
+
+def test_analog_overlap_counts_the_windows_in_date_order_not_distance_order(world):
+    _norm, res, ans = _run(analog_plan({"top_n": 10}), turn="t-analog-ov")
+    t = res["tables"]["n1"]
+    entries = [r["entry"] for r in t.rows if r.get("entry")]
+    assert entries != sorted(entries)                            # the fixture's rows really are out of date order
+    want = _hand_overlaps(entries, 20)
+    assert t.meta["coverage"]["overlapping"] == want, (t.meta["coverage"], want)
+    if want == 0:
+        assert not any("whose window starts inside" in c for c in ans["research"]["caveats"])
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_the_overlap_marks_do_not_depend_on_row_order(shuffle):
+    from api.services.uct_agent.study.ops import series_ops as SO
+    cal = [f"2020-02-{d:02d}" for d in range(1, 29)]                                        # invented sessions
+    idx = {d: i for i, d in enumerate(cal)}
+    entries = [cal[0], cal[3], cal[10], cal[12], cal[20]]                                  # 5-session windows
+    rows = list(reversed(entries)) if shuffle else entries
+    end = lambda e: cal[min(idx[e] + 5, len(cal) - 1)]                                     # noqa: E731
+    marks = SO.overlap_marks(rows, end)
+    flagged = sorted(e for e, m in zip(rows, marks) if m)
+    assert flagged == [cal[3], cal[12]]                            # 3 starts inside 0's window, 12 inside 10's
+    skip = SO.overlap_marks(rows, end, skip=True)
+    assert sorted(e for e, m in zip(rows, skip) if m) == [cal[3], cal[12]]
+    assert SO.overlap_marks([None, cal[0], cal[1]], end) == [False, False, True]           # no entry: never marked
