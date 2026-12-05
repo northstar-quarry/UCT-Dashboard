@@ -210,6 +210,48 @@ def test_read_is_complete_bounded_and_its_label_validates():
     assert r["read"]["grade"]["letter"] in "ABCD"
 
 
+def test_current_base_indexes_the_bases_the_read_carries():
+    """An old base (>260 sessions back) is dropped from read["bases"]; current_base must still point at the current one."""
+    old = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    bars = old + path((200, 95), (60, 120), (6, 112), (6, 119), (6, 111), (6, 119), (6, 113), (6, 118), start=old[-1]["c"])[1:]
+    d = dt.date(2022, 1, 3)
+    for b in bars:
+        while d.weekday() >= 5:
+            d += dt.timedelta(days=1)
+        b["t"] = d.isoformat()
+        d += dt.timedelta(days=1)
+    r = read.analyze_bars(bars, "T")["read"]
+    S = S_of(bars)
+    assert any(b.kend < S.n - 1 - 260 for b in structure.find(S)), "fixture must contain a base the read drops"
+    cb = r["current_base"]
+    assert cb is not None and r["bases"][cb]["kend"] == S.n - 1
+
+
+def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
+    """Inside day / Gap up / light-volume breakout / tight closes are listed in the read, never drawn; at most 2 marks by default."""
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    k = len(bars) - 1
+    names = ["Inside day", "Gap up", "Breakout (light volume)", "Tight closes", "HVC", "Oops reversal", "Pocket pivot"]
+    fake = [read.ST.Setup(k - i, nm, "test", "20 EMA", 70.0) for i, nm in enumerate(names)]
+    monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
+    r = read.analyze_bars(bars, "T")
+    drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
+    listed = {x["name"] for x in r["read"]["setups"]}
+    assert read.NOT_DRAWN <= listed, "the hidden setups must still be in the read"
+    assert not set(drawn) & read.NOT_DRAWN, drawn
+    assert 1 <= len(drawn) <= 2, drawn
+
+
+def test_no_buy_zone_is_drawn_in_a_downtrend():
+    """The read says no longs in a downtrend, so the current base gets no buy point and no buy zone."""
+    r = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 68)), "T")
+    assert r["read"]["downtrend"] and r["read"]["current_base"] is not None, "fixture must be a downtrend with a current base"
+    cur = [o for o in r["clean"] if o["kind"] == "base" and o["state"] == "forming"]
+    assert cur and all(o["buy_zone"] is None and o["buy_point"] is None for o in cur)
+    up = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78)), "T")   # control: uptrend keeps it
+    assert not up["read"]["downtrend"] and any(o["kind"] == "base" and o["buy_zone"] for o in up["clean"])
+
+
 def test_knobs_change_the_read():
     bars = path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74), (15, 86), (15, 77))
     one = read.analyze_bars(bars, "T", opts={"levels_per_side": 1})

@@ -2,7 +2,8 @@
 // zone, and the grade table. The server serves ?engine=v5 to admins only (tests/test_chart_iq_router.py); here the client.
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { buildPlan, defaultLayers } from './chartIqPlan'
+import { buildPlan, defaultLayers, levelsOnly } from './chartIqPlan'
+import ChartIqOverlay from './ChartIqOverlay'
 import { chartIqKey, getChartIqEngine, setChartIqEngine } from '../../../hooks/useChartIq'
 import ChartIqPanel, { EngineSwitch } from './ChartIqPanel'
 
@@ -67,5 +68,49 @@ describe('v5 drawings', () => {
     expect(g.textContent).toContain('Base grade B')
     expect(g.textContent).toContain('trend')
     expect(g.textContent).toContain('40%')
+  })
+})
+
+describe('v5 shading (base box, buy-zone band, gap-zone band)', () => {
+  const ZONE = { kind: 'zone', ptype: 'Gap support', top: 98, bot: 95, start: '2026-10-27', src: 'v5', role: 'Support' }
+
+  it('a v5 base draws a box from its low to its pivot and a buy-zone band that runs past the last bar', () => {
+    const p = buildPlan({ clean: [BASE] }, BARS, defaultLayers())
+    expect(p.fills.find((f) => f.kind === 'base')).toMatchObject({ t1: '2026-10-26', t2: '2026-10-30', top: 100, bot: 90 })
+    expect(p.fills.find((f) => f.kind === 'buyzone')).toMatchObject({ top: 105, bot: 100, toRight: true })
+    expect(p.segments.find((g) => g.kind === 'buyzone').toRight).toBe(true)
+  })
+
+  it('a v5 gap zone is shaded; a v4 drawing is not (members on v4 see the chart they had)', () => {
+    expect(buildPlan({ clean: [ZONE] }, BARS, defaultLayers()).fills).toMatchObject([{ kind: 'zone', top: 98, bot: 95 }])
+    const v4 = buildPlan({ clean: [{ ...ZONE, src: 'v4' }, { ...BASE, src: 'v4', buy_zone: null }] }, BARS, defaultLayers())
+    expect(v4.fills).toEqual([])
+  })
+
+  it('turning a layer off removes its shading too, and a weekly chart keeps the shading', () => {
+    const off = buildPlan({ clean: [BASE, ZONE] }, BARS, { ...defaultLayers(), bases: false, levels: false })
+    expect(off.fills).toEqual([])
+    expect(levelsOnly(buildPlan({ clean: [BASE] }, BARS, defaultLayers())).fills.length).toBe(2)
+  })
+
+  it('the overlay paints the fills, and a buy zone on a base that ends on the last bar still has width', () => {
+    globalThis.ResizeObserver = globalThis.ResizeObserver || class { observe() {} disconnect() {} }
+    const chart = { timeScale: () => ({ timeToCoordinate: (t) => (t === '2026-10-26' ? 100 : 300), subscribeVisibleTimeRangeChange() {},
+      subscribeVisibleLogicalRangeChange() {}, unsubscribeVisibleTimeRangeChange() {}, unsubscribeVisibleLogicalRangeChange() {} }),
+      priceScale: () => ({ width: () => 60 }) }
+    const series = { priceToCoordinate: (p) => (120 - p) * 5 }
+    const el = document.createElement('div')
+    Object.defineProperty(el, 'clientWidth', { value: 600 })
+    Object.defineProperty(el, 'clientHeight', { value: 400 })
+    const plan = buildPlan({ clean: [BASE] }, BARS, defaultLayers())
+    const { container } = render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={[]} />)
+    const base = container.querySelector('[data-chart-iq-fill="base"]')
+    const bz = container.querySelector('[data-chart-iq-fill="buyzone"]')
+    expect(Number(base.getAttribute('x'))).toBe(100)
+    expect(Number(base.getAttribute('width'))).toBe(200)
+    expect(Number(bz.getAttribute('x'))).toBe(300)
+    expect(Number(bz.getAttribute('width'))).toBe(240)           // to the price scale (600 - 60), not zero
+    const cap = container.querySelector('[data-chart-iq-seg="buyzone"] line')
+    expect(Number(cap.getAttribute('x2'))).toBe(540)
   })
 })
