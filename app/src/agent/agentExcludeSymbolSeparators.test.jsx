@@ -34,10 +34,9 @@ const OPS = {
 }
 const CASES = [
   { k: 'A', say: 'chart OR and ZQD but not ZQF or ZQG', plan: ['OR', 'ZQD'], charted: ['OR', 'ZQD'], out: [], line: null },
-  // (B, B3: since AUDIT-2's FINAL RULE on 6225a58eb0 the backstop reads every cue's whole tail — NOR and ZQA are ASKED, an extra question)
-  { k: 'B', say: 'neither ZQD nor ZQF, chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: [], out: ['NOR', 'ZQA'], ask: true },
+  { k: 'B', say: 'neither ZQD nor ZQF, chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
   { k: 'B2', say: 'chart NOR and ZQA, but neither ZQD nor ZQF', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
-  { k: 'B3', say: 'neither ZQD nor ZQF. chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: [], out: ['NOR', 'ZQA'], ask: true },
+  { k: 'B3', say: 'neither ZQD nor ZQF. chart NOR and ZQA', plan: ['NOR', 'ZQA'], charted: ['NOR', 'ZQA'], out: [], line: null },
   // (C: "the" in item position and the plan writes THE — ASKED since AUDIT-2's c4411460cb rule; an extra question, never a wrong chart)
   { k: 'C', say: 'chart THE, not the AMD one', plan: ['THE'], charted: [], out: ['THE'], ask: true },
   { k: 'P', say: 'chart NOR, nor ZQF', plan: ['NOR', 'ZQF'], charted: ['NOR'], out: ['ZQF'], line: 'Left out ZQF, as you asked.' },

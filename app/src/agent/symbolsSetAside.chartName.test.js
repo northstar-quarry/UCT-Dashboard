@@ -50,8 +50,6 @@ describe('symbolsSetAside: never a separator, article or chart noun; a capitalis
     expect(near(t, plan).filter(s => kept.includes(s))).toEqual([])
     for (const w of ['AND', 'OR', 'NOR', 'THE', 'A', 'AN', 'CHART', 'ONE']) expect(near(t, plan)).not.toContain(w)
     const sx = excludedSymbolPlan(addCharts(plan), [t])
-    // (B, B3: since AUDIT-2's FINAL RULE on 6225a58eb0 the backstop reads each cue's whole tail — NOR and ZQA are ASKED)
-    if (['B', 'B3'].includes(_k)) { expect(sx.unread.sort()).toEqual(kept.sort()); return }
     expect(sx.unread).toEqual([])
     expect(sx.dropped.sort()).toEqual(plan.filter(s => want.includes(s)).sort())
   })
@@ -78,14 +76,12 @@ describe('symbolsSetAside: never a separator, article or chart noun; a capitalis
       { action: 'widget.addCharts', target: 'workspace', args: { symbols: ['NOR'], timeframe: null, chart_type: null, exact: null } },
       { action: 'widget.addCharts', target: 'workspace', fed: true, args: { symbols: ['ZQA', 'ZQD'], timeframe: null, chart_type: null, exact: null } },
     ]
-    for (const said of ['chart NOR and ZQA but neither ZQD nor ZQF', 'chart NOR ZQA, but not ZQD']) {
+    for (const said of ['neither ZQD nor ZQF, chart NOR and ZQA', 'chart NOR and ZQA but neither ZQD nor ZQF', 'chart NOR ZQA, but not ZQD']) {
       const r = excludedFromResolved(ops, [said], (o) => !!o.fed)
       expect(r.unread, said).toEqual([])
       expect(r.dropped, said).toEqual(['ZQD'])
       expect(r.ops.map(o => o.args.symbols), said).toEqual([['NOR'], ['ZQA']])
     }
-    // (B itself is ASKED since AUDIT-2's FINAL RULE: ZQA, written by the fed op, follows the cue "neither")
-    expect(excludedFromResolved(ops, ['neither ZQD nor ZQF, chart NOR and ZQA'], (o) => !!o.fed).unread).toEqual(['ZQA'])
   })
 })
 
@@ -319,11 +315,14 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t])
     expect(sx.unread).toEqual([]); expect(sx.dropped).toEqual([])
   })
-  it('no clause: a symbol the plan writes ANYWHERE after a cue, in any case, and not set aside, is asked (AUDIT-2 FINAL RULE)', () => {
-    expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), ['neither ZQD nor ZQF, chart NOR and ZQA']).unread.sort()).toEqual(['NOR', 'ZQA'])
-    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), ['chart ZQD and ZQG but not zqg, keep the chart for ZQD']).unread).toEqual(['ZQD'])
-    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart, and the big old ZQG one']).unread).toEqual(['ZQG'])
-    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart zqa and zqd except zqf, and put zqd first']).unread).toEqual(['ZQD'])
+  // AUDIT-2 REFINED RULE on 0e873e79c2: the whole-tail backstop applies only to a cue the precise readers resolved NOTHING for; a cue
+  // that set a symbol aside (or excluded a chart) keeps its reading — no extra question
+  it('a RESOLVED cue keeps its reading: B, "except zqf, and put zqd first", "but not zqg, keep the chart for ZQD" ask nothing', () => {
+    expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), ['neither ZQD nor ZQF, chart NOR and ZQA'])).toMatchObject({ unread: [], dropped: ['ZQD'] })
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), ['chart ZQD and ZQG but not zqg, keep the chart for ZQD'])).toMatchObject({ unread: [], dropped: ['ZQG'] })
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart zqa and zqd except zqf, and put zqd first'])).toMatchObject({ unread: [], dropped: [] })
+    // (the chain's head is resolved — the reader reads the chain; ZQG there is past it, and the reader's near window still asks it)
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart and the ZQG one']).dropped.sort()).toEqual(['ZQF', 'ZQG'])
   })
   it('the resolved-reference gate asks too', () => {
     const sx = excludedFromResolved(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the big old ZQF chart'], () => true)
@@ -382,8 +381,20 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     const fb = excludedSymbolPlan(addCharts(['ZQD', 'FB']), ['chart ZQD and FB except.FB'])
     expect(fb.unread.includes('FB') || fb.dropped.includes('FB'), JSON.stringify(fb)).toBe(true)
   })
-  it('the cost is extra questions only: B, B3 and "except the weekly; ZQF on daily" now ASK', () => {
-    for (const t of ['neither ZQD nor ZQF, chart NOR and ZQA', 'neither ZQD nor ZQF. chart NOR and ZQA']) expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA']), [t]).unread.sort(), t).toEqual(['NOR', 'ZQA'])
+  it('B and B3 (the cue resolved ZQD and ZQF) ask nothing; "except the weekly; ZQF on daily" (nothing resolved) asks', () => {
+    for (const t of ['neither ZQD nor ZQF, chart NOR and ZQA', 'neither ZQD nor ZQF. chart NOR and ZQA']) expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA']), [t]), t).toMatchObject({ unread: [], dropped: [] })
     expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the weekly; ZQF on daily']).unread).toEqual(['ZQF'])
+  })
+  // a cue that EXCLUDES A CHART is resolved: its replacement symbol is never asked about — crossed with fillers and breaks after it
+  const REPLACE = ['replace every chart except the top-right one with AMD', 'replace all of them except the top-right chart with AMD', 'replace every chart other than the top-right one with AMD']
+  const AFTER = ['', '.', '; um, thanks', '... well', '! like that', '\nuh ok', ', the', ' - like, now']
+  const REPLACED = REPLACE.flatMap(r => AFTER.map(a => `${r}${a}`))
+  it(`${REPLACED.length} chart exclusions with a replacement symbol (× fillers / breaks after): the replacement is never asked about`, () => {
+    const bad = REPLACED.filter(t => { const sx = excludedSymbolPlan(addCharts(['AMD']), [t]); return sx.unread.length || sx.dropped.length })
+    expect(bad).toEqual([])
+  })
+  it('both hold in one message: the chart exclusion keeps AMD, an unresolved filler cue still asks about ZQF', () => {
+    const sx = excludedSymbolPlan(addCharts(['AMD', 'ZQF']), ['replace every chart except the top-right one with AMD, but not um... ZQF'])
+    expect(sx.unread).toEqual(['ZQF'])
   })
 })
