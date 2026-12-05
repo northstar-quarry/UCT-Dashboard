@@ -190,7 +190,7 @@ def test_support_is_under_price_and_resistance_over_it():
 def test_select_puts_each_candidate_on_its_own_side_once():
     S = S_of(path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74)))
     px, a = S.c[-1], S.atr[-1]
-    mk = lambda p, sc: levels.Level(p, "level", p, p, "swing", score=sc)
+    mk = lambda p, sc: levels.Level(p, "level", p, p, "swing", score=sc, touches=2)
     cands = [mk(px + 3 * a, 9.0), mk(px + 6 * a, 8.0), mk(px - 3 * a, 2.0), mk(px - 6 * a, 1.0)]   # strongest are ABOVE
     out = levels.select(S, cands)
     assert len(out) == len({id(x) for x in out}) == 4
@@ -207,7 +207,8 @@ def test_read_is_complete_bounded_and_its_label_validates():
     assert set(kinds) <= {"base", "hline", "zone", "trendline", "candle"}
     assert kinds.count("base") <= 2 and kinds.count("candle") <= 3
     assert labels.validate(r["label"], {b["t"] for b in bars}) == []
-    assert r["read"]["grade"]["letter"] in "ABCD"
+    g = r["read"]["grade"]
+    assert g["letter"] is None and g["checks"] == "%d of %d" % (sum(f["ok"] for f in g["factors"]), len(g["factors"]))
 
 
 def test_current_base_indexes_the_bases_the_read_carries():
@@ -255,7 +256,7 @@ def test_an_inside_day_outranks_a_pocket_pivot_for_a_mark(monkeypatch):
 
 def test_no_buy_zone_is_drawn_in_a_downtrend():
     """The read says no longs in a downtrend, so the current base gets no buy point and no buy zone."""
-    r = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 68)), "T")
+    r = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 75)), "T")
     assert r["read"]["downtrend"] and r["read"]["current_base"] is not None, "fixture must be a downtrend with a current base"
     cur = [o for o in r["clean"] if o["kind"] == "base" and o["state"] == "forming"]
     assert cur and all(o["buy_zone"] is None and o["buy_point"] is None for o in cur)
@@ -273,3 +274,49 @@ def test_knobs_change_the_read():
 
 def test_too_few_bars_is_an_error_not_a_crash():
     assert "error" in read.analyze_bars(path((20, 60)), "T")
+
+
+def test_a_forming_base_far_under_its_pivot_is_not_the_current_base():
+    """A buy point far over price is not actionable: in a downtrend the base must be within 8% of its pivot (15% otherwise);
+    the base stays in the read and is not drawn."""
+    near = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 75)), "T")
+    far = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 72)), "T")
+    assert near["read"]["downtrend"] and far["read"]["downtrend"]
+    assert near["read"]["current_base"] is not None
+    assert far["read"]["current_base"] is None and far["read"]["bases"], "the base is still in the read"
+    assert not [o for o in far["clean"] if o["kind"] == "base" and o["end"] == far["read"]["asof"]], "and not drawn"
+
+
+def test_a_one_touch_swing_pivot_is_never_a_drawn_level():
+    S = S_of(path((60, 80), (15, 70), (15, 82), (15, 71), (15, 84), (15, 74)))
+    a, px = S.atr[S.n - 1], S.c[S.n - 1]
+    one = levels.Level(px - 3 * a, "level", px - 3 * a, px - 3 * a, "swing", score=9, touches=1)
+    two = levels.Level(px - 6 * a, "level", px - 6 * a, px - 6 * a, "swing", score=1, touches=2)
+    out = levels.select(S, [one, two])
+    assert two in out and one not in out
+
+
+def test_a_launch_pad_is_marked_on_its_first_day_only():
+    from api.services.chart_iq.v5 import setups
+    bars = path((80, 50), (50, 75), (40, 76), start=50)
+    S = S_of(bars)
+    days = [k for k in range(S.n) if setups._pad(S, k)]
+    assert len(days) >= 3, "fixture must hold a pad for several days"
+    marked = [x.k for x in setups.find(S, [], [], [], []) if x.name == "Launch pad"]
+    assert marked and all(not setups._pad(S, k - 1) for k in marked) and len(marked) < len(days)
+
+
+def test_a_base_whose_pivot_was_tested_three_times_is_named_flat_top():
+    from api.services.chart_iq.v5 import structure
+    b = structure.Base(0, 30, 80, 72, 10, 80, 0, "Flag at highs", 0.8, 0.1, 30, 0.3)
+    assert "flat top" not in read._ptype_base(b)
+    b.factors["flat_top"] = 3
+    assert read._ptype_base(b) == "Flag at highs · flat top (3 tests)"
+
+
+def test_the_current_base_does_not_flicker_on_one_close():
+    """The actionable test uses the best close of the last 5 sessions: one close past the line does not drop the base."""
+    r = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 75), (2, 73)), "T")["read"]
+    cb = r["current_base"]
+    assert r["downtrend"] and 1 - r["close"] / max(b["pivot"] for b in r["bases"]) > read.CUR_MAX_UNDER_DOWNTREND, "fixture"
+    assert cb is not None

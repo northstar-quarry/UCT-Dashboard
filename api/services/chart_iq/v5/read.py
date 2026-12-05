@@ -28,16 +28,20 @@ from . import structure as SR
 from . import swings as SW
 
 VERSION = "v5.0"
-PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
-            "Reversal extension", "HVC", "Inside day", "Pocket pivot", "MA remount", "Launch pad", "Tight closes",
-            "Breakout (light volume)", "Gap up"]
+PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Breakout (light volume)", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
+            "Reversal extension", "HVC", "Inside day", "Pocket pivot", "MA remount", "Launch pad", "Tight closes", "Gap up"]
 # Kept in the read, never marked on the chart. Measured on the team ledger's DEV half (lab ledger_compare.py, 2026-12-05):
 #   Tight closes: no signal (0.17 on the team's calls vs 0.17 on control charts).
-#   Breakout (light volume): hiding it changed no card (the base drawing already shows the breakout).
 # NOT hidden, because the ledger says they carry the team's calls: Inside day (the "Inside day / tight" card: edge +0.38 drawn,
 # 0.00 hidden) and Gap up (the "ER gap" card: +0.13 drawn, +0.10 hidden). Inside day ranks above Pocket pivot in PRIORITY
 # so it keeps one of the 2 default marks (mean edge over 15 cards +0.128, vs +0.124 with 3 marks and inside day last).
-NOT_DRAWN = {"Tight closes", "Breakout (light volume)"}
+# A breakout is drawn whatever its volume and ranks right after a full-volume one: the team buys the flat-top breakout, and
+# on the ledger's dev "Flat-top breakout" calls 5 of 30 broke out on light volume that day (light volume is a grade fault).
+NOT_DRAWN = {"Tight closes"}
+# The current base must be one a trader could act on (owner ask 2026-12-05, "base on 82% of charts"): price within 15% of the
+# pivot, a prior uptrend, and in a downtrend no more than 8% under the pivot. Others stay in the read, undrawn.
+CUR_MAX_UNDER = 0.15
+CUR_MAX_UNDER_DOWNTREND = 0.08
 LABEL_NAME = {"UnR at 20EMA": "UnR", "Power gap": "ER gap", "Breakout (light volume)": "Breakout", "Gap up kicker": "ER gap",
               "Gap up": "Other"}   # -> eval/labels.py names
 PTYPE = {"Cup": "Cup without handle", "Consolidation": "Consolidation / range", "VCP": "Base (VCP)"}
@@ -45,8 +49,21 @@ PTYPE = {"Cup": "Cup without handle", "Consolidation": "Consolidation / range", 
 
 def _ptype_base(b):
     if b.type == "Double bottom":
-        return "Double bottom (undercut)"
-    return PTYPE.get(b.type, b.type)
+        name = "Double bottom (undercut)"
+    else:
+        name = PTYPE.get(b.type, b.type)
+    if b.factors.get("flat_top", 0) >= 3:
+        name += " · flat top (%d tests)" % b.factors["flat_top"]
+    return name
+
+
+def actionable_base(S, b, downtrend):
+    """A base still forming counts as THE current base only when a trader could act on it."""
+    if b.factors.get("no_prior_uptrend"):
+        return False
+    k = S.n - 1
+    under = 1 - max(S.c[max(b.k0, k - 4):k + 1]) / b.pivot     # the best close of the last 5: a base does not flicker daily
+    return under <= (CUR_MAX_UNDER_DOWNTREND if downtrend else CUR_MAX_UNDER)
 
 
 def _trendline(S, piv, bases, downtrend):
@@ -106,13 +123,14 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     # the current base: the latest base still forming, or broken out within the last 25 sessions and not failed
     cur = None
     for b in sorted(bases, key=lambda x: (x.kend, -x.k0 if x.factors.get("nested_in") else -10**6)):
-        if b.kend == k or (b.breakout_k is not None and k - b.breakout_k <= 25 and b.status in ("actionable", "extended", "retest")):
+        if (b.kend == k and b.breakout_k is None and actionable_base(S, b, downtrend)) or (
+                b.breakout_k is not None and k - b.breakout_k <= 25 and b.status in ("actionable", "extended", "retest")):
             cur = b                       # the latest; a nested flag wins over its parent (it ends on the same bar, starts later)
     parent = None
     if cur is not None and cur.factors.get("nested_in"):
         parent = next((b for b in bases if b is not cur and b.k0 <= cur.k0 and cur.kend <= b.kend), None)
     gfs = GR.factors(S, cur, bench) if cur else []
-    grade = {"letter": GR.letter(gfs), "factors": gfs} if cur else None
+    grade = {"letter": None, "checks": "%d of %d" % (sum(f["ok"] for f in gfs), len(gfs)), "factors": gfs} if cur else None
 
     recent = [x for x in sets if x.k >= k - o["recent"] and x.name not in NOT_DRAWN]
     recent.sort(key=lambda x: (PRIORITY.index(x.name) if x.name in PRIORITY else 99, -x.k))
@@ -133,7 +151,7 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     elif parent:
         show_bases = [cur, parent]
     else:
-        show_bases = ([cur] if cur else []) + [b for b in in_view if b is not cur][-1:]
+        show_bases = ([cur] if cur else []) + [b for b in in_view if b is not cur and b.breakout_k is not None][-1:]
     for b in show_bases:
         if b is None:
             continue
@@ -190,7 +208,7 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
             _ptype_base(cur), (" stage " + cur.stage) if cur.stage else "", 100 * cur.depth, max(1, round(cur.length / 5)),
             status_txt[cur.status], cur.pivot, cur.pivot * 1.05,
             ("; inside a %s%s" % (_ptype_base(parent), (" stage " + parent.stage) if parent.stage else "")) if parent else "")])
-        card.append(["Grade", "%s (%d of %d factors)" % (grade["letter"], sum(f["ok"] for f in gfs), len(gfs))])
+        card.append(["Checklist", "%s pass: %s" % (grade["checks"], ", ".join(f["name"] for f in gfs if f["ok"]) or "none")])
     else:
         card.append(["Pattern", "no base in progress"])
     card.append(["Cycle", "now: %s (%s)" % (cyc_state, cyc_why)])
@@ -210,7 +228,7 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
             (" at the right edge of a %d-week %s" % (round(parent.length / 5), _ptype_base(parent).lower())) if parent else "",
             status_txt[cur.status], cur.pivot, pct(S.c[k], cur.pivot)))
         bad = [f["name"] for f in gfs if not f["ok"]]
-        parts.append("Grade %s%s." % (grade["letter"], (": short on " + ", ".join(bad)) if bad else ": every factor passes"))
+        parts.append("Checklist %s%s." % (grade["checks"], (": short on " + ", ".join(bad)) if bad else ": every check passes"))
     else:
         parts.append("%s has no base in progress." % (ticker or "The stock"))
     parts.append("Cycle: %s (%s)." % (cyc_state, cyc_why))
