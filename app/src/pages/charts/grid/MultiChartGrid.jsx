@@ -22,9 +22,8 @@ import usePreferences from '../../../hooks/usePreferences'
 const PREF_KEYS = ['chart_settings', 'chart_saved_colors', 'charts_vol_pane_pct']
 import { useAuth } from '../../../context/AuthContext'
 import { useWorkspace } from '../WorkspaceContext'
-import { mergeChartSettings } from '../../../components/chart/chartDefaults'
+import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
-import { VOLUME_PANE_SURFACE_FIXED } from '../../../components/chart/indicatorRegistry'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
@@ -42,7 +41,10 @@ import { GRID_BOARD_KEY } from './gridAgentAdapter'
 import useLivePrices from '../../../hooks/useLivePrices'
 import styles from './MultiChartGrid.module.css'
 
-export default function MultiChartGrid({ mc }) {
+// `writeMainChart(nextFullSettings)`: where a settings edit from the grid lands — the member's MAIN
+// chart (owner 2026-12-05, 1a). ChartsWorkspace hands it; a host without a board (the screener) hands
+// null, and there the grid has no settings dialog and no gear.
+export default function MultiChartGrid({ mc, writeMainChart = null }) {
   const { chartsTheme, chartApiById } = useWorkspace()
   const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
   const { user } = useAuth()
@@ -328,15 +330,11 @@ export default function MultiChartGrid({ mc }) {
     }
   }, [mountedIds, cells])
 
-  // ── Shared chart settings modal (exact ChartWidget wiring) ──
-  // ⭐ THE ONE EXPLICITLY GLOBAL ACTION ON THE GRID (owner ruling 2026-11-02). Every
-  // other edit on a cell stays on that cell; this modal edits the member's shared
-  // chart_settings, and its title says so. A cell that has forked keeps its own
-  // settings until "Reset to my chart".
-  const gridCs = mergeChartSettings(prefs.chart_settings)
-  const updateChartSettings = useCallback((next) => {
-    setPref('chart_settings', JSON.stringify(next))
-  }, [setPref])
+  // ── Chart settings dialog: the MAIN chart's (owner 2026-12-05, 1a) ──
+  // Every cell draws the member's main chart, so the dialog shows that chart's settings (the same
+  // resolution ChartPane uses) and writes through `writeMainChart`. It used to show and write the
+  // chart_settings SEED, which a main chart with its own widget settings masks: the gear did nothing.
+  const { cs: mainCs } = useChartSurfaceSettings()
   const savedColors = useMemo(() => {
     try {
       const raw = prefs.chart_saved_colors
@@ -350,7 +348,8 @@ export default function MultiChartGrid({ mc }) {
     const next = [h, ...savedColors.filter(c => String(c).toLowerCase() !== h)].slice(0, 18)
     setPref('chart_saved_colors', JSON.stringify(next))
   }, [savedColors, setPref])
-  const openSettings = useCallback(() => mc.setSettingsOpen(true), [mc.setSettingsOpen])   // eslint-disable-line react-hooks/exhaustive-deps
+  const openSettings = useCallback(() => mc.setSettingsOpen(true), [mc.setSettingsOpen])
+  const cellOpenSettings = writeMainChart ? openSettings : null   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Heat header (Groups mode): reads the SAME shared live-price pool the
   // cells already poll via useLivePrices — no extra fetch. ──
@@ -526,7 +525,7 @@ export default function MultiChartGrid({ mc }) {
                 isActive={isActiveFns[i]}
                 dailyDefaultBars={maxId === cell.id ? 126 : dailyDefaultBars}
                 canvasTheme={canvasTheme}
-                onOpenSettings={openSettings}
+                onOpenSettings={cellOpenSettings}
                 onBarsReady={onBarsReadyFns[i]}
                 isMaximized={maxId === cell.id}
                 onToggleMaximize={onToggleMaxFns[i]}
@@ -556,34 +555,22 @@ export default function MultiChartGrid({ mc }) {
           </div>
         )}
       </div>
-      <ChartSettingsModal
-        open={mc.settingsOpen}
-        onClose={() => mc.setSettingsOpen(false)}
-        title="Shared Chart Settings"
-        settings={gridCs}
-        onChange={updateChartSettings}
-        savedColors={savedColors}
-        onSaveColor={saveColor}
-        /* Cells pass volumeSeparatePane + volumePaneHeightPct (GridChartCell), which
-           win over the saved preferences — so the separate-pane toggle is inert here too. */
-        volumePaneFixed={VOLUME_PANE_SURFACE_FIXED}
-        /* ⚰️⚰️ THE SAME VOLUME TRUTH THE CELLS GET — AND THIS MOUNT WAS MISSING IT.
-           `GridChartCell` passes `volumeSeparatePane` unconditionally, so every cell
-           draws a REAL volume pane; this shared modal was still asking the
-           settings-only question and answering BAND. `ChartPane` fixed exactly this
-           and said so; the grid kept the defect.
-
-           ⛔ IT IS NOT COSMETIC. `ChartSettingsIndicators` derives
-           `paneOpts = { volumePane: arrangeable.some(g => g.kind === 'volume') }`
-           from this map, so with Volume listed inside PRICE there is no volume
-           group, and `movePane`/`movePaneTo` WRITE `cs.paneOrder` WITH NO VOLUME
-           KEY IN IT. The renderer then resolves an order that is missing a pane it
-           actually has — canonical order stops matching physical order, and because
-           the stretch plan is applied by SLOT, every pane is handed a different
-           pane's height. MEASURED 2026-09-15: one "Move up" produced
-           `paneOrder ["inst:dataSeries:1","price"]` against a three-pane chart. */
-        volumeOpts={{ volumeSeparatePane: true, blankVolume: false }}
-      />
+      {writeMainChart && (
+        <ChartSettingsModal
+          open={mc.settingsOpen}
+          onClose={() => mc.setSettingsOpen(false)}
+          title="Chart settings"
+          settings={mainCs}
+          onChange={writeMainChart}
+          savedColors={savedColors}
+          onSaveColor={saveColor}
+          /* ⚰️ THE SAME VOLUME TRUTH THE CELLS GET. Cells now draw ChartPane's look (paneLookProps:
+             volume in its own pane BY DEFAULT, the member may overlay it), so this asks ChartPane's
+             exact question. A dialog that answered differently from the canvas wrote a `paneOrder`
+             missing a pane the chart has (measured 2026-09-15: every pane got another's height). */
+          volumeOpts={{ volumeSeparatePane: false, volumePaneByDefault: true, blankVolume: false }}
+        />
+      )}
     </div>
   )
 }
