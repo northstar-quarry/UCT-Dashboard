@@ -124,6 +124,23 @@ describe('2. a grid COUNT or SHAPE equal to the tickers is THAT grid: reused, or
   })
 })
 
+describe('2b. the plan\'s own new_charts never outvotes the words (only the member\'s words say more)', () => {
+  it('"SPY and QQQ on two charts" on three charts, planned as NEW charts → asked, nothing changed', async () => {
+    const b = BOARDS.three()
+    const planned = [{ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: 'grid', new_charts: true, watchlist: null, replace: null } }]
+    const r = screenChartGrid(planned, 'SPY and QQQ on two charts', b.host)
+    const ask = gridChoiceFor(r.ops, 'SPY and QQQ on two charts', b.host)
+    expect(ask?.kind).toBe('ask')
+    expect(ask.choices.map(c => c.ref).sort()).toEqual(['grid:add', 'grid:replace'])
+    expect(chartsOf(b)).toBe(START.three)
+  })
+  it('…while "two NEW charts for SPY and QQQ" is the member\'s own add: not asked', () => {
+    const b = BOARDS.three()
+    const planned = [{ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: 'grid', new_charts: true, watchlist: null, replace: null } }]
+    expect(gridChoiceFor(planned, 'open two new charts for SPY and QQQ', b.host)).toBeNull()
+  })
+})
+
 describe('3. a count or shape that does NOT match the tickers is refused — never 2 charts applied, never added beside', () => {
   it.each(MATRIX(MISMATCH))('[%s board] "%s" (%s plan)', async (board, text, plan) => {
     const r = await run(board, text, plan)

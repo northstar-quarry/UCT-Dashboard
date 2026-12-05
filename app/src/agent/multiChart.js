@@ -292,7 +292,8 @@ export function gridChoiceFor(ops, text, host) {
   // after "open" — only words that SAY more charts are an explicit add
   const stated = statedGridCount(text)
   if (REPLACE_INTENT.test(String(text || ''))) return null
-  if (stated != null ? stated !== syms0.length || MORE_WORDS.test(String(text || '')) || a.new_charts === true : explicitGridIntent(text)) return null
+  // (the plan's own new_charts never outvotes the words: only the member's words say more)
+  if (stated != null ? stated !== syms0.length || MORE_WORDS.test(String(text || '')) : explicitGridIntent(text)) return null
   return gridQuestion(syms0, a.timeframe || null, a.layout || null, a.watchlist === true, gridChartCount(host, 0), shownOf(host, syms0, a.timeframe || null))
 }
 const wantsNew = (text, n, onBoard) => asksNew(text) || n < onBoard
