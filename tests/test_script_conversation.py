@@ -609,3 +609,39 @@ def test_a_script_that_requests_another_timeframe_or_symbol_waits_for_the_bar_to
     assert pine_authoring.waits_for_the_bar(weekly) is True
     model([writes(weekly, name="Weekly", reply="The weekly close.")])
     assert ask(conv)["script"]["waits_for_the_bar"] is True
+
+
+# ═══ a strategy needing an unconfirmed broker rule is CONVERTED, not refused (2026-12-05) ═══════════════════════════
+
+TRAIL_STRATEGY = ("//@version=5\nstrategy(\"Trail\", overlay=true)\nif ta.crossover(close, ta.sma(close, 20))\n"
+                  "    strategy.entry(\"L\", strategy.long)\nstrategy.exit(\"X\", \"L\", trail_points=50, trail_offset=10)\n")
+
+
+@pytest.mark.parametrize("rule", ["B-TRAIL", "B-EXIT-QTY", "B-CLOSE-QTY", "B-POC"])
+def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(conv, clean_env, model, lane, rule):
+    from api.services import strategy_authoring as sa
+    assert rule not in sa.pinned_rules()
+    client = model([writes(GOOD, reply="Simulated.")])
+    err = f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned"
+    r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
+                       contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1})
+    assert r["ok"] is True and r.get("gate") != sc.STRATEGY_WALL_GATE
+    sent = client.calls[0]["messages"][-1]["content"][0]["content"]
+    assert sent.startswith("[engine:strategy-unpinned]") and rule in sent and "simulated-backtest" in sent
+    assert r["reply"].startswith(sa.converted_line(rule)) and r["reply"].endswith("Simulated.")
+
+
+def test_a_pinned_rule_wall_still_refuses_by_name(conv, clean_env, model, lane):
+    client = model([writes(GOOD)])
+    err = "strategy-wall run:runtime:strategy-start: the backtest cannot start at the listing"
+    r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
+                       contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1})
+    assert r["ok"] is False and r["gate"] == sc.STRATEGY_WALL_GATE and client.calls == []
+
+
+def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env, model, lane):
+    client = model([writes(TRAIL_STRATEGY, reply="x"), writes(GOOD, reply="Simulated.")])
+    err = "strategy-wall run:runtime:strategy-unpinned:B-TRAIL: the broker rule B-TRAIL is not pinned"
+    r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
+                       contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1})
+    assert r["ok"] is True and r["script"]["pine"] == GOOD and len(client.calls) == 2

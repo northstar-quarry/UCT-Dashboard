@@ -539,7 +539,7 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              built_in: Optional[str] = None) -> List[dict]:
+              built_in: Optional[str] = None, convert: Optional[str] = None) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
     if refused:
@@ -550,7 +550,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
                  "input": {"disposition": "script", "pine": refused["pine"], "reply": ""}}]},
             {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": REFUSED_TOOL_USE_ID, "is_error": True,
-                 "content": (f"[engine:refused] UCT's engine checked this script and does not run it as written: {words} "
+                 "content": strategy_authoring.conversion_note(convert) if convert else (f"[engine:refused] UCT's engine checked this script and does not run it as written: {words} "
                              "Fix exactly what the engine names and return the WHOLE corrected script. If the engine "
                              "cannot do what was asked, say so (disposition unsupported)."
                              + _recipe_line(message, refused))}]},
@@ -604,10 +604,15 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     # ⭐ 2026-11-26 -- THE BROKER REFUSED A WRITTEN STRATEGY (the browser's gate, `strategyGate.js`): answered BY NAME,
     # with no repair round and no call. A rule UCT has not confirmed is what the request needs, not a slip to fix.
     walled = strategy_authoring.strategy_wall(refused.get("errors")) if refused else None
-    if walled is not None:
+    convert = strategy_authoring.convertible(walled)
+    if walled is not None and convert is None:
         return _refused(STRATEGY_WALL_GATE, wall_reason(walled, refused.get("errors")))
+    if convert:
+        # ⭐ (2026-12-05) an unpinned rule: the strategy is CONVERTED to the self-simulating indicator, never refused
+        strategy = False
+        trace["script"]["converted"] = convert
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in)
+    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert)
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
@@ -628,6 +633,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         name = answer.get("name")
         name = re.sub(r"\s+", " ", name).strip()[:pine_authoring.NAME_MAX_CHARS] if isinstance(name, str) else ""
         said = reply or "Here is a script for that. The chart's own check decides whether it runs."
+        if convert:
+            said = f"{strategy_authoring.converted_line(convert)} {said}"
         # ⭐ THE DISCLOSURE (ruling 2026-11-19): a script with no value-checked recipe behind it says
         # so, in UCT's own words, whatever the assistant wrote. Decided by counting
         # (`pine_authoring.backed_by`), on THIS script: a repair is judged again.
