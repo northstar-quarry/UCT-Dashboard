@@ -496,12 +496,40 @@ def test_the_thrust_lines_fit_the_card_with_every_other_disclosure():
     lines = present.thrust_lines(th, {"from": "2005-01-01", "to": None})
     lines2 = present.thrust_lines(th, {"from": "2020-01-01", "to": None})
     assert len(lines) == len(lines2) == present.TH_MAX_LINES
-    # with #3910's calendar lines too (a plan may hold a calendar step and a thrust step): both fit, nothing is cut
-    cal_max = present.calendar_line_count({"rule": "before_holiday", "n": 10, "holiday": "presidents", "years": "midterm"})
-    assert cal_max == 3
-    assert 1 + len(present.proxy_lines(plan)) + len(present.alignment_lines(plan)) + cal_max + present.TH_MAX_LINES \
+    assert 1 + len(present.proxy_lines(plan)) + len(present.alignment_lines(plan)) + present.TH_MAX_LINES \
         <= present.STUDY_MAX_FACTS
     assert all(len(x) <= present.STUDY_MAX_FACT_CHARS for x in lines + lines2)
+    # #3910's calendar lines (up to 3) and the thrust lines together could pass the card, so a plan holds ONE such
+    # rule (plan.validate: one_event_rule), pinned below
+    cal_max = present.calendar_line_count({"rule": "before_holiday", "n": 10, "holiday": "presidents", "years": "midterm"})
+    assert 1 + len(present.proxy_lines(plan)) + len(present.alignment_lines(plan)) + cal_max <= present.STUDY_MAX_FACTS
+
+
+@pytest.mark.parametrize("second", [
+    {"id": "n9", "op": "calendar_events", "in": {"s": SPY}, "args": {"rule": "month", "month": 12}},
+    {"id": "n9", "op": "find", "in": {"b": _ref(u="us", field="pct_above_50sma", n=None)},
+     "args": {"cond": {"s": "b", "op": "thrust", "v": [20, 80], "within": 10}, "episodes": "all"}},
+    {"id": "n9", "op": "find", "in": {"b": _ref(u="us", field="pct_above_50sma", n=None)},
+     "args": {"cond": {"not": {"s": "b", "op": "thrust", "v": [20, 80], "within": 10}}, "episodes": "all"}},
+    {"id": "n9", "op": "find", "in": {"b": _ref(u="us", field="pct_above_50sma", n=None)},
+     "args": {"cond": {"any": [{"s": "b", "op": "gt", "v": 1},
+                               {"s": "b", "op": "thrust", "v": [20, 80], "within": 10}]}, "episodes": "all"}},
+    {"id": "n9", "op": "find", "in": {"b": _ref()}, "args": {"name": "zweig", "episodes": "all"}}])
+def test_one_event_rule_per_plan(tw, second):
+    p = _plan()
+    p["nodes"].append(second)
+    norm, why = P.validate(p)
+    assert why is not None and why["code"] == "one_event_rule", why
+    lone = {"v": 1, "nodes": [second], "show": {"tables": ["$n9"], "summary": "tables.v1"}}
+    assert P.validate(lone)[1] is None, P.validate(lone)[1]
+
+
+def test_a_plain_find_beside_a_thrust_is_fine(tw):
+    p = _plan()
+    p["nodes"].append({"id": "n9", "op": "find", "in": {"x": {"ds": "price.daily", "key": {"symbol": "SPY"},
+                                                             "field": "day_pct"}},
+                       "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}})
+    assert P.validate(p)[1] is None
 
 
 def test_the_guide_teaches_thrusts_with_a_valid_plan(tw):
