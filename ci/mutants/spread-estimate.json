@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The bid-ask spread stand-in is ONE checked formula handed whole to every lane (2026-12-05, capability matrix Set E speed and stability). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SPE-1",
+      "mutant": "the formula lane is no longer handed the estimate's tree (it derives one again)",
+      "file": "api/services/data_catalogue.py",
+      "from": "            note.update({\"formula\": est[\"formula\"], \"tree\": est[\"tree\"], \"name\": est[\"name\"]})\n",
+      "to": "            note.update({\"name\": est[\"name\"]})\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_spread_estimate.py",
+      "expectRed": "THE_NOTE"
+    },
+    {
+      "id": "SPE-2",
+      "mutant": "the script lanes are no longer handed the estimate's formula text",
+      "file": "api/services/data_catalogue.py",
+      "from": "                                                       if n.get(\"formula\") else \"\"))",
+      "to": "                                                       if False else \"\"))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_spread_estimate.py",
+      "expectRed": "THE_NOTE"
+    },
+    {
+      "id": "SPE-3",
+      "mutant": "every impossible family is handed the spread formula (order flow included)",
+      "file": "api/services/data_catalogue.py",
+      "from": "        if f[\"id\"] == \"quote_spread\":\n            # (2026-12-05)",
+      "to": "        if True:\n            # (2026-12-05)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_spread_estimate.py",
+      "expectRed": "CONTROL_another_family"
+    },
+    {
+      "id": "SPE-4",
+      "mutant": "the estimate's text drifts from its tree (another averaging length)",
+      "file": "api/data/spread_estimate.json",
+      "from": "0)), 21)\",",
+      "to": "0)), 20)\",",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/spreadEstimate.test.js",
+      "expectRed": "THE CASE"
+    }
+  ]
+}
