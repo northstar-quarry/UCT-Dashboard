@@ -1185,7 +1185,8 @@ const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?!
 //  and ZQA" — while a lowercase "nor" stays a cue whatever the plan writes: "neither ZQD nor ZQF", "chart NOR, nor ZQF")
 const ownOf = (plan) => plan ? new Set([...plan].map(up)) : null
 const capCue = (m, own) => m[0].trim() === up(m[0]) && !!own?.has(up(m[0]))
-const symObjects = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length).split(/[.;!?](?=\s|$)|\n/)[0]) }
+const symTails = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length)) }
+const symObjects = (words, own) => symTails(words, own).map(t => t.split(/[.;!?](?=\s|$)|\n/)[0])
 // (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
 const SYM_NOUNS = String.raw`(?:ones?|charts?|panels?|graphs?)`
 const SYM_CHART = new RegExp(String.raw`^(?:['’]s\b|\s+${SYM_NOUNS}\b)`, 'i')
@@ -1224,6 +1225,7 @@ function symParts(o, own, chained) {
 }
 // (the gate's BACKSTOP reads the exclusion objects itself, word by word — symbolExclusion.js)
 export const exclusionObjects = (words, plan) => symObjects(words, ownOf(plan))
+export const exclusionTails = (words, plan) => symTails(words, ownOf(plan))
 export const symbolToken = (raw, plan) => symToken(raw, ownOf(plan))
 /** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
 export function symbolsSetAside(words, plan) {
