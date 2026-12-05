@@ -211,6 +211,11 @@ describe('A. a timeframe / scale / style change of "my charts" is never a Replac
     // whatever happens, no chart is removed (a grid plan's re-symbol of the board is the pre-existing reading, as on master)
     expect(r.charts.split(' ').length).toBeGreaterThanOrEqual(START[board].split(' ').length)
   })
+  it.each(['change my charts to weekly and show SPY and QQQ', 'change my charts to candles and show SPY and QQQ'])('[three board] "%s" (grid plan): the replace-or-add question, as for any grid of fewer tickers (no Replace taken from the words)', async (text) => {
+    const r = await run('three', text, 'grid')
+    expect(r.outcome).toBe('ask')
+    expect(r.charts).toBe(START.three)
+  })
   it('the screen alone: the replace reading is gone for every setting word (screenChartGrid on a grid plan never adds replace)', () => {
     for (const text of SETTING_WORDS) {
       const b = BOARDS.three()
@@ -235,7 +240,18 @@ describe('B. a count naming a subset of the board asks which — never the whole
     expect(r.outcome).toBe('applied')
     expect(r.charts).toBe('SPY QQQ')
   })
-  it.each(SUBSET_WORDS)('the instant reader leaves "%s" (three charts) alone: no ops, no question', (text) => {
+  // a subset said with no replace word ("on my two charts"): the stated count equals the tickers, so before this it was the
+  // replace-ALL-or-add question — both choices act on the whole board
+  const SUBSET_PLAIN = ['put SPY and QQQ on my two charts', 'SPY and QQQ on the two charts', 'show SPY and QQQ on both charts']
+  it.each(SUBSET_PLAIN)('[three board] "%s" (grid plan): never the replace-all-or-add question; refused (which charts?)', async (text) => {
+    expect(gridChoiceFor(PLANS.grid(), text, BOARDS.three().host)).toBeNull()
+    const r = await run('three', text, 'grid')
+    expect(r.outcome).toBe('refused')
+    // ("both charts" with no replace word meets the rail's MULTI rule first — refused all the same, nothing changed)
+    expect(r.refusal).toMatch(/you named 2 of your 3 charts but not which ones|would have changed 2 of your charts at once/)
+    expect(r.charts).toBe(START.three)
+  })
+  it.each([...SUBSET_WORDS, ...SUBSET_PLAIN])('the instant reader on three charts: "%s" → nothing read (no ops, no question)', (text) => {
     expect(multiChartPlan(text, { host: BOARDS.three().host }) ?? null).toBeNull()
   })
   it('the subset is never the replace-or-add question (both of whose choices act on the whole board)', () => {
