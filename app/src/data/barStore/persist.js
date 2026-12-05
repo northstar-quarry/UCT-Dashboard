@@ -428,7 +428,17 @@ export function createPersist({
     if (!deviceCopyFresh(got.through, p.tf, now())) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
     const tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
-    if (stamped) return last > tail ? null : 'stamped'
+    // ⭐ (2026-12-05) ...OR AS NEW AND NO DEEPER. A ticker opened earlier the same evening leaves a saved answer that ends on
+    // the device copy's own last row and holds the answer's first page only (measured on a returning profile: 16, 77, 104
+    // and 144 rows on keys whose device copy held 616 to 1,138). It took the key, was short of the view, and the switch
+    // waited for the server with the whole view on the device (5 of 10 late first visits, 105-280 ms). A saved answer that
+    // ends where the device copy ends and starts no earlier holds nothing the device copy lacks: joined like one behind it.
+    // One that is deeper stays its own (its own paint rule).
+    if (stamped) {
+      if (last > tail) return null
+      const first = before.bars.length ? before.bars[0].t : Infinity
+      return last === tail && normT(got.rows[0].t, p.tf) <= first ? null : 'stamped'
+    }
     if (!(last >= tail)) return 'held-newer'
     return null
   }

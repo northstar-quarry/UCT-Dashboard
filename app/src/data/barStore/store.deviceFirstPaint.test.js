@@ -367,17 +367,36 @@ describe('the refusals that stay', () => {
     b.store.dispose()
   })
 
-  it('S2 a saved SERVER answer (stamped) is never joined by the device copy', async () => {
+  it('S2 a saved SERVER answer (stamped) that is as new and DEEPER is never joined by the device copy', async () => {
     const key = keyOf({ sym: 'NEWB', tf: 'D' })
-    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25), savedAt: SAVED_AT, meta: stampOf(key) } })
+    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(60), savedAt: SAVED_AT, meta: stampOf(key) } })
     pf.holdsBars('NEWB', 'D')
     await vi.advanceTimersByTimeAsync(30)
     const s = store.peek(key)
     expect(s.cacheKey).toBe('b1:NEWB:D:day')
     expect(s.source).toBe('idb')
-    expect(s.bars.length).toBe(25)
+    expect(s.bars.length).toBe(60)
     expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: false, reason: 'held:idb' })
     store.dispose()
+  })
+
+  it('S2c ...and one that is as new but NO DEEPER (the first page of an answer saved the same evening) is joined: the device copy holds all of it', async () => {
+    const key = keyOf({ sym: 'NEWB', tf: 'D' })
+    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25), savedAt: SAVED_AT, meta: stampOf(key) } })
+    pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars.length).toBe(40)                              // the device copy's 40 sessions: the saved 25 are among them
+    expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
+    store.dispose()
+    // on ANOTHER basis: never joined
+    const x = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25, { k: 2 }), savedAt: SAVED_AT, meta: stampOf(key) } })
+    x.pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(x.store.peek(key).source).toBe('idb')
+    expect(x.store.peek(key).bars.length).toBe(25)
+    x.store.dispose()
   })
 
   it('S2b ...but a saved SERVER answer BEHIND the device copy is joined: the key becomes the device copy, on rows that prove one basis', async () => {
