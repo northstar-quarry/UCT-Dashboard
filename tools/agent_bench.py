@@ -69,7 +69,12 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "5d86ca7fba15b4c59039d937da3a4743229e5c48cb946135be1548cb81b499d7": "prcheck-h1",
                "ac21b3f3fc574b69fd644a38f751fadcf09b8f2ed7c240e18bcad91f4975e73e": "prcheck-h2",
                "123c69acdc68f523db9313b1126877b62a14f0a891c758e0f0e0b3beb0b1abec": "prcheck-h3",
-               "4c2cf2eef797f10ca23262b1f8e1e4cc2929a92cf220d1671efc76f2551fee54": "prcheck-h4"}
+               "4c2cf2eef797f10ca23262b1f8e1e4cc2929a92cf220d1671efc76f2551fee54": "prcheck-h4",
+               # the GO-head splits (AUDIT-2 P1, 12-05; matched by AUDIT-2 from its own sources)
+               "f9827e3cfff735141691d170684ddcc32ba2f47d69debf4a3d4bf02432c8a183": "prcheck-ga",
+               "cff5c576b6fcb9ee74ce48a0c1fd56aec2bd014642fc9ed309e13e1fcc2df1a7": "prcheck-gb",
+               "e76060cad05d3eff4d910de5c38e717506038885d0b6d0826e03de1cb17a117c": "prcheck-4006-sealed-v1",
+               "9acfdf0c37d51f17dc3ea4f73df8b194cb4c54626dc12b02e5a5161c86181aa0": "prcheck-multichart-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
