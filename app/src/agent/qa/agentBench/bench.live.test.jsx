@@ -108,12 +108,20 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         const body = init.body ? JSON.parse(init.body) : null
         if (log && u === '/api/agent/data') log.data_reads += 1
         if (log && u === '/api/screener/scan' && body) log.last_run = { filters: (body.filters || []).map(canon), sort: body.sort || null }
-        // the arm's planner: the harness's config stand-in, with `planner` as the bench server runs it
-        if (u === '/api/agent/config' && env.BENCH_PLANNER === 'v2') {
+        // the arm's planner and (with the fixture data store) the server's data switches: the harness's config stand-in,
+        // with `planner`, and `data` / `scan` / `data_kinds` / `study` exactly as the bench server READS them
+        if (u === '/api/agent/config' && (env.BENCH_PLANNER === 'v2' || env.BENCH_DATA === '1')) {
           const cfg = await (await inner(url, init)).json()
-          return new Response(JSON.stringify({ ...cfg, planner: 'v2' }), { status: 200, headers: { 'content-type': 'application/json' } })
+          let srvCfg = {}
+          if (env.BENCH_DATA === '1') {
+            const r = await nodeFetch(`${env.BENCH_URL}/api/agent/config`, { headers: { 'x-bench-nonce': env.BENCH_NONCE, 'x-bench-user': uid } })
+            const s = await r.json()
+            srvCfg = { data: s.data, scan: s.scan, data_kinds: s.data_kinds, ...(s.study != null ? { study: s.study } : {}) }
+          }
+          return new Response(JSON.stringify({ ...cfg, ...srvCfg, ...(env.BENCH_PLANNER === 'v2' ? { planner: 'v2' } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } })
         }
-        if (!AGENT_ROUTES.has(u)) return inner(url, init)
+        // with the fixture data store, the panel's data reads go to the REAL gateway in the bench server
+        if (!AGENT_ROUTES.has(u) && !(env.BENCH_DATA === '1' && u === '/api/agent/data')) return inner(url, init)
         if (log && u === '/api/agent/record' && body?.outcomeData) log.outcomes.push({ kind: body.outcomeData.kind || null, actions: body.outcomeData.actions || [], path: body.telemetry?.path || null })
         const turnIndex = log ? log.turn : 0
         let sent = init.body
@@ -159,9 +167,9 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         return res
       }
       // the arm's planner: the mount read the config before this wrapper existed, so read it again THROUGH the wrapper
-      if (env.BENCH_PLANNER === 'v2') {
+      if (env.BENCH_PLANNER === 'v2' || env.BENCH_DATA === '1') {
         _resetAgentConfig(); await loadAgentConfig()
-        if (serverPlanner() !== 'v2') { globalThis.fetch = inner; write({ id: item.id, status: 'HARNESS_ERROR', why: ['the panel did not take planner v2'] }); cleanup(); return }
+        if (env.BENCH_PLANNER === 'v2' && serverPlanner() !== 'v2') { globalThis.fetch = inner; write({ id: item.id, status: 'HARNESS_ERROR', why: ['the panel did not take planner v2'] }); cleanup(); return }
       }
       const box = screen.getByLabelText('Message UCT Agent')
       const turns = []

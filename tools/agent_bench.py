@@ -31,6 +31,7 @@ SPEND (live): before every call, this run's spend + the call's worst case <= --m
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import hashlib
 import json
 import os
@@ -391,10 +392,14 @@ def validate_item(it, seen: set, catalog: dict) -> None:
         raise Refused(f"{w}: turns must be a list of 1-6 turns")
     for i, t in enumerate(turns, 1):
         tw = f"{w} turn {i}"
-        if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses"}:
+        if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses", "plan_edit"}:
             raise Refused(f"{tw}: unknown fields")
         if t.get("clauses") is not None and not (isinstance(t["clauses"], int) and not isinstance(t["clauses"], bool) and 0 <= t["clauses"] <= 12):
             raise Refused(f"{tw}: clauses is the number of separate changes asked for, 0-12 (0: the words ask for no change, e.g. a question)")
+        pe = t.get("plan_edit")
+        if pe is not None and (i == 1 or not isinstance(pe, dict) or set(pe) != {"action", "changed"} or pe.get("action") not in actions
+                               or not isinstance(pe.get("changed"), dict) or not pe["changed"]):
+            raise Refused(f"{tw}: plan_edit is {{action: a production action, changed: {{arg: value|null}}}} on a turn after the first")
         op_ = t.get("oracle_plan")
         if op_ is not None:
             if not isinstance(op_, dict) or set(op_) - {"disposition", "ops", "reply", "question"} or not isinstance(op_.get("ops", []), list):
@@ -795,6 +800,7 @@ def score_item(item: dict, rec: dict) -> dict:
     why: list[str] = []
     res = {k: [] for k in DIMENSIONS}
     clause_errors: list[str] = []
+    plan_edits: list[dict] = []
     start_ws = rec.get("start") or {}
     for i, (spec, t) in enumerate(zip(item["turns"], turns), 1):
         ws, panel = t.get("after") or {}, t.get("panel_after") or {}
@@ -859,8 +865,14 @@ def score_item(item: dict, rec: dict) -> dict:
         if cs_kind:
             clause_errors.append(cs_kind)
             why.append(f"turn {i}: clause split {cs_kind}")
+        pe_ok = None
+        if spec.get("plan_edit") and i > 1:
+            pe_ok = plan_edit_ok(spec["plan_edit"], turns[i - 2], t)
+            plan_edits.append({"turn": i, "result": "n/a" if pe_ok is None else ("edit" if pe_ok else "replanned")})
+            if pe_ok is False:
+                why.append(f"turn {i}: re-planned instead of editing the prior {spec['plan_edit']['action']} plan")
         if spec.get("uses_context"):
-            res["context_retention"].append(ok and (not preds or res["execution"][-1]))
+            res["context_retention"].append(ok and (not preds or res["execution"][-1]) and pe_ok is not False)
         r = spec.get("reply")
         if r:
             shown = t.get("shown") or ""
@@ -877,10 +889,40 @@ def score_item(item: dict, rec: dict) -> dict:
     for d in DIMENSIONS:
         vals = [v for v in res[d] if v is not None]
         dims[d] = "n/a" if not vals else ("pass" if all(vals) else "fail")
-    if rec.get("data_read"):
-        return {"status": "INCONCLUSIVE_DATA_OFF", "dims": {d: "not-scored" for d in DIMENSIONS}, "why": ["a turn read data: the real data path is not in this run"], "recorded_dims": dims}
+    if rec.get("data_read") and not rec.get("data_on"):
+        # the plan-edit result needs no data (it compares the two turns' PLANS), so it is reported even here
+        return {"status": "INCONCLUSIVE_DATA_OFF", "dims": {d: "not-scored" for d in DIMENSIONS}, "why": ["a turn read data: the real data path is not in this run"],
+                "recorded_dims": dims, "plan_edits": plan_edits}
     status = "PASS" if all(v in ("pass", "n/a") for v in dims.values()) else "FAIL"
-    return {"status": status, "dims": dims, "why": why, "clause_errors": clause_errors}
+    return {"status": status, "dims": dims, "why": why, "clause_errors": clause_errors, "plan_edits": plan_edits}
+
+
+def _arg_eq(got, want) -> bool:
+    """Plan-edit equality: strings case-insensitive (a date matches by prefix: "2010" = "2010-01-01"), lists as sets."""
+    if isinstance(want, list) or isinstance(got, list):
+        return isinstance(got, list) and isinstance(want, list) and sorted(map(str, got)) == sorted(map(str, want))
+    if isinstance(want, str) and isinstance(got, str):
+        return got.lower() == want.lower() or (len(want) >= 4 and want[:4].isdigit() and got.lower().startswith(want.lower()))
+    return got == want
+
+
+def plan_edit_ok(pe: dict, prev_t: dict, t: dict) -> bool | None:
+    """A refinement turn ("same thing for QQQ", "now 20 days") EDITS the prior plan: some op of `pe.action` this turn has
+    the previous turn's args for that action with ONLY the `changed` keys different (a value = that value; null = any
+    different value). None = no plan for that action visible in one of the two turns (a fast path, or no model plan)."""
+    act = pe["action"]
+    prev = [o for o in prev_t.get("planned_ops") or [] if o.get("action") == act and isinstance(o.get("args"), dict)]
+    cur = [o for o in t.get("planned_ops") or [] if o.get("action") == act and isinstance(o.get("args"), dict)]
+    if not prev or not cur:
+        return None
+    base, changed = prev[-1]["args"], pe["changed"]
+    for o in cur:
+        args = o["args"]
+        same = all(_arg_eq(args.get(k), base.get(k)) for k in set(base) | set(args) if k not in changed)
+        hit = all(_arg_eq(args.get(k), v) if v is not None else not _arg_eq(args.get(k), base.get(k)) for k, v in changed.items())
+        if same and hit:
+            return True
+    return False
 
 
 # ══ the model: stub / replay / live, injected as turn._default_caller ═══════════════════════════
@@ -1096,7 +1138,7 @@ class Model:
 
 
 # ══ the in-process server ═══════════════════════════════════════════════════════════════════════
-AGENT_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/step", "/api/agent/turn/resume", "/api/agent/record")
+AGENT_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/step", "/api/agent/turn/resume", "/api/agent/record", "/api/agent/data")
 MODEL_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/resume")
 
 
@@ -1275,6 +1317,22 @@ def cmd_run(a) -> int:
     import conftest  # noqa: F401 -- the census + tripwire: every *_DB_PATH into a sandbox, before any api.* import
     if not os.path.abspath(conftest.__file__).lower().startswith(PRODUCT.lower()):
         raise Refused(f"conftest came from {conftest.__file__}, not the product root {PRODUCT}")
+    users = {it["id"]: 10_000 + i for i, it in enumerate(doc["items"])}
+    data_store = None
+    if a.data_store:
+        # the fixture data store (tools/agent_bench_data.py, aaefc8f): its env BEFORE any api.* import, then built.
+        # The data kinds = production's PLUS the fixture's (study.run ...): the model sees production's catalogue, and
+        # a kind the store does not hold fails closed (vendor keys blank, network refused)
+        from tools import agent_bench_data as abd
+        try:
+            abd.apply_env(a.data_store)
+            os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
+            os.environ["UCT_AGENT_STUDY_USERS"] = ",".join(str(u) for u in users.values())
+            data_store = abd.build(a.data_store)
+        except SystemExit as e:
+            raise Refused(f"data store: {e}") from None
+        if data_store.get("through") and data_store["through"] < (_dt.date.today() - _dt.timedelta(days=4)).isoformat() and not a.data_stale_ok:
+            raise Refused(f"the data store ends {data_store['through']}: more than a weekend before today (rebuild with --through, or --data-stale-ok)")
     from api.services.uct_agent import turn
     ledger.stub_research(turn)
     if a.mode != "live":
@@ -1304,16 +1362,23 @@ def cmd_run(a) -> int:
 
     items = doc["items"]
     by_id = {it["id"]: it for it in items}
-    users = {it["id"]: 10_000 + i for i, it in enumerate(items)}
     import secrets
     nonce = secrets.token_hex(16)
     app = build_app(model, by_id, users, nonce)
+    data_undo = None
+    if data_store is not None:
+        hosts = ("api.anthropic.com",) if a.mode == "live" else ()
+        try:
+            data_undo = abd.install(data_store, allow_hosts=hosts)
+        except SystemExit as e:
+            raise Refused(f"data store install: {e}") from None
     # the server's flags as the in-process server READS them (GET /api/agent/config), not as the runner set them
     from fastapi.testclient import TestClient
     cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
     server_flags = cfg_r.json() if cfg_r.status_code == 200 else {"error": cfg_r.status_code}
+    kinds = sorted(set(catalog["production_kinds"]) | (set(abd.DATA_KINDS) if data_store is not None else set()))
     want = {"data": True, "scan": True, "news": True, "routing_v2": True, "nl1": False, "stream": False,
-            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": sorted(catalog["production_kinds"])}
+            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": kinds, **({"study": True} if data_store is not None else {})}
     bad = {k: server_flags.get(k) for k, v in want.items() if server_flags.get(k) != v}
     if bad:
         raise Refused(f"the in-process server read different flags than the arm sets: {bad}")
@@ -1324,13 +1389,16 @@ def cmd_run(a) -> int:
     raw = os.path.join(raw_dir, "raw.jsonl")
     env = {k: v for k, v in os.environ.items() if k not in (ledger.EVAL_KEY_ENV, ledger.PROD_KEY_ENV)}
     env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
-               BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0")
+               BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0",
+               BENCH_DATA="1" if data_store is not None else "0")
     npx = "npx.cmd" if os.name == "nt" else "npx"
     t0 = time.time()
     with open(os.path.join(raw_dir, "vitest.log"), "w", encoding="utf-8") as log:
         rc = subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
                             stdout=log, stderr=subprocess.STDOUT).returncode
     srv.should_exit = True
+    if data_undo:
+        data_undo()
     recs = {}
     if os.path.exists(raw):
         with open(raw, encoding="utf-8") as fh:
@@ -1355,6 +1423,7 @@ def cmd_run(a) -> int:
             r["oracle_exercised"] = [bool(t.get("model_calls")) for t in r.get("turns") or []]
             if any(t.get("oracle_plan") is None for t in it["turns"]) and r.get("status") not in ("NOT_RUN", "HARNESS_ERROR"):
                 r["status"], r["why"] = "NOT_RUN", ["no oracle plan for every turn"]
+        r["data_on"] = data_store is not None
         r["server_errors"] = (model.per_item.get(it["id"]) or {}).get("server_errors") or []
         # 401/403/422 from the Agent's routes = the BENCH's wiring (user, nonce, request shape), never the product's answer
         wiring = [e for e in r["server_errors"] if e.get("status") in (401, 403, 422)]
@@ -1366,7 +1435,7 @@ def cmd_run(a) -> int:
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
                     "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []), "call_keys": [c["key"] for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
-        results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "route": routes,
+        results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "route": routes,
                         "measured": measured, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
@@ -1387,6 +1456,8 @@ def cmd_run(a) -> int:
                           "single sample, no variance estimate" if a.k == 1 else f"k={a.k}"],
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
+                "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "format", "build_network_attempts")}
+                | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store)},
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
@@ -1756,6 +1827,13 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("fewer ops than clauses with a failed predicate is a DROPPED clause", dr["dims"]["clause_split"] == "fail" and dr["clause_errors"] == ["dropped"]))
     inv = clause_split({"clauses": 1}, {"planned_ops": [{}, {}]}, True)
     checks.append(("more ops than clauses is an INVENTED clause", inv == (False, "invented")))
+    # plan edit: "same thing for QQQ" must keep every other arg of the prior study
+    st1 = {"planned_ops": [{"action": "history.afterEvent", "args": {"symbol": "SPY", "indicator": "gap_pct", "threshold": -2, "horizons": [10], "since": None}}]}
+    edit = {"planned_ops": [{"action": "history.afterEvent", "args": {"symbol": "QQQ", "indicator": "gap_pct", "threshold": -2, "horizons": [10], "since": None}}]}
+    replan = {"planned_ops": [{"action": "history.afterEvent", "args": {"symbol": "QQQ", "indicator": "day_pct", "threshold": -2, "horizons": [5, 20], "since": None}}]}
+    pe = {"action": "history.afterEvent", "changed": {"symbol": "QQQ"}}
+    checks.append(("a refinement that keeps the prior study is an EDIT", plan_edit_ok(pe, st1, edit) is True))
+    checks.append(("a refinement that changes unnamed params is a RE-PLAN", plan_edit_ok(pe, st1, replan) is False))
     # R2: unchanged = before THIS turn; unchanged_since_start = the item's start
     t2 = {"before": amd, "after": amd, "panel_after": {}}
     checks.append(("unchanged compares with before-this-turn", check({"subject": "chart[1].symbol", "op": "unchanged"}, t2, base)))
@@ -1804,6 +1882,8 @@ def main(argv=None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--sealed-dir")
     r.add_argument("--product-root", help="run the product code of this worktree (made by `provision`); the runner stays this one")
+    r.add_argument("--data-store", help="a directory for the fixture data store (tools/agent_bench_data.py): built, installed, data items scored")
+    r.add_argument("--data-stale-ok", action="store_true", help="run on a store whose last session is more than a weekend old")
     r.add_argument("--keep-context", action="store_true", help="PUBLIC sets only: keep each request's context in the record (to write oracle plans)")
     pv = sub.add_parser("provision", help="a fresh worktree at --ref with node_modules and the bench overlay, for --product-root")
     pv.add_argument("--ref", required=True)
