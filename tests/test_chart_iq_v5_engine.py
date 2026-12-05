@@ -242,6 +242,17 @@ def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
     assert 1 <= len(drawn) <= 2, drawn
 
 
+def test_an_inside_day_outranks_a_pocket_pivot_for_a_mark(monkeypatch):
+    """The team ledger: inside days carry the team's calls, pocket pivots do not; with 2 marks the inside day keeps its slot."""
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    k = len(bars) - 1
+    fake = [read.ST.Setup(k, nm, "test", "20 EMA", 70.0) for nm in ("Pocket pivot", "MA remount", "Launch pad", "Inside day")]
+    monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
+    r = read.analyze_bars(bars, "T", opts={"marks": 2})        # the fixture's own Wedge pop (a cycle event) outranks both
+    drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
+    assert "Inside day" in drawn and not {"Pocket pivot", "MA remount", "Launch pad"} & set(drawn), drawn
+
+
 def test_no_buy_zone_is_drawn_in_a_downtrend():
     """The read says no longs in a downtrend, so the current base gets no buy point and no buy zone."""
     r = read.analyze_bars(path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (4, 68)), "T")

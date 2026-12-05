@@ -29,12 +29,15 @@ from . import swings as SW
 
 VERSION = "v5.0"
 PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
-            "Reversal extension", "HVC", "Pocket pivot", "MA remount", "Launch pad", "Inside day", "Tight closes",
+            "Reversal extension", "HVC", "Inside day", "Pocket pivot", "MA remount", "Launch pad", "Tight closes",
             "Breakout (light volume)", "Gap up"]
-# Kept in the read, never marked on the chart. Tight closes: no signal on the team ledger (0.17 on calls vs 0.17 elsewhere).
-# Inside day, Gap up, Breakout (light volume): no evidence of an edge on their own, and the base drawing already shows a
-# breakout, so a mark for them is noise (owner ask 2026-12-05: minimal noise).
-NOT_DRAWN = {"Tight closes", "Inside day", "Gap up", "Breakout (light volume)"}
+# Kept in the read, never marked on the chart. Measured on the team ledger's DEV half (lab ledger_compare.py, 2026-12-05):
+#   Tight closes: no signal (0.17 on the team's calls vs 0.17 on control charts).
+#   Breakout (light volume): hiding it changed no card (the base drawing already shows the breakout).
+# NOT hidden, because the ledger says they carry the team's calls: Inside day (the "Inside day / tight" card: edge +0.38 drawn,
+# 0.00 hidden) and Gap up (the "ER gap" card: +0.13 drawn, +0.10 hidden). Inside day ranks above Pocket pivot in PRIORITY
+# so it keeps one of the 2 default marks (mean edge over 15 cards +0.128, vs +0.124 with 3 marks and inside day last).
+NOT_DRAWN = {"Tight closes", "Breakout (light volume)"}
 LABEL_NAME = {"UnR at 20EMA": "UnR", "Power gap": "ER gap", "Breakout (light volume)": "Breakout", "Gap up kicker": "ER gap",
               "Gap up": "Other"}   # -> eval/labels.py names
 PTYPE = {"Cup": "Cup without handle", "Consolidation": "Consolidation / range", "VCP": "Base (VCP)"}
