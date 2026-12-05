@@ -3,7 +3,7 @@
   "groups": [
     {
       "action": "screener.run",
-      "want": {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": "7", "remove": ["price"]},
+      "want": {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": "7", "remove": ["price"], "date": null},
       "ok": [
         {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": "7", "remove": ["price"]},
         {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "base": "7", "remove": ["price"]},
@@ -12,7 +12,7 @@
     },
     {
       "action": "screener.run",
-      "want": {"filters": [], "sort_field": "chg_pct_3m", "sort_dir": "desc", "mode": "refine", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": null, "remove": ["adr_pct"]},
+      "want": {"filters": [], "sort_field": "chg_pct_3m", "sort_dir": "desc", "mode": "refine", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": null, "remove": ["adr_pct"], "date": null},
       "ok": [
         {"sort_field": "chg_pct_3m", "sort_dir": "desc", "mode": "refine", "remove": ["adr_pct"]},
         {"sort": {"field": "chg_pct_3m", "dir": "desc"}, "mode": "refine", "remove": ["adr_pct"]}
