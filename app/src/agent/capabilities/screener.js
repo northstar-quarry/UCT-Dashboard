@@ -45,7 +45,7 @@
 // /screener), My Scans (Indicator formulas), arithmetic. Saving / renaming / copying /
 // deleting SAVED screens is capabilities/savedScreens.js (the same routes the Screener's menu uses).
 
-import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup, registerOutputSource, SYMBOLS } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup, registerOutputSource, SYMBOLS, getCapability } from '../capabilities'
 import { encodeSpec } from '../../pages/screener/shell/specUrl'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 import { matchName } from '../nl/match'
@@ -1139,6 +1139,17 @@ const resolveSaved = (lib, screen) => {
 }
 /** A saved screen named by id — or, when no id matches, by the member's words (a model that wrote the name) — with the
  *  member's real screen names in the sentence when there is none. Never a guess: one exact or one clear fuzzy match. */
+// ── THE LAST SCREEN, BY ITS REFERENCE (owner live test 12-05: "run my last scan for Nov 20" → "couldn't find") ──
+// The screener context names the conversation's last screen `lastScreen` (its `ref`, the registered output source). A
+// runSaved plan that points at it is resolved STRUCTURALLY — the last screen, run as screener.run refines it with
+// nothing changed (today, or as of the day named) — never looked up as a saved screen's name. Comparing it with a saved
+// screen is not offered (a comparison is between two SAVED screens), said as such.
+export const LAST_SCREEN_REF = 'lastScreen'
+export const isLastScreenRef = (screen) => String(screen ?? '').trim() === LAST_SCREEN_REF
+const lastScreenRun = ({ show = null, as = null, date = null } = {}) => ({ filters: [], sort_field: null, sort_dir: null, mode: 'refine', show, as, within: null, logic: null, rank: null, base: null, date })
+const LAST_NO_COMPARE = 'I can compare two of your saved screens, and your last screen isn\'t saved. Save it first (“save that as …”), then ask again'
+const runCap = () => getCapability('screener.run')
+
 function resolveSavedOrSay(lib, screen) {
   const key = String(screen ?? '').trim()
   const hit = resolveSaved(lib, key)
@@ -1483,7 +1494,7 @@ export function registerScreenerCapabilities() {
       + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
       + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.'
       + ' TWO saved screens compared ("in both", "in X but not Y"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.'
-      + ' date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null.',
+      + ' date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null. screen lastScreen = the last screen.',
     args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] },
       // SC-7: compare with a second saved screen (screenCompare.js); null = run this one screen, exactly as before
       compare: { type: ['object', 'null'], properties: { screen: { type: 'string' }, keep: { type: 'string', enum: COMPARE_KEEPS } }, required: ['screen', 'keep'], additionalProperties: false },
@@ -1494,7 +1505,8 @@ export function registerScreenerCapabilities() {
     absentAsNull: ['compare', 'date'],
     produces: SYMBOLS,
     // P4 SCAN-E2E: a screen that is not there is refused before any card (it used to be found missing only at Apply)
-    validateProduce({ screen, compare, date }) {
+    validateProduce({ screen, compare, date, show, as }, target, host) {
+      if (isLastScreenRef(screen)) return compare ? LAST_NO_COMPARE : runCap().validateProduce(lastScreenRun({ show, as, date }), target, host)
       if (compare && date != null) return COMPARE_AND_DATE
       if (date != null) { const d = resolveAsOfDate(date); if (d.error) return d.error.replace(/\.$/, '') }
       if (!cache.saved) return null
@@ -1502,7 +1514,8 @@ export function registerScreenerCapabilities() {
       if (!s) return why || "I couldn't find that saved screen"
       return compare ? comparePrecheck(cache.saved, s, compare) : null
     },
-    describeProduce({ screen, compare, date }) {
+    describeProduce({ screen, compare, date, show, as }, target, host) {
+      if (isLastScreenRef(screen)) return compare ? LAST_NO_COMPARE : runCap().describeProduce(lastScreenRun({ show, as, date }), target, host)
       if (compare && cache.saved) {
         const a = resolveSavedOrSay(cache.saved, screen).s
         const b = resolveSavedOrSay(cache.saved, compare.screen).s
@@ -1515,7 +1528,11 @@ export function registerScreenerCapabilities() {
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
-    async produce({ screen, compare, date }) {
+    async produce({ screen, compare, date, show, as }, host) {
+      if (isLastScreenRef(screen)) {
+        if (compare) throw new Error(LAST_NO_COMPARE)
+        return runCap().produce(lastScreenRun({ show, as, date }), host)
+      }
       await loadMeta()
       const lib = await loadSaved()
       const { s, why } = resolveSavedOrSay(lib, screen)
@@ -1554,7 +1571,8 @@ export function registerScreenerCapabilities() {
       const one = f.kind === 'fuzzy' ? all.filter(s => s.name === f.name) : []
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
-    async answer(_snap, { screen, show, compare, date }) {
+    async answer(_snap, { screen, show, compare, date, as }, host) {
+      if (isLastScreenRef(screen)) return compare ? `${LAST_NO_COMPARE}.` : runCap().answer(_snap, lastScreenRun({ show, as, date }), host)
       noteAttempt()                                 // SC-5: a screen is attempted in this turn (see screenFailedThisTurn)
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
