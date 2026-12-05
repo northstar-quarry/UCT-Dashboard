@@ -884,11 +884,27 @@ def test_daily_and_one_minute_are_built_without_the_proof_and_never_refused_with
     assert set(m["tfs"]) == {"1", "D"} and set(m["refused"]) == set(ffseed.GATED_TFS)
 
 
-def test_a_short_one_minute_pack_is_measured_and_still_published():
+def test_a_short_one_minute_pack_is_measured_and_still_published(monkeypatch):
+    # (2026-12-05) a 1m symbol that does not end on the closing minute is packed only on the 1m pass's proof
+    # (ffseed_onemin THE PROOF): a device hands such a copy out as whole only when the manifest says `proven`.
     table = _table(FRI, "1", {"AAA": None, "BBB": 10 * 60 + 15, "CCC": 13 * 60})
     m = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1)["manifest"]
-    assert set(m["tfs"]) == {"1"} and "refused" not in m
-    assert m["tfs"]["1"]["complete"]["share"] == 0.3333
+    assert set(m["tfs"]) == {"1"} and "refused" not in m               # no proof at all: still published, never refused
+    e = m["tfs"]["1"]
+    assert (e["symbols"], e["skipped"]["incomplete"]) == (1, 2)
+    assert e["complete"] == {"last_bucket": et(FRI, 15, 59), "reach_last": 1, "share": 1.0, "floor": None, "proven": True}
+    # BBB proven by the pass, CCC not
+    monkeypatch.setattr(onemin, "_store_rev", lambda sym: 7)
+    monkeypatch.setattr(onemin, "_day_tail", lambda sym, tf, d: et(FRI, 10, 15) if tf == "1" else et(FRI, 10, 15))
+    monkeypatch.setattr(onemin, "_bucket_vol", lambda sym, t5: (100.0, 100.0))
+    onemin.save_complete({"v": 1, "asof": FRI.isoformat(), "symbols": {"BBB": [7, 1.0], "CCC": [6, 1.0]}})
+    e = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1)["manifest"]["tfs"]["1"]
+    assert (e["symbols"], e["skipped"]["incomplete"]) == (2, 1)
+    assert (e["complete"]["reach_last"], e["complete"]["share"], e["complete"]["proven"]) == (1, 0.5, True)
+    # a caller's own proof for the gated timeframes brings no 1m proof with it: every symbol packed, not `proven`
+    e = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1,
+                     complete=_yes)["manifest"]["tfs"]["1"]
+    assert (e["symbols"], e["complete"]["share"], e["complete"]["proven"]) == (3, 0.3333, False)
 
 
 # ---- the nightly sequence ------------------------------------------------------------------------
