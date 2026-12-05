@@ -1,0 +1,47 @@
+{
+  "about": "Editing a saved screen (screener.run `remove` + screener.saveAs `over`): realistic model args shapes. ONE list for both twins: tests/test_uct_agent_args_live_shapes.py (the server: validate_manifest -> normalize_args -> args_match) and app/src/agent/agentSavedScreenEdit.test.jsx (the browser: normalizeArgs -> shapeError). Each `ok` shape must expand to its group's `want`; each `refuse` shape must still refuse.",
+  "groups": [
+    {
+      "action": "screener.run",
+      "want": {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": "7", "remove": ["price"], "date": null},
+      "ok": [
+        {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": "7", "remove": ["price"]},
+        {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "show": null, "as": null, "within": null, "base": "7", "remove": ["price"]},
+        {"filters": [], "sort_field": null, "sort_dir": null, "mode": "New", "show": "null", "as": "", "within": null, "base": "7", "remove": ["price"]}
+      ]
+    },
+    {
+      "action": "screener.run",
+      "want": {"filters": [], "sort_field": "chg_pct_3m", "sort_dir": "desc", "mode": "refine", "show": null, "as": null, "within": null, "logic": null, "rank": null, "base": null, "remove": ["adr_pct"], "date": null},
+      "ok": [
+        {"sort_field": "chg_pct_3m", "sort_dir": "desc", "mode": "refine", "remove": ["adr_pct"]},
+        {"sort": {"field": "chg_pct_3m", "dir": "desc"}, "mode": "refine", "remove": ["adr_pct"]}
+      ]
+    },
+    {
+      "action": "screener.saveAs",
+      "want": {"name": null, "over": "7"},
+      "ok": [
+        {"name": null, "over": "7"},
+        {"over": "7"},
+        {"name": "null", "over": "7"}
+      ]
+    },
+    {
+      "action": "screener.saveAs",
+      "want": {"name": "Leaders", "over": null},
+      "ok": [
+        {"name": "Leaders"},
+        {"name": "Leaders", "over": null},
+        {"name": "Leaders", "over": ""}
+      ]
+    }
+  ],
+  "refuse": [
+    {"action": "screener.run", "args": {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "base": "7", "remove": "price"}},
+    {"action": "screener.run", "args": {"filters": [], "sort_field": null, "sort_dir": null, "mode": "new", "base": "7", "remove": {"price": true}}},
+    {"action": "screener.saveAs", "args": {"name": "Leaders", "over": "7", "replace": true}},
+    {"action": "screener.saveAs", "args": {"over": ["7"]}},
+    {"action": "screener.saveAs", "args": {"name": {"text": "Leaders"}}}
+  ]
+}
