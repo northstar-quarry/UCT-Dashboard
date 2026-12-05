@@ -240,21 +240,150 @@ describe('3 · the panel: live answers, restored conversations, no empty contain
   })
 })
 
-describe('4 · responsive: nothing scrolls sideways', () => {
-  const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentResult.module.css'), 'utf8')
-  it('rows wrap (no nowrap cells) and never scroll horizontally; the transcript is the size container', () => {
-    expect(css).not.toMatch(/\.table td[^{]*\{[^}]*white-space:\s*nowrap/)
+describe('4 · responsive: the panel never scrolls sideways; a wide table scrolls in its own box', () => {
+  const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentResult.module.css'), 'utf8').replace(/\r\n/g, '\n')
+  const panelCss = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentPanel.module.css'), 'utf8').replace(/\r\n/g, '\n')
+  const bare = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '')
+  // the selectors of every rule whose block matches `decl`
+  const rulesWith = (t, decl) => [...bare(t).matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(m => decl.test(m[2])).map(m => m[1].trim().replace(/\s+/g, ' '))
+  it('the transcript is the size container; .rows never scrolls (no max-height box, overflow hidden)', () => {
     expect(css).toMatch(/\.rows \{[^}]*overflow: hidden/)
     // ACCEPTANCE 2026-10-12: no scroll box nested inside the transcript — rows preview + "Show all"
     expect(css).not.toMatch(/\.rows \{[^}]*max-height/)
     expect(css).toMatch(/@container agentlist \(max-width: 420px\)/)
-    const panelCss = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentPanel.module.css'), 'utf8')
     expect(panelCss).toMatch(/container: agentlist \/ inline-size/)
+  })
+  // ⭐ OWNER 2026-12-05 (verbatim): "Yes, I approve horizontal scrolling within individual wide tables, with the ticker or
+  // primary identifying column pinned. The entire Agent panel itself should not scroll horizontally. Keep the table
+  // scrolling contained within its own component." REPLACES the 10-12 "never scroll horizontally" for the table only.
+  it('ONLY the table\'s own scroll box scrolls sideways; the panel, the transcript and .rows never do', () => {
+    expect(rulesWith(css, /overflow(-x|-y)?:\s*(auto|scroll)/)).toEqual(['.scroll'])
+    expect(css).toMatch(/\.scroll \{[^}]*overflow-x: auto;[^}]*overflow-y: hidden/)
+    // the transcript scrolls DOWN only; nothing in the panel's stylesheet scrolls sideways; the panel scrolls on no axis
+    expect(panelCss).toMatch(/\.list \{[^}]*overflow-y: auto;[^}]*overflow-x: hidden/)
+    expect(rulesWith(panelCss, /overflow-x:\s*(auto|scroll)|overflow:\s*(auto|scroll)/)).toEqual([])
+    expect(rulesWith(panelCss, /overflow(-x|-y)?:\s*(auto|scroll)/)).not.toContain('.panel')
+    // the identifying (first) column is pinned while the rest scroll
+    expect(css).toMatch(/\.scroll \.table th:first-child, \.scroll \.table td:first-child \{[^}]*position: sticky;[^}]*left: 0/)
+  })
+  // ⭐ OWNER 2026-12-05 (verbatim): "Tickers, prices, percentages, sample sizes and other numerical values should never break
+  // awkwardly across lines." REPLACES the 10-12 pin "rows wrap (no nowrap cells)": exactly these rules are nowrap; only a
+  // free-text column (and a stacked card below the panel's true minimum) wraps, at word boundaries; nothing breaks mid-token.
+  it('exactly these elements are nowrap; text columns and stacked cells wrap at word boundaries; nothing breaks mid-token', () => {
+    expect(rulesWith(css, /white-space:\s*nowrap/)).toEqual([
+      '.compare .pair dt, .compare .pairNote',
+      '.compare .pair dd',
+      '.table th, .table td',
+      '.cited .meta',
+    ])
+    expect(css).toMatch(/\.table td\.text \{[^}]*white-space: normal;[^}]*overflow-wrap: break-word/)
+    expect(css).not.toMatch(/overflow-wrap:\s*anywhere/)
+    expect(css).not.toMatch(/word-break:\s*break-all/)
+  })
+  it('a table stacks into one card per row ONLY below the panel\'s true minimum (320px panel = a 280px transcript)', () => {
+    expect(css).toMatch(/@container agentlist \(max-width: 279px\) \{\s*\.many \.table thead/)
+    expect(css).toMatch(/\.many \.table td \{[^}]*white-space: normal;[^}]*overflow-wrap: break-word/)
   })
   it('a wide table renders every cell with its column label, for the stacked narrow layout', () => {
     render(<AgentResult view={{ kind: 'table', table: { columns: [{ key: 'a', label: 'Symbol' }, { key: 'b', label: 'Price' }, { key: 'c', label: 'RS Rank' }], rows: [{ a: 'SUPERLONGTICKERNAME', b: '$1,234,567.89', c: '99' }] } }} />)
     const cells = [...document.querySelectorAll('td')]
     expect(cells.map(c => c.getAttribute('data-label'))).toEqual(['Symbol', 'Price', 'RS Rank'])
     expect(screen.getByTestId('agent-result-table').className).toMatch(/many/)
+  })
+})
+
+// ── 5 · NARROW PANEL (owner live findings 2026-12-05). Every ticker, number and value below is invented. ──────────
+describe('5 · narrow panel: one line per figure, a wide table scrolls in its own box, no silent cuts', () => {
+  const cols = (n) => Array.from({ length: n }, (_, i) => ({ key: `c${i}`, label: i ? `Col ${i}` : 'Symbol' }))
+  const row = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i}`, i ? `${i}.00%` : 'ABCD']))
+  const tableOf = (n, r = 2) => ({ columns: cols(n), rows: Array.from({ length: r }, () => row(n)) })
+
+  // jsdom lays nothing out: the scroll box's room and the table's width are stated here (the CSS half is §4)
+  let restore = []
+  const lay = ({ room, tableW }) => {
+    const def = (prop, get) => {
+      const old = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop)
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get })
+      restore.push(() => (old ? Object.defineProperty(HTMLElement.prototype, prop, old) : delete HTMLElement.prototype[prop]))
+    }
+    const isBox = (el) => !!el.querySelector?.(':scope > table')
+    def('clientWidth', function () { return isBox(this) ? room : 0 })
+    def('scrollWidth', function () { return isBox(this) ? Math.max(room, tableW) : 0 })
+  }
+  afterEach(() => { restore.reverse().forEach(f => f()); restore = [] })
+
+  it('a table that FITS: a plain box (no dead Tab stop, no region that claims to scroll)', () => {
+    lay({ room: 300, tableW: 280 })
+    render(<AgentResult view={{ kind: 'table', table: tableOf(4) }} />)
+    const box = screen.getByRole('table').parentElement
+    expect(box.getAttribute('role')).toBeNull()
+    expect(box.getAttribute('tabindex')).toBeNull()
+  })
+  it('a WIDER table scrolls inside its own box: a named, keyboard-reachable region (SidewaysScroll), inside .rows', () => {
+    lay({ room: 300, tableW: 520 })
+    render(<AgentResult view={{ kind: 'table', table: tableOf(6) }} />)
+    const region = screen.getByRole('region', { name: 'Results' })
+    expect(region.getAttribute('tabindex')).toBe('0')
+    expect(region.querySelector(':scope > table')).not.toBeNull()
+    expect(region.parentElement.getAttribute('data-testid')).toBe('agent-result-table')
+  })
+  it('number cells are marked numeric (right-aligned); a long free-text column may wrap; headings carry their full label', () => {
+    const t = { columns: [{ key: 's', label: 'Symbol' }, { key: 'm', label: 'Measure' }, { key: 'v', label: 'Median return' }],
+      rows: [{ s: 'ABCD', m: 'All sessions over the whole window', v: '+1.23%' }, { s: 'WXYZ', m: '20-session forward return', v: '-0.45%' }] }
+    render(<AgentResult view={{ kind: 'table', table: t }} />)
+    const tds = [...document.querySelectorAll('tbody tr:first-child td')]
+    expect(tds.map(td => td.className.includes('num'))).toEqual([false, false, true])
+    expect(tds.map(td => td.className.includes('text'))).toEqual([false, true, false])
+    expect([...document.querySelectorAll('th')].map(th => th.getAttribute('title'))).toEqual(['Symbol', 'Measure', 'Median return'])
+  })
+  it('NO SILENT COLUMN DROP: past 8 columns a "+N columns" control shows the rest in place', () => {
+    const v = presentOf({ text: 'Rows.', table: tableOf(11) })
+    expect(v.table.columns).toHaveLength(11)
+    render(<AgentResult view={v} />)
+    expect(document.querySelectorAll('th')).toHaveLength(8)
+    fireEvent.click(screen.getByTestId('agent-cols-more'))
+    expect(screen.queryByTestId('agent-cols-more')).toBeNull()
+    expect(document.querySelectorAll('th')).toHaveLength(11)
+  })
+  it('a result wider than the columns kept says how many are not shown (never a quiet drop)', () => {
+    const v = presentOf({ text: 'Rows.', table: tableOf(30) })
+    expect(v.table.columns).toHaveLength(24)
+    expect(v.table.omitted).toBe(6)
+    render(<AgentResult view={v} />)
+    expect(screen.getByTestId('agent-cols-omitted').textContent).toMatch(/6 more columns/)
+  })
+  it('a LEAD too long for the card ends on a whole sentence; the full text is one tap away', () => {
+    const first = 'Screen: 1,234 stocks match (Criterion one at least 10 · Criterion two at least 20 · Criterion three below 30). '
+    const line = `${first}${'Showing the first 10 by a ranked measure, highest first. '.repeat(3)}Latest completed session: a date. ${'A coverage note about the result. '.repeat(3)}`
+    const v = presentOf({ text: line, table: tableOf(3) })
+    expect(v.text.length).toBeLessThanOrEqual(352)
+    expect(v.text).toMatch(/\.$/)
+    expect(line.startsWith(v.text)).toBe(true)
+    expect(v.details.text).toBe(line.trim())
+  })
+  it('a single sentence too long for the lead is cut at a WORD boundary with "…" (never mid-word); the full text under Details', () => {
+    const words = Array.from({ length: 90 }, (_, i) => `word${i}`).join(' ')
+    const v = presentOf({ text: words, table: tableOf(3) })
+    expect(v.text.endsWith('…')).toBe(true)
+    const kept = v.text.slice(0, -1)
+    expect(words.startsWith(kept)).toBe(true)
+    expect(words[kept.length]).toBe(' ')
+    expect(v.details.text).toBe(words)
+  })
+  it('a field past its bound ends on a word with "…", and its full value is under Details ("In full")', () => {
+    const title = `ABCD — ${Array.from({ length: 40 }, (_, i) => `part${i}`).join(' ')}`
+    const v = presentOf({ text: 'x', present: { kind: 'metrics', title, items: [{ label: 'Alpha', value: '1.00' }, { label: 'Beta', value: '2.00' }] } })
+    expect(v.title.endsWith('…')).toBe(true)
+    expect(v.title.length).toBeLessThanOrEqual(120)
+    expect(title[v.title.length - 1]).toBe(' ')
+    expect(v.details.clipped).toEqual([title])
+    render(<AgentResult view={v} />)
+    expect(screen.getByTestId('agent-details-clipped').textContent).toContain(title)
+  })
+  it('a comparison tile cut by its ellipsis keeps its full label and note as a tooltip', () => {
+    render(<AgentResult view={{ kind: 'comparison', items: [{ label: 'A rather long first label', value: '1.00', note: 'a long note under it' }, { label: 'B', value: '2.00' }] }} />)
+    const dt = document.querySelector('dt')
+    expect(dt.getAttribute('title')).toBe('A rather long first label')
+    expect(document.querySelector('dd span').getAttribute('title')).toBe('a long note under it')
   })
 })

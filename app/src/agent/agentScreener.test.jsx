@@ -4,7 +4,7 @@ import screenerSource from './capabilities/screener.js?raw'
 import { manifestFor, buildContext, getCapability } from './capabilities'
 import { registerBuiltins } from './builtins'
 import { fastParse } from './fastPath'
-import { _resetScreenerCache, loadMeta } from './capabilities/screener'
+import { _resetScreenerCache, loadMeta, scanCell } from './capabilities/screener'
 import { decodeSpec } from '../pages/screener/shell/specUrl'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -149,5 +149,32 @@ describe('Screener: the real engine, the real catalog', () => {
     expect(table.textContent).toContain('AAA')
     expect(screen.getByTestId('agent-open-link').getAttribute('href')).toBe('/screener?savedScreen=7')
     expect(calls.some(c => c[1] === '/api/agent/turn')).toBe(false)
+  })
+})
+
+// ⭐ OWNER 2026-12-05 (live: scan tables unreadable in the Agent panel): a big figure is COMPACT (the terminal ladder,
+// lib/presentation formatCompact), so a cell keeps one short line. A price keeps its cents; a percent is never compacted.
+// Every value here is invented.
+describe('scan cells: compact numbers', () => {
+  const $ = { unit: '$' }
+  const pc = { unit: '%' }
+  it.each([
+    ['market_cap', 1.234e12, $, '$1.23T'],
+    ['market_cap', 4.5678e9, $, '$4.57B'],
+    ['dollar_vol', 12_345_678, $, '$12.3M'],
+    ['dollar_vol', 45_678, $, '$46K'],
+    ['avg_volume_30d', 12_345_678, null, '12.3M'],
+    ['avg_volume_30d', 9_876, null, '9,876'],
+    ['price', 1234.5, $, '$1,235'],
+    ['price', 12.345, $, '$12.35'],
+    ['chg_pct_1d', -12.345, null, '-12.35%'],
+    ['eps_growth', 12345.6, pc, '12,346%'],
+    ['rs_rank', 87, null, '87.00'],
+  ])('%s %s → %s', (key, v, field, want) => {
+    expect(scanCell(key, v, field)).toBe(want)
+  })
+  it('absent stays an em dash; text passes through', () => {
+    expect(scanCell('market_cap', null, $)).toBe('—')
+    expect(scanCell('sector', 'Technology', null)).toBe('Technology')
   })
 })
