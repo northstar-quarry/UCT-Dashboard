@@ -71,8 +71,44 @@ def _cmp(a: float, b: float, a_txt: str, b_txt: str, noise: float = 0.0) -> int:
 NOISE_SE = 2.0
 
 
-def _noise(s: dict, base_rate: float) -> tuple:
-    n = s["n"]
+def independent_episodes(entries, sessions: int, calendar) -> Optional[int]:
+    """How many INDEPENDENT episodes `entries` (entry dates) hold when each one's outcome runs `sessions` sessions on
+    the session `calendar`: an entry that starts before the running episode's last window ends joins it. Exact on the
+    calendar; None when an entry is off it or the horizon is not a positive session count."""
+    if not isinstance(sessions, int) or sessions <= 0:
+        return None
+    idx = {d: i for i, d in enumerate(calendar or ())}
+    if any(e not in idx for e in entries):
+        return None
+    eps, end = 0, -1
+    for i in sorted(idx[e] for e in entries):
+        if i >= end:
+            eps += 1
+        end = max(end, i + sessions)
+    return eps
+
+
+def episodes_of(table, x: dict) -> Optional[int]:
+    """The independent episodes behind summary entry `x` (its column's completed cases), from the outcome table's own
+    `entry` dates and the column's horizon in sessions; None when the table has no entry dates or the horizon is not in
+    sessions (then nothing is claimed)."""
+    from api.services.uct_agent.study import today as T
+    h, key = x.get("horizon"), (x.get("col") or {}).get("key")
+    m = re.fullmatch(r"(\d+) sessions?", h) if isinstance(h, str) else None
+    if m is None or table is None or table.column("entry") is None:
+        return None
+    entries = [r.get("entry") for r in table.rows if D._finite(r.get(key))]
+    if not entries or not all(isinstance(e, str) for e in entries):
+        return None
+    return independent_episodes(entries, int(m.group(1)), T.calendar_through(max(entries)))
+
+
+#: said when the windows overlap (fewer independent episodes than cases): the error above already uses the episodes
+OVERLAP = "; these windows overlap, so the {n} cases hold fewer independent episodes than that"
+
+
+def _noise(s: dict, base_rate: float, episodes: Optional[int] = None) -> tuple:
+    n = min(s["n"], episodes) if isinstance(episodes, int) and episodes > 0 else s["n"]
     rate = NOISE_SE * math.sqrt(max(base_rate * (1 - base_rate), 0.0) / n) if n else 0.0
     q25, q75 = s.get("q25"), s.get("q75")
     med = (NOISE_SE * 1.2533 * ((q75 - q25) / 1.349) / math.sqrt(n)
@@ -117,7 +153,7 @@ CAUTION_PREFIXES = ("Small sample", "Modest sample")
 
 
 def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict], noun: Optional[str],
-          subject: Optional[str] = None) -> Optional[dict]:
+          subject: Optional[str] = None, episodes: Optional[int] = None) -> Optional[dict]:
     s = x["stats"]
     what = _subject(x, subject)
     h = x.get("horizon")
@@ -130,14 +166,16 @@ def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict]
     else:
         span = f"Over the next {h} after {_AFTER[kind]}" if h else f"After {_AFTER[kind]}"
     figs = [{"what": "share", "value": share}, {"what": "median", "value": med}, {"what": "n", "value": row["n"]}]
+    overlap = isinstance(episodes, int) and episodes < s["n"]
+    tail = " " + OVERLAP[2:].format(n=row["n"]).capitalize() + "." if overlap else ""
     if b is not None and brow is not None and _share_cell(brow):
         bs = b["stats"]
         b_share = _share_cell(brow)
         if s["n"] < D.BASELINE_MIN_N or bs["n"] < D.BASELINE_MIN_N:
             text = (f"{span}, {what} was up in {share} of {row['n']} cases, with a median of {med}: too few cases to "
-                    f"say whether that differs from a typical {h or 'stretch'} (all sessions, n = {brow['n']}).")
+                    f"say whether that differs from a typical {h or 'stretch'} (all sessions, n = {brow['n']}).{tail}")
             return {"text": text, "figures": figs + [{"what": "baseline_n", "value": brow["n"]}], "names": names}
-        med_noise, rate_noise = _noise(s, bs["hit"] / bs["n"])
+        med_noise, rate_noise = _noise(s, bs["hit"] / bs["n"], episodes)
         m = _cmp(s["median"], bs["median"], med, brow.get("median"), med_noise)
         e_pct, b_pct = int(share[:-1]), int(b_share[:-1])
         r = _cmp(s["hit"] / s["n"], bs["hit"] / bs["n"], share, b_share, rate_noise)
@@ -149,10 +187,11 @@ def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict]
         rate_w = {1: "more often", -1: "less often", 0: "about as often"}[r]
         chance = f"; gaps this small are within chance for {row['n']} cases" if m == 0 and r == 0 and e_pct != b_pct else ""
         text = (f"{span}, {what} {verdict} a typical {h or 'stretch'}: {med_w}, and up in {share} of "
-                f"cases against {b_share} normally ({rate_w}{chance}).")
+                f"cases against {b_share} normally ({rate_w}{chance}"
+                f"{OVERLAP.format(n=row['n']) if overlap else ''}).")
         return {"text": text, "figures": figs + [{"what": "baseline_share", "value": b_share}], "names": names}
     text = (f"{span}, {what} was up in {share} of {row['n']} cases, with a median of {med}. This study has no "
-            f"all-sessions comparison, so it cannot say whether that is better or worse than usual.")
+            f"all-sessions comparison, so it cannot say whether that is better or worse than usual.{tail}")
     return {"text": text, "figures": figs, "names": names}
 
 
@@ -197,7 +236,8 @@ def _sample(x: dict, row: dict, win: Optional[dict], small_below: int, cautioned
 
 
 def takeaway(kind: str, summ: list, rows: list, base: list, win: Optional[dict], *, small_below: int = D.SMALL_SAMPLE,
-             noun: Optional[str] = None, subject: Optional[str] = None, caveats: Optional[list] = None) -> list:
+             noun: Optional[str] = None, subject: Optional[str] = None, caveats: Optional[list] = None,
+             episodes: Optional[int] = None) -> list:
     """[{"text", "figures", "names"}]: the lead, the spread, the sample and the period (each from the FIRST measure
     with a completed case), then what the study does and doesn't tell you. [] when no measure has a case.
     `subject`: the instrument (series_subject). `caveats`: the card's caveats; one that cautions about the sample keeps
@@ -209,7 +249,7 @@ def takeaway(kind: str, summ: list, rows: list, base: list, win: Optional[dict],
     x, row, b = first
     brow = D.summary_rows([b])[0] if b is not None and b["stats"]["n"] else None
     cautioned = any(isinstance(c, str) and c.startswith(CAUTION_PREFIXES) for c in caveats or ())
-    out = [_lead(kind, x, row, b if brow else None, brow, noun, subject), _spread(x),
+    out = [_lead(kind, x, row, b if brow else None, brow, noun, subject, episodes), _spread(x),
            _sample(x, row, win, small_below, cautioned),
            {"text": DOES[kind], "figures": [], "names": []}]
     return [y for y in out if y is not None]
