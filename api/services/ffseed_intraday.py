@@ -59,6 +59,20 @@ the same: every record agrees its trading ended earlier.
 `ffseed.build_tf` packs an intraday symbol only on this proof; everything else is left out of that
 timeframe and counted (`incomplete`).
 
+A QUIET SESSION (2026-12-05). A symbol that did not trade on the as-of day has no bar of that day, at any
+timeframe, and until now that read as "an empty answer": never proved, so the symbol was in no pack (measured on
+the 2026-12-04 pass: 1,598 symbols at 5m, 1,659 at 15m, of 13,413) and a visit to it waited on the network. Its
+series is complete all the same when the provider SAYS the day was quiet, which an answer does only when
+  * the request started on an EARLIER day, the day of the stored tail, and the answer holds that day's bars
+    (so it is this symbol's answer and the provider knows the range: an answer with no bar at all proves nothing,
+    as before, and neither does a request for the as-of day alone);
+  * the answer holds no bar of the as-of day;
+  * every provider timeframe was answered in this pass or was already proven (a failed read is not a record); and
+  * NO RECORD shows a trade on the as-of day: not the stored 1m (the 1m pass's own read), not the stored 5m / 15m /
+    30m / 60m, not the other timeframe's answer.
+Such a series is written and proven like any other (`quiet` counts them); the pack then holds a symbol whose
+last bar is an earlier session's, complete through the as-of session. `quiet_day` answers which symbols those are.
+
 Bounded like the 1m pass: `FFSEED_INTRADAY_WORKERS` threads (default 2), `FFSEED_INTRADAY_DEADLINE_S`
 (default 5400 s; past it the pass stops, the build goes ahead, and what the pass did not reach is left
 out). Off: `FFSEED_INTRADAY_BACKFILL=0` (the build then refuses every gated timeframe: fail closed).
@@ -297,6 +311,51 @@ def _seal_checked(sym: str, tf: str) -> Optional[float]:
     return float(ck) if ck is not None else None
 
 
+#: A stored bar and the provider's bar for the same bucket open at the same price unless the price BASIS moved between
+#: the two reads (a split or reverse split the provider has since applied): the open is the bucket's first trade, the
+#: same in a bar caught while forming and in the finished one. Past this relative difference the answer is on another
+#: basis than the rows already stored before it, and joining the two would put a price cliff inside a "complete" series.
+SEAM_OPEN_TOL = 0.005
+
+
+#: How many of the newest stored bars are compared with the answer. A basis change moves every one of them by the same
+#: ratio; a single bucket the provider later corrected moves one. So ONE agreeing bucket is enough to join.
+SEAM_BARS = 3
+
+
+def _stored_bar(sym: str, tf: str, ts: int) -> Optional[list]:
+    """The newest `SEAM_BARS` stored bars of (sym, tf) up to the one starting at `ts`, as [{t, o}], or None."""
+    from api.services import bars_sqlite
+    rows = bars_sqlite.get_bars_before(sym, tf, SEAM_BARS, int(ts))
+    return [{"t": int(r[0]), "o": float(r[1])} for r in rows] if rows else None
+
+
+def same_basis(stored: Optional[list], rows: list) -> Optional[bool]:
+    """Does the answer `rows` open ANY of the stored tail buckets at its stored open (within `SEAM_OPEN_TOL`)? False
+    when it holds some of those buckets and opens every one elsewhere (another price basis); None when it holds none
+    of them (nothing to compare: not proof either way)."""
+    if not stored:
+        return None
+    by_t = {int(b["t"]): float(b["o"]) for b in rows or ()}
+    seen = False
+    for sb in stored:
+        o = by_t.get(int(sb["t"]))
+        a = float(sb["o"])
+        if o is None or a <= 0 or o <= 0:
+            continue
+        seen = True
+        if abs(o - a) <= SEAM_OPEN_TOL * max(a, o):
+            return True
+    return False if seen else None
+
+
+def _daily_ymd(sym: str) -> Optional[int]:
+    """YYYYMMDD of the newest stored DAILY bar of `sym` (the store keeps D keyed by day), or None."""
+    from api.services import bars_sqlite
+    lt = bars_sqlite.get_last_ts(sym, "D")
+    return int(lt) if lt is not None else None
+
+
 def reach_days() -> int:
     """How far back (calendar days) a stored tail may be for the pass to join it. The serve path's tail
     repair fetches from the stored tail's day however old; this bounds one symbol's request.
@@ -338,6 +397,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      last_ts: Callable[[str, str], Optional[int]] = None,
                      day_tail: Callable[[str, str, date], Optional[int]] = None,
                      seal_checked: Callable[[str, str], Optional[float]] = None,
+                     stored_bar: Callable[[str, str, int], Optional[dict]] = None,
+                     daily_ymd: Callable[[str], Optional[int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
                      now: Optional[float] = None) -> dict:
@@ -347,12 +408,16 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
+    stored_bar = stored_bar or _stored_bar
+    daily_ymd = daily_ymd or _daily_ymd
+    asof_ymd = int(asof.strftime("%Y%m%d"))
     # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
     # (ffseed.main_first). A caller's own list keeps the sorted order it always had.
     syms = (sorted({str(s).upper() for s in symbols if s}) if symbols is not None
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
-    counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached")
+    counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
+                "basis")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -405,10 +470,13 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 own = first_day(asof, last_ts(sym, d_tf), reach)
                 if own is not None and own < frm:
                     frm = own
+        # the stored tail bar, read BEFORE this pass writes: the seam the answer is joined at (`same_basis`)
+        lt = last_ts(sym, tf)
+        tail = stored_bar(sym, tf, lt) if lt is not None else None
         checked = time.time()
         with lock:
             stats["requests"] += 1
-        return fetch(sym, tf, frm, asof), frm, checked
+        return fetch(sym, tf, frm, asof), frm, checked, tail
 
     def refuse_short(sym: str, tf: str, last: int, gap: Tuple[str, int]) -> None:
         bump(tf, "short_answer")
@@ -446,21 +514,50 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             for tf in answers:
                 bump(tf, "failed")
             answers = {}
-        for tf, (rows, _frm, _checked) in answers.items():
+        for tf, (rows, _frm, _checked, _tail) in answers.items():
             t = last_bar_of_day(rows, asof)
             if t is not None:
                 records.append((f"the {tf}m answer", t))
         checked_base: Optional[float] = None
-        for tf, (rows, frm, checked) in answers.items():
+        # a QUIET session (module doc): nothing anywhere shows a trade on the as-of day, and every provider
+        # timeframe has an answer of this pass or an earlier proof behind it
+        # (review of #3950) an EMPTY answer is not an answer, and the stored DAILY is a record too: a daily bar of the
+        # as-of day is a trade that day, whatever the intraday answers say
+        no_trade = not records and all((tf in answers and answers[tf][0]) or state.get(tf) == "current"
+                                       for tf in base_tfs)
+        if no_trade:
             try:
+                d_ymd = daily_ymd(sym)
+                if d_ymd is not None and int(d_ymd) >= asof_ymd:
+                    no_trade = False
+            except Exception:  # noqa: BLE001 - a daily that cannot be read: nothing is proved quiet
+                no_trade = False
+        for tf, (rows, frm, checked, tail) in answers.items():
+            try:
+                # ⛔ (review of #3948) THE ANSWER IS ON THE PROVIDER'S BASIS AS OF NOW; the rows stored before the tail
+                # are on the basis of their own read. A split between the two would leave a price cliff inside a
+                # series marked complete, and a tail up to `reach_days` old makes that 13 months of splits. Joined only
+                # unless the answer holds the stored tail's buckets and opens EVERY one of them elsewhere (`same_basis`).
+                if tail is not None and rows and same_basis(tail, rows) is False:
+                    bump(tf, "basis")
+                    log.info("[ffseed-intraday] %s tf=%s not joined: the answer opens none of the stored tail's buckets "
+                             "(to %s ET) at its stored open", sym, tf,
+                             datetime.fromtimestamp(int(tail[-1]["t"]), ffseed.ET).strftime("%m-%d %H:%M"))
+                    continue
                 last = last_bar_of_day(rows, asof)
+                quiet = False
                 if last is None:
-                    bump(tf, "empty")             # no bar of the as-of day: never proof
-                    continue
-                gap = later_trade(tf, last, records)
-                if gap is not None:
-                    refuse_short(sym, tf, last, gap)
-                    continue
+                    # no bar of the as-of day: proof only of a quiet session, and only when the answer began on
+                    # the stored tail's EARLIER day and holds that day's bars
+                    quiet = bool(no_trade and rows and frm < asof and last_bar_of_day(rows, frm) is not None)
+                    if not quiet:
+                        bump(tf, "empty")
+                        continue
+                else:
+                    gap = later_trade(tf, last, records)
+                    if gap is not None:
+                        refuse_short(sym, tf, last, gap)
+                        continue
                 n = int(store(sym, tf, rows, checked) or 0)
                 if not n:
                     bump(tf, "failed")            # the provider answered and nothing reached the store
@@ -468,6 +565,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 mark(tf, sym, frm, checked)
                 bump(tf, "done")
                 bump(tf, "rows", n)
+                if quiet:
+                    bump(tf, "quiet")
                 state[tf] = "done"
                 if tf == derived_base:
                     checked_base = checked
@@ -508,13 +607,18 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 # the refetched days and no others: nothing after the as-of day is resampled either
                 rows = [r for r in derive(sym, tf, onemin.session_start_ts(base_from)) if int(r["t"]) < day_end]
                 last = last_bar_of_day(rows, asof)
+                quiet = False
                 if last is None:
-                    bump(tf, "empty")
-                    continue
-                gap = later_trade(tf, last, records)
-                if gap is not None:
-                    refuse_short(sym, tf, last, gap)
-                    continue
+                    # derived from a base that is proven and holds no bar of the as-of day: the same quiet session
+                    quiet = bool(no_trade and rows and day_tail(sym, derived_base, asof) is None)
+                    if not quiet:
+                        bump(tf, "empty")
+                        continue
+                else:
+                    gap = later_trade(tf, last, records)
+                    if gap is not None:
+                        refuse_short(sym, tf, last, gap)
+                        continue
                 n = int(store(sym, tf, rows, base_checked) or 0)
                 if not n:
                     bump(tf, "failed")
@@ -522,6 +626,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 mark(tf, sym, base_from, base_checked)
                 bump(tf, "done")
                 bump(tf, "rows", n)
+                if quiet:
+                    bump(tf, "quiet")
             except Exception as e:  # noqa: BLE001
                 log.info("[ffseed-intraday] %s tf=%s failed: %s", sym, tf, type(e).__name__)
                 bump(tf, "failed")
@@ -532,6 +638,39 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     stats["secs"] = round(clock() - t0, 1)
     log.info("[ffseed-intraday] pass %s", stats)
     return stats
+
+
+def quiet_day(asof: date, *, complete: Optional[Callable[[str, str], bool]] = None,
+              last_ts: Callable[[str, str], Optional[int]] = None,
+              daily_ymd: Callable[[str], Optional[int]] = None) -> Callable[[str], Optional[date]]:
+    """`symbol -> the ET day of its last trade`, for a symbol PROVEN quiet on `asof` (module doc), else None: its
+    15m (the base every other intraday timeframe is checked against) is proven complete for `asof` and the stored
+    15m ends on an earlier day. The daily pack reads this: such a symbol's daily series rightly ends on that day.
+    Never for a symbol whose stored DAILY holds a bar of the as-of day (a daily that arrived after the pass is a
+    trade the intraday answers did not show: review of #3950)."""
+    complete = complete or known_complete(asof)
+    last_ts = last_ts or _stored_last_ts
+    daily_ymd = daily_ymd or _daily_ymd
+    asof_ymd = int(asof.strftime("%Y%m%d"))
+    _b, _d, base = tf_roles()
+
+    def day(sym: str) -> Optional[date]:
+        try:
+            s = str(sym).upper()
+            if not complete(s, base):
+                return None
+            lt = last_ts(s, base)
+            if lt is None:
+                return None
+            d = _et_day(lt)
+            if d >= asof:
+                return None
+            dy = daily_ymd(s)
+            return None if (dy is not None and int(dy) >= asof_ymd) else d
+        except Exception:  # noqa: BLE001 - unknown is not quiet
+            return None
+
+    return day
 
 
 def run_pass(asof: date, **kw) -> dict:
@@ -545,4 +684,4 @@ def status(asof: date) -> dict:
 
 __all__: List[str] = ["complete_session", "known_complete", "run_pass", "enabled", "tf_roles", "settled_at",
                       "gap_end", "cannot_run", "later_trade", "last_bar_of_day", "first_day", "load_ledger",
-                      "save_ledger", "status"]
+                      "save_ledger", "status", "quiet_day"]
