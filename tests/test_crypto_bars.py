@@ -951,7 +951,7 @@ def stock_path(monkeypatch):
     return seen
 
 
-CRYPTO_ROUTES = ["/api/crypto/pairs", "/api/crypto/quote/BTCUSD"]
+CRYPTO_ROUTES = ["/api/crypto/pairs", "/api/crypto/quote/BTCUSD", "/api/crypto/markets"]
 
 
 @pytest.mark.parametrize("raw", [None, "0", "true", "bogus"])
