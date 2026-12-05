@@ -2791,13 +2791,17 @@ def _needs_current_facts(message: str) -> bool:
 
 
 def _context_refs(context: dict) -> set[str]:
-    """Every `ref` any context provider published (any section, any kind)."""
+    """Every `ref` any context provider published (any section, any kind), in BOTH section shapes a provider builds: a
+    LIST of entries ([{"ref": "c1", ...}]) and ONE object ({"ref": "m1", ...}: the Multi Chart grid). Reading lists only
+    made the grid's ref invalid, so every model-planned multiChart.set was asked "Which one do you mean?" (bench prod-path
+    finding, 2026-12-05). Exactly those two positions, nothing deeper: a `ref` nested inside an entry (the screener
+    entry's lastScreen output source) is not a target. tests/test_uct_agent_context_refs.py holds this to the census of
+    what the real client providers publish (tests/fixtures/agent_context_refs_census.json)."""
     refs: set[str] = set()
     for section in (context or {}).values():
-        if isinstance(section, list):
-            for item in section:
-                if isinstance(item, dict) and item.get("ref"):
-                    refs.add(str(item["ref"]))
+        for item in section if isinstance(section, list) else [section]:
+            if isinstance(item, dict) and item.get("ref"):
+                refs.add(str(item["ref"]))
     return refs
 
 
