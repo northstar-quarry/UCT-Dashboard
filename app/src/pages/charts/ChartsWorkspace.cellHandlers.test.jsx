@@ -156,13 +156,13 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); delete globalThis.fetch })
 
-async function mount(groups = { A: 'AAPL', B: 'MSFT', C: null, D: null }) {
+async function mount() {
   localStorage.setItem('uct.boardKeepAlive', '2')
   localStorage.setItem('uct.boardPremount', '0')
   prefStore.set({
     charts_workspace_layout: JSON.stringify(ONE.layout),
     charts_active_template: JSON.stringify({ id: ONE.id, name: ONE.name, scope: ONE.scope }),
-    charts_workspace_groups: JSON.stringify(groups),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
   })
   const r = render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
   await wait(900)          // the boot's own renders and saves are over
@@ -315,68 +315,5 @@ describe('a board commit that dropped a pending ticker save', () => {
     await wait(1500)
     expect(groupSaves().length, 'NON-VACUITY: the new board wrote its tickers').toBeGreaterThan(0)
     expect(groupSaves().at(-1), 'the ticker of the board that was left landed over the new one').not.toBe('ZZZ')
-  })
-})
-
-// AUDIT-2 12-04 (#3915 NO-GO, U5): the Agent Undo's forgetChartTickers is a pending ticker save like a pick, so every reader
-// of the pending save (the pagehide / unmount flush, a board commit that drops it and restores it when it fails) writes the
-// FORGET's map, never the one before it. Each case first makes a pick pending (its map still holds N:w-chart-1), then
-// forgets inside that save's wait: a stale pending ref would write the pick's map and bring N:w-chart-1 back.
-describe('a forget of an added chart\'s tickers is the pending ticker save', () => {
-  const ADDED = { A: 'AAPL', B: 'MSFT', C: null, D: null, 'N:w-chart-1': 'TSLA', 'N:w-chart-1~t2': 'MU', 'N:w-chart-12': 'META' }
-  const groupMaps = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_groups').map(([, v]) => JSON.parse(v))
-  const pickThenForget = async () => {
-    setPref.mockClear()
-    await act(async () => {
-      hosts.ws['chart-1'].setGroupSym('A', 'ZZZ')                        // a pick, its save pending (400 ms out)
-      agentHost.args.widgetOps.forgetChartTickers(['w-chart-1'])         // the Undo's forget, inside that wait
-    })
-  }
-  const expectForgetMap = (maps, why) => {
-    expect(maps.length, `${why}: NON-VACUITY, the tickers were written`).toBeGreaterThan(0)
-    for (const m of maps) {
-      expect(Object.keys(m), `${why}: no write brings the forgotten chart's tickers back`).not.toContain('N:w-chart-1')
-      expect(Object.keys(m)).not.toContain('N:w-chart-1~t2')
-    }
-    expect(maps.at(-1)).toEqual({ A: 'ZZZ', B: 'MSFT', C: null, D: null, 'N:w-chart-12': 'META' })
-  }
-  test('F1 the page going away before the save is due writes the forget\'s map, once', async () => {
-    await mount(ADDED)
-    await pickThenForget()
-    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
-    expectForgetMap(groupMaps(), 'pagehide')
-    expect(groupMaps().length, 'written once').toBe(1)
-    await wait(1200)
-    expectForgetMap(groupMaps(), 'pagehide, after the wait')
-    expect(groupMaps().length, 'and not again when the wait ends').toBe(1)
-  })
-  test('F2 leaving the board (unmount) before the save is due writes the forget\'s map, once', async () => {
-    const { unmount } = await mount(ADDED)
-    await pickThenForget()
-    await act(async () => { unmount() })
-    expectForgetMap(groupMaps(), 'unmount')
-    expect(groupMaps().length, 'written once').toBe(1)
-  })
-  test('F3 a board commit that drops the forget\'s save and FAILS writes the forget\'s map back, never the one before it', async () => {
-    await mount(ADDED)
-    const newLayout = () => document.querySelector('[data-guide="workspace.newLayout"]')
-    await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
-    expect(newLayout(), 'SCENE: New layout is offered').toBeTruthy()
-    knobs.docArmed = true
-    knobs.commitFails = true
-    await pickThenForget()
-    await act(async () => { newLayout().click() })                        // names the linked tickers: drops the pending save
-    await wait(50)
-    knobs.docArmed = false
-    knobs.commitFails = false
-    await wait(1200)
-    expectForgetMap(groupMaps(), 'failed commit')
-  })
-  test('F4 the wait ending writes the forget\'s map, and the pick\'s superseded save never lands', async () => {
-    await mount(ADDED)
-    await pickThenForget()
-    await wait(1200)
-    expectForgetMap(groupMaps(), 'the wait')
-    expect(groupMaps().length, 'one save').toBe(1)
   })
 })
