@@ -503,6 +503,17 @@ def get_crypto_intraday(pair_symbol: str, interval: str, from_date: Optional[str
                    forbidden_scope=_CRYPTO_SCOPE)
 
 
+def get_crypto_quotes_batch(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Every currency pair's quote in ONE call (`/stable/batch-crypto-quotes?short=true`, rows
+    `{symbol, price, change, volume}`). Read in the background about once a day by
+    `api/services/crypto_markets.py` to tell which pairs barely trade (the symbol search hides
+    those that CoinGecko does not know either); never inside a request."""
+    return _fetch("/stable/batch-crypto-quotes", {"short": "true"},
+                   source_activity="fmp_client.get_crypto_quotes_batch", data_class="crypto",
+                   not_found_if=_empty_list, freshness=None, timeout=timeout,
+                   forbidden_scope=_CRYPTO_SCOPE)
+
+
 def get_crypto_list(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
     """Every currency pair FMP carries (`/stable/cryptocurrency-list`, ~2,000 rows `{symbol: 'ATMUSD',
     name, exchange: 'CCC', icoDate, circulatingSupply, totalSupply}`). Read in the background about

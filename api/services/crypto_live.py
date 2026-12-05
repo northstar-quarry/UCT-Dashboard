@@ -212,6 +212,30 @@ def _ensure_map() -> None:
             _map["inflight"] = False
 
 
+def names_agree(fmp_name, coin_name) -> bool:
+    """THE NAME RULE a pair and a CoinGecko coin are matched by (with the symbol): the names must
+    agree word for word, one may carry extra words. A symbol alone is not enough (live check
+    2026-12-04: CoinGecko's biggest "TON" is Tokamak Network, not Toncoin). `crypto_markets`
+    maps the top-150 list by the same rule."""
+    want = set(_words(fmp_name).split())
+    n = set(_words(coin_name).split())
+    return bool(want and n and (n <= want or want <= n))
+
+
+def coins_by_symbol() -> Optional[Dict[str, List[Tuple[str, str]]]]:
+    """The coin names list ({SYMBOL: [(coin id, name), ...]}, biggest first), or None while it is
+    not held. Starts the background read when it is missing or old; never waits on the vendor."""
+    _ensure_map()
+    with _lock:
+        by = _map["by_symbol"]
+    return by
+
+
+def map_saved_at():
+    with _lock:
+        return _map["saved_at"]
+
+
 def coin_for(pair: str) -> Optional[str]:
     """The CoinGecko coin id streamed for `pair`, or None (not known yet, or no coin found)."""
     from api import crypto_bars
@@ -229,13 +253,9 @@ def coin_for(pair: str) -> Optional[str]:
     info = crypto_bars.pair_info(p) or {}
     base = str(info.get("base") or p[:-3]).upper()
     cands = by.get(base) or []
-    want = set(_words(info.get("name")).split())
     pick = None
     for cid, name in cands:                       # biggest first
-        n = set(_words(name).split())
-        # the names must agree word for word (one may carry extra words): a symbol alone is not
-        # enough (live check 2026-12-04: CoinGecko's biggest "TON" is Tokamak Network, not Toncoin)
-        if want and n and (n <= want or want <= n):
+        if names_agree(info.get("name"), name):
             pick = cid
             break
     with _lock:
@@ -599,6 +619,9 @@ def status() -> dict:
         out["viewed"] = sorted(_viewed)
         out["worker"] = _worker["thread"] is not None
     out["budget"] = coingecko.budget()
+    with _lock:
+        rcv = [float(r["received_at"]) for r in _latest.values() if r.get("received_at") is not None]
+    out["last_update_at"] = max(rcv) if rcv else None
     return out
 
 
