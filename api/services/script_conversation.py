@@ -346,6 +346,33 @@ def system_blocks() -> List[Dict[str, Any]]:
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
+#: (2026-12-05, capability 14) a request about the stock's SECTOR is told which SPDR ETF that is, from UCT's industry map
+_SECTOR_WORDS = re.compile(r"sector", re.I)
+
+
+def sector_fact(message: Any, chart: Any) -> str:
+    """" UCT's industry map files <SYM> under <sector>; its SPDR sector ETF is <ETF> ..." when the request names a sector
+    and the chart's symbol maps to one; the reason when it does not; "" for any other request."""
+    if not isinstance(message, str) or not _SECTOR_WORDS.search(message):
+        return ""
+    sym = chart.get("sym") if isinstance(chart, Mapping) else None
+    if not isinstance(sym, str) or not sym.strip():
+        return ""
+    from api.services import rs_benchmarks
+    try:
+        got = rs_benchmarks.sector_etf_of(sym)
+    except Exception:                                   # noqa: BLE001 -- a fact, never a failure of the turn
+        logger.exception("[converse:script] sector map read failed for %s", sym)
+        return ""
+    sym_u = sym.strip().upper()
+    if got.get("etf"):
+        return (f" UCT's industry map files {sym_u} under {got['sector']}; its SPDR sector ETF is {got['etf']}. For "
+                f"\"its sector\" read \"{got['etf']}\" (request.security) and say in reply that the script is written "
+                f"for {sym_u}'s sector, so on another stock the member changes that symbol setting.")
+    return (f" UCT's industry map gives no sector ETF for {sym_u} ({got.get('fallback')}): compare with SPY instead and "
+            "say so in reply.")
+
+
 def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Optional[str] = None) -> str:
     # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for: this lane read "the chart shows SPY" with no rule at all
     from api.services import definition_conversation as dconv
@@ -366,6 +393,7 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     facts = data_catalogue.script_lane_facts(message)
     facts += dconv.unserved_named_script_facts(message)      # (2026-12-05) a named series not served now
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
+    facts += sector_fact(message, chart)                             # (2026-12-05) the chart symbol's sector ETF
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
             "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
 

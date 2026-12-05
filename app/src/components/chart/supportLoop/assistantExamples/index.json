@@ -75,21 +75,9 @@
   },
   {
    "id": "volume-profile",
-   "title": "A volume profile over a fixed lookback, with its POC and value area",
-   "shows": "each bar's volume SPREAD EVENLY over the rows its range spans (no volume at price in bar data: say so in reply), POC by array.max/array.indexof, value area grown from the POC with while, one box per row made once and moved every bar, POC and value-area edges PLOTTED. Session/anchored: the same loop from the session start or anchor",
+   "title": "A volume profile (fixed lookback, session or anchored) with its POC, value area, HVN and LVN",
+   "shows": "each bar's volume SPREAD EVENLY over the rows its range spans (no volume at price in bar data: say so in reply), the range by mode (session: var start bar reset on timeframe.change(\"D\"); anchored: ta.highestbars), POC by array.max/array.indexof, value area grown with while, one box per row made once and moved every bar, HVN/LVN as box text, POC and value-area edges PLOTTED",
    "file": "volume-profile.pine"
-  },
-  {
-   "id": "volume-profile-session",
-   "title": "A session volume profile that restarts each day, with HVN and LVN marked",
-   "shows": "the fixed-lookback profile's loop run from the bar where timeframe.change(\"D\") last fired (var start bar), the range found in the same loop, HVN (a row heavier than both neighbours) and LVN (lighter than both) labelled beside the rows by one label per row made once and re-texted every bar; say the even-spread assumption in reply",
-   "file": "volume-profile-session.pine"
-  },
-  {
-   "id": "volume-profile-anchored",
-   "title": "An anchored volume profile from a swing high, with HVN and LVN marked",
-   "shows": "the same loop from an anchor bar (here the highest high of a lookback, by ta.highestbars; a date anchor is input.time and a var start bar set when time first reaches it), HVN/LVN labels, POC and value-area edges plotted",
-   "file": "volume-profile-anchored.pine"
   },
   {
    "id": "simulated-backtest",

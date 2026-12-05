@@ -19,7 +19,7 @@ import pytest
 
 from api.services import pine_authoring
 
-NEW = ("simulated-backtest", "volume-profile", "gaps-until-filled", "volume-profile-session", "volume-profile-anchored")
+NEW = ("simulated-backtest", "volume-profile", "gaps-until-filled")
 EXAMPLES = Path(pine_authoring.REFERENCE_PATH).parent / "assistantExamples"
 
 
@@ -63,15 +63,15 @@ def test_the_example_the_strategy_brief_names_is_one_the_assistant_is_shown():
     assert "simulated-backtest" in {e["id"] for e in pine_authoring.worked_examples(_ref())}
 
 
-@pytest.mark.parametrize("eid", ["volume-profile-session", "volume-profile-anchored"])
-def test_the_session_and_anchored_profiles_mark_hvn_and_lvn(eid):
-    src = (EXAMPLES / f"{eid}.pine").read_text(encoding="utf-8")
-    assert "spread evenly over the price range it spans" in src
-    # HVN: heavier than both neighbours (never the POC row); LVN: lighter than both; the label says which
-    assert "hvn = r != pocRow and v > vBelow and v > vAbove" in src
-    assert "lvn = v < vBelow and v < vAbove" in src
-    assert 'label.set_text(lb, hvn ? "HVN" : lvn ? "LVN" : "")' in src
-    for p in ('"POC"', '"Value area high"', '"Value area low"'):
-        assert p in src
-    anchor = 'timeframe.change("D")' if eid.endswith("session") else "ta.highestbars(high, look)"
-    assert anchor in src
+
+def test_the_volume_profile_has_session_and_anchored_ranges_and_marks_hvn_lvn():
+    src = (EXAMPLES / "volume-profile.pine").read_text(encoding="utf-8")
+    assert 'options=["Fixed", "Session", "Anchored"]' in src
+    assert 'if timeframe.change("D")
+    sStart := bar_index' in src                      # session restarts each day
+    assert "1 - ta.highestbars(high, len)" in src                                      # anchored at the swing high
+    # HVN: heavier than both neighbours (never the POC row); LVN: lighter than both; the row's box says which
+    assert "hvn = r != pocRow and v > vB and v > vA" in src and "lvn = v < vB and v < vA" in src
+    assert 'box.set_text(b, hvn ? "HVN" : lvn ? "LVN" : "")' in src
+    # an edge row compares with itself, so the neighbour read never leaves the array (a runtime failure otherwise)
+    assert "vB = r > 0 ? array.get(vols, r - 1) : v" in src and "vA = r < rows - 1 ? array.get(vols, r + 1) : v" in src

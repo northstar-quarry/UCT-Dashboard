@@ -575,6 +575,23 @@ def _resolve_sector(req: str, sym_u: str, tf: str, count: int, fetch_bars: Fetch
             "fallback": None, "bars": fetch_bars(etf, tf, count)}
 
 
+def sector_etf_of(sym: str) -> dict:
+    """⭐ (2026-12-05, Create Indicator) The symbol's SPDR sector ETF with NO bars fetched, by the SAME rule as the
+    ``SECTOR`` benchmark (:func:`_resolve_sector`): ``{"sector", "etf", "fallback"}``. ``etf`` is None for an ETF, an
+    unknown symbol or an unmapped sector, and ``fallback`` says which. The door reads this (`script_conversation`)."""
+    sym_u = (sym or "").strip().upper()
+    if not sym_u:
+        return {"sector": None, "etf": None, "fallback": "no symbol"}
+    groups = _groups_for(sym_u) or {}
+    sector = groups.get("sector")
+    if (groups.get("industry") or "") == ETF_INDUSTRY:
+        return {"sector": None, "etf": None, "fallback": "symbol is an ETF"}
+    etf = SECTOR_ETF.get(sector or "")
+    if not etf:
+        return {"sector": sector, "etf": None, "fallback": "no sector" if not sector else f"sector not mapped: {sector}"}
+    return {"sector": sector, "etf": etf, "fallback": None}
+
+
 def _theme_fallback(req: str, reason: str, sym_u: str, tf: str, count: int, fetch_bars: FetchBars) -> dict:
     """A theme benchmark that cannot be built falls to the stock's sector (and
     from there to SPY, as SECTOR does), with the THEME reason first: the member

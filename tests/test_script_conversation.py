@@ -645,3 +645,21 @@ def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env
     r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
                        contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1})
     assert r["ok"] is True and r["script"]["pine"] == GOOD and len(client.calls) == 2
+
+
+# ═══ a request about the stock's sector is told its SPDR sector ETF (2026-12-05) ══════════════════════════════════════
+
+def test_a_sector_request_is_told_the_charts_sector_etf(monkeypatch):
+    from api.services import rs_benchmarks
+    monkeypatch.setattr(rs_benchmarks, "_groups_for", lambda s: {"NVDA": {"sector": "Technology", "industry": "Semis"},
+                                                                 "SPY": {"sector": "Financial",
+                                                                         "industry": rs_benchmarks.ETF_INDUSTRY}}.get(s, {}))
+    said = sc.sector_fact("compare it with its sector", {"sym": "nvda"})
+    assert "files NVDA under Technology" in said and "SPDR sector ETF is XLK" in said and '"XLK"' in said
+    assert rs_benchmarks.sector_etf_of("NVDA") == {"sector": "Technology", "etf": "XLK", "fallback": None}
+    # an ETF has no sector of its own, an unknown symbol none: SPY, said
+    assert "symbol is an ETF" in sc.sector_fact("vs sector", {"sym": "SPY"}) and "XLF" not in sc.sector_fact("vs sector", {"sym": "SPY"})
+    assert "no sector" in sc.sector_fact("vs sector", {"sym": "ZZZZ"})
+    # CONTROL: a request that names no sector, or a chart with no symbol, is told nothing
+    assert sc.sector_fact("add an RSI", {"sym": "NVDA"}) == "" and sc.sector_fact("vs sector", {}) == ""
+    assert "SPDR sector ETF is XLK" in sc._request_text("plot relative strength vs its sector", {"sym": "NVDA"})
