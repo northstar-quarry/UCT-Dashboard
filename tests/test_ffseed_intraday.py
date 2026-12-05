@@ -896,6 +896,7 @@ def test_a_short_one_minute_pack_is_measured_and_still_published(monkeypatch):
     # BBB proven by the pass, CCC not
     monkeypatch.setattr(onemin, "_store_rev", lambda sym: 7)
     monkeypatch.setattr(onemin, "_day_tail", lambda sym, tf, d: et(FRI, 10, 15) if tf == "1" else et(FRI, 10, 15))
+    monkeypatch.setattr(onemin, "_bucket_vol", lambda sym, t5: (100.0, 100.0))
     onemin.save_complete({"v": 1, "asof": FRI.isoformat(), "symbols": {"BBB": [7, 1.0], "CCC": [6, 1.0]}})
     e = ffseed.build(tfs=["1"], symbols=SYMS, asof=FRI, read=_read(table), now=NOW, min_symbols=1)["manifest"]["tfs"]["1"]
     assert (e["symbols"], e["skipped"]["incomplete"]) == (2, 1)

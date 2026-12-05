@@ -246,17 +246,39 @@ def _store_rev(sym: str) -> int:
 
 
 def _day_tail(sym: str, tf: str, d: date) -> Optional[int]:
-    from api.services import ffseed_intraday
-    return ffseed_intraday._stored_day_tail(sym, tf, d)
+    """Start of the newest stored bar of (sym, tf) in `d`'s REGULAR session (extended-hours rows are no part of the
+    comparison: review of #3951), or None."""
+    from api.services import bars_sqlite
+    rows = bars_sqlite.get_bars_before(sym, tf, 1, last_rth_minute_ts(d))
+    if not rows:
+        return None
+    t = int(rows[-1][0])
+    lo = int(datetime(d.year, d.month, d.day, 9, 30, tzinfo=ffseed.ET).timestamp())
+    return t if t >= lo else None
+
+
+def _bucket_vol(sym: str, t5: int) -> Tuple[float, float]:
+    """(the stored 5m bar's volume at `t5`, the summed volume of the stored 1m bars inside that bucket)."""
+    from api.services import bars_sqlite
+    five = bars_sqlite.get_bars_before(sym, "5", 1, int(t5))
+    v5 = float(five[-1][5]) if five and int(five[-1][0]) == int(t5) else 0.0
+    ones = bars_sqlite.get_bars_before(sym, "1", 5, int(t5) + 299)
+    return v5, float(sum(float(r[5]) for r in ones if int(r[0]) >= int(t5)))
+
+
+#: The 1m of a 5m bucket must carry this share of the 5m bar's volume: a trade the 1m answer lacks is volume it lacks.
+BUCKET_VOL_SHARE = 0.99
 
 
 def known_complete(asof: date, *, rev: Callable[[str], int] = None, ledger: Optional[dict] = None,
-                   day_tail: Callable[[str, str, date], Optional[int]] = None) -> Callable[[str], bool]:
+                   day_tail: Callable[[str, str, date], Optional[int]] = None,
+                   bucket_vol: Callable[[str, int], Tuple[float, float]] = None) -> Callable[[str], bool]:
     """`symbol -> bool`: this pass proved the symbol's 1m whole for `asof` (see THE PROOF above). Anything it cannot
     read answers False."""
     led = ledger if ledger is not None else load_complete(asof)
     rev = rev or _store_rev
     day_tail = day_tail or _day_tail
+    bucket_vol = bucket_vol or _bucket_vol
 
     def complete(sym: str) -> bool:
         try:
@@ -268,7 +290,12 @@ def known_complete(asof: date, *, rev: Callable[[str], int] = None, ledger: Opti
             if t1 is None:
                 return False
             t5 = day_tail(s, "5", asof)
-            return t5 is None or int(t5) <= int(t1)      # a 5m bucket that starts after the last minute holds a later trade
+            if t5 is None or int(t5) + 300 <= int(t1):   # no 5m of the session, or the 1m runs past it: nothing to compare
+                return True
+            if int(t5) > int(t1):                        # a 5m bucket that starts after the last minute holds a later trade
+                return False
+            v5, v1 = bucket_vol(s, int(t5))              # the last minute's own 5m bucket: the same trades, by volume
+            return v1 >= BUCKET_VOL_SHARE * v5
         except Exception:  # noqa: BLE001 - unknown is not complete
             return False
 
@@ -276,10 +303,17 @@ def known_complete(asof: date, *, rev: Callable[[str], int] = None, ledger: Opti
 
 
 def plan(asof: date, symbols: Iterable[str],
-         last_ts: Callable[[str], Optional[int]] = _stored_last_ts) -> List[Tuple[str, date]]:
+         last_ts: Callable[[str], Optional[int]] = _stored_last_ts,
+         rth_tail: Optional[Callable[[str], Optional[int]]] = None,
+         proven: Optional[Callable[[str], bool]] = None) -> List[Tuple[str, date]]:
     """(symbol, first day to fetch) for every symbol whose stored 1m does not reach `asof`'s last
     regular minute: from `asof` when the store already reaches into the session before it, else from
-    that session (the seed's window spans ~1.5 sessions)."""
+    that session (the seed's window spans ~1.5 sessions).
+
+    `rth_tail` (the build's pass gives it): a stored AFTER-HOURS bar is not the last regular minute. A symbol whose
+    newest row is later than that minute is planned too unless its regular session ends on it (review of #3951: a
+    thin symbol with one post-market print was never asked for, so never proven). `proven`: a symbol the pass already
+    proved whole for `asof` (`known_complete`) is not asked again."""
     need = last_rth_minute_ts(asof)
     prev = prev_session(asof)
     prev_start = session_start_ts(prev)
@@ -287,6 +321,9 @@ def plan(asof: date, symbols: Iterable[str],
     for sym in symbols:
         lt = last_ts(sym)
         if lt is not None and int(lt) >= need:
+            if int(lt) == need or rth_tail is None or rth_tail(sym) == need:
+                continue
+        if proven is not None and proven(sym):
             continue
         out.append((sym, asof if (lt is not None and int(lt) >= prev_start) else prev))
     return out
@@ -298,17 +335,22 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
              last_ts: Callable[[str], Optional[int]] = None,
              n_workers: Optional[int] = None, deadline: Optional[float] = None,
              clock: Callable[[], float] = time.monotonic,
-             rev: Callable[[str], int] = None) -> dict:
+             rev: Callable[[str], int] = None,
+             rth_tail: Optional[Callable[[str], Optional[int]]] = None,
+             proven: Optional[Callable[[str], bool]] = None) -> dict:
     """Fetch and store 1m for every universe symbol the store lacks for `asof`. Never raises for a
     symbol (each failure is counted); returns the pass's stats."""
     fetch = fetch or _fetch
     store = store or _store
+    if last_ts is None:                               # the real store: the regular-session tail and the proofs held
+        rth_tail = rth_tail or (lambda sym: _day_tail(sym, "1", asof))
+        proven = proven or known_complete(asof)
     last_ts = last_ts or _stored_last_ts
     # the device universe first, the ext symbols after it (ffseed.main_first): `plan` keeps this order and the
     # workers take it in order, so a pass cut short by its deadline leaves only ext symbols for the next one
     syms = list(symbols) if symbols is not None else ffseed.main_first(ffseed.fill_universe())
     t0 = clock()
-    todo = plan(asof, syms, last_ts)
+    todo = plan(asof, syms, last_ts, rth_tail, proven)
     stop_at = t0 + (deadline if deadline is not None else deadline_s())
     stats = {"asof": asof.isoformat(), "symbols": len(syms), "current": len(syms) - len(todo),
              "todo": len(todo), "fetched": 0, "rows": 0, "empty": 0, "failed": 0,

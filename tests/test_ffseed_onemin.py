@@ -366,10 +366,21 @@ def test_the_proof_holds_until_the_series_is_written_again_and_only_when_no_5m_b
              ("MOVED", "1"): et(FRI, 11, 2),
              ("LATER", "1"): et(FRI, 11, 2), ("LATER", "5"): et(FRI, 11, 5),      # a 5m bucket after the last minute
              ("SAMEBKT", "1"): et(FRI, 11, 0), ("SAMEBKT", "5"): et(FRI, 11, 0)}  # GONE: no 1m bar of the day held
-    ok = onemin.known_complete(FRI, rev=revs.get, ledger=led, day_tail=lambda s, tf, d: tails.get((s, tf)))
-    assert ok("THIN") and ok("thin") and ok("SAMEBKT")
-    assert not ok("MOVED") and not ok("LATER") and not ok("GONE") and not ok("NEVER")
+    led["symbols"].update({"LIGHT": [4, 1.0], "PAST": [4, 1.0]})
+    revs.update({"LIGHT": 4, "PAST": 4})
+    tails.update({("LIGHT", "1"): et(FRI, 11, 1), ("LIGHT", "5"): et(FRI, 11, 0),   # its 1m lacks volume the 5m has
+                  ("PAST", "1"): et(FRI, 11, 7), ("PAST", "5"): et(FRI, 11, 0)})    # the 1m runs past the 5m held
+    vols = {"LIGHT": (1000.0, 600.0), "PAST": (1000.0, 0.0)}
+    ok = onemin.known_complete(FRI, rev=revs.get, ledger=led, day_tail=lambda s, tf, d: tails.get((s, tf)),
+                               bucket_vol=lambda s, t5: vols.get(s, (500.0, 500.0)))
+    assert ok("THIN") and ok("thin") and ok("SAMEBKT") and ok("PAST")
+    assert not ok("MOVED") and not ok("LATER") and not ok("GONE") and not ok("NEVER") and not ok("LIGHT")
+    # the plan: an after-hours row is not the last regular minute, and a proven symbol is not asked again
+    stored = {"AH": et(FRI, 17, 5), "AHFULL": et(FRI, 17, 5), "THIN": et(FRI, 11, 2), "LATER": et(FRI, 11, 2)}
+    rth = {"AH": et(FRI, 14, 0), "AHFULL": et(FRI, 15, 59)}
+    assert dict(onemin.plan(FRI, list(stored), stored.get, rth.get, ok)) == {"AH": FRI, "LATER": FRI}
 
     def broken(sym):
         raise RuntimeError("store down")
-    assert not onemin.known_complete(FRI, rev=broken, ledger=led, day_tail=lambda s, tf, d: 1)("THIN")
+    assert not onemin.known_complete(FRI, rev=broken, ledger=led, day_tail=lambda s, tf, d: 1,
+                                     bucket_vol=lambda s, t5: (1.0, 1.0))("THIN")
