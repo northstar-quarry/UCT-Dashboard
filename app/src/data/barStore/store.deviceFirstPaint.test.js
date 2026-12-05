@@ -380,6 +380,27 @@ describe('the refusals that stay', () => {
     store.dispose()
   })
 
+  it('S2b ...but a saved SERVER answer BEHIND the device copy is joined: the key becomes the device copy, on rows that prove one basis', async () => {
+    const key = keyOf({ sym: 'NEWB', tf: 'D' })
+    // the member opened it on Wednesday: the saved answer ends there; the device copy is complete through Friday
+    const { store, pf } = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(60, { last: WED }), savedAt: SAVED_AT - 3 * 86400 * 1000, meta: stampOf(key) } })
+    pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.cacheKey).toBe('b1:NEWB:D:day')                    // the saved identity stays
+    expect(s.bars.length).toBe(62)                              // its 60 sessions and the device's Thursday and Friday
+    expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
+    store.dispose()
+    // on ANOTHER basis (a split since the save): never joined, the saved answer stays as it was
+    const x = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(60, { last: WED, k: 2 }), savedAt: SAVED_AT - 3 * 86400 * 1000, meta: stampOf(key) } })
+    x.pf.holdsBars('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(x.store.peek(key).source).toBe('idb')
+    expect(x.store.peek(key).bars.length).toBe(60)
+    x.store.dispose()
+  })
+
   it('S3 a saved copy holding its OWN forming bar is never joined (mid-session)', async () => {
     const MID = Date.UTC(2026, 10, 20, 16, 0)             // Fri 2026-11-20 11:00 ET: the session is open
     vi.setSystemTime(MID)
