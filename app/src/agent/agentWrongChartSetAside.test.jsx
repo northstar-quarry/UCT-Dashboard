@@ -269,3 +269,25 @@ describe('W2 pin: "put the one that isn\'t NVDA on a log scale" — NVDA is set 
     expect(r.changed).toEqual([1])
   }, 60000)
 })
+
+// ── X3 pin (#3995 review 3ef1d9f7b0): W1's indefinite test skips THING objects (`o.type !== 'thing'`). A removal of an indefinite
+//    thing ("a trendline", "one drawing") next to a DEFINITE chart ("close the AMD chart and delete a trendline") is no indefinite
+//    chart removal: the plan closing AMD runs, never asked. (A removal whose every object is a thing never reaches W1: chartRail's
+//    TYPE check answers first.) Control: "close one" still asks. ────────────────────────────────────────────────────────────────
+describe('X3: an indefinite THING beside a definite chart removal is not W1 — the named chart closes, no question', () => {
+  it.each([
+    [['NVDA', 'AMD'], 'close the AMD chart and delete a trendline'],
+    [['NVDA', 'AMD'], 'close the AMD chart and remove one drawing'],
+    [THREE, 'close the AMD chart and delete a trendline'],
+    [THREE, 'close the AMD chart and remove one drawing'],
+  ])('on %j, "%s" — the plan closing AMD → AMD closed, not asked', async (syms, say) => {
+    const r = await runOps(syms, say, () => [VERBS.close.op(1, 'w1')])
+    expect(r.changed, r.out).toEqual([1])
+    expect(/Which chart should I close\?/.test(r.out || r.text), r.out).toBe(false)
+  }, 60000)
+  it('control: on NVDA + AMD + TSLA, "close one" — the plan closing AMD → asked, nothing closed', async () => {
+    const r = await runOps(THREE, 'close one', () => [VERBS.close.op(1, 'w1')])
+    expect(r.changed, r.out).toEqual([])
+    expect(/Which chart should I close\?/.test(r.out || r.text), r.out).toBe(true)
+  }, 60000)
+})
