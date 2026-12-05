@@ -195,6 +195,25 @@ def hand_thrust(values: dict, sessions: list, a: float, b: float, n: int) -> lis
 
 # ── adv_share and its EMA: differentials ───────────────────────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("metric", ["advancing", "declining"])
+def test_a_negative_stored_count_is_a_missing_session_and_restarts_the_ema(tw, metric):
+    # AUDIT-2 E5 (12-04): a negative count would give a share outside 0..1; that session is MISSING, never a value
+    bad = "2015-03-10"
+    big = TOTAL * 3                                  # with the guard gone, the other side's share would leave 0..1
+    tw.override[("nyse", metric)] = {bad: -5.0}
+    other = "declining" if metric == "advancing" else "advancing"
+    tw.override[("nyse", other)] = {bad: float(big)}
+    t = _read(_ref(field="adv_share", n=None))
+    assert bad not in {r["date"] for r in t.rows if r.get("adv_share") is not None}
+    assert all(0.0 <= r["adv_share"] <= 1.0 for r in t.rows if r.get("adv_share") is not None)
+    e = _read(_ref(n=10))
+    assert e.meta["warmup"]["adv_share_ema"]["sessions"] == 2 * 9           # the start, and the restart after it
+    cal = _cal("nyse")
+    k = cal.index(bad)
+    got = {r["date"] for r in e.rows if r.get("adv_share_ema") is not None}
+    assert not any(d in got for d in cal[k: k + 10]) and cal[k + 10] in got
+
+
 def test_adv_share_is_advancers_over_advancers_plus_decliners(tw):
     tw.skip_dec = {"2015-03-10"}
     t = _read(_ref(field="adv_share", n=None))
