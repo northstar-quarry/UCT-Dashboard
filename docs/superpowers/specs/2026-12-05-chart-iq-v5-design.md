@@ -109,3 +109,27 @@ everything ─► grade (named factors) ─► Read (typed object) ─► thesis
 
 Each phase: tests on synthetic fixtures in the repo; scored on the answer key; reported to the owner before it
 replaces v4 for members.
+
+## Status, 2026-12-05 (end of the first build day)
+
+**Built (Phases 1-5, plus the Phase 6 essentials):** the v5 engine (`api/services/chart_iq/v5/`: series, swings, structure, gaps,
+levels, cycle, setups, grade, read), 19 engine rails + 13 harness rails (all mutation-checked), and an admin-only way to see
+it on the real chart: `GET /api/chart-iq/{sym}?engine=v5` is honoured for admins only (a member gets v4), never served from the
+v4 pack, cached apart. The Chart IQ panel shows a v4 / v5 switch on admin reads, the v5 grade factor table, and the overlay
+draws the live base's +5% buy-zone cap. No Railway flag is needed: the switch rides `CHART_IQ_ENABLED`, which is already
+admin-only. v5 computes a read in ~10 ms (v4 ~150 ms+).
+
+**Ledger recall, dev half** (1,259 team calls, 15 setup cards; edge = recall minus the same marks' rate on other cards' charts):
+mean edge v4 +0.123 (v4 was tuned on this ledger in-sample) vs v5 +0.124. v5 is far more specific on bases (+0.20 vs +0.02),
+reversal extensions (+0.39 vs +0.09), EMA crossbacks and pullbacks; v4 still leads on ER gaps, launch pads, flat-top
+breakouts, HVC and inside days (recall). Overall recall v4 0.58, v5 0.51. The TEST half is still sealed.
+
+**Not yet decided by evidence:**
+- The owner's answer key: 0 of 300 charts labelled. The runner exists in the lab (`gt_score.py`, private); it refuses the
+  test split unless unsealed and logs every unsealing; self-check: v5 against its own labels scores 1.00, random far below.
+- Known tuning item for the answer key: v5's label lists every setup DETECTED in view (~66 per chart), so setup precision
+  will be low against owner labels until it is cut to the setups v5 would draw. Tune on dev once labels exist.
+- The replacement gate is unchanged: v5 replaces v4 for members only after it beats v4 and random on BOTH sealed test sets.
+
+**Remaining phases:** 6 (hover card per object, read box polish), 7 (alerts on watch items, knobs exposed in the panel), then
+the member rollout decision, which is the owner's.
