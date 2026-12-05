@@ -36,7 +36,7 @@
 // ⛔ Not here: floating / popping out / merging widgets (not persisted on the board), widget
 // TABS (WidgetHost reducers), adding widgets in general (widget.add), and the extra link groups E–H.
 
-import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, isRef, SYMBOLS } from '../capabilities'
 import { afterRender } from '../frames'
 import { withoutGroupOnly } from '../groupOnly'
 import { lastCreatedList, resolveListByName } from './watchlist'
@@ -600,6 +600,15 @@ function gridUndone(snap, u) {
 const TF_WORD = { 1: '1-minute', 5: '5-minute', 15: '15-minute', 30: '30-minute', 60: '1-hour', D: 'daily', W: 'weekly', M: 'monthly' }
 const NUM_WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 const andList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+// DEPENDENT-STEPS item 4: chartGrid.set's symbols may be a pending reference {from, top} (compose.js). How many charts it asks
+// for, and the args the grid is PLANNED on before the reference is read: `top` placeholder cells (never a ticker), marked pending.
+const gridCount = (symbols) => (Array.isArray(symbols) ? symbols.length : isRef(symbols) && Number.isInteger(symbols.top) ? symbols.top : null)
+const PENDING_CELL = (i) => `#${i + 1}`
+function gridArgs(args) {
+  if (!isRef(args?.symbols)) return args
+  return { ...args, symbols: Array.from({ length: gridCount(args.symbols) || 0 }, (_, i) => PENDING_CELL(i)), pending: true }
+}
+
 /** "four daily charts for SPY, QQQ, NVDA and TSLA" (new: "two new daily charts for …") — the grid's own words. */
 export function gridPhrase(g, { fresh = false } = {}) {
   const n = g.symbols.length
@@ -991,14 +1000,18 @@ export function registerBoardCapabilities() {
     ...common,
     name: 'chartGrid.set',
     summary: 'Show these tickers as that many charts, in equal cells: the charts already on the board are reused (top-left first), any still needed are ADDED, and the charts\' area is re-tiled as an even grid. Other widgets stay; nothing is removed unless replace is set. One change, one Undo. Per-chart timeframes: timeframes (one per ticker). To name a cell later: as, then chart.setTimeframe only.',
-    hints: 'Use for "create/open/show N charts for A, B, C…", "put SPY, QQQ, NVDA and TSLA in a 2x2 grid", "show NVDA and AMD side by side" — whenever the member names the tickers for several charts. '
-      + 'target = the ref of the board entry. symbols = the tickers in the member\'s order, uppercase. timeframe = the one timeframe they gave for all of them (1|5|15|30|60 minutes, D, W, M), else null. '
-      + 'layout = "columns" for side by side, "rows" for stacked, "grid" for a grid, else null. '
-      + 'new_charts = true only when they ask for NEW charts ("in new charts", "add four new charts") — the charts already there then keep their tickers; else null. '
-      + 'watchlist = true when they also ask for a watchlist beside the charts ("…, and a watchlist") and the board has none: a Watchlist widget is added in a cleared right column; else null. '
-      + 'replace = true only when they chose to replace the board with this workspace, "charts" to replace only their charts, else null. Never widget.add + chart.setSymbol for this.',
+    hints: 'Use for "open N charts for A, B, C…", "SPY, QQQ, NVDA and TSLA in a 2x2 grid", "NVDA and AMD side by side": several charts on named tickers, or on a screen\'s top N. '
+      + 'target = the board entry ref. symbols = the tickers in the member\'s order, uppercase, OR {from, top}: the "as" of a screener.run / screener.runSaved op in this request (or "lastScreen"), top = how many charts. '
+      + 'timeframe = one timeframe for all (1|5|15|30|60|D|W|M), else null. layout = "columns" side by side, "rows" stacked, "grid", else null. '
+      + 'rows_of = charts per row, top to bottom, for an uneven shape ("2x2 plus 1" = [2,2,1]), else null. '
+      + 'new_charts = true only when they ask for NEW charts ("in new charts") — the charts already there keep their tickers; else null. '
+      + 'watchlist = true when they also ask for a watchlist beside the charts and the board has none; else null. '
+      + 'replace = true only when they chose to replace the board, "charts" for only their charts, else null. Never widget.add + chart.setSymbol for this.',
     args: { type: 'object', properties: {
-      symbols: { type: 'array', items: { type: 'string' } },
+      symbols: { anyOf: [
+        { type: 'array', items: { type: 'string' } },
+        { type: 'object', properties: { from: { type: 'string' }, top: { type: ['integer', 'null'] } }, required: ['from', 'top'], additionalProperties: false },
+      ] },
       timeframe: { type: ['string', 'null'], enum: [...CHART_TIMEFRAMES, null] },
       layout: { type: ['string', 'null'], enum: [...GRID_PATTERNS, null] },
       new_charts: { type: ['boolean', 'null'] },
@@ -1006,22 +1019,27 @@ export function registerBoardCapabilities() {
       replace: { type: ['boolean', 'string', 'null'], enum: [true, false, 'charts', null] },
       timeframes: { type: ['array', 'null'], items: { type: ['string', 'null'], enum: [...CHART_TIMEFRAMES, null] } },
       as: { type: ['array', 'null'], items: { type: 'string' } },
-    }, required: ['symbols', 'timeframe', 'layout', 'new_charts', 'watchlist', 'replace', 'timeframes', 'as'], additionalProperties: false },
-    // fix 3 (owner live test (f), 2026-12-05): the two args added after the fact validate as null when a plan leaves them out
-    absentAsNull: ['timeframes', 'as'],
+      rows_of: { type: ['array', 'null'], items: { type: 'integer' } },
+    }, required: ['symbols', 'timeframe', 'layout', 'new_charts', 'watchlist', 'replace', 'timeframes', 'as', 'rows_of'], additionalProperties: false },
+    // fix 3 (owner live test (f), 2026-12-05): the args added after the fact validate as null when a plan leaves them out
+    absentAsNull: ['timeframes', 'as', 'rows_of'],
+    // DEPENDENT-STEPS item 4: a typed-output CONSUMER (compose.js) — a screen's ordered tickers may fill the grid, read fresh at
+    // apply; the proposal is planned on placeholders of the asked count (the room is checked, no ticker is shown or guessed)
+    inputs: { symbols: SYMBOLS },
     // ⭐ fix 3 — A REF PER CELL. `as` names each cell (in the order of `symbols`) so a later op of the SAME request can name the
     // chart the grid makes or reuses. Those refs are never committed on their own: the executor hands every op aimed at one to
     // `absorb` (the generic creator hook), which folds what the grid can do itself — that cell's timeframe; a ticker that IS the
     // cell's own — into the grid's ONE write (one receipt, one Undo: a reused chart's timeframe is taken back with the grid).
     // Anything else aimed at a cell is refused, never guessed.
-    creates: (args) => (Array.isArray(args?.as) && Array.isArray(args?.symbols) && args.as.length === args.symbols.length
-      ? args.as.map((alias, i) => ({ kind: 'chart', alias: String(alias), spec: { symbol: String(args.symbols[i] || '').trim().toUpperCase() } }))
+    // (a reference: one name per chart ASKED for, `top`; the cell's ticker is known only at apply)
+    creates: (args) => (Array.isArray(args?.as) && gridCount(args?.symbols) != null && args.as.length === gridCount(args.symbols)
+      ? args.as.map((alias, i) => ({ kind: 'chart', alias: String(alias), spec: { symbol: Array.isArray(args.symbols) ? String(args.symbols[i] || '').trim().toUpperCase() : '' } }))
       : null),
     absorb(args, alias, ops) {
       const i = (args?.as || []).map(String).indexOf(String(alias))
       if (i < 0) return null
-      const sym = String(args.symbols[i] || '').trim().toUpperCase()
-      const tfs = Array.isArray(args.timeframes) ? [...args.timeframes] : args.symbols.map(() => null)
+      const sym = Array.isArray(args.symbols) ? String(args.symbols[i] || '').trim().toUpperCase() : ''
+      const tfs = Array.isArray(args.timeframes) ? [...args.timeframes] : Array.from({ length: gridCount(args.symbols) || 0 }, () => null)
       for (const o of ops) {
         if (o?.action === 'chart.setSymbol' && String(o.args?.symbol || '').trim().toUpperCase() === sym) continue
         if (o?.action !== 'chart.setTimeframe') return null
@@ -1036,10 +1054,22 @@ export function registerBoardCapabilities() {
     // removing widgets (the board, or just the extra charts) is always shown first — approval-gated
     confirmIf: (st, args) => args?.replace === true || args?.replace === 'charts',
     async prepare(ops) {
-      const syms = [...new Set(ops.flatMap(o => (Array.isArray(o.args?.symbols) ? o.args.symbols : [])).map(s => String(s || '').trim().toUpperCase()).filter(Boolean))]
+      // a screen's results (`trusted`: from UCT itself) and pending references are not looked up
+      const syms = [...new Set(ops.filter(o => !o.trusted).flatMap(o => (Array.isArray(o.args?.symbols) ? o.args.symbols : [])).map(s => String(s || '').trim().toUpperCase()).filter(Boolean))]
       return syms.length ? { unknownSymbols: await unknownSymbols(syms) } : {}
     },
-    check(st, { symbols, timeframe, layout, new_charts: newCharts, watchlist, replace, timeframes = null, as = null }, env) {
+    check(st, args, env) {
+      const { timeframes = null, as = null } = args
+      if (isRef(args.symbols)) {
+        if (args.symbols.top == null) return `Say how many charts to show from it (up to ${MAX_GRID_CHARTS}).`
+        if (args.symbols.top > MAX_GRID_CHARTS) return `That's more than ${MAX_GRID_CHARTS} charts in one grid — ask for fewer.`
+      }
+      // after the reference resolved: fewer came back than the charts the plan NAMED or timed one by one — never a guess at which
+      if (env?.trusted && Array.isArray(args.symbols) && ((Array.isArray(as) && as.length > args.symbols.length) || (Array.isArray(timeframes) && timeframes.length > args.symbols.length))) {
+        const n = args.symbols.length, want = Math.max(as?.length || 0, timeframes?.length || 0)
+        return `Only ${n} stock${n === 1 ? '' : 's'} came back for the ${want} charts the request set up one by one, so I didn't change the charts.`
+      }
+      const { symbols, timeframe, layout, new_charts: newCharts, watchlist, replace, rows_of: rowsOf = null } = gridArgs(args)
       const s = env?.target
       if (!s) return 'The board is not available.'
       if (!Array.isArray(symbols) || !symbols.length) return 'Which tickers?'
@@ -1053,12 +1083,13 @@ export function registerBoardCapabilities() {
       const unknown = symbols.map(x => String(x || '').trim().toUpperCase()).filter(x => env?.unknownSymbols?.has?.(x))
       if (unknown.length) return `UCT has no symbol ${andList(unknown.map(u => `“${u}”`))}, so I didn't change the charts.`
       if (st.grid) return 'One chart grid at a time.'
-      const plan = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols, timeframe, timeframes, layout, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: env?.keepTickers || null })
+      const plan = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols, timeframe, timeframes, layout, rowsOf, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: env?.keepTickers || null })
       return plan.ok ? null : plan.reason
     },
-    apply(st, { symbols, timeframe, layout, new_charts: newCharts, watchlist, replace, timeframes = null }, env) {
+    apply(st, args, env) {
+      const { symbols, timeframe, layout, new_charts: newCharts, watchlist, replace, timeframes = null, rows_of: rowsOf = null } = gridArgs(args)
       const s = env.target
-      const plan = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols, timeframe, timeframes, layout, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: env?.keepTickers || null })
+      const plan = planChartGrid({ board: st.board, charts: s.charts || new Map(), symbols, timeframe, timeframes, layout, rowsOf, newCharts: newCharts === true, cols: s.grid.cols, rows: s.grid.rows, minOf: s.minOf, maxWidgets: s.maxWidgets ?? 16, detached: s.detached, rail: railOf(watchlist), replace: replace === true ? true : replace === 'charts' ? 'charts' : false, keep: env?.keepTickers || null })
       if (!plan.ok) return st
       // review t4 M2: a chart to remove is named by its TICKER and timeframe (its position only when that still leaves two
       // alike) — never two entries that read the same
@@ -1076,13 +1107,22 @@ export function registerBoardCapabilities() {
         })
       }
       const board = st.board.filter(w => !plan.remove.includes(String(w.id))).map(w => (plan.set[String(w.id)] ? { ...w, ...plan.set[String(w.id)] } : (plan.unlink.includes(String(w.id)) ? { ...w, color: 'N' } : w)))
-      return { ...st, board, grid: plan }
+      return { ...st, board, grid: gridArgs(args).pending ? { ...plan, pending: true } : plan }
     },
     describe(b, a) {
       const g = a.grid
       if (!g || g.noop) return null
-      const shape = g.tiled && g.shape && g.shape.rows > 1 && g.shape.cols > 1 && g.symbols.length === g.shape.rows * g.shape.cols ? ` in a ${g.shape.rows}×${g.shape.cols} grid`
-        : g.tiled && g.shape?.rows === 1 && g.symbols.length > 1 ? ' side by side' : g.tiled && g.shape?.cols === 1 && g.symbols.length > 1 ? ' stacked' : ''
+      // uneven rows (rows_of): said as given, top to bottom
+      const rowsWords = g.shape?.rowsOf ? ` in rows of ${andList(g.shape.rowsOf.map(String))}` : null
+      // a pending reference: the count and the shape; the tickers are the result's own, read at apply (never shown or guessed)
+      if (g.pending) {
+        const n = g.symbols.length
+        const tfw = g.timeframe ? ` ${TF_WORD[g.timeframe] || g.timeframe}` : ''
+        const sh = rowsWords || (g.tiled && g.shape && g.shape.rows > 1 && g.shape.cols > 1 ? ' in a grid' : g.shape?.rows === 1 && n > 1 ? ' side by side' : g.shape?.cols === 1 && n > 1 ? ' stacked' : '')
+        return `Set up ${n}${tfw} chart${n === 1 ? '' : 's'} for the top ${n} of those results, in their order${sh}`
+      }
+      const shape = rowsWords || (g.tiled && g.shape && g.shape.rows > 1 && g.shape.cols > 1 && g.symbols.length === g.shape.rows * g.shape.cols ? ` in a ${g.shape.rows}×${g.shape.cols} grid`
+        : g.tiled && g.shape?.rows === 1 && g.symbols.length > 1 ? ' side by side' : g.tiled && g.shape?.cols === 1 && g.symbols.length > 1 ? ' stacked' : '')
       // a line of charts that wouldn't fit became the even grid (planChartGrid): said, never left for the member to discover
       const tiledCount = g.symbols.length + (g.kept || 0)
       const line = g.reflowed ? `, because ${NUM_WORD[tiledCount] || tiledCount} ${g.reflowed === 'rows' ? 'stacked would be too short' : 'side by side would be too narrow'}` : ''

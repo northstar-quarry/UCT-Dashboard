@@ -34,6 +34,8 @@ const sameRect = (a, b) => RECT.every(k => a[k] === b[k])
  * @param timeframes (fix 3, owner live test (f)) one timeframe code or null PER SYMBOL, in the order the symbols are given;
  *                 a cell's own entry wins over `timeframe`; null (the default) = every cell takes `timeframe`, as before
  * @param layout   'grid' | 'columns' | 'rows' | null (null: a grid, and only when charts are added)
+ * @param rowsOf   (DEPENDENT-STEPS item 4) the charts per ROW, top to bottom ([2, 2, 1] = "a 2x2 plus 1"), or null; wins over
+ *                 `layout`. Must add up to the charts tiled (with newCharts: the kept charts too)
  * @param newCharts true when the member asked for NEW charts ("…in four new charts"): every chart already on
  *                 the board keeps its ticker and takes the first cells; one new chart per ticker follows
  * @returns `{ ok: false, reason }` | `{ ok: true, reuse, add, set, unlink, tiled, shape, noop }`
@@ -52,7 +54,7 @@ export const RAIL_W = 6
 // in the same change, except a Watchlist when a rail is asked for: that one is MOVED into the rail (its list kept). The
 // board's own Undo puts every removed widget back whole (capabilities/board.js commitGrid / undoGrid). Never set by the
 // planner on its own: only from the member's pick, and chartGrid.set with `replace` is always a proposal (confirmIf).
-export function planChartGrid({ board, charts, symbols, timeframe = null, timeframes = null, layout = null, newCharts = false, cols, rows, minOf, maxWidgets, detached = [], rail = null, replace = false, keep = null }) {
+export function planChartGrid({ board, charts, symbols, timeframe = null, timeframes = null, layout = null, rowsOf = null, newCharts = false, cols, rows, minOf, maxWidgets, detached = [], rail = null, replace = false, keep = null }) {
   let syms = (symbols || []).map(s => String(s || '').trim().toUpperCase()).filter(Boolean)
   const cellTf = new Map(Array.isArray(timeframes) ? (symbols || []).map((s, i) => [String(s || '').trim().toUpperCase(), timeframes[i] ?? null]) : [])
   const tfOf = (sym) => cellTf.get(sym) || timeframe || null
@@ -126,9 +128,16 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, timefr
   if (board.length + needed + (railAdd ? 1 : 0) > maxWidgets) {
     return { ok: false, reason: boardRefusalSentence(board.length + needed + (railAdd ? 1 : 0)) }
   }
-  const pattern = layout || 'grid'
+  const rowCounts = Array.isArray(rowsOf) && rowsOf.length ? rowsOf : null
+  if (rowCounts) {
+    const total = k + needed
+    if (!rowCounts.every(c => Number.isInteger(c) && c >= 1)) return { ok: false, reason: 'Give the charts per row as whole numbers, at least one per row.' }
+    const sum = rowCounts.reduce((a, c) => a + c, 0)
+    if (sum !== total) return { ok: false, reason: `Those rows hold ${sum} chart${sum === 1 ? '' : 's'}, but there ${total === 1 ? 'is 1 chart' : `are ${total} charts`} to lay out — give rows that add up to ${total}.` }
+  }
+  const pattern = rowCounts || layout || 'grid'
   // ⭐ PHASE 3 acceptance: a rail that narrowed some charts (or a replaced board) re-tiles them, so the grid stays even
-  const tiled = needed > 0 || layout != null || Object.keys(railSet).length > 0 || remove.length > 0
+  const tiled = needed > 0 || layout != null || rowCounts != null || Object.keys(railSet).length > 0 || remove.length > 0
   let set = {}
   let addRects = []
   let shape = null
@@ -141,6 +150,15 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, timefr
       return { ok: false, reason: `There's no empty space for ${n === 1 ? 'a chart' : `${n} charts`} and no chart on this board to rearrange — remove or shrink a widget first.` }
     }
     addRects = cells.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h }))
+    // rows of given sizes: the same empty region, re-tiled row by row
+    if (rowCounts && n > 1) {
+      const ph = addRects.map((c, i) => ({ id: `__cell${i}`, type: 'chart', ...c }))
+      const rects = tileWidgets([...onGrid.map(w => ({ ...w, id: String(w.id) })), ...ph], ph.map(x => x.id), rowCounts, cols, rows)
+      const { minW, minH } = minOf({ type: 'chart' })
+      if (!rects || Object.values(rects).some(x => x.w < minW || x.h < minH)) return { ok: false, reason: `There isn't room for rows of ${rowCounts.join(', ')} charts in the empty space — ask for fewer, or make room first.` }
+      addRects = ph.map(x => rects[x.id])
+      shape = { rows: rowCounts.length, cols: Math.max(...rowCounts), rowsOf: rowCounts }
+    }
   } else if (tiled) {
     // the new charts stand in at the last reused chart's place: they extend its row of the grid
     const last = reuseWs[k - 1]
@@ -171,7 +189,7 @@ export function planChartGrid({ board, charts, symbols, timeframe = null, timefr
     }
     addRects = phantoms.map(p => rects[p.id])
     const ys = [...new Set(Object.values(rects).map(r => r.y))]
-    shape = { rows: ys.length, cols: Math.max(...ys.map(y => Object.values(rects).filter(r => r.y === y).length)) }
+    shape = { rows: ys.length, cols: Math.max(...ys.map(y => Object.values(rects).filter(r => r.y === y).length)), ...(rowCounts ? { rowsOf: rowCounts } : {}) }
   }
   // a chart narrowed out of the rail and not re-tiled keeps its narrowed cell
   for (const [id, r] of Object.entries(railSet)) if (!set[id] && !sameRect(r, board.find(w => String(w.id) === id))) set[id] = r

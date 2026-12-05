@@ -48,6 +48,12 @@ function fixture() {
 const STRINGS = ['c1', 'c2', 'wl', 'AAPL', 'main', '1', 'Swing', 'Tech', 'Semis', 'grid', 'D', 'g0', '12', 'ovl:0', '#ff0000', '2026-01-02', '3M', 'W', 'in', 'companyOpen']
 const ARRAYS = [['AAPL'], ['AAPL', 'MSFT'], ['SPY', 'NVDA', 'AAPL', 'MSFT'], ['c1'], ['c1', 'c2']]
 function candidates(prop, absent = false) {
+  // a property that takes one of several shapes (`anyOf`, e.g. chartGrid.set / widget.addCharts symbols: a ticker list OR a
+  // {from, top} reference) is enumerated over every branch, so a second accepted shape never hides the first from the census
+  if (Array.isArray(prop?.anyOf)) {
+    const all = prop.anyOf.flatMap(b => candidates(b, absent))
+    return [...new Set(all.map(v => JSON.stringify(v)))].map(v => JSON.parse(v))
+  }
   const types = [].concat(prop?.type || [])
   const out = []
   if (Array.isArray(prop?.enum)) out.push(...prop.enum)
