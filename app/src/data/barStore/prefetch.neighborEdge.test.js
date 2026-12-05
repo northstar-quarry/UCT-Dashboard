@@ -94,6 +94,9 @@ describe('a list\'s neighbour rows come from the device and the edge, never the 
     w.store.primeLake = (k) => { primed.push(k) }
     w.pf.prefetchBarsToIDB(['CRM', 'CRWD'], '5', { priority: true, edge: true })
     await turns(w)
+    // (2026-12-04) once the list rests (NEIGHBOR_DEEP_MS): a row the member only passes primes nothing (prefetch.passThrough.test.js)
+    expect(primed).toEqual([])
+    await vi.advanceTimersByTimeAsync(510)   // NEIGHBOR_DEEP_MS + 10
     expect(primed.sort()).toEqual([w.k('CRM', '5'), w.k('CRWD', '5')])
     await w.server.drain()
     expect(origin(w)).toEqual([])
