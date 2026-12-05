@@ -33,7 +33,7 @@ const TEMPLATES = [
   { prefix: 'chart.tool.', attr: 'data-guide={`chart.tool.${t.id}`}', ids: () => TOOLS.filter(t => t !== 'sep').map(t => t.id) },
   { prefix: 'workspace.widgets.', attr: 'data-guide={`workspace.widgets.${t}`}', ids: () => menuGroups('workspace').flatMap(g => g.items) },
   { prefix: 'chartSettings.tab.', attr: 'data-guide={`chartSettings.tab.${id}`}', ids: () => ['price', 'canvas', 'indicators', 'header', 'markers'] },
-  { prefix: 'multiChart.preset.', attr: 'data-guide={`multiChart.preset.${l.id}`}', ids: () => LAYOUTS.map(l => l.id) },
+  { prefix: 'multiChart.preset.', attr: 'data-guide={`multiChart.preset.${id}`}', ids: () => LAYOUTS.map(l => l.id) },
   { prefix: 'widget.resize.', attr: 'data-guide={`widget.resize.${dir}`}', ids: () => ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'] },
 ]
 // a family's steps are checked for every row its slots offer ({tool.id} → each tool); {ind.*} is the live catalog's

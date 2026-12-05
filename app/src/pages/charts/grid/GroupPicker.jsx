@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { fetchGroups } from './groupsApi'
 import { getRecents } from './groupRecents'
 import { pickGroup } from './gridGroupActions'
+import wsStyles from '../ChartsWorkspace.module.css'
 import styles from './MultiChartGrid.module.css'
 
 export default function GroupPicker({ mc, onClose }) {
@@ -34,24 +35,11 @@ export default function GroupPicker({ mc, onClose }) {
     onClose?.()
   }
 
-  const curId = mc.state.group?.id
-  const Row = ({ g, k }) => (
-    <button key={k} type="button" className={styles.mcRow} disabled={busy === g.id} onClick={() => pick(g)}>
-      <span className={styles.mcRowName}>{g.name}</span>
-      <span className={styles.mcCount}>{g.chartable}</span>
-      {curId === g.id && (
-        <span className={`${styles.mcCheck} ${styles.mcCheckGold}`} aria-hidden="true">
-          <svg width="13" height="13" viewBox="0 0 12 12"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </span>
-      )}
-    </button>
-  )
-
   return (
     <div className={styles.groupPicker}>
-      <div className={styles.mcLabel}>Groups</div>
+      <div className={wsStyles.menuSection}>Groups</div>
       <input
-        className={styles.mcSearch}
+        className={wsStyles.menuInput}
         placeholder="Search groups…"
         value={q}
         onChange={e => setQ(e.target.value)}
@@ -59,13 +47,31 @@ export default function GroupPicker({ mc, onClose }) {
       />
       {!q.trim() && recents.length > 0 && (
         <>
-          <div className={styles.mcLabel}>Recent</div>
-          <div>{recents.map(g => Row({ g, k: `r-${g.id}` }))}</div>
-          <div className={styles.mcLabel}>All groups</div>
+          <div className={wsStyles.menuSection} style={{ padding: '4px 10px 0' }}>Recent</div>
+          <div className={styles.groupList}>
+            {recents.map(g => (
+              <button key={`r-${g.id}`} type="button" className={wsStyles.addMenuItem}
+                disabled={busy === g.id} onClick={() => pick(g)}>
+                <span style={{ flex: 1 }}>{g.name}</span>
+                <span className={styles.groupCount}>{g.chartable}</span>
+              </button>
+            ))}
+          </div>
         </>
       )}
       <div className={styles.groupList}>
-        {shown.map(g => Row({ g, k: g.id }))}
+        {shown.map(g => (
+          <button
+            key={g.id}
+            type="button"
+            className={wsStyles.addMenuItem}
+            disabled={busy === g.id}
+            onClick={() => pick(g)}
+          >
+            <span style={{ flex: 1 }}>{g.name}</span>
+            <span className={styles.groupCount}>{g.chartable}</span>
+          </button>
+        ))}
         {shown.length === 0 && <div className={styles.groupEmpty}>No groups</div>}
       </div>
     </div>

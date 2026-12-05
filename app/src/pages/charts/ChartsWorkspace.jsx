@@ -70,6 +70,8 @@ import { planPlacement, nudgePlan } from './placement/place'
 import GhostPreview from './placement/GhostPreview'
 import MultiChartGrid from './grid/MultiChartGrid'
 import MultiChartMenu from './grid/MultiChartMenu'
+import GridGlyph from './grid/GridGlyph'
+import { parseLayoutId } from './grid/gridLayouts'
 import useMultiChartState from './grid/useMultiChartState'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
@@ -3830,7 +3832,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const mc = useMultiChartState(deviceClassOf(isMobile))
   // ⭐ UCT Agent: the grid's own writers, for the Agent host below (useGridAgentControl — stable, read live)
   const gridAgentControl = useGridAgentControl(mc)
-  const [, setMcMenuOpen] = useState(false)  // nested under Layouts ▾
+  // the grid-size popover (owner 12-04: Multi chart is a permanent dock tab; in the grid, "▦ 3×3 ⌄" opens the size matrix + Groups mode)
+  const [mcMenuOpen, setMcMenuOpen] = useState(false)
+  const gridSizeBtnRef = useRef(null)
   // Consolidated top-level toolbar dropdowns: "Widgets" and "Layouts". Each shows a small
   // action list; `*Sub` picks a nested panel (e.g. the widget-type list or the save form).
   const [widgetsMenuOpen, setWidgetsMenuOpen] = useState(false)
@@ -3839,7 +3843,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // No search box: eleven widgets read at a glance (owner 11-15).
   const [wHover, setWHover] = useState(null)
   const [layoutsMenuOpen, setLayoutsMenuOpen] = useState(false)
-  const [layoutsSub, setLayoutsSub] = useState(null)   // null | 'open' | 'save' | 'mc'
+  const [layoutsSub, setLayoutsSub] = useState(null)   // null | 'open' | 'save'
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
   const closeToolbarMenus = useCallback(() => {
     setWidgetsMenuOpen(false); setWidgetsSub(null)
@@ -4621,6 +4625,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     rememberLayoutOpen(entry)
     handleDockOpen(entry)
   }, [rememberLayoutOpen, handleDockOpen])
+  // The Layout Dock's permanent "Multi chart" tab (owner 12-04): opens the grid at its last size. Leaving it is any
+  // layout tab (handleDockOpen exits grid mode) or the Workspace button.
+  const openGridTab = useCallback(() => { closeToolbarMenus(); mc.enterGrid() }, [closeToolbarMenus, mc])
+  const dockGridTab = useMemo(() => ({ active: gridMode, onOpen: openGridTab }), [gridMode, openGridTab])
+  const closeGridSizeMenu = useCallback(() => setMcMenuOpen(false), [])
+  const gridSizeLabel = useMemo(() => { const l = parseLayoutId(mc.state.layout); return `${l.rows}×${l.cols}` }, [mc.state.layout])
   const undoLayoutOpen = useCallback(() => {
     if (!layoutUndo) return
     const d = layoutUndoDecision(layoutUndo.plan, agentLayoutsRef.current)
@@ -5448,6 +5458,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             onRestored={handleDockRestored}
             agentRef={agentDockRef}
             controlRef={dockCtlRef}
+            gridTab={dockGridTab}
           />
           {/* LAYOUTS — the open layout's NAME is the button (owner 11-15, UCT Signature): it says
               where you are and opens new / open / save / Multi Chart / pop out. Shown in BOTH modes;
@@ -5521,9 +5532,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                     <button type="button" className={styles.toolbarBtn} data-guide="workspace.saveTemplate" style={{ alignSelf: 'flex-start' }} onClick={handleSaveAsTemplate}>Save template</button>
                     {saveErr && <div className={styles.menuErr}>{saveErr}</div>}
                   </div>
-                </>) : layoutsSub === 'mc' ? (
-                  <MultiChartMenu mc={mc} onClose={() => { setLayoutsMenuOpen(false); setLayoutsSub(null) }} />
-                ) : (<>
+                </>) : (<>
                   {!gridMode && <button type="button" className={styles.addMenuItem} data-guide="workspace.newLayout" onClick={() => { handleNewLayout(); closeToolbarMenus() }}><TbItem icon="plus" label="New layout" /></button>}
                   <button type="button" className={styles.addMenuItem} data-guide="workspace.openLayout" onClick={() => setLayoutsSub('open')}><TbItem icon="board" label="Open layout" sub /></button>
                   {/* The layout library (owner 11-16: its button left with the bottom rail). Opens the
@@ -5531,14 +5540,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                   <button type="button" className={styles.addMenuItem} data-guide="workspace.layoutLibrary" onClick={() => { closeToolbarMenus(); dockCtlRef.current?.openLibrary() }}><TbItem icon="library" label="Layout library…" /></button>
                   {!gridMode && <button type="button" className={styles.addMenuItem} data-guide="workspace.saveLayout" onClick={() => setLayoutsSub('save')}><TbItem icon="save" label={savedFlash ? 'Saved' : 'Save layout'} on={savedFlash} sub={!savedFlash} /></button>}
                   {!gridMode && <VersionHistoryMenuItem className={styles.addMenuItem} glyphClass={styles.tbGlyph} labelClass={styles.tbLbl} onOpen={openVersionHistory} />}
-                  <button
-                    type="button"
-                    className={styles.addMenuItem}
-                    aria-pressed={gridMode}
-                    aria-label="Multi Chart"
-                    data-guide="workspace.multiChart"
-                    onClick={() => setLayoutsSub('mc')}
-                  ><TbItem icon="rows" label="Multi Chart" on={gridMode} sub /></button>
                   {!gridMode && (
                     <button type="button" className={styles.addMenuItem} data-guide="workspace.popOutLayout" disabled={!visibleWidgets.length} onClick={() => { handlePopOutLayout(); closeToolbarMenus() }}><TbItem icon="popOut" label="Pop out layout" /></button>
                   )}
@@ -5664,6 +5665,22 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               A direct child of the header and never inside a `toolbarBtnGroup`: it opens no menu. */}
           {!gridMode && <CreateIndicatorTopBarButton className={styles.tbSoft} onOpen={openCreateIndicatorFromTopBar} />}
 
+          {gridMode && (
+            <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
+              <button
+                ref={gridSizeBtnRef}
+                type="button"
+                className={styles.tbSoft}
+                data-guide="workspace.gridSize"
+                aria-haspopup="dialog"
+                aria-expanded={mcMenuOpen}
+                aria-label={`Grid size: ${gridSizeLabel}`}
+                title="Grid size and Groups mode"
+                onClick={() => { const n = !mcMenuOpen; closeToolbarMenus(); setMcMenuOpen(n) }}
+              ><GridGlyph size={14} />{gridSizeLabel}<UIcon name="chevronDown" size={13} gold={false} /></button>
+              {mcMenuOpen && <MultiChartMenu mc={mc} onClose={closeGridSizeMenu} anchorRef={gridSizeBtnRef} alignRight />}
+            </div>
+          )}
           {gridMode && (
             <button type="button" className={styles.tbSoft} data-guide="workspace.exitGrid" onClick={mc.exitGrid}>
               Workspace

@@ -10,7 +10,7 @@
 // GridChartCell.settingsScope.test.jsx, against the real StockChart.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, renderHook, act, fireEvent, screen, cleanup } from '@testing-library/react'
+import { render, renderHook, act, screen, cleanup } from '@testing-library/react'
 
 const H = vi.hoisted(() => ({
   setPref: null,
@@ -45,10 +45,9 @@ vi.mock('../../../hooks/useChartLayouts', () => ({
   default: () => ({ global: [], mine: [], saveLayout: async (body) => { H.saved.push(body) }, deleteLayout: async () => {} }),
 }))
 
-const { sanitizeState, sanitizeCellSettings, CELL_SETTINGS_MAX_BYTES } = await import('./gridLayouts')
+const { sanitizeState, sanitizeCellSettings, CELL_SETTINGS_MAX_BYTES, gridTemplateLayout } = await import('./gridLayouts')
 const { default: useMultiChartState } = await import('./useMultiChartState')
 const { default: MultiChartGrid } = await import('./MultiChartGrid')
-const { default: MultiChartMenu } = await import('./MultiChartMenu')
 
 const OWN = { background: '#0d0f12', indicatorInstances: [{ instanceId: 'u:rsi', defId: 'rsi', inputs: { period: 14 }, hidden: false }] }
 
@@ -142,11 +141,9 @@ describe('a named multichart layout carries the cells\' settings', () => {
     const [a, b] = src.result.current.state.cells
     act(() => src.result.current.updateCellAt(0, { ...a, sym: 'SPY', settings: OWN }))
     act(() => src.result.current.updateCellAt(1, { ...b, sym: 'QQQ' }))
-    render(<MultiChartMenu mc={src.result.current} onClose={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Grid name'), { target: { value: 'My grid' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save grid' })) })
-    expect(H.saved, 'nothing was saved — vacuous').toHaveLength(1)
-    const tpl = JSON.parse(JSON.stringify(H.saved[0]))   // what the server stores
+    // The menu's "Save grid as…" left the grid-size popover (owner 12-04); the save shape is still
+    // gridTemplateLayout (what the UCT Agent saves), so the round trip is proven on it directly.
+    const tpl = JSON.parse(JSON.stringify({ name: 'My grid', layout: gridTemplateLayout(src.result.current.state) }))   // what the server stores
     expect(tpl.layout.kind).toBe('multichart')
     expect(tpl.layout.cells[0].settings).toEqual(OWN)
     expect('settings' in tpl.layout.cells[1]).toBe(false)
