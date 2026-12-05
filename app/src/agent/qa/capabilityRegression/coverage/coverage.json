@@ -16031,13 +16031,13 @@
    "phrasings": 3,
    "evidence": {
     "nl": [
-     "widget.move.left: \"move the AMD chart to the far left and make it 8 columns wide\"",
-     "widget.move.left: \"put the right chart on the left side, 8 cells wide\"",
+     "widget.move.left: \"move the AMD chart to the far left and make it 8 columns\"",
+     "widget.move.left: \"put the right chart on the left side, 8 cells across\"",
      "widget.move.left: \"drag the AMD chart over to the left, narrower: 8 columns\""
     ],
     "routing": [
-     "widget.move.left: \"move the AMD chart to the far left and make it 8 columns wide\"",
-     "widget.move.left: \"put the right chart on the left side, 8 cells wide\"",
+     "widget.move.left: \"move the AMD chart to the far left and make it 8 columns\"",
+     "widget.move.left: \"put the right chart on the left side, 8 cells across\"",
      "widget.move.left: \"drag the AMD chart over to the left, narrower: 8 columns\""
     ],
     "args": [

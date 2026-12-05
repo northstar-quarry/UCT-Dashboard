@@ -7730,12 +7730,12 @@
   "widget.move.left": {
    "digest": "5a6d7cf3ffa558a3",
    "phrasings": {
-    "move the AMD chart to the far left and make it 8 columns wide": {
+    "move the AMD chart to the far left and make it 8 columns": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
     },
-    "put the right chart on the left side, 8 cells wide": {
+    "put the right chart on the left side, 8 cells across": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}

@@ -18403,8 +18403,8 @@
         }
       },
       "phrasings": [
-        "move the AMD chart to the far left and make it 8 columns wide",
-        "put the right chart on the left side, 8 cells wide",
+        "move the AMD chart to the far left and make it 8 columns",
+        "put the right chart on the left side, 8 cells across",
         "drag the AMD chart over to the left, narrower: 8 columns"
       ]
     },
