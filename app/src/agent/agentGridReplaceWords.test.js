@@ -235,6 +235,9 @@ describe('B. a count naming a subset of the board asks which — never the whole
     expect(r.outcome).toBe('applied')
     expect(r.charts).toBe('SPY QQQ')
   })
+  it.each(SUBSET_WORDS)('the instant reader leaves "%s" (three charts) alone: no ops, no question', (text) => {
+    expect(multiChartPlan(text, { host: BOARDS.three().host }) ?? null).toBeNull()
+  })
   it('the subset is never the replace-or-add question (both of whose choices act on the whole board)', () => {
     const b = BOARDS.three()
     const planned = [{ action: 'chartGrid.set', target: 'board', args: { symbols: SYMS, timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null } }]

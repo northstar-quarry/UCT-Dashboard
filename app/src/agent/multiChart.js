@@ -24,7 +24,7 @@
 //              | { kind: 'say', text }
 
 import { matchPosition } from './fastPath'
-import { ordinalChart, selectedChart, tfOfWord } from './deixis'
+import { ordinalChart, selectedChart } from './deixis'
 import { plainSymbolWord, SHORT_FIXES } from './nl/lexicon'
 import { isReservedWord } from './nl/tickers'
 import { getTargetKind } from './capabilities'
@@ -219,15 +219,15 @@ const REPLACE_INTENT = /\b(?:replace|instead of (?:my|the|these|those)|swap out|
 const explicitGridIntent = (text) => asksNew(text) || REPLACE_INTENT.test(String(text || ''))
 // 12-04: "swap my charts for …" / "change my charts to …" are replace words ONLY when what follows is the TICKER list the plan
 // names (AUDIT-2 NO-GO 8b3832af4c: "switch my charts to the weekly, then open SPY and QQQ" / "change my charts to weekly and
-// show SPY and QQQ" became a Replace card removing every chart). A timeframe (tfOfWord), a scale or a style word is never one of
-// the named tickers, so it is never a replace: the board's charts are only re-set, as before.
+// show SPY and QQQ" became a Replace card removing every chart). What follows must BE one of the tickers named — no word list:
+// a timeframe, a scale or a style word is never one of the named tickers, so it is never a replace (boardIntent stays null).
 const CHANGE_CHARTS_TO = /\b(?:swap|change|switch|turn)\s+(?:out\s+)?(?:all\s+(?:of\s+)?)?(?:my|the|these|those|both|all)\s+(?:(?:two|three|four|five|six|[2-9])\s+)?charts?\s+(?:for|with|to|into|over to)\s+(?:the\s+)?\$?([A-Za-z][A-Za-z0-9.]*)/i
 /** Do the words ask to REPLACE the board's charts with `syms` (the tickers the plan or reader holds)? */
 export function replaceWords(text, syms) {
   const t = String(text || '')
   if (REPLACE_INTENT.test(t)) return true
   const m = CHANGE_CHARTS_TO.exec(t)
-  if (!m || tfOfWord(m[1]) != null) return false
+  if (!m) return false
   return (syms || []).some(s => String(s || '').toUpperCase() === m[1].toUpperCase())
 }
 // 12-04 (AUDIT-2): a COUNT that names a SUBSET of the board's charts ("change the two charts to SPY and QQQ" on three) says
