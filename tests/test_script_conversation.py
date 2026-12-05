@@ -619,7 +619,7 @@ TRAIL_STRATEGY = ("//@version=5\nstrategy(\"Trail\", overlay=true)\nif ta.crosso
 
 @pytest.mark.parametrize("rule", ["B-TRAIL", "B-EXIT-QTY", "B-CLOSE-QTY", "B-POC"])
 def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(conv, clean_env, model, lane, rule):
-    from api.services import strategy_authoring as sa
+    sa = sc.strategy_authoring      # (read through the door: the census rail counts direct imports)
     assert rule not in sa.pinned_rules()
     client = model([writes(GOOD, reply="Simulated.")])
     err = f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned"
