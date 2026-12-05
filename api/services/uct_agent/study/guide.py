@@ -131,6 +131,9 @@ THRUST_RULE = (
     "Measure what followed with forward on price.daily (SPY for the market). One thrust or one calendar rule per "
     "plan.")
 
+#: AUDIT-2 on #3864 (12-04): the split clause of JOIN_RULE
+SPLIT_KNOWN = ("A split must be known on each event's own session: split by a regime or reading at the event "
+               "(values_at), never by an outcome measured after it (forward / event_study columns are refused).")
 #: multi-dataset research (JAN1 12-14): how to join, and the alignment UCT enforces (and states to the member)
 JOIN_RULE = (
     "STUDY JOINS (a condition from one dataset, an outcome or filter from another): a find may take inputs from two "
@@ -140,7 +143,7 @@ JOIN_RULE = (
     "dated by the day the filing became public (known_on / filed), never the period end, and starting the session "
     "after it (financial-statement fields have no filing date and are refused there); to compare outcomes between "
     "two regimes, values_at the regime series at the same events, join on date, and stats {of, split: <condition>}. "
-    "UCT states these alignment rules in the answer.")
+    + SPLIT_KNOWN + " UCT states these alignment rules in the answer.")
 
 #: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound
 DATES_RULE = (

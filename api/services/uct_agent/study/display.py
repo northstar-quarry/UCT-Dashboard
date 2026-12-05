@@ -386,8 +386,15 @@ def asked_words(dates, anchors=None) -> Optional[str]:
     return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
-def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE) -> list:
-    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30)."""
+#: AUDIT-2 on #3864 (12-04): events kept or dropped by what happened AFTER them (a filter / exclude over an outcome)
+SELECTED_ON_OUTCOME = ("These events were selected by what happened after them, so the figures describe that "
+                       "selected group only, not every event that met the condition.")
+
+
+def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE,
+            selected_on_outcome: bool = False) -> list:
+    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30).
+    `selected_on_outcome`: a filter / exclude that ran kept or dropped events by an outcome column (stated once)."""
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
     if ns and min(ns) < small_below:
@@ -402,6 +409,8 @@ def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, smal
     if left and not any(k in (cov or {}) for k in ("too_recent", "before_history", "missing")):
         out.append(f"{left} event(s) have no complete window for at least one measure (too recent, or a session "
                    "missing from the stored history) and are left out of its figures.")
+    if selected_on_outcome:
+        out.append(SELECTED_ON_OUTCOME)
     out.append("Descriptive, not predictive: what followed these events in UCT's stored history.")
     return out
 

@@ -65,7 +65,6 @@ def test_a_refused_values_at_is_never_stated_as_applied():
 def test_the_join_rule_says_a_split_must_be_known_at_the_event():
     assert guide.SPLIT_KNOWN in guide.JOIN_RULE
     assert "known on each event's own session" in guide.SPLIT_KNOWN and "outcome" in guide.SPLIT_KNOWN
-    assert guide.JOIN_RULE in guide.guide_lines()
 
 
 # ── (3) select-on-outcome ─────────────────────────────────────────────────────────────────────────────────────

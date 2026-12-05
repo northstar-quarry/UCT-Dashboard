@@ -164,8 +164,10 @@ STUDY_MAX_FACTS = 16
 STUDY_MAX_FACT_CHARS = 600
 
 
-def alignment_lines(plan: dict) -> list:
-    """The alignment rules a plan's joins follow, in UCT's fixed words; [] when it reads fewer than two datasets."""
+def alignment_lines(plan: dict, nodes: Optional[list] = None) -> list:
+    """The alignment rules a plan's joins follow, in UCT's fixed words; [] when it reads fewer than two datasets.
+    `nodes` (the run's step records): a rule bound to a step (filing dates, values_at, a split) is stated only when
+    that step RAN (AUDIT-2 on #3864: a refused split grouped nothing, so its rule is never claimed)."""
     from api.services.uct_agent.study import catalog
     from api.services.uct_agent.study import plan as P
     steps = (plan or {}).get("nodes") or []
@@ -173,7 +175,9 @@ def alignment_lines(plan: dict) -> list:
     if len(ds) < 2:
         return []
     specs = [s for s in (catalog.resolve(d) for d in ds) if s is not None]
-    ops = {n.get("op") for n in steps}
+    ran = None if nodes is None else {n.get("id") for n in nodes if n.get("status") == "ok"}
+    steps_ran = [n for n in steps if ran is None or n.get("id") in ran]
+    ops = {n.get("op") for n in steps_ran}
     out = []
     if any(s.alignment == "session" and s.grain in ("series", "panel") for s in specs):
         out.append(ALIGN_SESSION)
@@ -184,7 +188,7 @@ def alignment_lines(plan: dict) -> list:
         out.append(ALIGN_FILING)
     if "values_at" in ops:
         out.append(ALIGN_VALUES_AT)
-    if any(n.get("op") == "stats" and "split" in (n.get("args") or {}) for n in steps):
+    if any(n.get("op") == "stats" and "split" in (n.get("args") or {}) for n in steps_ran):
         out.append(ALIGN_SPLIT)
     return out
 
@@ -331,7 +335,7 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     order = [ref[1:] for ref in plan["show"]["tables"]] + [n["id"] for n in nodes]
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
-    align = alignment_lines(plan)
+    align = alignment_lines(plan, nodes)
     th = _thrust(nodes, tables)
     if th is not None:
         align = align + thrust_lines(th, (window or {}).get("asked"))
@@ -363,7 +367,9 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     # a sample under 30 is called SMALL for a calendar study (about 20 years of Decembers) and a breadth thrust (rare
     # events); under THRUST_TOO_FEW completed thrusts it is not summarized at all
     small_below = D.MODEST_SAMPLE if (th is not None or cal is not None) else D.SMALL_SAMPLE
-    caveats = D.caveats(summ, win, cov, small_below=small_below)
+    # AUDIT-2 on #3864: a filter / exclude that RAN selected the events by an outcome column (stated once, here)
+    sel = any(n.get("status") == "ok" and (n.get("counts") or {}).get("on_outcome") for n in nodes)
+    caveats = D.caveats(summ, win, cov, small_below=small_below, selected_on_outcome=sel)
     ns = [x["stats"]["n"] for x in summ]
     if th is not None and ns and min(ns) < THRUST_TOO_FEW:
         return {"window": win, "proxies": proxies, "alignment": align, "summary": None,
