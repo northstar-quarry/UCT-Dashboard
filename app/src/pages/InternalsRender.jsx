@@ -89,6 +89,9 @@ export function parsePriceOverride(sp) {
   return out
 }
 
+// The Signature treemap: sentence-case labels, card-coloured gutters (#1a1b1f).
+const SIG_TREEMAP = { weightBy: 'curated', valFontSize: 22, sentenceLabels: true, gutter: '#1a1b1f' }
+
 const SIG_TITLE = {
   'MARKET INTERNALS — BREADTH HEATMAP': 'Market internals · breadth heatmap',
   'MARKET INTERNALS — UCT EXPOSURE': 'Market internals · UCT Exposure',
@@ -206,7 +209,7 @@ export default function InternalsRender() {
   const treemapBlock = (
     <div style={{ width: signature ? w - 72 : w - 36, height: 460 }}>
       {row ? (
-        <TreemapView currentRow={row} pctileByKey={{}} visibleKeys={VISIBLE_KEYS} options={signature ? { weightBy: 'curated', valFontSize: 22, sentenceLabels: true } : { weightBy: 'curated', valFontSize: 22 }} />
+        <TreemapView currentRow={row} pctileByKey={{}} visibleKeys={VISIBLE_KEYS} options={signature ? SIG_TREEMAP : { weightBy: 'curated', valFontSize: 22 }} />
       ) : (
         <div style={{ color: '#888', padding: 12 }}>No breadth-monitor data.</div>
       )}
