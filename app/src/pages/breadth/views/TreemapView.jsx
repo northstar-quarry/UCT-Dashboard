@@ -146,7 +146,7 @@ export default function TreemapView({ currentRow, prevRow, pctileByKey, visibleK
         formatter: params => {
           if (!params.data.labelText) return ''
           const k = (params.data.tier && rich[`lbl_${params.data.tier}`]) ? params.data.tier : 'none'
-          return `{lbl_${k}|${params.data.labelText.toUpperCase()}}\n{val_${k}|${params.data.valText ?? '—'}}`
+          return `{lbl_${k}|${options.sentenceLabels ? params.data.labelText : params.data.labelText.toUpperCase()}}\n{val_${k}|${params.data.valText ?? '—'}}`
         },
         rich,
         position: 'inside', align: 'center', verticalAlign: 'middle', overflow: 'truncate',

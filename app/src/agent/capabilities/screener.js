@@ -58,6 +58,7 @@ import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
 import { COMPARE_KEEPS, compareSymbols, compareWords, readIncomplete, tooWide } from './screenCompare'
+import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard } from './screenAsOf'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -1035,6 +1036,9 @@ async function produceSymbols(spec, { name = null, savedId = null, notes: extra 
 
 // ── SC-7: COMPARE TWO SAVED SCREENS (screener.runSaved `compare`; the set logic is screenCompare.js) ──
 const savedSpecOf = (s) => ({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null })
+// SC-7 × SC-8: a compare runs both screens TODAY; a past-day compare is not built, so the two are refused together —
+// never a today's compare said as of a past day, never a past day with the compare dropped
+export const COMPARE_AND_DATE = "I can compare two screens on today's results, or run one screen as of a past day, but not both at once yet"
 /** Before anything runs: the second screen exists, and NEITHER screen names a hidden rating (F-16, by its own name). */
 function comparePrecheck(lib, first, compare) {
   const { s: second, why } = resolveSavedOrSay(lib, compare?.screen)
@@ -1404,41 +1408,59 @@ export function registerScreenerCapabilities() {
       + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
       + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
       + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.'
-      + ' TWO saved screens compared ("in both", "in X but not Y"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.',
+      + ' TWO saved screens compared ("in both", "in X but not Y"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.'
+      + ' date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null.',
     args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] },
       // SC-7: compare with a second saved screen (screenCompare.js); null = run this one screen, exactly as before
       compare: { type: ['object', 'null'], properties: { screen: { type: 'string' }, keep: { type: 'string', enum: COMPARE_KEEPS } }, required: ['screen', 'keep'], additionalProperties: false },
-    }, required: ['screen', 'show', 'as', 'compare'], additionalProperties: false },
-    // a plan written before `compare` existed (fast paths, stored plans) runs the one screen, exactly as before
-    absentAsNull: ['compare'],
+      // SC-8: that screen AS OF a past session (screenAsOf.js); null = today's screen, exactly as before
+      date: { type: ['string', 'null'] },
+    }, required: ['screen', 'show', 'as', 'compare', 'date'], additionalProperties: false },
+    // a plan written before `compare` / `date` existed (fast paths, stored plans) runs the one screen today, exactly as before
+    absentAsNull: ['compare', 'date'],
     produces: SYMBOLS,
     // P4 SCAN-E2E: a screen that is not there is refused before any card (it used to be found missing only at Apply)
-    validateProduce({ screen, compare }) {
+    validateProduce({ screen, compare, date }) {
+      if (compare && date != null) return COMPARE_AND_DATE
+      if (date != null) { const d = resolveAsOfDate(date); if (d.error) return d.error.replace(/\.$/, '') }
       if (!cache.saved) return null
       const { s, why } = resolveSavedOrSay(cache.saved, screen)
       if (!s) return why || "I couldn't find that saved screen"
       return compare ? comparePrecheck(cache.saved, s, compare) : null
     },
-    describeProduce({ screen, compare }) {
+    describeProduce({ screen, compare, date }) {
       if (compare && cache.saved) {
         const a = resolveSavedOrSay(cache.saved, screen).s
         const b = resolveSavedOrSay(cache.saved, compare.screen).s
         if (a && b) return `${compareWords(compare.keep, a.name, b.name).card} — both run fresh when you apply`
       }
-      const s = cache.saved && resolveSavedOrSay(cache.saved, screen).s
+      const d = date != null ? resolveAsOfDate(date) : null
+      const named = cache.saved && resolveSavedOrSay(cache.saved, screen).s
+      if (d?.day && named) return asOfCard(named.name, d.day)
+      const s = named
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
-    async produce({ screen, compare }) {
+    async produce({ screen, compare, date }) {
       await loadMeta()
       const lib = await loadSaved()
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) throw new Error(why || "that saved screen isn't there any more")
+      if (compare && date != null) throw new Error(COMPARE_AND_DATE)
       if (compare) {
         const c = await compareSaved(lib, s, compare)
         if (c.error) throw new Error(c.error)
         const w = compareWords(compare.keep, c.first.name, c.second.name)
         return { symbols: c.symbols, count: c.symbols.length, cap: FILL_MAX, summary: c.symbols.length ? w.found(c.symbols.length) : w.none }
+      }
+      if (date != null) {
+        const d = resolveAsOfDate(date)
+        if (d.error) throw new Error(d.error.replace(/\.$/, ''))
+        const hidden = hiddenRefusal(asOfSpec(s))                     // SC-1 §2d: refused, never stripped
+        if (hidden) throw new Error(hidden)
+        const r = await readAsOf(asOfSpec(s), d.day)
+        if (r.error) throw new Error(refusedLine(s.name, d.day, r.error).replace(/\.$/, ''))
+        return asOfSymbols(s.name, r.res, FILL_MAX)
       }
       return produceSymbols({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
     },
@@ -1458,13 +1480,24 @@ export function registerScreenerCapabilities() {
       const one = f.kind === 'fuzzy' ? all.filter(s => s.name === f.name) : []
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
-    async answer(_snap, { screen, show, compare }) {
+    async answer(_snap, { screen, show, compare, date }) {
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) return why ? `${why}.` : "I couldn't find that saved screen."
+      if (compare && date != null) return `${COMPARE_AND_DATE}.`
       if (compare) return answerCompare(lib, s, compare, show)
+      // SC-8: as of a past session — one read of the past-day route; never the conversation's last screen (a later
+      // "these" must not re-run TODAY's screen in its place)
+      if (date != null) {
+        const d = resolveAsOfDate(date)
+        if (d.error) return d.error
+        const hidden = hiddenRefusal(asOfSpec(s))
+        if (hidden) return `I didn't run “${s.name}”: ${hidden}.`
+        const r = await readAsOf(asOfSpec(s), d.day)
+        return r.error ? refusedLine(s.name, d.day, r.error) : asOfAnswer(s.name, r.res, Math.min(SHOW_MAX, show || SHOW_DEFAULT))
+      }
       const sspec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
       // the member's OWN screen is run by id (the server resolves it among THEIR screens only); a starter by its spec
       if (usesGateway(sspec)) return runViaGateway(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null })
