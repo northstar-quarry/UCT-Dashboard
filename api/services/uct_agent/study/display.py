@@ -240,6 +240,65 @@ def summary_rows(summ: list) -> list:
     return rows
 
 
+# ── EVENTS vs ALL SESSIONS (research slice, 2026-12-05) ──────────────────────────────────────────────────────
+#: the comparison of the medians is stated only when BOTH samples have at least this many cases (MODEST_SAMPLE)
+BASELINE_MIN_N = MODEST_SAMPLE
+
+
+def baseline_summary(table, summ: list) -> list:
+    """Aligned with `summ`: the all-sessions baseline an outcome step kept for that column (meta baseline_values and
+    baseline_span, both keyed by the column), as a summary entry labelled with its date span; None where none was."""
+    from api.services.uct_agent.study.ops.outcomes import summarize
+    vals, spans = table.meta.get("baseline_values") or {}, table.meta.get("baseline_span") or {}
+    out = []
+    for x in summ:
+        k = x["col"].get("key")
+        v, sp = vals.get(k), spans.get(k)
+        if not v or not isinstance(sp, dict):
+            out.append(None)
+            continue
+        s = summarize([(None, y) for y in v if _finite(y)], [0.25, 0.75], {"op": "gt", "v": 0})
+        out.append({**x, "label": f"All sessions, {fmt_date(sp['from'])} to {fmt_date(sp['to'])}: {x['label']}",
+                     "stats": s, "span": sp, "total": len(v)})
+    return out
+
+
+def summary_with_baseline(summ: list, base: list) -> list:
+    """The summary rows: each event row, then its baseline row (when kept), never past MAX_SUMMARY_ROWS (a pair is
+    never split)."""
+    out = []
+    for x, b in zip(summ, base):
+        pair = [x] + ([b] if b is not None else [])
+        if len(out) + len(pair) > MAX_SUMMARY_ROWS:
+            break
+        out += pair
+    return summary_rows(out)
+
+
+def baseline_lines(summ: list, rows: list, base: list) -> list:
+    """At most one line: the FIRST measure's median after the events against its all-sessions median, both n's, in
+    comparative words only; only when both samples have at least BASELINE_MIN_N cases. Bound like interpret's lines
+    (the span's dates and the horizon are names, never a source of a number)."""
+    for x, r, b in zip(summ, rows, base):
+        if b is None or not x.get("horizon") or x["col"].get("measure") not in ("return", "change"):
+            continue
+        s, bs = x["stats"], b["stats"]
+        if s["n"] < BASELINE_MIN_N or bs["n"] < BASELINE_MIN_N:
+            return []
+        f = lambda v: fmt(v, x["kind"], signed=True)                          # noqa: E731
+        e_med, b_med = f(s["median"]), f(bs["median"])
+        word = ("the same as" if e_med == b_med else "higher than" if s["median"] > bs["median"] else "lower than")
+        ne, nb = f"{s['n']:,d}", f"{bs['n']:,d}"
+        lo, hi = fmt_date(b["span"]["from"]), fmt_date(b["span"]["to"])
+        what = x["col"]["measure"]
+        text = (f"Over the next {x['horizon']}, the median {what} after these events was {e_med} (n = {ne}), {word} the "
+                f"median of {b_med} over all sessions from {lo} to {hi} (n = {nb}).")
+        figs = [{"what": "median", "value": e_med}, {"what": "baseline_median", "value": b_med},
+                {"what": "n", "value": ne}, {"what": "baseline_n", "value": nb}]
+        return [{"text": text, "figures": figs, "names": [x["horizon"], lo, hi]}]
+    return []
+
+
 def _tendency(share: float) -> str:
     if share >= 65:
         return "usually rose"
