@@ -4,6 +4,14 @@ Historical breadth pattern matching ("analogues").
 Finds past dates where market breadth looked most similar to today,
 then reports what SPY did in the following 5/10/20/60 trading days.
 
+⛔ KNOWABILITY (2026-12-05, owner direction; knowability audit L2). A session's
+breadth is published only AFTER that session's close, so nobody could act on a
+match at the match's own close. Every forward return here (the matches, the
+base rate beside them, and the event studies that share them) is measured from
+the NEXT session's close: entry i + 1, target i + 1 + N. The card states it in
+words (FORWARD_RULE). Before this, returns ran from the match's own close, one
+session of look-ahead.
+
 Uses the same breadth_monitor.db as the main breadth service.
 """
 
@@ -132,16 +140,27 @@ def _normalized_distance(vec_a: list, vec_b: list, means: dict, stds: dict) -> f
     return math.sqrt(total / weight_sum)
 
 
+#: THE ENTRY RULE (2026-12-05): breadth is known after the close, so returns start at the NEXT session's close.
+FORWARD_ENTRY = "next_close"
+FORWARD_ENTRY_OFFSET = 1
+#: the member-facing sentence (value-free) both cards show beside their returns
+FORWARD_RULE = ("Breadth for a session is published after that session's close, so what SPY did after each match is "
+                "measured from the next session's close, not the match's own.")
+
+
 def _compute_forward_returns(rows_asc: list[dict], idx: int) -> dict:
-    """Compute SPY forward returns from a given index in the ascending-ordered list.
-    Returns dict with keys like 'fwd_5d', 'fwd_10d', etc."""
-    base_close = rows_asc[idx].get("sp500_close")
+    """Compute SPY forward returns after the row at `idx` in the ascending-ordered list, entering at the NEXT row's
+    close (FORWARD_ENTRY). Returns dict with keys like 'fwd_5d', 'fwd_10d', etc."""
+    entry = idx + FORWARD_ENTRY_OFFSET
+    if entry >= len(rows_asc):
+        return {}
+    base_close = rows_asc[entry].get("sp500_close")
     if base_close is None or base_close == 0:
         return {}
 
     result = {}
     for label, offset in [("fwd_5d", 5), ("fwd_10d", 10), ("fwd_20d", 20), ("fwd_60d", 60)]:
-        target_idx = idx + offset
+        target_idx = entry + offset
         if target_idx < len(rows_asc):
             future_close = rows_asc[target_idx].get("sp500_close")
             if future_close is not None:
@@ -252,6 +271,8 @@ def find_analogues(
         "reference_date": current_snapshot.get("date"),
         "reference_metrics": _build_metrics_summary(current_snapshot),
         "analogues": selected,
+        "forward_entry": FORWARD_ENTRY,
+        "forward_rule": FORWARD_RULE,
     }
 
     # Cache result under its own top_n
@@ -313,6 +334,8 @@ def invalidate_cache():
 #     are "today" with a lag), and picks are at least MIN_GAP sessions apart.
 #   * FORWARD RETURNS: SPY daily closes from the local bars store (S&P 500 close
 #     off the rows only as a fallback), so 2008+ matches have 60-day answers.
+#     They start at the NEXT session's close (FORWARD_ENTRY, 2026-12-05: breadth
+#     is published after the close), the base rate likewise.
 #   * SUMMARY: the 20 closest matches per horizon, beside the base rate over every
 #     session since the start — a match set is only interesting against that.
 
@@ -487,14 +510,18 @@ def deep_distance(ref: dict, cand: dict, used: list, stds: dict) -> Optional[flo
 
 
 def forward_returns_for(date_str: str, price_dates: list, closes: dict) -> dict:
-    """{fwd_Nd: pct} on the price series' own session calendar. Absent = not yet."""
+    """{fwd_Nd: pct} on the price series' own session calendar, entering at the NEXT session's close (FORWARD_ENTRY:
+    breadth for `date_str` is published after its close). Absent = not yet."""
     i = bisect.bisect_left(price_dates, date_str)
     if i >= len(price_dates) or price_dates[i] != date_str:
         return {}
-    base = closes[price_dates[i]]
+    e = i + FORWARD_ENTRY_OFFSET
+    if e >= len(price_dates):
+        return {}
+    base = closes[price_dates[e]]
     out = {}
     for label, off in HORIZONS:
-        j = i + off
+        j = e + off
         if j < len(price_dates):
             out[label] = round((closes[price_dates[j]] / base - 1.0) * 100.0, 2)
     return out
@@ -553,6 +580,7 @@ def _prepare(now: float) -> Optional[dict]:
     eligible = [key for key, *_ in DEEP_FEATURES if cov[key] >= MIN_FEATURE_COVERAGE]
     means, stds = feature_stats(span_feats, eligible)
     return {
+        "forward_entry": FORWARD_ENTRY, "forward_rule": FORWARD_RULE,
         "ts": now, "token": rows_asc[-1]["date"], "rows": span_rows, "feats": span_feats,
         "all_rows": rows_asc, "fwd": fwd, "base": base, "coverage": cov, "eligible": eligible,
         "means": means, "stds": stds, "price_dates": price_dates, "closes": closes, "basis": basis,
@@ -621,6 +649,7 @@ def _compute_deep(st: dict, live_row: Optional[dict]) -> dict:
     out.update(features_excluded=excluded, history_start=rows[0]["date"],
                history_end=rows[-1]["date"], history_sessions=len(rows),
                base_rate=st["base"], forward_basis=st["basis"],
+               forward_entry=st["forward_entry"], forward_rule=st["forward_rule"],
                reference_metrics=_metrics_view(ref_row, used_keys),
                features_used=[{"key": k, "label": labels[k], "weight": weights[k],
                                "coverage": round(st["coverage"][k], 3)} for k in used_keys],

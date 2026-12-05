@@ -98,7 +98,8 @@ def test_forward_returns_use_the_price_calendar_and_absent_means_not_yet():
     dates = [f"2020-01-{d:02d}" for d in range(1, 31)]
     closes = {d: 100.0 + i for i, d in enumerate(dates)}
     got = ba.forward_returns_for(dates[0], dates, closes)
-    assert got["fwd_5d"] == pytest.approx(5.0) and got["fwd_20d"] == pytest.approx(20.0)
+    # entered at the NEXT session's close (2026-12-05, L2: breadth is published after the close)
+    assert got["fwd_5d"] == round((106.0 / 101.0 - 1) * 100, 2) and got["fwd_20d"] == round((121.0 / 101.0 - 1) * 100, 2)
     assert "fwd_60d" not in got
     assert ba.forward_returns_for("2019-12-31", dates, closes) == {}
 
@@ -166,10 +167,12 @@ def test_summary_and_base_rate_math(engine):
     engine(rows, _closes(rows))                 # every session strictly up
     got = ba.find_deep_analogues(top_n=5)
     s = got["summary"]["horizons"]["fwd_20d"]
-    assert s["n"] == ba.SUMMARY_N and s["share_higher"] == 1.0 and s["worst"] > 0
+    # next-close entry (L2): a match exactly EXCLUDE_RECENT sessions back has no 20-session return yet
+    held = sum(1 for c in got["closest"] if "fwd_20d" in c["forward_returns"])
+    assert s["n"] == held >= ba.SUMMARY_N - 1 and s["share_higher"] == 1.0 and s["worst"] > 0
     base = got["base_rate"]["fwd_20d"]
     span = [r for r in rows if r["date"] >= ba.DEEP_HISTORY_START]
-    assert base["n"] == len(span) - 20 and base["share_higher"] == 1.0
+    assert base["n"] == len(span) - 21 and base["share_higher"] == 1.0   # next-close entry: one fewer (L2)
     assert s["base"] == base
     # the summary is exactly horizon_stats over the 20 closest's own forward returns
     want = ba.horizon_stats([c["forward_returns"].get("fwd_60d") for c in got["closest"]])
